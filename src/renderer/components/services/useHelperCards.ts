@@ -6,6 +6,7 @@ import type { MachineStatus } from '../../../shared/machines'
 import type { RemoteMachineView } from '../../../shared/remote-machines'
 import { SERVICES_MACHINES_EVERY_READS, endedTabsByMachine, helperCards, waitStarts } from './servicesModel'
 import type { HelperCardModel } from './servicesModel'
+import { useLatestHelperCards } from './latestHelperCards'
 
 /**
  * 2.1.3-beta.32 (planning #552, round F5n): the helper cards the Services
@@ -25,6 +26,9 @@ import type { HelperCardModel } from './servicesModel'
  * one runs for as long as the app does. Shutting the overlay reads all three
  * at once. A read that has no bridge (a build without one) leaves the cards
  * as they were.
+ *
+ * 2.1.3-beta.34: the cards it computes are also kept as the latest
+ * (latestHelperCards.ts), for a reader that must not poll beside it.
  */
 export function useHelperCards(open: boolean, helperRow: ServiceHealth | undefined): HelperCardModel[] {
   const [helpers, setHelpers] = useState<HelperHealthSnapshot | null>(null)
@@ -51,7 +55,7 @@ export function useHelperCards(open: boolean, helperRow: ServiceHealth | undefin
     return () => { alive = false; window.clearInterval(t) }
   }, [open])
 
-  return useMemo(() => {
+  const cards = useMemo(() => {
     waits.current = waitStarts(waits.current, helpers, machines)
     return helperCards({
       helpers,
@@ -63,4 +67,8 @@ export function useHelperCards(open: boolean, helperRow: ServiceHealth | undefin
       endedTabs: endedTabsByMachine(sessions, machines),
     })
   }, [helpers, status, machines, helperRow, sessions])
+
+  useEffect(() => { useLatestHelperCards.setState({ cards }) }, [cards])
+
+  return cards
 }

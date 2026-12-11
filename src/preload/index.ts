@@ -1015,6 +1015,9 @@ export interface ElectronAPI {
     handOff: (args: { sessionId: string; question: string }) => Promise<SubmitTextResult>
     /** Main's one-line notices for the dock: characters removed, or a question not delivered. */
     onNotice: (cb: (notice: AskConductorNotice) => void) => () => void
+    /** 2.1.3-beta.34: the window's newest app state for Ask Conductor's
+     *  read-only app_state tool (shared/ask-app-state.ts); true when main kept it. */
+    publishState: (state: import('../shared/ask-app-state').AskAppState) => Promise<boolean>
   }
   tokenomics: {
     summary: (filter?: import('../shared/types').TkSummaryFilter) => Promise<import('../shared/types').TkSummary | null>
@@ -1675,6 +1678,7 @@ const electronAPI: ElectronAPI = {
   askConductor: {
     handOff: (args: { sessionId: string; question: string }) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_HAND_OFF, args),
     onNotice: (cb: (notice: AskConductorNotice) => void) => onChannel(IPC.ASK_CONDUCTOR_NOTICE, cb),
+    publishState: (state: import('../shared/ask-app-state').AskAppState) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_STATE, state),
   },
   tokenomics: {
     summary: (filter?: import('../shared/types').TkSummaryFilter) => ipcRenderer.invoke(IPC.TOKENOMICS2_SUMMARY, filter ?? {}),

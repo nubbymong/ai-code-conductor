@@ -5,6 +5,9 @@ import type { CodexLaunch } from '../pty-manager'
 import { forgetRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir } from '../help-workspace'
+import { askModAhead, askModForLaunch } from '../ask-conductor/ask-mod'
+import { forgetAskLaunch, markAskLaunch } from '../ask-conductor/ask-sessions'
+import { noteAskAppState } from '../ask-conductor/app-state-store'
 import { ASK_HELP_FOLDER_FAILED } from '../../shared/ask-conductor-provider'
 import { getResourcesDirectory } from './setup-handlers'
 import { providerIdSchema } from './provider-id-schema'
@@ -1033,6 +1036,15 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     return handOffAskQuestion(win, parsed.data.sessionId, parsed.data.question)
   })
 
+  // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the window's
+  // newest app state, for the Conductor MCP server's read-only app_state
+  // tool. The app's window only; kept as the allowlist rebuilds it
+  // (ask-conductor/app-state-store.ts), never logged.
+  ipcMain.handle(IPC.ASK_CONDUCTOR_STATE, (e, state: unknown): boolean => {
+    if (!fromApp(e)) return false
+    return noteAskAppState(state)
+  })
+
   // 2.1.3-beta.10 (#333): a command bar prompt button's text for the agent in
   // a session's main pane, typed by one rule for every session (session-input
   // submitPrompt). Main reads the Send or Type it only setting itself; the
@@ -1724,6 +1736,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // launch. Last before the spawn, after every wait above.
       if (askSpawn) {
         const resourcesDir = getResourcesDirectory()
+        // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): the work
+        // ahead of the Ask Conductor mod (Claude Code's version: main's, when
+        // that already takes the mod, else read afresh; the mod's folder
+        // hardened off the main thread), bounded, beside the wait below and
+        // settled with it (ask-mod.ts askModAhead).
+        const askAhead = localClaudeLaunch ? askModAhead(resourcesDir) : null
         // ADR-009 round 1 (PR 4): first every run still working in the help
         // folder (either assistant, the tab's own previous run included) is
         // ended and its end waited for, bounded, so nothing writes there once
@@ -1731,6 +1749,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // the same fixed sentence.
         let ended = false
         try { ended = await endAgentRunsInFolder(helpWorkspaceDir(resourcesDir), ASK_HELP_RUNS_END_WAIT_MS) } catch { ended = false }
+        const askClaudeVersion = askAhead ? await askAhead : null
         // That wait is the last one: closed or superseded during it, or
         // the provider switched off during it, starts nothing, as above.
         const offNow = heldLaunchSwitchedOff()
@@ -1759,7 +1778,19 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // resources folder leaves behind, unrebuilt, or gone). pty-manager
         // holds a resumed conversation to it too (askLaunchFolderHolds).
         resolvedOptions = { ...resolvedOptions, cwd: helpDir }
-      }
+        // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2): an Ask
+        // Conductor launch on Claude Code on this computer is marked as one
+        // (ask-conductor/ask-sessions.ts), with the mod's folder rebuilt for it
+        // when its Claude Code takes the mod (ask-mod.ts askModForLaunch); the
+        // spawn hands that folder to this session alone. An older or unread
+        // Claude Code, or a folder not written, starts plain Ask Conductor.
+        // The version is main's last reading when that takes the mod, else the
+        // one read afresh ahead (askAhead), or main's past its wait; the
+        // folder carries the app's version for the welcome.
+        if (localClaudeLaunch) {
+          markAskLaunch(sessionId, askModForLaunch({ claudeVersion: askClaudeVersion, resourcesDir, appVersion: app.getVersion() }))
+        } else forgetAskLaunch(sessionId)
+      } else forgetAskLaunch(sessionId)
       claim.spawnCalled = true
       if (preparation) preparation.spawn(resolvedOptions)
       else spawnPty(win, sessionId, resolvedOptions)
@@ -1841,6 +1872,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // #580: nothing left to deliver a queued canvas marker to. Logged loudly if
     // any were still held, because that is a verdict the agent never heard.
     forgetCanvasMarkers(sessionId)
+    // 2.1.3-beta.34: the Ask Conductor mark goes with the tab (a Restart's
+    // spawn marks its launch again).
+    if (typeof sessionId === 'string') forgetAskLaunch(sessionId)
     // aicc_planning#423: a closed tab never takes over the session an update
     // kept for it (a restored tab not shown yet): it is ended now. A
     // Restart's tab starts again and takes it over then.

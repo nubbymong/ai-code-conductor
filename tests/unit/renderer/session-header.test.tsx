@@ -443,6 +443,32 @@ describe('the slim Ask header (#465)', () => {
     expect(container.querySelector('[data-ux-id="ask-band"]')).not.toBeNull()
     expect(container.querySelector('[data-ux-id="ask-band-history"]')).not.toBeNull()
   })
+
+  // 2.1.3-beta.34 (the approved "Ask Conductor with mods" v2, .ac-head-past).
+  it('Past discussions is the 18 px neutral pill, not a brand-tinted button', () => {
+    render(askSession())
+    const pill = container.querySelector('[data-ux-id="ask-band-history"]') as HTMLButtonElement
+    expect(pill.textContent).toBe('Past discussions')
+    expect(pill.getAttribute('type')).toBe('button')
+    const cls = pill.className.split(/\s+/)
+    for (const c of ['h-[18px]', 'rounded-full', 'text-[10px]', 'leading-[18px]', 'font-semibold', 'gap-[5px]', 'pl-[7px]', 'pr-2', 'border-0',
+      'text-[var(--text-secondary)]', 'bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)]',
+      'hover:text-[var(--text-primary)]', 'hover:bg-[color-mix(in_srgb,var(--text-primary)_14%,transparent)]']) {
+      expect(cls, c).toContain(c)
+    }
+    expect(pill.style.boxShadow).toBe('inset 0 0 0 1px var(--border-strong)')
+    // No brand colour anywhere on it, inline or by class.
+    expect(pill.getAttribute('style') ?? '').not.toContain('--brand')
+    expect(pill.className).not.toContain('--brand')
+    const svg = pill.querySelector('svg')!
+    expect([svg.getAttribute('width'), svg.getAttribute('height'), svg.getAttribute('stroke-width')]).toEqual(['10', '10', '2'])
+  })
+
+  it('carries no sentence under the title (the approved header drops it)', () => {
+    render(askSession())
+    const band = container.querySelector('[data-ux-id="ask-band"]')!
+    expect(band.textContent).not.toMatch(/Knows this app|Not your code|features, settings, known issues/)
+  })
 })
 
 // #605: the Watchdog pill sits immediately right of the account pill and

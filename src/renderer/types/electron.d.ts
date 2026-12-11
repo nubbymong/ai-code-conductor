@@ -955,6 +955,9 @@ export interface ElectronAPI {
     handOff: (args: { sessionId: string; question: string }) => Promise<SubmitTextResult>
     /** Main's one-line notices for the dock: characters removed, or a question not delivered. */
     onNotice: (cb: (notice: AskConductorNotice) => void) => () => void
+    /** 2.1.3-beta.34: the window's newest app state for Ask Conductor's
+     *  read-only app_state tool (shared/ask-app-state.ts); true when main kept it. */
+    publishState: (state: import('../../shared/ask-app-state').AskAppState) => Promise<boolean>
   }
   tokenomics: {
     summary: (filter?: import('../../shared/types').TkSummaryFilter) => Promise<import('../../shared/types').TkSummary | null>
