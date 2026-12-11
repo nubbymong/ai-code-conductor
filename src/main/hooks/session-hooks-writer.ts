@@ -165,13 +165,13 @@ export function switchHooksToHelper(a: { settingsPath: string; sessionId: string
   const own = buildHooksBlock(a.sessionId, gw.port, gw.secret)
   // The app's hooks last, as injectHooks puts them.
   settings.hooks = concatHookMaps(withoutEntries(hooks, own), helper)
-  if (!writeJson(a.settingsPath, settings, true)) return 'not-written'
+  if (!writeJson(a.settingsPath, settings, true, a.sessionId)) return 'not-written'
   a.onSwitched?.(() => {
     // A file removed meanwhile (the session's end) is not written again.
     if (!fs.existsSync(a.settingsPath)) return false
     const now = readJsonSafe(a.settingsPath)
     now.hooks = concatHookMaps(withoutEntries(hooksOf(now), helper), own)
-    return writeJson(a.settingsPath, now, true)
+    return writeJson(a.settingsPath, now, true, a.sessionId)
   })
   return 'switched'
 }
@@ -428,7 +428,7 @@ export function injectHooks(a: InjectArgs): void {
   // CCC hooks last so inherited hooks keep their natural order; CCC's http
   // entries are unique (per-session URL) so dedupe never drops them.
   settings.hooks = concatHookMaps(inherited, ccc)
-  writeJson(a.settingsPath, settings, true)
+  writeJson(a.settingsPath, settings, true, a.sessionId)
 }
 
 export function removeHooks(a: RemoveArgs): void {
@@ -436,7 +436,7 @@ export function removeHooks(a: RemoveArgs): void {
   const settings = readJsonSafe(a.settingsPath)
   if (!('hooks' in settings)) return
   delete settings.hooks
-  writeJson(a.settingsPath, settings, false)
+  writeJson(a.settingsPath, settings, false, undefined)
 }
 
 function readJsonSafe(file: string): Record<string, unknown> {
@@ -461,7 +461,7 @@ function readJsonSafe(file: string): Record<string, unknown> {
 // handle, and uses /reload to refresh, so rename-over a just-released
 // handle is safe. Using a `.tmp.<pid>` suffix keeps concurrent callers
 // (different Electron processes in dev) from colliding on the tmp path.
-function writeJson(file: string, data: unknown, holdsSecret: boolean): boolean {
+function writeJson(file: string, data: unknown, holdsSecret: boolean, sessionId: string | undefined): boolean {
   try {
     // settings-<sid>.json carries the per-session X-CCC-Hook-Token in its hooks
     // block, so write it owner-only through the same token-file writer the MCP
@@ -474,7 +474,9 @@ function writeJson(file: string, data: unknown, holdsSecret: boolean): boolean {
     // mode) left it 0644 and its symlink-following fallback undid the
     // per-session-settings hardening on the same file. `holdsSecret` is false
     // only for a write that takes the hooks out (removeHooks).
-    writeSessionTokenFile(file, JSON.stringify(data, null, 2), { holdsSecret })
+    // A token goes into a file set aside for the start of `sessionId` first
+    // (session-token-files.ts; planning #579 review round 2).
+    writeSessionTokenFile(file, JSON.stringify(data, null, 2), { holdsSecret, sessionId })
     return true
   } catch (err) {
     // Fail closed: leave the existing file (base settings from

@@ -70,7 +70,10 @@ import { claudeStartWay } from '../claude-direct-launch'
 import { claudeOnWindowsKnown, recentClaudeOnWindows } from '../claude-cli-probe'
 import { gsudoAnswerKept, gsudoLookAnswered } from '../gsudo-lookup'
 import { launchLookupsArmed } from '../launch-lookups-armed'
-import { spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS } from '../spawn-folders-ahead'
+import {
+  spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS, startTokenFiles, reserveStartTokenFilesNow, startWithoutTokenFiles,
+  type StartTokenFiles,
+} from '../spawn-folders-ahead'
 import { startSshProgramLookup } from '../ssh-program'
 import { dropResumeAtFreshStart } from '../fresh-conversation'
 import { forgetLocalClaudeCarry } from '../sessions/local-journal-carries'
@@ -988,7 +991,22 @@ function promptButtonMode(): PromptButtonMode {
  *  whether the call reached pty-manager's spawn (P3.13), and the note for a
  *  Claude Code session's saved extra CLI arguments a start left out
  *  (aicc_planning #544 part 2, S34). */
-interface SpawnClaim { ticket?: ConfigLaunchTicket; spawnCalled?: boolean; extraArgsLeftOut?: string }
+interface SpawnClaim { ticket?: ConfigLaunchTicket; spawnCalled?: boolean; extraArgsLeftOut?: string; withoutAppTools?: boolean }
+
+/**
+ * Review round 2 (planning #579): a local Claude Code start whose token files
+ * could not be made (the batch of owner-only files made for it failed:
+ * session-token-files.ts reserveSessionTokenFiles, which logs why) started
+ * without the app's hooks and tools, and says so in its answer, for its tab
+ * to show as a state with a Restart (utils/startedWithoutAppTools.ts). Only
+ * an answer that started something carries it.
+ */
+export function withWithoutAppTools<R>(result: R, without: boolean): R | { started: true; withoutAppTools: true } {
+  if (!without) return result
+  if (result === undefined || result === null) return { started: true as const, withoutAppTools: true as const }
+  if (typeof result === 'object' && (result as { started?: unknown }).started === true) return { ...(result as object), withoutAppTools: true } as R
+  return result
+}
 
 /**
  * aicc_planning #544 part 2 (S34; review fix round, MAJOR): a start that left
@@ -1389,7 +1407,14 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // them: a sign-in tab counts as a Claude Code launch above, but it is
     // terminal-only and writes none of them, so it never waits for them.
     const startWritesSpawnFolders = localClaudeLaunch && !options?.shellOnly
-    const holdForSpawnFolders = startWritesSpawnFolders && spawnFoldersWantHardeningAhead()
+    // Review round 2 (planning #579): the start sets aside every owner-only
+    // file its spawn and its holder's launch will write a token into (one for
+    // a take-over of a session the update kept for this tab), now when they
+    // are to hand; otherwise it is held for them below, and starts only once
+    // it has them or the batch made for them failed (spawn-folders-ahead.ts).
+    // Tabs started together (a restore, Start the rest) each get every file.
+    const tokenStart: StartTokenFiles | undefined = startWritesSpawnFolders ? startTokenFiles(sessionId, keptForItsTab(sessionId)) : undefined
+    const holdForSpawnFolders = startWritesSpawnFolders && (spawnFoldersWantHardeningAhead() || !reserveStartTokenFilesNow(tokenStart!))
     // planning #556 (beta.32 lane L3b): on Windows, the first start of a tab
     // Resume restored, asked while the FIRST reading of the PowerShell profile
     // runs (login-env.ts), would go through PowerShell for the tab's whole
@@ -1566,12 +1591,17 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // from the first wait's start: before #513 the folders' one wait came
       // after every other hold, so a launch held for a longer one still had
       // folders wanted by then done off the main thread, and it still does.
+      //
+      // A start's token files (`start`, review round 2, planning #579) are
+      // not cut short by that bound: the wait for them ends once they are set
+      // aside or the batch made for them failed, with a bound of its own
+      // (session-token-files.ts TOKEN_FILES_WAIT_MS).
       let spawnFoldersWaitLeftMs = SPAWN_FOLDERS_WAIT_MS
-      const waitForSpawnFolders = async (): Promise<void> => {
+      const waitForSpawnFolders = async (start: StartTokenFiles | undefined): Promise<void> => {
         const began = performance.now()
         let inTime = false
         await heldFor(sessionId, "the session folders' owner-only step",
-          hardenSpawnFoldersAhead(spawnFoldersWaitLeftMs).then((ended) => { inTime = ended }), () => !inTime)
+          hardenSpawnFoldersAhead(spawnFoldersWaitLeftMs, start).then((ended) => { inTime = ended }), () => !inTime)
         spawnFoldersWaitLeftMs = inTime ? Math.max(0, spawnFoldersWaitLeftMs - (performance.now() - began)) : 0
       }
       const holds: Array<Promise<void>> = []
@@ -1582,7 +1612,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         await heldFor(sessionId, 'the walk of PATH', awaitClaudeLaunchWalk(opensResumeList), () => claudeLaunchWalkPending(opensResumeList))
       })() : null
       if (claudeLookupHold) holds.push(claudeLookupHold)
-      if (holdForSpawnFolders) holds.push(waitForSpawnFolders())
+      if (holdForSpawnFolders) holds.push(waitForSpawnFolders(tokenStart))
       // The first reading of the PowerShell profile (holdForProfileRead
       // above), once the Claude Code this start runs is known: the rule is
       // asked again after the look for it (and the switch read again), so a
@@ -1705,7 +1735,17 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // writers start no icacls (planning #579: a token with no owner-only
       // file ready is not written, the session starts without it). Before the walk
       // below, not after it, so the walk is asked once this wait is over too.
-      if (preparation && startWritesSpawnFolders && spawnFoldersWaitLeftMs > 0 && spawnFoldersWantHardeningAhead()) await waitForSpawnFolders()
+      //
+      // Its token files are asked again here too (review round 2, planning
+      // #579), for what the start needs now (a session the update kept for
+      // the tab may have ended meanwhile, so it starts afresh): topped up from
+      // what is to hand, else waited for, whatever is left of the folders'
+      // bound; not again once this start's batch has failed.
+      if (preparation && startWritesSpawnFolders) {
+        const tokensNow = startTokenFiles(sessionId, keptForItsTab(sessionId))
+        const tokensShort = !startWithoutTokenFiles(sessionId) && !reserveStartTokenFilesNow(tokensNow)
+        if (tokensShort || (spawnFoldersWaitLeftMs > 0 && spawnFoldersWantHardeningAhead())) await waitForSpawnFolders(tokensShort ? tokensNow : undefined)
+      }
       // Then the launch's own walk of PATH, when it has one to make by now:
       // an answer the start kept meanwhile is read, and nothing is walked.
       // Asked again here, after every wait above, for any launch held for
@@ -1850,6 +1890,10 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
           markAskLaunch(sessionId, askModForLaunch({ claudeVersion: askClaudeVersion, resourcesDir, appVersion: app.getVersion() }))
         } else forgetAskLaunch(sessionId)
       } else forgetAskLaunch(sessionId)
+      // Review round 2 (planning #579): a start whose token files could not be
+      // made (the batch failed, logged by session-token-files.ts) goes on
+      // without them, and its tab says so (`withoutAppTools`).
+      if (startWritesSpawnFolders && startWithoutTokenFiles(sessionId)) claim.withoutAppTools = true
       claim.spawnCalled = true
       if (preparation) preparation.spawn(resolvedOptions)
       else spawnPty(win, sessionId, resolvedOptions)
@@ -1891,7 +1935,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // aicc_planning #544 part 2 (S34): only a spawn pty-manager took says
       // its saved arguments were left out.
       const result = await spawnSession(sessionId, claim, options)
-      return withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined)
+      return withWithoutAppTools(withExtraArgsLeftOut(result, claim.spawnCalled ? claim.extraArgsLeftOut : undefined), claim.spawnCalled === true && claim.withoutAppTools === true)
     } finally {
       // P3.13 (round 3): a ticket still pending now belongs to a spawn that
       // pty-manager did not take (it threw, or returned early). Forget it. A

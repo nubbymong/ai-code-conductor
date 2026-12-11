@@ -24,6 +24,15 @@
 // write with no proven blank to hand is not made (the session starts without
 // that file, and says so).
 //
+// Review round 2 (planning #579): a start also SETS ASIDE every blank its
+// spawn and its holder's launch will write into (startTokenFiles,
+// reserveStartTokenFilesNow; session-token-files.ts reserveSessionTokenFiles),
+// before its spawn: tabs started together each get every file. One that
+// cannot have them from what is to hand is held for them here, until it has
+// them or the batch made for it fails (TOKEN_FILES_WAIT_MS at most); only
+// then does it start without them, and its tab says so
+// (startWithoutTokenFiles).
+//
 // pty:spawn now awaits hardenSpawnFoldersAhead first, holding the launch as a
 // prepared spawn (ipc/pty-handlers.ts), at most SPAWN_FOLDERS_WAIT_MS in all,
 // and a session start held for any other wait asks it again once that wait
@@ -58,7 +67,10 @@
 // and starts no icacls for the token files.
 import { ICACLS_TIMEOUT_MS } from './account-profiles'
 import { ensureCanvasPluginOffThread, canvasPluginMaterialized, rebuildCanvasPluginOffThreadOnly } from './canvas/canvas-plugin'
-import { prepareSessionStagingDir, sessionStagingWanted } from './hooks/session-token-files'
+import {
+  prepareSessionStagingDir, sessionStagingWanted, reserveSessionTokenFiles, reserveSessionTokenFilesNow,
+  sessionStartsWithoutTokenFiles, tokenFilesForStart,
+} from './hooks/session-token-files'
 import { conductorToolsMasterOn } from './conductor-tools-switch'
 import { logWarn } from './debug-logger'
 import { armStartOffThread, _resetStartOffThreadForTest } from './start-off-thread'
@@ -118,6 +130,49 @@ export function spawnFoldersWantHardeningAhead(): boolean {
   }
 }
 
+/** A local Claude Code start's own ask of the step ahead (review round 2,
+ *  planning #579): the token files its spawn and its holder's launch will
+ *  write, set aside for it by its session id. */
+export interface StartTokenFiles {
+  sessionId: string
+  tokenFiles: number
+}
+
+/** What the start of `sessionId` sets aside: one when it takes over a session
+ *  an update kept for its tab, else a whole start's (session-token-files.ts
+ *  tokenFilesForStart). */
+export function startTokenFiles(sessionId: string, takesOver: boolean): StartTokenFiles {
+  return { sessionId, tokenFiles: tokenFilesForStart(takesOver) }
+}
+
+/**
+ * Once armed: the start's token files set aside for it now, from what is
+ * proven and to hand (session-token-files.ts reserveSessionTokenFilesNow).
+ * True when it holds them all, or nothing is armed; false: the start is held
+ * for them (hardenSpawnFoldersAhead with `start`). Starts no program; never
+ * throws.
+ */
+export function reserveStartTokenFilesNow(start: StartTokenFiles): boolean {
+  if (!armed) return true
+  try {
+    return reserveSessionTokenFilesNow(start.sessionId, start.tokenFiles)
+  } catch {
+    return false
+  }
+}
+
+/** Whether the last start of `sessionId` went without its token files (the
+ *  batch made for it failed): it starts without the app's hooks and tools,
+ *  and its tab says so. Never throws. */
+export function startWithoutTokenFiles(sessionId: string): boolean {
+  if (!armed) return false
+  try {
+    return sessionStartsWithoutTokenFiles(sessionId)
+  } catch {
+    return false
+  }
+}
+
 /**
  * The most a held start waits for its folders, in all: the time limit of one
  * icacls run, and as long again. The work takes a second or so even under
@@ -142,12 +197,22 @@ export const SPAWN_FOLDERS_WAIT_MS = 2 * ICACLS_TIMEOUT_MS
  * has passed, whichever comes first: true when the work ended in time (done,
  * or left after a failure), false when the wait ran out first (the work runs
  * on to its own end). `waitMs` is what the start has left of
- * SPAWN_FOLDERS_WAIT_MS, all of it on its first wait. Never rejects.
+ * SPAWN_FOLDERS_WAIT_MS, all of it on its first wait.
+ *
+ * With `start` (review round 2, planning #579), it also settles only once
+ * that start's token files are set aside for it, or the batch made for them
+ * has failed (session-token-files.ts reserveSessionTokenFiles: its own bound,
+ * TOKEN_FILES_WAIT_MS, which `waitMs` does not cut short): a start never
+ * goes on to its spawn while a batch that would give it its files is still
+ * on its way. Asked first, so the batch it starts is sized to it. Never
+ * rejects.
  */
-export function hardenSpawnFoldersAhead(waitMs: number = SPAWN_FOLDERS_WAIT_MS): Promise<boolean> {
+export function hardenSpawnFoldersAhead(waitMs: number = SPAWN_FOLDERS_WAIT_MS, start?: StartTokenFiles): Promise<boolean> {
   if (!armed) return Promise.resolve(true)
+  const tokens = start ? reserveSessionTokenFiles(start.sessionId, start.tokenFiles).catch(() => false) : null
   const work = foldersAhead()
-  return new Promise<boolean>((resolve) => {
+  if (waitMs <= 0) return tokens ? tokens.then(() => false) : Promise.resolve(false)
+  const folders = new Promise<boolean>((resolve) => {
     // Cleared once the work is done, so it runs only when the bound passed.
     const timer = setTimeout(() => {
       try {
@@ -158,6 +223,7 @@ export function hardenSpawnFoldersAhead(waitMs: number = SPAWN_FOLDERS_WAIT_MS):
     const done = (): void => { clearTimeout(timer); resolve(true) }
     void work.then(done, done)
   })
+  return tokens ? Promise.all([tokens, folders]).then(([, inTime]) => inTime) : folders
 }
 
 async function foldersAhead(): Promise<void> {

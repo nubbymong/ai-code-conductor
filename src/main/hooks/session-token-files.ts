@@ -27,12 +27,24 @@
 // A token is then written into a blank this run proved within the last ten
 // minutes, and the blank is moved over the file's path: owner-only from its
 // first byte, and staying so wherever ~/.claude's own list goes. Nothing on
-// the main thread starts a program: a session start waits, bounded, for the
-// blanks ahead of its spawn (spawn-folders-ahead.ts), and a write that takes
-// one starts the next batch off the thread when few are left.
+// the main thread starts a program.
 //
-// With no proven blank to hand (none made yet, the step ahead failed or ran
-// past its wait, every blank older than ten minutes), a token is NOT written
+// Review round 2 (planning #579): a start SETS ASIDE every blank its writes
+// will take before its spawn (reserveSessionTokenFiles: TOKEN_FILES_PER_START
+// and the two of their way back, counted from the code), and its writes take
+// those first (by its session id). One that cannot have them all from what
+// is to hand waits, off the main thread, for a batch made for it: the batch
+// is sized to what every start then waiting still needs, starts asked for
+// together share it, and one still short after it waits for the next. So
+// tabs started together (a restore, Start the rest) each get every file. A
+// start waits until it has them, or until the batch FAILS (proved none: the
+// staging folder could not be made owner-only, or the blanks not read back
+// as owner-only), bounded by TOKEN_FILES_WAIT_MS; then it starts without
+// them, its writes are refused, the log says why and its tab says so
+// (pty-handlers.ts: "Started without app tools", Restart).
+//
+// With no proven blank to hand (none made yet, the step ahead failed, every
+// blank older than ten minutes), a token is NOT written
 // (fail closed): the writer gets an error with a fixed reason and logs it with
 // the file's name, and the session starts without that file (its status line
 // on the status file, without the app's hooks, or without the app's MCP
@@ -55,6 +67,7 @@ import {
 } from '../account-profiles'
 import { renameWithRetry } from '../atomic-write'
 import { noteMainThreadOp } from '../main-thread-ops'
+import { logWarn } from '../debug-logger'
 import { startWorkOffThreadOnly } from '../start-off-thread'
 import { localSessionStagingDir } from './local-session-files-dir'
 
@@ -68,14 +81,63 @@ export const BLANK_PROOF_MS = 10 * 60 * 1000
  *  still be within their ten minutes a minute from now: a start's writes
  *  come within seconds of its wait, never a minute. */
 const BLANK_WANT_MARGIN_MS = 60 * 1000
-/** Blanks a batch fills the store to. A start takes up to four (the status
- *  line's address, the hooks, the MCP config, its switch to the helper). */
+/**
+ * The token files one local Claude Code start writes, counted from the code
+ * (review round 2, planning #579; pinned, writer by writer, by
+ * tests/unit/main/session-token-files-per-start.test.ts, which fails when a
+ * writer is added):
+ *   1. its status line's address (per-session-settings.ts
+ *      writeLocalSessionStatusUrl, from writeLocalSessionSettings);
+ *   2. the hooks in its settings file (session-hooks-writer.ts injectHooks);
+ *   3. its MCP config with the app's server in it (per-session-settings.ts
+ *      writeLocalSessionMcpConfig);
+ * and, for a session whose terminal its helper holds, at its holder's launch
+ * (session-helper/manager.ts beforeLaunch):
+ *   4. its hooks switched to the helper (switchHooksToHelper);
+ *   5. its MCP config switched to the helper's relay (switchMcpConfigToHelper).
+ * Its settings file before its hooks, and an MCP config with no server in
+ * it, carry no token and take no blank.
+ */
+export const TOKEN_FILES_PER_START = 5
+/** When the holder then refuses that launch, both switches are put back
+ *  (each one's way back, in the same writers) before the usual start reads
+ *  the files. */
+export const TOKEN_FILES_WAY_BACK = 2
+/** What a start sets aside ahead of its spawn: every one of them, so its
+ *  last write finds a blank as its first did. */
+export const TOKEN_FILES_RESERVED_PER_START = TOKEN_FILES_PER_START + TOKEN_FILES_WAY_BACK
+/** A start that takes over a session an update kept for its tab writes one:
+ *  its status line's address, again (providers/claude/lifecycle.ts
+ *  claudeTakeOver); its other files are the ones its launch wrote. */
+export const TOKEN_FILES_PER_TAKE_OVER = 1
+
+/** What a local Claude Code start sets aside: a take-over's one, else a
+ *  whole start's. */
+export function tokenFilesForStart(takesOver: boolean): number {
+  return takesOver ? TOKEN_FILES_PER_TAKE_OVER : TOKEN_FILES_RESERVED_PER_START
+}
+
+/** A batch fills the store to at least this many: two starts' worth and two
+ *  more. */
 export const BLANKS_TARGET = 16
-/** Fewer than this left (fresh, as above): a start waits for the next batch
- *  ahead of its spawn, and a write that takes one starts it off the thread.
- *  Two starts' worth, so tabs started together do not run out between one
- *  start's wait and its writes. */
+/** Fewer than this left in the store (fresh, as above, not set aside): a
+ *  write or a start that takes one starts the next batch off the thread, so
+ *  the next start finds its set to hand. One start's worth and one more. */
 export const BLANKS_LOW = 8
+/** The most one batch makes: nine starts' worth and one more. More starts
+ *  waiting at once are served by the batch after it. */
+export const BLANKS_BATCH_MAX = 64
+/**
+ * The most a start waits for its token files, in all: the batches it waits
+ * for each start their runs off the main thread, every run ended by its own
+ * time limit (account-profiles.ts ICACLS_TIMEOUT_MS, 5 s), and a batch on the
+ * staging folder, a small folder of the app's own, takes well under a second
+ * (two runs, or seven at the first of a run: the folder read, made owner-only
+ * and read back, then the blanks' lists made their own and read). Six run
+ * limits: past it the batches are not answering, which is counted as their
+ * failure (the start goes without its files, and says so), not waited out.
+ */
+export const TOKEN_FILES_WAIT_MS = 30 * 1000
 /** After a batch that proved none, how long before another is tried: a start
  *  meanwhile does not wait for it, and its token files are not written. */
 export const RETRY_AFTER_FAILURE_MS = 2 * 60 * 1000
@@ -90,8 +152,20 @@ const STALE_BLANK_MS = 60 * 60 * 1000
  *  when the read that proved it began (performance.now()). */
 interface Blank { file: string; id: string; at: number }
 
-/** Proven blanks, oldest first. */
+/** Proven blanks, oldest first, set aside for no start. */
 let blanks: Blank[] = []
+/** Blanks set aside for a session's start, by its id, oldest first: its
+ *  writes take these first (writeSessionTokenFile's `sessionId`). */
+const reserved = new Map<string, Blank[]>()
+/** What each start waiting for a batch asked for in all, by its id: the
+ *  next batch is sized to what they still need. */
+const waiting = new Map<string, number>()
+/** Sessions whose start could not have its token files: the batch failed.
+ *  Their token writes are refused, so the tab's word that the session started
+ *  without the app's tools is true. Cleared by the next start of the id. */
+const startedWithout = new Set<string>()
+/** Blanks proven and kept, in all, this run: whether a batch added any. */
+let blanksMade = 0
 /** Blanks dropped from the store (too old, or after a failure), removed by
  *  the next batch, off the write's path. */
 let dropped: string[] = []
@@ -117,10 +191,17 @@ function realFileId(file: string): string | null {
   } catch { return null }
 }
 
-/** How many blanks will still be within their proof `margin` ms from now. */
+/** Whether `b` will still be within its proof `margin` ms after `now`. */
+function isFresh(b: Blank, now: number, margin = 0): boolean {
+  const age = now - b.at
+  return age >= 0 && age < BLANK_PROOF_MS - margin
+}
+
+/** How many blanks in the store (set aside for no start) will still be
+ *  within their proof `margin` ms from now. */
 function freshBlanks(margin: number): number {
   const now = performance.now()
-  return blanks.filter((b) => { const age = now - b.at; return age >= 0 && age < BLANK_PROOF_MS - margin }).length
+  return blanks.filter((b) => isFresh(b, now, margin)).length
 }
 
 function recentlyFailed(): boolean {
@@ -188,7 +269,9 @@ async function makeBlanks(): Promise<boolean> {
   mkdirSecure(dir)
   dropOld()
   sweep(dir)
-  const want = BLANKS_TARGET - freshBlanks(BLANK_WANT_MARGIN_MS)
+  // Review round 2 (planning #579): sized to what every start waiting still
+  // needs, and the store's margin after them; at most BLANKS_BATCH_MAX.
+  const want = Math.min(BLANKS_BATCH_MAX, Math.max(BLANKS_TARGET, stillNeeded() + BLANKS_LOW) - freshBlanks(BLANK_WANT_MARGIN_MS))
   if (want <= 0) return true
   await hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
   const folderId = realFolderId(dir)
@@ -214,22 +297,23 @@ async function makeBlanks(): Promise<boolean> {
   const proven = await protectFilesOwnerOnlyOffThread(path.join(dir, `tok-${process.pid}-${batch}-*.blank`))
   const sameFolder = realFolderId(dir) === folderId
   for (const m of made) {
-    if (sameFolder && proven.has(m.name) && realFileId(m.file) === m.id) blanks.push({ file: m.file, id: m.id, at })
+    if (sameFolder && proven.has(m.name) && realFileId(m.file) === m.id) { blanks.push({ file: m.file, id: m.id, at }); blanksMade++ }
     else removeQuietly(m.file)
   }
   return freshBlanks(0) > 0
 }
 
-/** Blanks past their proof leave the store, and what was dropped is removed. */
+/** Blanks past their proof leave the store and every start's set, and what
+ *  was dropped is removed. */
 function dropOld(): void {
   const now = performance.now()
   const keep: Blank[] = []
   for (const b of blanks) {
-    const age = now - b.at
-    if (age >= 0 && age < BLANK_PROOF_MS) keep.push(b)
+    if (isFresh(b, now)) keep.push(b)
     else dropped.push(b.file)
   }
   blanks = keep
+  for (const sid of [...reserved.keys()]) freshSetOf(sid)
   const gone = dropped
   dropped = []
   for (const f of gone) removeQuietly(f)
@@ -262,11 +346,175 @@ function takeBlank(): Blank | null {
   const now = performance.now()
   while (blanks.length > 0) {
     const b = blanks.shift() as Blank
-    const age = now - b.at
-    if (age >= 0 && age < BLANK_PROOF_MS) return b
+    if (isFresh(b, now)) return b
     dropped.push(b.file)
   }
   return null
+}
+
+/** The blanks set aside for `sessionId` still within their proof (older ones
+ *  dropped, removed by the next batch); the set is forgotten once empty. */
+function freshSetOf(sessionId: string): Blank[] {
+  const set = reserved.get(sessionId)
+  if (!set) return []
+  const now = performance.now()
+  const keep: Blank[] = []
+  for (const b of set) {
+    if (isFresh(b, now)) keep.push(b)
+    else dropped.push(b.file)
+  }
+  if (keep.length > 0) reserved.set(sessionId, keep)
+  else reserved.delete(sessionId)
+  return keep
+}
+
+/** What the starts waiting for a batch still need, in all. */
+function stillNeeded(): number {
+  let n = 0
+  for (const [sid, need] of waiting) n += Math.max(0, need - freshSetOf(sid).length)
+  return n
+}
+
+/** Top up `sessionId`'s set from the store to `need` blanks; true once it
+ *  holds them all. What it took stays set aside for it either way (a start
+ *  waiting for a batch then needs only the rest), and a store left low starts
+ *  the next batch off the thread. */
+function reserveNow(sessionId: string, need: number): boolean {
+  const set = freshSetOf(sessionId)
+  while (set.length < need) {
+    const b = takeBlank()
+    if (!b) break
+    set.push(b)
+  }
+  if (set.length > 0) reserved.set(sessionId, set)
+  if (sessionStagingWanted()) void prepareSessionStagingDir()
+  if (set.length < need) return false
+  startedWithout.delete(sessionId)
+  return true
+}
+
+/**
+ * Set aside, now, `need` proven blanks for the start of `sessionId` (its
+ * writes take them first: writeSessionTokenFile's `sessionId`), from what the
+ * store holds. True once its set holds them all, or when nothing is needed
+ * (off Windows, before main has armed it, or `need` 0). One look at the store,
+ * never a program start; what it takes stays set aside for that start. A
+ * store left low starts the next batch off the thread. Never throws.
+ */
+export function reserveSessionTokenFilesNow(sessionId: string, need: number): boolean {
+  if (!IS_WINDOWS || !startWorkOffThreadOnly() || need <= 0) return true
+  try {
+    return reserveNow(sessionId, need)
+  } catch {
+    return false
+  }
+}
+
+/** `p`, or 'late' once `ms` have passed first; no timer left behind. */
+async function settledWithin<T>(p: Promise<T>, ms: number): Promise<T | 'late'> {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const late = new Promise<'late'>((resolve) => {
+    timer = setTimeout(() => resolve('late'), ms)
+    ;(timer as { unref?: () => void }).unref?.()
+  })
+  try {
+    return await Promise.race([p, late])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/**
+ * The start of `sessionId` given its `need` token files ahead of its spawn
+ * (review round 2, planning #579): set aside from the store when it holds
+ * them, or else waited for, off the main thread: the start counts among those
+ * waiting, so the batch it waits for (prepareSessionStagingDir, which a
+ * start asked for meanwhile joins) is sized to what all of them still need;
+ * one still short after a batch (it joined one already sized, or a start
+ * before it took the last) waits for the next. True once its set holds them
+ * all. False when a batch FAILED (proved none, or added none while this start
+ * was still short) or none settled within `waitMs` (TOKEN_FILES_WAIT_MS:
+ * counted as a failure, not waited out): then what it holds goes back to the
+ * store, the start goes without its token files (its writes are refused, so
+ * sessionStartsWithoutTokenFiles is true until its id starts again), and the
+ * log says why. Off Windows or unarmed, true at once. Never rejects.
+ */
+export async function reserveSessionTokenFiles(sessionId: string, need: number, waitMs: number = TOKEN_FILES_WAIT_MS): Promise<boolean> {
+  if (!IS_WINDOWS || !startWorkOffThreadOnly() || need <= 0) return true
+  startedWithout.delete(sessionId)
+  let why = 'its token files could not be set aside'
+  try {
+    if (reserveNow(sessionId, need)) return true
+    const began = performance.now()
+    waiting.set(sessionId, Math.max(need, waiting.get(sessionId) ?? 0))
+    for (;;) {
+      const left = waitMs - (performance.now() - began)
+      if (left <= 0) { why = `no batch of owner-only files was ready within ${Math.round(waitMs / 1000)} s`; break }
+      const madeBefore = blanksMade
+      const batch = await settledWithin(prepareSessionStagingDir(), left)
+      if (reserveNow(sessionId, need)) return true
+      if (batch === 'late') { why = `no batch of owner-only files was ready within ${Math.round(waitMs / 1000)} s`; break }
+      if (batch === false) { why = 'the batch of owner-only files failed (none was made and proven owner-only)'; break }
+      if (blanksMade === madeBefore) { why = 'the batch of owner-only files added none'; break }
+    }
+  } catch {
+    why = 'its token files could not be set aside'
+  } finally {
+    waiting.delete(sessionId)
+  }
+  try { goesWithout(sessionId, why) } catch { /* refused all the same */ }
+  return false
+}
+
+/** The start of `sessionId` goes without its token files: what it holds goes
+ *  back to the store, its writes are refused from now on, and the log says why. */
+function goesWithout(sessionId: string, why: string): void {
+  giveBack(sessionId)
+  startedWithout.add(sessionId)
+  logWarn(`[spawn] Session ${sessionId} starts without the app's hooks and tools: ${why}; a Restart of the tab tries again`)
+}
+
+/** What is set aside for `sessionId` and still fresh, back into the store,
+ *  oldest first. */
+function giveBack(sessionId: string): void {
+  const set = freshSetOf(sessionId)
+  reserved.delete(sessionId)
+  if (set.length === 0) return
+  blanks = [...blanks, ...set].sort((a, b) => a.at - b.at)
+}
+
+/** Whether the last start of `sessionId` went without its token files (its
+ *  batch failed): the tab says so. Never throws. */
+export function sessionStartsWithoutTokenFiles(sessionId: string): boolean {
+  return startedWithout.has(sessionId)
+}
+
+/**
+ * The session `sessionId` has ended (its per-session files removed,
+ * per-session-settings.ts removeLocalSessionSettings): what is still set
+ * aside for it goes back to the store, and its mark of a start without its
+ * files is forgotten. Never throws.
+ */
+export function forgetSessionTokenFiles(sessionId: string): void {
+  try {
+    giveBack(sessionId)
+    startedWithout.delete(sessionId)
+  } catch { /* nothing set aside */ }
+}
+
+/** A token write's blank: the oldest still fresh of its session's set, else
+ *  the store's; none for a session that went without its files. */
+function takeBlankFor(sessionId: string | undefined): Blank | null {
+  if (sessionId === undefined) return takeBlank()
+  if (startedWithout.has(sessionId)) return null
+  const set = freshSetOf(sessionId)
+  const b = set.shift()
+  if (b) {
+    if (set.length > 0) reserved.set(sessionId, set)
+    else reserved.delete(sessionId)
+    return b
+  }
+  return takeBlank()
 }
 
 /** A write into a blank failed before its move: whatever this run proved
@@ -276,6 +524,8 @@ function takeBlank(): Blank | null {
 function stagingFailed(): void {
   for (const b of blanks) dropped.push(b.file)
   blanks = []
+  for (const set of reserved.values()) for (const b of set) dropped.push(b.file)
+  reserved.clear()
   try { forgetHardenedDir(localSessionStagingDir()) } catch { /* nothing remembered */ }
 }
 
@@ -287,21 +537,24 @@ function stagingFailed(): void {
  * On Windows, armed, when `data` carries a secret (it is not empty, and the
  * caller did not say `holdsSecret: false`): written into a blank this run
  * proved owner-only within the last ten minutes (still the file proven, empty,
- * with one name), and the blank moved over `file`; with fewer than BLANKS_LOW
- * left the next batch is started off the thread. With none to hand, nothing
- * is written: it throws TOKEN_FILE_NOT_READY (isTokenFileNotReady) and starts
+ * with one name), and the blank moved over `file`. The blank is the oldest of
+ * those set aside for the start of `sessionId` (reserveSessionTokenFiles),
+ * else the store's; with fewer than BLANKS_LOW left in the store the next
+ * batch is started off the thread. With none to hand, or for a session whose
+ * start went without its files (sessionStartsWithoutTokenFiles), nothing is
+ * written: it throws TOKEN_FILE_NOT_READY (isTokenFileNotReady) and starts
  * the next batch. Otherwise the shared atomic write into the file's own
  * folder, at 0600. Throws as atomicWriteSecure does, having removed the blank
  * it took; starts no program on this thread.
  */
-export function writeSessionTokenFile(file: string, data: string, opts: { holdsSecret?: boolean } = {}): void {
+export function writeSessionTokenFile(file: string, data: string, opts: { holdsSecret?: boolean; sessionId?: string } = {}): void {
   mkdirSecure(path.dirname(file))
   const secret = data.length > 0 && opts.holdsSecret !== false
   if (!IS_WINDOWS || !secret || !startWorkOffThreadOnly()) {
     atomicWriteSecure(file, data, TOKEN_FILE_MODE)
     return
   }
-  const blank = takeBlank()
+  const blank = takeBlankFor(opts.sessionId)
   if (sessionStagingWanted()) void prepareSessionStagingDir()
   if (!blank) throw Object.assign(new Error(TOKEN_FILE_NOT_READY), { code: NOT_READY_CODE })
   // One main-thread operation by the file's name, as the shared atomic write
@@ -352,6 +605,15 @@ export function _resetSessionTokenFilesForTest(): void {
   dropped = []
   proving = null
   failedAt = null
+  reserved.clear()
+  waiting.clear()
+  startedWithout.clear()
+  blanksMade = 0
+}
+
+/** Test seam: the blanks set aside for `sessionId`'s start, oldest first. */
+export function _reservedForTest(sessionId: string): string[] {
+  return (reserved.get(sessionId) ?? []).map((b) => b.file)
 }
 
 /** Test seam: the proven blanks' paths, oldest first. */
