@@ -46,7 +46,7 @@ export const changelog: ChangelogEntry[] = [
     version: '2.1.3-beta.35',
     date: '2026-12-11',
     changes: [
-      { type: 'fix', description: 'Starting a session on this computer no longer freezes the app for many seconds, or for minutes, when another program has given itself access to your Claude Code folder. The app no longer locks that whole folder to your account at each start: it leaves the folder as you and your other programs set it, and protects only the files each session writes there with its private keys, which only you and the system can read from the moment they are written.' },
+      { type: 'fix', description: 'Starting a session on this computer no longer freezes the app for many seconds, or for minutes, when another program has given itself access to your Claude Code folder. The app no longer locks that whole folder to your account at each start: it leaves the folder as you and your other programs set it, and locks to your account only the files it writes there that hold the session\'s access tokens, prepared in the background ahead of the start. If they are not ready in time, that session starts without the app\'s hooks or tools, and the log says why.' },
       { type: 'fix', description: 'After an update where you chose Keep running, a start of the new version that did not finish (the app was closed, crashed or was ended while it started) no longer makes the next start end the sessions the update kept: the next start keeps them for their tabs, and the tabs take them over as usual.' },
     ],
   },

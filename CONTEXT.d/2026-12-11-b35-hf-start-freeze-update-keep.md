@@ -27,20 +27,34 @@ status file empty), which is how Part 2 met it.
 
 Fix. ~/.claude is never made owner-only again, by anyone, on either thread;
 its access list (its mode off Windows) is left as the user and their tools
-set it, and no entry another tool adds there is removed. Each token file is
-protected on its own (new hooks/session-token-files.ts): its bytes are first
-written, exclusive-create at 0600, inside the app's own small folder in
-~/.claude (ccc-session-staging, local-session-files-dir.ts
-localSessionStagingDir), which the app made and made owner-only (the user and
-SYSTEM, nothing passed down from ~/.claude), then moved into place. A new
-file takes the list its folder passes down and a move within one volume keeps
-a file's list, so the file is readable by the user and SYSTEM only from its
-first byte. Making that folder owner-only is a few icacls runs, all off the
-main thread: the start's step ahead now prepares it (prepareSessionStagingDir,
-joined when one runs already) in place of ~/.claude. The writers start no
-program at all; ten minutes after a proof a writer still writes through the
-folder (it is the app's own, proven this run, and checked by its file
-identity at each write) and has it read again off the thread without waiting.
+set it, and no entry another tool adds there is removed. Each token file has
+an access list of its own instead (new hooks/session-token-files.ts): the
+user and SYSTEM, explicit and protected, so nothing passed down from
+~/.claude reaches it, now or later; a move within one volume keeps it. Node
+cannot create a file with such a list, so the app makes empty files ahead
+("blanks"), all off the main thread: in its own small folder in ~/.claude
+(ccc-session-staging, local-session-files-dir.ts localSessionStagingDir),
+made and proven owner-only, a batch of sixteen is created exclusive at 0600,
+one `icacls <pattern> /inheritance:d` run makes the inherited pair each
+blank's own list, and one `icacls <pattern> /save` run reads the batch back
+(account-profiles.ts protectFilesOwnerOnlyOffThread, parsed by
+fileAclIsOwnerOnlyProtected: protected, the user and SYSTEM alone, full
+control, nothing inherited). A blank is kept only if that read proved it and
+it and its folder are still the ones made. A token is written into the
+oldest blank proved within the last ten minutes (opened in place after
+checking it is still that file, empty, with one name), and the blank is
+moved over the file's path. The writers start no program at all. The
+start's step ahead (spawn-folders-ahead.ts) waits, bounded, for a batch
+when fewer than eight blanks will be fresh a minute on (two starts' worth),
+and a write that takes one starts the next batch off the thread then.
+
+Measured with real icacls on Windows 11 before choosing this: a protected
+file moved into a folder kept its own list through two later inheritable
+grants on that folder; a wildcard `/inheritance:d` and a wildcard `/save`
+each take one run for a whole batch, and `/save` writes name and SDDL lines
+in pairs. A CI-only test (session-token-files-real-acl.test.ts, HOST
+QUARANTINE) checks the same on the Windows legs, with a control file that
+takes its folder's list.
 
 Why this and not a move of the files to an app-owned folder outside
 ~/.claude: sessions kept through an update are Claude Code processes the old
@@ -48,35 +62,51 @@ version launched, whose arguments name ~/.claude/settings-<sid>.json and
 mcp-<sid>.json, and the take-over, the held launch, the account switch and
 the boot cleanups compute those paths from the session id. Moving them would
 break the hand-over from beta.34 to beta.35. Keeping the location and
-protecting each file keeps every path Claude Code and the app name.
+giving each file its own list keeps every path Claude Code and the app name.
 
-Fallback. A writer that comes before the staging folder is proven (the step
-failed, or it still runs past the start's wait, or main has not armed it)
-writes where it always wrote, through the shared atomic write at 0600, as
-the writers did until beta.34 whenever their folder's hardening did not
-finish; it logs that once per run, and a later start proves the folder
-again. Off Windows the file's own mode protects it from its first byte and
-the write goes straight to its folder; ~/.claude is no longer chmodded to
-0700.
+No blank to hand (none made yet, the step ahead failed or ran past its
+wait, every blank older than ten minutes, or a blank was changed after it
+was proved, which also drops every blank and forgets the staging folder's
+proof): a token file is not written. The writer gets a fixed reason and
+logs it with the file's name, every time, and the session starts without
+that file: its status line takes file delivery (no address file), the hooks
+are left out of its settings, an MCP config with the app's server in it is
+removed. A
+failed batch is not tried again for two minutes. A write with no secret in
+it (a kept session's empty status line file, settings before the hooks are
+in, an MCP config with no server) still goes straight to its path, and logs
+nothing. Off Windows the file's own mode protects it from its first byte
+and the write goes straight to its folder; ~/.claude is no longer chmodded
+to 0700. Before main arms the work ahead (start-off-thread.ts, set by
+index.ts armSpawnFoldersAhead; unit tests that drive a writer alone) the
+writers behave as before.
 
-The spawn's other main-thread icacls in the same family went too: once main
-has armed the step ahead, ensureCanvasPlugin no longer rebuilds the canvas
-plugin's tree on the main thread (six folders, twelve icacls runs) when it is
-not ready; it starts the rebuild off the thread and that one session launches
-without the plugin (canvas-plugin.ts rebuildCanvasPluginOffThreadOnly).
+The spawn's other main-thread icacls went too, once main has armed it:
+- ensureCanvasPlugin no longer rebuilds the canvas plugin's tree on the main
+  thread (six folders, twelve runs) when it is not ready; it starts the
+  rebuild off the thread and that session launches without the plugin. The
+  line saying so is logged at most once a minute, with a count (the spawn
+  path does not pass a session id here, and pty-manager.ts is in the SSH
+  statusline blast radius).
+- A profile's own folders as a start refreshes them (account-profiles.ts
+  setupProfileLinks, buildHomeLinks) go through hardenProfileFolder: nothing
+  when the sign-in folder rule passed them this run or the memo knows them,
+  otherwise made owner-only off the thread while the start goes on.
+- The Ask Conductor help folder (help-workspace.ts) is made ready ahead,
+  off the thread, by pty:spawn (prepareHelpWorkspaceAhead, bounded wait);
+  at the start itself ensureHelpWorkspace refuses rather than harden or
+  rebuild on the main thread. The Ask Conductor mod's folder
+  (ask-conductor/ask-mod.ts ensureAskMod) not yet proven: that launch goes
+  without the mod and the folder is made owner-only off the thread.
 
 Files outside the lane's list, and why: hooks/session-hooks-writer.ts (it
 writes the same token-bearing settings file at the same start, injectHooks,
-and re-locked ~/.claude the same way); canvas/canvas-plugin.ts (the spawn's
-remaining main-thread icacls); hooks/session-token-files.ts (new, shared by
-both writers and the step ahead). Nothing in the SSH statusline blast radius
-is touched (pty-manager.ts is not).
-
-Left as it was: a profile's own folders are still hardened at the spawn
-(setupProfileLinks, pty-manager.ts); that is a pre-existing path, not in
-these reports, and in the SSH statusline blast radius. The comments of
-ipc/pty-handlers.ts still say the start waits for ~/.claude; its logic is
-unchanged.
+and re-locked ~/.claude the same way); canvas/canvas-plugin.ts,
+help-workspace.ts, ask-conductor/ask-mod.ts and account-profiles.ts (the
+start's remaining main-thread icacls); hooks/session-token-files.ts and
+start-off-thread.ts (new, shared by the writers and the step ahead).
+Nothing in the SSH statusline blast radius is touched (pty-manager.ts is
+not).
 
 ### Part 2, planning #580: the update's kept sessions ended by the start after an unfinished one
 
@@ -85,21 +115,28 @@ sessions and wrote the running mark (app-running.json) with reason update.
 The first start of beta.34 read it, and then rewrote the mark without its
 reason (session-helper/manager.ts start, writeMarker()) before it kept the
 five sessions for their tabs (keptAtStart). Keeping each one held its launch,
-which wrote its status file through the Part 1 re-lock on the main thread
-(4 killed runs, 20 s, per session): that start logged three setup lines and
-never got further; its queued log lines were lost when it was ended. The
-start after it waited about 20 s for the first one to let go of the
-single-instance lock, then read a mark with no reason, judged a crash, and
-ended all five kept sessions ("this start does not follow an app update").
+which wrote its status file through the Part 1 re-lock on the main thread:
+that start logged three setup lines and never got further. Inferred, not
+seen in a log (its queued lines were lost when it was ended): the same four
+killed icacls runs, about 20 s, for each kept session, as the freeze report
+of the later start shows for one. The start after it read a mark with no
+reason, judged a crash, and ended all five kept sessions ("this start does
+not follow an app update"). Also inferred, from the gap in the log's times:
+it first waited about 20 s for the first start to let go of the
+single-instance lock.
 
 Fix. A start that follows an update leaves the update's mark as it found it
-until it has kept the sessions, and the mark says update for as long as a
-session the update kept still waits for its tab, so a start that does not
-finish leaves the next start the same mark and the same kept records: that
-start keeps them for their tabs, and the tabs take them over. Once the last
-one is taken over or ended the mark is the usual one, so a crash from there
-reads as a crash. An update that does not start (reclaim) keeps update while
-a kept session still waits.
+until it has kept the sessions; then, for as long as a session the update
+kept still waits for its tab, the mark has the reason kept (not update). A
+start that does not finish leaves the next start the update's mark, or the
+kept mark, and the same kept records: that start keeps them for their tabs,
+and the tabs take them over. A start after a kept mark logs the crash it was
+("the app did not quit normally"), is not taken for one after an update (no
+restore notice of an update), and still keeps the waiting sessions for their
+tabs. Once the last one is taken over or ended the mark is the usual one, so
+a crash from there keeps nothing. An update that does not start (reclaim)
+writes kept again while a kept session still waits. A downgrade to beta.34
+reads a kept mark as a crash's, and ends those sessions, as beta.34 did.
 
 The 6.6 s stall logged during beta.33's exit for the update ("near icacls.exe
 on one folder"): it fell between "Launching installer" and the hand-over's
@@ -115,9 +152,13 @@ so this is explained by inference from the log, not reproduced.
 
 ### Review
 
+An independent review of the first build led to one fix round, folded into
+the design described above.
+
 ADR-009 note for planning #320: this lane touches credential file and folder
 hardening (per-session-settings.ts, session-hooks-writer.ts, the new
-session-token-files.ts, spawn-folders-ahead.ts, canvas-plugin.ts) and the
+session-token-files.ts and start-off-thread.ts, spawn-folders-ahead.ts,
+canvas-plugin.ts, help-workspace.ts, ask-mod.ts, account-profiles.ts) and the
 update hand-over (the running mark in session-helper/manager.ts). Both are
 security-sensitive paths; betas skip the adversarial pass by the owner's
 standing rule, and these go into the one pre-stable round.
