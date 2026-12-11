@@ -14,13 +14,13 @@ import React from 'react'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import type { HostMachineRef } from '../../utils/hostAccounts'
 import { CardGlyph, HarnessPill } from '../sidebar/Badges'
-import { harnessName, tabHarness, tabMachine, type KeepRunningTab } from '../KeepRunningDialog'
+import { harnessName, tabHarness, tabMachine, type WhereTab } from '../../utils/tabWhere'
 
 /** Where a session runs, as the where-chip draws it: this computer, SSH, or
  *  SSH Persistent (kept there in tmux or by the session helper). */
 export type WhereConn = 'local' | 'ssh' | 'pssh'
 
-export function whereConn(tab: Pick<KeepRunningTab, 'sessionType' | 'sshTmuxPersistent' | 'remoteVia'>): WhereConn {
+export function whereConn(tab: Pick<WhereTab, 'sessionType' | 'sshTmuxPersistent' | 'remoteVia'>): WhereConn {
   if (tab.sessionType !== 'ssh') return 'local'
   return tab.sshTmuxPersistent === true || tab.remoteVia === 'helper' ? 'pssh' : 'ssh'
 }
@@ -29,14 +29,14 @@ const CONN_SAY: Readonly<Record<WhereConn, string>> = { local: '', ssh: 'SSH', p
 
 /** The where-chip's hover and its name for a screen reader: the harness,
  *  the connection, the machine ("Claude Code, SSH Persistent, pi5"). */
-export function whereTitle(tab: KeepRunningTab, machine: string): string {
+export function whereTitle(tab: WhereTab, machine: string): string {
   return [harnessName(tabHarness(tab)), CONN_SAY[whereConn(tab)], machine].filter(Boolean).join(', ')
 }
 
 /** Where the dialog acts: the session's harness logo, its connection (SSH;
  *  with the link mark, in green, when it is kept there) and its machine by
  *  the machine's own name (Local on this computer). */
-export function WhereChip({ tab, testId }: { tab: KeepRunningTab; testId?: string }) {
+export function WhereChip({ tab, testId }: { tab: WhereTab; testId?: string }) {
   const machines = useHostAccountsStore((s) => s.machines)
   const harness = tabHarness(tab)
   const machine = tabMachine(tab, machines as readonly HostMachineRef[])
