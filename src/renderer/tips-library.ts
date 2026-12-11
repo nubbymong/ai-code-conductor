@@ -154,12 +154,30 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['memory.memory-page'],
     variants: {
       primary: {
-        shortText: 'Browse what your assistants remember about your projects',
+        shortText: 'See what Claude Code remembers, on every machine',
         title: 'Memory',
-        body: 'Claude Code writes **auto-memory** files to remember things across sessions: your preferences, past feedback, project context, references to external systems.\n\nClick the **Memory icon** in the sidebar to open the dashboard: a **KPI strip** (memories, projects, total size, stale entries, index health), an **activity chart** and **type donut** for the whole store, and a **ranked project list** with staleness dots and live-session chips.\n\nClick a project to drill in: a sortable memory table plus a sessions rail (live sessions jump straight to the terminal; recent sessions deep-link into Logs). Open any memory in the **reading drawer** to read it cleanly, write missing frontmatter, or delete it. **Search** finds a memory by its name, description, project or file name.\n\nWith Codex in use, each Codex account\'s own memories are listed below the projects under the account\'s name, read-only; search covers them too. Codex keeps memories off until you turn them on in Codex with **/memories**.',
+        body: 'Claude Code keeps **rules** (CLAUDE.md files) and **auto-memory** (notes it writes to remember things across sessions) for each project.\n\nClick the **Memory icon** in the sidebar for one tree of it: a card for **This computer** and one for each machine you added, read through its session helper. Each card has the **global rules**, shared by all your accounts, and a row for each project: its rules files, its notes, its memory index, the sessions running there now and the accounts they are on.\n\nOpen a project for its files: which notes the index names, and **Open**, **Reveal** or **Copy path** for each. **Search** finds any file by name.',
         actionLabel: 'Open Memory',
         actionTarget: 'memory',
         focusHint: 'Sidebar -- Memory icon (between Conductor MCP and Logs)',
+      },
+    },
+  },
+
+  {
+    id: 'tip.memory-index-meter',
+    category: 'memory',
+    complexity: 'intermediate',
+    priority: 60,
+    requires: ['memory.memory-page'],
+    variants: {
+      primary: {
+        shortText: 'The pie beside MEMORY.md is how full its loaded part is',
+        title: 'The memory index meter',
+        body: 'Claude Code loads only the first **200 lines** or **25 KB** of a project\'s **MEMORY.md** into each session. Anything past that is not read.\n\nOn the Memory page the small pie beside each project shows how much of that part is used: green, then yellow from 50%, then red from 90%, where it also says **Near limit**, or **Over limit** once it is past.\n\nNotes marked **Not in index** are files MEMORY.md does not name, so Claude Code finds them only by looking. Ask your session to tidy the index when the pie turns red.',
+        actionLabel: 'Open Memory',
+        actionTarget: 'memory',
+        focusHint: 'Memory page -- the pie in the MEMORY.md column',
       },
     },
   },
@@ -704,7 +722,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Your session output is logged locally',
         title: 'Session Activity Logging',
-        body: 'The Logs page, and the recent sessions on the Memory page, are powered by an index of **Claude\'s own conversation transcripts** (the files Claude Code already writes under `~/.claude/projects`), and the Logs page by **Codex\'s** too (the files Codex writes in each Codex account\'s sessions folder). Tokenomics reads transcripts through an index of its own, which the Index conversation logs setting does not change. The Conductor does not record terminal output itself.\n\n• The index is a local SQLite database in the app\'s data folder\n• It stays **100% local** -- never uploaded or transmitted\n• Turning off "Index conversation logs" in Settings only stops the index (at once, sessions already running too; turning it on applies to sessions started after); your conversations stay in their own files either way\n\nTo clean up: Settings → General → Clear index (removes the app\'s index only, never your conversations).',
+        body: 'The Logs page is powered by an index of **Claude\'s own conversation transcripts** (the files Claude Code already writes under `~/.claude/projects`), and by **Codex\'s** too (the files Codex writes in each Codex account\'s sessions folder). Tokenomics reads transcripts through an index of its own, which the Index conversation logs setting does not change. The Conductor does not record terminal output itself.\n\n• The index is a local SQLite database in the app\'s data folder\n• It stays **100% local** -- never uploaded or transmitted\n• Turning off "Index conversation logs" in Settings only stops the index (at once, sessions already running too; turning it on applies to sessions started after); your conversations stay in their own files either way\n\nTo clean up: Settings → General → Clear index (removes the app\'s index only, never your conversations).',
       },
     },
   },

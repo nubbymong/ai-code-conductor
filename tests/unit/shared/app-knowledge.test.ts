@@ -684,7 +684,8 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(tip('tip.vision-system').shortText).toBe('Give your agent a browser to drive')
     expect(tip('tip.vision-system').body).toMatch(/gives your Claude and Codex sessions a real browser they can control/)
     expect(tip('tip.vision-system').body).not.toMatch(/gives Claude a real browser|that Claude can drive|showing Claude/)
-    expect(tip('tip.memory-visualiser').shortText).toBe('Browse what your assistants remember about your projects')
+    // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory, on every machine.
+    expect(tip('tip.memory-visualiser').shortText).toBe('See what Claude Code remembers, on every machine')
     expect(tip('tip.cloud-agents').shortText).toBe('Dispatch an agent to work in the background')
     expect(TIPS_LIBRARY.find((t) => t.variants.primary.title === 'Codex Sessions')!.variants.primary.body).toMatch(/The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too./)
     expect(tip('tip.cloud-agents').body).toMatch(/runs headless agents on Claude Code or Codex in the background/)
@@ -698,7 +699,10 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(readme).toMatch(/Ask Conductor opens a real session, on Claude Code or Codex,/)
     expect(readme).not.toMatch(/review what Claude built|giving Claude eighteen|dispatch headless Claude|notices when Claude Code updates|straight into Claude|sends a prompt to Claude|driven by Claude's own hooks/)
     expect(readme).toMatch(/notices when Claude Code or Codex updates/)
-    expect(readme).toMatch(/each Codex account's own memories/)
+    // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory only;
+    // the dashboard's KPI strip, reading drawer and Codex accounts' list are gone.
+    expect(readme).toMatch(/Codex accounts' own memories are not on this page/)
+    expect(readme).not.toMatch(/KPI strip|reading drawer|write missing frontmatter|each Codex account's own memories/)
     expect(readme).toMatch(/Your agent, Claude or Codex, renders a design mockup/)
   })
 
@@ -719,7 +723,13 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(said).toMatch(/removes them when you turn Codex or the built-in tools off/)
     expect(said).toMatch(/notes that folder's path, and nothing else, in a small file in its own data folder/)
     expect(said).not.toMatch(/developer instructions|the app writes nothing there/)
-    expect(privacy).toMatch(/\*\*The Memory page and Debug Logging read each Codex account's own folders\.\*\*/)
+    // 2.1.3-beta.34 (lane MB): the Memory page v2 reads Claude Code's memory only,
+    // and no longer reads the Logs index.
+    expect(privacy).toMatch(/\*\*Debug Logging reads each Codex account's own folders\.\*\*/)
+    expect(said).toMatch(/The Memory page reads Claude Code's memory and rules/)
+    expect(said).toMatch(/never a note's name or a file's text/)
+    expect(said).toMatch(/the time the Memory page last read each machine/)
+    expect(said).not.toMatch(/Memory page's recent sessions|The Memory page and Debug Logging|memory files Codex keeps/)
     expect(privacy).toMatch(/A cloud agent works the same way/)
   })
 })

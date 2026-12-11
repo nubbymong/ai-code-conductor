@@ -57,7 +57,7 @@ The Conductor indexes Claude's own transcripts, and a local Codex session's own 
 
 ## Memory — catch the drift before it costs you context
 
-A dashboard over Claude's auto-memory across every project. A KPI strip — memories, projects, total size, stale-over-30-days, index health — and charts summarise the store; a ranked project list shows staleness, index warnings and live-session activity. Drill into any project for a sortable table, open a memory in the **reading drawer** to read it cleanly, write missing frontmatter, or delete it. Search finds a memory by its name, description, project or file name. With Codex in use, each Codex account's own memories are listed below, under the account's name, read-only.
+One tree of Claude Code's memory and rules, with a card for each machine: **This computer**, then each machine you added, read through its session helper (counts and sizes only). Each card has the **global rules**, shared by all your accounts, and a row for each project: its rules files (AGENTS.md says *Not loaded* where the CLAUDE.md beside it does not import it), its notes, its **MEMORY.md** as a small pie against the part Claude Code loads (the first 200 lines or 25 KB), the sessions running there now and the accounts they are on. A project whose folder has moved or gone says *Left behind*. Open a project for its files and which notes MEMORY.md names; on This computer each file has **Open**, **Reveal** and **Copy path**, and a note has **Delete**. **Search** finds any file by name. Codex accounts' own memories are not on this page.
 
 ## Insights — what actually happened, across every account
 

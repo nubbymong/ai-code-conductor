@@ -894,6 +894,13 @@ const SPECS = {
     values: [FOLDER, HASH],
     text: join(['N=$1; D=$2; I=$3; F=$4; H=$5', ...CHECKS, ...LAUNCH, 'exec "$P" tools']),
   },
+  /** 2.1.3-beta.34 (lane MB): `aicc-helper memory`, through the launcher:
+   *  one line of JSON, Claude Code's memory and rules there as counts and
+   *  sizes (memory-remote.ts readMemoryLine). It only reads. */
+  memory: {
+    values: [FOLDER, HASH],
+    text: join(['N=$1; D=$2; I=$3; F=$4; H=$5', ...CHECKS, ...LAUNCH, 'exec "$P" memory']),
+  },
   /** `aicc-helper selftest --nonce <N>`, through the launcher: its result line
    *  carries this exec's nonce. */
   selftest: {

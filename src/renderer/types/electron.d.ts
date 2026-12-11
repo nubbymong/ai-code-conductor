@@ -903,6 +903,8 @@ export interface ElectronAPI {
       prepare: (configId: string) => Promise<import('../../shared/remote-machines').RemoteConsent>
       add: (token: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
       check: (did: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
+      /** 2.1.3-beta.34 (lane MB): the Memory page's reading of the machine, through its session helper. */
+      memory: (did: string) => Promise<import('../../shared/memory-map').RemoteMemoryAnswer>
       /** 2.1.3-beta.20 section 3.1.8: Remove signs out the accounts signed in there first; `forget` (a machine that does not answer) only forgets it. */
       remove: (did: string, opts?: import('../../shared/remote-machines').RemoteRemoveOptions) => Promise<import('../../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.19 section 1.2: the sessions the helper keeps, End of one on a card, End of a tab's own. */
@@ -972,8 +974,10 @@ export interface ElectronAPI {
     scan: () => Promise<import('../../shared/types').MemoryScanResult>
     read: (filePath: string) => Promise<string>
     delete: (filePath: string) => Promise<void>
-    writeFrontmatter: (filePath: string, frontmatter: { name?: string; description?: string; type?: string }) => Promise<void>
-    recentSessions: (projectDir: string) => Promise<Array<{ sessionId: string; lastActive: number }>>
+    /** 2.1.3-beta.34 (lane MB): the Memory page's reading of this computer; Open and Reveal of a path it listed. */
+    map: () => Promise<import('../../shared/memory-map').LocalMemoryAnswer>
+    open: (filePath: string) => Promise<boolean>
+    reveal: (filePath: string) => Promise<boolean>
   }
   shell: {
     openExternal: (url: string) => Promise<void>

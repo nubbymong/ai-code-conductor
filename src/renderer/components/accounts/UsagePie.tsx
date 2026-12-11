@@ -24,14 +24,15 @@ const clamp = (n: number) => (Number.isFinite(n) ? Math.max(0, Math.min(100, n))
 
 /** `used`: the share used, 0 to 100 (null: not known, an empty grey plate).
  *  `label`: its words ("Weekly 20% used"), its accessible name; without
- *  one it is a picture only, beside words that say it. */
-export function UsagePie({ used, band, label, testId = 'accounts-pie' }: { used: number | null; band: PieBand; label?: string; testId?: string }) {
+ *  one it is a picture only, beside words that say it. `size`: its side in
+ *  pixels (2.1.3-beta.34: the Memory page's index meter draws it at 18). */
+export function UsagePie({ used, band, label, testId = 'accounts-pie', size = PIE_PX }: { used: number | null; band: PieBand; label?: string; testId?: string; size?: number }) {
   const share = used === null ? 0 : clamp(used)
   const c = PIE_COLOUR[band]
   return (
     <svg
-      width={PIE_PX}
-      height={PIE_PX}
+      width={size}
+      height={size}
       viewBox="0 0 32 32"
       {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
       focusable="false"

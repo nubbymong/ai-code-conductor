@@ -76,6 +76,7 @@ pub const HELPER_COMMANDS: &[&str] = &[
     "clip",
     "wait",
     "tools",
+    "memory",
     "__console-parent",
     "__echo",
     "__close-check",

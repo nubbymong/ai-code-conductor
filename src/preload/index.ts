@@ -963,6 +963,8 @@ export interface ElectronAPI {
       prepare: (configId: string) => Promise<import('../shared/remote-machines').RemoteConsent>
       add: (token: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
       check: (did: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
+      /** 2.1.3-beta.34 (lane MB): the Memory page's reading of the machine, through its session helper. */
+      memory: (did: string) => Promise<import('../shared/memory-map').RemoteMemoryAnswer>
       /** 2.1.3-beta.20 section 3.1.8: Remove signs out the accounts signed in there first; `forget` (a machine that does not answer) only forgets it. */
       remove: (did: string, opts?: import('../shared/remote-machines').RemoteRemoveOptions) => Promise<import('../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.19 section 1.2: the sessions the helper keeps, End of one on a card, End of a tab's own. */
@@ -1032,8 +1034,10 @@ export interface ElectronAPI {
     scan: () => Promise<import('../shared/types').MemoryScanResult>
     read: (filePath: string) => Promise<string>
     delete: (filePath: string) => Promise<void>
-    writeFrontmatter: (filePath: string, frontmatter: { name?: string; description?: string; type?: string }) => Promise<void>
-    recentSessions: (projectDir: string) => Promise<Array<{ sessionId: string; lastActive: number }>>
+    /** 2.1.3-beta.34 (lane MB): the Memory page's reading of this computer; Open and Reveal of a path it listed. */
+    map: () => Promise<import('../shared/memory-map').LocalMemoryAnswer>
+    open: (filePath: string) => Promise<boolean>
+    reveal: (filePath: string) => Promise<boolean>
   }
 }
 
@@ -1617,6 +1621,8 @@ const electronAPI: ElectronAPI = {
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_ADD, token),
       check: (did: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_CHECK, did),
+      memory: (did: string): Promise<import('../shared/memory-map').RemoteMemoryAnswer> =>
+        ipcRenderer.invoke(IPC.MACHINES_REMOTE_MEMORY, did),
       remove: (did: string, opts?: import('../shared/remote-machines').RemoteRemoveOptions): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         opts === undefined ? ipcRenderer.invoke(IPC.MACHINES_REMOTE_REMOVE, did) : ipcRenderer.invoke(IPC.MACHINES_REMOTE_REMOVE, did, opts),
       sessions: (): Promise<import('../shared/remote-machines').RemoteSessionsState> =>
@@ -1688,9 +1694,9 @@ const electronAPI: ElectronAPI = {
     scan: () => ipcRenderer.invoke(IPC.MEMORY_SCAN),
     read: (filePath: string) => ipcRenderer.invoke(IPC.MEMORY_READ, filePath),
     delete: (filePath: string) => ipcRenderer.invoke(IPC.MEMORY_DELETE, filePath),
-    writeFrontmatter: (filePath: string, frontmatter: { name?: string; description?: string; type?: string }) =>
-      ipcRenderer.invoke(IPC.MEMORY_WRITE_FRONTMATTER, filePath, frontmatter),
-    recentSessions: (projectDir: string) => ipcRenderer.invoke(IPC.MEMORY_RECENT_SESSIONS, projectDir),
+    map: () => ipcRenderer.invoke(IPC.MEMORY_MAP),
+    open: (filePath: string) => ipcRenderer.invoke(IPC.MEMORY_OPEN, filePath),
+    reveal: (filePath: string) => ipcRenderer.invoke(IPC.MEMORY_REVEAL, filePath),
   },
   shell: {
     openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url),

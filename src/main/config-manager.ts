@@ -33,6 +33,9 @@ const CONFIG_FILES = {
   excalidraw: 'excalidraw.json',
   // The browser pane's saved favourites and per-config home pages (item 26).
   browser: 'browser.json',
+  // 2.1.3-beta.34 (lane MB): when the Memory page last read each machine
+  // (renderer memory-read-times.ts): a machine id and a time, nothing more.
+  memoryReads: 'memory-reads.json',
 } as const
 
 export type ConfigKey = keyof typeof CONFIG_FILES
