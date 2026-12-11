@@ -97,15 +97,36 @@ const readRows = (): Promise<Rows> => page().evaluate(() => (window as never as 
 
 /** The app's own service rows, as it reads them once they have settled, with
  *  the session helper's row in this state: that row decides This computer's
- *  card. Answered for the panel's first read and sent as an update, as main
- *  sends one when a row changes. */
+ *  card. Answered for the panel's first read, and kept in every update main
+ *  sends after it (main sends the rows again whenever a figure moves, so the
+ *  other rows stay live); one is sent at once. */
 async function serviceRows(helper: 'listening' | 'stopped'): Promise<void> {
   await expect.poll(async () => (await readRows()).services.filter((r) => r.state === 'starting' || r.state === 'restarting').map((r) => r.id), { timeout: 45_000 }).toEqual([])
   const snap = await readRows()
   const rows = { ...snap, services: snap.services.map((r) => (r.id === 'helper' ? { ...r, state: helper } : r)) }
   await answer({ 'serviceHealth:get': rows })
+  await ctx!.app.evaluate(({ BrowserWindow }, state) => {
+    const g = globalThis as unknown as { svcHelperState?: string }
+    g.svcHelperState = state
+    for (const w of BrowserWindow.getAllWindows()) {
+      const wc = w.webContents as unknown as { send: (channel: string, ...args: unknown[]) => void; svcKept?: boolean }
+      if (wc.svcKept) continue
+      const sendOn = wc.send.bind(wc)
+      wc.send = (channel: string, ...args: unknown[]) => {
+        const p = args[0] as { services?: Array<{ id: string }> } | undefined
+        if (channel === 'serviceHealth:update' && p && Array.isArray(p.services)) {
+          args[0] = { ...p, services: p.services.map((r) => (r.id === 'helper' ? { ...r, state: g.svcHelperState } : r)) }
+        }
+        sendOn(channel, ...args)
+      }
+      wc.svcKept = true
+    }
+  }, helper)
   await send('serviceHealth:update', rows)
 }
+
+/** The pointer off the panel, so a shot shows no hover. */
+const away = (): Promise<void> => page().mouse.move(2, 2)
 
 const SID_1 = 'pt' + 'a'.repeat(30)
 const SID_2 = 'pt' + 'b'.repeat(30)
@@ -166,6 +187,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await expect(panel().locator('.svc-exp')).toHaveCount(0)
     await expect(panel().locator('.svc-use')).toHaveCount(0)
     await expect(panel().locator('[data-testid="svc-main-scroll"]')).toHaveCount(1)
+    await away()
     await page().waitForTimeout(500)
     await panel().screenshot({ path: path.join(OUT, 'services-simple.png') })
     record('simple', { chevrons: 0 })
@@ -185,6 +207,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     for (const part of ['total', 'main', 'window']) await expect(panel().locator(`[data-testid="svc-app-usage-app-${part}"] [data-cell="mem"]`)).toHaveText(/\d/)
     const rows = await use.locator('.svc-use-r').evaluateAll((els) => els.map((e) => Array.from(e.children).map((c) => (c.textContent ?? '').trim())))
     expect(rows.map((r) => r[0])).toEqual(['AICC app', 'main', 'window', 'GPU'])
+    await away()
     await page().waitForTimeout(500)
     await panel().screenshot({ path: path.join(OUT, 'services-app-usage.png') })
     record('app-usage', rows)
@@ -198,6 +221,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await expect(use).toHaveAttribute('data-read', '', { timeout: 10_000 })
     const rows = await use.locator('.svc-use-r').evaluateAll((els) => els.map((e) => Array.from(e.children).map((c) => (c.textContent ?? '').trim())))
     expect(rows).toEqual([['Helper', '0.3%', '76 MB'], ['Sessions', '6.6%', '1.4 GB'], ['App Dev', '6.4%', '1.2 GB'], ['Docs', '0.2%', '210 MB']])
+    await away()
     await page().waitForTimeout(500)
     await panel().screenshot({ path: path.join(OUT, 'services-machine-usage.png') })
     record('machine-usage', rows)
@@ -212,9 +236,11 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     expect(first.height).toBeGreaterThan(first.client)
     // The panel itself does not scroll: its head stays.
     expect(await panel().evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+    await away()
     await panel().screenshot({ path: path.join(OUT, 'services-short.png') })
     await sc.evaluate((el) => { el.scrollTop = el.scrollHeight })
     await expect.poll(async () => (await measure()).more, { timeout: 5_000 }).toBe(false)
+    await away()
     await page().waitForTimeout(300)
     await panel().screenshot({ path: path.join(OUT, 'services-short-end.png') })
     // Closed, scrolled to the top, and opened again: the card is brought into view.
@@ -258,6 +284,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await page().waitForTimeout(300)
     await expect(chevron).toHaveAttribute('aria-expanded', 'false')
     await expect(panel().locator('[data-testid="svc-helper-this-computer-usage"]')).not.toHaveAttribute('data-reading', '')
+    await away()
     await page().waitForTimeout(500)
     await panel().screenshot({ path: path.join(OUT, 'services-chevron-off.png') })
     await panel().locator('[data-testid="services-view-simple"]').click()
