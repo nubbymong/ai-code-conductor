@@ -35,6 +35,7 @@ import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
 import { listenForHelperUpdates } from '../utils/helperUpdate'
+import { listenForHeldLinks } from '../utils/heldLink'
 import { heldBackStyle, isStartAwaited, linkAtStart, noteOutputBeforeLanding, noteStartAnswered, noteStartIssued, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
 import { signInBannerText, signInTabStartsClaude } from '../utils/signInBanner'
@@ -694,6 +695,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // 2.1.3-beta.32 (lane L15; planning #566): and the one for main's word on
     // a tab's session helper update (utils/helperUpdate.ts).
     listenForHelperUpdates()
+    // 2.1.3-beta.34 (Restart session v2): and the one for each held tab's
+    // link on this computer, which draws its Reconnect (utils/heldLink.ts).
+    listenForHeldLinks()
 
     let term: Terminal | null = null
     let fitAddon: FitAddon | null = null

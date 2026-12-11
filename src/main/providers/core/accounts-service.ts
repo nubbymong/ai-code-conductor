@@ -47,7 +47,7 @@ import type {
   ResolveConflictRequest, SetReviewerDefaultRequest, ReviewerChoice, ReviewRefusalView, ReviewReadinessView, ProviderLaunchRefusal,
   ProviderAccountUsageView, ProviderUsageStreamResult, AuthRealm, SignInAgainResult, SignInPhase, ProviderAccount,
 } from '../../../shared/providers'
-import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, ExternalDefaultRealmSpec, RealmRef, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders } from './package'
+import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders } from './package'
 import type { AccountRegistryStore, StoreResult } from './account-registry-store'
 import type { ConsumerLeaseRegistry, AccountLease, LaunchLeaseKind } from './consumer-leases'
 import { LAUNCH_LEASE_KINDS } from './consumer-leases'
@@ -1041,6 +1041,14 @@ export class AccountsService {
       this.inUseTimer = null
     }
     if (moved) this.changed()
+  }
+
+  /** 2.1.3-beta.34 (Restart session v2, D4): the install discovery last
+   *  resolved (the one sessions run), for a restart's install step on this
+   *  computer. Main only: its path is never sent to the renderer. */
+  installedCli(providerId: ProviderId): InstalledCli {
+    const executable = this.installations.get(providerId)?.executable
+    return executable ? { executable } : {}
   }
 
   /** The provider's recipes for this platform, for the install discovery

@@ -144,6 +144,13 @@ function Icon({ notice }: { notice: TabNotice }) {
       </svg>
     )
   }
+  if (notice.icon === 'up') {
+    return (
+      <svg {...common} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" data-icon="up">
+        <path d="M8 13V3.5M3.8 7.6L8 3.4l4.2 4.2" />
+      </svg>
+    )
+  }
   if (notice.tone === 'ok') {
     return (
       <svg {...common} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" data-icon="ok">
@@ -245,6 +252,12 @@ function NoticeMenu({ notice, trigger, onClose, onDismiss }: {
 
   return createPortal(
     <div ref={menuRef} role="menu" aria-label={TOAST_WORDS.menuLabel} className="tab-toast-menu" style={style} onKeyDown={onMenuKey} data-testid="tab-toast-menu">
+      {/* 2.1.3-beta.34 (Restart session v2): the notice's own items first. */}
+      {(notice.menu ?? []).map((item, i) => (
+        <button key={i} type="button" role="menuitem" tabIndex={-1} className="tab-toast-mi" onClick={() => { onClose(false); item.run() }} data-testid="tab-toast-menu-item">
+          {item.label}
+        </button>
+      ))}
       <button type="button" role="menuitem" tabIndex={-1} className="tab-toast-mi" onClick={copy} data-testid="tab-toast-copy">
         {copied ? TOAST_WORDS.copied : TOAST_WORDS.copyLine}
       </button>
@@ -524,6 +537,7 @@ export function TabToast({ sessionId }: { sessionId: string }) {
                 <Icon notice={drawn} />
                 <span className="tab-toast-t" data-testid="tab-toast-text">{words.text}</span>
                 {words.hint && words.hint.length > 0 && <Hint hint={words.hint} />}
+                {drawn.where && <span className="tab-toast-where" data-testid="tab-toast-where">{drawn.where}</span>}
                 {(drawn.action || drawn.copy !== undefined) && (
                   <span className="tab-toast-cap" data-testid="tab-toast-actions">
                     {drawn.action && (

@@ -1892,6 +1892,15 @@ async function rc1Restart(page: Page): Promise<void> {
   const restart = page.locator('button[title="Restart session"]').first()
   await expect(restart, 'no Restart on the tab\'s status strip').toBeVisible({ timeout: 10_000 })
   await restart.click()
+  await confirmRestart(page)
+}
+
+/** 2.1.3-beta.34 (Restart session v2): every press of Restart opens its
+ *  warning first, and only the warning's Restart restarts. */
+async function confirmRestart(page: Page): Promise<void> {
+  const go = page.locator('[data-testid="restart-warning-restart"]')
+  await expect(go, 'no Restart in the Restart session warning').toBeVisible({ timeout: 10_000 })
+  await go.click()
 }
 
 /** A canvas decision for tab `id`, filed as the canvas files one (E15's way): the render, then the approval's marker line. */
@@ -2431,8 +2440,9 @@ async function directPhase(held: boolean): Promise<void> {
     const restart = page.locator('button[title="Restart session"]').first()
     await expect(restart, 'no Restart on the tab\'s status strip').toBeVisible({ timeout: 10_000 })
     from = directLines.length
-    pressed = Date.now()
     await restart.click()
+    pressed = Date.now()
+    await confirmRestart(page)
     starts.push(await directStartOf(page, id, i, from, pressed, i <= DIRECT_STARTS ? 'direct' : 'powershell', holderHooks))
   }
   await openSession(page, DIRECT.label)

@@ -428,8 +428,16 @@ export const CLAUDE_NOT_READY_WORDS: Readonly<Record<ClaudeNotReadyWhy, string>>
 /** planning #498: Claude Code's notice that it installed an update of itself,
  *  which applies once it is started again ("Update installed", a separator,
  *  "/restart to apply" or "Restart to apply"), in any case and with the row
- *  wrapped where a narrow pane cuts it. */
-const UPDATE_INSTALLED_RE = /\bupdate installed\b[^a-z0-9]{1,8}restart to apply\b/i
+ *  wrapped where a narrow pane cuts it. 2.1.3-beta.34 (Restart session v2,
+ *  D7): and its other wording, "Restart to update", on its own or after
+ *  "Update installed" or "Update available" (the owner's second screen). */
+const UPDATE_INSTALLED_RE = /\bupdate (?:installed|available)\b[^a-z0-9]{1,8}\/?restart to (?:apply|update)\b|\brestart to update\b/i
+
+/** 2.1.3-beta.34 (Restart session v2, D3): Claude Code's footer count of the
+ *  work it runs in the background ("2 background tasks", "1 background
+ *  agent", "3 shells"), and the wait for background agents near its prompt. */
+const BACKGROUND_COUNT_RE = /\b(\d{1,3}) (?:background (?:tasks?|agents?|shells?)|shells?|bash(?:es)?)\b/i
+const BACKGROUND_WAIT_RE = /\bwaiting for (\d{1,3}) background agents? to finish\b/i
 
 /**
  * planning #498: whether Claude Code's screen shows that it installed an
@@ -446,6 +454,24 @@ export function claudeUpdateInstalled(lines: readonly ScreenRow[] | null | undef
   if (!box) return false
   const footer = lines.slice(box.bottom + 1, box.bottom + 1 + MAX_FOOTER_ROWS).filter((l) => FOOTER_ROW_RE.test(l.text)).map((l) => l.text.trim())
   return UPDATE_INSTALLED_RE.test(footer.join(' ').replace(/\s+/g, ' '))
+}
+
+/**
+ * 2.1.3-beta.34 (Restart session v2, D3): how many background tasks Claude
+ * Code's screen says it runs, read only in its footer (the rows under the
+ * prompt box, as claudeUpdateInstalled reads them) and in the rows just
+ * above the box (its wait for background agents); 0 where it says none, or
+ * no prompt box is drawn. A restart ends them, so the warning names them.
+ */
+export function claudeBackgroundTasks(lines: readonly ScreenRow[] | null | undefined): number {
+  if (!lines || lines.length === 0) return 0
+  const box = promptBox(lines)
+  if (!box) return 0
+  const footer = lines.slice(box.bottom + 1, box.bottom + 1 + MAX_FOOTER_ROWS).filter((l) => FOOTER_ROW_RE.test(l.text)).map((l) => l.text.trim()).join(' ').replace(/\s+/g, ' ')
+  const near = lines.slice(Math.max(0, box.top - BUSY_ROWS_ABOVE), box.top).map((l) => l.text.trim()).join(' ').replace(/\s+/g, ' ')
+  const counted = BACKGROUND_COUNT_RE.exec(footer)
+  const waited = BACKGROUND_WAIT_RE.exec(near) ?? BACKGROUND_WAIT_RE.exec(footer)
+  return Math.max(counted ? Number(counted[1]) : 0, waited ? Number(waited[1]) : 0)
 }
 
 /** How many of Claude Code's image placeholders ("[Image #N]") a prompt's

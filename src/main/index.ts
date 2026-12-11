@@ -104,6 +104,7 @@ import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
 import { createServiceRegistry } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handlers'
+import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
 import { registerCodexReviewHandlers } from './ipc/codex-review-handlers'
 import { registerExeHandlers, stopAllCapturedRuns } from './ipc/exe-handlers'
 import { registerRegistryHandlers } from './ipc/registry-handlers'
@@ -947,6 +948,8 @@ if (!gotTheLock) {
     registerNotesHandlers()
     registerVisionHandlers(getWindow)
     registerProviderAccountsHandlers(getWindow, getAccountsService)
+    // 2.1.3-beta.34 (Restart session v2): the harnesses' update readings and a restart's install step.
+    registerProgramUpdateHandlers(getWindow, getAccountsService)
     registerCodexReviewHandlers()
     registerExeHandlers()
     registerChannelHandlers()

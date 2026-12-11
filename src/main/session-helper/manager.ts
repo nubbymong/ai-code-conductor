@@ -151,7 +151,7 @@ import { bundledConptyFailed } from '../bundled-conpty'
 import { spawnEndingConsoleHost } from '../console-host-end'
 import { processGone } from '../process-alive'
 import { HolderConnection, type ConnectionOptions } from './connection'
-import { HelperPty, NothingStartedError, type HelperPtyDriver, type RedrawWay } from './helper-pty'
+import { HelperPty, NothingStartedError, type HandReconnect, type HelperPtyDriver, type RedrawWay } from './helper-pty'
 import {
   APP_CAP,
   APP_PTY_ID_RE,
@@ -987,6 +987,26 @@ export class SessionHelperManager implements MachinesSource {
   /** True while a new agent session goes through the helper. */
   routesAgents(): boolean {
     return this.agentsOn && !this.quitting && !this.updating
+  }
+
+  /**
+   * 2.1.3-beta.34 (the approved "Restart session" mockup v2): the status
+   * line's Reconnect on the tab `appPtyId` on this computer
+   * (ipc/pty-handlers.ts). Its terminal, waiting with its link off, attaches
+   * again to the session its holder kept, from the last byte seen
+   * (HelperPty.reconnectByHand); nothing is ended and nothing starts. A tab
+   * started again while its earlier terminal still ends has both under the
+   * same id: the one that answers best is said.
+   */
+  reconnectTab(appPtyId: string): HandReconnect {
+    let answer: HandReconnect = 'gone'
+    for (const w of this.live.values()) {
+      if (w.label !== appPtyId) continue
+      const a = w.reconnectByHand()
+      if (a === 'started') return a
+      if (a === 'linked') answer = a
+    }
+    return answer
   }
 
   /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-session store

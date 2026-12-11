@@ -163,6 +163,29 @@ export interface ProviderSetupOperations {
    *  picker's list, and Sentinel's). It runs only the executable discovery
    *  last proved, in no account's folder. */
   modelCatalogue?(opts?: { signal?: AbortSignal }): Promise<ModelCatalogueResult>
+  /** 2.1.3-beta.34 (the approved "Restart session" mockup v2, D4): the
+   *  install step a restart runs on this computer while an update is
+   *  waiting. Absent: the CLI installs its own update, and a restart applies
+   *  it with no install step (Claude Code). */
+  readonly update?: ProviderLocalUpdate
+}
+
+/** 2.1.3-beta.34 (Restart session v2, D4 and D7): a CLI's update on this
+ *  computer. Nothing here runs a shell: the argv is run as it is. */
+export interface ProviderLocalUpdate {
+  /** The newest stable release its publisher has out, read from the
+   *  network; null when it did not read. */
+  latestRelease?(): Promise<string | null>
+  /** The updater's argv for the install discovery resolved, to `version`
+   *  (a plain release number, shared/program-update.ts safeUpdateVersion);
+   *  refused, with its state, for an install it has no updater for, or a
+   *  version that is not a release. argv[0] is a program name or an
+   *  absolute path. */
+  argv(platform: CapabilityPlatform, installed: InstalledCli, version: string): readonly string[] | { refused: string }
+  /** True where the running program's file is locked while it runs, so its
+   *  session ends before the step (and a failed step starts it again on the
+   *  version that is there). */
+  endsFirst(platform: CapabilityPlatform): boolean
 }
 
 export interface AuthLoginInput {

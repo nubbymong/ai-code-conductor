@@ -1295,8 +1295,8 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Pick up an earlier Codex conversation',
         title: 'Restart a Codex Session',
-        body: 'A Codex session\'s header has a **Restart** menu with two choices:\n\n• **Restart** -- carries on with the same conversation, or starts a new one if the session had none yet\n• **Restart and pick a conversation** -- lists its recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one\n\nOn another machine (a preview, off by default), Restart and pick a conversation opens Codex\'s own list there instead, and a session whose Connection is SSH Persistent has only **Restart**: it opens again the session its machine keeps.\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
-        focusHint: 'Codex session header -- Restart',
+        body: 'A Codex session\'s header has a caret with **Pick a conversation**: after the same Restart warning, it lists its recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one. **Restart** in the status line carries on with the same conversation, or starts a new one if the session had none yet.\n\nOn another machine (a preview, off by default), **Pick a conversation** opens Codex\'s own list there instead, and a session whose Connection is SSH Persistent has no such choice: its machine keeps the session it is on.\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
+        focusHint: 'Codex session header -- the caret beside its name',
       },
     },
   },
@@ -1853,10 +1853,10 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 23,
     variants: {
       primary: {
-        shortText: 'Apply a CLI update on another machine',
-        title: 'Restart the CLI on Its Machine',
-        body: 'A Claude Code or Codex session that runs on a Linux machine through the session helper (a preview, off by default) has a **Restart** menu in its status strip. **Restart** restarts the tab as before: an SSH Persistent tab attaches to its session there again, as it runs. **Restart Claude Code on** the machine (or **Restart Codex**) ends that program on the machine and starts it again on the same conversation, with the tab\'s account, folder and partner terminal kept, so an update it installed there applies.\n\nWhen Claude Code there shows **Update installed** and restart to apply, the strip offers it in one click. The machine\'s bar on the **Machines** page names, under **Software**, the versions its last Check found.',
-        focusHint: 'A tab through the session helper -- the Restart menu at the right of its status strip',
+        shortText: 'Apply a CLI update, here or on another machine',
+        title: 'Restart to Update',
+        body: '**Restart**, at the right of every session\'s status line, ends Claude Code or Codex where it runs and starts it again on the same conversation, with the tab\'s account, folder and partner terminal kept. When an update is waiting it says so beside it, and installs it first, where the session runs: on this computer, or on its machine through the session helper (a preview, off by default).\n\nEvery press opens a short warning first. **Tell session** asks a busy session to wrap up; nothing restarts until you press **Restart**.\n\nA tab whose machine keeps its session also has **Reconnect**, which attaches to that session again, as it runs.',
+        focusHint: 'Any session -- Restart, at the right of its status line',
       },
     },
   },

@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel, ptyUsualPathNoteChannel } from '../shared/ipc-channels'
 import { REMOTE_USUAL_PATH_NOTE_MAX } from '../shared/remote-machines'
 import { readHelperUpdateNotice } from '../shared/helper-update'
+import { readHeldLinkWord, readHeldReconnectAnswer, type HeldLinkWord, type HeldReconnectAnswer } from '../shared/held-link'
 import { randomId } from '../shared/id'
 import { isIpcStreamEnd, IPC_STREAM_END_WAIT_MS } from '../shared/ipc-stream'
 import type { HookEvent, HooksGatewayStatus } from '../shared/hook-types'
@@ -335,9 +336,27 @@ export interface ElectronAPI {
      *  it again on its own (utils/heldTerminalLost.ts). One channel for every
      *  terminal; only an id of text reaches the callback. */
     onHeldTerminalLost: (callback: (sessionId: string) => void) => () => void
+    /** 2.1.3-beta.34 (Restart session v2): a tab's own terminal on this
+     *  computer that the session helper holds says its link to its holder
+     *  (utils/heldLink.ts). One channel for every tab; only a word
+     *  readHeldLinkWord reads reaches the callback. */
+    onHeldLink: (callback: (word: HeldLinkWord) => void) => () => void
+    /** 2.1.3-beta.34 (Restart session v2): the status line's Reconnect on
+     *  such a tab whose link is off. Only the tab's id goes; its terminal
+     *  attaches again to the session its holder kept, and nothing is ended
+     *  or started. */
+    reconnectHeld: (sessionId: string) => Promise<HeldReconnectAnswer>
   }
   ptyIntegrity: {
     report: (report: import('../shared/service-health').PtyIntegrityReport) => void
+  }
+  /** 2.1.3-beta.34 (Restart session v2): what main has read of the harnesses' updates, and a restart's
+   *  install step where the tab runs (the tab, its harness and, for an SSH tab on the usual path, its
+   *  machine; never a program, a path or a version). */
+  programUpdate: {
+    reading: () => Promise<import('../shared/program-update').ProgramUpdateReading | null>
+    run: (req: import('../shared/program-update').ProgramUpdateRequest) => Promise<import('../shared/program-update').ProgramUpdateResult>
+    onChanged: (cb: (r: import('../shared/program-update').ProgramUpdateReading) => void) => () => void
   }
   ssh: {
     /** Manually trigger the post-connect command stage. */
@@ -1245,11 +1264,22 @@ const electronAPI: ElectronAPI = {
     }),
     onHeldTerminalLost: (callback) => onChannel(IPC.PTY_HELD_TERMINAL_LOST, (sessionId: unknown) => {
       if (typeof sessionId === 'string' && sessionId.length > 0 && sessionId.length <= 200) callback(sessionId)
-    })
+    }),
+    onHeldLink: (callback) => onChannel(IPC.PTY_HELD_LINK, (raw: unknown) => {
+      const word = readHeldLinkWord(raw)
+      if (word) callback(word)
+    }),
+    reconnectHeld: async (sessionId) => readHeldReconnectAnswer(await ipcRenderer.invoke(IPC.PTY_RECONNECT_HELD, sessionId)),
   },
   ptyIntegrity: {
     report: (report: import('../shared/service-health').PtyIntegrityReport) =>
       ipcRenderer.send(IPC.PTY_INTEGRITY_REPORT, report),
+  },
+  // 2.1.3-beta.34 (Restart session v2): the harnesses' update readings, and a restart's install step where the tab runs.
+  programUpdate: {
+    reading: (): Promise<import('../shared/program-update').ProgramUpdateReading | null> => ipcRenderer.invoke(IPC.PROGRAM_UPDATE_READING),
+    run: (req: import('../shared/program-update').ProgramUpdateRequest): Promise<import('../shared/program-update').ProgramUpdateResult> => ipcRenderer.invoke(IPC.PROGRAM_UPDATE_RUN, req),
+    onChanged: (cb: (r: import('../shared/program-update').ProgramUpdateReading) => void) => onChannel(IPC.PROGRAM_UPDATE_CHANGED, cb),
   },
   ssh: {
     runPostCommand: (sessionId: string) =>

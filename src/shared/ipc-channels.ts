@@ -57,6 +57,8 @@ export const IPC = {
   PTY_PLAN_MODE_NOTE: 'pty:planModeNote',   // main -> renderer, suffixed with :sessionId at runtime: RemotePlanModeWhy, a Codex Plan mode launch on another machine whose /plan main could not type (2.1.3-beta.25 plan phase 3, fix round 1)
   PTY_USUAL_PATH_NOTE: 'pty:usualPathNote',   // main -> renderer, suffixed with :sessionId at runtime: one line of text (at most REMOTE_USUAL_PATH_NOTE_MAX), why this start of an SSH tab took the usual SSH path while the session helper switch is on (2.1.3-beta.30, planning #531)
   PTY_HELD_TERMINAL_LOST: 'pty:heldTerminalLost',   // main -> renderer, one channel (not suffixed), payload the terminal's id (a tab's, or its partner's): its held terminal could not be attached again, just before its pty:exit; heard whether or not a view of it listens (aicc_planning#473)
+  PTY_HELD_LINK: 'pty:heldLink',   // main -> renderer, one channel (not suffixed), payload { sessionId, link: 'up' | 'off' | 'none', terminal }: a tab's own terminal on this computer that the session helper holds says its link to its holder (2.1.3-beta.34, the approved "Restart session" mockup v2: Reconnect beside Restart)
+  PTY_RECONNECT_HELD: 'pty:reconnectHeld',   // renderer -> main (invoke), payload the tab's id: the status line's Reconnect on a tab on this computer the session helper holds, whose link is off; its terminal attaches again to the session its holder kept, never an end or a new start; answers 'started' | 'linked' | 'gone' (2.1.3-beta.34)
   PTY_INTEGRITY_REPORT: 'pty:integrityReport',   // renderer -> main per-session byte/resize report
   PTY_TABS_RESTORED: 'pty:tabsRestored',   // renderer -> main: { id, cwd?, tmuxConfigId? }[], the tabs Resume restored, a local agent tab with its folder (aicc_planning#423), an unmarked SSH Persistent tab with its config id (2.1.3-beta.19)
   PTY_TABS_COMING_BACK: 'pty:tabsComingBack',   // renderer -> main: string[], the ids of the tabs an after-update restore brings back, named at the startup load before any is restored (aicc_planning#515)
@@ -282,6 +284,11 @@ export const IPC = {
   MACHINES_REMOTE_END_TAB: 'machines:remote:endTab',         // (sessionId: string, did?: string) -> RemoteActionResult
   // planning #498: a tab's next Restart ends its CLI on its machine and launches it again on its conversation.
   MACHINES_REMOTE_RESTART_PROGRAM: 'machines:remote:restartProgram', // (sessionId: string) -> RemoteActionResult
+  // 2.1.3-beta.34 (Restart session v2, shapes in shared/program-update.ts): what main has read of the
+  // harnesses' updates (and its push when that changes), and a restart's install step where the tab runs.
+  PROGRAM_UPDATE_READING: 'program-update:reading', // () -> ProgramUpdateReading
+  PROGRAM_UPDATE_CHANGED: 'program-update:changed', // push: ProgramUpdateReading
+  PROGRAM_UPDATE_RUN: 'program-update:run',         // (ProgramUpdateRequest) -> ProgramUpdateResult
   // 2.1.3-beta.20 section 3 (Sign in on this machine; shapes in shared/host-accounts.ts): each machine's
   // accounts as its last read found them (no exec), a sign-out on a machine, and two pushes: a machine's
   // accounts after each read, and a helper tab's account notice (it started nothing; a sign-in tab ended).

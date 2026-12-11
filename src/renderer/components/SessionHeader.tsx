@@ -15,6 +15,7 @@ import { BrandMark } from './BrandMark'
 import { ContainerGlyph, containerBadgeTitle, PERSISTENT_TITLE, ProviderMark, throughHelperTitle } from './sidebar/Badges'
 import { containerNameOf, resolveTransportBadge } from './sidebar/transportBadge'
 import { useRestartSession } from '../hooks/useRestartSession'
+import { useRestartFlowStore } from '../stores/restartFlowStore'
 import { RowMenu } from './ui/RowMenu'
 import { ASK_LABEL } from '../lib/askConductor'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
@@ -91,9 +92,10 @@ function AskHeaderLead({ session }: { session: Session }) {
 }
 
 /**
- * A Codex session's Restart (canvas F7): a menu with "Restart" (the same
- * conversation, as Claude's Restart: main resumes the one the tab is on, P3.5;
- * a new one when it is on none) and "Restart and pick a conversation" (the
+ * A Codex session's Restart (canvas F7), until 2.1.3-beta.34: a menu with
+ * "Restart" (the same conversation, as Claude's Restart: main resumes the
+ * one the tab is on, P3.5; a new one when it is on none) and "Restart and
+ * pick a conversation" (the
  * resume picker, the existing terminal script). A Codex session has no Model / Compact / Restart
  * cluster in the status strip -- those write Claude slash commands -- so its
  * Restart lives here, where the canvas puts it. A launch on an unverified
@@ -107,19 +109,23 @@ function AskHeaderLead({ session }: { session: Session }) {
  * nothing to pick.
  */
 function CodexRestartMenu({ session }: { session: Session }) {
-  const { restart } = useRestartSession(session)
+  // 2.1.3-beta.34 (the approved "Restart session" mockup v2, D1): the status
+  // line's Restart is the one Restart (components/RestartControl.tsx); this
+  // caret keeps only "Pick a conversation", which opens that Restart's
+  // warning, its Restart then opening the picker. A tab its machine keeps
+  // has nothing to pick, so no caret.
   const keptOnMachine = session.sessionType === 'ssh' && !!session.sshConfig && session.sshConfig.detachable !== false
+  if (keptOnMachine) return null
   return (
     <RowMenu
       label="Restart this session"
-      title="Restart"
+      title="Pick a conversation"
       testId="codex-restart"
       itemTestId={(key) => `codex-restart-${key}`}
       triggerClass="cap-mini"
       trigger={CARET_GLYPH}
       items={[
-        { key: 'fresh', label: 'Restart', onSelect: () => restart(undefined, { pickConversation: false }) },
-        ...(keptOnMachine ? [] : [{ key: 'pick', label: 'Restart and pick a conversation', onSelect: () => restart(undefined, { pickConversation: true }) }]),
+        { key: 'pick', label: 'Pick a conversation', onSelect: () => useRestartFlowStore.getState().openWarning(session.id, { pick: true }) },
       ]}
     />
   )
@@ -515,8 +521,8 @@ function ClaudeGroup({ status, profileId, refresh, remote = false }: {
  * The Codex group (as the mockup v8 draws a Codex session): chatgpt.com, the account's web
  * session on this computer (its amber dot and Sign in until it is signed in;
  * "expired" and Sign in when it lapsed), then Codex CLI, the account's sign-in
- * as the account list last knew it, with the caret that opens Restart and
- * Restart and pick a conversation (CodexRestartMenu). A tab with no account of
+ * as the account list last knew it, with the caret that opens Pick a
+ * conversation (CodexRestartMenu, 2.1.3-beta.34). A tab with no account of
  * this computer to act on has no chatgpt.com part.
  */
 function CodexGroup({ session }: { session: Session }) {

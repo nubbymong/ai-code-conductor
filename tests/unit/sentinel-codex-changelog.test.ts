@@ -8,6 +8,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { EventEmitter } from 'node:events'
 import {
   cleanReleaseBody, assembleCodexNotes, fetchCodexReleaseNotes, fetchCodexReleaseTag, codexReleaseTagPath,
+  fetchCodexLatestVersion, latestCodexReleaseVersion, CODEX_LATEST_RELEASE_PATH,
   CODEX_RELEASES_HOSTNAME, CODEX_RELEASE_MAX_BYTES, CODEX_NOTES_MAX_REQUESTS, CODEX_NOTES_MAX_CHARS, CODEX_NOTES_MIN_PER_VERSION, CODEX_NOTES_DEADLINE_MS,
 } from '../../src/main/sentinel/sentinel-codex-changelog'
 import type { CodexTagAnswer } from '../../src/main/sentinel/sentinel-codex-changelog'
@@ -256,5 +257,45 @@ describe("fetchCodexReleaseTag: one release from GitHub's public API", () => {
       expect(await fetchCodexReleaseTag(bad), bad).toEqual({ status: 'failed' })
     }
     expect(httpsMock.requests).toEqual([])
+  })
+})
+
+// 2.1.3-beta.34 (the approved "Restart session" mockup v2, D7): Codex's
+// update is read and advertised as Claude Code's is: the newest stable
+// release, from GitHub's public API, anonymously; only a published release
+// that is neither a draft nor a prerelease and is tagged `rust-v<X.Y.Z>`
+// gives a version, and nothing else ever does (no guess).
+describe('the newest stable Codex release (2.1.3-beta.34)', () => {
+  it('asks for the latest release, anonymously, and reads its version', async () => {
+    httpsMock.reply = { status: 200, chunks: [JSON.stringify(release('rust-v0.172.0', 'notes'))] }
+    expect(await fetchCodexLatestVersion()).toBe('0.172.0')
+    expect(httpsMock.requests[0]).toMatchObject({ hostname: CODEX_RELEASES_HOSTNAME, path: CODEX_LATEST_RELEASE_PATH, method: 'GET' })
+    expect(CODEX_LATEST_RELEASE_PATH).toBe('/repos/openai/codex/releases/latest')
+    const headers = httpsMock.requests[0].headers as Record<string, string>
+    expect(Object.keys(headers).map((k) => k.toLowerCase()).sort()).toEqual(['accept', 'user-agent', 'x-github-api-version'])
+  })
+
+  it('a draft, a prerelease, an odd tag or anything else gives no version', () => {
+    expect(latestCodexReleaseVersion(release('rust-v0.172.0', 'x'))).toBe('0.172.0')
+    expect(latestCodexReleaseVersion(release('rust-v0.172.0', 'x', { draft: true }))).toBeNull()
+    expect(latestCodexReleaseVersion(release('rust-v0.172.0', 'x', { prerelease: true }))).toBeNull()
+    expect(latestCodexReleaseVersion(release('rust-v0.172.0', 'x', { prerelease: undefined }))).toBeNull()
+    for (const tag of ['rust-v0.173.0-alpha.1', 'v0.172.0', 'rust-v0.172', 'rust-v0.172.0 ', 'rust-v0.172.0;id', 'rust-v01.2.3', 'rust-v1.2.3/../x']) {
+      expect(latestCodexReleaseVersion(release(tag, 'x')), tag).toBeNull()
+    }
+    for (const odd of [null, undefined, 'rust-v0.172.0', [release('rust-v0.172.0', 'x')], { tag_name: 7, draft: false, prerelease: false }]) {
+      expect(latestCodexReleaseVersion(odd)).toBeNull()
+    }
+  })
+
+  it('no network, a refusal or an unreadable reply: null', async () => {
+    httpsMock.reply = { status: 403, chunks: ['{"message":"rate limit"}'] }
+    expect(await fetchCodexLatestVersion()).toBeNull()
+    httpsMock.reply = { status: 200, chunks: ['not json'] }
+    expect(await fetchCodexLatestVersion()).toBeNull()
+    httpsMock.reply = null
+    httpsMock.error = new Error('ENOTFOUND')
+    expect(await fetchCodexLatestVersion()).toBeNull()
+    expect(await fetchCodexLatestVersion(10, async () => { throw new Error('x') })).toBeNull()
   })
 })

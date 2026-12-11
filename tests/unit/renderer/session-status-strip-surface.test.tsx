@@ -13,7 +13,7 @@ const profilesState: any = { profiles: [] }
 const restartState = vi.hoisted(() => ({ restart: vi.fn() }))
 
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
-  useSessionStore: (sel: any) => sel(sessionState),
+  useSessionStore: Object.assign((sel: any) => sel(sessionState), { getState: () => sessionState }),
 }))
 vi.mock('../../../src/renderer/stores/settingsStore', () => {
   const useSettingsStore: any = (sel: any) => sel(settingsState)
@@ -24,7 +24,7 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
   useAccountProfilesStore: (sel: any) => sel(profilesState),
 }))
 vi.mock('../../../src/renderer/hooks/useCodexReviewUsage', () => ({ useCodexReviewUsage: () => null }))
-vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: restartState.restart }) }))
+vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: restartState.restart }), restartSessionNow: (...a: unknown[]) => restartState.restart(...a) }))
 vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {} }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
@@ -237,13 +237,20 @@ describe('SessionStatusStrip terminal-only (shell) sessions', () => {
     expect(container.textContent).not.toContain('a@x.com')
   })
 
-  it('clicking Restart calls restart()', () => {
+  // 2.1.3-beta.34 (Restart session v2): a press opens the warning (a
+  // terminal-only tab's has no Tell session: there is no harness to tell);
+  // its Restart restarts the tab.
+  it('clicking Restart opens the warning, and its Restart calls restart()', async () => {
     sessionState.sessions = [{ id: 's1', shellOnly: true }]
     act(() => { root.render(createElement(SessionStatusStrip, { sessionId: 's1' })) })
 
     const btn = container.querySelector('[title="Restart session"]') as HTMLButtonElement
     expect(btn).not.toBeNull()
     act(() => { btn.click() })
+    expect(restartState.restart).not.toHaveBeenCalled()
+    expect(document.body.querySelector('[data-testid="restart-warning-tell"]')).toBeNull()
+    const go = document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement
+    await act(async () => { go.click(); await Promise.resolve() })
     expect(restartState.restart).toHaveBeenCalledTimes(1)
   })
 

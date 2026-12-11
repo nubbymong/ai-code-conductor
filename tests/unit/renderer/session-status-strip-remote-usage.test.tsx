@@ -593,23 +593,26 @@ describe('the Copilot meter gives way first inside the telemetry (PR 763 fix rou
 })
 
 /**
- * planning #498: a tab that runs Claude Code on another machine through the
- * session helper has a Restart menu, with Restart Claude Code on its machine
- * (components/RemoteRestartControl.tsx, tested there); any other tab keeps
- * its one Restart button.
+ * planning #498, then 2.1.3-beta.34 (the approved "Restart session" mockup
+ * v2, D1): every tab has the one Restart (components/RestartControl.tsx,
+ * tested in tests/unit/renderer/restart-control.test.tsx); a tab its machine
+ * keeps through the session helper has Reconnect beside it, and the Restart
+ * menu of planning #498 is gone.
  */
-describe('the Restart of a tab on another machine (planning #498)', () => {
-  it('a helper tab: the Restart menu in place of the Restart button', () => {
+describe('the Restart of a tab on another machine (planning #498, 2.1.3-beta.34)', () => {
+  it('a helper tab its machine keeps: the one Restart, and Reconnect beside it; no Restart menu', () => {
     helperTab({ remoteVia: 'helper' })
     draw()
-    expect(container.querySelector('[data-testid="remote-restart"]')).not.toBeNull()
-    expect(container.querySelector('button[title="Restart session"]')).toBeNull()
+    expect(container.querySelector('[data-testid="remote-restart"]')).toBeNull()
+    expect(container.querySelectorAll('button[title="Restart session"]')).toHaveLength(1)
+    expect(container.querySelector('[data-testid="strip-reconnect"]')).not.toBeNull()
   })
 
-  it('a tab not through the helper (a usual SSH tab, a local tab): the Restart button as before', () => {
+  it('a tab not through the helper (a usual SSH tab, a local tab): the one Restart, no Reconnect', () => {
     helperTab()
     draw()
     expect(container.querySelector('[data-testid="remote-restart"]')).toBeNull()
-    expect(container.querySelector('button[title="Restart session"]')).not.toBeNull()
+    expect(container.querySelectorAll('button[title="Restart session"]')).toHaveLength(1)
+    expect(container.querySelector('[data-testid="strip-reconnect"]')).toBeNull()
   })
 })

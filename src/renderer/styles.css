@@ -1047,6 +1047,11 @@ button.cap-part:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(-
 [data-strip-ctrl] > * { transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, opacity var(--m-light) var(--m-ease); }
 [data-strip][data-link] [data-strip-ctrl] > * { opacity: .4; pointer-events: none; }
 [data-strip][data-link="restarting"] [data-strip-ctrl] > [data-strip-restart] { opacity: 1; }
+/* 2.1.3-beta.34 (the approved "Restart session" mockup v2): its link off
+   (Disconnected), a tab this computer's session helper holds has Reconnect
+   beside Restart as the one control not held back. */
+[data-strip][data-link="off"] [data-strip-ctrl] > [data-strip-restart]:has(> [data-held-reconnect="live"]) { opacity: 1; pointer-events: auto; }
+[data-strip][data-link="off"] [data-strip-restart]:has(> [data-held-reconnect="live"]) > :not([data-held-reconnect="live"]) { opacity: .4; pointer-events: none; }
 @media (prefers-contrast: more), (forced-colors: active) {
   .cap-part { box-shadow: inset 0 0 0 1px var(--border-strong); }
 }
@@ -2563,9 +2568,43 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .restart-word { display: inline-block; vertical-align: top; overflow: hidden; white-space: nowrap; transition: width var(--m) var(--m-ease); }
 .restart-word-in { animation: restart-word-in var(--m) var(--m-ease); }
 @keyframes restart-word-in { from { opacity: 0; } to { opacity: 1; } }
+/* 2.1.3-beta.34 (the approved "Restart session" mockup v2): the status
+   line's one Restart. Its state ("<up> <Name> update ·", "<tick> Told ·")
+   eases in to the left of the word, which never moves; tinted while an
+   update waits or once told. Its warning sits over the status line,
+   end-aligned to it. */
+.restart-ctl { display: inline-flex; align-items: center; white-space: nowrap; }
+.restart-ctl[data-adapt] .restart-word { font-weight: 600; }
+.restart-state { display: inline-flex; align-items: center; max-width: 0; opacity: 0; overflow: hidden; transition: max-width var(--m-light) var(--m-ease), opacity var(--m) var(--m-ease); }
+.restart-state[data-on] { max-width: 18rem; opacity: 1; }
+.restart-state-in { display: inline-flex; align-items: center; gap: 4px; padding-right: 4px; }
+.restart-mark { flex: none; }
+.restart-mark--up { width: 10px; height: 10px; }
+.restart-mark--tick { width: 9px; height: 9px; }
+.restart-sep { font-size: 14px; line-height: 1; opacity: .7; margin-left: 2px; }
+.restart-dlg { z-index: 90; width: 360px; max-width: calc(100vw - 16px); padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-strong); background: var(--surface-overlay); color: var(--text-primary); box-shadow: 0 14px 30px -12px rgba(0,0,0,.75), var(--highlight-inset); animation: restart-dlg-in var(--m) var(--m-ease); }
+@keyframes restart-dlg-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.restart-dlg-head { display: flex; align-items: center; gap: 8px; }
+.restart-dlg-title { font-size: 15px; font-weight: 600; line-height: 20px; }
+.restart-dlg-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.restart-chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 8px; border-radius: 9px; font-size: 11px; line-height: 18px; color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.restart-chip[data-tone="working"] { color: var(--status-success); background: color-mix(in srgb, var(--status-success) 14%, transparent); }
+.restart-chip[data-kind="update"] { color: var(--brand); background: color-mix(in srgb, var(--brand) 12%, transparent); }
+.restart-chip[data-kind="untested"] { color: var(--status-warning); background: color-mix(in srgb, var(--status-warning) 14%, transparent); }
+.restart-chip .restart-mark { width: 10px; height: 10px; }
+.restart-dlg-btns { display: flex; align-items: center; gap: 6px; }
+.restart-btn { height: var(--ctl-h); padding: 0 12px; border-radius: 7px; font-size: 12px; border: 1px solid var(--border-subtle); background: var(--surface-raised); color: var(--text-primary); transition: background var(--m) var(--m-ease); }
+.restart-btn:hover { background: color-mix(in srgb, var(--text-primary) 8%, var(--surface-raised)); }
+.restart-btn--go { border-color: transparent; background: var(--brand); color: var(--text-on-brand); font-weight: 600; }
+.restart-btn--go:hover { background: color-mix(in srgb, var(--brand) 86%, white); }
+.restart-btn--go[data-danger] { background: var(--status-danger); color: var(--text-on-brand); }
+.restart-btn--go[data-danger]:hover { background: color-mix(in srgb, var(--status-danger) 86%, white); }
+.tab-toast-where { flex: none; display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 8px; font-size: 10.5px; color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
 @media (prefers-reduced-motion: reduce) {
   .restart-word { transition: none; }
   .restart-word-in { animation: none; }
+  .restart-state { transition: none; }
+  .restart-dlg { animation: none; }
 }
 
 /* 2.1.3-beta.33 (lane V1, the Fable review of the released beta.32, finding

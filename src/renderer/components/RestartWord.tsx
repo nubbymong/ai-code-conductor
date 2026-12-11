@@ -23,14 +23,10 @@ export const RESTART_WORD_MORPH_MS = 260
 
 /** Whether the tab's CLI is restarting now (its link, stores/tabLinkStore.ts):
  *  read when a press or the pointer arrives, so a handler never acts on a
- *  render that is a step behind. */
+ *  render that is a step behind. (The control that wears it subscribes to
+ *  the same link itself, components/RestartControl.tsx.) */
 export function isRestarting(sessionId: string): boolean {
   return useTabLinkStore.getState().links[sessionId] === 'restarting'
-}
-
-/** The same, as a subscription, for the button that wears it. */
-export function useIsRestarting(sessionId: string): boolean {
-  return useTabLinkStore((s) => s.links[sessionId] === 'restarting')
 }
 
 /** The Restart button's look while its tab restarts (the approved "Notices
@@ -55,9 +51,11 @@ function reducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-export function RestartWord({ sessionId }: { sessionId: string }) {
+/** `busyWord`: 2.1.3-beta.34 (Restart session v2), the word while the
+ *  restart's install step runs (Updating), over Restart. */
+export function RestartWord({ sessionId, busyWord }: { sessionId: string; busyWord?: string }) {
   const restarting = useTabLinkStore((s) => s.links[sessionId] === 'restarting')
-  const word = restartWord(restarting)
+  const word = restarting ? restartWord(true) : busyWord ?? restartWord(false)
   const still = reducedMotion()
   const boxRef = useRef<HTMLSpanElement>(null)
   const width = useRef<number | null>(null)

@@ -84,6 +84,8 @@ const mockRestart = vi.fn()
 const mockRecover = vi.fn()
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({
   useRestartSession: () => ({ restart: mockRestart, recover: mockRecover }),
+  // 2.1.3-beta.34 (Restart session v2): the warning's Restart restarts the tab.
+  restartSessionNow: (...a: unknown[]) => { mockRestart(...a); return true },
 }))
 
 const ptyWrite = vi.fn()
@@ -254,9 +256,15 @@ describe('SessionStatusStrip -- controls (Claude)', () => {
     expect(ptyWrite).toHaveBeenCalledWith(claudeSession.id, '/model opus\n')
   }))
 
-  it('Restart invokes the restart hook', async () => {
+  // 2.1.3-beta.34 (Restart session v2, D3): a press opens the warning; its
+  // Restart restarts the tab. Nothing restarts on the press itself.
+  it('Restart opens the warning, and its Restart restarts the tab', async () => {
     await render(claudeSession.id)
     act(() => { buttonByTitle('Restart session')!.click() })
+    expect(mockRestart).not.toHaveBeenCalled()
+    const go = document.body.querySelector('[data-testid="restart-warning-restart"]') as HTMLButtonElement
+    expect(go).toBeTruthy()
+    await act(async () => { go.click(); await Promise.resolve() })
     expect(mockRestart).toHaveBeenCalledTimes(1)
   })
 
