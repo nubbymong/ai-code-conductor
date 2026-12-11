@@ -1,0 +1,143 @@
+/**
+ * 2.1.3-beta.36 (lane SVS): Sentinel's result rules, row by row against the
+ * approved Services and Sentinel v4 (canvas 2db7e0ab91292cecba6c3577, its
+ * script's result(), drawPart() and drawMarks()): an assistant's result, the
+ * Sentinel part's dot and tip, and an assistant's mark. Info raises no mark
+ * and keeps the dot green; a muted finding is listed and not counted.
+ */
+import { describe, it, expect } from 'vitest'
+import {
+  harnessResult, sentinelDot, harnessMark, harnessFindings, versionStateOf, modelsWord, failWords, isAccountFailure, findingHarness,
+} from '../../../src/shared/sentinel-result'
+import { SENTINEL_PROVIDERS, emptyHarnessRecord, type SentinelFinding, type SentinelHarnessRecord, type SentinelProvider, type SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
+
+const [CC, OTHER] = SENTINEL_PROVIDERS as [SentinelProvider, SentinelProvider]
+const BOTH = [CC, OTHER]
+
+let n = 0
+function finding(severity: SentinelFinding['severity'], extra: Partial<SentinelFinding> = {}): SentinelFinding {
+  n++
+  return { id: `cc:2.1.142:${n}`, kind: 'compat', severity, title: `Finding ${n}`, evidence: 'quoted line', status: 'open', createdAt: n, surface: 1, ...extra }
+}
+function rec(extra: Partial<SentinelHarnessRecord> = {}): SentinelHarnessRecord {
+  return { ...emptyHarnessRecord(), installed: '2.1.142', tested: '2.1.142', versionState: 'in range', modelsFound: 4, modelsKnown: 4, checkedAt: 1000, ...extra }
+}
+function snap(findings: SentinelFinding[], harnesses: Partial<Record<SentinelProvider, SentinelHarnessRecord>> = { [CC]: rec(), [OTHER]: rec({ installed: '0.41.0', tested: '0.41.2' }) }): SentinelStateSnapshot {
+  return { lastSeenCcVersion: '2.1.142', analyzing: false, lastAnalysisAt: 1000, lastAnalysisError: null, findings, harnesses }
+}
+
+describe('an assistant\'s result (design result())', () => {
+  it('reads each rule in its order', () => {
+    // checking, only while its check runs, before everything
+    expect(harnessResult(snap([finding('high')], { [CC]: rec({ running: true }) }), CC)).toMatchObject({ state: 'busy', word: 'checking' })
+    // not checked: its check could not run, before a breaking finding
+    expect(harnessResult(snap([finding('high')], { [CC]: rec({ failed: 'limit' }) }), CC)).toMatchObject({ state: 'void', word: 'not checked' })
+    // no record yet (a file written before this beta) reads as not checked
+    expect(harnessResult(snap([], {}), CC)).toMatchObject({ state: 'void', word: 'not checked' })
+    // N breaking
+    expect(harnessResult(snap([finding('high'), finding('warn')]), CC)).toMatchObject({ state: 'high', word: '1 breaking', high: 1, warn: 1 })
+    // N warning(s)
+    expect(harnessResult(snap([finding('warn')]), CC)).toMatchObject({ state: 'warn', word: '1 warning' })
+    expect(harnessResult(snap([finding('warn'), finding('warn')]), CC)).toMatchObject({ state: 'warn', word: '2 warnings' })
+    // a warning outranks untested
+    expect(harnessResult(snap([finding('warn')], { [CC]: rec({ versionState: 'untested' }) }), CC).word).toBe('1 warning')
+    // untested, before info
+    expect(harnessResult(snap([finding('info')], { [CC]: rec({ versionState: 'untested' }) }), CC)).toMatchObject({ state: 'warn', word: 'untested' })
+    // N info
+    expect(harnessResult(snap([finding('info'), finding('info')]), CC)).toMatchObject({ state: 'info', word: '2 info' })
+    // no issues
+    expect(harnessResult(snap([]), CC)).toMatchObject({ state: 'ok', word: 'no issues' })
+    // newer (its changes were analysed) is not untested
+    expect(harnessResult(snap([], { [CC]: rec({ versionState: 'newer' }) }), CC).word).toBe('no issues')
+  })
+
+  it('counts each assistant\'s own findings; one with no provider is the legacy assistant\'s', () => {
+    const s = snap([finding('high'), finding('warn', { provider: OTHER })])
+    expect(findingHarness({})).toBe(CC)
+    expect(harnessResult(s, CC).word).toBe('1 breaking')
+    expect(harnessResult(s, OTHER).word).toBe('1 warning')
+  })
+
+  it('a muted finding is listed, dimmed, and not counted', () => {
+    const muted = finding('high', { status: 'muted' })
+    const s = snap([muted])
+    expect(harnessResult(s, CC).word).toBe('no issues')
+    expect(harnessFindings(s, CC).map((f) => f.id)).toEqual([muted.id])
+  })
+
+  it('a finding that does not reach this install is neither listed nor counted; dismissed and applied ones are gone', () => {
+    const managed = finding('high', { title: 'enforceAvailableModels now applies' })
+    const gone = [finding('high', { status: 'dismissed' }), finding('warn', { status: 'applied' })]
+    const proposal = finding('info', { kind: 'registry-proposal' })
+    const s = snap([managed, ...gone, proposal])
+    expect(harnessResult(s, CC).word).toBe('no issues')
+    expect(harnessFindings(s, CC)).toEqual([])
+  })
+
+  it('lists breaking first, then warnings, then info', () => {
+    const a = finding('info'), b = finding('warn'), c = finding('high'), d = finding('warn')
+    expect(harnessFindings(snap([a, b, c, d]), CC).map((f) => f.id)).toEqual([c.id, b.id, d.id, a.id])
+  })
+})
+
+describe('the Sentinel part\'s dot and tip (design drawPart())', () => {
+  it('reads each rule in its order', () => {
+    expect(sentinelDot(snap([finding('high')], { [CC]: rec(), [OTHER]: rec({ running: true }) }), BOTH)).toEqual({ state: 'wait', tip: 'Sentinel: checking' })
+    // breaking outranks a harness that was not checked
+    expect(sentinelDot(snap([finding('high')], { [CC]: rec(), [OTHER]: rec({ failed: 'limit', installed: '0.41.0' }) }), BOTH)).toEqual({ state: 'down', tip: 'Sentinel: 1 breaking' })
+    expect(sentinelDot(snap([finding('warn')], { [CC]: rec({ failed: 'signed-out' }), [OTHER]: rec() }), BOTH)).toEqual({ state: 'void', tip: 'Sentinel: Claude Code 2.1.142 not checked' })
+    expect(sentinelDot(snap([finding('warn'), finding('warn')]), BOTH)).toEqual({ state: 'warn', tip: 'Sentinel: 2 warnings' })
+    expect(sentinelDot(snap([finding('info')], { [CC]: rec({ versionState: 'untested' }), [OTHER]: rec() }), BOTH)).toEqual({ state: 'warn', tip: 'Sentinel: Claude Code 2.1.142 untested' })
+    // info alone: the dot stays green and the tip names what the panel lists
+    expect(sentinelDot(snap([finding('info')]), BOTH)).toEqual({ state: 'ok', tip: 'Sentinel: 1 info' })
+    expect(sentinelDot(snap([]), BOTH)).toEqual({ state: 'ok', tip: 'Sentinel: no issues' })
+  })
+
+  it('reads only the assistants in use', () => {
+    const s = snap([finding('high', { provider: OTHER })], { [CC]: rec() })
+    expect(sentinelDot(s, [CC])).toEqual({ state: 'ok', tip: 'Sentinel: no issues' })
+  })
+
+  it('a muted finding is not counted', () => {
+    expect(sentinelDot(snap([finding('high', { status: 'muted' })]), BOTH).state).toBe('ok')
+  })
+})
+
+describe('an assistant\'s mark (design drawMarks())', () => {
+  it('red with the breaking count, amber with the warnings, none for info or nothing', () => {
+    expect(harnessMark(snap([finding('high'), finding('high'), finding('warn')]), CC)).toEqual({ tone: 'down', count: 2, tip: 'Claude Code 2.1.142 · 2 breaking' })
+    expect(harnessMark(snap([finding('warn')]), CC)).toEqual({ tone: 'warn', count: 1, tip: 'Claude Code 2.1.142 · 1 warning' })
+    expect(harnessMark(snap([finding('info'), finding('info')]), CC)).toBeNull()
+    expect(harnessMark(snap([]), CC)).toBeNull()
+    // untested and not checked raise no mark either
+    expect(harnessMark(snap([], { [CC]: rec({ versionState: 'untested' }) }), CC)).toBeNull()
+    expect(harnessMark(snap([], { [CC]: rec({ failed: 'limit' }) }), CC)).toBeNull()
+  })
+  it('a muted finding raises none', () => {
+    expect(harnessMark(snap([finding('high', { status: 'muted' })]), CC)).toBeNull()
+  })
+})
+
+describe('the checks\' words', () => {
+  it('Version: in range, newer, untested', () => {
+    expect(versionStateOf('0.41.0', '0.41.2', false)).toBe('in range')
+    expect(versionStateOf('0.41.2', '0.41.2', false)).toBe('in range')
+    expect(versionStateOf('0.42.0', '0.41.2', true)).toBe('newer')
+    expect(versionStateOf('0.42.0', '0.41.2', false)).toBe('untested')
+    expect(versionStateOf(null, '0.41.2', true)).toBeNull()
+    expect(versionStateOf('0.42.0', null, true)).toBeNull()
+  })
+  it('Models: covered, N new', () => {
+    expect(modelsWord(4, 4)).toEqual({ word: 'covered', ok: true })
+    expect(modelsWord(5, 3)).toEqual({ word: '2 new', ok: false })
+    expect(modelsWord(null, 3)).toBeNull()
+  })
+  it('a failure in a few words, and which are the account\'s', () => {
+    expect(failWords('limit')).toBe('Limit reached')
+    expect(failWords('signed-out')).toBe('Signed out')
+    expect(failWords('unreachable')).toBe('Unreachable')
+    expect(failWords(null)).toBeNull()
+    expect(['limit', 'signed-out', 'inactive'].every((c) => isAccountFailure(c as never))).toBe(true)
+    expect(['unreachable', 'notes', 'failed'].some((c) => isAccountFailure(c as never))).toBe(false)
+  })
+})
