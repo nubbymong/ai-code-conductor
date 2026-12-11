@@ -18,8 +18,9 @@ cb1842f17) builds those parts and nothing else: no surface is redesigned.
   not checked when the account is not known), More with Use another account and Open Accounts,
   Cancel and Start. Use another account answers No to this start and opens the existing
   Switch Account v3 chooser for the tab (`useSwitchDialogStore.open`): no new flow. The O5
-  account picker in this dialog, and the saved-config move it made, are gone; the store's
-  switch path stays, unused by this dialog.
+  account picker in this dialog, and the saved-config move it made, are gone; after the
+  review round (2026-12-11) so are the store's switch answer and TerminalView's branch that
+  made the move: a launch question is answered yes or no.
 - dlg-close (`SshCloseDialog.tsx`): "Close <name>?", the where-chip, two choices, Leave
   running (reattach later) and End session (stops it there), Cancel and the action, Close tab
   (or End session in red when End session is picked). The choices call the two behaviours the
@@ -53,3 +54,13 @@ cb1842f17) builds those parts and nothing else: no surface is redesigned.
   again on the port the app already resolves for this build, through the start the app already
   had. It adds no IPC channel (it is the existing serviceHealth.restart with the id mcp) and
   no new argument from the renderer. List it in that round.
+- The launch-acknowledgement confirm (`LaunchAckConfirm.tsx`, WP2's consent gate for a
+  launch on an unverified sign-in) is redrawn: account code under the ADR-009 path table.
+  The arming delay (LAUNCH_ACK_ARM_MS) and the request-id guard are kept; focus still opens
+  on Cancel. Both More items (Use another account, Open Accounts) answer No, and only once
+  the question is armed (they go through the same reply as Cancel). Escape is the More
+  menu's while it is open, read from the dialog's own More button.
+- The confirm's third answer is gone (review round, 2026-12-11): `launchAckStore` lost
+  requestChoice and switchAccount, and TerminalView's launch lost the branch that moved the
+  session and its saved config to the account picked. A question is answered yes or no.
+  List the store and that TerminalView block with the confirm in that round.
