@@ -126,9 +126,11 @@ that is red without its fix.
 - The run's time. The script's retries could add up past the step's 5 minutes, and a kill
   between the post and the record means a re-run posts again. The run now has a 4-minute budget
   (RUN_BUDGET_MS) on an injectable clock: a request starts, and a retry waits, only when it can
-  end inside it, and until the post is done the record's three calls keep 45 s free, so no post
-  is made that its record could not follow. Tests drive the worst case on a fake clock, and the
-  workflow test holds the budget a minute under timeout-minutes.
+  end inside it. Until the post, time is kept for one try of each of the record's three calls
+  (45 s), so a post is never made with no time left for its record. A GitHub failure during the
+  record can still use that time up and leave a post unrecorded; the run then ends with a
+  warning that says so. Tests drive the worst case on a fake clock, and the workflow test holds
+  the budget a minute under timeout-minutes.
 - The docs offered a re-run of the release job to announce a missed release; that re-run
   clobbers a live release's installers. They now say to post it by hand, and that a release
   published before this step is announced once as new on its first rolling re-release. The
@@ -144,6 +146,17 @@ ignoring the budget, a step limit closer than the budget, the warning pointing a
 invisible space literal, unfolded log lines, the old highlights pattern, and a 2xx or 5xx body
 kept. One guard the mutants showed could never trigger (a wait before the tags read's 404
 re-asks) was dropped, with the reason written in its place.
+
+A second independent check of that round found two NITs, both fixed. The test file had
+moved the invisible characters into itself (two zero-width spaces in an expected string and
+four invisible characters in a regex, one of them a byte-order mark); every one is now a
+JavaScript escape, and a scan of the file finds none of U+2000 to U+206F or U+FEFF as a
+literal. And the log over-claimed on the time kept for the record: the reserve is one try of
+each of the three record calls, so a GitHub failure during the record can still leave a post
+unrecorded. The log now says that, and the first time-budget test pins the warning that names
+the unsaved record. Mutants, all red in the test that owns the pin: a literal U+200B, U+200D,
+U+2060 and U+FEFF in the script, a different zero-width character, and the unsaved-record
+warning reworded.
 
 ### ADR-009 note for planning #320 (betas skip the pass; one round before stable)
 
