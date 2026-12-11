@@ -280,6 +280,49 @@ describe('SshCloseDialog', () => {
     expect(ssh.endRemoteAndClose).not.toHaveBeenCalled()
   })
 
+  // Review finding (MAJOR): the dialog stays mounted between questions, so a
+  // pick that outlived its question reopened the same tab's close with the
+  // red End session picked and focused, one Enter from ending it there. Every
+  // question opens on Leave running, Close tab focused.
+  it('every question opens on Leave running: End session picked, then Cancel, Escape or a new question, the next opens safe', () => {
+    const opensSafe = (why: string) => {
+      expect(rows().map((r) => r.getAttribute('aria-checked')), why).toEqual(['true', 'false'])
+      expect(action().textContent, why).toBe('Close tab')
+      expect(action().hasAttribute('data-danger'), why).toBe(false)
+      expect(action().getAttribute('data-choice'), why).toBe('leave')
+      expect(document.activeElement, why).toBe(action())
+    }
+    // The store's clear, for this mock: the question goes.
+    const closed = () => { ssh.pending = null; render(); expect(byTest('ssh-close-dialog')).toBeNull() }
+    ssh.pending = { sessionId: 's1', label: 'build box' }
+    render()
+    click(byTest('ssh-close-end'))
+    expect(action().textContent).toBe('End session')
+    // Cancel, then the same tab closed again (the store asks a new question).
+    click(byTest('ssh-close-cancel'))
+    closed()
+    ssh.pending = { sessionId: 's1', label: 'build box' }
+    render()
+    opensSafe('after Cancel')
+    // Escape, then the very same question shown again.
+    const same = ssh.pending
+    click(byTest('ssh-close-end'))
+    pressEscape()
+    closed()
+    ssh.pending = same
+    render()
+    opensSafe('after Escape')
+    // A new question for the same tab, while one is up.
+    click(byTest('ssh-close-end'))
+    ssh.pending = { sessionId: 's1', label: 'build box' }
+    render()
+    expect(rows().map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false'])
+    expect(action().textContent).toBe('Close tab')
+    expect(action().hasAttribute('data-danger')).toBe(false)
+    expect(ssh.leaveRunningAndClose).not.toHaveBeenCalled()
+    expect(ssh.endRemoteAndClose).not.toHaveBeenCalled()
+  })
+
   it('the arrow keys move the pick between the two rows', () => {
     ssh.pending = { sessionId: 's1', label: 'build box' }
     render()

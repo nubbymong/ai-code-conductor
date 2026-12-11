@@ -53,8 +53,15 @@ export default function SshCloseDialog() {
   const clear = useSshCloseStore((s) => s.clear)
   const session = useSessionStore((s) => (pending ? s.sessions.find((x) => x.id === pending.sessionId) ?? null : null))
   const [busy, setBusy] = React.useState(false)
-  // The choice, per question: a new question starts on Leave running.
-  const [picked, setPicked] = React.useState<{ sessionId: string; choice: SshCloseChoice } | null>(null)
+  // The choice belongs to ONE question: every question opens on Leave
+  // running, the safe one, with Close tab focused. This component stays
+  // mounted (it draws nothing between questions), so the pick is tied to the
+  // question itself (the store sets a new one for each close asked) and
+  // dropped as soon as the question goes (Cancel, Escape, either choice):
+  // End session picked, then Cancel, then the same tab closed again must
+  // never open with the red End session focused.
+  const [picked, setPicked] = React.useState<{ question: object; choice: SshCloseChoice } | null>(null)
+  React.useEffect(() => { if (!pending) setPicked(null) }, [pending])
   useDialogEscape(pending ? clear : undefined, !busy)
   const panelRef = React.useRef<HTMLDivElement>(null)
   useContainFocus(panelRef, !!pending, { topmost: true })
@@ -64,7 +71,7 @@ export default function SshCloseDialog() {
 
   if (!pending) return null
 
-  const choice: SshCloseChoice = picked?.sessionId === pending.sessionId ? picked.choice : 'leave'
+  const choice: SshCloseChoice = picked?.question === pending ? picked.choice : 'leave'
   const end = async () => {
     setBusy(true)
     try {
@@ -84,7 +91,7 @@ export default function SshCloseDialog() {
           label={SSH_CLOSE_WORDS.group}
           choices={CHOICES}
           value={choice}
-          onPick={(c) => setPicked({ sessionId: pending.sessionId, choice: c })}
+          onPick={(c) => setPicked({ question: pending, choice: c })}
           disabled={busy}
           testId="ssh-close-choices"
         />
