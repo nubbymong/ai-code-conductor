@@ -263,6 +263,56 @@ describe('sidebar dock -- hiding a feature', () => {
   })
 })
 
+// 2.1.3-beta.34 lane ND (the approved "Notices and dialogs" mockup v1,
+// dlg-hide-ask): the title, one line naming where it comes back, Cancel and
+// Hide side by side, Hide with the keyboard. No sentence of the old dialog.
+describe('sidebar dock -- the hide dialog is the approved one (dlg-hide-ask)', () => {
+  const OLD = ['will be removed from the sidebar', 'only way to start one', 'switched off completely', 'Settings →', 'keep working', 'You can']
+
+  function openHide(pill: string) {
+    armTip()
+    render()
+    act(() => { q(pill)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })) })
+    act(() => { (q('dock-row-menu-hide') as HTMLButtonElement).click() })
+    return q('hide-dock-feature-dialog') as HTMLElement
+  }
+
+  it('Ask Conductor: its title, one line, Cancel then Hide, Hide focused', () => {
+    const dlg = openHide('sidebar-ask-pill')
+    expect(dlg.querySelector('h2')!.textContent).toBe('Hide Ask Conductor?')
+    expect([...dlg.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['Show it again in Settings.'])
+    expect(dlg.getAttribute('aria-describedby')).toBe('hide-dock-feature-line')
+    const buttons = [...dlg.querySelectorAll('button')]
+    expect(buttons.map((b) => b.textContent)).toEqual(['Cancel', 'Hide'])
+    expect(buttons.map((b) => b.getAttribute('data-ux-id'))).toEqual(['hide-dock-feature-cancel', 'hide-dock-feature-confirm'])
+    expect(buttons[1].className.split(' ')).toEqual(expect.arrayContaining(['kr-btn', 'kr-btn--go']))
+    expect(document.activeElement).toBe(buttons[1])
+    expect(dlg.className.split(' ')).toContain('nd-dlg')
+  })
+
+  it('tips: the same frame, its own title and line', () => {
+    const dlg = openHide('sidebar-tip-pill')
+    expect(dlg.querySelector('h2')!.textContent).toBe('Hide tips?')
+    expect([...dlg.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['Show them again in Settings.'])
+    expect([...dlg.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Hide'])
+  })
+
+  it('none of the old sentences, in either', () => {
+    for (const pill of ['sidebar-ask-pill', 'sidebar-tip-pill']) {
+      const text = openHide(pill).textContent ?? ''
+      for (const old of OLD) expect(text, `${pill}: ${old}`).not.toContain(old)
+      act(() => { (q('hide-dock-feature-cancel') as HTMLButtonElement).click() })
+    }
+  })
+
+  it('Escape cancels and changes nothing', () => {
+    openHide('sidebar-ask-pill')
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(q('hide-dock-feature-dialog')).toBeNull()
+    expect(updates).toEqual([])
+  })
+})
+
 // 2.1.3-beta.33 lane SB (review finding 11; mockup v8 .fcard): the Ask card
 // is its name, no subtitle; its hover says what a click does, with no "--".
 describe('sidebar dock -- the Ask card is its name (finding 11)', () => {

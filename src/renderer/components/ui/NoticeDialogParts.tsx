@@ -1,0 +1,179 @@
+// The parts of a dialog as the approved "Notices and dialogs" mockup v1
+// (canvas 08b4724e, 2026-12-08) draws it, for the three dialogs it redraws
+// that 2.1.3-beta.34 (lane ND) builds: Hide Ask Conductor
+// (HideDockFeatureDialog.tsx), Start (LaunchAckConfirm.tsx) and Close
+// (SshCloseDialog.tsx). One frame: the title, with where it acts on its right
+// (the where-chip); one line at most, or the choices; Cancel and the action
+// side by side on the right, the same height. No sentence (#565): a state and
+// one to three words an action.
+//
+// The buttons are the mockup's .btn, drawn by styles.css .kr-btn (the Close
+// the app dialog's, KeepRunningDialog.tsx); the where-chip, the choices and
+// the icon button by styles.css .nd-*.
+import React from 'react'
+import { useHostAccountsStore } from '../../stores/hostAccountsStore'
+import type { HostMachineRef } from '../../utils/hostAccounts'
+import { CardGlyph, HarnessPill } from '../sidebar/Badges'
+import { harnessName, tabHarness, tabMachine, type KeepRunningTab } from '../KeepRunningDialog'
+
+/** Where a session runs, as the where-chip draws it: this computer, SSH, or
+ *  SSH Persistent (kept there in tmux or by the session helper). */
+export type WhereConn = 'local' | 'ssh' | 'pssh'
+
+export function whereConn(tab: Pick<KeepRunningTab, 'sessionType' | 'sshTmuxPersistent' | 'remoteVia'>): WhereConn {
+  if (tab.sessionType !== 'ssh') return 'local'
+  return tab.sshTmuxPersistent === true || tab.remoteVia === 'helper' ? 'pssh' : 'ssh'
+}
+
+const CONN_SAY: Readonly<Record<WhereConn, string>> = { local: '', ssh: 'SSH', pssh: 'SSH Persistent' }
+
+/** The where-chip's hover and its name for a screen reader: the harness,
+ *  the connection, the machine ("Claude Code, SSH Persistent, pi5"). */
+export function whereTitle(tab: KeepRunningTab, machine: string): string {
+  return [harnessName(tabHarness(tab)), CONN_SAY[whereConn(tab)], machine].filter(Boolean).join(', ')
+}
+
+/** Where the dialog acts: the session's harness logo, its connection (SSH;
+ *  with the link mark, in green, when it is kept there) and its machine by
+ *  the machine's own name (Local on this computer). */
+export function WhereChip({ tab, testId }: { tab: KeepRunningTab; testId?: string }) {
+  const machines = useHostAccountsStore((s) => s.machines)
+  const harness = tabHarness(tab)
+  const machine = tabMachine(tab, machines as readonly HostMachineRef[])
+  const conn = whereConn(tab)
+  const title = whereTitle(tab, machine)
+  return (
+    <span className="nd-where" role="img" aria-label={title} title={title} data-testid={testId}>
+      <HarnessPill harness={harness.kind === 'terminal' ? 'shell' : harness.provider} mark decorative />
+      {conn !== 'local' && (
+        <span className="nd-conn" data-conn={conn} data-testid={testId ? `${testId}-conn` : undefined}>
+          {conn === 'pssh' && <CardGlyph name="link" />}
+          <span>SSH</span>
+        </span>
+      )}
+      <span className="nd-mach" data-testid={testId ? `${testId}-machine` : undefined}>{machine}</span>
+    </span>
+  )
+}
+
+/** The title row: the title, cut with an ellipsis when it is long (its whole
+ *  text on a rest of the pointer), and the where-chip on its right. */
+export function NdTitle({ id, title, where, testId }: { id: string; title: string; where?: React.ReactNode; testId?: string }) {
+  return (
+    <div className="flex items-center gap-3 px-[18px] pt-4">
+      <h2 id={id} className="flex-1 min-w-0 m-0 truncate text-[15px] leading-5 font-semibold" style={{ color: 'var(--text-primary)' }} title={title} data-testid={testId}>
+        {title}
+      </h2>
+      {where}
+    </div>
+  )
+}
+
+/** The one line under the title. */
+export function NdLine({ id, children, testId }: { id?: string; children: React.ReactNode; testId?: string }) {
+  return <p id={id} className="nd-line" data-testid={testId}>{children}</p>
+}
+
+export interface NdChoice<K extends string> {
+  key: K
+  /** Its name, one to three words. */
+  name: string
+  /** What it does, a few words beside it. */
+  sub: string
+  testId?: string
+}
+
+/**
+ * The choices: a tray of rows, one picked (a radio group). The one picked is
+ * lit: its surface comes up and a light comes in through its left edge,
+ * fading, never jumping. A press, or the arrow keys, picks; the dialog's
+ * action does it.
+ */
+export function NdChoices<K extends string>({ label, choices, value, onPick, disabled = false, testId }: {
+  label: string
+  choices: ReadonlyArray<NdChoice<K>>
+  value: K
+  onPick: (key: K) => void
+  disabled?: boolean
+  testId?: string
+}) {
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    if (disabled) return
+    const at = Math.max(0, choices.findIndex((c) => c.key === value))
+    const next = choices[(at + (e.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length]
+    onPick(next.key)
+    const row = (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-choice="${next.key}"]`)
+    row?.focus()
+  }
+  return (
+    <div role="radiogroup" aria-label={label} className="nd-rows" onKeyDown={onKeyDown} data-testid={testId}>
+      {choices.map((c) => {
+        const on = c.key === value
+        return (
+          <button
+            key={c.key}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            tabIndex={on ? 0 : -1}
+            disabled={disabled}
+            className="nd-row focus-ring"
+            onClick={() => onPick(c.key)}
+            data-choice={c.key}
+            data-testid={c.testId}
+          >
+            <span className="nd-ring" aria-hidden="true" />
+            <span className="nd-row-n">{c.name}</span>
+            <span className="nd-row-s">{c.sub}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** One of the footer's buttons, the mockup's .btn: plain (Cancel), the action
+ *  in the brand colour (`go`), or the action in red (`danger`). Its word
+ *  fades in when it changes. */
+export function NdButton({ go = false, danger = false, testId, className = '', children, ref, ...rest }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
+  go?: boolean
+  danger?: boolean
+  testId?: string
+  children: string
+  ref?: React.Ref<HTMLButtonElement>
+}) {
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className={`kr-btn ${go ? 'kr-btn--go' : ''} inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed ${className}`}
+      data-danger={danger ? '' : undefined}
+      data-testid={testId}
+      {...rest}
+    >
+      <span key={children} className="restart-word-in">{children}</span>
+    </button>
+  )
+}
+
+/** The footer: what stands apart on the left, then Cancel and the action. */
+export function NdFooter({ left, children, testId }: { left?: React.ReactNode; children: React.ReactNode; testId?: string }) {
+  return (
+    <div className="flex items-center gap-2 px-[18px] py-4" data-testid={testId}>
+      {left}
+      <span className="flex-1" />
+      {children}
+    </div>
+  )
+}
+
+/** The three dots of a More button. */
+export function MoreGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false">
+      <circle cx="3.2" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" /><circle cx="12.8" cy="8" r="1.4" />
+    </svg>
+  )
+}

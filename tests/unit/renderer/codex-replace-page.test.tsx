@@ -137,8 +137,11 @@ describe('the page', () => {
     // O5: what moves is said as it is: a saved config only
     // when it used this sign-in, and never a restored tab's conversation,
     // with the way that keeps it.
-    expect(q('codex-replace-line-2')!.textContent).toBe('Then, when a session that used it starts, its confirmation lets you start it on the new account instead. A saved config that used this sign-in moves to it too.')
-    expect(q('codex-replace-line-3')!.textContent).toBe("A restored tab's conversation does not move that way. To keep it, choose Launch in that confirmation, then use Switch account on the running session, which carries the conversation over.")
+    // 2.1.3-beta.34 (lane ND, the approved dlg-start): the confirmation's
+    // More menu has Use another account (Switch Account for that tab), and
+    // its action reads Start; a saved config no longer moves there.
+    expect(q('codex-replace-line-2')!.textContent).toBe('Then, when a session that used it starts, Use another account in its confirmation starts it on the new account instead. Change the account in each saved config that used this sign-in.')
+    expect(q('codex-replace-line-3')!.textContent).toBe("A restored tab's conversation may not move that way. To keep it, choose Start in that confirmation, then use Switch account on the running session, which carries the conversation over.")
     expect(q('codex-replace-line-4')).toBeNull()
     expect(q('codex-replace-note')!.textContent).toBe('Nothing is signed out here: the Codex CLI keeps its own sign-in. Its line on the Accounts page says how to retire it.')
     expect(q('codex-replace-add')!.textContent).toBe('Add a Codex account')

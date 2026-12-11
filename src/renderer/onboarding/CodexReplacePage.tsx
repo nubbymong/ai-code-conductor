@@ -24,8 +24,8 @@ export function codexReplaceCopy(folder: string | null, opts: { inactive?: boole
       : [
           intro,
           'It keeps working for now, but every launch on it must be confirmed, and it cannot run code reviews. Add a Codex account to replace it.',
-          'Then, when a session that used it starts, its confirmation lets you start it on the new account instead. A saved config that used this sign-in moves to it too.',
-          "A restored tab's conversation does not move that way. To keep it, choose Launch in that confirmation, then use Switch account on the running session, which carries the conversation over.",
+          'Then, when a session that used it starts, Use another account in its confirmation starts it on the new account instead. Change the account in each saved config that used this sign-in.',
+          "A restored tab's conversation may not move that way. To keep it, choose Start in that confirmation, then use Switch account on the running session, which carries the conversation over.",
         ],
     note: 'Nothing is signed out here: the Codex CLI keeps its own sign-in. Its line on the Accounts page says how to retire it.',
   }
@@ -45,7 +45,7 @@ export function codexReplaceCopy(folder: string | null, opts: { inactive?: boole
  *     retired.
  *
  * It signs nothing out, archives nothing and changes no config: moving a
- * session or config off the sign-in is the launch confirmation's offer.
+ * session off the sign-in is the launch confirmation's Use another account.
  */
 export function CodexReplacePage({ onDone }: {
   /** The page was left (stamped). */

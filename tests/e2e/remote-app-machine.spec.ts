@@ -1000,13 +1000,17 @@ async function machinesScreens(page: Page, dids: readonly string[]): Promise<voi
   }
 }
 
-/** Close tab `label` with its tab's close button; a kept one is ended with its dialog's End. */
+/** Close tab `label` with its tab's close button; a kept one is ended with its dialog's End session
+ *  (the choice, then the action, which says End session once it is picked). */
 async function closeTab(page: Page, label: string, kept: boolean): Promise<void> {
   await page.getByRole('button', { name: `Close ${label}`, exact: true }).first().click({ force: true })
   if (kept) {
     const end = page.locator('[data-testid="ssh-close-end"]')
     await expect(end, `${label}: the close dialog of a kept session did not come`).toBeVisible({ timeout: 10_000 })
     await end.click()
+    const action = page.locator('[data-testid="ssh-close-action"]')
+    await expect(action, `${label}: the close dialog's action did not turn to End session`).toHaveText('End session')
+    await action.click()
   }
   await page.locator('[data-testid="panel-tab-running"]').click()
   await expect(page.locator('.session-card').filter({ hasText: label })).toHaveCount(0, { timeout: 30_000 })

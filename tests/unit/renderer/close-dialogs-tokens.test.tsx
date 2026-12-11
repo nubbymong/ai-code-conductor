@@ -30,6 +30,7 @@ vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({
 
 const { default: CloseDialog } = await import('../../../src/renderer/components/CloseDialog')
 const { default: SshCloseDialog } = await import('../../../src/renderer/components/SshCloseDialog')
+const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 
 let container: HTMLDivElement
 let root: Root
@@ -200,33 +201,127 @@ describe('SshCloseDialog', () => {
     expect(byTest('ssh-close-dialog')).toBeNull()
   })
 
-  it('is the raised panel by token; "End remote session" is the danger tone; no palette class', () => {
+  // 2.1.3-beta.34 lane ND (the approved "Notices and dialogs" mockup v1,
+  // dlg-close): the title, where the session runs, the two choices, Cancel
+  // and the action. Leave running is picked and the action says Close tab;
+  // End session picked, the action is a red End session. No sentence.
+  const kept = { id: 's1', sessionType: 'ssh', sshTmuxPersistent: true, provider: 'claude', label: 'build box', sshConfig: { host: 'h.example', port: 22, username: 'dev' } }
+  const seed = (sessions: unknown[]) => useSessionStore.setState({ sessions: sessions as never })
+  afterEach(() => { seed([]) })
+  const rows = () => Array.from(byTest('ssh-close-choices')!.querySelectorAll<HTMLElement>('[role="radio"]'))
+  const action = () => byTest('ssh-close-action')!
+
+  it('is the raised panel by token; its title, the where-chip, the two choices, Cancel and Close tab; no palette class', () => {
+    seed([kept])
     ssh.pending = { sessionId: 's1', label: 'build box', host: 'h.example', remoteAccount: 'dev' }
     render()
-    expectRaisedPanel(container.querySelector('[role="dialog"]'))
-    const end = byTest('ssh-close-end')!
-    // A SOLID danger fill, not a tint -- it kills the remote tmux session.
-    expect(end.style.background).toBe('var(--status-danger)')
-    // …and it must not sit in the rightmost (confirm/default) slot, which is
-    // where every other confirm puts its SAFE action. "Leave running" is last
-    // and holds the focus, so Enter and muscle memory cannot end the remote.
-    const buttons = Array.from(byTest('ssh-close-dialog')!.querySelectorAll('button'))
-    expect(buttons.indexOf(end)).toBeLessThan(buttons.indexOf(byTest('ssh-close-leave')!))
-    expect(buttons[buttons.length - 1]).toBe(byTest('ssh-close-leave'))
+    const panel = container.querySelector<HTMLElement>('[role="dialog"]')
+    expectRaisedPanel(panel)
+    expect(panel!.className.split(' ')).toContain('nd-dlg')
+    expect(panel!.querySelector('h2')!.textContent).toBe('Close build box?')
+    // Where it runs: the harness logo, SSH with the link mark (kept there, so
+    // green), the machine by its own name (here, its host: no machine added).
+    const where = byTest('ssh-close-where')!
+    expect(where.getAttribute('aria-label')).toBe('Claude Code, SSH Persistent, h.example')
+    expect(where.querySelector('.hpill')!.getAttribute('data-harness')).toBe('claude')
+    expect(byTest('ssh-close-where-conn')!.getAttribute('data-conn')).toBe('pssh')
+    expect(byTest('ssh-close-where-conn')!.textContent).toBe('SSH')
+    expect(byTest('ssh-close-where-conn')!.querySelector('svg')).not.toBeNull()
+    expect(byTest('ssh-close-where-machine')!.textContent).toBe('h.example')
+    // The choices: a radio group named The session, Leave running picked.
+    expect(byTest('ssh-close-choices')!.getAttribute('role')).toBe('radiogroup')
+    expect(byTest('ssh-close-choices')!.getAttribute('aria-label')).toBe('The session')
+    expect(rows().map((r) => [r.getAttribute('data-testid'), r.querySelector('.nd-row-n')!.textContent, r.querySelector('.nd-row-s')!.textContent, r.getAttribute('aria-checked')]))
+      .toEqual([['ssh-close-leave', 'Leave running', 'reattach later', 'true'], ['ssh-close-end', 'End session', 'stops it there', 'false']])
+    // Cancel, then the action, on the right; the action has the focus and does the safe choice.
+    const buttons = Array.from(byTest('ssh-close-dialog')!.querySelectorAll('button')).filter((b) => b.getAttribute('role') !== 'radio')
+    expect(buttons.map((b) => [b.getAttribute('data-testid'), b.textContent])).toEqual([['ssh-close-cancel', 'Cancel'], ['ssh-close-action', 'Close tab']])
+    expect(action().className.split(' ')).toEqual(expect.arrayContaining(['kr-btn', 'kr-btn--go']))
+    expect(action().hasAttribute('data-danger')).toBe(false)
+    expect(document.activeElement).toBe(action())
     expect(paletteSurvivors(byTest('ssh-close-dialog')!)).toEqual([])
-    expect(container.textContent).toContain('h.example')
-    expect(container.textContent).toContain('signed in as dev')
+    // No sentence of the old dialog.
+    for (const old of ['persistently', 'remote host', 'signed in as', 'End it to', 'tmux', 'Leave running (reattach later)', 'End remote session']) {
+      expect(container.textContent, old).not.toContain(old)
+    }
   })
 
-  it('the overlay has no click-to-close; Escape clears; the buttons keep their test ids and actions', async () => {
+  it('a plain SSH tab: SSH without the link mark; a tab the store does not hold: no where-chip', () => {
+    seed([{ ...kept, sshTmuxPersistent: false, remoteVia: 'helper' }])
+    ssh.pending = { sessionId: 's1', label: 'build box' }
+    render()
+    expect(byTest('ssh-close-where-conn')!.getAttribute('data-conn')).toBe('pssh')
+    act(() => { root.unmount() }); root = createRoot(container)
+    seed([{ ...kept, sshTmuxPersistent: false }])
+    render()
+    expect(byTest('ssh-close-where-conn')!.getAttribute('data-conn')).toBe('ssh')
+    expect(byTest('ssh-close-where-conn')!.querySelector('svg')).toBeNull()
+    act(() => { root.unmount() }); root = createRoot(container)
+    seed([])
+    render()
+    expect(byTest('ssh-close-where')).toBeNull()
+    expect(container.querySelector('h2')!.textContent).toBe('Close build box?')
+  })
+
+  it('picking End session turns the action into a red End session; picking Leave running turns it back', () => {
+    ssh.pending = { sessionId: 's1', label: 'build box' }
+    render()
+    click(byTest('ssh-close-end'))
+    expect(rows().map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'true'])
+    expect(action().textContent).toBe('End session')
+    expect(action().hasAttribute('data-danger')).toBe(true)
+    expect(action().className.split(' ')).not.toContain('kr-btn--go')
+    // Only the picked row is a Tab stop, as a radio group's.
+    expect(rows().map((r) => r.tabIndex)).toEqual([-1, 0])
+    click(byTest('ssh-close-leave'))
+    expect(action().textContent).toBe('Close tab')
+    expect(action().hasAttribute('data-danger')).toBe(false)
+    expect(ssh.leaveRunningAndClose).not.toHaveBeenCalled()
+    expect(ssh.endRemoteAndClose).not.toHaveBeenCalled()
+  })
+
+  it('the arrow keys move the pick between the two rows', () => {
+    ssh.pending = { sessionId: 's1', label: 'build box' }
+    render()
+    const key = (k: string) => act(() => { byTest('ssh-close-leave')!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })) })
+    key('ArrowDown')
+    expect(action().textContent).toBe('End session')
+    expect(document.activeElement).toBe(byTest('ssh-close-end'))
+    key('ArrowUp')
+    expect(action().textContent).toBe('Close tab')
+    expect(document.activeElement).toBe(byTest('ssh-close-leave'))
+  })
+
+  it('the overlay has no click-to-close; Escape clears; each choice does what it did before', async () => {
     ssh.pending = { sessionId: 's1', label: 'build box' }
     render()
     expectNoBackdropClose(byTest('ssh-close-dialog'), () => ssh.clear.mock.calls.length === 0)
     pressEscape()
     expect(ssh.clear).toHaveBeenCalledTimes(1)
-    click(byTest('ssh-close-leave')); expect(ssh.leaveRunningAndClose).toHaveBeenCalledWith('s1')
-    await act(async () => { byTest('ssh-close-end')!.click() })
+    // Leave running (as it opens): Close tab leaves it running and closes the tab.
+    click(action())
+    expect(ssh.leaveRunningAndClose).toHaveBeenCalledWith('s1')
+    expect(ssh.endRemoteAndClose).not.toHaveBeenCalled()
+    // End session: the action ends it there and closes the tab.
+    click(byTest('ssh-close-end'))
+    await act(async () => { action().click() })
     expect(ssh.endRemoteAndClose).toHaveBeenCalledWith('s1')
+    expect(ssh.leaveRunningAndClose).toHaveBeenCalledTimes(1)
     click(byTest('ssh-close-cancel')); expect(ssh.clear).toHaveBeenCalledTimes(2)
+  })
+
+  it('while it ends, the action says Ending and nothing takes a press', async () => {
+    let done!: () => void
+    ssh.endRemoteAndClose.mockImplementationOnce(() => new Promise<void>((r) => { done = r }))
+    ssh.pending = { sessionId: 's1', label: 'build box' }
+    render()
+    click(byTest('ssh-close-end'))
+    await act(async () => { action().click() })
+    expect(action().textContent).toBe('Ending')
+    expect((action() as HTMLButtonElement).disabled).toBe(true)
+    expect((byTest('ssh-close-cancel') as HTMLButtonElement).disabled).toBe(true)
+    expect(rows().every((r) => (r as HTMLButtonElement).disabled)).toBe(true)
+    await act(async () => { done() })
+    expect(action().textContent).toBe('End session')
   })
 })

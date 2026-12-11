@@ -237,14 +237,20 @@ describe('the close dialog keeps Tab inside itself', () => {
 })
 
 describe('the SSH close dialog keeps Tab inside itself', () => {
-  it('opens on "Leave running", not the destructive first button; Tab goes round', async () => {
+  // 2.1.3-beta.34 lane ND (the approved mockup's dlg-close): it opens on its
+  // action, which does the safe choice (Close tab, Leave running) until End
+  // session is picked; the choices are one Tab stop (a radio group's, the
+  // picked one), then Cancel, then the action, and round.
+  it('opens on its action (Close tab, the safe choice), not on a choice; Tab goes round', async () => {
     ssh.pending = PENDING
     await render(h(SshCloseDialog))
-    expect(active()).toBe('ssh-close-leave')
+    expect(active()).toBe('ssh-close-action')
+    // From the last stop (the action) round to the first (the picked choice),
+    // and back. (The browser moves between the stops in between.)
     await tab()
-    expect(active()).toBe('ssh-close-end')
-    await tab(true)
     expect(active()).toBe('ssh-close-leave')
+    await tab(true)
+    expect(active()).toBe('ssh-close-action')
   })
 
   it('over the onboarding pages too', async () => {
@@ -253,16 +259,16 @@ describe('the SSH close dialog keeps Tab inside itself', () => {
       h(OnboardingShell, { phase: 0 }, h('button', { type: 'button', 'data-testid': 'page-next' }, 'Next')),
       h(SshCloseDialog)))
     await tab()
-    expect(active()).toBe('ssh-close-end')
+    expect(active()).toBe('ssh-close-leave')
     byTest('page-next')!.focus()
     await tab(true)
-    expect(active()).toBe('ssh-close-leave')
+    expect(active()).toBe('ssh-close-action')
   })
 
   it('with both open, the later one (the app close dialog, painted above) has the keys', async () => {
     ssh.pending = PENDING
     await render(h(React.Fragment, null, h(SshCloseDialog), closeDialog()))
-    byTest('ssh-close-leave')!.focus()
+    byTest('ssh-close-action')!.focus()
     await tab()
     expect(byTest('close-dialog')!.contains(document.activeElement)).toBe(true)
   })
