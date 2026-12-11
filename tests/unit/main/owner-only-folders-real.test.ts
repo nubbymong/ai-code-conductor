@@ -31,7 +31,7 @@
 // HOST QUARANTINE: this suite writes a temp directory, changes rights on it
 // and starts processes (Windows PowerShell and icacls). It runs in CI and on
 // the VM, never on the owner's workstation.
-import { describe, it, expect, afterAll } from 'vitest'
+import { describe, it, expect, afterAll, beforeAll } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -66,6 +66,34 @@ function sddl(dir: string, scratch: string): string {
   fs.unlinkSync(out)
   return text.split(/\r?\n/)[1] ?? ''
 }
+
+/**
+ * beta.34 (FL2): this worker's first Windows PowerShell starts and its first icacls, made here before any test, timed.
+ * In CI they come in the unit step's opening burst, beside the files that start the most processes (the picker's
+ * PowerShell file, the installer file), and the file's first test paid them: on windows-2025 it took 4.0 to 12.9 s in
+ * 18 of the 20 runs before 2026-12-11 that ran it (median 5.4 s), and ran out its 30 s in the other two (runs
+ * 48639817081 and 48680785804), while each later test of the file, the same rule and reads made warm, took 0.2 to 4.6 s
+ * in those two jobs (windows-11-arm, whose bound is 120 s: 6.1 to 18.3 s for it). The rule bounds one Windows
+ * PowerShell call at 30 s (owner-only-folders.ts POWERSHELL_TIMEOUT_MS): a cold start that takes most of that is within
+ * its contract, but not within a test that makes six such calls in 30 s. So the cold start is made here, under the
+ * rule's own bounds for what it runs (two Windows PowerShell calls and one icacls, 30 s each), and its times are
+ * printed, so a run says what it cost; the first test then runs warm, in its own bound.
+ */
+const WARM_UP_MS = 3 * 30_000
+beforeAll(async () => {
+  if (!IS_WIN) return
+  const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), PREFIX)))
+  made.push(top)
+  const warm = path.join(top, 'warm')
+  const t0 = performance.now()
+  const user = (await runWindowsPowerShell('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value', {})).trim()
+  const t1 = performance.now()
+  const out = await secureFoldersWindows([warm])
+  const t2 = performance.now()
+  sddl(warm, top)
+  const t3 = performance.now()
+  console.log(`[owner-only-real] warm-up: Windows PowerShell's first start ${Math.round(t1 - t0)} ms (${/^S-1-/.test(user) ? 'a SID' : 'no SID'}), the rule's first call ${Math.round(t2 - t1)} ms (${out.map((r) => r.detail).join(', ')}), icacls /save ${Math.round(t3 - t2)} ms`)
+}, WARM_UP_MS)
 
 /** Each entry of an SDDL DACL as `type|flags|mask|SID`, the SID in full.
  *  SDDL writes some accounts as a two-letter abbreviation (SY for SYSTEM; LA
