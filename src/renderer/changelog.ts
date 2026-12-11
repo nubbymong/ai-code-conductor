@@ -55,6 +55,11 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'Text typed just after a quick Restart is no longer run by the shell before the program starts, or lost: it is given to the program once it starts.' },
       { type: 'fix', description: 'In Running, the session cards line up on one left edge again: since 2.1.3-beta.33 the cards in a section sat a step to the right of the cards in a group or under Ungrouped. A section\'s own headings still sit a step in. The rows in Saved line up on one left edge too, in a section, in a group or under Ungrouped.' },
       { type: 'fix', description: 'Tokenomics, Logs and Conductor MCP no longer show an old Sentinel note in their header: Sentinel closes the notes it no longer lists, once, and shows what it finds in the title bar only. Tokenomics now says This computer in its header, the one machine it counts, and its notices and settings are short states.' },
+      { type: 'improvement', description: 'Closing a remote tab asks Close and its name?, with where it runs, and two choices: Leave running, to reattach later, or End session, which stops it there. Close tab leaves it running; with End session picked the button reads End session, in red.' },
+      { type: 'improvement', description: 'The confirmation before a session starts on an account the app has not verified is shorter: Start and the session\'s name?, with where it runs, then the account and not verified. Use another account, in its More menu, opens Switch Account for that tab; Open Accounts is there too.' },
+      { type: 'improvement', description: 'Hiding tips or Ask Conductor from the sidebar asks with one line, Show it again in Settings, and Hide.' },
+      { type: 'feature', description: 'On the Machines page, Other machines has a menu (the three dots) with How it works, which opens the Feature Guide on its Machines card.' },
+      { type: 'feature', description: 'In Services, an MCP server that could not start says why (for example Port 19333 is in use), with Relaunch beside it: that starts the MCP server again, without restarting the app. A hooks gateway running in the app\'s own process says how many times its process exited.' },
     ],
   },
   {
