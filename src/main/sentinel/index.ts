@@ -942,7 +942,9 @@ export function unverifiedRecordedMessage(u: Update, count: number, tries: numbe
 
 /** Analyse each update in turn. A new run supersedes any in-flight one
  *  (kills its process tree) so a stale analysis can't finish late and
- *  clobber state or leave `analyzing` stuck. `carried`: problems met before
+ *  clobber state or leave `analyzing` stuck (2.1.3-beta.36: the start-up
+ *  check and Re-runs come one at a time, oneAtATime; sentinelCancel is the
+ *  one that cuts an analysis short). `carried`: problems met before
  *  the analysis (a provider that could not be checked), said with its own.
  *  Fixer 13 (X7): two callers, the start-up check (`rerun` unset) and
  *  sentinelRerun (`rerun`: true). A start's update is always above the
@@ -1008,8 +1010,27 @@ async function analyzeUpdates(updates: Update[], carried: string[] = [], opts: {
   state.setAnalyzing(false, errors.length ? errors.join(' ') : null, null, notes.length ? notes.join(' ') : null, failed)
 }
 
+/** 2.1.3-beta.36 (lane SVS): the check in flight, the start-up check or a
+ *  Re-run. Each assistant keeps a record of its own and a Re-run may check
+ *  one alone, so a run never cuts another short (it would leave that one's
+ *  update unanalysed and its record unended): a Re-run waits for the check
+ *  in flight, then runs. One that threw does not hold up the next. */
+let checkInFlight: Promise<void> | null = null
+function oneAtATime(run: () => Promise<void>): Promise<void> {
+  const before = checkInFlight
+  const mine: Promise<void> = (before ? before.catch(() => undefined) : Promise.resolve()).then(run).finally(() => {
+    if (checkInFlight === mine) checkInFlight = null
+  })
+  checkInFlight = mine
+  return mine
+}
+
 /** Trigger B startup check (spec §5). Non-blocking — call fire-and-forget from bootstrap. */
-export async function sentinelStartupCheck(): Promise<void> {
+export function sentinelStartupCheck(): Promise<void> {
+  return oneAtATime(startupCheck)
+}
+
+async function startupCheck(): Promise<void> {
   if (!state) return
   // 2.1.3-beta.36 (lane SVS): each assistant in use shows checking from the
   // start, until its own check ends.
@@ -1189,7 +1210,11 @@ async function claudeUpdateAtStart(): Promise<{ update: Update | null; run: { en
  * article read that hangs does not hold up the analysis; its registry-only
  * close happens at once, and the Re-run ends when it has finished.
  */
-export async function sentinelRerun(only?: SentinelProvider): Promise<void> {
+export function sentinelRerun(only?: SentinelProvider): Promise<void> {
+  return oneAtATime(() => rerunCheck(only))
+}
+
+async function rerunCheck(only?: SentinelProvider): Promise<void> {
   if (!state) return
   // 2.1.3-beta.36 (lane SVS): one assistant, or (none named) every one; a
   // Re-run of one leaves every other assistant's record as it is.
@@ -1197,6 +1222,9 @@ export async function sentinelRerun(only?: SentinelProvider): Promise<void> {
   const models = Promise.all(wanted.map((h) => MODEL_CHECKS[h]?.()))
   let run: { end: () => void } | null = null
   let active: SentinelProvider[] = []
+  // The assistants whose check has begun: a throw fails those, and one not
+  // reached yet only stops checking (its record is left as it was).
+  const reached: SentinelProvider[] = []
   try {
     active = await assistantsInUse(wanted)
     if (active.length === 0) {
@@ -1211,6 +1239,7 @@ export async function sentinelRerun(only?: SentinelProvider): Promise<void> {
     // One after the other: each assistant's version, then (analyzeUpdates)
     // each one's update in turn.
     for (const h of active) {
+      reached.push(h)
       const checked = await RERUN_CHECKS[h]()
       if (checked.run) run = checked.run
       if (checked.problem) problems.push(checked.problem)
@@ -1221,7 +1250,7 @@ export async function sentinelRerun(only?: SentinelProvider): Promise<void> {
     // version checked (the user's own act; sentinel-state.ts).
     await analyzeUpdates(updates, problems, { rerun: true })
   } catch (err) {
-    failRunning(active)
+    failRunning(reached)
     state?.setAnalyzing(false, String((err as Error)?.message ?? err), null, null, true)   // a failed check (E-S8, E-Q15)
   } finally {
     run?.end()
@@ -1242,15 +1271,21 @@ async function claudeRerunCheck(): Promise<RerunCheck> {
     state.setHarness('claude', { running: false })
     return { update: null, problem: begun.refused, run: null }
   }
-  const choice = await claudeAccountChoice()
-  const { spawnClaudeHeadless } = await headlessRunner()
-  const res = await spawnClaudeHeadless(['--version'], 15000, undefined, (await analysisHome(firstPick(choice))).home)
-  const version = res.code === 0 ? parseClaudeVersion(res.stdout) : null
-  if (!version) {
-    await endCheck('claude', null, 'failed', choiceAccount(choice))
-    return { update: null, problem: 'claude --version unavailable', run: begun }
+  // The run is the caller's to end once returned; a throw before ends it here.
+  try {
+    const choice = await claudeAccountChoice()
+    const { spawnClaudeHeadless } = await headlessRunner()
+    const res = await spawnClaudeHeadless(['--version'], 15000, undefined, (await analysisHome(firstPick(choice))).home)
+    const version = res.code === 0 ? parseClaudeVersion(res.stdout) : null
+    if (!version) {
+      await endCheck('claude', null, 'failed', choiceAccount(choice))
+      return { update: null, problem: 'claude --version unavailable', run: begun }
+    }
+    return { update: { provider: 'claude', last: state.snapshot().lastSeenCcVersion ?? version, version }, problem: null, run: begun }
+  } catch (err) {
+    begun.end()
+    throw err
   }
-  return { update: { provider: 'claude', last: state.snapshot().lastSeenCcVersion ?? version, version }, problem: null, run: begun }
 }
 
 async function codexRerunCheck(): Promise<RerunCheck> {

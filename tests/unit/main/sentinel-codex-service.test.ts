@@ -830,6 +830,49 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
     expect(review.runs).toHaveLength(2)
   })
 
+  it("a Re-run of one pressed while the start-up check analyses the other waits for it: that analysis completes and its record ends, then the Re-run runs", async () => {
+    claudeUpdateNotes()
+    let release!: () => void
+    review.hold = new Promise<void>((r) => { release = r })
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.153.4' })
+    const start = s.sentinelStartupCheck()
+    let rerun: Promise<void> | null = null
+    let during: { analyses: number; codexRunning: boolean | undefined } = { analyses: -1, codexRunning: undefined }
+    try {
+      for (let i = 0; i < 200 && review.runs.length === 0; i++) await new Promise((r) => setTimeout(r, 5))
+      const analysesBefore = claudeAnalyses().length
+      rerun = s.sentinelRerun('claude')
+      await new Promise((r) => setTimeout(r, 20))
+      during = { analyses: claudeAnalyses().length - analysesBefore, codexRunning: snap(s).harnesses?.codex?.running }
+    } finally {
+      release()
+      await start
+      await rerun
+    }
+    // Nothing of the Re-run ran while the Codex analysis was held.
+    expect(during).toEqual({ analyses: 0, codexRunning: true })
+    expect(review.runs).toHaveLength(1)
+    expect(snap(s).harnesses?.codex).toMatchObject({ running: false, failed: null, installed: '0.155.1' })
+    expect(snap(s).lastSeenCodexVersion).toBe('0.155.1')
+    expect(claudeAnalyses().length).toBeGreaterThan(0)
+    expect(snap(s).harnesses?.claude).toMatchObject({ running: false, failed: null })
+    expect(snap(s).analyzing).toBe(false)
+  })
+
+  it("a Re-run whose version check throws ends Claude Code's run, and fails only the assistant reached: the other's record is left as it was", async () => {
+    claudeUpdateNotes()
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    const codexBefore = snap(s).harnesses!.codex!
+    expect(codexBefore.failed).toBeNull()
+    versionThrows.on = true
+    await s.sentinelRerun()
+    expect(s.sentinelClaudeRunsInFlight()).toBe(0)
+    expect(snap(s).harnesses?.claude).toMatchObject({ running: false, failed: 'failed' })
+    expect(snap(s).harnesses!.codex).toEqual(codexBefore)
+    expect(snap(s)).toMatchObject({ analyzing: false, lastAnalysisError: 'the version check broke', lastAnalysisFailed: true })
+  })
+
   it('a Re-run of every assistant checks each one after the other', async () => {
     claudeUpdateNotes()
     const order: string[] = []

@@ -39,6 +39,7 @@ const snap = (over: Partial<SentinelStateSnapshot> = {}): SentinelStateSnapshot 
   analyzing: over.analyzing ?? false,
   lastAnalysisAt: over.lastAnalysisAt ?? AT,
   lastAnalysisError: over.lastAnalysisError ?? null,
+  lastAnalysisNote: over.lastAnalysisNote ?? null,
   findings: over.findings ?? [],
   harnesses: over.harnesses ?? { claude: rec() },
 })
@@ -116,6 +117,14 @@ describe('formatSentinelReportText', () => {
   it("the last check's note closes the report", () => {
     const text = formatSentinelReportText(snap({ lastAnalysisError: 'One finding could not be matched to its changelog; use Re-run again.' }), CLAUDE)
     expect(text.endsWith('\n\nNote: One finding could not be matched to its changelog; use Re-run again.\n')).toBe(true)
+  })
+
+  it('an update recorded as checked with a note: the note closes the report too, after the problem', () => {
+    const recorded = 'One finding from the analysis of Claude Code 2.1.177 could not be matched to its changelog after 3 analyses, so it is not shown and the update is recorded as checked.'
+    expect(formatSentinelReportText(snap({ lastAnalysisNote: recorded }), CLAUDE).endsWith(`\n\nNote: ${recorded}\n`)).toBe(true)
+    const both = formatSentinelReportText(snap({ lastAnalysisError: 'claude --version unavailable', lastAnalysisNote: recorded }), CLAUDE)
+    expect(both.endsWith(`\n\nNote: claude --version unavailable\n\nNote: ${recorded}\n`)).toBe(true)
+    expect(formatSentinelReportText(snap({ lastAnalysisNote: '  ' }), CLAUDE)).not.toContain('Note:')
   })
 
   it('a check that could not run says why; untested and new models say so', () => {
