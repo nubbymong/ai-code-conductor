@@ -191,6 +191,13 @@ describe('Other machines\' "..." menu', () => {
     install({ remote: remoteState([ONE], { switchOn: false }) })
     await mount(page())
     expect($('remote-machines-more')).not.toBeNull()
+    unmount()
+    // The list could not be read at all: the head still has its menu.
+    const f = install()
+    f.remote.state.mockImplementation(async () => { throw new Error('x') })
+    await mount(page())
+    expect($('remote-not-read')).not.toBeNull()
+    expect($('remote-machines-more')).not.toBeNull()
   })
 })
 
