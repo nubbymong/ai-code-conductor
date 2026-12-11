@@ -24,7 +24,9 @@ records the decision; this entry records what was built and read.
      after discovery, in a fresh account folder and run folder removed
      afterwards, never on a session's start. Its answer is kept (fix round)
      by the program (path, size, change time, file id), its version and the
-     Windows build, in CONFIG/codex-sandbox-readings.json (16 answers at
+     Windows build (round 2: the system's version plus the size and change
+     time of System32's processmodel.dll), in
+     CONFIG/codex-sandbox-readings.json (16 answers at
      most, owner-only, written atomically): a check that passed is not run
      again until one of those changes; one that did not pass runs again at
      each start of the app; a session's MXC refusal (Part 3) is kept and
@@ -53,8 +55,10 @@ records the decision; this entry records what was built and read.
    - Strict MXC shows no screen: a command it cannot run carries Codex's
      words ("failed to prepare MXC sandbox: native MXC is unavailable on
      this executor", sandboxing/src/manager.rs, rust-v0.162.0 to
-     rust-v0.177.1). Fix round: the run's reader finds them anywhere on the
-     screen; the state `mxc-unavailable` stands for the rest of the run
+     rust-v0.177.1). Fix round: the run's reader finds them on the screen
+     (round 2: only on a run whose launch was given MXC, and only on a row
+     of Codex's own shape); the state `mxc-unavailable` stands for the rest
+     of the run
      (toast Sandbox unavailable, Restart); the words go to the app log once;
      the MXC answer becomes not available, from the session, so the next
      start takes the next rule.
@@ -67,8 +71,10 @@ records the decision; this entry records what was built and read.
    was built (see "Left out"). The Feature Guide's known issue gives Codex's
    own command and the step after it: `codex sandbox uninstall` keeps the
    account folder, so the marker stays and the rule keeps giving the
-   administrator sandbox; `sandbox = "unelevated"` under `[windows]` in the
-   account's config.toml is the saved choice the rule honours.
+   administrator sandbox; changing the `sandbox = "elevated"` line Codex's
+   setup wrote under `[windows]` in the account's config.toml to
+   `"unelevated"` (round 2: change it, add it only where there is none) is
+   the saved choice the rule honours.
 5. **Remote and background runs (Part 5).** As in 1.
 6. **Words (Part 6).** The Feature Guide known issue, the tip, the New agent
    dialog's Windows note, the training cards, Sentinel's launch surface and
@@ -126,7 +132,14 @@ Limits of these readings:
   wraps a long temporary path onto a second row above a new hint row, and
   the screen reader reads the screen as unrecognised. The reader before
   this lane reads that screen the same way, so it is not this lane's; it
-  is left for the composer reader's owner.
+  is left for the composer reader's owner. Round 2 proof: run 48808193108
+  (ci.yml dispatched on beta at 695d44879, this lane's base, with only
+  codex_rc_version=0.172.0) fails the same job the same way: the same 8
+  F6 cases, "Codex reached its ready composer: expected false to be
+  true", and the same screen (the path wrapped onto a "work" row over
+  "← for agents · ? for shortcuts"); every other Codex leg green. No
+  earlier dispatch of the last 400 (back to 2026-12-05) had an rc leg at
+  0.172.0: the seven with an rc leg checked 0.157.1.
 - The non-admin sandbox on 0.153.4 and 0.155.1 cannot write to the project
   on its own (Standard asks before each edit; Auto's edits fail), and
   PowerShell does not start in it: recorded on a desktop before this lane,
@@ -179,10 +192,17 @@ Limits of these readings:
 
 ### Owner defaults taken
 
-Q1 yes (the non-admin sandbox without asking), Q2 yes (Remove on the
-Accounts menu, else the Feature Guide gives the command: the latter, as
-above), Q3 no (the app changes no permission an earlier setup left on a
-folder).
+- Q1 yes (the non-admin sandbox without asking): built.
+- Q2 default yes (Remove on the Accounts menu): NOT built in this lane. The
+  Accounts page has a per-account menu, so the fallback ("else the Feature
+  Guide gives the command") was not the case that held; the action was
+  left out for the reasons under "Left out" (a new IPC channel, an
+  elevated start the app does not have, a new spawn site for the WP1
+  ledger, nothing could prove it here). The Feature Guide gives Codex's
+  command and the config change instead. The Remove item stays open for
+  the owner.
+- Q3 no (the app changes no permission an earlier setup left on a
+  folder): kept.
 
 ### ADR-009 note (for planning #320, the pass tabled to the round before stable)
 
@@ -212,5 +232,44 @@ Security-sensitive touches in this lane:
 - Fix round: a review on a Windows machine through the session helper
   gains `-c windows.sandbox=unelevated` before its `-`, from the closed
   set, by the machine record's flavour.
+- Round 2: one stat (size and change time, no link followed) of
+  System32's processmodel.dll for the MXC answers' key; no process is
+  started and nothing in it is read.
+- Round 2: Codex's MXC refusal is acted on only after a launch given MXC,
+  and only on a row of Codex's own shape; a config.toml that sets the
+  sandbox key twice gives no saved choice (still read only).
 - Not added: any deny profile on a launch, any Remove action, any
   `codex sandbox uninstall` or setup run, any permission change.
+
+### Review round 2 (the Opus recheck of the fix round)
+
+- MAJOR 1, the uninstall workaround: fixed. The Feature Guide says to
+  change the `sandbox = "elevated"` line Codex's own setup wrote under
+  `[windows]` (rust-v0.153.4 tui/src/config_update.rs) to "unelevated",
+  and to add it only where there is none: a second key is a TOML
+  duplicate that stops Codex. Test pin and ADR in step. The optional
+  change taken: a config that sets the key twice gives no saved choice.
+- MINOR 2, the MXC refusal reader: fixed. Read only on a run whose launch
+  was given MXC (`watchCodexRunSandbox`; a take-over and a remote run
+  never are), dropped by the sink for any other launch, and only on a row
+  of Codex's own shape. The recheck's example pattern (the words right
+  after the glyphs) would miss Codex's own row: by its source at
+  rust-v0.172.0 a session's failed command shows `execution error:
+  UnsupportedOperation("native MXC is unavailable on this executor")`
+  (core/src/tools/events.rs, sandboxing/src/lib.rs), so Codex's own error
+  words may come first. Built from source, not recorded. Left: a comment
+  row that quotes the words at column 0 still matches; Codex indents a
+  command's output, so it does not draw one there.
+- MINOR 3, the remote helper's sandbox port: tested (a state to the
+  tab's window while its terminal is the run, then only the end, nothing
+  to a window that is gone); four mutants red.
+- MINOR 4, Q2: said plainly under "Owner defaults taken".
+- NIT 5, the build key: the size and change time of System32's
+  processmodel.dll join the system's version, so an update that replaces
+  MXC's host asks the check again; the Feature Guide line stays.
+- NIT 6, the binary pin's prove-red: dispatched once on this round's tip
+  with `conformance_prove_red`; the result is in the lane's report.
+- CI, Codex CLI rc (macos-latest): pre-existing, not this lane's (run
+  48808193108 on the base, under Readings). Not re-run, nothing filed.
+- Each new guard went red under its own mutant (14, M19 to M32), and
+  green with the fix.
