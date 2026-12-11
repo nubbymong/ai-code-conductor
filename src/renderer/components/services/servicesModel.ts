@@ -20,6 +20,7 @@ import type { RemoteMachineView } from '../../../shared/remote-machines'
 import type { MachineKind } from '../../../shared/machine-kinds'
 import { lastCheckLine, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
 import { sessionMachine } from '../../utils/hostAccounts'
+import { PARTNER_PTY_SUFFIX } from '../../../shared/multi-spawn-rule'
 
 /** How an item stands, as its pill colours it: running, on its way, needs
  *  you, or off on purpose. */
@@ -599,6 +600,23 @@ export interface UsageGroupModel {
 /** A session a machine's read names: its sidebar name and colour. */
 export interface UsageName { name: string; color?: string }
 
+/** The part of a tab a terminal's name is made of. */
+export interface NamedTab { id: string; label: string; customName?: string }
+
+/**
+ * The name a held terminal goes by in the panel, from the id the app opened it
+ * under: a tab's own terminal is its tab's name (the sidebar's), and its
+ * partner terminal (the tab's id and PARTNER_PTY_SUFFIX) that name and
+ * "terminal". Null where no open tab has that id or it has no name. The Usage
+ * lines and the PTY integrity list both use it, so one terminal has one name.
+ */
+export function terminalName<T extends NamedTab>(id: string, tabs: readonly T[]): { name: string; tab: T } | null {
+  const partner = id.endsWith(PARTNER_PTY_SUFFIX)
+  const tab = tabs.find((x) => x.id === (partner ? id.slice(0, -PARTNER_PTY_SUFFIX.length) : id))
+  const name = tab ? (tab.customName?.trim() || tab.label) : ''
+  return tab && name ? { name: partner ? `${name} terminal` : name, tab } : null
+}
+
 /** A figure's two cells: "" before the answer (`f` undefined), a dash where
  *  it was not read. */
 export function usageCells(f: UsageFigure | null | undefined): { cpu: string; mem: string } {
@@ -667,9 +685,17 @@ export function appUsageGroups(u: AppUsage | null): UsageGroupModel[] {
  * sessions (their total, then one line each, by the name `nameOf` gives, in
  * the order main read them). `missing` are sessions the app has open there
  * that no holder answered for (no link): each a line of dashes. `u` null:
- * the read is under way, the two groups with no figure.
+ * the read is under way, the two groups with no figure, and the sessions the
+ * app already knows there (`known`) each a line with no figure, so the block
+ * opens at its height and the answer fills it in (the design's block opens
+ * with every session line in place).
  */
-export function machineUsageGroups(u: MachineUsage | null, nameOf: (session: string) => UsageName | null, missing: readonly UsageName[] = []): UsageGroupModel[] {
+export function machineUsageGroups(
+  u: MachineUsage | null,
+  nameOf: (session: string) => UsageName | null,
+  missing: readonly UsageName[] = [],
+  known: readonly UsageName[] = [],
+): UsageGroupModel[] {
   const sessions: UsageRowModel[] = []
   if (u) {
     u.sessions.forEach((s, i) => {
@@ -677,6 +703,8 @@ export function machineUsageGroups(u: MachineUsage | null, nameOf: (session: str
       sessions.push(row(`s${i}`, 'session', n?.name ?? 'Session', n?.name ?? 'Session', { cpu: s.cpu, mem: s.mem }, n?.color))
     })
     missing.forEach((n, i) => sessions.push(row(`m${i}`, 'session', n.name, n.name, { cpu: null, mem: null }, n.color)))
+  } else {
+    known.forEach((n, i) => sessions.push(row(`s${i}`, 'session', n.name, n.name, undefined, n.color)))
   }
   return [
     { key: 'helper', label: 'Helper', rows: [row('total', 'total', 'Helper', 'The session helper process', u ? u.helper : undefined)] },

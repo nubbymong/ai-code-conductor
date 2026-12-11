@@ -32,7 +32,7 @@ import {
 import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { remoteHeldId } from '../../../src/renderer/components/services/useUsageRead'
-import { addUsage, appUsageGroups, machineUsageGroups, uniqueSlugs, usageCells } from '../../../src/renderer/components/services/servicesModel'
+import { addUsage, appUsageGroups, machineUsageGroups, terminalName, uniqueSlugs, usageCells } from '../../../src/renderer/components/services/servicesModel'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { sentencesIn } from './no-sentence-harness'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
@@ -109,7 +109,7 @@ interface Api {
   machineReads: Array<{ key: string; d: Deferred<MachineUsage> }>
 }
 
-function mockApi(opts: { helpers?: () => HelperHealthSnapshot; machines?: () => RemoteMachineView[] } = {}): Api {
+function mockApi(opts: { helpers?: () => HelperHealthSnapshot; machines?: () => RemoteMachineView[]; diag?: DiagnosticsSnapshot } = {}): Api {
   const api: Api = {
     appReads: [],
     machineReads: [],
@@ -119,7 +119,7 @@ function mockApi(opts: { helpers?: () => HelperHealthSnapshot; machines?: () => 
   }
   ;(globalThis as any).window.electronAPI = {
     serviceHealth: {
-      get: vi.fn().mockResolvedValue(DIAG),
+      get: vi.fn().mockResolvedValue(opts.diag ?? DIAG),
       restart: vi.fn().mockResolvedValue({ ok: true }),
       onUpdate: vi.fn(() => () => {}),
       helpers: api.helpers,
@@ -288,11 +288,18 @@ describe('one press, one read', () => {
     expect(c.querySelector('[data-helper="this-computer"]')?.getAttribute('aria-current')).toBeNull()
     expect(text(q(c, 'svc-helper-this-computer-usage-helper-total'))).toBe('Helper')
     expect(text(q(c, 'svc-helper-this-computer-usage-sessions-total'))).toBe('Sessions')
-    expect(c.querySelectorAll('[data-testid^="svc-helper-this-computer-usage-sessions-s"]')).toHaveLength(0)
+    // Under way, the block stands at its height: each session the app knows is a line, named, with no figure.
+    const lines = () => Array.from(c.querySelectorAll('[data-testid^="svc-helper-this-computer-usage-sessions-s"]')) as HTMLElement[]
+    expect(lines().map((l) => text(l.querySelector('.svc-use-n')))).toEqual(['App Dev', 'Docs'])
+    expect(lines().map((l) => cells(l))).toEqual([['', ''], ['', '']])
+    expect(lines()[0].style.getPropertyValue('--own')).not.toBe('')
+    const reading = lines()[0]
     await act(async () => {
       api.machineReads[0].d.resolve({ machine: 'this-computer', at: NOW, helper: { cpu: 30, mem: 76 * MB }, sessions: [{ session: LOCAL_SID, cpu: 640, mem: 1.2 * 1024 * MB }], unread: 0 })
     })
     await settle()
+    // The answer fills the line in place; the second session, with no answer, is a line of dashes.
+    expect(q(c, 'svc-helper-this-computer-usage-sessions-s0')).toBe(reading)
     expect(cells(q(c, 'svc-helper-this-computer-usage-helper-total'))).toEqual(['0.3%', '76 MB'])
     expect(cells(q(c, 'svc-helper-this-computer-usage-sessions-total'))).toEqual(['6.4%', '1.2 GB'])
     const s0 = q(c, 'svc-helper-this-computer-usage-sessions-s0')!
@@ -320,6 +327,33 @@ describe('one press, one read', () => {
     expect(text(q(c, 'svc-helper-lab-box-usage-sessions-s2').querySelector('.svc-use-n'))).toBe('Session')
     // The partner is never counted missing: only the tab itself would be.
     expect(c.querySelectorAll('[data-testid^="svc-helper-lab-box-usage-sessions-m"]')).toHaveLength(0)
+  })
+
+  it('another machine\'s read under way lists its tab and its partner terminal, named, with no figure; the answer fills them in place', async () => {
+    const api = mockApi()
+    const c = await render()
+    await advanced(c)
+    await click(q(c, 'svc-helper-lab-box-expand'))
+    const lines = () => Array.from(c.querySelectorAll('[data-testid^="svc-helper-lab-box-usage-sessions-s"]')) as HTMLElement[]
+    expect(lines().map((l) => text(l.querySelector('.svc-use-n')))).toEqual(['Lab Tab', 'Lab Tab terminal'])
+    expect(lines().map((l) => cells(l))).toEqual([['', ''], ['', '']])
+    const reading = lines()
+    const held = (id: string) => 'rm' + createHash('sha256').update(`aicc-remote-session\0${id}`, 'utf8').digest('hex').slice(0, 30)
+    await act(async () => {
+      api.machineReads[0].d.resolve({ machine: 'dev-lab-0001', at: NOW, helper: { cpu: 0, mem: 13 * MB }, sessions: [{ session: held('tab-remote'), cpu: 5, mem: 20 * MB }, { session: held('tab-remote-partner'), cpu: 1, mem: 4 * MB }], unread: 0 })
+    })
+    await settle()
+    expect(lines()).toEqual(reading)
+    expect(lines().map((l) => cells(l))).toEqual([['0.1%', '20 MB'], ['0.0%', '4 MB']])
+  })
+
+  it('a machine with no session the app knows of lists none while the read is under way', async () => {
+    mockApi({ machines: () => [{ ...MACHINES()[0], did: 'dev-empty-0001', hostName: 'empty-box', label: 'empty-box', name: 'empty-box', target: 'dev@empty-box:22' }] })
+    const c = await render()
+    await advanced(c)
+    await click(q(c, 'svc-helper-empty-box-expand'))
+    expect(c.querySelectorAll('[data-testid^="svc-helper-empty-box-usage-sessions-s"]')).toHaveLength(0)
+    expect(text(q(c, 'svc-helper-empty-box-usage-sessions-total'))).toBe('Sessions')
   })
 })
 
@@ -369,6 +403,86 @@ describe('an opened read comes into view', () => {
     await click(q(c, 'svc-helper-lab-box-expand'))
     await ended(fold, 'grid-template-rows')
     expect(scrollTo).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('an opened read whose answer changes its lines comes into view once more', () => {
+  const held = (id: string) => 'rm' + createHash('sha256').update(`aicc-remote-session\0${id}`, 'utf8').digest('hex').slice(0, 30)
+  const answer = (sessions: string[]): MachineUsage => ({ machine: 'dev-lab-0001', at: NOW, helper: { cpu: 0, mem: 13 * MB }, sessions: sessions.map((session) => ({ session, cpu: 5, mem: 20 * MB })), unread: 0 })
+  const ended = async (el: HTMLElement) => {
+    const e = new Event('transitionend', { bubbles: true })
+    Object.defineProperty(e, 'propertyName', { value: 'grid-template-rows' })
+    await act(async () => { el.dispatchEvent(e) })
+  }
+  /** The lab machine's card in a box 0 to 300 tall; the card ends where `bottom` says.
+   *  jsdom resolves the panel's own transition (0.22 s), so the first reveal waits for
+   *  the fold's transitionend: fired here unless `settled` is false. */
+  async function open(bottom: number, settled = true) {
+    const api = mockApi()
+    const c = await render()
+    await advanced(c)
+    const sc = q(c, 'svc-main-scroll')!
+    const scrollTo = vi.fn()
+    ;(sc as unknown as { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    const card = c.querySelector('[data-helper="dev-lab-0001"]') as HTMLElement
+    const fold = card.querySelector('[data-fold="usage"]') as HTMLElement
+    const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+    sc.getBoundingClientRect = () => rect(0, 300)
+    card.getBoundingClientRect = () => rect(150, bottom)
+    await click(q(c, 'svc-helper-lab-box-expand'))
+    if (settled) await ended(fold)
+    return { api, c, scrollTo, fold }
+  }
+  const land = async (api: Api, sessions: string[], read = 0) => {
+    await act(async () => { api.machineReads[read].d.resolve(answer(sessions)) })
+    await settle()
+  }
+
+  it('the answer has more lines than the block opened with, and its end is below the box: it is shown again', async () => {
+    const { api, scrollTo } = await open(400)
+    // The block opened with the two known lines and was shown: 400 less the box's 300 and 12.
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 112, behavior: 'smooth' })
+    // Three answered lines and the tab that did not answer: four lines against two.
+    await land(api, [held('tab-remote-partner'), 'rm' + 'a'.repeat(30), 'rm' + 'b'.repeat(30)])
+    expect(scrollTo).toHaveBeenCalledTimes(2)
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 112, behavior: 'smooth' })
+  })
+
+  it('the answer has the lines the block opened with: nothing moves again', async () => {
+    const { api, scrollTo } = await open(400)
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    await land(api, [held('tab-remote'), held('tab-remote-partner')])
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+  })
+
+  it('the lines change but the card ends inside the box: nothing moves', async () => {
+    const { api, scrollTo } = await open(200)
+    expect(scrollTo).not.toHaveBeenCalled()
+    await land(api, [held('tab-remote-partner'), 'rm' + 'a'.repeat(30), 'rm' + 'b'.repeat(30)])
+    expect(scrollTo).not.toHaveBeenCalled()
+  })
+
+  it('an answer before the block has opened leaves the move to its transition\'s end', async () => {
+    const { api, scrollTo, fold } = await open(400, false)
+    expect(scrollTo).not.toHaveBeenCalled()
+    await land(api, [held('tab-remote-partner'), 'rm' + 'a'.repeat(30), 'rm' + 'b'.repeat(30)])
+    expect(scrollTo).not.toHaveBeenCalled()
+    await ended(fold)
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+  })
+
+  it('a read closed before its answer moves nothing; opened again it is a new read, and its answer moves nothing it should not', async () => {
+    const { api, c, scrollTo, fold } = await open(400)
+    await click(q(c, 'svc-helper-lab-box-expand'))
+    await land(api, [held('tab-remote-partner'), 'rm' + 'a'.repeat(30), 'rm' + 'b'.repeat(30)])
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    // Opened again: a new read, shown once its block has opened, and its answer (two lines, as it opened with) moves nothing.
+    await click(q(c, 'svc-helper-lab-box-expand'))
+    await ended(fold)
+    expect(scrollTo).toHaveBeenCalledTimes(2)
+    await land(api, [held('tab-remote'), held('tab-remote-partner')], 1)
+    expect(scrollTo).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -429,6 +543,31 @@ describe('the model and the code', () => {
     expect(addUsage([{ cpu: null, mem: null }])).toEqual({ cpu: null, mem: null })
     expect(appUsageGroups(null)[0].rows.map((r) => [r.name, r.cpu, r.mem])).toEqual([['AICC app', '', ''], ['main', '', ''], ['window', '', ''], ['GPU', '', '']])
     expect(machineUsageGroups(null, () => null).map((g) => g.rows.length)).toEqual([1, 1])
+  })
+
+  it('a read under way lists the sessions the app knows as lines with no figure, in their order; the answer replaces them', () => {
+    const known = [{ name: 'App Dev', color: '#c071e0' }, { name: 'App Dev terminal', color: '#c071e0' }]
+    const under = machineUsageGroups(null, () => null, [], known)
+    expect(under.map((g) => g.rows.length)).toEqual([1, 3])
+    expect(under[1].rows.slice(1).map((r) => [r.key, r.kind, r.name, r.tip, r.color, r.cpu, r.mem])).toEqual([
+      ['s0', 'session', 'App Dev', 'App Dev', '#c071e0', '', ''],
+      ['s1', 'session', 'App Dev terminal', 'App Dev terminal', '#c071e0', '', ''],
+    ])
+    // Answered: main's lines only (and the dashes of a session nobody answered for), never the known list.
+    const answered = machineUsageGroups({ machine: 'm', at: 1, helper: { cpu: 1, mem: 1 }, sessions: [{ session: 'a', cpu: 1, mem: 1 }], unread: 0 }, () => ({ name: 'App Dev' }), [{ name: 'Docs' }], known)
+    expect(answered[1].rows.slice(1).map((r) => [r.key, r.name, r.cpu !== ''])).toEqual([['s0', 'App Dev', true], ['m0', 'Docs', true]])
+  })
+
+  it('a terminal has one name: its tab\'s, a partner terminal\'s with "terminal" after it; none for a tab that is not open', () => {
+    const tabs = [{ id: 'tab-1', label: 'Tab one' }, { id: 'tab-2', label: 'Tab two', customName: ' Renamed ' }, { id: 'tab-3', label: '' }]
+    expect(terminalName('tab-1', tabs)?.name).toBe('Tab one')
+    expect(terminalName('tab-1-partner', tabs)?.name).toBe('Tab one terminal')
+    expect(terminalName('tab-2', tabs)?.name).toBe('Renamed')
+    expect(terminalName('tab-2-partner', tabs)?.name).toBe('Renamed terminal')
+    expect(terminalName('tab-1-partner', tabs)?.tab).toBe(tabs[0])
+    expect(terminalName('tab-9', tabs)).toBeNull()
+    expect(terminalName('tab-9-partner', tabs)).toBeNull()
+    expect(terminalName('tab-3', tabs)).toBeNull()
   })
 
   it('the renderer\'s helper id of a remote tab is main\'s, byte for byte', async () => {

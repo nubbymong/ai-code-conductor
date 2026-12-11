@@ -1288,6 +1288,15 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await expect(own.locator('[data-cell="cpu"]')).toHaveText(/\d/)
     await expect(sessionRow(`${KEY.label} terminal`)).toHaveCount(1)
     note('S1-machine-usage', (await use.innerText()).split('\n').filter((l) => l.trim()))
+    // The opened card is whole in the list's box, its last session line in view: the block opened with its
+    // lines in place and the list moved once (a real read takes 400 ms or more, so the lines are not new when it lands).
+    const inBox = () => card.evaluate((el) => {
+      const box = el.closest('[data-testid="svc-main-scroll"]')!.getBoundingClientRect()
+      const at = el.getBoundingClientRect()
+      return { boxBottom: Math.round(box.bottom), cardBottom: Math.round(at.bottom), cardTop: Math.round(at.top), boxTop: Math.round(box.top) }
+    })
+    await expect.poll(async () => { const w = await inBox(); return w.cardBottom <= w.boxBottom + 1 && w.cardTop >= w.boxTop - 1 }, { timeout: 5_000 }).toBe(true)
+    note('S1-card-in-box', await inBox())
     await sleep(500)
     if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-usage.png') })
     await chevron.click()

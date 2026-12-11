@@ -8,7 +8,7 @@ import type { MachineStatus } from '../../shared/machines'
 import type { RemoteMachineView } from '../../shared/remote-machines'
 import { SERVICES_CSS } from './services/servicesCss'
 import {
-  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, logLines, machineUsageGroups, restartOf, serviceKey, servicesViewOf, uniqueSlugs, usageSlug, waitStarts,
+  HELPER_ACTION, SERVICES_MACHINES_EVERY_READS, appUsageGroups, endedTabsByMachine, helperCards, helperKey, logLines, machineUsageGroups, restartOf, serviceKey, servicesViewOf, terminalName, uniqueSlugs, usageSlug, waitStarts,
   type HelperCardModel, type UsageName,
 } from './services/servicesModel'
 import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type HelperCardUsage, type MenuItemSpec } from './services/ServicesParts'
@@ -103,6 +103,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const usage = useUsageReads()
   // The read just opened, to bring into view once it has drawn.
   const reveal = useRef<string | null>(null)
+  // How many session lines each open read showed while it was under way: the
+  // answer can change how many there are.
+  const lineCounts = useRef(new Map<string, number>())
   const theme = useResolvedTheme()
   const alive = useRef(true)
   const noteTimer = useRef<number | null>(null)
@@ -285,41 +288,44 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const sshIds = useMemo(() => sessions.filter((s) => s.sessionType === 'ssh').flatMap((s) => [s.id, s.id + PARTNER_PTY_SUFFIX]), [sessions])
   const heldIds = useRemoteHeldIds(sshIds)
   /** The sidebar's name and colour for each session a machine's read names,
-   *  and the sessions the app has there that no holder answered for. */
-  const usageNames = useCallback((c: HelperCardModel, u: MachineUsage | null): { nameOf: (sid: string) => UsageName | null; missing: UsageName[] } => {
+   *  the sessions the app has there that no holder answered for, and every
+   *  session the app knows there (what a read under way lists, no figure yet). */
+  const usageNames = useCallback((c: HelperCardModel, u: MachineUsage | null): { nameOf: (sid: string) => UsageName | null; missing: UsageName[]; known: UsageName[] } => {
     // A partner terminal reads as its tab's name and "terminal".
     const named = (id: string): UsageName | null => {
-      const partner = id.endsWith(PARTNER_PTY_SUFFIX)
-      const base = partner ? id.slice(0, -PARTNER_PTY_SUFFIX.length) : id
-      const s = sessions.find((x) => x.id === base)
-      if (!s) return null
-      const name = s.customName?.trim() || s.label
-      return { name: partner ? `${name} terminal` : name, color: resolveIdentityColor(s.identityColorKey ?? bucketLegacyColorToKey(s.color), theme) }
+      const t = terminalName(id, sessions)
+      return t ? { name: t.name, color: resolveIdentityColor(t.tab.identityColorKey ?? bucketLegacyColorToKey(t.tab.color), theme) } : null
     }
     const answered = new Set((u?.sessions ?? []).map((x) => x.session))
     const bySid = new Map<string, UsageName>()
     const missing: UsageName[] = []
+    const known: UsageName[] = []
     if (!c.remote) {
       for (const h of status?.sessions ?? []) {
         const n = (h.tabId ? named(h.tabId) : null) ?? { name: h.label }
         bySid.set(h.id, n)
+        known.push(n)
         if (u && !answered.has(h.id)) missing.push(n)
       }
     } else {
       for (const s of sessions) {
         if (s.sessionType !== 'ssh' || s.ptyExited === true || sessionMachine(s, machines)?.did !== c.key) continue
-        const sid = heldIds.get(s.id)
         const n = named(s.id)
-        if (!sid || !n) continue
+        if (!n) continue
+        // The tab, then its partner terminal (every remote tab has one).
+        const pn = named(s.id + PARTNER_PTY_SUFFIX)
+        known.push(n)
+        if (pn) known.push(pn)
+        const sid = heldIds.get(s.id)
+        if (!sid) continue
         bySid.set(sid, n)
         if (u && !answered.has(sid)) missing.push(n)
         // Its partner, when the helper holds one: named, never missed.
         const psid = heldIds.get(s.id + PARTNER_PTY_SUFFIX)
-        const pn = named(s.id + PARTNER_PTY_SUFFIX)
         if (psid && pn) bySid.set(psid, pn)
       }
     }
-    return { nameOf: (sid) => bySid.get(sid) ?? null, missing }
+    return { nameOf: (sid) => bySid.get(sid) ?? null, missing, known }
   }, [sessions, status, machines, heldIds, theme])
   const openRead = useCallback((key: string, read: () => Promise<unknown>, failed: () => unknown) => {
     if (!usageReads.has(key)) reveal.current = key
@@ -381,9 +387,20 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     sc.scrollTo({ top: sc.scrollTop + Math.min(over, top - box.top - 4), behavior: still ? 'auto' : 'smooth' })
   }, [placeOf])
   // Once the reads, the cards or the view change (the places a block can
-  // open in), not on every render: measure, and start a reveal just asked for.
+  // open in), not on every render: measure, show a read whose answer changed
+  // how many lines it has, and start a reveal just asked for.
   useLayoutEffect(() => {
     measure()
+    for (const [read, state] of usageReads) {
+      const lines = placeOf(read)?.host.querySelectorAll('.svc-use-r[data-session]').length ?? 0
+      const was = lineCounts.current.get(read)
+      if (state.data === null) { lineCounts.current.set(read, lines); continue }
+      lineCounts.current.delete(read)
+      // The block opened with the lines the app knew; the answer has a different number, so its end can
+      // now be below the box: shown once more (not while its first reveal is still to come, which is
+      // after its block has opened and will see the lines).
+      if (was !== undefined && was !== lines && reveal.current !== read) revealNow(read)
+    }
     const key = reveal.current
     if (!key) return
     // The block opens with a transition: the list moves when it ends
@@ -584,7 +601,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
                 const cardUsage: HelperCardUsage = {
                   open: !!read,
                   at: answer?.at ?? null,
-                  groups: machineUsageGroups(answer, named.nameOf, named.missing),
+                  groups: machineUsageGroups(answer, named.nameOf, named.missing, named.known),
                   off: c.state.tone !== 'ok',
                   onToggle: () => readMachine(c.key),
                   slug: slugs[i],

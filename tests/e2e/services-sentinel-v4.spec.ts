@@ -134,15 +134,25 @@ async function size(width: number, height: number): Promise<void> {
 }
 
 /** Answer these channels in the main process as main answers them. A read's
- *  time (`at`) is when it is answered. */
-async function answer(answers: Record<string, unknown>): Promise<void> {
+ *  time (`at`) is when it is answered, and `late` holds a channel's answer
+ *  back that many ms: a real machine read takes 400 ms or more (two reads
+ *  400 ms apart), so the block is open, with its lines, well before the
+ *  figures arrive. */
+async function answer(answers: Record<string, unknown>, late: Record<string, number> = {}): Promise<void> {
   await ctx!.app.evaluate(({ ipcMain }, a) => {
-    for (const [channel, value] of Object.entries(a)) {
+    for (const [channel, value] of Object.entries(a.answers)) {
       ipcMain.removeHandler(channel)
-      ipcMain.handle(channel, () => (value && typeof value === 'object' && 'at' in value ? { ...value, at: Date.now() } : value))
+      const wait = a.late[channel] ?? 0
+      ipcMain.handle(channel, async () => {
+        if (wait > 0) await new Promise<void>((resolve) => { setTimeout(resolve, wait) })
+        return value && typeof value === 'object' && 'at' in value ? { ...value, at: Date.now() } : value
+      })
     }
-  }, answers)
+  }, { answers, late })
 }
+
+/** What a read of This computer takes in a real app (the helper's two reads, 400 ms apart, and a little). */
+const READ_TAKES_MS = 500
 
 /** Send this event to the window as main sends it. */
 async function send(channel: string, payload: unknown): Promise<void> {
@@ -242,7 +252,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await resume.getByRole('button', { name: 'Resume' }).click()
     await page().locator('[data-testid="panel-tab-running"]').click()
     await expect(page().locator('.session-card')).toHaveCount(TABS.length, { timeout: 45_000 })
-    await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers(), 'serviceHealth:machineUsage': MACHINE_READ })
+    await answer({ 'machines:status': status('ready'), 'serviceHealth:helpers': helpers(), 'serviceHealth:machineUsage': MACHINE_READ }, { 'serviceHealth:machineUsage': READ_TAKES_MS })
     await serviceRows('listening')
     await size(1600, 1000)
   })
@@ -290,6 +300,8 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await expect(chevron).not.toHaveAttribute('aria-disabled', 'true')
     await chevron.click()
     const use = panel().locator('[data-testid="svc-helper-this-computer-usage"]')
+    // Under way (the answer takes ~500 ms) the block already has its session lines, named, with no figure: it opens at its height.
+    await expect(use.locator('.svc-use-r[data-session]')).toHaveCount(TABS.length)
     await expect(use).toHaveAttribute('data-read', '', { timeout: 10_000 })
     const rows = await use.locator('.svc-use-r').evaluateAll((els) => els.map((e) => Array.from(e.children).map((c) => (c.textContent ?? '').trim())))
     expect(rows).toEqual([['Helper', '0.3%', '76 MB'], ['Sessions', '6.6%', '1.4 GB'], ['App Dev', '6.4%', '1.2 GB'], ['Docs', '0.2%', '210 MB']])
@@ -359,6 +371,9 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await page().waitForTimeout(400)
     const seen = await where()
     const after = await measure()
+    // The card is whole in the box, its last session line in view (a read that takes 500 ms, as a real one does,
+    // adds no line after the block has opened).
+    if (seen.cardBottom - seen.cardTop <= seen.boxBottom - seen.boxTop) expect(seen.cardBottom).toBeLessThanOrEqual(seen.boxBottom + 1)
     // The read (four lines, over 100 px) would end below the box: it scrolled.
     const needed = closed.cardBottom + 100 > closed.boxBottom
     record('short', { first, closed, seen, after, needed })
