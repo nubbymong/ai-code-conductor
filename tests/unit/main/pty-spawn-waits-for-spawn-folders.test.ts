@@ -61,12 +61,23 @@ vi.mock('../../../src/main/pty-manager', () => ({
 }))
 // The work ahead of the spawn: wanted while `want`, done when the test opens the gate.
 const ahead = vi.hoisted(() => ({ want: false, done: Promise.resolve() as Promise<void>, open: () => {}, runs: 0, spawnedBeforeDone: false }))
+// Review round 2 (planning #579): the start's token files, set aside now while
+// `reserved` (every ask recorded), and whether its batch failed (`without`).
+const tokens = vi.hoisted(() => ({ reserved: true, without: false, asked: [] as Array<{ sessionId: string; tokenFiles: number }>, given: [] as unknown[] }))
+// A session an update kept for a tab: its start takes it over.
+const keptTabs = vi.hoisted(() => new Set<string>())
+vi.mock('../../../src/main/sessions/kept-launches', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/sessions/kept-launches')>()),
+  keptForItsTab: (id: string) => keptTabs.has(id),
+}))
 // The bound itself is the real module's (SPAWN_FOLDERS_WAIT_MS); the gate here
 // has none, and answers, as the real one does, that the work ended in time.
 vi.mock('../../../src/main/spawn-folders-ahead', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/spawn-folders-ahead')>()),
   spawnFoldersWantHardeningAhead: () => ahead.want,
-  hardenSpawnFoldersAhead: () => { ahead.runs++; return ahead.done.then(() => true) },
+  hardenSpawnFoldersAhead: (_ms: number, start?: unknown) => { ahead.runs++; tokens.given.push(start); return ahead.done.then(() => true) },
+  reserveStartTokenFilesNow: (start: { sessionId: string; tokenFiles: number }) => { tokens.asked.push(start); return tokens.reserved },
+  startWithoutTokenFiles: () => tokens.without,
 }))
 // The launch's own walk of PATH: one to wait for while `pending`, and when it was asked.
 const walk = vi.hoisted(() => ({ asked: [] as string[], pending: false }))
@@ -167,6 +178,11 @@ beforeEach(() => {
   ahead.open = () => {}
   ahead.runs = 0
   ahead.spawnedBeforeDone = false
+  tokens.reserved = true
+  tokens.without = false
+  tokens.asked.length = 0
+  tokens.given.length = 0
+  keptTabs.clear()
   walk.asked.length = 0
   walk.pending = false
   steps.pending = false
@@ -271,6 +287,80 @@ describe('a local Claude Code start with its folders still to make owner-only', 
   })
 })
 
+describe('a local Claude Code start\'s token files (planning #579, review round 2)', () => {
+  /** Its token files not to hand: set aside only once the test opens the gate. */
+  function holdTheTokens(): void {
+    tokens.reserved = false
+    ahead.done = new Promise<void>((resolve) => {
+      ahead.open = () => { tokens.reserved = true; ahead.spawnedBeforeDone = spawnPty.mock.calls.length > 0; resolve() }
+    })
+  }
+
+  // Mutation to prove this can fail: decide the hold on the folders alone
+  // (no `|| !reserveStartTokenFilesNow(...)`): the start would spawn with its
+  // files still to set aside.
+  it('a start whose token files are not to hand is held for them, the hold given its start (seven files), and spawns only once they are set aside', async () => {
+    holdTheTokens()
+    const started = outcome(spawn({}, S, { cwd: 'C:/w' }))
+    await settleAllButTheGate()
+    expect(tokens.asked[0]).toEqual({ sessionId: S, tokenFiles: 7 })
+    expect(spawnPty, 'no spawn while its files are being made').not.toHaveBeenCalled()
+    expect(beginSpawnPreparation).toHaveBeenCalledTimes(1)
+    expect(tokens.given).toEqual([{ sessionId: S, tokenFiles: 7 }])
+    ahead.open()
+    expect(await started).toBe('started')
+    expect(ahead.spawnedBeforeDone).toBe(false)
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+  })
+
+  // Mutation to prove this can fail: not asked again before the spawn (the
+  // pre-spawn check on the folders alone).
+  it('held for another wait with its files set aside, and short of them by then, it waits for them again before its spawn', async () => {
+    holdTheStartSteps()
+    const started = outcome(spawn({}, S, { cwd: 'C:/w' }))
+    await settleAllButTheGate()
+    expect(ahead.runs, 'not held for its files: they were to hand').toBe(0)
+    holdTheTokens()
+    steps.open()
+    await settleAllButTheGate()
+    expect(tokens.given, 'asked again, for a whole start').toEqual([{ sessionId: S, tokenFiles: 7 }])
+    expect(spawnPty).not.toHaveBeenCalled()
+    ahead.open()
+    expect(await started).toBe('started')
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+  })
+
+  // Mutations to prove this can fail: no `withoutAppTools` on the answer
+  // (claim.withoutAppTools never set, or withWithoutAppTools dropping it).
+  it('a start whose batch failed goes on, and its answer says it started without the app tools; one that had its files says nothing', async () => {
+    holdTheTokens()
+    const pendingStart = spawn({}, S, { cwd: 'C:/w' }) as Promise<unknown>
+    await settleAllButTheGate()
+    tokens.without = true
+    ahead.open()
+    expect(await pendingStart).toEqual({ started: true, withoutAppTools: true })
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+    tokens.without = false
+    const other = 'e1d2e3f4a5b6c1d2e3f4a5b6'
+    expect(await (spawn({}, other, { cwd: 'C:/w' }) as Promise<unknown>), 'nothing to say').not.toEqual(expect.objectContaining({ withoutAppTools: true }))
+  })
+
+  // Mutation to prove this can fail: a whole start's seven asked for a take-over too.
+  it('a tab whose session the update kept for it asks for one file: its take-over writes its status line\'s address alone', async () => {
+    keptTabs.add(S)
+    expect(await outcome(spawn({}, S, { cwd: 'C:/w' }))).toBe('started')
+    expect(tokens.asked[0]).toEqual({ sessionId: S, tokenFiles: 1 })
+  })
+
+  it('withWithoutAppTools: only an answer that started something carries it', async () => {
+    const { withWithoutAppTools } = await import('../../../src/main/ipc/pty-handlers')
+    expect(withWithoutAppTools(undefined, true)).toEqual({ started: true, withoutAppTools: true })
+    expect(withWithoutAppTools({ started: true, extraArgsLeftOut: 'x' }, true)).toEqual({ started: true, extraArgsLeftOut: 'x', withoutAppTools: true })
+    expect(withWithoutAppTools({ started: false }, true)).toEqual({ started: false })
+    expect(withWithoutAppTools({ started: true }, false)).toEqual({ started: true })
+  })
+})
+
 describe('what the folders ahead do not hold', () => {
   // Mutations to prove this can fail: hold every launch (drop localClaudeLaunch);
   // drop the shellOnly check (the sign-in tab is the one launch it decides:
@@ -292,6 +382,7 @@ describe('what the folders ahead do not hold', () => {
         await settleAllButTheGate()
         expect(live.has(sid), `${JSON.stringify(options)}: started while the folders are being done`).toBe(true)
         expect(ahead.runs, JSON.stringify(options)).toBe(0)
+        expect(tokens.asked.filter((t) => t.sessionId === sid), `${JSON.stringify(options)}: no token files asked for`).toEqual([])
         expect(beginSpawnPreparation.mock.calls.some(([, s]) => s === sid), `${JSON.stringify(options)}: held`).toBe(heldForItsAccount)
         expect(await started, JSON.stringify(options)).toBe('started')
       }

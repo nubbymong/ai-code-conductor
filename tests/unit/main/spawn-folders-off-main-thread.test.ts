@@ -329,11 +329,18 @@ import {
 import { ensureAskMod, askModDir } from '../../../src/main/ask-conductor/ask-mod'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../../../src/main/help-workspace'
 import { ensureCanvasPlugin, ensureCanvasPluginOffThread, canvasPluginMaterialized, _resetCanvasPluginForTest } from '../../../src/main/canvas/canvas-plugin'
-import { writeLocalSessionSettings, writeLocalSessionMcpConfig, writeLocalSessionStatusUrl } from '../../../src/main/hooks/per-session-settings'
-import { injectHooks } from '../../../src/main/hooks/session-hooks-writer'
+import { writeLocalSessionSettings, writeLocalSessionMcpConfig, writeLocalSessionStatusUrl, switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
+import { injectHooks, switchHooksToHelper } from '../../../src/main/hooks/session-hooks-writer'
 import { localSessionStagingDir } from '../../../src/main/hooks/local-session-files-dir'
-import { sessionStagingReady, prepareSessionStagingDir, _resetSessionTokenFilesForTest, _blanksForTest, RETRY_AFTER_FAILURE_MS, BLANKS_TARGET, BLANKS_LOW } from '../../../src/main/hooks/session-token-files'
-import { armSpawnFoldersAhead, spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS, _resetSpawnFoldersAheadForTest } from '../../../src/main/spawn-folders-ahead'
+import {
+  sessionStagingReady, prepareSessionStagingDir, _resetSessionTokenFilesForTest, _blanksForTest, RETRY_AFTER_FAILURE_MS, BLANKS_TARGET, BLANKS_LOW,
+  TOKEN_FILES_RESERVED_PER_START, TOKEN_FILES_PER_TAKE_OVER, TOKEN_FILES_WAIT_MS, reserveSessionTokenFiles, sessionStartsWithoutTokenFiles,
+  forgetSessionTokenFiles, _reservedForTest,
+} from '../../../src/main/hooks/session-token-files'
+import {
+  armSpawnFoldersAhead, spawnFoldersWantHardeningAhead, hardenSpawnFoldersAhead, SPAWN_FOLDERS_WAIT_MS, _resetSpawnFoldersAheadForTest,
+  startTokenFiles, reserveStartTokenFilesNow, startWithoutTokenFiles,
+} from '../../../src/main/spawn-folders-ahead'
 
 /** The account name the process runs as, set for the test (never this machine's). */
 const USER = 'dev'
@@ -1818,6 +1825,144 @@ describe.runIf(process.platform === 'win32')('a session\'s token files have an o
     expect(_blanksForTest().length, 'filled again').toBeGreaterThanOrEqual(BLANKS_TARGET)
     expect(spawnFoldersWantHardeningAhead()).toBe(false)
     expect(prepareSessionStagingDir, 'exported for the step ahead').toBeTypeOf('function')
+  })
+})
+
+describe.runIf(process.platform === 'win32')('tabs started together each get every token file their start writes (planning #579 review round 2)', () => {
+  /** The helper's copy and store, as a holder's launch names them (session-helper/manager.ts beforeLaunch). */
+  const helperTarget = () => ({ helperPath: path.join(root, 'helper', 'aicc-helper.exe'), store: path.join(root, 'helper', 'store'), sid: 'ag0123456789abcdef0123456789abcd', launcher: 'git-bash' as const })
+  const relayFor = () => ({ helperPath: path.join(root, 'helper', 'aicc-helper.exe'), store: path.join(root, 'helper', 'store'), sid: 'ag0123456789abcdef0123456789abcd' })
+
+  // MAJOR 1 of the second review: eight tabs (a restore after an update,
+  // Start the rest) asked for at once all waited on one batch of sixteen,
+  // then each spawn took three and each holder's launch two more: the later
+  // sessions started without their hooks, their MCP server and their status
+  // line's address. Mutations to prove this can fail: no reservation (a
+  // start's writes take from the shared store only); a batch not sized to
+  // the starts waiting for it; a start that waits for one batch only.
+  it('eight starts asked for at once, then eight spawns back to back and eight holders\' launches (switched to the helper, and back): every token is written, none refused, in at most two batches', async () => {
+    h.mcpPort = 4242
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    const sids = Array.from({ length: 8 }, (_, i) => `r${i + 1}`)
+    const seen = h.calls.length
+    await drive(Promise.all(sids.map((sessionId) => hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, { sessionId, tokenFiles: TOKEN_FILES_RESERVED_PER_START }))))
+    // The spawns, back to back on the main thread, as pty-manager writes their files.
+    for (const sid of sids) expect(mainThreadRuns(() => spawnWriters(sid)), sid).toBe(0)
+    // Then each holder's launch (beforeLaunch): its hooks and its MCP config
+    // switched to the helper; then, the holder refusing it, both put back.
+    const backs: Array<() => boolean> = []
+    for (const sid of sids) {
+      expect(switchHooksToHelper({ settingsPath: path.join(claudeDir(), `settings-${sid}.json`), sessionId: sid, target: helperTarget(), onSwitched: (b) => { backs.push(b) } }), `${sid} hooks`).toBe('switched')
+      expect(switchMcpConfigToHelper({ configPath: path.join(claudeDir(), `mcp-${sid}.json`), sessionId: sid, relay: relayFor(), onSwitched: (b) => { backs.push(b) } }), `${sid} MCP config`).toBe('switched')
+    }
+    expect(backs).toHaveLength(16)
+    for (const back of backs) expect(back(), 'put back').toBe(true)
+    expect(refusedLines(), 'no token refused').toEqual([])
+    for (const sid of sids) {
+      expect(fs.readFileSync(path.join(claudeDir(), `ccc-status-${sid}.url`), 'utf8'), `${sid} status line address`).toContain('token=')
+      expect(fs.readFileSync(path.join(claudeDir(), `settings-${sid}.json`), 'utf8'), `${sid} hooks`).toContain('hook-secret')
+      expect(fs.readFileSync(path.join(claudeDir(), `mcp-${sid}.json`), 'utf8'), `${sid} MCP server`).toContain('token=tok')
+      for (const f of tokenFiles(sid)) expect(fileOwnList(path.join(claudeDir(), f)), `${f}: a list of its own`).toBe(true)
+    }
+    expect(h.calls.slice(seen).filter((c) => c.argv.includes('/inheritance:d')).length, 'at most two batches').toBeLessThanOrEqual(2)
+    expect(h.calls.filter((c) => c.how === 'main thread' && !samePath(c.argv[0], path.join(root, 'config'))), 'nothing on the main thread').toEqual([])
+  })
+
+  // Mutation to prove this can fail: a write taking from the shared store
+  // before its session's own set (takeBlankFor ignoring `sessionId`).
+  it('what a start set aside is its own: another session\'s writes never take it, and once that session has ended it goes back to the store', async () => {
+    h.conductorOn = false
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, { sessionId: 'a1', tokenFiles: TOKEN_FILES_RESERVED_PER_START }))
+    expect(_reservedForTest('a1')).toHaveLength(TOKEN_FILES_RESERVED_PER_START)
+    const mine = new Set(_reservedForTest('a1'))
+    // a1 writes into its own set, with blanks in the store as well.
+    const inStore = _blanksForTest().length
+    expect(inStore, 'blanks in the store too').toBeGreaterThan(0)
+    expect(writeLocalSessionStatusUrl('a1', 'http://127.0.0.1:1/status?token=t'), 'a1 writes').not.toBe('')
+    expect(_blanksForTest(), 'the store untouched').toHaveLength(inStore)
+    expect(_reservedForTest('a1'), 'one of its own taken').toHaveLength(TOKEN_FILES_RESERVED_PER_START - 1)
+    // Another session writes until the store is empty: none of a1's is taken.
+    for (let i = 0; i < 40 && _blanksForTest().length > 0; i++) writeLocalSessionStatusUrl(`o${i}`, 'http://127.0.0.1:1/status?token=t')
+    expect(_blanksForTest(), 'the store is empty').toEqual([])
+    expect(_reservedForTest('a1').filter((b) => mine.has(b)), 'a1\'s set untouched').toHaveLength(TOKEN_FILES_RESERVED_PER_START - 1)
+    forgetSessionTokenFiles('a1')
+    expect(_reservedForTest('a1')).toEqual([])
+    expect(_blanksForTest(), 'back in the store').toHaveLength(TOKEN_FILES_RESERVED_PER_START - 1)
+    // A take-over of a session the update kept writes one: its start sets aside one.
+    expect(startTokenFiles('k1', true)).toEqual({ sessionId: 'k1', tokenFiles: TOKEN_FILES_PER_TAKE_OVER })
+    expect(startTokenFiles('k1', false)).toEqual({ sessionId: 'k1', tokenFiles: TOKEN_FILES_RESERVED_PER_START })
+    expect(reserveStartTokenFilesNow(startTokenFiles('k1', true)), 'one to hand').toBe(true)
+    expect(_reservedForTest('k1')).toHaveLength(1)
+  })
+
+  // The orchestrator's rule for review round 2: no start launches without its
+  // token files because the store ran dry; only a batch that FAILED leaves it
+  // without them, and then its tab says so. Mutations to prove this can
+  // fail: a failed batch not marking the start (no startedWithout.add); a
+  // marked start's writes not refused (takeBlankFor ignoring the mark).
+  it('a start whose batch fails starts without its token files: none is written for it, even into a blank to hand later; the log says why once; a later start of the tab, the batch working, has them all', async () => {
+    learnPairAtStart()
+    h.conductorOn = false
+    h.shapeFor = (t) => (samePath(t, stagingDir()) ? { entries: [EVERYONE_FULL], refuseWrites: true } : { entries: [USERS_READ_INHERITED] })
+    armSpawnFoldersAhead()
+    const start = startTokenFiles('f1', false)
+    expect(reserveStartTokenFilesNow(start), 'none to hand: the start is held').toBe(false)
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, start))
+    expect(startWithoutTokenFiles('f1')).toBe(true)
+    expect(sessionStartsWithoutTokenFiles('f1')).toBe(true)
+    const said = h.warned.filter((w) => w.includes('Session f1 starts without the app\'s hooks and tools'))
+    expect(said, 'the log says why, once').toHaveLength(1)
+    expect(said[0]).toContain('the batch of owner-only files failed')
+    // The staging folder is put right; blanks are made for another start.
+    h.shapeFor = null
+    forgetHardenedDir(stagingDir())
+    h.folders.clear()
+    await drive(reserveSessionTokenFiles('g1', 1))
+    expect(_blanksForTest().length, 'blanks to hand').toBeGreaterThan(0)
+    expect(writeLocalSessionStatusUrl('f1', 'http://127.0.0.1:1/status?token=t'), 'still none for f1').toBe('')
+    expect(fs.existsSync(path.join(claudeDir(), 'ccc-status-f1.url'))).toBe(false)
+    // Its Restart: a new start of the tab, whose batch works.
+    await drive(hardenSpawnFoldersAhead(SPAWN_FOLDERS_WAIT_MS, startTokenFiles('f1', false)))
+    expect(startWithoutTokenFiles('f1')).toBe(false)
+    expect(_reservedForTest('f1')).toHaveLength(TOKEN_FILES_RESERVED_PER_START)
+    expect(writeLocalSessionStatusUrl('f1', 'http://127.0.0.1:1/status?token=t')).not.toBe('')
+  })
+
+  // Mutation to prove this can fail: a batch that has not settled within the
+  // bound waited out (no 'late' branch: the start would wait on runs that do
+  // not answer, for as long as they take).
+  it('a start waits for its token files at most TOKEN_FILES_WAIT_MS (30 s, six run limits): a batch not settled by then counts as failed, and the work runs on to its own end', async () => {
+    expect(TOKEN_FILES_WAIT_MS).toBe(30 * 1000)
+    expect(TOKEN_FILES_WAIT_MS).toBe(6 * ICACLS_TIMEOUT_MS)
+    h.conductorOn = false
+    learnPairAtStart()
+    armSpawnFoldersAhead()
+    // No run is answered (the test answers none): the batch does not settle.
+    const late = reserveSessionTokenFiles('w1', TOKEN_FILES_RESERVED_PER_START, 20)
+    await new Promise((r) => setTimeout(r, 60))
+    expect(await late, 'counted as failed').toBe(false)
+    expect(sessionStartsWithoutTokenFiles('w1')).toBe(true)
+    expect(h.warned.filter((w) => w.includes('Session w1 starts without') && w.includes('no batch of owner-only files was ready within'))).toHaveLength(1)
+    // The batch goes on; once it lands, the next start has its files at once.
+    await drive(prepareSessionStagingDir())
+    expect(reserveStartTokenFilesNow(startTokenFiles('w2', false))).toBe(true)
+  })
+
+  // NIT 5 of the second review. Mutation to prove this can fail: each call
+  // its own run (prepareHelpWorkspaceAhead with no join).
+  it('two Ask Conductor starts at once share one making of the help folder: one run, joined, and the start then finds it ready, starting none', async () => {
+    learnPairAtStart()
+    const resources = fs.mkdtempSync(path.join(root, 'help-res-'))
+    armSpawnFoldersAhead()
+    const first = prepareHelpWorkspaceAhead(resources, { appVersion: '1.0.0' })
+    const second = prepareHelpWorkspaceAhead(resources, { appVersion: '1.0.0' })
+    expect(second, 'joined').toBe(first)
+    await drive(Promise.all([first, second]))
+    expect(mainThreadRuns(() => expect(ensureHelpWorkspace(resources, { appVersion: '1.0.0', atSessionStart: true })).toBe(helpWorkspaceDir(resources))), 'ready: none').toBe(0)
+    expect(h.warned.filter((w) => w.includes('help folder')), 'no refusal').toEqual([])
   })
 })
 
