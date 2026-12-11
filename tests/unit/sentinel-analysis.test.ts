@@ -514,7 +514,7 @@ describe('the analysis, round 2', () => {
     let ran = false
     // A run whose notes hold a marker every time never starts, and says so.
     const r = await runAnalysis({ runner: async () => { ran = true; return { code: 0, stdout: '{"breakingChanges":[]}', stderr: '' } }, changelog: 'holds abcabcabcabcabca', from: 'a', to: 'b', nonce: always })
-    expect(r).toEqual({ ok: false, error: ANALYSIS_UNFENCED })
+    expect(r).toEqual({ ok: false, error: ANALYSIS_UNFENCED, code: 'notes' }) // 2.1.3-beta.36 (lane SVS): the short code rides with the words
     expect(ran).toBe(false)
   })
 })

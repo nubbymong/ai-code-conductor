@@ -8,9 +8,16 @@
 // version is newer than the highest one checked (fixers 10 and 11: a lower
 // one is not analysed at start, isUpdateAtStart), analyse Codex's release notes against
 // the four surfaces the app relies on (its launch flags and its session files
-// among them). Each analysis runs on the provider that is on; with both on, on
-// the one Ask Conductor runs on (OD27 M4; Claude Code until that setting is
-// built). A provider that is off is never checked, probed or analysed.
+// among them). A provider that is off is never checked, probed or analysed.
+//
+// 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4, canvas
+// 2db7e0ab91292cecba6c3577): each assistant's update is analysed on that
+// assistant, on its own account: the one set for it in Settings, else Auto
+// (its usable account with the most weekly room, shared/sentinel-account-pick.ts,
+// from the readings the app already holds). An Auto check that fails for an
+// account reason tries the next usable account once. Each assistant's last
+// check is a record on the state (sentinel-state.ts setHarness), and a Re-run
+// can check one assistant alone.
 import * as fs from 'fs'
 import * as path from 'path'
 import { ownerOnlyThroughHandle, sweepStaleFolders } from '../stale-folder-sweep'
@@ -30,11 +37,13 @@ import { codexVersionFindings, type SupportedVersions } from './sentinel-codex'
 import { fetchArticleModelIds } from './sentinel-model-article'
 import { getRegistry, getBundledRegistry, applyOverlayEntry, removeOverlayEntry, loadOverlay, setOverlay } from '../model-registry-service'
 import { readInstalledCodexModels } from '../installed-codex-models'
-import { reconcileOverlay } from '../../shared/model-registry'
-import { sentinelAnalysisProvider } from '../../shared/ask-conductor-provider'
+import { reconcileOverlay, evaluateModelCoverage, evaluateCodexModelCoverage, withInstalledCodexModels, type ExpectedModelSet } from '../../shared/model-registry'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { compareVersions } from '../../shared/version-order'
-import type { SentinelFinding, SentinelProvider } from '../../shared/sentinel-types'
+import { SENTINEL_PROVIDERS, type SentinelFailCode, type SentinelFinding, type SentinelHarnessRecord, type SentinelProvider } from '../../shared/sentinel-types'
+import { isAccountFailure, versionStateOf } from '../../shared/sentinel-result'
+import { judgedShare, sentinelAutoOrder, type SentinelPickCandidate } from '../../shared/sentinel-account-pick'
+import { isAccountActive } from '../../shared/account-types'
 import { sentinelCodexAccountOffered, type ProviderInstallationView } from '../../shared/providers'
 import manifestJson from '../../../resources/sentinel-assumption-manifest.json'
 import { logInfo } from '../debug-logger'
@@ -179,17 +188,18 @@ async function savedSettings(): Promise<Record<string, unknown> | null> {
  * owner-only verdict in this run, so the headless run reads a verdict instead
  * of being refused for want of one. Each wait only when pending.
  */
-async function analysisHome(): Promise<{ home: string | null; accountLabel: string | null; switchedOff?: string }> {
+async function analysisHome(account: AccountPick): Promise<{ home: string | null; accountLabel: string | null; profileId: string | null; switchedOff?: string }> {
   try {
-    const { readConfig } = await import('../config-manager')
     const {
       resolveHeadlessProfileHome, listProfiles, inactiveAccountRefusal,
       startProfileStepsPending, startProfileStepsSettled, profileCredentialFoldersChecked, checkProfileCredentialFolders,
     } = await import('../account-profiles')
     if (startProfileStepsPending()) await startProfileStepsSettled()
-    const settings = readConfig<{ sentinelAccountProfileId?: string | null }>('settings')
-    const chosen = settings?.sentinelAccountProfileId ?? null
-    const { home, profileId } = resolveHeadlessProfileHome(chosen)
+    // 2.1.3-beta.36 (lane SVS): the account is the caller's (accountChoice:
+    // the one set in Settings, else Auto's); the fall-backs below are
+    // resolveHeadlessProfileHome's own, unchanged.
+    const { home, profileId } = resolveHeadlessProfileHome(account.id)
+    const chosen = account.set ? account.id : null
     if (profileId && !profileCredentialFoldersChecked(profileId)) await checkProfileCredentialFolders(profileId)
     // Name the account the analysis actually ran under, and why it was that
     // one, so a failure message can say WHICH account to change (#430).
@@ -197,15 +207,92 @@ async function analysisHome(): Promise<{ home: string | null; accountLabel: stri
     // available" is said only when an account still chosen in Settings could
     // not be used; a saved choice whose account is gone shows as the default
     // there, and is the default here (sentinel-account.ts).
-    const accountLabel = profileId ? claudeAnalysisAccountLabel({ chosen, used: profileId, profiles: listProfiles() }) : null
+    const accountLabel = profileId ? claudeAnalysisAccountLabel({ chosen, used: profileId, profiles: listProfiles(), auto: account.set ? null : account.id }) : null
     // An account switched off runs no analysis, whichever way it was picked
     // (a saved choice, or the primary or first account as the default): the
     // run says so instead of running on it.
     const switchedOff = profileId ? inactiveAccountRefusal(profileId) : null
-    return { home, accountLabel, ...(switchedOff ? { switchedOff } : {}) }
+    return { home, accountLabel, profileId, ...(switchedOff ? { switchedOff } : {}) }
   } catch {
-    return { home: null, accountLabel: null } // fail-open: bare global is still better than no analysis
+    return { home: null, accountLabel: null, profileId: null } // fail-open: bare global is still better than no analysis
   }
+}
+
+/** 2.1.3-beta.36 (lane SVS): what an assistant's check runs on: the account
+ *  set for it in Settings, else Auto's usable accounts, best first (the
+ *  first is Auto's; the next is tried once after an account failure). */
+interface AccountChoice { set: string | null; auto: string[] }
+
+/** Claude Code's: a set profile that is still listed, else Auto over the
+ *  profiles, each judged by its last reading the app holds (lastKnownUsage:
+ *  no credential file, no request). On a Mac, Auto is the primary sign-in
+ *  only. Signed in, as far as the list says it: an account address read. */
+async function claudeAccountChoice(): Promise<AccountChoice> {
+  try {
+    const { listProfiles, inactiveAccountRefusal } = await import('../account-profiles')
+    const settings = await savedSettings()
+    const profiles = listProfiles()
+    const chosen = settings?.sentinelAccountProfileId
+    if (typeof chosen === 'string' && chosen && profiles.some((p) => p.id === chosen)) return { set: chosen, auto: [] }
+    const { lastKnownUsage } = await import('../usage/account-usage')
+    const held = new Map(lastKnownUsage().map((u) => [u.profileId, u.buckets] as const))
+    const now = Date.now()
+    const candidates: SentinelPickCandidate[] = profiles.map((p, order) => ({
+      id: p.id,
+      active: isAccountActive(p) && !inactiveAccountRefusal(p.id),
+      signedIn: !!p.accountEmail,
+      ...judgedShare(held.get(p.id), now),
+      order,
+      primary: p.isPrimary === true,
+    }))
+    return { set: null, auto: sentinelAutoOrder(candidates, { primaryOnly: process.platform === 'darwin' }) }
+  } catch {
+    return { set: null, auto: [] }
+  }
+}
+
+/** Codex's: a set account Settings still offers, else Auto over the
+ *  accounts it offers, each judged by the reading the accounts service holds
+ *  (readAccountUsage with `read: false`: never a fresh read). */
+async function codexAccountChoice(): Promise<AccountChoice> {
+  try {
+    const svc = await accountsService()
+    if (!svc) return { set: null, auto: [] }
+    const saved = await savedSettings()
+    const chosen = saved?.sentinelCodexAccountId
+    // 2.1.3-beta.1: a saved choice counts only while Settings still offers
+    // its account; one that is gone shows as Auto there, and is Auto here.
+    if (typeof chosen === 'string' && chosen && codexChoiceOffered(svc, chosen)) return { set: chosen, auto: [] }
+    const offered = svc.snapshot().accounts.filter((a) => sentinelCodexAccountOffered(a))
+    const now = Date.now()
+    const candidates: SentinelPickCandidate[] = await Promise.all(offered.map(async (a, order) => {
+      let buckets = null
+      try {
+        const r = typeof svc.readAccountUsage === 'function' ? await svc.readAccountUsage({ accountId: a.id }, { read: false }) : null
+        if (r && r.ok) buckets = r.usage.buckets
+      } catch { /* no reading: ranked after every reading */ }
+      const out = a.lastKnownAuthState === 'signed-out' || a.lastKnownAuthState === 'expired'
+      return { id: a.id, active: true, ...(out ? { signedIn: false } : {}), ...judgedShare(buckets, now), order }
+    }))
+    return { set: null, auto: sentinelAutoOrder(candidates) }
+  } catch {
+    return { set: null, auto: [] }
+  }
+}
+
+const ACCOUNT_CHOICES: Record<SentinelProvider, () => Promise<AccountChoice>> = { claude: claudeAccountChoice, codex: codexAccountChoice }
+
+/** The account a run would take first: the set one, else Auto's first,
+ *  else none (the default sign-in). */
+function firstPick(choice: AccountChoice): AccountPick {
+  return choice.set ? { id: choice.set, set: true } : { id: choice.auto[0] ?? null, set: false }
+}
+
+/** The account a check would run on now, for its record: the set one, else
+ *  Auto's first; null when neither (the default sign-in then). */
+function choiceAccount(choice: AccountChoice): SentinelHarnessRecord['account'] {
+  const id = choice.set ?? choice.auto[0] ?? null
+  return id ? { id, auto: choice.set === null } : null
 }
 
 /**
@@ -227,6 +314,11 @@ async function runModelCoverageCheck(): Promise<void> {
     const registry = getRegistry()
     const current = modelCoverageFindings(registry, EXPECTED_MODEL_SET, Date.now(), liveIds)
     for (const f of current) state.upsertFinding(f)
+    // 2.1.3-beta.36 (lane SVS): the Models check's figures for the record:
+    // the models found (the article read now, else the list shipped with
+    // this build) and how many of them the registry knows.
+    const reference: ExpectedModelSet = liveIds && liveIds.length ? { ...EXPECTED_MODEL_SET, models: liveIds.map((id) => ({ id })) } : EXPECTED_MODEL_SET
+    state.setHarness('claude', modelFigures(evaluateModelCoverage(registry, reference)))
     // The check completed: every other model finding it no longer stands
     // behind is closed too (never on the failure path below).
     state.retireOpen(staleModelFindingIds(state.snapshot().findings, registry, current, EXPECTED_MODEL_SET, liveIds))
@@ -250,6 +342,12 @@ function runCodexModelCoverageCheck(live: CodexLiveModelList | null): void {
     const registry = getRegistry()
     const current = codexModelCoverageFindings(registry, CODEX_EXPECTED_MODEL_SET, Date.now(), live)
     for (const f of current) state.upsertFinding(f)
+    // 2.1.3-beta.36 (lane SVS): the Models check's figures (the list read
+    // from the installed CLI, which the picker then offers, else the list
+    // shipped with this build).
+    const list = live && typeof live.version === 'string' && Array.isArray(live.models) && live.models.length > 0 ? live : null
+    const reference: ExpectedModelSet = list ? { source: `the installed Codex ${list.version}`, models: list.models.map((m) => ({ id: m.id, label: m.label })) } : CODEX_EXPECTED_MODEL_SET
+    state.setHarness('codex', modelFigures(evaluateCodexModelCoverage(list ? withInstalledCodexModels(registry, list) : registry, reference)))
     // O8: the check completed, so the Codex model findings it no longer
     // stands behind are closed (never on the failure path below).
     state.retireOpen(staleCodexModelFindingIds(state.snapshot().findings, registry, current, CODEX_EXPECTED_MODEL_SET, live))
@@ -268,6 +366,14 @@ function runCodexModelCoverageCheck(live: CodexLiveModelList | null): void {
       createdAt: Date.now(),
     })
   }
+}
+
+/** 2.1.3-beta.36 (lane SVS): a model check's figures: found is every model
+ *  of the list (known or not), known those the registry covers; none for a
+ *  list that could not be read. */
+function modelFigures(r: ReturnType<typeof evaluateModelCoverage>): Pick<SentinelHarnessRecord, 'modelsFound' | 'modelsKnown'> {
+  const found = r.covered.length + r.missing.length
+  return found > 0 ? { modelsFound: found, modelsKnown: r.covered.length } : { modelsFound: null, modelsKnown: null }
 }
 
 /** The range the Codex package says its managed flows support, or null. */
@@ -350,8 +456,10 @@ async function runCodexChecks(opts: { probe: boolean; fresh: boolean }): Promise
 interface Update { provider: SentinelProvider; last: string; version: string }
 
 /** What an analysis runs on: the runner, the account it runs as (for a
- *  failure message), and the end of its run. */
-interface AnalysisRunner { run: HeadlessRunner; accountLabel: string | null; end: () => void }
+ *  failure message), and the end of its run. `accountId` (2.1.3-beta.36):
+ *  the account it runs on, for the assistant's record; null for the bare
+ *  default sign-in. */
+interface AnalysisRunner { run: HeadlessRunner; accountLabel: string | null; accountId: string | null; end: () => void }
 
 /** Claude Code as the analysis runner: `claude -p` in the analysis account's
  *  home, counted as Claude Code in use while it runs. Round 2: in a fresh
@@ -361,14 +469,14 @@ interface AnalysisRunner { run: HeadlessRunner; accountLabel: string | null; end
  *  review): its stream is read as it arrives, and a run whose retries got no
  *  answer from the service, CLAUDE_UNANSWERED_RETRIES_STOP in a row, is
  *  stopped then (its tree, as a cancel) and said as unreachable. */
-async function claudeAnalysisRunner(signal: AbortSignal): Promise<AnalysisRunner | RunnerRefusal> {
+async function claudeAnalysisRunner(signal: AbortSignal, account: AccountPick): Promise<AnalysisRunner | RunnerRefusal> {
   const begun = await beginRun('claude', { probe: false })
   if ('refused' in begun) return begun
   let handedOver = false
   try {
     const { spawnClaudeHeadless } = await headlessRunner()
-    const { home, accountLabel, switchedOff } = await analysisHome()
-    if (switchedOff) return { refused: switchedOff }
+    const { home, accountLabel, profileId, switchedOff } = await analysisHome(account)
+    if (switchedOff) return { refused: switchedOff, code: 'inactive', accountId: profileId }
     const transportEnv = await claudeSettingsTransportEnv(home)
     const parent = analysisParent()
     let cwd: string
@@ -376,10 +484,11 @@ async function claudeAnalysisRunner(signal: AbortSignal): Promise<AnalysisRunner
       if (!parent) throw new Error('no runs folder')
       cwd = makeAnalysisFolder(parent, CLAUDE_ANALYSIS_DIR_PREFIX, false)
     } catch {
-      return { refused: "Sentinel's analysis could not run on Claude Code: no empty folder could be made for it." }
+      return { refused: "Sentinel's analysis could not run on Claude Code: no empty folder could be made for it.", code: 'failed', accountId: profileId }
     }
     handedOver = true
     return {
+      accountId: profileId,
       run: async (args, t, stdin) => {
         const watch = createClaudeRetryWatch()
         const stop = new AbortController()
@@ -430,9 +539,9 @@ let sentinelLaunchSeq = 0
 /** Said when the Codex account an analysis would run on needs a
  *  confirmation at each launch (prepareLaunch answers
  *  acknowledgement-required). Names the real Settings labels: the Sentinel
- *  section's Analysis account (General tab), and Add Codex account in
+ *  section's Codex Account (General tab, 2.1.3-beta.36), and Add Codex account in
  *  Settings, Accounts. */
-export const CODEX_ANALYSIS_NEEDS_ACCOUNT = "Sentinel's analysis could not run on Codex: the Codex account it would use must be confirmed at each launch, and a background analysis has nobody to confirm it. Choose another Analysis account in Settings, General, Sentinel, or add a Codex account on the Accounts page with Add account, then choose it as the Analysis account."
+export const CODEX_ANALYSIS_NEEDS_ACCOUNT = "Sentinel's analysis could not run on Codex: the Codex account it would use must be confirmed at each launch, and a background analysis has nobody to confirm it. Choose another Codex account under Account in Settings, General, Sentinel, or add a Codex account on the Accounts page with Add account, then choose it there."
 
 /** The folder a Codex analysis runs in: made fresh for the run, with this
  *  prefix, in Sentinel's own runs folder, and removed after it. */
@@ -575,7 +684,7 @@ function makeAnalysisFolder(parent: string, prefix: string = CODEX_ANALYSIS_DIR_
  * Counted as Codex in use while it runs; the lease and the folder go once
  * the run, and any kill still under way, has ended.
  */
-async function codexAnalysisRunner(signal: AbortSignal): Promise<AnalysisRunner | RunnerRefusal> {
+async function codexAnalysisRunner(signal: AbortSignal, account: AccountPick): Promise<AnalysisRunner | RunnerRefusal> {
   const begun = await beginRun('codex', { probe: false })
   if ('refused' in begun) return begun
   let handedOver = false
@@ -584,32 +693,24 @@ async function codexAnalysisRunner(signal: AbortSignal): Promise<AnalysisRunner 
     const { tryGetProviderPackage } = await import('../providers/core')
     const review = tryGetProviderPackage('codex')?.review
     if (!svc || typeof svc.prepareLaunch !== 'function' || !review) {
-      return { refused: 'Sentinel could not start its analysis on Codex: accounts are not ready yet. Use Re-run in a moment.' }
+      return { refused: 'Sentinel could not start its analysis on Codex: accounts are not ready yet. Use Re-run in a moment.', code: 'failed', accountId: account.id }
     }
-    const saved = await savedSettings()
-    const chosenRaw = saved?.sentinelCodexAccountId
-    // 2.1.3-beta.1: a saved choice counts only while Settings still offers
-    // its account. One that is gone, archived or no longer able to run a
-    // review unattended shows as the default there, so it is not tried here
-    // and nothing is said about a chosen account that could not be used.
-    const chosen = typeof chosenRaw === 'string' && chosenRaw && codexChoiceOffered(svc, chosenRaw) ? chosenRaw : null
-    const prepare = (accountId: string | null) => svc.prepareLaunch({
+    // 2.1.3-beta.36 (lane SVS): the account is the caller's (accountChoice:
+    // the one set in Settings, else Auto's; none: the account Codex reviews
+    // run on). A set account that cannot run is said, never swapped for
+    // another behind the user's back: the row offers the swap.
+    const prepared = await svc.prepareLaunch({
       kind: 'review', providerId: 'codex', ownerId: `sentinel:${++sentinelLaunchSeq}`, remote: false,
-      ...(accountId ? { providerAccountId: accountId } : {}),
+      ...(account.id ? { providerAccountId: account.id } : {}),
     })
-    let prepared = await prepare(chosen)
-    let fellBack = false
-    if (!prepared.ok && chosen) {
-      fellBack = true
-      prepared = await prepare(null)
-    }
     // An account that must be confirmed at each launch (one 2.1.1-beta.2
     // registered for the Codex sign-in already on this computer, or an
     // unverified one) is never confirmed here: an analysis has nobody there
     // to confirm it, so the panel names the way forward instead of the
     // confirm text. The acknowledgement rule itself is unchanged.
     if (!prepared.ok) {
-      return { refused: prepared.code === 'acknowledgement-required' ? CODEX_ANALYSIS_NEEDS_ACCOUNT : `Sentinel's analysis could not run on Codex: ${prepared.message}` }
+      const code: SentinelFailCode = prepared.code === 'not-signed-in' ? 'signed-out' : prepared.code === 'lifecycle' ? 'inactive' : 'failed'
+      return { refused: prepared.code === 'acknowledgement-required' ? CODEX_ANALYSIS_NEEDS_ACCOUNT : `Sentinel's analysis could not run on Codex: ${prepared.message}`, code, accountId: account.id }
     }
     const launch = prepared
     const parent = analysisParent()
@@ -619,13 +720,14 @@ async function codexAnalysisRunner(signal: AbortSignal): Promise<AnalysisRunner 
       cwd = makeAnalysisFolder(parent)
     } catch {
       launch.lease.release()
-      return { refused: "Sentinel's analysis could not run on Codex: no empty folder could be made for it." }
+      return { refused: "Sentinel's analysis could not run on Codex: no empty folder could be made for it.", code: 'failed', accountId: launch.binding.providerAccountId }
     }
-    const accountLabel = codexAnalysisAccountLabel(codexAccountLabel(svc, launch.binding.providerAccountId), fellBack ? 'fell-back' : chosen ? 'chosen' : 'default')
+    const accountLabel = codexAnalysisAccountLabel(codexAccountLabel(svc, launch.binding.providerAccountId), account.set ? 'chosen' : account.id ? 'auto' : 'default')
     const kills: Promise<void>[] = []
     handedOver = true
     return {
       accountLabel,
+      accountId: launch.binding.providerAccountId,
       run: async (_args, timeoutMs, stdin) => {
         // A text-only run (round 1): no tools, no instructions from any folder.
         // Round 2: any git the CLI runs there stops at the runs folder, never
@@ -659,22 +761,20 @@ async function codexAnalysisRunner(signal: AbortSignal): Promise<AnalysisRunner 
 }
 
 /** A runner that could not start: why, and (`gate`) whether the launch rule
- *  refused it (the provider off or not set up) rather than a failure. */
-type RunnerRefusal = { refused: string; gate?: true }
+ *  refused it (the provider off or not set up) rather than a failure.
+ *  `code` (2.1.3-beta.36): why, as a short code; `accountId`: the account it
+ *  would have run on. */
+type RunnerRefusal = { refused: string; gate?: true; code?: SentinelFailCode; accountId?: string | null }
 
-/** Each provider's analysis runner. */
-const RUNNERS: Record<SentinelProvider, (signal: AbortSignal) => Promise<AnalysisRunner | RunnerRefusal>> = {
+/** 2.1.3-beta.36 (lane SVS): the account one run is on: its id (null: the
+ *  default sign-in) and whether it is the one set in Settings. */
+interface AccountPick { id: string | null; set: boolean }
+
+/** Each provider's analysis runner. 2.1.3-beta.36 (lane SVS): each
+ *  assistant's update is analysed on that assistant (before, one assistant
+ *  analysed both, the one Ask Conductor runs on). */
+const RUNNERS: Record<SentinelProvider, (signal: AbortSignal, account: AccountPick) => Promise<AnalysisRunner | RunnerRefusal>> = {
   claude: claudeAnalysisRunner, codex: codexAnalysisRunner,
-}
-
-/** The runner for an analysis: Claude Code or Codex, whichever is on; with
- *  both on, the one Ask Conductor runs on (OD27 M4). */
-async function analysisRunner(signal: AbortSignal): Promise<AnalysisRunner | RunnerRefusal> {
-  const claudeOff = await refusalOf('claude', true)
-  const codexOff = await refusalOf('codex', true)
-  const provider = sentinelAnalysisProvider(!claudeOff, !codexOff, await savedSettings())
-  if (!provider) return { refused: claudeOff ?? codexOff ?? 'No assistant is on to run the analysis.', gate: true }
-  return RUNNERS[provider](signal)
 }
 
 const CLAUDE_CHANGELOG_UNAVAILABLE = 'Changelog unavailable (offline?). Use Re-run in the Sentinel panel.'
@@ -726,30 +826,92 @@ const SUBJECTS: Record<SentinelProvider, UpdateSubject> = { claude: CLAUDE_UPDAT
  *  review): the analysis was attempted and did not complete (its notes
  *  unreadable, its runner unable to start for a reason other than the launch
  *  rule, or the run failed); a provider that is off is a refusal. */
-async function analyzeOne(u: Update, signal: AbortSignal): Promise<{ ok: true; findings: SentinelFinding[]; unverified: number; note: string | null } | { ok: false; error: string; failed: boolean; note?: string | null }> {
+type AnalyzeOutcome =
+  | { ok: true; findings: SentinelFinding[]; unverified: number; note: string | null; account: SentinelHarnessRecord['account'] }
+  | { ok: false; error: string; failed: boolean; note?: string | null; code: SentinelFailCode | null; account: SentinelHarnessRecord['account'] }
+
+async function analyzeOne(u: Update, signal: AbortSignal): Promise<AnalyzeOutcome> {
   const subject = SUBJECTS[u.provider]
   const notes = await subject.notes(u)
   // Analysis-unavailable is the degraded state, shown as a calm note -- not a
   // finding. Findings are reserved for actual severe breaking changes now.
-  if (!notes) return { ok: false, error: subject.unavailable, failed: true }
-  if (signal.aborted) return { ok: false, error: '', failed: false }
+  if (!notes) return { ok: false, error: subject.unavailable, failed: true, code: 'notes', account: null }
+  if (signal.aborted) return { ok: false, error: '', failed: false, code: null, account: null }
   // The update's own provider, switched off while its notes were fetched, is
   // not analysed.
   const off = await refusalOf(u.provider)
-  if (off) return { ok: false, error: off, failed: false }
-  const runner = await analysisRunner(signal)
-  if ('refused' in runner) return { ok: false, error: runner.refused, failed: runner.gate !== true }
-  try {
-    const r = await runAnalysis({
-      runner: runner.run,
-      changelog: notes.text,
-      from: u.last, to: u.version, accountLabel: runner.accountLabel, subject: u.provider,
-    })
-    // Round 2: what was cut is said whether or not the analysis completed.
-    return r.ok ? { ...r, note: notes.cut } : { ...r, failed: true, note: notes.cut }
-  } finally {
-    runner.end()
+  if (off) return { ok: false, error: off, failed: false, code: null, account: null }
+  // 2.1.3-beta.36 (lane SVS): on the update's own assistant and account: the
+  // one set in Settings, else Auto's; an Auto run that fails for an account
+  // reason tries the next usable account once, then stops.
+  const choice = await ACCOUNT_CHOICES[u.provider]()
+  const picks: AccountPick[] = choice.set ? [{ id: choice.set, set: true }] : choice.auto.length ? choice.auto.slice(0, 2).map((id) => ({ id, set: false })) : [{ id: null, set: false }]
+  let outcome: AnalyzeOutcome | null = null
+  for (let i = 0; i < picks.length; i++) {
+    if (signal.aborted) return { ok: false, error: '', failed: false, code: null, account: null }
+    const pick = picks[i]
+    const again = i + 1 < picks.length
+    const runner = await RUNNERS[u.provider](signal, pick)
+    // The account it ran on: the set one is said as set only while it is the
+    // one that ran (a set Claude account whose folder is gone runs on the
+    // one resolveHeadlessProfileHome falls back to, and its label says so).
+    const ranOn = (id: string | null | undefined): SentinelHarnessRecord['account'] => (id ? { id, auto: !(pick.set && id === pick.id) } : null)
+    if ('refused' in runner) {
+      const account = ranOn(runner.accountId)
+      outcome = { ok: false, error: runner.refused, failed: runner.gate !== true, code: runner.gate === true ? null : runner.code ?? 'failed', account }
+      if (again && isAccountFailure(outcome.code)) continue
+      return outcome
+    }
+    const account = ranOn(runner.accountId)
+    try {
+      const r = await runAnalysis({
+        runner: runner.run,
+        changelog: notes.text,
+        from: u.last, to: u.version, accountLabel: runner.accountLabel, subject: u.provider,
+      })
+      // Round 2: what was cut is said whether or not the analysis completed.
+      outcome = r.ok ? { ...r, note: notes.cut, account } : { ok: false, error: r.error, failed: true, note: notes.cut, code: r.code, account }
+    } finally {
+      runner.end()
+    }
+    if (!outcome.ok && again && isAccountFailure(outcome.code)) continue
+    return outcome
   }
+  return outcome ?? { ok: false, error: '', failed: false, code: null, account: null }
+}
+
+/** 2.1.3-beta.36 (lane SVS): each assistant's newest tested version, when its
+ *  package declares one (Codex's maximumTested); else none, and the highest
+ *  version Sentinel has checked stands in (no new constant: the Restart
+ *  control's untested flag is left as it is). */
+const PACKAGE_TESTED: Record<SentinelProvider, () => Promise<string | null>> = {
+  claude: async () => null,
+  codex: async () => (await codexSupportedVersions())?.maximumTested ?? null,
+}
+
+/** An assistant's version fields for its record: what is installed, the
+ *  newest tested, and the Version check's word. Its changes were analysed
+ *  when the highest version checked has reached the one installed. */
+async function versionFields(h: SentinelProvider, installed: string | null): Promise<Pick<SentinelHarnessRecord, 'installed' | 'tested' | 'versionState'>> {
+  if (!state || !installed) return { installed, tested: null, versionState: null }
+  const checked = state.highestChecked(h)
+  const analysed = checked !== null && compareVersions(checked, installed) >= 0
+  const tested = (await PACKAGE_TESTED[h]().catch(() => null)) ?? checked
+  return { installed, tested, versionState: versionStateOf(installed, tested, analysed) }
+}
+
+/** An assistant's check has ended: its record says what it found. `failed`:
+ *  why it could not run (null: it ran). */
+async function endCheck(h: SentinelProvider, installed: string | null, failed: SentinelFailCode | null, account: SentinelHarnessRecord['account'] | undefined): Promise<void> {
+  if (!state) return
+  const fields = await versionFields(h, installed)
+  state.setHarness(h, { ...fields, running: false, failed, checkedAt: Date.now(), ...(account !== undefined ? { account } : {}) })
+}
+
+/** The account an assistant's check would run on now, for a check that ran
+ *  no analysis (its record still names its account). */
+async function accountNow(h: SentinelProvider): Promise<SentinelHarnessRecord['account']> {
+  try { return choiceAccount(await ACCOUNT_CHOICES[h]()) } catch { return null }
 }
 
 /** Said when some of an analysis's findings could not be matched to the
@@ -800,6 +962,7 @@ async function analyzeUpdates(updates: Update[], carried: string[] = [], opts: {
   for (const u of updates) {
     if (ac.signal.aborted) break
     state.setAnalyzing(true, null, u.provider)
+    state.setHarness(u.provider, { running: true })
     const r = await analyzeOne(u, ac.signal)
     if (ac.signal.aborted) break                      // superseded / cancelled: drop the result
     if (r.note) notes.push(r.note)
@@ -829,13 +992,16 @@ async function analyzeUpdates(updates: Update[], carried: string[] = [], opts: {
         state.clearUnverified(key)
       }
     } else if (r.error) {
-      // 2.1.3-beta.1: said once per run. Every update of a run is analysed
-      // on the same account, so one that is signed out or at its limit
-      // fails each of them with the same words (Claude Code's update and
-      // Codex's gave the panel the whole message twice).
+      // 2.1.3-beta.1: said once per run (the same words for two updates are
+      // said once).
       if (!errors.includes(r.error)) errors.push(r.error)
       if (r.failed) failed = true
     }
+    // 2.1.3-beta.36 (lane SVS): the assistant's record: its check has ended,
+    // on the account it ran on. One the launch rule refused (the assistant
+    // switched off meanwhile) is no check: it only stops running.
+    if (!r.ok && r.code === null) state.setHarness(u.provider, { running: false })
+    else await endCheck(u.provider, u.version, r.ok ? null : r.code, r.account ?? await accountNow(u.provider))
   }
   if (currentAnalysis === ac) currentAnalysis = null
   if (ac.signal.aborted) return
@@ -845,6 +1011,10 @@ async function analyzeUpdates(updates: Update[], carried: string[] = [], opts: {
 /** Trigger B startup check (spec §5). Non-blocking — call fire-and-forget from bootstrap. */
 export async function sentinelStartupCheck(): Promise<void> {
   if (!state) return
+  // 2.1.3-beta.36 (lane SVS): each assistant in use shows checking from the
+  // start, until its own check ends.
+  const inUse = await assistantsInUse()
+  for (const h of inUse) state.setHarness(h, { running: true })
   // Model-registry coverage (#385) runs FIRST and unconditionally: it does not
   // need a working `claude` binary, so it must not sit behind the --version
   // probe's fail-open return below. It reads the live article when the network
@@ -865,6 +1035,7 @@ export async function sentinelStartupCheck(): Promise<void> {
       claudeUpdate = claudeSettled.value.update
     } else {
       carried.push(String((claudeSettled.reason as Error)?.message ?? claudeSettled.reason))
+      await endCheck('claude', null, 'failed', await accountNow('claude'))
     }
     const updates = [claudeUpdate, codexUpdate].filter((u): u is Update => u !== null)
     if (updates.length) await analyzeUpdates(updates, carried)
@@ -872,10 +1043,25 @@ export async function sentinelStartupCheck(): Promise<void> {
   } catch (err) {
     // Polish pass (E-S8): an unexpected error is a failed check (the chip says so).
     // A thrown value that is not an Error carries its own text (final nits, E-Q15).
+    failRunning(inUse)
     state?.setAnalyzing(false, String((err as Error)?.message ?? err), null, null, true)         // fail-open, always
   } finally {
     run?.end()
   }
+}
+
+/** 2.1.3-beta.36 (lane SVS): the assistants Sentinel may check now (each
+ *  one the launch rule lets run, asked as the probe it is). */
+async function assistantsInUse(of: readonly SentinelProvider[] = SENTINEL_PROVIDERS): Promise<SentinelProvider[]> {
+  const out: SentinelProvider[] = []
+  for (const h of of) if (!(await refusalOf(h, true))) out.push(h)
+  return out
+}
+
+/** A check that threw: each of these assistants still checking could not. */
+function failRunning(of: readonly SentinelProvider[]): void {
+  if (!state) return
+  for (const h of of) if (state.harness(h)?.running) state.setHarness(h, { running: false, failed: 'failed', checkedAt: Date.now() })
 }
 
 /**
@@ -937,10 +1123,16 @@ function updateAtStart(s: SentinelState, provider: SentinelProvider, version: st
 async function codexUpdateAtStart(): Promise<Update | null> {
   try {
     const codex = await runCodexChecks({ probe: true, fresh: false })
-    if ('refused' in codex || !codex.version || !state) return null
-    return updateAtStart(state, 'codex', codex.version)
+    if (!state) return null
+    // 2.1.3-beta.36 (lane SVS): its record, unless its analysis follows.
+    if ('refused' in codex) { if (state.harness('codex')?.running) state.setHarness('codex', { running: false }); return null }
+    if (!codex.version) { await endCheck('codex', null, 'failed', await accountNow('codex')); return null }
+    const update = updateAtStart(state, 'codex', codex.version)
+    if (!update) await endCheck('codex', codex.version, null, await accountNow('codex'))
+    return update
   } catch (err) {
     logInfo(`[sentinel] the Codex check at start failed: ${(err as Error)?.message ?? err}`)
+    await endCheck('codex', null, 'failed', await accountNow('codex'))
     return null
   }
 }
@@ -955,18 +1147,24 @@ async function claudeUpdateAtStart(): Promise<{ update: Update | null; run: { en
   const begun = await beginRun('claude', { probe: true })
   if ('refused' in begun) {
     logInfo('[sentinel] Claude Code may not run now; skipping the version check')
+    if (state?.harness('claude')?.running) state.setHarness('claude', { running: false })
     return { update: null, run: null }
   }
   try {
     const { spawnClaudeHeadless } = await headlessRunner()
-    const res = await spawnClaudeHeadless(['--version'], 15000, undefined, (await analysisHome()).home)
+    const choice = await claudeAccountChoice()
+    const res = await spawnClaudeHeadless(['--version'], 15000, undefined, (await analysisHome(firstPick(choice))).home)
     const version = res.code === 0 ? parseClaudeVersion(res.stdout) : null
     if (!version || !state) {
       logInfo('[sentinel] claude --version unavailable; skipping (fail-open)')
+      await endCheck('claude', null, 'failed', choiceAccount(choice))
       return { update: null, run: begun }
     }
     for (const f of minVersionFindings(version, manifest)) state.upsertFinding(f)
-    return { update: updateAtStart(state, 'claude', version), run: begun }
+    const update = updateAtStart(state, 'claude', version)
+    // 2.1.3-beta.36 (lane SVS): its record, unless its analysis follows.
+    if (!update) await endCheck('claude', version, null, choiceAccount(choice))
+    return { update, run: begun }
   } catch (err) {
     begun.end()
     throw err
@@ -991,51 +1189,89 @@ async function claudeUpdateAtStart(): Promise<{ update: Update | null; run: { en
  * article read that hangs does not hold up the analysis; its registry-only
  * close happens at once, and the Re-run ends when it has finished.
  */
-export async function sentinelRerun(): Promise<void> {
+export async function sentinelRerun(only?: SentinelProvider): Promise<void> {
   if (!state) return
-  const models = runModelCoverageCheck()
+  // 2.1.3-beta.36 (lane SVS): one assistant, or (none named) every one; a
+  // Re-run of one leaves every other assistant's record as it is.
+  const wanted = SENTINEL_PROVIDERS.filter((h) => only === undefined || only === h)
+  const models = Promise.all(wanted.map((h) => MODEL_CHECKS[h]?.()))
   let run: { end: () => void } | null = null
+  let active: SentinelProvider[] = []
   try {
-    const claudeOn = !(await refusalOf('claude', true))
-    const codexOn = !(await refusalOf('codex', true))
-    if (!claudeOn && !codexOn) {
-      // Asked for by the user, and still refused while Claude Code is off: the
-      // panel says why (WP2, provider-launch-gate.ts).
-      state.setAnalyzing(false, await refusalOf('claude'))
+    active = await assistantsInUse(wanted)
+    if (active.length === 0) {
+      // Asked for by the user, and still refused while the assistant asked
+      // for is off: the panel says why (WP2, provider-launch-gate.ts).
+      state.setAnalyzing(false, await refusalOf(wanted[0]))
       return
     }
+    for (const h of active) state.setHarness(h, { running: true })
     const updates: Update[] = []
     const problems: string[] = []
-    if (claudeOn) {
-      const begun = await beginRun('claude', { probe: false })
-      if ('refused' in begun) {
-        problems.push(begun.refused)
-      } else {
-        run = begun
-        const { spawnClaudeHeadless } = await headlessRunner()
-        const res = await spawnClaudeHeadless(['--version'], 15000, undefined, (await analysisHome()).home)
-        const version = res.code === 0 ? parseClaudeVersion(res.stdout) : null
-        if (!version) problems.push('claude --version unavailable')
-        else updates.push({ provider: 'claude', last: state.snapshot().lastSeenCcVersion ?? version, version })
-      }
-    }
-    if (codexOn) {
-      const codex = await runCodexChecks({ probe: false, fresh: true })
-      if ('refused' in codex) problems.push(codex.refused)
-      else if (!codex.version) problems.push(CODEX_NOT_CHECKED)
-      else updates.push({ provider: 'codex', last: state.snapshot().lastSeenCodexVersion ?? codex.version, version: codex.version })
+    // One after the other: each assistant's version, then (analyzeUpdates)
+    // each one's update in turn.
+    for (const h of active) {
+      const checked = await RERUN_CHECKS[h]()
+      if (checked.run) run = checked.run
+      if (checked.problem) problems.push(checked.problem)
+      if (checked.update) updates.push(checked.update)
     }
     if (updates.length === 0) { state.setAnalyzing(false, problems.join(' ') || null); return }
     // Fixer 12 (ADR-009 R3-1): what this Re-run records becomes the highest
     // version checked (the user's own act; sentinel-state.ts).
     await analyzeUpdates(updates, problems, { rerun: true })
   } catch (err) {
+    failRunning(active)
     state?.setAnalyzing(false, String((err as Error)?.message ?? err), null, null, true)   // a failed check (E-S8, E-Q15)
   } finally {
     run?.end()
     await models                                     // never rejects: a throw is a finding of its own
   }
 }
+
+/** What a Re-run's version check of one assistant gives: its update (a Re-run
+ *  analyses again even an unchanged version), what to say when it could not
+ *  be checked, and a run to end after the analysis. Its record is ended here
+ *  when no analysis follows. */
+interface RerunCheck { update: Update | null; problem: string | null; run: { end: () => void } | null }
+
+async function claudeRerunCheck(): Promise<RerunCheck> {
+  if (!state) return { update: null, problem: null, run: null }
+  const begun = await beginRun('claude', { probe: false })
+  if ('refused' in begun) {
+    state.setHarness('claude', { running: false })
+    return { update: null, problem: begun.refused, run: null }
+  }
+  const choice = await claudeAccountChoice()
+  const { spawnClaudeHeadless } = await headlessRunner()
+  const res = await spawnClaudeHeadless(['--version'], 15000, undefined, (await analysisHome(firstPick(choice))).home)
+  const version = res.code === 0 ? parseClaudeVersion(res.stdout) : null
+  if (!version) {
+    await endCheck('claude', null, 'failed', choiceAccount(choice))
+    return { update: null, problem: 'claude --version unavailable', run: begun }
+  }
+  return { update: { provider: 'claude', last: state.snapshot().lastSeenCcVersion ?? version, version }, problem: null, run: begun }
+}
+
+async function codexRerunCheck(): Promise<RerunCheck> {
+  if (!state) return { update: null, problem: null, run: null }
+  const codex = await runCodexChecks({ probe: false, fresh: true })
+  if ('refused' in codex) {
+    state.setHarness('codex', { running: false })
+    return { update: null, problem: codex.refused, run: null }
+  }
+  if (!codex.version) {
+    await endCheck('codex', null, 'failed', await accountNow('codex'))
+    return { update: null, problem: CODEX_NOT_CHECKED, run: null }
+  }
+  return { update: { provider: 'codex', last: state.snapshot().lastSeenCodexVersion ?? codex.version, version: codex.version }, problem: null, run: null }
+}
+
+const RERUN_CHECKS: Record<SentinelProvider, () => Promise<RerunCheck>> = { claude: claudeRerunCheck, codex: codexRerunCheck }
+
+/** The model check a Re-run of an assistant runs again beside the rest
+ *  (O8): Claude Code's; Codex's runs inside its own checks (runCodexChecks). */
+const MODEL_CHECKS: Record<SentinelProvider, (() => Promise<void>) | null> = { claude: runModelCoverageCheck, codex: null }
 
 /** Abort any in-flight analysis (kills its process tree) and clear `analyzing`.
  *  Wire to Sentinel-disable / analysis-account-change so a slow run can't linger.
@@ -1063,6 +1299,11 @@ export function sentinelRevert(findingId: string): void {
   if (f?.proposedPatch) { removeOverlayEntry(f.proposedPatch.id); state.setStatus(findingId, 'open') }
 }
 
-export function sentinelSetStatus(findingId: string, status: 'dismissed' | 'muted'): void {
-  state?.setStatus(findingId, status)
+/** 2.1.3-beta.36 (lane SVS): 'open' is Unmute: it returns a muted finding
+ *  to the count, and does nothing to any other (a dismissed or applied one
+ *  stays as it is). */
+export function sentinelSetStatus(findingId: string, status: 'dismissed' | 'muted' | 'open'): void {
+  if (!state) return
+  if (status === 'open' && state.snapshot().findings.find((f) => f.id === findingId)?.status !== 'muted') return
+  state.setStatus(findingId, status)
 }

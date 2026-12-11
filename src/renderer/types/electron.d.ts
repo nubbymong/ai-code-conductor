@@ -60,7 +60,7 @@ import type {
   SecretDeposit, KnownAuthState, ProviderId as ProviderAccountsProviderId, ResolveConflictRequest, SetReviewerDefaultRequest,
   ProviderAccountUsageView, ProviderUsageStreamResult,
 } from '../../shared/providers'
-import type { SentinelStateSnapshot } from '../../shared/sentinel-types'
+import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
 export type { SentinelStateSnapshot, SentinelFinding, FindingKind, FindingSeverity, FindingStatus } from '../../shared/sentinel-types'
 import type {
   CanvasAnnotationDraft, CanvasChangedEvent, CanvasRenderSource, CanvasReviewChangedEvent,
@@ -431,8 +431,10 @@ export interface ElectronAPI {
     getState(): Promise<SentinelStateSnapshot | null>
     apply(id: string): Promise<{ ok: boolean; error?: string }>
     revert(id: string): Promise<void>
-    setStatus(id: string, status: 'dismissed' | 'muted'): Promise<void>
-    rerun(): Promise<void>
+    /** 2.1.3-beta.36: 'open' is Unmute (a muted finding only). */
+    setStatus(id: string, status: 'dismissed' | 'muted' | 'open'): Promise<void>
+    /** 2.1.3-beta.36: one assistant's check alone, or every one. */
+    rerun(harness?: SentinelProvider): Promise<void>
     onUpdate(cb: (snap: SentinelStateSnapshot) => void): () => void
   }
   accountIdentity: {
