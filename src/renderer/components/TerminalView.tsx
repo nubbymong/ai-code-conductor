@@ -65,6 +65,7 @@ import { useSettingsStore, DEFAULT_TERMINAL_SETTINGS, gpuRenderingEnabled } from
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { tabRunStamp } from './TabToast'
 import { LAUNCH_NOTE_MS, TOAST_WORDS } from '../lib/tab-toast-words'
+import { sayStartedWithoutAppTools, startedWithoutAppTools } from '../utils/startedWithoutAppTools'
 import { installInputDiagnostics, describeBytes } from '../utils/inputDiagnostics'
 import { ScrollToBottomButton } from './terminal'
 import { useStatuslineSubscription } from '../hooks/useStatuslineSubscription'
@@ -1586,6 +1587,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                   ? terminalNoteLine(result.extraArgsLeftOut) : ''
                 if (startNote) sayStartNote(sessionId, startNote)
                 if (leftOut) sayStartNote(sessionId, leftOut)
+                // 2.1.3-beta.35 (planning #579, review round 2): a start main
+                // could not give its token files (the batch of owner-only
+                // files failed) went without the app's hooks and tools: the
+                // tab says so, a state and Restart.
+                if (!nothingStarted && startedWithoutAppTools(result)) sayStartedWithoutAppTools(sessionId)
                 // Settled with a PTY: an exit held meanwhile was the replaced
                 // run's, and is dropped. Main starting nothing (a preparation
                 // closed or swept meanwhile) ends the start here instead.
