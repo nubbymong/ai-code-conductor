@@ -424,8 +424,9 @@ export interface MachineStore {
 export const RECORDS_UNREAD = 'the remote machines file does not read; it was left as it is'
 
 /** The records file: written whole (a temporary file, flushed, then a rename),
- *  owner-only. A missing file reads as null; any other failure (a busy file, a
- *  file that does not parse) throws.
+ *  owner-only. A missing file reads as null, on every system (ENOENT, or
+ *  ENOTDIR below something that is not a folder); any other failure (a busy
+ *  file, a file that does not parse) throws.
  *
  *  2.1.3-beta.34 (freeze tracking, stall fix): the write, its flush and the
  *  rename run off the main thread (fs.promises), one at a time in the order
@@ -455,7 +456,12 @@ export function fileStore(file: string): MachineStore {
       try {
         text = fs.readFileSync(file, 'utf8')
       } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+        // Not there: no file (ENOENT), or one below something that is not a
+        // folder, which macOS and Linux answer with ENOTDIR and Windows with
+        // ENOENT (2.1.3-beta.34: until then ENOTDIR threw, so macOS and Linux
+        // read "does not read" where Windows read "none yet").
+        const code = (err as NodeJS.ErrnoException).code
+        if (code === 'ENOENT' || code === 'ENOTDIR') return null
         throw err
       }
       return JSON.parse(text)
