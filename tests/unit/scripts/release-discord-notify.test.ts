@@ -27,6 +27,8 @@ import {
   DESCRIPTION_MAX,
   POST_ATTEMPTS,
   RECORD_HISTORY,
+  REQUEST_TIMEOUT_MS,
+  RUN_BUDGET_MS,
   STABLE_SECRET,
   BETA_SECRET,
 } from '../../../scripts/release-discord-notify.mjs'
@@ -551,6 +553,80 @@ describe('main: Discord answers that are not 2xx', () => {
   })
 })
 
+describe('main: the run ends inside its time, whatever GitHub and Discord do', () => {
+  /**
+   * Every request takes the whole REQUEST_TIMEOUT_MS on a clock the run reads
+   * (now) and moves (sleep), so the worst case is measured, not waited for.
+   * The tags read answers 404 `tags404` times and then the release; every
+   * other GitHub call answers 503 twice and then succeeds.
+   */
+  function slowWorld(discord: Reply[], tags404 = 0) {
+    let clock = 0
+    const counts = new Map<string, number>()
+    const rel = release(STABLE_TAG)
+    const delivered: number[] = []
+    let recorded = 0
+    const fetchImpl = async (input: unknown, init?: { method?: string }): Promise<Response> => {
+      clock += REQUEST_TIMEOUT_MS
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      const k = url.includes('/releases/tags/') ? 'tags' : `${method} ${url}`
+      const n = (counts.get(k) ?? 0) + 1
+      counts.set(k, n)
+      if (url.startsWith('https://discord.com/')) {
+        const next = discord.shift() ?? { status: 503, json: { message: 'Service Unavailable' } }
+        if (next.status < 300) delivered.push(next.status)
+        return reply(next)
+      }
+      if (k === 'tags') return n <= tags404 ? reply({ status: 404, json: { message: 'Not Found' } }) : reply({ status: 200, json: rel })
+      if (n % 3 !== 0) return reply({ status: 503, json: { message: 'Service Unavailable' } })
+      if (method === 'PATCH') recorded++
+      return reply({ status: 200, json: rel })
+    }
+    return {
+      fetchImpl,
+      now: () => clock,
+      sleep: async (ms: number) => { clock += ms },
+      elapsed: () => clock,
+      delivered: () => delivered.length,
+      recorded: () => recorded,
+    }
+  }
+  const limited = (retryAfter: number) => ({ status: 429, json: { message: 'You are being rate limited.', retry_after: retryAfter } })
+
+  async function runSlow(w: ReturnType<typeof slowWorld>) {
+    const lines: string[] = []
+    const code = await main({
+      env: env({ RELEASE_CHANNEL: 'stable', RELEASE_TAG: STABLE_TAG }),
+      fetchImpl: w.fetchImpl,
+      sleep: w.sleep,
+      now: w.now,
+      out: (l: string) => { lines.push(l) },
+      readFile: () => NOTES,
+    })
+    return { code, lines }
+  }
+
+  it('slow answers, 429s and 5xx everywhere: it stops itself inside RUN_BUDGET_MS, with its own warning', async () => {
+    const w = slowWorld([limited(30), limited(30), limited(30), { status: 200, json: { id: '1' } }])
+    const r = await runSlow(w)
+    expect(r.code).toBe(0)
+    expect(w.elapsed()).toBeLessThanOrEqual(RUN_BUDGET_MS)
+    expect(warnings(r.lines)).toHaveLength(1)
+  })
+
+  it('a post that would leave no time for its record is not made: nothing is posted without its record', async () => {
+    // The release is slow to appear, so the post starts late.
+    const w = slowWorld([limited(30), limited(30), limited(30), { status: 200, json: { id: '1' } }], 3)
+    const r = await runSlow(w)
+    expect(r.code).toBe(0)
+    expect(w.elapsed()).toBeLessThanOrEqual(RUN_BUDGET_MS)
+    expect(w.delivered()).toBe(w.recorded())
+    expect(warnings(r.lines)).toHaveLength(1)
+    expect(warnings(r.lines)[0]).toContain("the step's time ran out")
+  })
+})
+
 describe('the webhook secrets', () => {
   it('a missing secret: a warning naming it, exit 0, nothing sent anywhere', async () => {
     for (const [channel, missing, tag] of [['beta', BETA_SECRET, BETA_TAG], ['stable', STABLE_SECRET, STABLE_TAG]] as const) {
@@ -673,6 +749,8 @@ describe('release.yml: the announcement step', () => {
     expect(step['continue-on-error']).toBe(true)
     expect(typeof (step as { 'timeout-minutes'?: unknown })['timeout-minutes']).toBe('number')
     expect((step as { 'timeout-minutes'?: number })['timeout-minutes']).toBeLessThanOrEqual(10)
+    // The script stops itself at least a minute before the step would be killed.
+    expect(RUN_BUDGET_MS + 60_000).toBeLessThanOrEqual((step as { 'timeout-minutes': number })['timeout-minutes'] * 60_000)
     expect(step.run).toBe('node scripts/release-discord-notify.mjs')
     expect(step.uses).toBeUndefined()
   })

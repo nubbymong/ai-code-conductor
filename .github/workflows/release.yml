@@ -1991,7 +1991,8 @@ jobs:
       # Advisory, like VirusTotal: the release is already live, so a Discord or
       # record failure is a ::warning:: with exit 0, and continue-on-error keeps
       # even a crash from turning a published release red. timeout-minutes bounds
-      # it: every call it makes has its own timeout, and the step cannot hold the job.
+      # it, and the script stops itself a minute sooner (RUN_BUDGET_MS), so it
+      # ends with its own warning, never killed between the post and its record.
       # scripts/release-discord-notify.mjs; tests/unit/scripts/release-discord-notify.test.ts.
       - name: Announce the release on Discord
         if: ${{ success() && !inputs.dry_run && inputs.channel != 'dev' && steps.verify.outcome == 'success' && steps.publish_final.outputs.published == 'true' }}

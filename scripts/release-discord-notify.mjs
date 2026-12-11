@@ -68,6 +68,20 @@ export const POST_ATTEMPTS = 4
 export const RETRY_AFTER_CAP_MS = 30_000
 /** How many announced commits one release's record keeps. */
 export const RECORD_HISTORY = 20
+/** One GitHub or Discord request is abandoned after this long. */
+export const REQUEST_TIMEOUT_MS = 15_000
+/**
+ * The whole run's time. release.yml gives the step 5 minutes
+ * (timeout-minutes); the run stops itself a minute sooner, so it always ends
+ * with its own warning and is never killed between the post and its record.
+ * A test holds the two together.
+ */
+export const RUN_BUDGET_MS = 240_000
+/**
+ * Kept free while posting, for the record after the post: the release read
+ * again, the latest read and the edit, one try each.
+ */
+export const RECORD_RESERVE_MS = 3 * REQUEST_TIMEOUT_MS
 
 const TAG_RE = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 const SHA_RE = /^[0-9a-f]{40}$/
@@ -312,6 +326,30 @@ const LINE_MAX = 1000
 
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
+// ── Time ──
+
+const OUT_OF_TIME = "the step's time ran out"
+
+/**
+ * The run's clock. A request starts, and a retry waits, only when the wait
+ * and one whole request can still end before the run's end with `reserve`
+ * kept free; so the run ends inside RUN_BUDGET_MS whatever GitHub and
+ * Discord do.
+ */
+function makeBudget(now, ms = RUN_BUDGET_MS) {
+  const end = now() + ms
+  let reserve = 0
+  return {
+    /** Keep `ms` free for what comes after (RECORD_RESERVE_MS while posting). */
+    keep(ms) { reserve = ms },
+    /** Can a wait of `waitMs` and then one request still end in time? */
+    allows(waitMs = 0) { return now() + waitMs + REQUEST_TIMEOUT_MS + reserve <= end },
+  }
+}
+
+/** No clock, for a caller of postWithRetry that passes none. */
+const NO_LIMIT = Object.freeze({ keep() {}, allows: () => true })
+
 // ── Discord ──
 
 async function retryAfterMs(res) {
@@ -335,23 +373,36 @@ async function discordMessage(res) {
 /**
  * POST the payload, retrying a 429 (after Discord's retry_after, when it is
  * no longer than RETRY_AFTER_CAP_MS), a 5xx and a network error, at most
- * `attempts` times in all. Any other 4xx is final: retrying a wrong or
- * deleted webhook cannot succeed.
+ * `attempts` times in all, and only while the run's `budget` allows. Any
+ * other 4xx is final: retrying a wrong or deleted webhook cannot succeed.
  */
-export async function postWithRetry(url, payload, { fetchImpl, sleep = defaultSleep, attempts = POST_ATTEMPTS, log = () => {} }) {
+export async function postWithRetry(url, payload, { fetchImpl, sleep = defaultSleep, attempts = POST_ATTEMPTS, log = () => {}, budget = NO_LIMIT }) {
   let last = 'no attempt was made'
+  const outOfTime = (tried) => ({
+    ok: false,
+    attempts: tried,
+    reason: tried === 0 ? `${OUT_OF_TIME} before Discord was asked` : `${last}; ${OUT_OF_TIME} before another try`,
+  })
+  /** Wait before the next try, when that try can still end in time. */
+  const pause = async (ms, message) => {
+    if (!budget.allows(ms)) return false
+    log(message)
+    await sleep(ms)
+    return true
+  }
   for (let i = 1; i <= attempts; i++) {
+    if (!budget.allows()) return outOfTime(i - 1)
     let res
     try {
       res = await fetchImpl(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'user-agent': 'aicc-release-notify' },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
     } catch (err) {
       last = `a network error (${describeError(err)})`
-      if (i < attempts) { log(`Discord could not be reached (${describeError(err)}); trying again.`); await sleep(2000 * i) }
+      if (i < attempts && !(await pause(2000 * i, `Discord could not be reached (${describeError(err)}); trying again.`))) return outOfTime(i)
       continue
     }
     if (res.status >= 200 && res.status < 300) return { ok: true, status: res.status, attempts: i }
@@ -359,12 +410,12 @@ export async function postWithRetry(url, payload, { fetchImpl, sleep = defaultSl
       const wait = await retryAfterMs(res)
       if (wait > RETRY_AFTER_CAP_MS) return { ok: false, status: 429, attempts: i, reason: `Discord is rate limiting this webhook for ${Math.ceil(wait / 1000)} s` }
       last = 'Discord rate limiting (HTTP 429)'
-      if (i < attempts) { log(`Discord asked to wait ${wait / 1000} s (HTTP 429); trying again.`); await sleep(wait) }
+      if (i < attempts && !(await pause(wait, `Discord asked to wait ${wait / 1000} s (HTTP 429); trying again.`))) return outOfTime(i)
       continue
     }
     if (res.status >= 500) {
       last = `a Discord server error (HTTP ${res.status})`
-      if (i < attempts) { log(`Discord answered HTTP ${res.status}; trying again.`); await sleep(2000 * i) }
+      if (i < attempts && !(await pause(2000 * i, `Discord answered HTTP ${res.status}; trying again.`))) return outOfTime(i)
       continue
     }
     return { ok: false, status: res.status, attempts: i, reason: `Discord refused the post (HTTP ${res.status}${await discordMessage(res)})` }
@@ -374,13 +425,18 @@ export async function postWithRetry(url, payload, { fetchImpl, sleep = defaultSl
 
 // ── GitHub ──
 
-function githubClient({ fetchImpl, env, sleep }) {
+function githubClient({ fetchImpl, env, sleep, budget }) {
   const base = String(env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '')
   const token = String(env[ENV.token] ?? '').trim()
-  /** One request, retrying a 5xx or a network error up to three times. */
+  /** One request, retrying a 5xx or a network error up to three times, while the budget allows. */
   return async function request(method, apiPath, body) {
-    let last = { ok: false, status: 0, json: null, error: 'no attempt was made' }
+    let last = { ok: false, status: 0, json: null, error: `${OUT_OF_TIME} before GitHub was asked` }
     for (let i = 1; i <= 3; i++) {
+      if (i > 1) {
+        if (!budget.allows(2000 * (i - 1))) break
+        await sleep(2000 * (i - 1))
+      }
+      if (!budget.allows()) break
       try {
         const res = await fetchImpl(`${base}${apiPath}`, {
           method,
@@ -392,7 +448,7 @@ function githubClient({ fetchImpl, env, sleep }) {
             ...(body ? { 'content-type': 'application/json' } : {}),
           },
           body: body ? JSON.stringify(body) : undefined,
-          signal: AbortSignal.timeout(15_000),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         })
         let json = null
         try { json = await res.json() } catch { /* no JSON body */ }
@@ -401,7 +457,6 @@ function githubClient({ fetchImpl, env, sleep }) {
       } catch (err) {
         last = { ok: false, status: 0, json: null, error: describeError(err) }
       }
-      if (i < 3) await sleep(2000 * i)
     }
     return last
   }
@@ -413,14 +468,17 @@ function githubClient({ fetchImpl, env, sleep }) {
  * is re-asked a few times because the publish a second earlier may not have
  * reached every replica yet.
  */
-async function readPublishedRelease({ request, repo, tag, sleep }) {
+async function readPublishedRelease({ request, repo, tag, sleep, budget }) {
   let last = null
   for (let i = 1; i <= 4; i++) {
     last = await request('GET', `/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`)
     if (last.ok && last.json) return { release: last.json }
     // Only a 404 is asked again here; request() has already retried the rest.
     if (last.status !== 404) break
-    if (i < 4) await sleep(3000 * i)
+    if (i < 4) {
+      if (!budget.allows(3000 * i)) break
+      await sleep(3000 * i)
+    }
   }
   const why = last.status === 404 ? 'GitHub has no published release for it' : `GitHub answered ${last.status ? `HTTP ${last.status}` : last.error}`
   return { release: null, why }
@@ -461,7 +519,11 @@ export async function main({
   sleep = defaultSleep,
   out = (line) => process.stdout.write(`${line}\n`),
   readFile = (p) => readFileSync(p, 'utf8'),
+  now = Date.now,
 } = {}) {
+  // Until the post is done, keep time free for the record that follows it.
+  const budget = makeBudget(now)
+  budget.keep(RECORD_RESERVE_MS)
   // Mask both webhooks before anything else is printed, and redact every line.
   const hidden = []
   for (const name of [STABLE_SECRET, BETA_SECRET]) {
@@ -505,9 +567,9 @@ export async function main({
     const repo = String(env.GITHUB_REPOSITORY ?? '').trim()
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) return warn(`${tag} was not announced on Discord: GITHUB_REPOSITORY is not set.`)
     if (!ghToken) return warn(`${tag} was not announced on Discord: GH_TOKEN is not set, so the release could not be checked.`)
-    const request = githubClient({ fetchImpl, env, sleep })
+    const request = githubClient({ fetchImpl, env, sleep, budget })
 
-    const { release, why } = await readPublishedRelease({ request, repo, tag, sleep })
+    const { release, why } = await readPublishedRelease({ request, repo, tag, sleep, budget })
     const notLive = !release ? why
       : release.draft !== false ? 'it is a draft'
       : release.tag_name !== tag ? `GitHub answered with ${String(release.tag_name)}`
@@ -533,11 +595,13 @@ export async function main({
     const rolling = decision === 'post-update'
     const payload = buildPayload({ version: tag, channel: route, summary: summarizeNotes(notes), url, rolling })
 
-    const posted = await postWithRetry(target.url, payload, { fetchImpl, sleep, log: say })
+    const posted = await postWithRetry(target.url, payload, { fetchImpl, sleep, log: say, budget })
     if (!posted.ok) {
       return warn(`${tag} was not announced on the ${route} Discord channel: ${posted.reason}. The release itself is published and unaffected; a re-run of the release job tries again.`)
     }
     say(`Announced ${tag} on the ${route} Discord channel${rolling ? ' as a re-release' : ''}.`)
+    // The time kept for the record is the record's now.
+    budget.keep(0)
 
     const saved = await saveRecord({ request, repo, releaseId: release.id, key })
     if (!saved.ok) {
