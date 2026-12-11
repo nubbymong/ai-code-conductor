@@ -31,7 +31,7 @@
 // HOST QUARANTINE: this suite writes a temp directory, changes rights on it
 // and starts processes (Windows PowerShell and icacls). It runs in CI and on
 // the VM, never on the owner's workstation.
-import { describe, it, expect, afterAll, beforeAll } from 'vitest'
+import { describe, it, expect, afterAll, beforeAll, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -80,6 +80,18 @@ function sddl(dir: string, scratch: string): string {
  * printed, so a run says what it cost; the first test then runs warm, in its own bound.
  */
 const WARM_UP_MS = 3 * 30_000
+/**
+ * beta.35 (CXSB round 5, NIT 3): the room each case has. A case here makes up to six Windows PowerShell calls with the
+ * real rule, each bounded at 30 s, and a call ended by that bound says `timedOut` and is asked once more by the callers
+ * that ask (the account folders' prepare, the hook folders' prepare, the scripts folders' check): CI run
+ * 48680785804 (windows-2025) ran its first case out at 30000 ms on a slow start (TestTimeoutError), and run
+ * 48822382732 waited the whole 30 s for one call's start in another file. So a case's bound is two such calls, each
+ * with a call that ran out and its ask-again, and the case's own work: 150 s, as the realm isolation suite gives its
+ * cases that prepare folders with this rule (its REAL_RULE_BUDGET). It measures the runner, not the code; this suite
+ * is host-quarantined and runs only in CI and on the VM.
+ */
+const REAL_RIGHTS_BUDGET = 150_000
+vi.setConfig({ testTimeout: REAL_RIGHTS_BUDGET })
 beforeAll(async () => {
   if (!IS_WIN) return
   const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), PREFIX)))
