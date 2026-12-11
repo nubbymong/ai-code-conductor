@@ -59,6 +59,7 @@ import SshCloseDialog from './components/SshCloseDialog'
 import SshEndNoticeDialog from './components/SshEndNoticeDialog'
 import ReattachGoneToast from './components/ReattachGoneToast'
 import { SwitchAccountTabHost } from './components/SwitchAccountChoice'
+import { PaneCornerStack } from './components/PaneCornerStack'
 import { useDetachedRemotesStore } from './stores/detachedRemotesStore'
 import { pingAllDetachedHosts } from './stores/hostReachability'
 import { probeGoneSessions } from './stores/livenessStore'
@@ -1279,16 +1280,24 @@ export default function App() {
                           on). The PaneFade is `relative`, so it parks top-right of
                           the pane like the flow overlay. */}
                       {session.sessionType === 'ssh' && <ReattachGoneToast sessionId={session.id} />}
-                      <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
-                      {/* 2.1.3-beta.34 (lane UH; planning #532 frames b and c): the
-                          restore notice after an update, over the shown tab's
-                          terminal at its top right. Inside this pane, not the row,
-                          so it never covers the GitHub rail, and this pane is not
-                          displayed while the Logs pane, the partner terminal, the
-                          browser or the canvas is in front, whose Close or way back
-                          button sits in that corner. One at a time (the shown tab's);
-                          it reads the store, so it carries through a Go to. */}
-                      {tabShown && <UpdateHandoverNotice />}
+                      {/* The pane's top-right corner is ONE column of cards
+                          (PaneCornerStack): the Switch Account question's notes on
+                          Claude Code's account prompt first, then the restore notice
+                          after an update below them. Two cards that each parked at
+                          that corner by themselves painted one over the other, and
+                          the later one hid the earlier one's actions. */}
+                      <PaneCornerStack>
+                        <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
+                        {/* 2.1.3-beta.34 (lane UH; planning #532 frames b and c): the
+                            restore notice after an update, over the shown tab's
+                            terminal at its top right. Inside this pane, not the row,
+                            so it never covers the GitHub rail, and this pane is not
+                            displayed while the Logs pane, the partner terminal, the
+                            browser or the canvas is in front, whose Close or way back
+                            button sits in that corner. One at a time (the shown tab's);
+                            it reads the store, so it carries through a Go to. */}
+                        {tabShown && <UpdateHandoverNotice />}
+                      </PaneCornerStack>
                     </PaneFade>
                     {hasPartner && (
                       <PaneFade

@@ -12,7 +12,9 @@ import { HANDOVER_WORDS, handoverNotice, useHandoverNoticeStore, type HandoverNo
  * top right (App.tsx puts it inside that tab's main terminal pane, so it
  * never sits over the GitHub rail, and is out of sight whenever the Logs
  * pane, the partner terminal, the browser or the canvas is in front, whose
- * Close or way back button sits in that corner): the 96% raised fill, a
+ * Close or way back button sits in that corner), in the pane's corner column
+ * (PaneCornerStack) under any Switch Account card up on that tab, so neither
+ * hides the other: the 96% raised fill, a
  * border in its tone at 40% (blue, or the warning colour while a session
  * stopped during the update, whose title is drawn in that colour too),
  * 12 px on a 20 px line, one left edge for every line, 4 px under the title
@@ -88,7 +90,7 @@ export default function UpdateHandoverNotice() {
       role="status"
       data-testid="update-handover-notice"
       data-tone={n.tone}
-      className="absolute top-2 right-2 z-30 w-[320px] max-w-[70%] rounded-lg shadow-xl backdrop-blur-sm px-3 py-2.5 text-xs leading-5"
+      className="w-[320px] max-w-full rounded-lg shadow-xl backdrop-blur-sm px-3 py-2.5 text-xs leading-5"
       style={{ background: 'color-mix(in srgb, var(--surface-raised) 96%, transparent)', border: `1px solid color-mix(in srgb, ${tone} 40%, transparent)`, color: 'var(--text-primary)' }}
     >
       <p className="mb-1 font-medium" style={{ color: n.tone === 'warning' ? tone : 'var(--text-primary)' }} data-testid="update-handover-title">{n.title}</p>
