@@ -5,7 +5,7 @@ approved the Services and Sentinel mockup v4 with no notes ("Approved v1,
 canvas 2db7e0ab91292cecba6c3577", 2026-12-11). This is PR 1 of the brief: the
 Services usage reads (parts 1, 2 and 3) and their share of the user-facing
 surfaces (part 6). PR 2, the Sentinel panel in the Services place and format
-(parts 4 and 5), is the next lane's. The decision is ADR-037.
+(parts 4 and 5), is the next lane's. The decision is ADR-038.
 
 ### What was built
 
@@ -153,7 +153,7 @@ fixed in new commits on top, each with a test that goes red without its fix:
 - The helper-id cache drops a tab that is gone; the design's stand-in name is
   out of a source comment.
 - A Windows job member the holder cannot read makes the memory null.
-- ADR-037's two wordings; the e2e's sessions now carry tab ids and identity
+- ADR-038's two wordings; the e2e's sessions now carry tab ids and identity
   colours, and one shot has the title bar's AICC group above the panel, the
   8 px gap measured.
 - The Snap e2e job's D1 START (snap-windows.spec.ts) failed in two of the

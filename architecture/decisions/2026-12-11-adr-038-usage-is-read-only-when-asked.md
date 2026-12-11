@@ -1,4 +1,4 @@
-# ADR-037: Usage is read only when asked, the app apart from its helpers
+# ADR-038: Usage is read only when asked, the app apart from its helpers
 
 - Status: Accepted (the owner approved the Services and Sentinel mockup v4 on
   the Agent Canvas with no notes, "Approved v1, canvas
