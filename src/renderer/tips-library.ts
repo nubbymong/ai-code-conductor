@@ -1396,8 +1396,8 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   // P3.15: Codex's own Windows sandbox (the VM run on 0.155.1 and 0.153.4).
-  // Only its administrator setup lets Codex edit on its own; the app does not
-  // change Codex's sandbox settings.
+  // 2.1.3-beta.35 (CXSB): the app chooses the sandbox for each launch (MXC,
+  // an administrator sandbox already set up, else the non-admin one).
   {
     id: 'tip.codex-windows-sandbox',
     category: 'sessions',
@@ -1408,9 +1408,9 @@ export const TIPS_LIBRARY: Tip[] = [
     platforms: ['win32'],
     variants: {
       primary: {
-        shortText: 'Codex on Windows: set up its sandbox once',
-        title: 'Codex Edits on Windows',
-        body: 'On Windows, when Codex asks to set up its sandbox, choose **1. Set up default sandbox** (Codex says it needs administrator permission). After that Codex edits files in your project without asking, on **Standard** and on **Auto** alike.\n\nWith **2. Use non-admin sandbox**, or with no sandbox set up, Codex cannot write on its own: on **Standard** it asks before every edit, and on **Auto** edits fail. Codex remembers the choice for each Codex account, and asks only when you trust a new folder. After choosing 2, Codex also lists **/setup-default-sandbox**: it asks for administrator permission, and Codex takes no input until you answer (without a yes, close the tab); whether it then lets Codex edit on its own is not yet confirmed. If it never asks you, approve each edit when Codex asks about it, and use **Standard** rather than **Auto**.\n\nDo not run the app as administrator: Codex\'s sandbox stalls or fails in a session started from an app that runs elevated.',
+        shortText: 'Codex on Windows: the app picks its sandbox',
+        title: 'Codex Sandbox on Windows',
+        body: 'On Windows the app picks Codex\'s sandbox for each session: **MXC** where Codex 0.162.0 or later passed the app\'s check on this computer, else the **administrator sandbox** already set up for that Codex account, else the **non-admin sandbox**, which needs no setup. Codex no longer asks how to set one up, and the app never starts a new administrator setup.\n\nOn the non-admin sandbox, the Codex versions read so far cannot write on their own: on **Standard** Codex asks before every edit, and on **Auto** edits fail.\n\nIf Codex still shows its sandbox setup, the tab\'s toast says **Sandbox setup** with **Stop**; if it failed, the toast offers **Restart**.\n\nDo not run the app as administrator: Codex\'s sandbox stalls or fails in a session started from an app that runs elevated.',
       },
     },
   },
