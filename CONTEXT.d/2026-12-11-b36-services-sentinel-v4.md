@@ -442,6 +442,18 @@ status are answered by the spec in main; nothing runs a real check.
   still raises its colour). A deviation from v4, for the owner.
 - Re-review of the fixes: a double press of Re-run queued two analyses with
   checks one at a time; a Re-run asked while one covering it is queued or
-  running now joins it (9f3e938fa).
+  running joined it (9f3e938fa). Its re-review: joining a running one lost
+  a Use press (that run had read the old account), so a32e72677 joins only
+  a Re-run that has not begun, and a Re-run marks its assistants checking
+  at its first step, before the press is answered (the window's Re-run is
+  busy from the press on). Its re-review: a Re-run held the one-at-a-time
+  turn while its model-list read waited (up to 10 s) after its records had
+  ended, so asks in that gap queued unmarked; the read now holds no one's
+  turn (the Re-run still ends once it has finished), and the first-step
+  mark skips an assistant with no record, so one never in use gets none.
+  Left open, each needing a press in the few milliseconds before the
+  start-up check marks its assistants checking: one waiting Re-run slot,
+  and Checked said from the start-up check's end.
 - Red then green for each fix: the new tests failed against the code before
-  it (3, then 3, then 2 failures) and pass after.
+  it (3, then 3, then 2 failures; two mutants of a32e72677 and two of the
+  turn fix, each killed) and pass after.

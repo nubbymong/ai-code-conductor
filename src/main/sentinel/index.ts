@@ -1215,10 +1215,15 @@ export function sentinelRerun(only?: SentinelProvider): Promise<void> {
   const waiting = queuedRerun
   if (waiting && of.every((h) => waiting.of.includes(h))) return waiting.done
   const entry: { of: readonly SentinelProvider[]; done: Promise<void> } = { of, done: Promise.resolve() }
-  entry.done = oneAtATime(() => {
+  // O8: the model check runs beside the rest and the Re-run ends once it has
+  // finished, but it holds no one's turn: an article read that hangs keeps
+  // no later Re-run waiting once every record has ended.
+  let models: Promise<unknown> = Promise.resolve()
+  const turn = oneAtATime(async () => {
     if (queuedRerun === entry) queuedRerun = null
-    return rerunCheck(only)
+    models = (await rerunCheck(only)).models
   })
+  entry.done = turn.then(() => models).then(() => undefined)
   queuedRerun = entry
   return entry.done
 }
@@ -1230,16 +1235,25 @@ export function sentinelRerun(only?: SentinelProvider): Promise<void> {
  *  marks its assistants checking, before the press is answered. */
 let queuedRerun: { of: readonly SentinelProvider[]; done: Promise<void> } | null = null
 
-async function rerunCheck(only?: SentinelProvider): Promise<void> {
-  if (!state) return
+async function rerunCheck(only?: SentinelProvider): Promise<{ models: Promise<unknown> }> {
+  if (!state) return { models: Promise.resolve() }
   // 2.1.3-beta.36 (lane SVS): one assistant, or (none named) every one; a
   // Re-run of one leaves every other assistant's record as it is.
   const wanted = SENTINEL_PROVIDERS.filter((h) => only === undefined || only === h)
   // Checking from its first step, before anything is awaited: the window's
-  // Re-run stays busy from the press on (sentinelRerun). One the launch rule
-  // refuses stops at once below.
-  for (const h of wanted) state.setHarness(h, { running: true })
+  // Re-run stays busy from the press on (sentinelRerun). Only an assistant
+  // with a record (the start-up check makes one for each in use), so one
+  // never in use gets none; one the launch rule refuses stops at once.
+  for (const h of wanted) if (state.harness(h)) state.setHarness(h, { running: true })
   const models = Promise.all(wanted.map((h) => MODEL_CHECKS[h]?.()))
+  await rerunChecks(wanted)
+  return { models }                                  // never rejects: a throw is a finding of its own
+}
+
+/** A Re-run's checks of these assistants: each one's version, then each
+ *  one's update analysed. Never rejects (a throw is a failed check). */
+async function rerunChecks(wanted: readonly SentinelProvider[]): Promise<void> {
+  if (!state) return
   let run: { end: () => void } | null = null
   let active: SentinelProvider[] = []
   // The assistants whose check has begun: a throw fails those, and one not
@@ -1247,7 +1261,11 @@ async function rerunCheck(only?: SentinelProvider): Promise<void> {
   const reached: SentinelProvider[] = []
   try {
     active = await assistantsInUse(wanted)
-    for (const h of wanted) if (!active.includes(h)) state.setHarness(h, { running: false })
+    for (const h of wanted) {
+      const running = state.harness(h)?.running === true
+      if (active.includes(h) && !running) state.setHarness(h, { running: true })
+      else if (!active.includes(h) && running) state.setHarness(h, { running: false })
+    }
     if (active.length === 0) {
       // Asked for by the user, and still refused while the assistant asked
       // for is off: the panel says why (WP2, provider-launch-gate.ts).
@@ -1274,7 +1292,6 @@ async function rerunCheck(only?: SentinelProvider): Promise<void> {
     state?.setAnalyzing(false, String((err as Error)?.message ?? err), null, null, true)   // a failed check (E-S8, E-Q15)
   } finally {
     run?.end()
-    await models                                     // never rejects: a throw is a finding of its own
   }
 }
 

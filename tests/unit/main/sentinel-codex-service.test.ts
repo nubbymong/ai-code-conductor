@@ -173,7 +173,9 @@ const spawnClaudeHeadless = vi.fn(async (args: string[], _t?: number, _stdin?: s
   return { code: 0, stdout: JSON.stringify({ type: 'result', result: claude.answer ?? JSON.stringify({ breakingChanges: [] }) }), stderr: '' }
 })
 vi.mock('../../../src/main/claude-headless', () => ({ spawnClaudeHeadless: (...a: unknown[]) => spawnClaudeHeadless(...(a as [string[], number, string])) }))
-vi.mock('../../../src/main/sentinel/sentinel-model-article', () => ({ fetchArticleModelIds: async () => null }))
+/** The model-list article's read; `p` holds it until released. */
+const articleHold = vi.hoisted(() => ({ p: null as null | Promise<void> }))
+vi.mock('../../../src/main/sentinel/sentinel-model-article', () => ({ fetchArticleModelIds: async () => { if (articleHold.p) await articleHold.p; return null } }))
 const fetchChangelog = vi.fn(async () => null as string | null)
 vi.mock('../../../src/main/sentinel/sentinel-changelog', async (orig) => ({
   ...(await orig<typeof import('../../../src/main/sentinel/sentinel-changelog')>()),
@@ -220,6 +222,7 @@ beforeEach(() => {
   review.runs = []
   review.answer = null
   review.hold = null
+  articleHold.p = null
   settings.value = null
   settings.onRead = null
   spawnClaudeHeadless.mockClear()
@@ -893,13 +896,48 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
   it('a Re-run marks its assistants checking at its first step, before the press is answered, so the window never offers Re-run or Use between', async () => {
     claudeUpdateNotes()
     const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.155.1' })
-    expect(snap(s).harnesses?.claude?.running ?? false).toBe(false)
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.claude?.running).toBe(false)
     const p = s.sentinelRerun('claude')
     await null
     const at = snap(s).harnesses?.claude?.running
     await p
     expect(at).toBe(true)
     expect(snap(s).harnesses?.claude?.running).toBe(false)
+  })
+
+  it("a Re-run's model read holds no one's turn: once its records have ended, the next Re-run runs while that read still waits", async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+    await s.sentinelStartupCheck()
+    let release!: () => void
+    articleHold.p = new Promise<void>((r) => { release = r })
+    const before = claudeAnalyses().length
+    const first = s.sentinelRerun('claude')
+    let second: Promise<void> | null = null
+    let ranMeanwhile = -1
+    try {
+      for (let i = 0; i < 200 && claudeAnalyses().length === before; i++) await new Promise((r) => setTimeout(r, 5))
+      for (let i = 0; i < 200 && snap(s).harnesses?.claude?.running; i++) await new Promise((r) => setTimeout(r, 5))
+      second = s.sentinelRerun('claude')
+      for (let i = 0; i < 200 && claudeAnalyses().length < before + 2; i++) await new Promise((r) => setTimeout(r, 5))
+      ranMeanwhile = claudeAnalyses().length - before
+    } finally {
+      release()
+      await first
+      await second
+    }
+    expect(ranMeanwhile).toBe(2)
+  })
+
+  it('a Re-run of every assistant gives one never in use no record', async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+    await s.sentinelStartupCheck()
+    await s.sentinelRerun()
+    expect(snap(s).harnesses?.codex).toBeUndefined()
   })
 
   it('a Use press after a Re-run has begun is not joined to it: it runs after, on the account set then', async () => {
