@@ -613,7 +613,7 @@ export async function main({
 
     const posted = await postWithRetry(target.url, payload, { fetchImpl, sleep, log: say, budget })
     if (!posted.ok) {
-      return warn(`${tag} was not announced on the ${route} Discord channel: ${posted.reason}. The release itself is published and unaffected; a re-run of the release job tries again.`)
+      return warn(`${tag} was not announced on the ${route} Discord channel: ${posted.reason}. The release itself is published and unaffected; post it on Discord by hand (a re-run of the release job would also upload its installers again).`)
     }
     say(`Announced ${tag} on the ${route} Discord channel${rolling ? ' as a re-release' : ''}.`)
     // The time kept for the record is the record's now.

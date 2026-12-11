@@ -553,6 +553,9 @@ describe('main: Discord answers that are not 2xx', () => {
     expect(warn[0]).toContain('HTTP 503')
     expect(warn[0]).toContain(`after ${POST_ATTEMPTS} attempts`)
     expect(warn[0]).toContain('The release itself is published and unaffected')
+    // It points at a post by hand, not at a re-run that would upload the live installers again.
+    expect(warn[0]).toContain('post it on Discord by hand')
+    expect(warn[0]).not.toMatch(/re-run of the release job tries again/)
   })
 
   it('every Discord reply body is read or let go, as fetch asks of its callers', async () => {

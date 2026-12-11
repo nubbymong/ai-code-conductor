@@ -232,10 +232,16 @@ per tag and built commit: after Discord accepts the post, a hidden
 `<!-- discord-announced ... -->` line is added to the release body, so a re-run
 of the same commit skips, a rolling re-release built from a new commit posts once
 as a re-release, and a repaired draft posts once, when it is published. Delete
-that line and the next run posts again. A missing secret or a Discord failure is
+that line and the next run posts again. A release published before this step
+existed has no line, so its first rolling re-release is announced once as a new
+release ("is out"), not as a re-release. A missing secret or a Discord failure is
 a warning on the run, never a failed release; nothing is posted later on its own.
-Re-running the release job announces it then; that run takes the rolling
-re-release path and uploads the release's assets again.
+
+Post a missed announcement by hand. Do not re-run the release job only to
+announce: the re-run is a rolling re-release of a live release, and
+`gh release upload --clobber` deletes each live installer before it uploads it
+again, so a failed upload leaves the release without that installer (and the
+manifest gate then pulls the release back to a draft).
 
 See also: `CONTRIBUTING.md` (release process, issue lifecycle, changelog) and the
 ADRs under `architecture/decisions/`.
