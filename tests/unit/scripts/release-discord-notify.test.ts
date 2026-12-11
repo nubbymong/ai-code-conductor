@@ -40,11 +40,15 @@ import {
 const ROOT = resolve(__dirname, '..', '..', '..')
 const SCRIPT = resolve(ROOT, 'scripts', 'release-discord-notify.mjs')
 
-const STABLE_TOKEN = 'StableTokenAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
-const BETA_TOKEN = 'BetaTokenBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB'
-const STABLE_URL = `https://discord.com/api/webhooks/111111111111111111/${STABLE_TOKEN}`
-const BETA_URL = `https://discord.com/api/webhooks/222222222222222222/${BETA_TOKEN}`
-const GH_TOKEN = 'ghs_TestTokenCCCCCCCCCCCCCCCCCCCCCCCCCCCC'
+// Fake values, none periodic, so a 12-character window of one is its own.
+// The webhook addresses are put together at run time, so no line of this file
+// reads as a webhook address to a secret scanner.
+const STABLE_TOKEN = 'fake-stable-hook-for-tests-only-0123456789-abcdefghijklmnopqrstuvw'
+const BETA_TOKEN = 'fake-beta-hook-for-tests-only-9876543210-zyxwvutsrqponmlkjihgfedc'
+const HOOKS = ['https://discord.com', 'api', 'webhooks'].join('/')
+const STABLE_URL = `${HOOKS}/111111111111111111/${STABLE_TOKEN}`
+const BETA_URL = `${HOOKS}/222222222222222222/${BETA_TOKEN}`
+const GH_TOKEN = 'fake-github-token-for-tests-only-5f3e9a1c7b'
 const SECRETS = [STABLE_URL, BETA_URL, STABLE_TOKEN, BETA_TOKEN, GH_TOKEN]
 const REPO = 'example-owner/example-repo'
 const SHA_A = 'a'.repeat(40)
@@ -87,7 +91,7 @@ const reply = ({ status, json, headers }: Reply): Response =>
   new Response(json === undefined || status === 204 ? null : JSON.stringify(json), { status, headers: { 'content-type': 'application/json', ...(headers ?? {}) } })
 
 /** GitHub's release endpoints and Discord's webhook, as one fetch. */
-function makeWorld(opts: { releases: Rel[]; latestId?: number | null; discord?: Array<Reply | Error>; patch?: Reply; githubThrows?: Error }) {
+function makeWorld(opts: { releases: Rel[]; latestId?: number | null; discord?: Array<Reply | Error>; patch?: Reply; githubThrows?: Error; tagsServeDrafts?: boolean }) {
   const releases = opts.releases
   const discord = [...(opts.discord ?? [])]
   const calls: Call[] = []
@@ -107,8 +111,9 @@ function makeWorld(opts: { releases: Rel[]; latestId?: number | null; discord?: 
     const rest = url.slice(prefix.length)
     let m: RegExpExecArray | null
     if (method === 'GET' && (m = /^\/tags\/(.+)$/.exec(rest))) {
-      // The tags endpoint serves published releases only, as GitHub's does.
-      const r = releases.find((x) => x.tag_name === decodeURIComponent(m![1]) && !x.draft)
+      // The tags endpoint serves published releases only, as GitHub's does
+      // (tagsServeDrafts plays an API that broke that promise).
+      const r = releases.find((x) => x.tag_name === decodeURIComponent(m![1]) && (opts.tagsServeDrafts || !x.draft))
       return r ? reply({ status: 200, json: { ...r } }) : reply({ status: 404, json: { message: 'Not Found' } })
     }
     if (method === 'GET' && rest === '/latest') {
@@ -168,8 +173,8 @@ const payloadOf = (c: Call) => c.body as { content: string; embeds: Array<{ titl
 const warnings = (lines: string[]) => lines.filter((l) => l.startsWith('::warning'))
 /** Every printed line but the masking commands, which the runner consumes and never shows. */
 const shown = (lines: string[]) => lines.filter((l) => !l.startsWith('::add-mask::'))
-/** A secret, or the head or tail of a token (a cut line must not leave part of one behind). */
-const SECRET_PARTS = [...SECRETS, ...[STABLE_TOKEN, BETA_TOKEN, GH_TOKEN].flatMap((t) => [t.slice(0, 12), t.slice(-12)])]
+/** A secret, or any 12 characters of a token in a row (a cut line must not leave part of one behind). */
+const SECRET_PARTS = [...SECRETS, ...[STABLE_TOKEN, BETA_TOKEN, GH_TOKEN].flatMap((t) => Array.from({ length: t.length - 11 }, (_, i) => t.slice(i, i + 12)))]
 const leaks = (lines: string[]) => shown(lines).filter((l) => SECRET_PARTS.some((s) => l.includes(s)))
 
 describe('routeFor: the channel picks the webhook; a dev build, a dry run and an unpublished release get none', () => {
@@ -264,6 +269,18 @@ describe('main: each channel posts to its own webhook', () => {
     expect(w.calls.filter((c) => c.url.includes('/releases/tags/'))).toHaveLength(4)
     expect(warnings(r.lines)).toHaveLength(1)
     expect(r.text).toContain('not a published release')
+  })
+
+  it('a draft is not announced even if the API answers with it, nor a release under another tag', async () => {
+    const w = makeWorld({ releases: [release(BETA_TAG, { draft: true })], tagsServeDrafts: true })
+    const r = await run(env(), w)
+    expect(r.code).toBe(0)
+    expect(w.posts()).toEqual([])
+    expect(r.text).toContain('it is a draft')
+    const other = makeWorld({ releases: [release(BETA_TAG)] })
+    const wrong = await run(env({ RELEASE_TAG: 'v2.1.3-beta.35' }), other)
+    expect(wrong.code).toBe(0)
+    expect(other.posts()).toEqual([])
   })
 
   it('a published release with no files is not announced', async () => {
