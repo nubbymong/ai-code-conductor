@@ -28,10 +28,11 @@ background.
 
 1. **A read is one press.** The chevron on the App head, or after a machine
    card's name, asks once. The figures and the time they were read arrive
-   together; closing drops them; opening again is a new read. There is no
-   timer in the renderer, in main or in the helper for it: the helper keeps
-   no state between reads, and main clears its own two timers (the 400 ms
-   gap, the 3 s deadline) when a read ends.
+   together; closing drops them; opening again is a new read. Nothing
+   re-arms it: no interval and no refresh while a block is open, in the
+   renderer, in main or in the helper, which keeps no state between reads.
+   A read's own timers (the 400 ms gap and the 3 s deadline) are cleared when
+   it ends, so no timer outlives a read.
 2. **CPU is a rate over a short window, read twice.** Each source is read at
    two points 400 ms apart, and CPU is the change in cumulative CPU time over
    the time between them, in hundredths of a percent of one core. Memory is
@@ -43,7 +44,9 @@ background.
    helpers are not Electron processes and never appear there.
 4. **A machine is read through the links the app already has.** Main asks
    every holder link of that machine that acked the new `usage` capability,
-   all at once, one link per holder. The holder answers with its own figures
+   one link per holder, the holders side by side: each is read, waits its own
+   400 ms and is read again, all under one 3 s deadline, so a holder that does
+   not answer is unread alone. The holder answers with its own figures
    and its session's (the process tree it launched: on Windows the job's
    accounting, on Linux and macOS the processes of the session's process
    session, capped at 256 and a 32768-entry walk). A figure the system did
@@ -60,8 +63,8 @@ background.
 
 ## Consequences
 
-- Reading usage costs nothing until a press, and one press costs one read per
-  holder link of that machine, under 3 s.
+- Reading usage costs nothing until a press, and one press costs two reads
+  per holder of that machine (one link each), 400 ms apart, under 3 s.
 - The Windows console host (conhost.exe) runs outside the job, and a process
   that called setsid runs outside the session on Linux and macOS; neither is
   in any figure (a known issue in the Feature Guide).
