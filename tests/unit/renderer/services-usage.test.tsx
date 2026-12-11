@@ -35,6 +35,7 @@ import { remoteHeldId } from '../../../src/renderer/components/services/useUsage
 import { addUsage, appUsageGroups, machineUsageGroups, terminalName, uniqueSlugs, usageCells } from '../../../src/renderer/components/services/servicesModel'
 import { SERVICES_CSS } from '../../../src/renderer/components/services/servicesCss'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { clearSpawned, markSpawned } from '../../../src/renderer/ptyTracker'
 import { sentencesIn } from './no-sentence-harness'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 
@@ -176,6 +177,7 @@ afterEach(async () => {
   vi.useRealTimers()
   vi.restoreAllMocks()
   useSessionStore.setState({ sessions: [] })
+  clearSpawned('tab-remote-partner')
 })
 
 describe('Advanced only', () => {
@@ -399,6 +401,8 @@ describe('one press, one read', () => {
   })
 
   it('another machine\'s read under way lists its tab and its partner terminal, named, with no figure; the answer fills them in place', async () => {
+    // The partner terminal has been opened and runs: the app's record of spawned terminals holds it.
+    markSpawned('tab-remote-partner')
     const api = mockApi()
     const c = await render()
     await advanced(c)
@@ -414,6 +418,36 @@ describe('one press, one read', () => {
     await settle()
     expect(lines()).toEqual(reading)
     expect(lines().map((l) => cells(l))).toEqual([['0.1%', '20 MB'], ['0.0%', '4 MB']])
+  })
+
+  it('a remote tab whose partner terminal was never opened lists only its tab while the read is under way, and after the answer', async () => {
+    // A partner terminal starts when the user first opens it (App mounts it lazily), so most remote tabs have none:
+    // the block must not open with a line for a terminal that does not run, and then lose it when the answer lands.
+    const api = mockApi()
+    const c = await render()
+    await advanced(c)
+    await click(q(c, 'svc-helper-lab-box-expand'))
+    const lines = () => Array.from(c.querySelectorAll('[data-testid^="svc-helper-lab-box-usage-sessions-s"]')) as HTMLElement[]
+    expect(lines().map((l) => text(l.querySelector('.svc-use-n')))).toEqual(['Lab Tab'])
+    const held = (id: string) => 'rm' + createHash('sha256').update(`aicc-remote-session\0${id}`, 'utf8').digest('hex').slice(0, 30)
+    const reading = lines()
+    await act(async () => {
+      api.machineReads[0].d.resolve({ machine: 'dev-lab-0001', at: NOW, helper: { cpu: 0, mem: 13 * MB }, sessions: [{ session: held('tab-remote'), cpu: 5, mem: 20 * MB }], unread: 0 })
+    })
+    await settle()
+    expect(lines()).toEqual(reading)
+    expect(lines().map((l) => cells(l))).toEqual([['0.1%', '20 MB']])
+  })
+
+  it('a partner terminal that was opened and has since ended is not listed while the read is under way', async () => {
+    markSpawned('tab-remote-partner')
+    clearSpawned('tab-remote-partner')
+    mockApi()
+    const c = await render()
+    await advanced(c)
+    await click(q(c, 'svc-helper-lab-box-expand'))
+    const names = Array.from(c.querySelectorAll('[data-testid^="svc-helper-lab-box-usage-sessions-s"] .svc-use-n')).map((n) => text(n))
+    expect(names).toEqual(['Lab Tab'])
   })
 
   it('a machine with no session the app knows of lists none while the read is under way', async () => {
@@ -487,6 +521,8 @@ describe('an opened read whose answer changes its lines comes into view once mor
    *  jsdom resolves the panel's own transition (0.22 s), so the first reveal waits for
    *  the fold's transitionend: fired here unless `settled` is false. */
   async function open(bottom: number, settled = true) {
+    // The remote tab's partner terminal runs, so the block opens with two known lines (its tab, then the partner).
+    markSpawned('tab-remote-partner')
     const api = mockApi()
     const c = await render()
     await advanced(c)

@@ -18,6 +18,7 @@ import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/ident
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionMachine } from '../utils/hostAccounts'
 import { PARTNER_PTY_SUFFIX } from '../../shared/multi-spawn-rule'
+import { hasSpawned } from '../ptyTracker'
 
 // The Services overlay, under the title bar's Conductor pill.
 //
@@ -312,16 +313,19 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         if (s.sessionType !== 'ssh' || s.ptyExited === true || sessionMachine(s, machines)?.did !== c.key) continue
         const n = named(s.id)
         if (!n) continue
-        // The tab, then its partner terminal (every remote tab has one).
-        const pn = named(s.id + PARTNER_PTY_SUFFIX)
+        // The tab, then its partner terminal when that runs: a partner is started when the user first opens it
+        // (App mounts it lazily), so a tab may have none. The renderer's record of the terminals it has started
+        // (ptyTracker: set at the spawn, cleared at an exit or a close) says which; it is read at each render.
+        const partnerId = s.id + PARTNER_PTY_SUFFIX
+        const pn = named(partnerId)
         known.push(n)
-        if (pn) known.push(pn)
+        if (pn && hasSpawned(partnerId)) known.push(pn)
         const sid = heldIds.get(s.id)
         if (!sid) continue
         bySid.set(sid, n)
         if (u && !answered.has(sid)) missing.push(n)
         // Its partner, when the helper holds one: named, never missed.
-        const psid = heldIds.get(s.id + PARTNER_PTY_SUFFIX)
+        const psid = heldIds.get(partnerId)
         if (psid && pn) bySid.set(psid, pn)
       }
     }
