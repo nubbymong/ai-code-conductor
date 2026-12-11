@@ -614,8 +614,10 @@ describe('main: the run ends inside its time, whatever GitHub and Discord do', (
     const rel = release(STABLE_TAG)
     const delivered: number[] = []
     let recorded = 0
+    let lastAnswer = 0
     const fetchImpl = async (input: unknown, init?: { method?: string }): Promise<Response> => {
       clock += REQUEST_TIMEOUT_MS
+      lastAnswer = clock
       const url = String(input)
       const method = init?.method ?? 'GET'
       const k = url.includes('/releases/tags/') ? 'tags' : `${method} ${url}`
@@ -636,6 +638,8 @@ describe('main: the run ends inside its time, whatever GitHub and Discord do', (
       now: () => clock,
       sleep: async (ms: number) => { clock += ms },
       elapsed: () => clock,
+      /** When the last request was answered: a run that ends later waited for nothing. */
+      lastAnswer: () => lastAnswer,
       delivered: () => delivered.length,
       recorded: () => recorded,
     }
@@ -660,6 +664,8 @@ describe('main: the run ends inside its time, whatever GitHub and Discord do', (
     const r = await runSlow(w)
     expect(r.code).toBe(0)
     expect(w.elapsed()).toBeLessThanOrEqual(RUN_BUDGET_MS)
+    // No wait is taken when no request could follow it in time.
+    expect(w.elapsed()).toBe(w.lastAnswer())
     expect(warnings(r.lines)).toHaveLength(1)
   })
 
@@ -669,6 +675,7 @@ describe('main: the run ends inside its time, whatever GitHub and Discord do', (
     const r = await runSlow(w)
     expect(r.code).toBe(0)
     expect(w.elapsed()).toBeLessThanOrEqual(RUN_BUDGET_MS)
+    expect(w.elapsed()).toBe(w.lastAnswer())
     expect(w.delivered()).toBe(w.recorded())
     expect(warnings(r.lines)).toHaveLength(1)
     expect(warnings(r.lines)[0]).toContain("the step's time ran out")

@@ -482,17 +482,17 @@ function githubClient({ fetchImpl, env, sleep, budget }) {
  * is re-asked a few times because the publish a second earlier may not have
  * reached every replica yet.
  */
-async function readPublishedRelease({ request, repo, tag, sleep, budget }) {
+async function readPublishedRelease({ request, repo, tag, sleep }) {
   let last = null
   for (let i = 1; i <= 4; i++) {
     last = await request('GET', `/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`)
     if (last.ok && last.json) return { release: last.json }
     // Only a 404 is asked again here; request() has already retried the rest.
+    // These waits need no check of their own: request() checks the budget
+    // before every try, and a wait of at most 9 s after a try that left the
+    // record's time free cannot carry the run past its end.
     if (last.status !== 404) break
-    if (i < 4) {
-      if (!budget.allows(3000 * i)) break
-      await sleep(3000 * i)
-    }
+    if (i < 4) await sleep(3000 * i)
   }
   const why = last.status === 404 ? 'GitHub has no published release for it' : `GitHub answered ${last.status ? `HTTP ${last.status}` : last.error}`
   return { release: null, why }
@@ -585,7 +585,7 @@ export async function main({
     if (!ghToken) return warn(`${tag} was not announced on Discord: GH_TOKEN is not set, so the release could not be checked.`)
     const request = githubClient({ fetchImpl, env, sleep, budget })
 
-    const { release, why } = await readPublishedRelease({ request, repo, tag, sleep, budget })
+    const { release, why } = await readPublishedRelease({ request, repo, tag, sleep })
     const notLive = !release ? why
       : release.draft !== false ? 'it is a draft'
       : release.tag_name !== tag ? `GitHub answered with ${String(release.tag_name)}`
