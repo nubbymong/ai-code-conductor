@@ -371,3 +371,69 @@ Security-sensitive touches in this lane:
   quarantine).
 - CI: dispatched once on this round's final tip with the helper, the
   Windows tests and the rc at 0.172.0; the result is in the lane's report.
+
+### Review round 5 (the Opus recheck of round 4: one MINOR, two NITs)
+
+- MINOR 1, #582, a folder on another drive: Codex shows any folder that is
+  not under the user folder in full (`format_directory_display`), so
+  `F:\Projects\...` and a network folder reach the footer whole. The
+  break rules were taken from the crate Codex uses (unicode-linebreak
+  0.1.5 at rust-v0.172.0, textwrap 0.16.2: no break after a hyphen, which
+  the hyphen splitter owns, and none at a space's side) and the reader now
+  holds the real pair table for printable ASCII, 8,836 ordered pairs,
+  498 of them breaks, where round 4 had one rule for the slash. That
+  puts a break after the drive letter's colon (before the backslash) and
+  between the two backslashes of a network folder. The model was
+  checked against the crate's own conformance file (6,424 cases, no
+  mismatch). Over 40,000 generated footers (POSIX, `~`, drive, network,
+  verbatim `\\?\C:` folders; titles with and without hyphen and slash;
+  80 to 160 columns): 12,529 two-row footers, 8,953 read ready, no
+  unexpected reading; the 3,576 left refused are all in the named shapes
+  below. The base reader read 5,551 of the 9,120 other-drive and network
+  two-row footers, this one 6,302; a second seed gave the same. No cut
+  inside a folder or before it is read that a first-fit wrap would not
+  make (0 of 1.5 million offered, the base reader took 985). 35 unit
+  cases in the wrapped-footer file (drive letter short and long, with
+  and without hyphens, empty and after a turn, network, edges at 98 and
+  99 cells, a Chinese-character cut refused, the whole 94 by 94 grid
+  against the crate's pairs), 4 of them red on the round 4 reader.
+  Still not read, and the Feature Guide's known issue and the changelog
+  line say exactly this: three rows or more; a wrap at a space inside
+  the folder; a wrap between the folder and the conversation's title
+  (before its dot, or after it with the title whole on row two); a cut
+  inside a folder whose characters Codex may cut between anywhere
+  (Chinese, Japanese); two spaces in a row; a pane whose width is not
+  known.
+- NIT 2: the user guide (the sandbox toast sentence) and the tip say
+  what the Feature Guide says: a session that re-attached after the app
+  restarted or updated shows Sandbox unavailable only once it is
+  restarted.
+- NIT 3, pre-existing: the other callers of the owner-only rule treated a
+  call killed at its 30 s limit as a refusal. The hook folders' prepare
+  now asks once more when every answer is `timedOut`, says a second one
+  as the time limit (one `[codex] hooks:` warning, never the folder not
+  being this user's alone, and no plain-copy blame), and keeps the
+  failure for the usual five minutes. The scripts folders' check already
+  asked once more on no read; a `timedOut` answer now counts as no
+  read, and its warning says the time limit, not the rule's raw text.
+  Account profiles already asked again (round 4). The real owner-only
+  suite's cases get 150 s each (one ask-again's room; run 48680785804
+  failed the same way); host-quarantined, so CI only.
+- Files outside the lane's list, with reasons: `src/main/script-folders.ts`
+  and its test (the scripts folders' ask-again on `timedOut`),
+  `tests/unit/main/owner-only-folders-real.test.ts` (the budget),
+  `docs/USER_GUIDE.md` and `src/renderer/tips-library.ts` (NIT 2).
+- ADR-009 note (planning #320): the reader's break table takes more footer
+  shapes only, it sends nothing and runs nothing. The hook and scripts
+  folders' prepare gain one more ask of the same owner-only rule when its
+  call was ended by its time limit: the rights written are the same, no
+  folder passes on a time-out, no new IPC, no new argument. The adversarial
+  pass stays tabled to the round before stable.
+- Each new guard went red under its own mutant: 35 for the break table (34
+  killed; the one that survived, dropping the check for a space after the
+  character, changes no reading because the word split already stops
+  there), 16 for the time-out guards (one survivor was a redundant
+  non-empty check, removed from the code; one was a missing case, the
+  answer count, added, and red under its mutant now).
+- CI: dispatched once on this round's final tip with the helper, the
+  Windows tests and the rc at 0.172.0; the result is in the lane's report.
