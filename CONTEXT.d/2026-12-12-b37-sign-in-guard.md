@@ -129,9 +129,8 @@ Decision record: ADR-043.
   to compare after a lapsed sign-in; a Codex sign-in tab on another machine is taken by its
   folder. The guide says so as a known issue (corrected at the beta.37 UXS1 merge check: an
   earlier wording claimed a separate account, a refusal or a hold, none of which Codex can reach;
-  tests/wp1/reauth-staging.test.ts pins the no-subject answer). OPEN WORK: a Codex identity
-  check, for example reading the signed-in email from the new sign-in's auth file as the remote
-  launch already does.
+  tests/wp1/reauth-staging.test.ts pins the no-subject answer). The Codex identity check
+  followed in lane CODEXID: CONTEXT.d/2026-12-12-b37-codex-sign-in-identity.md.
 - Files this lane edited beyond the plan's PR 2 list, each for the item named:
   account-profiles-handlers.ts (refreshIdentity keeps the label and answers otherAccount, the
   credential stamp's identityBehind; P2.5), hooks/useReauthAccount.ts (the check when a sign-in
