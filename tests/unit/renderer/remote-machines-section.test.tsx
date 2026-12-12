@@ -524,7 +524,7 @@ describe('the bar\'s "..." menu and scrolling (2.1.3-beta.37)', () => {
     expect(menu(), 'a trigger hidden with display none is gone from view').toBeNull()
   })
 
-  it('the bar closing, menu and bar in turn from the keyboard, leaves no menu and no stale listener behind', async () => {
+  it('the bar closing, menu and bar in turn from the keyboard, leaves no menu behind', async () => {
     const { move } = await openMenu(80)
     await key($('machines-bar-menu-menu'), 'Escape')
     expect(menu()).toBeNull()

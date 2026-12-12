@@ -73,7 +73,10 @@ An independent review of the lane found no defect in the product code and these 
   look at the trigger and that a look waiting for its frame is never made once the menu has closed
   (written red-first against the previous hook, then flipped).
 - The e2e's click on the bar's trigger is inside its try, so a click that fails also writes the menu
-  evidence and stops the watch.
+  evidence and stops the watch. The click has its own 20 s bound (no action timeout is set, so a click
+  that never lands would otherwise retry until the app closes and write nothing). Recheck NITs, fixed by
+  the orchestrating session: that bound, and a unit test title that claimed no stale listener without
+  an assertion that could catch one (the claim is dropped).
 - The LineMenu test helper puts the box reading it patches on the prototype back in afterEach, so a menu
   that fails to open cannot leak it into later tests.
 - Two comments (AiUsagePopover.tsx, ai-usage-chip.test.tsx) that said the popover closes on a resize by
