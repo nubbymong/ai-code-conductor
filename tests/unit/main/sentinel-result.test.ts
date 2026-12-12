@@ -162,6 +162,13 @@ describe('the checks\' words', () => {
     // A breaking finding of another kind does not colour it.
     expect(modelsTone([finding('high')])).toBe('warn')
   })
+  it('Models, when a model is new: a muted breaking model finding is dimmed and not counted, so it does not colour it', () => {
+    const model = (severity: SentinelFinding['severity'], status: SentinelFinding['status'], id = 'models:missing:opus-9') => finding(severity, { id, status })
+    expect(modelsTone([model('high', 'muted')])).toBe('warn')
+    // Only the open one speaks: a muted breaking one beside an open warning is amber; an open breaking one still reads red.
+    expect(modelsTone([model('high', 'muted', 'models:retired:old'), model('warn', 'open')])).toBe('warn')
+    expect(modelsTone([model('high', 'muted', 'models:retired:old'), model('high', 'open')])).toBe('high')
+  })
   it('a failure in a few words, and which are the account\'s', () => {
     expect(failWords('limit')).toBe('Limit reached')
     expect(failWords('signed-out')).toBe('Signed out')

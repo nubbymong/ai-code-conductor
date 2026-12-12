@@ -186,11 +186,12 @@ export function modelsWord(found: number | null, known: number | null): { word: 
 }
 
 /** The Models check's tone when a model is new: that of the model findings it
- *  comes with (their ids start `models:`), the worst of them; amber when none
- *  is listed. Today these are warnings (sentinel-models.ts keeps them off
- *  `high`), so it reads amber, and it follows the finding if that changes. */
-export function modelsTone(listed: readonly Pick<SentinelFinding, 'id' | 'severity'>[]): 'high' | 'warn' {
-  return listed.some((f) => f.id.startsWith('models:') && f.severity === 'high') ? 'high' : 'warn'
+ *  comes with (their ids start `models:`), the worst of them that is open (a
+ *  muted one is dimmed and not counted, here as everywhere); amber when none
+ *  is. Today these are warnings (sentinel-models.ts keeps them off `high`),
+ *  so it reads amber, and it follows the finding if that changes. */
+export function modelsTone(listed: readonly Pick<SentinelFinding, 'id' | 'severity' | 'status'>[]): 'high' | 'warn' {
+  return listed.some((f) => f.status === 'open' && f.id.startsWith('models:') && f.severity === 'high') ? 'high' : 'warn'
 }
 
 /** Why a check could not run, in a few words. */
