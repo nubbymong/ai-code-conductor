@@ -1,0 +1,269 @@
+// Refresh (owner, 12 Dec 2026): one account's usage read now, on the user's
+// ask, outside the background checker's pacing, only while the account says
+// No reading since reset. One function in main decides all of it
+// (usage/account-usage.ts readUsageOnAsk):
+//  - the request: a store and an id in that store's shape, exact keys;
+//  - only an active account, not in use, whose held reading is in the state;
+//  - one read per account at a time (a second ask gets the first's answer),
+//    and at most one per minute;
+//  - nothing while a rate limit pauses the host;
+//  - never a sign-in renewal: a lapsed sign-in is said, and the line offers
+//    Sign in until the sign-in is written again;
+//  - a reading is stored whole and counted into the history, and the
+//    checker is told, so it does not read the account again inside its
+//    interval;
+//  - a registry account's goes through the accounts service's own read.
+// No process starts and nothing goes on the network: https is faked, every
+// folder is a temp one, and every figure is synthetic.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import * as fs from 'node:fs'
+import * as nodeOs from 'node:os'
+import * as path from 'node:path'
+import type { AccountProfile } from '../../src/shared/account-types'
+import type { UsageBucket } from '../../src/shared/usage-types'
+import type { ProviderAccountUsageView } from '../../src/shared/providers'
+
+const h = vi.hoisted(() => ({
+  root: '',
+  profiles: [] as AccountProfile[],
+  disk: {} as Record<string, unknown>,
+  sessions: new Map<string, string[]>(),
+  usageStatus: 200,
+  body: '',
+  requests: [] as string[],
+  /** Each answer waits for this before it is sent (null: at once). */
+  gate: null as Promise<void> | null,
+}))
+
+vi.mock('../../src/main/account-profiles', () => ({
+  listProfiles: () => h.profiles,
+  getProfileConfigDir: (id: string) => path.join(h.root, 'homes', id),
+  profileClaudeConfigDir: (id: string) => path.join(h.root, 'homes', id, '.claude'),
+  readProfileAccountEmail: () => null,
+  readProfilesStrict: () => h.profiles,
+}))
+vi.mock('os', async (importOriginal) => {
+  const real = await importOriginal<typeof import('os')>()
+  const homedir = () => path.join(h.root, 'home')
+  return { ...real, homedir, default: { ...real, homedir } }
+})
+vi.mock('../../src/main/claude-account-identity', () => ({
+  isProfileInUseByLiveSession: () => false,
+  sessionsOnProfile: (id: string) => h.sessions.get(id) ?? [],
+  getClaudeProfileId: () => undefined,
+  noteRemoteSessionProfile: () => {},
+  remoteSessionsOnProfile: () => [],
+}))
+vi.mock('../../src/main/usage/usage-snapshots', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/usage/usage-snapshots')>()
+  const history = await import('../../src/main/usage/usage-history')
+  return {
+    ...real,
+    loadSnapshots: () => real.parseSnapshots(JSON.parse(JSON.stringify(h.disk))),
+    // As the real one: the history is told, then the file written.
+    saveSnapshots: (m: Map<string, { buckets: UsageBucket[]; fetchedAt: number }>) => { history.noteProfileReadings(m); h.disk = JSON.parse(JSON.stringify(Object.fromEntries(m))); return true },
+  }
+})
+vi.mock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {} }))
+vi.mock('https', () => {
+  const request = (opts: { path?: string }, cb: (res: unknown) => void) => {
+    h.requests.push(String(opts?.path ?? ''))
+    const res = {
+      statusCode: h.usageStatus,
+      headers: {},
+      on: (ev: string, fn: (arg?: unknown) => void) => { if (ev === 'data') fn(h.body); if (ev === 'end') fn(); return res },
+    }
+    void (h.gate ?? Promise.resolve()).then(() => cb(res))
+    return { on: () => ({}), write: () => {}, end: () => {}, destroy: () => {}, setTimeout: () => {} }
+  }
+  return { default: { request }, request }
+})
+
+const usage = await import('../../src/main/usage/account-usage')
+const history = await import('../../src/main/usage/usage-history')
+const { usageHostPauses, USAGE_HOST } = await import('../../src/main/usage/usage-rate-limit')
+const {
+  readUsageOnAsk, usageAskOf, accountUsageNow, setProviderUsageSource, setClaudeAccountDataAllowed, setLiveUsageSessionReports,
+  _resetLiveUsageForTest, _resetSnapshotsForTest, _resetUsageCheckerForTest, _resetAskedReadsForTest, _usageCheckerForTest, ASKED_READ_FLOOR_MS, PROVIDER_USAGE_HOST,
+} = usage
+
+const P = 'profile-refresh01-a1b2c3'
+const Q = 'profile-refresh02-d4e5f6'
+const ACCT = 'acct-0123456789abcdef'
+const HOUR = 3_600_000
+const iso = (t: number) => new Date(t).toISOString()
+const week = (percent: number, resetsAt: number): UsageBucket => ({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent, resetsAt: iso(resetsAt), severity: 'normal' })
+
+function writeCreds(id: string, expiresAt: number): string {
+  const file = path.join(h.root, 'homes', id, '.claude', '.credentials.json')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ claudeAiOauth: { accessToken: 'at-synthetic', refreshToken: 'rt-synthetic', expiresAt } }))
+  return file
+}
+/** The account's held reading: its week at `percent`, resetting at `resetsAt`. */
+function held(id: string, percent: number, resetsAt: number, at: number = Date.now() - 4 * 86_400_000): void {
+  h.disk = { ...h.disk, [id]: { buckets: [week(percent, resetsAt)], fetchedAt: at } }
+}
+/** The host's answer: the week at `percent`, resetting in a week. */
+function answers(percent: number): void {
+  h.body = JSON.stringify({ seven_day: { utilization: percent, resets_at: iso(Date.now() + 7 * 86_400_000) } })
+}
+const PAST = () => Date.now() - 2 * HOUR
+const AHEAD = () => Date.now() + 2 * 86_400_000
+
+const PREFIX = 'ccc-usage-refresh-'
+beforeEach(() => {
+  h.root = fs.realpathSync.native(fs.mkdtempSync(path.join(nodeOs.tmpdir(), PREFIX)))
+  h.profiles = [{ id: P, name: 'R', accountEmail: 'r@example.test', createdAt: 1 }, { id: Q, name: 'S', accountEmail: 's@example.test', createdAt: 2 }]
+  h.disk = {}
+  h.sessions.clear()
+  h.usageStatus = 200
+  h.requests = []
+  h.gate = null
+  answers(12)
+  setClaudeAccountDataAllowed(() => true)
+  setLiveUsageSessionReports(null)
+  setProviderUsageSource(null)
+  _resetLiveUsageForTest()
+  _resetSnapshotsForTest()
+  _resetUsageCheckerForTest()
+  _resetAskedReadsForTest()
+  history._setUsageHistoryForTest(new history.UsageHistoryStore(() => path.join(h.root, 'usage-history.json')))
+})
+afterEach(() => {
+  vi.useRealTimers()
+  _resetUsageCheckerForTest()
+  _resetSnapshotsForTest()
+  _resetAskedReadsForTest()
+  setProviderUsageSource(null)
+  history._setUsageHistoryForTest(null)
+  // TEST CLEANUP GUARD: this suite's own temp folder only.
+  if (h.root && path.basename(h.root).startsWith(PREFIX)) fs.rmSync(h.root, { recursive: true, force: true })
+})
+
+describe('the request Refresh takes', () => {
+  it('a store and an id of that store, exact keys; anything else is refused before anything is read', async () => {
+    expect(usageAskOf({ source: 'profile', id: P })).toEqual({ source: 'profile', id: P })
+    expect(usageAskOf({ source: 'registry', id: ACCT })).toEqual({ source: 'registry', id: ACCT })
+    for (const bad of [null, [], 'x', { source: 'profile' }, { source: 'profile', id: P, extra: 1 }, { source: 'registry', id: P.toUpperCase() }, { source: 'other', id: P }, { source: 'profile', id: '../x' }]) {
+      expect(usageAskOf(bad), JSON.stringify(bad)).toBeNull()
+      expect(await readUsageOnAsk(bad)).toMatchObject({ ok: false, code: 'invalid' })
+    }
+    expect(await readUsageOnAsk({ source: 'profile', id: 'profile-unknown01-a1b2c3' })).toMatchObject({ ok: false, code: 'not-found' })
+    expect(h.requests).toEqual([])
+  })
+})
+
+describe('an app profile', () => {
+  it('in the state: read now, stored whole, counted into the history, and the checker told', async () => {
+    writeCreds(P, Date.now() + HOUR)
+    held(P, 96, PAST())
+    const r = await readUsageOnAsk({ source: 'profile', id: P })
+    expect(r).toMatchObject({ ok: true, outcome: 'read' })
+    expect(h.requests).toEqual(['/api/oauth/usage'])
+    if (!r.ok) throw new Error('refused')
+    expect(r.usage?.buckets.find((b) => b.key === 'weekly_all:')?.percent).toBe(12)
+    expect((h.disk[P] as { buckets: UsageBucket[] }).buckets.map((b) => b.key)).toEqual(['weekly_all:'])
+    expect(history.usageHistory().answer().find((a) => a.id === P)?.weekly.map((p) => p.percent)).toEqual([12])
+    expect(_usageCheckerForTest().dueAt(P)).toBeGreaterThan(Date.now() + 2 * HOUR)
+  })
+
+  it('not in the state (its week still ahead), parked, or in use: nothing read, its present view answered', async () => {
+    writeCreds(P, Date.now() + HOUR)
+    held(P, 40, AHEAD())
+    expect(await readUsageOnAsk({ source: 'profile', id: P })).toMatchObject({ ok: true, outcome: 'not-in-state', usage: { profileId: P } })
+    // In the state from here: held again.
+    held(P, 96, PAST())
+    _resetSnapshotsForTest()
+    h.profiles = [{ ...h.profiles[0], active: false }]
+    expect(await readUsageOnAsk({ source: 'profile', id: P })).toMatchObject({ ok: true, outcome: 'not-in-state' })
+    h.profiles = [{ ...h.profiles[0], active: true }, { id: Q, name: 'S', accountEmail: 's@example.test', createdAt: 2 }]
+    h.sessions.set(P, ['s1'])
+    expect(await readUsageOnAsk({ source: 'profile', id: P })).toMatchObject({ ok: true, outcome: 'not-in-state' })
+    // No reading held at all: nothing to say is past its reset.
+    h.sessions.clear()
+    expect(await readUsageOnAsk({ source: 'profile', id: Q })).toMatchObject({ ok: true, outcome: 'not-in-state' })
+    expect(h.requests).toEqual([])
+  })
+
+  it('one read at a time: a second ask while one runs gets its answer, and sends nothing', async () => {
+    writeCreds(P, Date.now() + HOUR)
+    held(P, 96, PAST())
+    let open = () => {}
+    h.gate = new Promise<void>((res) => { open = res })
+    const first = readUsageOnAsk({ source: 'profile', id: P })
+    const second = readUsageOnAsk({ source: 'profile', id: P })
+    open()
+    const [a, b] = await Promise.all([first, second])
+    expect(a).toBe(b)
+    expect(h.requests).toHaveLength(1)
+  })
+
+  it('at most one read per minute: a failed read is not tried again sooner', async () => {
+    writeCreds(P, Date.now() + HOUR)
+    held(P, 96, PAST())
+    h.usageStatus = 500
+    const t0 = Date.now()
+    expect(await readUsageOnAsk({ source: 'profile', id: P }, t0)).toMatchObject({ ok: true, outcome: 'unavailable' })
+    expect(await readUsageOnAsk({ source: 'profile', id: P }, t0 + ASKED_READ_FLOOR_MS - 1)).toMatchObject({ ok: true, outcome: 'too-soon' })
+    expect(h.requests).toHaveLength(1)
+    h.usageStatus = 200
+    expect(await readUsageOnAsk({ source: 'profile', id: P }, t0 + ASKED_READ_FLOOR_MS)).toMatchObject({ ok: true, outcome: 'read' })
+    expect(h.requests).toHaveLength(2)
+  })
+
+  it('nothing while a rate limit pauses the host', async () => {
+    writeCreds(P, Date.now() + HOUR)
+    held(P, 96, PAST())
+    usageHostPauses.rateLimited(USAGE_HOST, HOUR, 'a test pause')
+    expect(await readUsageOnAsk({ source: 'profile', id: P })).toMatchObject({ ok: true, outcome: 'paused' })
+    expect(h.requests).toEqual([])
+  })
+
+  it('a lapsed sign-in is never renewed: it is said, the line offers Sign in until the sign-in is written again', async () => {
+    const file = writeCreds(P, Date.now() - HOUR)
+    fs.utimesSync(file, new Date(Date.now() - 2 * HOUR), new Date(Date.now() - 2 * HOUR))
+    held(P, 96, PAST())
+    const r = await readUsageOnAsk({ source: 'profile', id: P })
+    expect(r).toMatchObject({ ok: true, outcome: 'sign-in-lapsed', usage: { signInLapsed: true } })
+    expect(h.requests).toEqual([])
+    expect((await accountUsageNow(P)).signInLapsed).toBe(true)
+    // Signed in again: the file is written anew, with a token that is valid.
+    writeCreds(P, Date.now() + HOUR)
+    expect((await accountUsageNow(P)).signInLapsed).toBeUndefined()
+  })
+})
+
+describe('a registry account: through the accounts service\'s own read', () => {
+  function source(shown: ProviderAccountUsageView | null, read: ProviderAccountUsageView | null) {
+    const calls: boolean[] = []
+    setProviderUsageSource({ candidates: () => [], lastReadingAt: () => null, read: async () => 'skipped', view: async (_id, r) => { calls.push(r); return r ? read : shown } })
+    return calls
+  }
+  const view = (percent: number, resetsAt: number, readingAt: number, over: Partial<ProviderAccountUsageView> = {}): ProviderAccountUsageView =>
+    ({ accountId: ACCT, providerId: 'p' as ProviderAccountUsageView['providerId'], status: 'ok', source: 'last-seen', buckets: [week(percent, resetsAt)], readingAt, ...over })
+
+  it('in the state: read once, with the floor; not in the state, in use or parked: nothing read', async () => {
+    const t0 = Date.now()
+    let calls = source(view(96, PAST(), t0 - 4 * 86_400_000), view(9, AHEAD(), t0, { source: 'read' }))
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0)).toMatchObject({ ok: true, outcome: 'read', view: { readingAt: t0 } })
+    expect(calls).toEqual([false, true])
+    expect(_usageCheckerForTest().dueAt(`provider:${ACCT}`)).toBeGreaterThan(t0 + 2 * HOUR)
+    calls = source(view(96, PAST(), t0 - 4 * 86_400_000), view(9, AHEAD(), t0, { source: 'read' }))
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0 + 1_000)).toMatchObject({ ok: true, outcome: 'too-soon' })
+    for (const shown of [view(40, AHEAD(), t0), view(96, PAST(), t0, { source: 'live' }), view(96, PAST(), t0, { status: 'inactive' })]) {
+      calls = source(shown, null)
+      expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0 + 2 * ASKED_READ_FLOOR_MS)).toMatchObject({ ok: true, outcome: 'not-in-state' })
+      expect(calls).toEqual([false])
+    }
+  })
+
+  it('its own host\'s pause holds it; an account the service does not have is not found', async () => {
+    usageHostPauses.rateLimited(PROVIDER_USAGE_HOST, HOUR, 'a test pause')
+    const calls = source(view(96, PAST(), Date.now() - 86_400_000), null)
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT })).toMatchObject({ ok: true, outcome: 'paused' })
+    expect(calls).toEqual([false])
+    source(null, null)
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT })).toMatchObject({ ok: false, code: 'not-found' })
+  })
+})

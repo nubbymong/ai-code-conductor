@@ -184,6 +184,9 @@ export interface ElectronAPI {
     /** The app's own record of the sessions it started and the account each
      *  runs on, kept after a tab closes. Ids and titles only. */
     sessions: () => Promise<import('../shared/account-types').SessionAccountEntry[]>
+    /** Refresh: one account's usage read now, only while it says No reading
+     *  since reset. Ids and figures only. */
+    refreshUsage: (req: import('../shared/usage-types').UsageRefreshRequest) => Promise<import('../shared/usage-types').UsageRefreshResult>
   }
   window: {
     minimize: () => void
@@ -1219,6 +1222,7 @@ const electronAPI: ElectronAPI = {
     usageHistory: () => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_HISTORY),
     setThrowaway: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_SET_THROWAWAY, req),
     sessions: () => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS),
+    refreshUsage: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_REFRESH, req),
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),

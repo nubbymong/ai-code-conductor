@@ -18,7 +18,9 @@ const stores = vi.hoisted(() => ({
   entries: [] as unknown[],
   listings: [] as unknown[],
   status: vi.fn(async (): Promise<unknown> => ({ helper: { state: 'ready' }, sessions: [] })),
+  refresh: vi.fn(async (_req: unknown): Promise<unknown> => ({ ok: true, outcome: 'read' })),
 }))
+vi.mock('../../../src/main/usage/account-usage', () => ({ readUsageOnAsk: (req: unknown) => stores.refresh(req) }))
 vi.mock('../../../src/main/account-profiles', () => {
   class ProfilesUnreadableError extends Error {}
   return { ProfilesUnreadableError, PROFILES_UNREADABLE: 'The accounts list could not be read.', setProfileThrowaway: (id: string, mark: unknown) => stores.profile(id, mark) }
@@ -47,6 +49,7 @@ beforeEach(() => {
   trust.ok = true
   stores.profile.mockClear()
   stores.registry.mockClear()
+  stores.refresh.mockClear()
   stores.entries = []
   stores.listings = []
   registerAccountsHandlers(() => null)
@@ -81,10 +84,17 @@ describe('the request a throwaway write takes', () => {
 describe('the three channels', () => {
   it('answer only the app window', async () => {
     trust.ok = false
-    for (const ch of [IPC.ACCOUNTS_USAGE_HISTORY, IPC.ACCOUNTS_SET_THROWAWAY, IPC.ACCOUNTS_SESSIONS]) {
+    for (const ch of [IPC.ACCOUNTS_USAGE_HISTORY, IPC.ACCOUNTS_SET_THROWAWAY, IPC.ACCOUNTS_SESSIONS, IPC.ACCOUNTS_USAGE_REFRESH]) {
       expect(await handlers.get(ch)!({}, { source: 'profile', id: PROFILE, throwaway: true })).toMatchObject({ ok: false, code: 'untrusted-sender' })
     }
     expect(stores.profile).not.toHaveBeenCalled()
+    expect(stores.refresh).not.toHaveBeenCalled()
+  })
+
+  it('Refresh hands its request, as sent, to the one function that decides it', async () => {
+    const req = { source: 'profile', id: PROFILE }
+    expect(await handlers.get(IPC.ACCOUNTS_USAGE_REFRESH)!({}, req)).toEqual({ ok: true, outcome: 'read' })
+    expect(stores.refresh).toHaveBeenCalledWith(req)
   })
 
   it('route a throwaway write to its store', async () => {

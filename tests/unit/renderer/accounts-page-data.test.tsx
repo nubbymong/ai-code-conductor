@@ -1359,3 +1359,42 @@ describe('the bar\'s Machines row with the real stores (#540, D37, D54)', () => 
     expect(all('accounts-machine-open')).toHaveLength(0)
   })
 })
+
+// Owner, 12 Dec 2026: Refresh reads one account in main; the page merges its
+// answer as refreshProfile merges one, and knows the account is being read
+// while it runs.
+describe('Refresh, as the page asks it', () => {
+  type Source = ReturnType<typeof useAccountsPageData>
+  let src: Source | null = null
+  function Probe() { src = useAccountsPageData(); return null }
+  const KEY = { source: 'profile' as const, id: 'a', providerId: 'claude' as const }
+  afterEach(() => { delete (window.electronAPI as unknown as Record<string, unknown>).accounts })
+
+  it('asks main for that one account, marks it as being read until the answer, and merges the answer', async () => {
+    list.mockResolvedValue([profile('a')])
+    let answer: (r: unknown) => void = () => {}
+    const refreshUsage = vi.fn(() => new Promise((res) => { answer = res }))
+    ;(window.electronAPI as unknown as Record<string, unknown>).accounts = { refreshUsage }
+    await act(async () => { root.render(<Probe />) })
+    await flush()
+    let done: Promise<unknown> = Promise.resolve()
+    await act(async () => { done = src!.refreshUsage(KEY) })
+    expect(refreshUsage).toHaveBeenCalledWith({ source: 'profile', id: 'a' })
+    expect(src!.data.refreshing?.has('profile:a')).toBe(true)
+    const fresh = usage('a', 7, 12)
+    await act(async () => { answer({ ok: true, outcome: 'read', usage: fresh }); await done })
+    expect(src!.data.refreshing?.has('profile:a')).toBe(false)
+    expect(src!.data.profiles.usage.a).toEqual(fresh)
+    expect(src!.data.profiles.lastOkAt.a).toBe(fresh.fetchedAt)
+  })
+
+  it('a preload with no Refresh channel reads nothing, and answers none', async () => {
+    list.mockResolvedValue([profile('a')])
+    await act(async () => { root.render(<Probe />) })
+    await flush()
+    let r: unknown = 'unset'
+    await act(async () => { r = await src!.refreshUsage(KEY) })
+    expect(r).toBeNull()
+    expect(src!.data.refreshing?.has('profile:a')).toBe(false)
+  })
+})

@@ -312,6 +312,32 @@ describe('change 3: one big number of hours to the reset, rounded up; a past res
     expect(one('accounts-line-past', card(FAMILY)!)?.textContent).toBe('No reading since reset')
     expect(card(FAMILY)!.textContent).not.toMatch(/\b0%/)
   })
+
+  // Owner, 12 Dec 2026: Refresh on the card, only in that state.
+  it('the card in that state offers Refresh, which asks for that account; while it reads, the pending figure and no Refresh', async () => {
+    const refreshUsage = vi.fn(async () => OK)
+    const s = withBuckets(seed(), 'fam1ly', [session(10, NOW + 2 * HOUR), weekly(18, NOW - 22 * HOUR - 5 * MIN)])
+    await draw(s, fakeActions({ refreshUsage }))
+    expect(one('accounts-card-refresh', card(WORK)!)).toBeNull()
+    await click(one('accounts-card-refresh', card(FAMILY)!))
+    expect(refreshUsage).toHaveBeenCalledTimes(1)
+    expect(refreshUsage).toHaveBeenCalledWith(expect.objectContaining({ source: 'profile', id: pid('fam1ly') }))
+    await draw({ ...s, refreshing: new Set([`profile:${pid('fam1ly')}`]) }, fakeActions({ refreshUsage }))
+    expect(one('accounts-card-refresh', card(FAMILY)!)).toBeNull()
+    expect(one('accounts-line-past', card(FAMILY)!)).toBeNull()
+  })
+
+  it('the bar offers Refresh in its Usage section; an answer that is not a reading is said there in a few words', async () => {
+    const refreshUsage = vi.fn(async () => ({ ok: false as const, message: 'Tried just now' }))
+    const s = withBuckets(seed(), 'fam1ly', [session(10, NOW + 2 * HOUR), weekly(18, NOW - 22 * HOUR - 5 * MIN)])
+    await draw({ ...s, initialOpen: FAMILY }, fakeActions({ refreshUsage }))
+    const usage = one('accounts-bar-usage')!
+    expect(one('accounts-no-reading-since-reset', usage)).not.toBeNull()
+    await click(one('accounts-refresh', usage))
+    await act(async () => { await Promise.resolve() })
+    expect(refreshUsage).toHaveBeenCalledWith(expect.objectContaining({ source: 'profile', id: pid('fam1ly') }))
+    expect(one('accounts-bar-usage')!.textContent).toContain('Tried just now')
+  })
 })
 
 describe('change 4: beta.31\'s groups, each by its weekly used (#564)', () => {

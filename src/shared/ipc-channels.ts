@@ -624,6 +624,12 @@ export const IPC = {
    *  sessions it started and the account each runs on (session-accounts.json),
    *  kept after a tab closes. Ids and titles only. */
   ACCOUNTS_SESSIONS: 'accounts:sessions',
+  /** renderer -> main: (req: UsageRefreshRequest) -> UsageRefreshResult
+   *  (shared/usage-types.ts): one account's usage read now, on the user's
+   *  Refresh, only while its held reading says No reading since reset
+   *  (usage/account-usage.ts readUsageOnAsk). Ids and figures only;
+   *  never a sign-in renewal. */
+  ACCOUNTS_USAGE_REFRESH: 'accounts:usage-refresh',
 
   // Reliable per-session account identity (main -> renderer push at spawn; renderer pull on mount)
   ACCOUNT_IDENTITY_UPDATE: 'identity:accountUpdate',

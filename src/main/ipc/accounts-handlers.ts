@@ -16,6 +16,8 @@
 //    the account each runs on (session-accounts.ts). Asking for it also lists
 //    This computer (the Machines page's status of the session helper), after
 //    the answer, so a closed tab's entry whose session ended there goes.
+//  - accounts:usage-refresh: one account's usage read now, on the user's
+//    Refresh (usage/account-usage.ts readUsageOnAsk decides all of it).
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { IPC } from '../../shared/ipc-channels'
 import { isCalendarDay, type AccountUsageHistory, type SessionAccountEntry, type SetThrowawayResult } from '../../shared/account-types'
@@ -25,6 +27,8 @@ import type { MachineStatus } from '../../shared/machines'
 import { appWindowSender } from './trusted-sender'
 import { answer, getMachinesSource, MACHINES_STATUS_TIMEOUT_MS } from './machines-handlers'
 import { usageHistory } from '../usage/usage-history'
+import { readUsageOnAsk } from '../usage/account-usage'
+import type { UsageRefreshResult } from '../../shared/usage-types'
 import { noteThisComputerListing, sessionAccountEntries } from '../session-accounts'
 import { ProfilesUnreadableError, PROFILES_UNREADABLE, setProfileThrowaway, type ThrowawayMark } from '../account-profiles'
 import { setRegistryThrowaway } from '../provider-accounts'
@@ -96,4 +100,6 @@ export function registerAccountsHandlers(getWindow: () => BrowserWindow | null):
     void listThisComputerForRecord()
     return entries
   })
+
+  handle(IPC.ACCOUNTS_USAGE_REFRESH, (_e, req): Promise<UsageRefreshResult> => readUsageOnAsk(req))
 }

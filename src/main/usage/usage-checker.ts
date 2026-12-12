@@ -25,7 +25,10 @@
 //  - the candidates are the caller's: only idle accounts it may read (for
 //    Claude Code, those whose stored sign-in is still valid); an account a
 //    session uses is never among them, and the renderer has no way to start
-//    a check.
+//    a check;
+//  - a Refresh the user asks for on one account (account-usage.ts
+//    readUsageOnAsk) is told here as a check of it (noteCheck), so the
+//    account is not read again inside its interval.
 //
 // Pure but for its dependencies, all injected, so the tests run it on fake
 // timers.
@@ -247,6 +250,12 @@ export class UsageChecker {
       resume = Math.max(resume, start + CHECK_SPACING_MS)
     }
     return out
+  }
+
+  /** A read made outside the turns (a Refresh), counted as a check of the
+   *  account by the same rules as a turn's. */
+  noteCheck(id: string, outcome: CheckOutcome, at: number = this.now()): void {
+    this.record(id, outcome, at)
   }
 
   /** Test seam: forget every attempt and the spacing. */

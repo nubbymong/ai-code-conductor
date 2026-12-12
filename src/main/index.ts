@@ -1458,6 +1458,12 @@ if (!gotTheLock) {
       candidates: () => getAccountsService()?.backgroundUsageCandidates() ?? [],
       lastReadingAt: (id) => getAccountsService()?.backgroundUsageLastAt(id) ?? null,
       read: async (id, freshMs) => (await getAccountsService()?.backgroundUsageRead(id, freshMs)) ?? 'skipped',
+      // A Refresh of a registry account: through the service's own read, which
+      // counts each reading it shows into the usage history.
+      view: async (id, read) => {
+        const r = await getAccountsService()?.readAccountUsage({ accountId: id }, { read })
+        return r && r.ok ? r.usage : null
+      },
     })
     // Owner, 12 Dec 2026: what earlier builds filed is repaired once per
     // build. At start, the readings and histories of removed accounts go;

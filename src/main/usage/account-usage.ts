@@ -46,7 +46,12 @@ import { windowsAgainstHeld } from './reset-agreement'
 import { filesOnAgreement, setFilesOnAgreement } from '../remote-helper/tab-launch-account'
 import { USAGE_HOST, parseRetryAfter, usageHostPauses } from './usage-rate-limit'
 import { UsageChecker, IDLE_CHECK_INTERVAL_MS, type CheckOutcome, type CheckSchedule } from './usage-checker'
-import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo } from '../../shared/usage-types'
+import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo, type UsageRefreshOutcome, type UsageRefreshRequest, type UsageRefreshResult } from '../../shared/usage-types'
+import type { ProviderAccountUsageView } from '../../shared/providers'
+import { noReadingSinceReset } from '../../shared/usage-labels'
+import { judgedBucket } from '../../shared/sentinel-account-pick'
+import { isValidProfileId } from '../../shared/profile-id'
+import { isOpaqueId } from '../../shared/providers/ids'
 import { logInfo, logWarn } from '../debug-logger'
 
 export type { AccountUsage } from '../../shared/usage-types'
@@ -1205,6 +1210,13 @@ async function idleUsage(base: AccountUsage, profileId: string, isPrimary: boole
   // estimate from its last reading; with no reading at all, the card says it
   // reads when a session opens on it (not that the background check will).
   if (!tokenUsableNow(creds) || awaitingSignIn(profileId)) extra.estimate = true
+  // A Refresh found its sign-in lapsed: said until the sign-in is written
+  // again, so the line offers Sign in (readUsageOnAsk).
+  const lapsed = lapsedOnAsk.get(profileId)
+  if (lapsed !== undefined) {
+    if (!tokenUsableNow(creds) && !signInChangedSince(profileId, lapsed)) extra.signInLapsed = true
+    else lapsedOnAsk.delete(profileId)
+  }
   if (figure) return okOf(base, figure, { stale: true, ...extra })
   return { ...noReading(base), ...extra }
 }
@@ -1296,7 +1308,11 @@ function checkCandidates(): string[] {
  *  token lapsed, it was parked or Claude Code switched off) is `skipped`. */
 async function checkOne(profileId: string): Promise<CheckOutcome> {
   if (hasRunningSession(profileId)) return 'skipped'
-  const { usage: r, tried, fetched } = await readAccountUsage(profileId)
+  return checkOutcomeOf(await readAccountUsage(profileId))
+}
+
+/** What one read of a profile came to, for the checker. */
+function checkOutcomeOf({ usage: r, tried, fetched }: AccountRead): CheckOutcome {
   if (r.status === 'needs-login') return 'needs-login'
   if (!tried || r.inSession) return 'skipped'
   if (!fetched) return 'paused'
@@ -1307,6 +1323,121 @@ async function checkOne(profileId: string): Promise<CheckOutcome> {
 }
 
 // -- Idle accounts of another provider, in the same queue (#509) --
+
+// -- Refresh: one account read on the user's ask (owner, 12 Dec 2026) --
+
+/** The least time between two Refresh reads of one account. */
+export const ASKED_READ_FLOOR_MS = 60_000
+/** The words of a refused Refresh request. */
+export const ASKED_READ_INVALID = 'That request was not understood, so nothing was read.'
+const ASKED_NOT_FOUND = 'That account is not on this computer.'
+const ASK_KEYS = new Set(['source', 'id'])
+/** The Refresh under way per account (`<source>:<id>`): a second ask joins it. */
+const askedReads = new Map<string, Promise<UsageRefreshResult>>()
+/** When each account's last Refresh read went out. */
+const askedReadAt = new Map<string, number>()
+/** Profiles a Refresh found with a lapsed sign-in, with when: the page says
+ *  so until the sign-in is written again (idleUsage). */
+const lapsedOnAsk = new Map<string, number>()
+
+/** A Refresh request as it was sent, checked: the store, and the id in that
+ *  store's shape; exact keys. Null for anything else. */
+export function usageAskOf(raw: unknown): UsageRefreshRequest | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  const keys = Object.keys(r)
+  if (keys.length !== ASK_KEYS.size || keys.some((k) => !ASK_KEYS.has(k))) return null
+  if (r.source === 'profile' ? !isValidProfileId(r.id) : r.source === 'registry' ? !isOpaqueId(r.id, 'account') : true) return null
+  return { source: r.source as UsageRefreshRequest['source'], id: r.id as string }
+}
+
+/** Whether a reading is in the state Refresh is for: the window the account
+ *  is judged by is past its reset, with no newer reading (the shared rule). */
+function inNoReadingState(buckets: readonly UsageBucket[], now: number): boolean {
+  return noReadingSinceReset(judgedBucket(buckets, now), now)
+}
+
+/**
+ * Refresh (ACCOUNTS_USAGE_REFRESH): one account's usage read now, on the
+ * user's ask, outside the background checker's pacing. It decides
+ * everything here: the request checked; one read per account at a time (a
+ * second ask gets the first's answer); only an active account, not in use,
+ * whose held reading is in the state (No reading since reset); at most one
+ * read per account per ASKED_READ_FLOOR_MS; nothing while a rate limit pauses
+ * its host; never a sign-in renewal (a lapsed sign-in is said, and the page
+ * offers Sign in). A reading is stored whole and counted into the history
+ * where any check's is, and the checker is told, so it does not read the
+ * account again inside its interval. Answers the account's present view.
+ * Never rejects.
+ */
+export async function readUsageOnAsk(raw: unknown, now: number = Date.now()): Promise<UsageRefreshResult> {
+  const req = usageAskOf(raw)
+  if (!req) return { ok: false, code: 'invalid', error: ASKED_READ_INVALID }
+  const key = `${req.source}:${req.id}`
+  const running = askedReads.get(key)
+  if (running) return running
+  const tooSoon = (): boolean => {
+    const last = askedReadAt.get(key)
+    return last !== undefined && now - last >= 0 && now - last < ASKED_READ_FLOOR_MS
+  }
+  const run = (async (): Promise<UsageRefreshResult> => {
+    try {
+      return req.source === 'profile' ? await askedProfileRead(req.id, key, now, tooSoon) : await askedRegistryRead(req.id, key, now, tooSoon)
+    } catch (err) {
+      logWarn(`[account-usage] a Refresh of ${req.id} did not complete: ${err instanceof Error ? err.message : String(err)}`)
+      return { ok: true, outcome: 'unavailable' }
+    } finally {
+      askedReads.delete(key)
+    }
+  })()
+  askedReads.set(key, run)
+  return run
+}
+
+async function askedProfileRead(profileId: string, key: string, now: number, tooSoon: () => boolean): Promise<UsageRefreshResult> {
+  const profile = listProfiles().find((p) => p.id === profileId)
+  if (!profile) return { ok: false, code: 'not-found', error: ASKED_NOT_FOUND }
+  const answer = async (outcome: UsageRefreshOutcome): Promise<UsageRefreshResult> => ({ ok: true, outcome, usage: await accountUsageNow(profileId, accountUsageQueue()) })
+  if (!claudeAccountDataAllowed()) return answer('unavailable')
+  hydrateSnapshots()
+  const held = newestFigure(profileId)
+  if (!isAccountActive(profile) || hasRunningSession(profileId) || !held || !inNoReadingState(held.buckets, now)) return answer('not-in-state')
+  if (tooSoon()) return answer('too-soon')
+  if (usageHostPauses.pausedUntil(USAGE_HOST) !== null) return answer('paused')
+  const read = await readAccountUsage(profileId)
+  const outcome = checkOutcomeOf(read)
+  if (read.tried) askedReadAt.set(key, now)
+  checkerOf().noteCheck(profileId, outcome, now)
+  if (outcome === 'ok') { lapsedOnAsk.delete(profileId); return answer('read') }
+  if (outcome === 'needs-login') return answer('sign-in-lapsed')
+  if (outcome === 'paused') return answer('paused')
+  // Nothing went out: its stored sign-in has lapsed (nothing here renews it).
+  if (!read.tried && outcome === 'skipped' && read.usage.status !== 'inactive' && !read.usage.inSession) {
+    lapsedOnAsk.set(profileId, now)
+    return answer('sign-in-lapsed')
+  }
+  return answer(outcome === 'skipped' ? 'not-in-state' : 'unavailable')
+}
+
+async function askedRegistryRead(accountId: string, key: string, now: number, tooSoon: () => boolean): Promise<UsageRefreshResult> {
+  const src = providerUsageSource
+  if (!src?.view) return { ok: true, outcome: 'unavailable' }
+  // What the page shows for it, with nothing read.
+  const held = await src.view(accountId, false)
+  if (!held) return { ok: false, code: 'not-found', error: ASKED_NOT_FOUND }
+  if (held.status !== 'ok' || held.source === 'live' || !inNoReadingState(held.buckets, now)) return { ok: true, outcome: 'not-in-state', view: held }
+  if (tooSoon()) return { ok: true, outcome: 'too-soon', view: held }
+  if (usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST) !== null) return { ok: true, outcome: 'paused', view: held }
+  askedReadAt.set(key, now)
+  const view = (await src.view(accountId, true)) ?? held
+  const newer = typeof view.readingAt === 'number' && (typeof held.readingAt !== 'number' || view.readingAt > held.readingAt)
+  const outcome: UsageRefreshOutcome = view.status === 'not-signed-in' ? 'sign-in-lapsed' : newer && !inNoReadingState(view.buckets, now) ? 'read' : 'unavailable'
+  checkerOf().noteCheck(PROVIDER_ID_PREFIX + accountId, outcome === 'read' ? 'ok' : outcome === 'sign-in-lapsed' ? 'needs-login' : 'failed', now)
+  return { ok: true, outcome, view }
+}
+
+/** Test seam: forget every Refresh (its flights, its floor, its lapsed marks). */
+export function _resetAskedReadsForTest(): void { askedReads.clear(); askedReadAt.clear(); lapsedOnAsk.clear() }
 
 /** Where the idle accounts of another provider (Codex today) come from for
  *  the background check: the accounts service, wired by main
@@ -1320,6 +1451,10 @@ export interface ProviderUsageSource {
   lastReadingAt(accountId: string): number | null
   /** One read; `skipped` when nothing was read. Never rejects. */
   read(accountId: string, freshMs: number): Promise<'ok' | 'skipped' | 'transient' | 'failed'>
+  /** The account's usage as the page shows it (`read` false: nothing read),
+   *  or read now where the service's own rules allow (`read` true); null for
+   *  an account it does not have. A Refresh's (readUsageOnAsk). */
+  view?(accountId: string, read: boolean): Promise<ProviderAccountUsageView | null>
 }
 
 let providerUsageSource: ProviderUsageSource | null = null

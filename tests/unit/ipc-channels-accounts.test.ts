@@ -9,7 +9,7 @@ import { IPC } from '../../src/shared/ipc-channels'
 import { THROWAWAY_DATE_RE } from '../../src/shared/account-types'
 
 const ROOT = resolve(__dirname, '../..')
-const ACCOUNTS_KEYS = ['ACCOUNTS_USAGE_HISTORY', 'ACCOUNTS_SET_THROWAWAY', 'ACCOUNTS_SESSIONS'] as const
+const ACCOUNTS_KEYS = ['ACCOUNTS_USAGE_HISTORY', 'ACCOUNTS_SET_THROWAWAY', 'ACCOUNTS_SESSIONS', 'ACCOUNTS_USAGE_REFRESH'] as const
 type ChannelKey = keyof typeof IPC
 
 const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -47,6 +47,8 @@ describe('the Accounts dashboard channels (beta.31 contract)', () => {
     expect(IPC.ACCOUNTS_USAGE_HISTORY).toBe('accounts:usage-history')
     expect(IPC.ACCOUNTS_SET_THROWAWAY).toBe('accounts:set-throwaway')
     expect(IPC.ACCOUNTS_SESSIONS).toBe('accounts:sessions')
+    // Owner, 12 Dec 2026: Refresh, one account read on the user's ask.
+    expect(IPC.ACCOUNTS_USAGE_REFRESH).toBe('accounts:usage-refresh')
   })
 
   it("the usage history is its own channel; the token tracker's usage:history is gone with the tracker (2.1.3-beta.34)", () => {

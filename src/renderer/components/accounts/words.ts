@@ -307,6 +307,10 @@ export const REFRESH = 'Refresh'
 /** Refresh's answer when the account's stored sign-in has lapsed: nothing
  *  was read, and Sign in is offered in its place. */
 export const SIGN_IN_LAPSED = 'Sign-in lapsed'
+/** Refresh's answer when a read of the account went out under a minute ago. */
+export const REFRESH_TOO_SOON = 'Tried just now'
+/** Refresh's answer while a rate limit pauses the account's host. */
+export const REFRESH_PAUSED = 'Reads paused'
 /** A row with no action: why, as its hover (D54's words, from its one table). */
 export const NOT_READ = ACCOUNT_STATE_WORDS['not-read'].label
 /** A row whose folder on the tab's machine carries another install's mark

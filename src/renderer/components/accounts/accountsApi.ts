@@ -9,6 +9,7 @@
 import type {
   AccountUsageHistory, SessionAccountEntry, SetThrowawayRequest, SetThrowawayResult,
 } from '../../../shared/account-types'
+import type { UsageRefreshRequest, UsageRefreshResult } from '../../../shared/usage-types'
 
 export interface AccountsBridge {
   usageHistory: () => Promise<AccountUsageHistory[]>
@@ -21,4 +22,11 @@ export function accountsBridge(): AccountsBridge | null {
   const api = (window as unknown as { electronAPI?: { accounts?: Partial<AccountsBridge> } }).electronAPI?.accounts
   if (!api || typeof api.usageHistory !== 'function' || typeof api.setThrowaway !== 'function' || typeof api.sessions !== 'function') return null
   return api as AccountsBridge
+}
+
+/** Refresh's channel (owner, 12 Dec 2026), or null when this preload has
+ *  none (an older preload, a test): Refresh then reads nothing. */
+export function refreshUsageBridge(): ((req: UsageRefreshRequest) => Promise<UsageRefreshResult>) | null {
+  const api = (window as unknown as { electronAPI?: { accounts?: { refreshUsage?: unknown } } }).electronAPI?.accounts
+  return api && typeof api.refreshUsage === 'function' ? (api.refreshUsage as (req: UsageRefreshRequest) => Promise<UsageRefreshResult>) : null
 }

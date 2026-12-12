@@ -38,7 +38,9 @@ import type { AccountKey, AccountsPageActions, ActionResult, AddChoice, HoldingT
 import {
   checkedWords, DID_NOT_WORK, maxViews, NOT_ADDED, NO_COLOUR_YET, NO_NAME_YET, NO_THROWAWAY_HERE, noSshConfigFor, notAddedBecause, NOT_REMOVED, PANE_OPENED, PANE_OPENED_TITLE,
   SIGN_IN_FAILED, VIEW_NOT_DELETED, VIEW_NOT_SAVED, WINDOW_OPENED, WINDOW_OPENED_TITLE,
+  NOT_READ, REFRESH_PAUSED, REFRESH_TOO_SOON, SIGN_IN_LAPSED,
 } from './words'
+import type { UsageRefreshResult } from '../../../shared/usage-types'
 
 /** What the route draws over the page: a registry provider's Add account, or
  *  a registry account's Sign in again. */
@@ -64,6 +66,21 @@ export const PANE_FALLBACK_NOTE = WINDOW_OPENED
 
 const OK: ActionResult = { ok: true }
 const failed = (message: string): ActionResult => ({ ok: false, message })
+
+/** What a Refresh came to, as the page says it: OK when there is a reading
+ *  (or the account no longer needs one); else why not, in a few words. */
+export function refreshAnswer(r: UsageRefreshResult | null): ActionResult {
+  if (!r) return failed(DID_NOT_WORK)
+  if (r.ok === false) return failed(r.error || DID_NOT_WORK)
+  switch (r.outcome) {
+    case 'read':
+    case 'not-in-state': return OK
+    case 'sign-in-lapsed': return failed(SIGN_IN_LAPSED)
+    case 'too-soon': return failed(REFRESH_TOO_SOON)
+    case 'paused': return failed(REFRESH_PAUSED)
+    default: return failed(NOT_READ)
+  }
+}
 
 /** The tabs a refusal names, from the ids main gave: the ones this window
  *  has open, each with its title (for Go to), and how many more hold the
@@ -287,6 +304,8 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
           navRef.current.toSessions()
         })()
       },
+
+      refreshUsage: (key) => guard(async () => refreshAnswer(await src().refreshUsage(key))),
 
       signInAgain: (key, problem?: UsageSignInProblem | null) => {
         if (key.source === 'registry') { setDialog({ kind: 'sign-in-again', accountId: key.id }); return }

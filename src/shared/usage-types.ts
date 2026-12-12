@@ -271,13 +271,13 @@ export interface UsageRefreshRequest {
   id: string
 }
 
-/** What a Refresh came to: `read`, a reading was taken; any other, nothing
- *  was read, and why: the account is not in the state (`not-in-state`), a
- *  read of it runs now (`busy`, the answer of that read follows), one was
- *  taken in the last minute (`too-soon`), the host is paused by a rate limit
- *  (`paused`), its stored sign-in has lapsed (`sign-in-lapsed`), or the
- *  account cannot be read here (`unavailable`). */
-export type UsageRefreshOutcome = 'read' | 'not-in-state' | 'busy' | 'too-soon' | 'paused' | 'sign-in-lapsed' | 'unavailable'
+/** What a Refresh came to: `read`, a reading was taken; any other, no new
+ *  reading, and why: the account is not in the state (`not-in-state`), one
+ *  was read in the last minute (`too-soon`), the host is paused by a rate
+ *  limit (`paused`), its stored sign-in has lapsed (`sign-in-lapsed`), or
+ *  the read did not give one (`unavailable`). A second ask while a Refresh
+ *  of the account runs gets that Refresh's answer. */
+export type UsageRefreshOutcome = 'read' | 'not-in-state' | 'too-soon' | 'paused' | 'sign-in-lapsed' | 'unavailable'
 
 /** Refresh's answer: the outcome, and the account's present view (an app
  *  profile's AccountUsage, or a registry account's usage view), which the
