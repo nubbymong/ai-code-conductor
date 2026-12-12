@@ -384,9 +384,24 @@ is ADR-039.
 - Commit 42e5a36dc (the frame refactor) also carries the new Sentinel files
   and three new tests, staged early; 9e6f7c6d4 completes them. History is
   not rewritten.
+- A limit reads Limit reached; the mockup's one drawn reason reads Weekly
+  full. Kept: Limit reached is true for the 5 h and the weekly limit, and the
+  account line beside it shows which (UX review NIT, 12 Dec).
+- v4's shown() hides a failed assistant's findings; the build keeps them
+  listed, counted and marked (owner answers review E-S3: a finding that
+  reaches the setup keeps its colour). The UX review of the shots found a row
+  that said not checked beside a red mark, and proposed wording within the
+  design's words, applied in review round 2 below: the row names the findings
+  it counts first, and says not checked only when it counts none. STILL FOR
+  THE OWNER: v4 as drawn (hide them) or this.
 
 ### Security-sensitive touches (for the round before stable, planning #320)
 
+- Review round 2 (12 Dec): main reads the launch rule once more for a
+  Re-run it refused (providerProbeRefusal, read only) and writes one short
+  code (`unreadable`) to that assistant's record; the state push carries one
+  more code, never a message, an address or a path. Nothing else is new on
+  an IPC, preload, credential or argv path.
 - IPC and preload: `sentinel.rerun` takes an optional assistant (checked in
   main with isSentinelProvider; anything else is a full Re-run);
   `sentinel.setStatus` takes 'open' besides 'dismissed' and 'muted' (checked
@@ -413,9 +428,11 @@ is ADR-039.
 A step of the dispatched Snap e2e job (Windows runner) after the Services
 shots, retries off, its report checked by playwright-no-retry; the job's
 timeout takes its 5.5 minutes (81, 114 and 113; snap-e2e-job.test.ts reads
-them). Five shots, each asserted before it is taken: sentinel-findings and
-sentinel-offer and sentinel-marks at 1600 by 1000, sentinel-checking and
-sentinel-settings at 1280 by 720. Scope: Windows only (the job's one
+them). Seven shots from review round 2 (five before), each asserted before it
+is taken and each taken at rest (focus on the overlay, pointer away):
+sentinel-findings, sentinel-offer, sentinel-offer-findings and sentinel-marks
+at 1600 by 1000, sentinel-checking and sentinel-settings at 1280 by 720, and
+sentinel-in-titlebar (the title bar with the overlay open). Scope: Windows only (the job's one
 runner); macOS and Linux draw no shot. Sentinel's state and the service
 status are answered by the spec in main; nothing runs a real check.
 
@@ -545,3 +562,75 @@ amend, no rebase), each regression test shown red without its fix.
   snap-e2e-job, sentinel-codex, onboarding-shell-beta-mark,
   onboarding-shell-window-controls, titlebar-open-machine,
   update-channel-follows-build, plus the new sentinel-ledger-hold.
+
+### Review round 2 (2026-12-12: the recheck and the UX review of the shots)
+
+One round, new commits on top (no amend, no rebase). The shots of run
+48908207830 were read by the Fable UX reviewer; the recheck passed with two
+NITs. A line for each item:
+
+- Recheck NIT 1, comment leftovers of "Sentinel follows Ask Conductor's
+  choice": the test comment in sentinel-codex-service.test.ts, the word "for
+  both" in ask-conductor-provider.ts and the unwrapped blocks (askConductorGate,
+  settingsStore, ask-conductor-provider) are reworded and rewrapped.
+- Recheck NIT 2, modelsTone counted muted findings: only open ones count
+  (f.status === 'open'); a muted breaking model finding beside an open warning
+  reads amber, beside an open breaking one red (sentinel-result.test.ts).
+- Open edge case, a Re-run the launch rule refused showed nothing in the
+  overlay (owner rule: a refusal says why where the user looks): the
+  assistant's record now carries a new fail code, `unreadable`, when main
+  could not read whether it is on, so its row shows the reason in three words
+  (Setting unread) beside the not checked pill, with no Use offer, and keeps
+  the time of its last check. The next Re-run that the rule lets run clears
+  it. An assistant that is off or not set up has no row and shows nothing, as
+  before (a test per case). Red without it in sentinel-codex-service.test.ts
+  and sentinel-overlay.test.tsx.
+- The deviation (a not checked row beside a red mark): the UX review said it
+  reads wrong on screen and proposed wording within the design's words, now
+  applied. The row's pill names the findings it counts (N breaking, N
+  warnings) before it says not checked, and says not checked only when it
+  counts neither (so the pill and its list never disagree, and the row, the
+  mark and the dot are one reading). The dot says not checked only for a row
+  whose pill does. The Checks head says not checked (the pill's muted ring)
+  where the time stands. The reason line stays first (Limit reached, Use).
+  Words used are all the design's. The owner's call between this and v4's
+  hiding of a failed assistant's findings is still open.
+- UX MAJOR, the open row was not lit: styles.css registers --lamp as a
+  number (the sidebar cards' light) and the Services frame set it to a colour,
+  so the colour was dropped and the whole background of the lit layer was
+  invalid; only the hover fill showed. The frame names its own colour
+  --svc-lamp, and a lit item's small text steps up to the secondary colour
+  (the design's rule). The Services rows and cards share the fix. A unit test
+  pins the cause (no property styles.css registers as a number or length is
+  set or read by the frame) and both e2e specs assert that an open row's
+  ::before layer paints, with the pointer and the focus off the row.
+- UX MAJOR, the deviation on screen: see the item above.
+- UX MINOR, the offer shot showed a state main never writes (failed with no
+  time): main now stamps the time only when a check ran (endCheck, failRunning)
+  and the shot is seeded as main writes it (the failed record keeps the time
+  of the last check that ran). A unit test pins the record after a failed
+  check, after a check that threw, and before any ran (no time).
+- UX MINOR, Settings, both rows read Account: each now reads Claude Code
+  account and Codex account beside its logo (no sentence; the select keeps its
+  aria-label).
+- UX MINOR, outside the lane (Services, PR 1), the Tokenomics Measured cell
+  was cut: it takes two of the counters' four cells (a wide flag on that
+  figure and a grid rule); a test pins it to that cell alone.
+- UX NIT, the marks shot caught the Sentinel part mid hover fade: every shot
+  now moves the pointer off and waits before it.
+- UX NIT, no shot had the title bar: sentinel-in-titlebar (the title bar with
+  the overlay open under the AICC group, the Sentinel part pressed).
+- UX NIT, the reason word: Limit reached is kept, see the deviations list.
+- UX NIT, the settings section label sat about 5 px above its icon's centre:
+  the label is flush (no bottom margin) in a section header; a test pins it.
+  Pre-existing and shared by every Settings section.
+- Also: the copied report says Last checked (not Checked) for a failed check
+  that still holds an earlier time; the Sentinel entry of app-knowledge says
+  the new reading and the Setting unread word.
+- Commit headers: one of this round's headers (the e2e shots commit) is 104
+  characters, over the 100 asked for; it cannot be shortened without an
+  amend. Use a lower-case PR title for the aggregate, as before.
+- Mutants of this round: journal F:/CLAUDE_TEMP/aicc-b34/SVS/mutants.log
+  (each killed by the test named for it).
+- Not run here: the shots themselves (CI only, Windows, dark). They are
+  re-taken by the dispatch of this round's tip.
