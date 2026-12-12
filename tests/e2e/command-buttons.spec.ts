@@ -18,10 +18,12 @@
  * - partner-header-this-computer.png: the header of that tab's partner: one
  *   place, This computer, its folder, and Back; the Partner tool green.
  * - command-row-compact-1600.png and command-row-compact-1280.png (2.1.3-beta.37,
- *   lane CBC): the row with Compact on, from the bar menu: Announce and each
- *   button one square of the same size, each button named by its hover and
- *   its accessible name, the choice in command-bar-ui.json; Compact off
- *   again, every box as it was.
+ *   lane CBC): the row with Compact view on, from the bar menu: Announce and
+ *   each button one square of the same size, each button named by its hover
+ *   and its accessible name, the choice in command-bar-ui.json, and the two
+ *   corner marks a tab on this computer can show (all sessions on Review,
+ *   secret on Test) each measured inside its square and against its symbol;
+ *   Compact view off again, every box as it was.
  *
  * The far tab's half (a button that runs on This computer ending in its mark,
  * its hover the place) is shot by the app machine check on its Linux leg
@@ -30,7 +32,9 @@
  * One Claude Code tab is restored from a seeded session list on a stand-in
  * for the CLI first on the app's PATH (as sidebar-refresh.spec.ts does). Four
  * Global buttons are seeded, the upgrade review marked done so none carries
- * its mark.
+ * its mark. Review sends to every open session (the "all" pill, a corner mark
+ * in Compact view) and Test carries a secret (the lock): the shots show them
+ * with Compact view off and on.
  *
  * The shots and command-buttons-readings.json go to COMMAND_BUTTONS_E2E_OUT
  * (default test-results/command-buttons); each reading is printed as one
@@ -46,11 +50,14 @@ import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers
 
 const OUT = process.env.COMMAND_BUTTONS_E2E_OUT ?? path.resolve(__dirname, '../../test-results/command-buttons')
 const TAB = 'command-e2e-1'
+/** What the all mark means, as the app words it (BROADCAST_PILL_LABEL): in Compact view it is said in the button's hover. */
+const ALL_SESSIONS = 'Sends to every open session, or the ones you pick'
 
-/** The four Global buttons: a Prompt, two Commands (one with arguments), a Page. */
+/** The four Global buttons: a Prompt that sends to every open session, two
+ *  Commands (one with a secret argument, one with arguments), a Page. */
 const BUTTONS = [
-  { id: 'cbe2ereview', label: 'Review', kind: 'prompt', target: 'claude', prompt: 'Review the diff', color: '#89B4FA' },
-  { id: 'cbe2etest', label: 'Test', kind: 'shell', target: 'partner', prompt: 'npm test', color: '#A6E3A1' },
+  { id: 'cbe2ereview', label: 'Review', kind: 'prompt', target: 'claude', prompt: 'Review the diff', broadcast: true, color: '#89B4FA' },
+  { id: 'cbe2etest', label: 'Test', kind: 'shell', target: 'partner', prompt: 'npm test', defaultArgs: ['-t {secret}'], hasSecretArg: true, color: '#A6E3A1' },
   { id: 'cbe2ebuild', label: 'Build', kind: 'shell', target: 'partner', prompt: 'npm run build', defaultArgs: ['--watch'], color: '#F9E2AF' },
   { id: 'cbe2edocs', label: 'Docs', kind: 'page', pageUrl: 'https://example.com', prompt: '', color: '#94E2D5' },
 ].map((b, order) => ({ scope: 'global', order, ...b }))
@@ -188,13 +195,21 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
     // stylesheet. On: Announce and every button one square of the same size,
     // the name gone from the chip but its hover and its accessible name, and
     // the choice written to the bar's file; off: every box as it was before.
-    await test.step('Compact: from the bar menu, every button a square the size of Announce, named by its hover; off again, the row is as it was', async () => {
+    await test.step('Compact view: from the bar menu, every button a square the size of Announce, named by its hover, its corner marks inside it; off again, the row is as it was', async () => {
       const barFile = path.join(ctx!.dataDir, 'resources', 'CONFIG', 'command-bar-ui.json')
       const readBar = (): Record<string, unknown> => { try { return JSON.parse(fs.readFileSync(barFile, 'utf8')) } catch { return {} } }
       const boxes = () => row().locator('[data-testid="command-announce"], [data-testid="command-chip"]').evaluateAll((els) => els.map((e) => {
         const r = e.getBoundingClientRect()
         return { id: e.getAttribute('data-command-id') ?? 'announce', width: r.width, height: r.height, title: e.getAttribute('title'), name: e.getAttribute('aria-label'), label: e.querySelector('[data-testid="command-chip-label"]')?.textContent ?? null }
       }))
+      /** A corner mark and the symbol, each as a box with the chip's own top left as its origin. */
+      const insideChip = (id: string, mark: string) => chip(id).evaluate((el, m) => {
+        const c = el.getBoundingClientRect()
+        const at = (r: DOMRect) => ({ left: r.left - c.left, top: r.top - c.top, right: r.right - c.left, bottom: r.bottom - c.top })
+        const k = el.querySelector(`[data-testid="${m}"]`)
+        const symbol = el.firstElementChild
+        return { chip: { width: c.width, height: c.height }, mark: k ? at(k.getBoundingClientRect()) : null, symbol: symbol ? at(symbol.getBoundingClientRect()) : null }
+      }, mark)
       const toggle = async () => {
         const at = await row().boundingBox()
         expect(at, 'the command row').not.toBeNull()
@@ -229,7 +244,29 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
           const b = on.find((x) => x.id === btn.id)!
           expect(b.label, btn.id).toBeNull()
           expect(b.name, btn.id).toBe(btn.label)
-          expect(b.title, btn.id).toBe(btn.label)
+          // The hover is the name, and after it what the all mark says on a button that sends to every open session.
+          expect(b.title, btn.id).toBe(btn.broadcast ? `${btn.label} \u00B7 ${ALL_SESSIONS}` : btn.label)
+        }
+        // The corner marks, in the built app's stylesheet: each inside its 28 by 28 square, no larger than 9 px,
+        // in the corner it is named for. How far each reaches into the symbol is recorded, not judged: the shot is the reference.
+        for (const [id, mark, side] of [['cbe2ereview', 'command-corner-all', 'left'], ['cbe2etest', 'command-corner-secret', 'right']] as const) {
+          const k = await insideChip(id, mark)
+          expect(k.mark, `${id}: its ${mark}`).not.toBeNull()
+          expect(k.symbol, `${id}: its symbol`).not.toBeNull()
+          const m = k.mark!
+          const s = k.symbol!
+          const slack = 0.5
+          expect(m.left, `${id} ${mark} left`).toBeGreaterThanOrEqual(-slack)
+          expect(m.top, `${id} ${mark} top`).toBeGreaterThanOrEqual(-slack)
+          expect(m.right, `${id} ${mark} right`).toBeLessThanOrEqual(k.chip.width + slack)
+          expect(m.bottom, `${id} ${mark} bottom`).toBeLessThanOrEqual(k.chip.height + slack)
+          expect(m.right - m.left, `${id} ${mark} width`).toBeLessThanOrEqual(9)
+          expect(m.bottom - m.top, `${id} ${mark} height`).toBeLessThanOrEqual(9)
+          expect(m.bottom, `${id} ${mark} in the top half`).toBeLessThanOrEqual(k.chip.height / 2 + slack)
+          if (side === 'left') expect(m.right, `${id} ${mark} in the left half`).toBeLessThanOrEqual(k.chip.width / 2 + slack)
+          else expect(m.left, `${id} ${mark} in the right half`).toBeGreaterThanOrEqual(k.chip.width / 2 - slack)
+          const overlap = { x: Math.max(0, Math.min(m.right, s.right) - Math.max(m.left, s.left)), y: Math.max(0, Math.min(m.bottom, s.bottom) - Math.max(m.top, s.top)) }
+          record(`compact-corner-${id}-${w}`, { ...k, overlap })
         }
         await row().screenshot({ path: path.join(OUT, `command-row-compact-${w}.png`) })
       }
