@@ -283,7 +283,14 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
   // hooks were on the Hooks gateway, or 2.1.3-beta.17 or earlier kept it) the
   // file is written again with this run's port and a new token, as before.
   const throughHolder = kept.hooks === 'holder'
-  const hookFile = throughHolder ? null : rewriteKeptCodexHooks(sessionId, kept.hookFolder, provider, core)
+  let hookFile = throughHolder ? null : rewriteKeptCodexHooks(sessionId, kept.hookFolder, provider, core)
+  // S2.7 review round 1 (NIT): a file written again is kept by this provider's part; on a spawn whose part is another
+  // provider's (none can be before S2.7.2) nothing would keep it or its token, so it goes at once, as one not written.
+  if (hookFile && !part) {
+    try { hookFile.dispose() } catch { /* best-effort */ }
+    core.dropGatewayToken(sessionId)
+    hookFile = null
+  }
   // B1e: its token is now written over the one it was served with, if any; not written, that one goes.
   settleServedToken(sessionId, hookFile !== null)
   if (hookFile && part) {

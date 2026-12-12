@@ -20,7 +20,7 @@ const TOKEN = '0f8b6a2c-1d3e-4f50-9a61-7b2c3d4e5f60'
 const W = await vi.hoisted(async () => {
   const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
   const id = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
-  return { id, Cap: id.charAt(0).toUpperCase() + id.slice(1), UP: id.toUpperCase() }
+  return { id, other: DEFAULT_PROVIDER_ID, Cap: id.charAt(0).toUpperCase() + id.slice(1), UP: id.toUpperCase() }
 })
 const h = vi.hoisted(() => ({
   ptys: [] as FakePty[],
@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
   failSpawn: false,
   warns: [] as string[],
   claudeSinks: [] as string[],
+  removedFolders: [] as string[],
 }))
 
 vi.mock('node-pty', () => ({
@@ -88,6 +89,9 @@ vi.mock('../../../src/main/providers', async () => (await import('../../helpers/
     },
     ...(id === W.id ? {
       prepareSessionHooks: (sid: string) => ({ hookFile: `/tmp/second-hooks/${sid}/hook.json`, dispose: () => { h.disposed.push(sid) } }),
+      // A kept session's hook file written again at its take-over, and its folder's removal.
+      rewriteSessionHooks: (folder: string, sid: string) => ({ hookFile: `${folder}/hook.json`, dispose: () => { h.disposed.push(`rewritten ${sid}`) } }),
+      removeSessionHookFolder: (folder: string) => { h.removedFolders.push(folder) },
     } : {}),
     ingestSessionTelemetry: (sid: string, opts: Record<string, any>) => {
       const src: FakeSource = { sid, opts, stop: vi.fn(), noteExactRollout: vi.fn(() => h.exactResult) }
@@ -145,6 +149,8 @@ const pm = await import('../../../src/main/pty-manager')
 const { spawnPty, killPty, routeHookTranscriptPath } = pm
 const dir = await import('../../../src/main/sessions/session-directory')
 const { setKeptTakeOver } = await import('../../../src/main/sessions/kept-launches')
+const lb = await import('../../../src/main/sessions/launch-bindings')
+const holdsToken = (lb as unknown as Record<string, (sid: string) => boolean>)[`holds${W.Cap}GatewayToken`]
 const pmExport = <F>(name: string): F => (pm as unknown as Record<string, F>)[name]
 const hookTranscript = pmExport<(sid: string, p: string) => boolean>(`note${W.Cap}HookTranscript`)
 const keptOf = pmExport<(sid: string) => { uuid: string; cwd: string } | undefined>(`getKept${W.Cap}Conversation`)
@@ -179,7 +185,7 @@ function keptPty() {
 
 beforeEach(() => {
   h.ptys = []; h.built = []; h.sources = []; h.registered = []; h.unregistered = []; h.disposed = []
-  h.hooksInstalled = true; h.exactResult = null; h.failBuild = false; h.failSpawn = false; h.warns = []; h.claudeSinks = []
+  h.hooksInstalled = true; h.exactResult = null; h.failBuild = false; h.failSpawn = false; h.warns = []; h.claudeSinks = []; h.removedFolders = []
   setKeptTakeOver(null)
 })
 
@@ -247,5 +253,24 @@ describe('the run\'s agent, the record\'s launch provider and the part\'s id agr
     expect(h.ptys.length, 'taken over: nothing spawned').toBe(spawned)
     expect(dir.currentRun(sid)?.ptyProcess).toBe(kept)
     expect(agreement(sid)).toEqual([W.id, W.id, W.id])
+  })
+})
+
+describe('a take-over on a spawn whose part is another provider\'s', () => {
+  // Review round 1 (NIT): unreachable in S2.7.1 (only the second provider makes a part), reachable once the default
+  // provider makes its own (S2.7.2). The hook file the take-over wrote again carries a fresh gateway token; with no part
+  // of its own to keep it, it is let go of at once, as one not written: the file disposed, the token given back.
+  it('lets go of the hook file it wrote again and of its token', () => {
+    const sid = fresh()
+    dir.spawnPartOf(sid, W.other, () => ({}))
+    const kept = keptPty()
+    setKeptTakeOver((s) => (s === sid ? { pty: kept as never, kept: { folder: os.tmpdir(), at: Date.now() - 1000, conversation: null, account: 'acct-a', hookFolder: '/kept/second-hooks' } as never } : null))
+    start(sid)
+    expect(dir.currentRun(sid)?.ptyProcess, 'taken over').toBe(kept)
+    expect(h.registered, 'a token minted for the file written again').toContain(sid)
+    expect(h.disposed, 'the file written again, disposed').toContain(`rewritten ${sid}`)
+    expect(h.unregistered, 'its token given back').toContain(sid)
+    expect(holdsToken(sid), 'no token mark left').toBe(false)
+    expect(h.removedFolders, 'its folder goes, as a file not written again').toContain('/kept/second-hooks')
   })
 })
