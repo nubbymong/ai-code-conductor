@@ -646,10 +646,10 @@ NITs. A line for each item:
 - Commit headers: one of this round's headers (the e2e shots commit) is 104
   characters, over the 100 asked for; it cannot be shortened without an
   amend. Use a lower-case PR title for the aggregate, as before.
-- Mutants of this round: journal F:/CLAUDE_TEMP/aicc-b34/SVS/mutants.log
+- Mutants of this round: the lane's mutant journal (kept outside the repo)
   (each killed by the test named for it).
-- Checked again on the final tip before the push (journal
-  F:/CLAUDE_TEMP/aicc-b34/SVS/fin/mutants-final.log): the models tone counting
+- Checked again on the final tip before the push (the final
+  mutant journal, kept outside the repo): the models tone counting
   a muted finding, the refused Re-run showing nothing (the code before this
   round) and the Setting unread words missing are each red in their tests and
   green once restored; typecheck exit 0; the 123 test files that import a
