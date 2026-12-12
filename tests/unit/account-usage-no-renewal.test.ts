@@ -137,6 +137,10 @@ describe('the app renews no sign-in (#509)', () => {
   it('Refresh on a lapsed token with a refresh token beside it: no request of any kind, the file untouched, the answer says the sign-in lapsed', async () => {
     usage.setClaudeAccountDataAllowed(() => true)
     writeCreds(credsPath(P), 1)
+    // Written before the ask (a file stamped later than the ask reads as a
+    // new sign-in; the clock and the file system round differently).
+    const earlier = new Date(Date.now() - 2 * 3_600_000)
+    fs.utimesSync(credsPath(P), earlier, earlier)
     const before = stamp(credsPath(P))
     const past = new Date(Date.now() - 3_600_000).toISOString()
     h.snaps.set(P, { buckets: [{ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 96, resetsAt: past, severity: 'normal' }], fetchedAt: Date.now() - 4 * 86_400_000 })
