@@ -449,10 +449,10 @@ const SAY = {
   usual: (): string => winShell === 'cmd' ? 'echo USUAL:%USERNAME%' : "Write-Output ('USUAL:' + $env:USERNAME)",
 }
 
-/** Every process on this runner: its id, its parent's and its command line, whole (on Windows through WMI, every account's: the runner's account is an administrator). */
-/** Windows: every process as JSON (its id, its parent's, its command line), for processes() and rc1StartSnapshot(). */
+/** Windows: every process as JSON (its id, its parent's, its command line), for processes() and processesAsync() (the RC1 row's start readings). */
 const PROCESS_LIST_PS = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json -Compress -Depth 2 -InputObject @(Get-CimInstance -ClassName Win32_Process | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; args = [string]$_.CommandLine } })"
 
+/** Every process on this runner: its id, its parent's and its command line, whole (on Windows through WMI, every account's: the runner's account is an administrator). */
 function processes(): Array<{ pid: number; ppid: number; args: string }> {
   if (IS_WIN) {
     const read = PROCESS_LIST_PS
@@ -2118,6 +2118,13 @@ async function rc1StartProcesses(dataDir: string): Promise<Array<{ pid: number; 
   return all.filter((p) => ids.has(p.pid)).map((p) => ({ pid: p.pid, ppid: p.ppid, args: p.args.slice(0, 400) }))
 }
 
+/** What a start that did not finish leaves to read in its data dir, into `start`: the main process's output, its app log and its debug files. A read that finds nothing (the dir is already removed) keeps what an earlier one found. */
+function rc1ReadStart(start: Rc1Start, dir: string): void {
+  start.output = rc1Output
+  start.appLog = rc1AppLog(dir) ?? start.appLog
+  try { start.debugFiles = fs.readdirSync(path.join(dir, 'debug')) } catch { start.debugFiles = start.debugFiles ?? [] }
+}
+
 /** A read of the start while it waits, added to `start` when it settles. */
 function rc1Snapshot(start: Rc1Start, label: string, t0: number): void {
   const dir = rc1DataDir
@@ -2390,6 +2397,12 @@ if (HOSTS) {
             },
             output: (stream, text) => { rc1Output = `${rc1Output}[${stream}] ${text}`.slice(-64 * 1024) },
             launchTimeoutMs: RC1_LAUNCH_LIMIT_MS,
+            // A start that failed after the app launched: the helper then closes the app and removes its data dir, so what is left of it is read first.
+            beforeClose: async (dir) => {
+              rc1ReadStart(start, dir)
+              rc1Snapshot(start, 'start failed', t0)
+              await Promise.allSettled(rc1Snapshots)
+            },
           },
         })
       } catch (err) {
@@ -2411,8 +2424,7 @@ if (HOSTS) {
         await Promise.race([Promise.allSettled(rc1Snapshots), sleep(25_000)])
         start.output = rc1Output
         if (rc1DataDir) {
-          start.appLog = rc1AppLog(rc1DataDir)
-          try { start.debugFiles = fs.readdirSync(path.join(rc1DataDir, 'debug')) } catch { start.debugFiles = [] }
+          rc1ReadStart(start, rc1DataDir)
           const t0 = Date.parse(start.at)
           rc1Snapshot(start, 'afterAll', t0)
           await Promise.race([Promise.allSettled(rc1Snapshots), sleep(35_000)])

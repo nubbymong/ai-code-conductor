@@ -113,6 +113,12 @@ export interface LaunchProbe {
    *  Under the caller's hook budget, a launch that hangs throws, and the
    *  error's call log holds every line the process printed until then. */
   launchTimeoutMs?: number
+  /** A start that failed AFTER electron.launch returned: called, and waited
+   *  for (40 s at most), before the helper closes the app and removes its
+   *  data dir, so the caller can read what that takes away (the app's
+   *  processes, its own log). Not called when electron.launch itself threw
+   *  (no app is left to close). */
+  beforeClose?: (dataDir: string) => Promise<void>
 }
 
 // Pre-seed a clean, setup-complete CONFIG so the first-run boot gates
@@ -206,9 +212,12 @@ export async function launchIsolatedApp(opts?: {
     probe?.step?.(name, Date.now(), dataDir)
   }
   reach('seeded')
+  // The app, once electron.launch has returned: a start that fails after it
+  // (firstWindow, the page load, the shell's anchor) must not leave it running.
+  let app: ElectronApplication | undefined
   try {
     reach('launch')
-    const app = await electron.launch({
+    app = await electron.launch({
       args: [APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
       // P3.16 (M7): a home of its own inside dataDir, so a session's files under
       // the home never land in the runner's real one (isolated-env.ts). Written
@@ -245,11 +254,27 @@ export async function launchIsolatedApp(opts?: {
     return { app, page, dataDir }
   } catch (err) {
     probe?.step?.(`${step} threw`, Date.now(), dataDir)
+    // A launched app that did not get ready stays running, with its shell, and
+    // its data dir stays, until the job ends: close it as a finished test
+    // does, after the caller has read what the close takes away.
+    if (app) {
+      let timer: NodeJS.Timeout | undefined
+      try {
+        await Promise.race([
+          probe?.beforeClose?.(dataDir),
+          new Promise<void>((resolve) => { timer = setTimeout(resolve, 40_000) }),
+        ])
+      } catch {
+        /* diagnostics only */
+      }
+      if (timer) clearTimeout(timer)
+      await closeIsolatedApp({ app, dataDir }).catch(() => {})
+    }
     throw err
   }
 }
 
-export async function closeIsolatedApp(a: IsolatedApp | undefined): Promise<void> {
+export async function closeIsolatedApp(a: Pick<IsolatedApp, 'app' | 'dataDir'> | undefined): Promise<void> {
   if (!a) return
   // A graceful close can hang indefinitely when the test left a live PTY session
   // running (the shell keeps the app alive), which blows the afterAll hook
