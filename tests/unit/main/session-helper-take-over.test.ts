@@ -63,6 +63,25 @@ async function until(cond: () => boolean, what: string, ms = 3000): Promise<void
     await tick(5)
   }
 }
+/**
+ * Holds what each timer armed for `ms` does until release(): the timer still
+ * runs as the code under test set it (a clear before it runs out cancels it),
+ * but its callback waits for the case. So a wait cannot run out between the
+ * code arming it and the case's read, however slow the machine is. Every
+ * other timer runs as usual. release() also puts the real setTimeout back.
+ */
+function holdTimersOf(ms: number): { armed: () => number; release: () => void } {
+  const real = globalThis.setTimeout
+  let open!: () => void
+  const gate = new Promise<void>((r) => { open = r })
+  let armed = 0
+  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: (...a: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+    if (delay !== ms) return real(fn, delay, ...args)
+    armed++
+    return real(() => { void gate.then(() => fn(...args)) }, delay)
+  }) as unknown as typeof setTimeout)
+  return { armed: () => armed, release: () => { spy.mockRestore(); open() } }
+}
 function fakeDirect(): IPty {
   return { pid: 1, cols: 80, rows: 24, process: 'x', handleFlowControl: false, onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), resize() {}, clear() {}, write() {}, kill() {}, pause() {}, resume() {} } as unknown as IPty
 }
@@ -526,8 +545,21 @@ describe('a start after an update that does not finish leaves the update\'s mark
 
   it('once the last session the update kept is ended (its tab did not take it over in time), the mark is the usual one', async () => {
     const { hc } = await updated()
-    await (async () => { const m = makeManager({ waitMs: 60 }); await m.start(ON_AGENTS); setSessionHelper(m) })()
-    expect(markReason()).toBe('kept')
+    // 2.1.3-beta.37 (UXS1): the take-over wait is armed inside start(), and
+    // `await m.start` resolves only once the helper is up. On a loaded machine
+    // that took longer than the wait, so the session was already ended and the
+    // first read saw the usual mark. The wait now runs out only once this case
+    // has read the "kept" mark (holdTimersOf); the manager's own timer, end and
+    // mark are unchanged.
+    const wait = holdTimersOf(60)
+    try {
+      await (async () => { const m = makeManager({ waitMs: 60 }); await m.start(ON_AGENTS); setSessionHelper(m) })()
+      expect(wait.armed(), 'the one kept session\'s take-over wait').toBe(1)
+      expect(markReason()).toBe('kept')
+      expect(hc.ended, 'not ended before its wait runs out').toBe(false)
+    } finally {
+      wait.release()
+    }
     await until(() => hc.ended, 'the kept session to be ended')
     expect(markReason()).toBeUndefined()
   })
