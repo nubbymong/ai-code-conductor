@@ -246,7 +246,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       // 2.1.3-beta.36 (the release sweep before the cut): the Services usage
       // read and Sentinel beside Services, worded from the changelog.
       { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Usage on a press.', desc: 'In Services, Advanced, a chevron reads the app\'s or a machine\'s CPU and memory once, when you press it.' },
-      { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Sentinel beside Services.', desc: 'One row for each assistant and a count on its group in the title bar; it never opens by itself.' },
+      { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Sentinel beside Services.', desc: 'Turn it on in Settings, General: one row for each assistant, and a count on its group in the title bar.' },
     ],
   },
   // 2.1.3-beta.33 (the VM review of the candidate, finding 1): the release's

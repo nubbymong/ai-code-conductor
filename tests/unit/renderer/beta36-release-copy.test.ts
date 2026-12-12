@@ -11,6 +11,7 @@
 //   - the short button dialog's names, as the dialog shows them (Send to all
 //     under More, Page watch, a Page button) in the knowledge, the tips, the
 //     Feature Guide cards and the README;
+//   - the update screen's Sentinel line, which says where to turn it on;
 //   - the README's shot of the far session's button dialog.
 // No word of the second assistant is in this file, for the WP1 gate (the
 // legacy-assistant manifest lists every file that names it).
@@ -109,6 +110,16 @@ describe('the short button dialog, by its own names', () => {
   it('the Settings card says what Custom Commands lists for each button', () => {
     const card = trainingSteps.find((s) => s.id === 'settings')!
     expect(card.highlights.join('\n')).toContain('Each button\'s row gives its kind, where it runs and where it shows')
+  })
+})
+
+describe('the update screen\'s Sentinel line', () => {
+  it('says Sentinel is off until it is turned on, and where: Settings, General', () => {
+    // Sentinel is off by default, and while it is off its title-bar part is a
+    // ring with nothing to press, so the line starts with where to turn it on.
+    expect(source('src/renderer/onboarding/WhatsNewV2Step.tsx')).toContain('title: \'Sentinel beside Services.\', desc: \'Turn it on in Settings, General: one row for each assistant, and a count on its group in the title bar.\'')
+    expect(source('src/renderer/onboarding/WhatsNewV2Step.tsx')).not.toContain('it never opens by itself')
+    expect(source('src/renderer/components/SettingsPage.tsx')).toContain('Enable Sentinel')
   })
 })
 
