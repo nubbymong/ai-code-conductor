@@ -27,7 +27,8 @@ transport part, no adoption or migration surface. No changelog line.
    adoption; a run carries it (`Run.end`), its logging run (`logSup`, :136, null until bound)
    and the end a carry waits for (`ended`, :140); a record carries the ending run (`ending`,
    :224, which keeps the record until it settles) and the session's and the tab's scopes
-   (empty). Still names no provider; imports nothing at run time.
+   (empty). Still names no provider; imports nothing at run time. (`ending` and `ended` were
+   narrower than plan 2.1 here; the review round below gives them the plan's shape.)
 4. `refactor(sessions)` f34fb0ed8: finishSession, a closure in the exit handler, becomes the
    module-level `finishSession(run, exitCode)` (pty-manager.ts:6925) walking
    `SESSION_END_ROWS` (:6890) with the cleanup rows at T3's place; the decision moves beside
@@ -43,12 +44,13 @@ transport part, no adoption or migration surface. No changelog line.
    closer's, the folder's and the run-ended settle's listeners go from pty-manager.ts; the
    launch core and the launch bindings keep their port names and signatures. endAgentRunsInFolder (:939) reads the folders from
    the directory (still endRun with `folder`, still processGone at its bound); the carry's
-   wait (pty-manager.ts:1090) reads the ending run's `ended`. A process never adopted (a launch failing after its
+   wait (pty-manager.ts:1090) reads the ending run's `ended` (the record's `awaitedEnd` since
+   the review round). A process never adopted (a launch failing after its
    start) still gets its rows.
 7. `refactor(sessions)` c01fd03e9, the reader, for sign-off: the three stores leave
    pty-manager.ts and its ledger port; launch-bindings.ts sessionStoresForTest answers them
    from the directory (:737-740), named `session-directory end.folder`, `end.closer` and
-   `ending`. The module-store ratchet falls from 32 to 29 (teardown-ledger.test.ts:1044).
+   `ending` (`awaitedEnd` since the review round, the same fact). The module-store ratchet falls from 32 to 29 (teardown-ledger.test.ts:1044).
 8. `refactor(sessions)` 3780bd719: src/main/sessions/close-tab.ts `closeTab(id)`, today's
    killPty with close then the tab scope; the pty:kill handler calls it for a close
    (ipc/pty-handlers.ts:1989) and a Restart still calls killPty with restart. Nothing else
@@ -62,9 +64,10 @@ transport part, no adoption or migration surface. No changelog line.
 
 No ledger expectation and no line of the order file changed (`CLOSE_ORDER`, `EXIT_ORDER`, the
 three hard pairs). Ledger-file diffs, all in the reader commit or after it: `RATCHET` 32 to 29
-and its note; one source read in teardown-ledger-part-2.test.ts finds the pty:kill handler by
-its registration instead of by its killPty line, so T1 is still checked after the kill once a
-close goes through closeTab.
+and its note; one source read in teardown-ledger-part-2.test.ts finds the pty:kill handler's
+kill by its close (`else closeTab(sessionId)`, with the Restart's killPty right before it)
+instead of by its old killPty line, so T1 is still checked after the kill (the review round
+moved it there from the handler's registration, which no longer proved the order).
 
 ### One behaviour note
 
@@ -111,12 +114,67 @@ collection; base and branch alternately, 3 pairs.
   process-gone row by session id; killAllPty walking the tab's close; closeTab not taking the
   Restart mark; the handler closing on a Restart.
 
+### Review round 1 (an independent review: one MAJOR, one MINOR, three NITs)
+
+1. MAJOR, spec (f9dc26456). `SessionRecord.ending` was one run, set only by a kill that held
+   an account lease, and `Run.ended` was null on every other run. Now as plan 2.1 has them:
+   `ending` (session-directory.ts:239) is the set of runs that are no longer the session's
+   process and have not reported their exit; dropRun puts a killed or detached run there and
+   adoptRun a replaced one (`leave`, :352); a run leaves at its process's walked exit
+   (`runGone`, :515), not at its grace (a process still there is still ending: what its grace
+   does is S2.6's H2); `settle` keeps the record while one is there (:275). `Run.ended`
+   (:210) is made at the adoption for every run: true at its walked exit, false at its grace
+   when one runs (`settleRunEnded`, :524). A run dropped after its exit was walked (no exit
+   point armed, H3) is ended at once and never waits in `ending`. The Switch account's carry
+   keeps its own wait, made at the kill, as `awaitedEnd` (:244, run and promise), which the
+   run-ended check reads (pty-manager.ts:1090): its answer is the base's in every order, H3
+   included.
+   No release moved, no timer added. closeTab's rule ("the record goes once the session has
+   ended and nothing of it is ending") now holds for every kind of run.
+2. MINOR, a behaviour change from the base (764ef172f). A run adopted whose exit point was
+   never armed (H3), then closed with a not-indexed window: its exit skipped the closer (as
+   before) but also cleared the grace, so the window never closed; the base's own 6 s timer
+   closed it. The exit now keeps the grace while a waiter with one is there
+   (process-gone.ts:73-83).
+3. NIT (764ef172f). The folder row returned early once a folder wait's bound had let go of
+   the folder, so a second wait on the same process ran to its own bound; the base's exit
+   always settled it. The row now always settles the folder wait (process-gone.ts:49).
+4. NIT, ledger sign-off (f35d035c8): the anchor above.
+5. NIT, CI: ci.yml runs the SSH multi-session smoke (`ssh-smoke`, plan risk 9) and the Linux
+   and macOS unit test jobs only on a pull request or a push, never on a dispatch; this lane's
+   dispatches ran the Windows unit tests, the helper and the remote helper legs only. Open
+   point below.
+
+New tests, each red under its mutant (journal kept outside the repository): process-gone.test.ts
+"what waits on a run's end stays until its exit" (four: a closed and a Restarted run of each
+kind in `ending` until its exit, the record going after it; `ended` false at the grace while
+the run stays ending; the H3 closer at the grace; the second folder wait ended by the exit);
+session-directory.test.ts (`ending` for a killed, a detached and a replaced run and never for
+one that ended with its session; the record kept while one is ending; the H3 drop; `ended`
+true at the exit, false at the grace, once; the carry's own wait). Mutants: a dropped run not
+put in `ending`; `settle` ignoring `ending`; the walked exit not telling the directory; the
+grace not settling `ended`; a run dropped after its walked exit put in `ending`; the exit
+clearing the grace with a closer waiting; the folder row settling only a held folder; T1 moved
+above the kill (red; green under the old anchor).
+
+Bench again after the round (same method, 3 alternated pairs; the machine was busier, so the
+times are higher on both sides): close median 44.8 microseconds (branch) and 41.7 (base); the
+session's end 1063.8 and 1093.4; heap per closed tab 138 to 141 bytes and 135 to 138; branch
+minus base a flat 0.50 MB, not growing (the kept records go with their runs' exits). Exit
+listeners 6 to 1, grace timers per kill 2 to 1.
+
 ### Open points
 
 - Holes H1 to H4, H7 and H9, the per-row try, keys and `Scope.take`: later steps (S2.6, S2.9).
 - The bench's per-closed-tab growth (base and branch alike): for S2.6, as before.
 - The SSH live matrix is retired by the owner and was not run; CI's remote-helper legs run on
   this lane's dispatch.
+- Before merge: the SSH multi-session smoke and the Linux and macOS unit test jobs, which ci.yml
+  runs only on a pull request or a push, must be green on the aggregate pull request that
+  carries this lane (this file is in the SSH status line blast radius).
+- A run whose exit is never reported and that has no grace (a killed terminal or Claude Code run
+  with an indexed window) stays in `ending`, and keeps its record, until its exit: S2.6's H2
+  decides what a grace does for every killed run.
 
 ### ADR-009 note for #320 (each security-sensitive touch)
 
