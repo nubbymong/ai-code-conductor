@@ -89,3 +89,31 @@ an equal value committed; item 3: the old race). Locally, the repo-wide guards w
 tests/unit/main/installer-branding-guard.test.ts, which compares this PC's shared node_modules
 (app-builder-lib 26.15.3) with the pin (26.18.0) and is red on the base the same way; CI installs
 its own.
+
+### Review round 1 (an independent review of the first build; fixes in new commits)
+
+- The two Local hovers now say what the helper really changes. A normal quit ends every terminal through the
+  helper (SessionHelperManager.shutdown), so "quitting the app ends it" was true in both states and set
+  Local against Local-Persistent on the wrong fact. Local: "an app update or a crash ends it". Local-Persistent:
+  "it outlives an app update or a crash (a quit ends it), and a dropped link waits for Reconnect". A test pins
+  both strings and that neither hover sets a quit as the difference.
+- The Feature Guide said the Local group "reads Local-Persistent"; what is drawn is the word Local with a link
+  mark, in green, and Local-Persistent is the group's name and the first words of its hover. The Feature Guide now
+  says that, and a test ties the sentence to what the header draws.
+- The four size ranges now carry accessible names (Size, each region's Size, Font Size, Line Height); before, the
+  SettingsRange name prop was never passed. A test pins the seven names in the page's order.
+- The changelog's fix line no longer says an open terminal takes a new size: the terminal's Font Size and Line Height
+  are read when a terminal is made (TerminalView.tsx, where it builds the terminal), so they apply to the terminals
+  opened next. That gap is older than this lane and is not fixed here: applying a new size to open terminals
+  is a change to the terminal view, and the lane's scope leaves other Settings changes out (settings work is last
+  before stable). Left for a later Settings lane.
+
+### For the owner's beta.37 feedback round, and the beta.37 desktop test pass
+
+- Q2: the Local logo word stays Local with the link mark when kept (as SSH-Persistent's logo reads SSH);
+  showing the longer word in the one-row header is a one-line change in LocalGroup.
+- Q3: a Terminal only tab reads Local-Persistent while the helper holds it (the default said never kept, which
+  would be false when the plain terminals setting is on); to follow the default, gate the kept state on
+  !session.shellOnly in LocalGroup.
+- A desktop check of the four sliders in the real app (the drag and its release have run in jsdom only): drag and
+  release on the range, release outside the window, and the arrow keys. Also the open terminals gap above.
