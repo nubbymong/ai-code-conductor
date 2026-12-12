@@ -277,6 +277,21 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     await page().waitForTimeout(500)
     await panel().screenshot({ path: path.join(OUT, 'services-simple.png') })
     record('simple', { chevrons: 0 })
+    // An open row is lit as the design draws it: its ::before layer paints (the frame's lamp colour was once
+    // dropped, the layer had no background and the row showed only its hover fill). Pressed, read at rest, then shut.
+    const first = panel().locator('.svc-row[data-service-id], .svc-card').first()
+    await first.locator('.svc-name').click()
+    await expect(first).toHaveAttribute('aria-current', 'true')
+    await panel().focus()
+    await away()
+    await page().waitForTimeout(500)
+    const lit = await first.evaluate((el) => { const b = getComputedStyle(el, '::before'); return { image: b.backgroundImage, opacity: b.opacity } })
+    record('lit-row', lit)
+    expect(lit.image).not.toBe('none')
+    expect(lit.opacity).toBe('1')
+    await first.locator('.svc-name').click()
+    await expect(first).not.toHaveAttribute('aria-current', 'true')
+    await away()
   })
 
   test('Advanced: the App head\'s chevron reads the app itself, once', async () => {

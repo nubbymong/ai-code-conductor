@@ -66,5 +66,76 @@ export interface SentinelStateSnapshot {
    *  update had findings that could not be matched to its notes (it is
    *  recorded as checked, with a note, after UNVERIFIED_MAX_TRIES). */
   unverifiedTries?: Record<string, number>
+  /** 2.1.3-beta.36 (lane SVS): each assistant's last check. Absent in a file
+   *  written before it: every assistant then reads as not checked yet. */
+  harnesses?: Partial<Record<SentinelProvider, SentinelHarnessRecord>>
   findings: SentinelFinding[]
+}
+
+// ── 2.1.3-beta.36 (lane SVS, PR 2 of the Services and Sentinel v4 build;
+// the approved mockup v4, canvas 2db7e0ab91292cecba6c3577): one record per
+// assistant, the result its row, its title-bar mark and the Sentinel part
+// read. It rides the state push; a file written before it has none, and an
+// assistant with none reads as not checked yet.
+
+/** Every assistant Sentinel checks, in the title bar's order. */
+export const SENTINEL_PROVIDERS: readonly SentinelProvider[] = Object.freeze(['claude', 'codex'] as SentinelProvider[])
+
+/** Each assistant's name, as its row and its mark say it. */
+export const SENTINEL_HARNESS_NAME: Readonly<Record<SentinelProvider, string>> = Object.freeze({ claude: 'Claude Code', codex: 'Codex' })
+
+/** Whose a finding made before P3.9 is: those carry no provider, and every
+ *  one of them is Claude Code's (SentinelFinding.provider). */
+export const SENTINEL_LEGACY_PROVIDER: SentinelProvider = 'claude'
+
+/** The setting that holds each assistant's Sentinel account (unset: Auto). */
+export const SENTINEL_ACCOUNT_SETTING: Readonly<Record<SentinelProvider, 'sentinelAccountProfileId' | 'sentinelCodexAccountId'>> = Object.freeze({
+  claude: 'sentinelAccountProfileId',
+  codex: 'sentinelCodexAccountId',
+})
+
+/** Whether a value names an assistant Sentinel checks. */
+export function isSentinelProvider(v: unknown): v is SentinelProvider {
+  return typeof v === 'string' && Object.hasOwn(SENTINEL_HARNESS_NAME, v)
+}
+
+/** Why an assistant's check could not run, as a short code: derived where
+ *  the run fails (never parsed from a sentence). `limit`, `signed-out` and
+ *  `inactive` are the account's; `unreachable`, `notes` and `failed` are not,
+ *  and `unreadable` is a Re-run the launch rule refused because main could not
+ *  read whether the assistant is on. */
+export type SentinelFailCode = 'limit' | 'signed-out' | 'inactive' | 'unreachable' | 'notes' | 'failed' | 'unreadable'
+export const SENTINEL_FAIL_CODES: readonly SentinelFailCode[] = Object.freeze(['limit', 'signed-out', 'inactive', 'unreachable', 'notes', 'failed', 'unreadable'] as SentinelFailCode[])
+/** The codes that are the account's: only these offer another account. */
+export const SENTINEL_ACCOUNT_FAIL_CODES: readonly SentinelFailCode[] = Object.freeze(['limit', 'signed-out', 'inactive'] as SentinelFailCode[])
+
+/** The Version check's word: no newer than the newest tested; newer, and its
+ *  changes were analysed; newer, and they were not. */
+export type SentinelVersionState = 'in range' | 'newer' | 'untested'
+
+/** One assistant's last check. */
+export interface SentinelHarnessRecord {
+  /** The version installed at its last check; null when it could not be read. */
+  installed: string | null
+  /** The newest version tested: the package's for an assistant that has one,
+   *  else the highest version Sentinel has checked. */
+  tested: string | null
+  versionState: SentinelVersionState | null
+  /** The models the assistant offers, and how many of them the app knows. */
+  modelsFound: number | null
+  modelsKnown: number | null
+  /** When its check last ended (epoch ms); null before its first. */
+  checkedAt: number | null
+  /** Its check runs now. */
+  running: boolean
+  /** Why its check could not run, or null. */
+  failed: SentinelFailCode | null
+  /** The account its check ran on: `auto`, picked by Auto (none set in
+   *  Settings). An id only: never an address, a token or a path. */
+  account: { id: string; auto: boolean } | null
+}
+
+/** A record with nothing read yet. */
+export function emptyHarnessRecord(): SentinelHarnessRecord {
+  return { installed: null, tested: null, versionState: null, modelsFound: null, modelsKnown: null, checkedAt: null, running: false, failed: null, account: null }
 }

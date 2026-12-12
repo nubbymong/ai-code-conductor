@@ -1003,7 +1003,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Choose which assistant answers Ask Conductor',
         title: 'Ask Conductor on Codex',
-        body: 'Ask Conductor runs on the assistant you use. With Claude Code and Codex both on, **Settings > General** has **Ask Conductor runs on**: Claude Code (the default) or Codex. It decides which assistant answers your Ask Conductor questions, and so whose allowance they use; Sentinel\'s analysis follows the same choice, and turning an assistant off never changes it.\n\nWhile both are on, the **Ask Conductor** card at the foot of the sidebar wears the mark of the assistant it runs on. A tab that is already open keeps its assistant; the choice applies the next time Ask Conductor starts.',
+        body: 'Ask Conductor runs on the assistant you use. With Claude Code and Codex both on, **Settings > General** has **Ask Conductor runs on**: Claude Code (the default) or Codex. It decides which assistant answers your Ask Conductor questions, and so whose allowance they use; turning an assistant off never changes it.\n\nWhile both are on, the **Ask Conductor** card at the foot of the sidebar wears the mark of the assistant it runs on. A tab that is already open keeps its assistant; the choice applies the next time Ask Conductor starts.',
         focusHint: 'Settings > General -- under Show Ask Conductor',
       },
     },
@@ -1018,10 +1018,25 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Let Sentinel check each new Claude Code or Codex version',
         title: 'Sentinel',
-        body: '**Sentinel** checks a new version of the assistants you use, Claude Code, Codex or both, for changes that could affect your setup, and proposes registry fixes you apply yourself; nothing changes on its own.\n\nIt is **off by default**, because its analysis spends the usage of the assistant it runs on: the one you use, or with both on, the one Ask Conductor runs on. Turn it on in **Settings > General**, under **Sentinel**, which takes effect after a restart. The account it runs as is chosen there too, and a new choice applies to the next analysis or Re-run. At start it analyses only a version newer than the newest one it has checked, and its findings show in the **Sentinel** chip in the title bar.',
+        body: '**Sentinel** checks a new version of the assistants you use, Claude Code, Codex or both, for changes that could affect your setup; nothing changes on its own.\n\nIt is **off by default**, because each assistant is checked on its own account and spends that assistant\'s usage. Turn it on in **Settings > General**, under **Sentinel**, which takes effect after a restart; each assistant has an **Account** there, **Auto** by default. At start it analyses only a version newer than the newest one it has checked.\n\nPress **Sentinel** in the title bar to open it beside Services: one row for each assistant, with its result.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
-        focusHint: 'Settings > General -- under Sentinel',
+        focusHint: 'Title bar -- Sentinel; Settings > General -- under Sentinel',
+      },
+    },
+  },
+
+  {
+    id: 'tip.sentinel-mark',
+    category: 'transparency',
+    complexity: 'intermediate',
+    priority: 42,
+    variants: {
+      primary: {
+        shortText: 'A count on an assistant\'s logo is Sentinel\'s',
+        title: 'Sentinel\'s count',
+        body: 'With **Sentinel** on, an assistant\'s group in the title bar carries a small count when Sentinel found something in that assistant\'s new version: **red** for breaking findings, **amber** for warnings. Info findings and the ones you muted raise none.\n\nPoint at it for the result; press it to open Sentinel at that assistant\'s row, with its findings.',
+        focusHint: 'Title bar -- the count on an assistant\'s logo',
       },
     },
   },

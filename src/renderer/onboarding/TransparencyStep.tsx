@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSettingsStore, type UpdateChannel } from '../stores/settingsStore'
 import { codexPreference, usesClaude, usesCodex } from './provider-choice'
-import { sentinelAnalysisProvider } from '../../shared/ask-conductor-provider'
 import { sentinelTransparencyText } from '../components/sentinel/sentinel-report-text'
 import { CLAUDE_OFF_ACCOUNTS_LINE } from '../lib/claudeOff'
 import { logIndexTransparencyText } from '../lib/log-index-text'
@@ -173,10 +172,9 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
 
   const loggingOn = settings.loggingEnabled !== false
   const sentinelOn = settings.sentinelEnabled === true
-  // P3.9: what Sentinel watches (the assistants in use) and what its
-  // analysis runs on (both on: the one Ask Conductor runs on).
+  // P3.9: what Sentinel watches (the assistants in use); 2.1.3-beta.36:
+  // each is checked on its own account.
   const sentinelScope = { claudeOn: usesClaude(settings), codexOn: usesCodex(settings) }
-  const sentinelRunsOn = sentinelAnalysisProvider(sentinelScope.claudeOn, sentinelScope.codexOn, settings)
 
   const finish = () => {
     // The consent is the page itself: reaching Next means it was seen.
@@ -221,7 +219,7 @@ export function TransparencyStep({ onNext, onBack }: { onNext: () => void; onBac
             <div className="tc-ic">{SHIELD}</div>
             <div className="tc-body">
               <div className="tc-t">Sentinel</div>
-              <div className="tc-d">{sentinelTransparencyText(sentinelScope, sentinelRunsOn)}</div>
+              <div className="tc-d">{sentinelTransparencyText(sentinelScope)}</div>
             </div>
             <button
               className={sentinelOn ? 'tc-sw on' : 'tc-sw'}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { HELPER_HEALTH_READ_EVERY_MS, SERVICE_ID } from '../../shared/service-health'
@@ -13,6 +13,7 @@ import {
 } from './services/servicesModel'
 import { AdvancedColumn, DotsButton, HelperCard, ItemMenu, ServiceRow, type HelperCardUsage, type MenuItemSpec } from './services/ServicesParts'
 import { UsageBlock, UsageChevron } from './services/UsageBlock'
+import { useOverlayFrame } from './services/useOverlayFrame'
 import { useRemoteHeldIds, useUsageReads } from './services/useUsageRead'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -61,6 +62,10 @@ const ADVANCED_W = 692
 const APP_READ = 'app'
 const machineRead = (key: string) => `m:${key}`
 
+/** What a press may land on without closing the panel: the pill that
+ *  toggles it, and a menu of the panel beside it. */
+const SERVICES_KEEP = ['[data-conductor-pill]', '[data-services-menu]'] as const
+
 /** What a Restart says after the press, and what the MCP server's Relaunch says. */
 const RESTART_SAY = { ok: 'Restarting', failed: 'Not restarted' } as const
 const RELAUNCH_SAY = { ok: 'Relaunching', failed: 'Not relaunched' } as const
@@ -96,7 +101,6 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   const noteSeq = useRef(0)
   const [noteOn, setNoteOn] = useState(false)
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set())
-  const [entered, setEntered] = useState(false)
   const [shift, setShift] = useState(0)
   const ref = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -166,59 +170,15 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     return () => window.clearInterval(t)
   }, [open, readMachines, readStatus])
 
-  // TitleBar keeps the panel mounted a moment after `open` turns false, so it
-  // fades out as it faded in.
-  useEffect(() => {
-    if (open) { const t = setTimeout(() => setEntered(true), 0); return () => clearTimeout(t) }
-    setEntered(false)
-    setMenu(null)
-  }, [open])
-
-  // 2.1.3-beta.33 (lane V3; the Fable review of beta.32, finding 14): the
-  // overlay is dismissed like a menu (the approved Services v3). Opened by
-  // a click, focus moves into it, so Escape reaches it; Escape closes it and
-  // gives focus back to the part it opened from. Escape pressed while focus
-  // is still on the page itself, or on that part, closes it too.
-  const escape = useCallback(() => {
-    if (menu) { setMenu(null); return }
-    onClose()
-    returnFocusTo?.current?.focus({ preventScroll: true })
-  }, [menu, onClose, returnFocusTo])
-  // Once it is shown (a hidden panel cannot take focus), unless focus is
-  // already inside it.
-  useEffect(() => {
-    if (!open || !entered) return
-    if (ref.current && !ref.current.contains(document.activeElement)) ref.current.focus({ preventScroll: true })
-  }, [open, entered])
-  // The title bar draws it outside every tab, so it is always on screen; asked
-  // all the same, as every key listener is (paneOcclusionStore).
-  const onScreen = useSurfaceOnScreen()
-  useEffect(() => {
-    if (!open || !onScreen) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
-      // A key pressed inside the panel is its own handler's (onKeyDown below).
-      if (ref.current?.contains(e.target as Node)) return
-      const at = document.activeElement
-      const here = !at || at === document.body || at === returnFocusTo?.current
-      if (!here) return
-      e.preventDefault()
-      escape()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onScreen, escape, returnFocusTo])
-
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as HTMLElement
-      // The pill toggles the panel itself; a menu of the panel stands beside it.
-      if (target.closest?.('[data-conductor-pill]') || target.closest?.('[data-services-menu]')) return
-      if (ref.current && !ref.current.contains(target)) onClose()
-    }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [onClose])
+  // 2.1.3-beta.36 (lane SVS): the frame (fade, focus, Escape, a press
+  // outside) is the one Sentinel's overlay has too (services/useOverlayFrame).
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const { entered, escape } = useOverlayFrame({
+    open, onClose, returnFocusTo, panelRef: ref,
+    // The pill toggles the panel itself; a menu of the panel stands beside it.
+    keep: SERVICES_KEEP,
+    menuOpen: !!menu, closeMenu,
+  })
 
   // Advanced grows to the right; where the window ends first, the panel moves left by what it lacks.
   useLayoutEffect(() => {

@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { randomBytes } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
-import type { SentinelFinding, SentinelProvider } from '../../shared/sentinel-types'
+import type { SentinelFailCode, SentinelFinding, SentinelProvider } from '../../shared/sentinel-types'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { redactFailure, redactHead } from '../providers/review-support'
 import { ANALYSIS_UNREACHABLE_WORDS } from '../../shared/sentinel-analysis-contract'
@@ -626,10 +626,10 @@ export async function runAnalysis(opts: {
   subject?: SentinelProvider
   /** Where fence markers come from (the test; default analysisNonce). */
   nonce?: () => string
-}): Promise<{ ok: true; findings: SentinelFinding[]; unverified: number } | { ok: false; error: string }> {
+}): Promise<{ ok: true; findings: SentinelFinding[]; unverified: number } | { ok: false; error: string; code: SentinelFailCode }> {
   const subject = opts.subject ?? 'claude'
   const prompt = buildAnalysisPrompt(opts.changelog, subject, opts.nonce ?? analysisNonce)
-  if (prompt === null) return { ok: false, error: ANALYSIS_UNFENCED }
+  if (prompt === null) return { ok: false, error: ANALYSIS_UNFENCED, code: 'notes' }
   const args = [...CLAUDE_ANALYSIS_ARGS]
   let lastStderr = ''
   let lastEnvErr: EnvelopeFailure | null = null
@@ -649,5 +649,15 @@ export async function runAnalysis(opts: {
       if (lastEnvErr?.rateLimited || lastEnvErr?.unreachable || lastEnvErr?.signIn) break
     }
   }
-  return { ok: false, error: analysisFailureMessage(lastStderr, lastEnvErr, opts.accountLabel) }
+  return { ok: false, error: analysisFailureMessage(lastStderr, lastEnvErr, opts.accountLabel), code: analysisFailCode(lastEnvErr) }
+}
+
+/** 2.1.3-beta.36 (lane SVS): a failed run's short code, from what the run's
+ *  envelope said (envelopeError), never from the sentence made of it: a
+ *  usage limit, a sign-in that failed, a service not reached, else failed. */
+export function analysisFailCode(envErr: EnvelopeFailure | null): SentinelFailCode {
+  if (envErr?.rateLimited) return 'limit'
+  if (envErr?.signIn) return 'signed-out'
+  if (envErr?.unreachable) return 'unreachable'
+  return 'failed'
 }

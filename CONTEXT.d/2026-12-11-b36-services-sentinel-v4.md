@@ -308,3 +308,351 @@ Unit: the helper-usage line pins, the main reads (grouping, two reads, each
 holder on its own chain, the shared answer, no timer left, the deadline, an
 unknown key, the collector untouched, the preload's two functions), the
 renderer (services-usage, conductor-services-panel), the known issues.
+
+## 2026-12-11 -- beta.36 lane SVS, PR 2: Sentinel in the Services place and format (Services and Sentinel v4)
+
+Lane SVS (branch feat/b36-sentinel-v4, on PR 1 at 5ef6b0d14). The owner
+approved the Services and Sentinel mockup v4 with no notes ("Approved v1,
+canvas 2db7e0ab91292cecba6c3577", 2026-12-11; the ask: "We should probably
+uplift the sentinel UX as well to align with services location/format").
+This is PR 2 of the brief: Sentinel's main side (part 4), its overlay
+(part 5) and their share of the user-facing surfaces (part 6). The decision
+is ADR-039.
+
+### What was built
+
+- **Main** (src/main/sentinel/index.ts, sentinel-state.ts,
+  sentinel-analysis.ts, sentinel-account.ts; shared/sentinel-types.ts,
+  shared/sentinel-result.ts, shared/sentinel-account-pick.ts): one record for
+  each assistant (versions, models, checked at, running, why it could not
+  run, the account it ran on and whether Auto picked it); each assistant
+  checked on its own account, unset meaning Auto (least weekly used of the
+  usable accounts; the primary only on a Mac for Claude Code), a check that
+  stops for its account under Auto retried once on the next pick;
+  `rerun(harness?)`; `setStatus(id, 'open')` for Unmute.
+- **Renderer**: the Services frame shared (services/useOverlayFrame.ts);
+  sentinel/SentinelPanel.tsx rewritten as the overlay (one row for each
+  assistant in use; why, Use <account>, findings with Mute and Open, Checks,
+  the account line), sentinelCss.ts, sentinelAccounts.ts (the Switch
+  account parts over the Accounts page's lines, read only while open),
+  HarnessMark.tsx (the count on an assistant's group), SentinelDot.tsx (dot
+  only, toggles the overlay), sentinelStore.ts (a mirror; never opens),
+  TitleBar.tsx (mounts the overlay beside Services, one open at a time),
+  App.tsx (the modal mount removed), SettingsPage.tsx (Enable Sentinel and
+  one Account select for each assistant in use, Auto first),
+  TransparencyStep.tsx and sentinel-report-text.ts (the report a section for
+  each assistant, the open row first; the last check's note at its end).
+- **Surfaces**: changelog 2.1.3-beta.36 (highlight, one warning line that
+  unset now means Auto, five changes) and CHANGELOG.md; app-knowledge
+  Sentinel entry and its known issue; tips (tip.sentinel rewritten, the new
+  tip.sentinel-mark; the Ask Conductor tip no longer says Sentinel follows
+  it); the training Sentinel card (rows, marks, an Account for each; the stale
+  Apply lines dropped, the panel had no apply flow since beta.30); README.
+  docs/USER_GUIDE.md needed nothing: its two Sentinel mentions (turning a
+  provider off; the pointer to the README) still hold.
+
+### Owner questions, answered by the brief's defaults
+
+- Q1 each assistant on its own account: yes. Q2 Claude Code's Tested is the
+  highest version checked. Q3 Use <account> only for an account reason (a
+  limit, signed out, inactive), on a set account; never on Auto, nor on a
+  check Auto ran. Q4 an assistant with no group in the title bar (its service
+  status not read) has no mark; no new place is made for it. Q5 and Q8 PR 1's
+  (the frame, helper 0.4.0). Q6 a finding that reaches nothing here is
+  neither listed nor counted; it stays in the copied report under "Not
+  reaching this setup". Q7 Models says "N new". Q9 the 10 s ask is
+  untouched. Q10 Auto-open is removed, unset means Auto, one changelog
+  warning line.
+
+### Decisions and deviations
+
+- An info finding is listed (and counted as info) when it would reach this
+  setup as a warning; it raises no mark and keeps the dot green.
+- The Codex account that must be confirmed at each launch maps to Check
+  failed (no offer): it is not one of the account reasons.
+- The overlay no longer shows the last check's sentences (lastAnalysisError,
+  lastAnalysisNote); the copied report ends with each as "Note:".
+- Files outside the brief's list, each needed by a guard: the provider-name
+  ceilings (tests/wp1/provider-name-ceilings.json and the ratchet's TOTAL:
+  SettingsPage 6 to 5 comparisons, SentinelDot and sentinel-report-text out);
+  the motion census (SentinelDot's pulse gone); menus-register-over-native-
+  panes (SentinelPanel pinned beside Services, one layer while open);
+  onboarding-transparency-recap and app-knowledge tests (the new wording).
+- The new test files never name the second assistant: they run over
+  SENTINEL_PROVIDERS by position (the WP1 gate allows no new file to); the
+  named cases stay in sentinel-panel-copy and settings-sentinel-codex.
+- Commit 42e5a36dc (the frame refactor) also carries the new Sentinel files
+  and three new tests, staged early; 9e6f7c6d4 completes them. History is
+  not rewritten.
+- A limit reads Limit reached; the mockup's one drawn reason reads Weekly
+  full. Kept: Limit reached is true for the 5 h and the weekly limit, and the
+  account line beside it shows which (UX review NIT, 12 Dec).
+- v4's shown() hides a failed assistant's findings; the build keeps them
+  listed, counted and marked (owner answers review E-S3: a finding that
+  reaches the setup keeps its colour). The UX review of the shots found a row
+  that said not checked beside a red mark, and proposed wording within the
+  design's words, applied in review round 2 below: the row names the findings
+  it counts first, and says not checked only when it counts none. STILL FOR
+  THE OWNER: v4 as drawn (hide them) or this.
+
+### Security-sensitive touches (for the round before stable, planning #320)
+
+- Review round 2 (12 Dec): main reads the launch rule once more for a
+  Re-run it refused (providerProbeRefusal, read only) and writes one short
+  code (`unreadable`) to that assistant's record; the state push carries one
+  more code, never a message, an address or a path. Nothing else is new on
+  an IPC, preload, credential or argv path.
+- IPC and preload: `sentinel.rerun` takes an optional assistant (checked in
+  main with isSentinelProvider; anything else is a full Re-run);
+  `sentinel.setStatus` takes 'open' besides 'dismissed' and 'muted' (checked
+  against that list in main).
+- The state push (sentinel:stateUpdate) carries an account id and an Auto
+  flag for each assistant, never an email, a token or a path.
+- Credential paths are read only through resolveHeadlessProfileHome and
+  prepareLaunch (read only, not edited); the renderer never sees one.
+- The renderer's Use <account> writes one setting through the settings store
+  and starts a Re-run of that assistant: nothing else.
+
+### Mutants (journal, baseline green first: 5 files, 55 tests)
+
+- M1 info raises a mark: killed (sentinel-result, titlebar-harness-mark).
+- M2 muted is counted: killed (sentinel-overlay, titlebar-harness-mark).
+- M3 an offer without a set account: survived first; the test "nothing set
+  now (Auto), though the check ran on an account set before" added; killed.
+- M4 a check Auto ran offers: killed (sentinel-overlay).
+- M5 a state push opens Sentinel: killed (sentinel-store-autopen,
+  titlebar-aicc-group).
+
+### Shots (CI only, dark; tests/e2e/sentinel-v4.spec.ts)
+
+A step of the dispatched Snap e2e job (Windows runner) after the Services
+shots, retries off, its report checked by playwright-no-retry; the job's
+timeout takes its 5.5 minutes (81, 114 and 113; snap-e2e-job.test.ts reads
+them). Seven shots from review round 2 (five before), each asserted before it
+is taken and each taken at rest (focus on the overlay, pointer away):
+sentinel-findings, sentinel-offer, sentinel-offer-findings and sentinel-marks
+at 1600 by 1000, sentinel-checking and sentinel-settings at 1280 by 720, and
+sentinel-in-titlebar (the title bar with the overlay open). Scope: Windows only (the job's one
+runner); macOS and Linux draw no shot. Sentinel's state and the service
+status are answered by the spec in main; nothing runs a real check.
+
+### Review rounds of PR 2 (2026-12-11)
+
+- Code review (correctness), four findings, all fixed in 7ff87542f: a Re-run
+  of one assistant cut short the other's start-up analysis and its early
+  ends cleared the other's checking state (the start-up check and Re-runs
+  now run one at a time); a Re-run whose version check threw kept Claude
+  Code's run counted for the session (ended there; only the assistant
+  reached is marked failed); the analysis note was shown nowhere (Copy
+  report ends with it).
+- Spec review against v4, five findings. Kept as the brief's defaults: Claude
+  Code's Tested is the highest version checked (Q2), so its Version check
+  reads in range after an analysis; an assistant with no group in the title
+  bar has no mark (Q4); the Codex account to confirm at each launch is Check
+  failed with no offer (Q3). Open: a Re-run refused by the launch rule says
+  nothing in the overlay; main refuses only on the same on/off switch the
+  window reads, or when the saved setting cannot be read, so only that last
+  case reaches it. Fixed, then reverted: the design's shown() hides a failed
+  assistant's findings (8f8d8d657); the re-review showed it hid live ones
+  (a version below the minimum, a model the app cannot run), so f9ff656bb
+  restores the owner answers review rule (a finding that reaches the setup
+  still raises its colour). A deviation from v4, for the owner.
+- Re-review of the fixes: a double press of Re-run queued two analyses with
+  checks one at a time; a Re-run asked while one covering it is queued or
+  running joined it (9f3e938fa). Its re-review: joining a running one lost
+  a Use press (that run had read the old account), so a32e72677 joins only
+  a Re-run that has not begun, and a Re-run marks its assistants checking
+  at its first step, before the press is answered (the window's Re-run is
+  busy from the press on). Its re-review: a Re-run held the one-at-a-time
+  turn while its model-list read waited (up to 10 s) after its records had
+  ended, so asks in that gap queued unmarked; the read now holds no one's
+  turn (the Re-run still ends once it has finished), and the first-step
+  mark skips an assistant with no record, so one never in use gets none.
+  Left open, each needing a press in the few milliseconds before the
+  start-up check marks its assistants checking: one waiting Re-run slot,
+  and Checked said from the start-up check's end.
+- Red then green for each fix: the new tests failed against the code before
+  it (3, then 3, then 2 failures; two mutants of a32e72677 and two of the
+  turn fix, each killed) and pass after.
+
+### Fix round after the independent review (2026-12-12)
+
+Every finding of the review was taken in one round, new commits on top (no
+amend, no rebase), each regression test shown red without its fix.
+
+- MINOR, a not checked row beside a red mark: the deviation from v4 stays
+  (a finding that reaches the setup keeps its colour after a check that could
+  not run; owner answers review E-S3), and now says so everywhere it should:
+  sentinel-result.ts's header no longer claims the row, the dot and the mark
+  "never disagree" (they read one rule; the row says not checked while the
+  mark keeps its count, and the dot says N breaking before it says not
+  checked), the Sentinel entry of app-knowledge says a not checked row can
+  still carry a count and a mark, and sentinel-result.test.ts pins the
+  difference. STILL FOR THE OWNER: v4 as drawn (hide a failed assistant's
+  findings) or this rule.
+- MINOR, Ask Conductor's entry still said Sentinel's analysis follows its
+  choice: dropped from app-knowledge, and the stale comments with it
+  (SettingsPage, askConductorGate, settingsStore, ask-conductor-provider).
+  The helper that served both is now askConductorProviderFor (it serves Ask
+  Conductor alone); sentinel-codex.test.ts follows the name. app-knowledge.test
+  checks that no knowledge entry, tip or tour step says Sentinel follows it.
+  The historic changelog line of the release that introduced it is left.
+- MINOR, Models "N new" was always amber: the tone is now the worst of the
+  `models:` findings listed for that assistant (sentinel-result.ts
+  modelsTone; the new .sen-check-s[data-state="high"] rule). Note for the
+  owner: today every model finding is a warning (sentinel-models.ts keeps
+  them off high on purpose), so it still reads amber; the tone follows the
+  finding if that ever changes.
+- NIT, the mark's clip: titlebar-harness-mark.test.tsx now pins that every
+  rule styling .cap and .cap-logo in styles.css carries no position and that
+  no title-bar group or logo carries a positioning utility class, and the
+  e2e spec asserts that each mark stands above its group's top edge and that
+  the point between them hits the mark itself (a clipped mark would hit the
+  bar). The e2e line runs on the next dispatch.
+- NIT, SENTINEL_OFFERED is no longer exported (a test pins the panel module
+  to its default export alone).
+- NIT, TitleBar reads the assistants in use through useSentinelInUse (kept
+  in SentinelDot.tsx, exported beside the dot), so the dot, the rows, the
+  title bar and Settings share one rule. A first try put it in a file of its
+  own; the legacy-assistant gate matched that new file (its map names the
+  second assistant) and CI part 4 failed with MANIFEST DRIFT (run
+  48906220489), which the local gate had missed because the manifest reads
+  `git ls-files` and the file was not yet tracked. Moved back; the five
+  tests that stand SentinelDot in with a bare default now export the hook
+  too (onboarding-shell-beta-mark, onboarding-shell-window-controls,
+  titlebar-open-machine, titlebar-provider-status,
+  update-channel-follows-build). The gate is now run on the committed tree.
+- NIT, the Account line vanished during the closing fade: useSentinelLedger
+  holds the lines it last drew once the overlay shuts (sentinel-ledger-hold
+  test; nothing is read or made while shut).
+- NIT, the Account line's hours were styled through ResetHours' Tailwind
+  classes: now by place (SEN_HOURS_NUMBER and SEN_HOURS_UNIT in sentinelCss,
+  the rule built from them), and the overlay test checks them against the
+  real ResetHours (a swapped number and unit fail it).
+- NIT, a Claude record for a Codex-only user: the model check's figures are
+  recorded only while the assistant is in use. MODEL_CHECKS is per assistant
+  and told whether it is in use (the start-up check knows; a Re-run asks the
+  launch rule once and shares the answer with its version checks), so no new
+  provider-name comparison was made (the ratchet counts one). A Codex-only
+  user gets no Claude record at start or after a Re-run; turned on, the next
+  Re-run gives its figures.
+- NIT, tip.sentinel's focusHint now names the title bar as well as Settings.
+- NIT, titlebar-surface.test.tsx (brief-listed, not extended before): a
+  breaking mark keeps the bar's panel fill and sits inside its assistant's
+  logo.
+- NIT, history and integration, not fixable by a new commit: b487023df's
+  header fails commitlint's subject-case (only the PR title is linted in CI;
+  use a lower-case PR title) and 42e5a36dc's tree does not pass its own
+  tests alone (the squash into the aggregate is one tree). The lane is on
+  5ef6b0d14 while the aggregate has moved (HF and CXSB merged): a merge-tree
+  of the two was clean, but CI has not run on the merged tree, so the
+  aggregate PR needs its own dispatch.
+- Files this lane changed that the brief's list does not name (complete,
+  from the diff against 5ef6b0d14): .github/workflows/ci.yml (the Sentinel
+  shots step, the job timeouts); src/main/sentinel/sentinel-account.ts (the
+  account words); src/renderer/components/services/useOverlayFrame.ts,
+  sentinel/sentinelAccounts.ts and sentinel/sentinelCss.ts (the shared frame
+  and the overlay's own parts); src/shared/ask-conductor-provider.ts and
+  src/renderer/lib/askConductorGate.ts (the renamed helper, comments);
+  tests/wp1/provider-name-ceilings.json; and these tests: provider-name-ratchet,
+  menus-register-over-native-panes, motion-census,
+  onboarding-transparency-recap, app-knowledge, settings-select-focus,
+  sentinel-model-findings-retire, sentinel-runs-folder-checked,
+  sentinel-account-message, sentinel-analysis, titlebar-provider-status,
+  snap-e2e-job, sentinel-codex, onboarding-shell-beta-mark,
+  onboarding-shell-window-controls, titlebar-open-machine,
+  update-channel-follows-build, plus the new sentinel-ledger-hold.
+
+### Review round 2 (2026-12-12: the recheck and the UX review of the shots)
+
+One round, new commits on top (no amend, no rebase). The shots of run
+48908207830 were read by the Fable UX reviewer; the recheck passed with two
+NITs. A line for each item:
+
+- Recheck NIT 1, comment leftovers of "Sentinel follows Ask Conductor's
+  choice": the test comment in sentinel-codex-service.test.ts, the word "for
+  both" in ask-conductor-provider.ts and the unwrapped blocks (askConductorGate,
+  settingsStore, ask-conductor-provider) are reworded and rewrapped.
+- Recheck NIT 2, modelsTone counted muted findings: only open ones count
+  (f.status === 'open'); a muted breaking model finding beside an open warning
+  reads amber, beside an open breaking one red (sentinel-result.test.ts).
+- Open edge case, a Re-run the launch rule refused showed nothing in the
+  overlay (owner rule: a refusal says why where the user looks): the
+  assistant's record now carries a new fail code, `unreadable`, when main
+  could not read whether it is on, so its row shows the reason in three words
+  (Setting unread) beside the not checked pill, with no Use offer, and keeps
+  the time of its last check. The next Re-run that the rule lets run clears
+  it. An assistant that is off or not set up has no row and shows nothing, as
+  before (a test per case). Red without it in sentinel-codex-service.test.ts
+  and sentinel-overlay.test.tsx.
+- The deviation (a not checked row beside a red mark): the UX review said it
+  reads wrong on screen and proposed wording within the design's words, now
+  applied. The row's pill names the findings it counts (N breaking, N
+  warnings) before it says not checked, and says not checked only when it
+  counts neither (so the pill and its list never disagree, and the row, the
+  mark and the dot are one reading). The dot says not checked only for a row
+  whose pill does. The Checks head says not checked (the pill's muted ring)
+  where the time stands. The reason line stays first (Limit reached, Use).
+  Words used are all the design's. The owner's call between this and v4's
+  hiding of a failed assistant's findings is still open.
+- UX MAJOR, the open row was not lit: styles.css registers --lamp as a
+  number (the sidebar cards' light) and the Services frame set it to a colour,
+  so the colour was dropped and the whole background of the lit layer was
+  invalid; only the hover fill showed. The frame names its own colour
+  --svc-lamp, and a lit item's small text steps up to the secondary colour
+  (the design's rule). The Services rows and cards share the fix. A unit test
+  pins the cause (no property styles.css registers as a number or length is
+  set or read by the frame) and both e2e specs assert that an open row's
+  ::before layer paints, with the pointer and the focus off the row.
+- UX MAJOR, the deviation on screen: see the item above.
+- UX MINOR, the offer shot showed a state main never writes (failed with no
+  time): main now stamps the time only when a check ran (endCheck, failRunning)
+  and the shot is seeded as main writes it (the failed record keeps the time
+  of the last check that ran). A unit test pins the record after a failed
+  check, after a check that threw, and before any ran (no time).
+- UX MINOR, Settings, both rows read Account: each now reads Claude Code
+  account and Codex account beside its logo (no sentence; the select keeps its
+  aria-label).
+- UX MINOR, outside the lane (Services, PR 1), the Tokenomics Measured cell
+  was cut: it takes two of the counters' four cells (a wide flag on that
+  figure and a grid rule); a test pins it to that cell alone.
+- UX NIT, the marks shot caught the Sentinel part mid hover fade: every shot
+  now moves the pointer off and waits before it.
+- UX NIT, no shot had the title bar: sentinel-in-titlebar (the title bar with
+  the overlay open under the AICC group, the Sentinel part pressed).
+- UX NIT, the reason word: Limit reached is kept, see the deviations list.
+- UX NIT, the settings section label sat about 5 px above its icon's centre:
+  the label is flush (no bottom margin) in a section header; a test pins it.
+  Pre-existing and shared by every Settings section.
+- Also: the copied report says Last checked (not Checked) for a failed check
+  that still holds an earlier time; the Sentinel entry of app-knowledge says
+  the new reading and the Setting unread word.
+- Files this round changed that the brief's list does not name (from the
+  diff against 9369dfd1a): src/renderer/components/ui/SectionLabel.tsx,
+  src/renderer/components/services/servicesCss.ts, servicesModel.ts and
+  ServicesParts.tsx (the shared frame's lamp, the Measured cell),
+  src/renderer/components/SettingsPage.tsx (the labels, the flush label),
+  src/main/sentinel/index.ts and shared/sentinel-types.ts (the refused
+  Re-run's code, the time rule); tests: services-lit-row-css and
+  section-label-flush (new), conductor-services-panel, settings-sentinel-codex,
+  settings-sentinel-accounts, app-knowledge, snap-e2e-job, and the Services
+  e2e spec (the lit-row assertion).
+- Local verification of this round: typecheck clean; every test that imports a
+  changed module (123 files) green; the repo-wide guards green but for the one
+  known local red, installer-branding-guard (the shared install predates the
+  dependency lane: expected 26.15.3 to be 26.18.0; CI passes it); the two
+  HOST QUARANTINE files were not run; the legacy assistant gate and the
+  traceability test green on the committed tree, first and last.
+- Commit headers: one of this round's headers (the e2e shots commit) is 104
+  characters, over the 100 asked for; it cannot be shortened without an
+  amend. Use a lower-case PR title for the aggregate, as before.
+- Mutants of this round: the lane's mutant journal (kept outside the repo)
+  (each killed by the test named for it).
+- Checked again on the final tip before the push (the final
+  mutant journal, kept outside the repo): the models tone counting
+  a muted finding, the refused Re-run showing nothing (the code before this
+  round) and the Setting unread words missing are each red in their tests and
+  green once restored; typecheck exit 0; the 123 test files that import a
+  changed module, the legacy assistant gate and the traceability test green.
+- Not run here: the shots themselves (CI only, Windows, dark). They are
+  re-taken by the dispatch of this round's tip.

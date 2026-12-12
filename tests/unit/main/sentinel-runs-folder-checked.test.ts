@@ -206,7 +206,9 @@ vi.mock('../../../src/main/claude-headless', () => ({
 vi.mock('../../../src/main/sentinel/sentinel-model-article', () => ({ fetchArticleModelIds: async () => null }))
 vi.mock('../../../src/main/sentinel/sentinel-changelog', async (orig) => ({
   ...(await orig<typeof import('../../../src/main/sentinel/sentinel-changelog')>()),
-  fetchChangelog: async () => null,
+  // 2.1.3-beta.36 (lane SVS): each update is analysed on its own assistant,
+  // so Claude Code's analysis needs a Claude Code update with its notes.
+  fetchChangelog: async () => '## 2.1.300\n- The settings file format changed.\n',
 }))
 vi.mock('../../../src/main/sentinel/sentinel-codex-changelog', async (orig) => ({
   ...(await orig<typeof import('../../../src/main/sentinel/sentinel-codex-changelog')>()),
@@ -229,7 +231,9 @@ beforeEach(() => {
   h.onReaddir = null; h.uidFor = null; h.modeFor = null; h.onLstat = null; h.onChmod = null
   h.fdPaths.clear(); h.made = []
   h.beforeMkdir = null; h.goneAtLstat = null; h.mkdirs = []
-  svc.pref = { claude: 'on', codex: 'on' }
+  // 2.1.3-beta.36 (lane SVS): Claude Code alone, unless a case turns Codex
+  // on (each update is analysed on its own assistant).
+  svc.pref = { claude: 'on', codex: 'off' }
   svc.released = 0
   runs.onAnalysis = null
   runs.claudeCwds = []
@@ -247,11 +251,12 @@ afterEach(() => {
   }
 })
 
-/** The REAL Sentinel service over this suite's own folder; a Codex update is
- *  waiting to be analysed (on Claude Code while it is on, else on Codex). */
+/** The REAL Sentinel service over this suite's own folder; an update of
+ *  each assistant is waiting to be analysed, each on its own assistant
+ *  (2.1.3-beta.36; only the ones on are checked). */
 async function sentinel() {
   R().mkdirSync(join(dir, 'sentinel'), { recursive: true })
-  R().writeFileSync(join(dir, 'sentinel', 'sentinel-state.json'), JSON.stringify({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.153.4', analyzing: false, lastAnalysisAt: null, lastAnalysisError: null, findings: [] }))
+  R().writeFileSync(join(dir, 'sentinel', 'sentinel-state.json'), JSON.stringify({ lastSeenCcVersion: '2.1.299', lastSeenCodexVersion: '0.153.4', analyzing: false, lastAnalysisAt: null, lastAnalysisError: null, findings: [] }))
   const { _initRegistryForTest } = await import('../../../src/main/model-registry-service')
   _initRegistryForTest(dir)
   const mod = await import('../../../src/main/sentinel/index')
@@ -297,7 +302,7 @@ describe("an analysis's own folder is removed only while the runs folder is stil
   })
 
   it("Codex's analysis: the runs folder swapped for a link while it runs; nothing in the link target is removed, and the lease goes [host]", async () => {
-    svc.pref.claude = 'off'
+    svc.pref = { claude: 'off', codex: 'on' }
     const elsewhere = join(dir, 'elsewhere')
     R().mkdirSync(elsewhere, { recursive: true })
     const swap = swapRunsWhileItRuns(elsewhere)

@@ -23,6 +23,7 @@ vi.mock('../../../src/renderer/components/ThemeToggle', () => ({ default: () => 
 
 const { default: TitleBar } = await import('../../../src/renderer/components/TitleBar')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
+const { useSentinelStore } = await import('../../../src/renderer/stores/sentinelStore')
 
 const NOW = 1_765_200_000_000
 const DIAG: DiagnosticsSnapshot = {
@@ -157,3 +158,72 @@ describe('finding 14: the Services overlay is dismissed like a menu', () => {
     }
   })
 })
+
+// 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4, canvas
+// 2db7e0ab91292cecba6c3577): Sentinel opens beside Services, under the same
+// group, in the same frame; one of the two is open at a time.
+describe('Sentinel opens where Services opens, one of the two at a time', () => {
+  const sentinelPart = () => container.querySelector('[data-testid="sentinel-cap"]') as HTMLButtonElement
+  const sentinelPanel = () => container.querySelector('[data-testid="sentinel-panel"]') as HTMLElement | null
+  const sentinelShown = () => sentinelPanel()?.getAttribute('data-open') === 'true'
+  let before: ReturnType<typeof useSettingsStore.getState>['settings']
+  beforeEach(() => {
+    before = useSettingsStore.getState().settings
+    act(() => { useSettingsStore.setState({ settings: { ...before, sentinelEnabled: true } }) })
+    const record = { installed: '2.1.300', tested: '2.1.300', versionState: 'in range' as const, modelsFound: null, modelsKnown: null, checkedAt: 1, running: false, failed: null, account: null }
+    act(() => { useSentinelStore.setState({ snap: { lastSeenCcVersion: '2.1.300', analyzing: false, lastAnalysisAt: 1, lastAnalysisError: null, findings: [], harnesses: { claude: record } }, panelOpen: false, focus: null }) })
+  })
+  afterEach(() => {
+    act(() => { useSettingsStore.setState({ settings: before }) })
+    act(() => { useSentinelStore.setState({ snap: null, panelOpen: false, focus: null }) })
+  })
+  const wait = async (ms: number) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)) }) }
+
+  it('a press on the Sentinel part opens its overlay under the group, as Services stands, and focus moves into it', async () => {
+    await bar()
+    sentinelPart().focus()
+    await act(async () => { sentinelPart().click() })
+    await settle()
+    expect(sentinelShown()).toBe(true)
+    expect(sentinelPart().getAttribute('aria-expanded')).toBe('true')
+    // The same place as Services: beside the group, in its wrapper.
+    expect(sentinelPanel()!.parentElement).toBe(group().parentElement)
+    expect(sentinelPanel()!.className).toBe('svc-panel sen-panel')
+    expect(sentinelPanel()!.contains(document.activeElement)).toBe(true)
+    // Escape closes it and gives focus back to the part.
+    await escapeOn(document.activeElement as HTMLElement)
+    expect(sentinelShown()).toBe(false)
+    expect(document.activeElement).toBe(sentinelPart())
+    await wait(250)
+    expect(sentinelPanel()).toBeNull()
+  })
+
+  it('opening Services closes Sentinel, and opening Sentinel closes Services', async () => {
+    await bar()
+    await act(async () => { sentinelPart().click() })
+    await settle()
+    expect(sentinelShown()).toBe(true)
+    await act(async () => { pill().click() })
+    await settle()
+    expect(shown()).toBe(true)
+    expect(useSentinelStore.getState().panelOpen).toBe(false)
+    expect(sentinelShown()).toBe(false)
+    await act(async () => { sentinelPart().click() })
+    await settle()
+    expect(sentinelShown()).toBe(true)
+    expect(shown()).toBe(false)
+    expect(pill().getAttribute('aria-expanded')).toBe('false')
+    await wait(250)
+    expect(panel()).toBeNull()
+  })
+
+  it('a state push never opens it', async () => {
+    await bar()
+    const snap = useSentinelStore.getState().snap!
+    act(() => { useSentinelStore.getState().applyUpdate({ ...snap, lastAnalysisAt: 2, findings: [{ id: 'cc:2.1.300:1', kind: 'compat', severity: 'high', title: 'Hooks changed', evidence: 'e', status: 'open', createdAt: 2 }] }) })
+    await settle()
+    expect(sentinelPanel()).toBeNull()
+    expect(useSentinelStore.getState().panelOpen).toBe(false)
+  })
+})
+

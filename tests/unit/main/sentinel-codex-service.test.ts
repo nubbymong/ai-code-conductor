@@ -8,11 +8,12 @@
  *    (fixer 10: a lower one is not analysed at start, for both providers, so
  *    versions installed in turn stay within the cap). While it is off or not
  *    set up, nothing of it runs and nothing about it is said.
- *  - The analysis runs on the provider that is on: with both on, the one Ask
- *    Conductor runs on (Claude Code by default); Codex only, on Codex, as a
+ *  - 2.1.3-beta.36 (lane SVS): each update is analysed on its own assistant
+ *    and account (the one set in Settings, else Auto's). Codex's runs as a
  *    prepared reviewer launch running a text-only analysis in a fresh empty
  *    folder that is its own project root, in Sentinel's own runs folder, and
- *    removed after (round 1).
+ *    removed after (round 1). Before, one assistant analysed both: the one
+ *    Ask Conductor runs on.
  *  - Sentinel's Codex runs count as Codex in use while they run.
  *
  * The accounts service, the Codex package's reviewer, the headless Claude
@@ -28,8 +29,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import type { SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
-import { sentinelVersionParts, sentinelCompatibleSubject, CLAUDE_ONLY_SCOPE } from '../../../src/renderer/components/sentinel/sentinel-report-text'
-import { deriveDotState } from '../../../src/renderer/components/sentinel/SentinelDot'
+import { harnessLabel, sentinelDot } from '../../../src/shared/sentinel-result'
 
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() },
@@ -38,9 +38,9 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
 
-type Pref = 'on' | 'off' | 'undecided'
+type Pref = 'on' | 'off' | 'undecided' | 'unknown'
 const svc = vi.hoisted(() => ({
-  pref: { claude: 'on', codex: 'on' } as Record<string, 'on' | 'off' | 'undecided'>,
+  pref: { claude: 'on', codex: 'on' } as Record<string, 'on' | 'off' | 'undecided' | 'unknown'>,
   installation: { discoveryState: 'found', version: '0.155.1', compatibility: 'supported' } as Record<string, unknown>,
   catalogue: null as null | Record<string, unknown>,
   discovers: 0,
@@ -57,7 +57,17 @@ const codexAccount = (id: string, extra: Record<string, unknown> = {}) => ({
   id, providerId: 'codex', lifecycle: 'active', operationalState: 'ready', unverified: false, external: false, identityId: 'id-1', providerLabel: 'work@example.com', ...extra,
 })
 /** Claude's own accounts as the analysis sees them: the one its runs use, and the list. */
-const claudeAccounts = vi.hoisted(() => ({ used: null as string | null, list: [] as Array<{ id: string; accountEmail: string; isPrimary?: boolean }> }))
+const claudeAccounts = vi.hoisted(() => ({ used: null as string | null, list: [] as Array<{ id: string; accountEmail: string; isPrimary?: boolean; active?: boolean }>, asked: [] as Array<string | null> }))
+/** 2.1.3-beta.36: the readings the app holds, by account (Claude Code's
+ *  newest figures; the accounts service's kept Codex readings). Reading them
+ *  is all a pick may do: the usage module offers nothing else here, and the
+ *  accounts service is asked with `read: false` only. */
+const held = vi.hoisted(() => ({
+  profiles: [] as Array<{ profileId: string; buckets: unknown[] }>,
+  accounts: {} as Record<string, unknown[]>,
+  usageAsks: [] as Array<{ accountId: string; opts: unknown }>,
+}))
+vi.mock('../../../src/main/usage/account-usage', () => ({ lastKnownUsage: () => held.profiles }))
 const review = vi.hoisted(() => ({
   runs: [] as Array<{ executable: string; env: Record<string, string>; cwd: string; prompt: string; timeoutMs: number; purpose?: string; listing: string[]; markerEmptyFile: boolean }>,
   answer: null as null | (() => Record<string, unknown>),
@@ -73,6 +83,8 @@ const refusal = (id: string) => {
   const name = id === 'codex' ? 'Codex' : 'Claude Code'
   if (p === 'off') return { code: 'provider-off', providerId: id, message: `${name} is off. Turn it on in Settings, Accounts.` }
   if (p === 'undecided') return { code: 'provider-not-set-up', providerId: id, message: `${name} is not set up.` }
+  // The saved on/off could not be read now (the launch rule fails closed).
+  if (p === 'unknown') return { code: 'provider-state-unknown', providerId: id, message: `This app could not read whether ${name} is on.` }
   return null
 }
 vi.mock('../../../src/main/provider-accounts', () => ({
@@ -103,6 +115,11 @@ vi.mock('../../../src/main/provider-accounts', () => ({
       accounts: svc.accounts,
       identities: [{ id: 'id-1', friendlyName: 'Work' }],
     }),
+    readAccountUsage: async (input: { accountId: string }, opts?: unknown) => {
+      held.usageAsks.push({ accountId: input.accountId, opts })
+      const buckets = held.accounts[input.accountId]
+      return buckets ? { ok: true, usage: { accountId: input.accountId, providerId: 'codex', status: 'ok', buckets } } : { ok: false, code: 'not-found', message: 'none' }
+    },
   }),
 }))
 vi.mock('../../../src/main/providers/core', async (orig) => ({
@@ -126,7 +143,8 @@ vi.mock('../../../src/main/config-manager', () => ({
   readConfigChecked: () => ({ value: settings.value, outcome: settings.value ? 'ok' : 'absent' }),
 }))
 vi.mock('../../../src/main/account-profiles', () => ({
-  resolveHeadlessProfileHome: () => ({ home: null, profileId: claudeAccounts.used }),
+  // 2.1.3-beta.36: each account a home was asked for (the one the check picked).
+  resolveHeadlessProfileHome: (preferred?: string | null) => { claudeAccounts.asked.push(preferred ?? null); return { home: null, profileId: claudeAccounts.used ?? preferred ?? null } },
   // No start steps pending and every sign-in folder checked (the waits a launch makes first).
   startProfileStepsPending: () => false,
   startProfileStepsSettled: async () => {},
@@ -157,7 +175,9 @@ const spawnClaudeHeadless = vi.fn(async (args: string[], _t?: number, _stdin?: s
   return { code: 0, stdout: JSON.stringify({ type: 'result', result: claude.answer ?? JSON.stringify({ breakingChanges: [] }) }), stderr: '' }
 })
 vi.mock('../../../src/main/claude-headless', () => ({ spawnClaudeHeadless: (...a: unknown[]) => spawnClaudeHeadless(...(a as [string[], number, string])) }))
-vi.mock('../../../src/main/sentinel/sentinel-model-article', () => ({ fetchArticleModelIds: async () => null }))
+/** The model-list article's read; `p` holds it until released. */
+const articleHold = vi.hoisted(() => ({ p: null as null | Promise<void> }))
+vi.mock('../../../src/main/sentinel/sentinel-model-article', () => ({ fetchArticleModelIds: async () => { if (articleHold.p) await articleHold.p; return null } }))
 const fetchChangelog = vi.fn(async () => null as string | null)
 vi.mock('../../../src/main/sentinel/sentinel-changelog', async (orig) => ({
   ...(await orig<typeof import('../../../src/main/sentinel/sentinel-changelog')>()),
@@ -197,9 +217,14 @@ beforeEach(() => {
   svc.accounts = [codexAccount('acct-work')]
   claudeAccounts.used = null
   claudeAccounts.list = []
+  claudeAccounts.asked = []
+  held.profiles = []
+  held.accounts = {}
+  held.usageAsks = []
   review.runs = []
   review.answer = null
   review.hold = null
+  articleHold.p = null
   settings.value = null
   settings.onRead = null
   spawnClaudeHeadless.mockClear()
@@ -307,25 +332,42 @@ describe('the Codex checks at start (rows 39, 42)', () => {
   })
 })
 
-describe("the analysis of a Codex update, on the provider that is on (row 42; OD27 M4)", () => {
-  it('both on, no Ask choice: the Codex update is analysed on Claude Code, with no tools', async () => {
+// 2.1.3-beta.36 (lane SVS): each update on its own assistant. A Claude Code
+// update needs its changelog (fetchChangelog) and a version newer than the
+// last one checked.
+const claudeUpdateNotes = () => fetchChangelog.mockImplementation(async () => '## 2.1.300\n- A change to the hooks.\n')
+const CLAUDE_UPDATE = { lastSeenCcVersion: '2.1.299' }
+
+describe("the analysis of a Codex update, on Codex (row 42; 2.1.3-beta.36)", () => {
+  it('both on: the Codex update is analysed on Codex, never on Claude Code', async () => {
     const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.153.4' })
     await s.sentinelStartupCheck()
     expect(fetchCodexReleaseNotes).toHaveBeenCalledTimes(1)
     expect(fetchCodexReleaseNotes).toHaveBeenCalledWith('0.153.4', '0.155.1')
-    expect(claudeAnalyses()).toHaveLength(1)
-    expect(claudeAnalyses()[0][0]).toContain('--strict-mcp-config')
-    expect(claudeAnalyses()[0][0]).toContain('--disallowedTools')
-    const stdin = claudeAnalyses()[0][2] as unknown as string
-    expect(stdin).toContain('OpenAI Codex CLI')
-    expect(stdin).toMatch(/--- BEGIN RELEASE NOTES [0-9a-f]{16} ---\n## 0\.155\.1\n- The rollout file format changed\./)
-    expect(svc.prepares).toEqual([])
+    expect(claudeAnalyses()).toHaveLength(0)
+    expect(review.runs).toHaveLength(1)
+    expect(review.runs[0].prompt).toContain('OpenAI Codex CLI')
+    expect(review.runs[0].prompt).toMatch(/--- BEGIN RELEASE NOTES [0-9a-f]{16} ---\n## 0\.155\.1\n- The rollout file format changed\./)
     expect(s.getSentinelState()!.snapshot()).toMatchObject({ lastSeenCodexVersion: '0.155.1', analyzing: false, lastAnalysisError: null })
   })
 
+  it("a Claude Code update is analysed on Claude Code, with no tools", async () => {
+    svc.pref.codex = 'off'
+    claudeUpdateNotes()
+    const s = await sentinel(CLAUDE_UPDATE)
+    await s.sentinelStartupCheck()
+    expect(claudeAnalyses()).toHaveLength(1)
+    expect(claudeAnalyses()[0][0]).toContain('--strict-mcp-config')
+    expect(claudeAnalyses()[0][0]).toContain('--disallowedTools')
+    expect(String(claudeAnalyses()[0][2])).toMatch(/--- BEGIN CHANGELOG [0-9a-f]{16} ---/)
+    expect(svc.prepares).toEqual([])
+  })
+
   it('failure text hides credentials inside a url', async () => {
+    svc.pref.codex = 'off'
+    claudeUpdateNotes()
     claude.failWith = 'API Error: 500 upstream failure via http://alice:hunter2Secret@proxy.corp.example:8080'
-    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.153.4' })
+    const s = await sentinel(CLAUDE_UPDATE)
     await s.sentinelStartupCheck()
     expect(claudeAnalyses().length).toBeGreaterThan(0)
     const err = s.getSentinelState()!.snapshot().lastAnalysisError!
@@ -339,7 +381,9 @@ describe("the analysis of a Codex update, on the provider that is on (row 42; OD
   })
 
   it("round 2: Claude Code's analysis runs in a fresh empty folder of its own in Sentinel's runs folder, with its switches; the folder goes after", async () => {
-    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.153.4' })
+    svc.pref.codex = 'off'
+    claudeUpdateNotes()
+    const s = await sentinel(CLAUDE_UPDATE)
     await s.sentinelStartupCheck()
     expect(claudeRuns).toHaveLength(1)
     const run = claudeRuns[0]
@@ -366,8 +410,7 @@ describe("the analysis of a Codex update, on the provider that is on (row 42; OD
     expect(snap.findings.some((f) => f.id.startsWith('codex-update:0.155.1:'))).toBe(true)
   })
 
-  it('both on, Ask Conductor on Codex: a text-only run on Codex, in a fresh folder that is its own project root in Sentinel\'s runs folder, removed after; no Claude analysis', async () => {
-    settings.value = { askConductorProvider: 'codex' }
+  it('a text-only run on Codex, on the account Auto picked, in a fresh folder that is its own project root in Sentinel\'s runs folder, removed after; no Claude analysis', async () => {
     review.answer = () => reply('- The rollout file format changed.')
     const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.153.4' })
     await s.sentinelStartupCheck()
@@ -375,7 +418,8 @@ describe("the analysis of a Codex update, on the provider that is on (row 42; OD
     expect(svc.prepares).toHaveLength(1)
     expect(svc.prepares[0]).toMatchObject({ kind: 'review', providerId: 'codex', remote: false })
     expect(String(svc.prepares[0].ownerId)).toMatch(/^sentinel:\d+$/)
-    expect(svc.prepares[0].providerAccountId).toBeUndefined()
+    // 2.1.3-beta.36: nothing set, so Auto's account (the only one offered).
+    expect(svc.prepares[0].providerAccountId).toBe('acct-work')
     // Never on an unverified sign-in: no launch is acknowledged for it.
     expect(svc.prepares[0].acknowledgeRealmOnly).toBeUndefined()
     expect(review.runs).toHaveLength(1)
@@ -417,7 +461,9 @@ describe("the analysis of a Codex update, on the provider that is on (row 42; OD
     }
     fs.mkdirSync(path.join(dir, 'shared-claude'), { recursive: true })
     fs.writeFileSync(path.join(dir, 'shared-claude', 'settings.json'), JSON.stringify({ env: { HTTPS_PROXY: 'http://proxy.example:8080', NODE_EXTRA_CA_CERTS: '/etc/ca.pem', ANTHROPIC_API_KEY: 'x' } }))
-    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.153.4' })
+    svc.pref.codex = 'off'
+    claudeUpdateNotes()
+    const s = await sentinel(CLAUDE_UPDATE)
     await s.sentinelStartupCheck()
     expect(claudeRuns).toHaveLength(1)
     expect(claudeRuns[0].transportEnv).toEqual({ HTTPS_PROXY: 'http://proxy.example:8080', NODE_EXTRA_CA_CERTS: '/etc/ca.pem' })
@@ -454,29 +500,48 @@ describe("the analysis of a Codex update, on the provider that is on (row 42; OD
     expect(s.getSentinelState()!.snapshot().lastSeenCodexVersion).toBe('0.155.1')
   })
 
-  it("the chosen analysis account is used; one that cannot run falls back to Codex's review default, said in the label; neither is ever acknowledged", async () => {
+  // 2.1.3-beta.36 (lane SVS): a set account that cannot run is said, never
+  // swapped for another (the row offers the swap); nothing is acknowledged.
+  it("the account set for it is used; one that cannot run is said and no other account is tried; neither is ever acknowledged", async () => {
     svc.pref.claude = 'off'
     svc.accounts = [codexAccount('acct-work'), codexAccount('acct-chosen')]
     settings.value = { sentinelCodexAccountId: 'acct-chosen' }
     svc.prepareAnswer = (input) => input.providerAccountId === 'acct-chosen' ? { ok: false, code: 'not-found', message: 'That account is not available.' } : null
+    const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    expect(svc.prepares.map((p) => p.providerAccountId)).toEqual(['acct-chosen'])
+    expect(svc.prepares.map((p) => p.acknowledgeRealmOnly)).toEqual([undefined])
+    expect(review.runs).toHaveLength(0)
+    const snap = s.getSentinelState()!.snapshot()
+    expect(snap.lastAnalysisError).toBe("Sentinel's analysis could not run on Codex: That account is not available.")
+    expect(snap.lastSeenCodexVersion).toBe('0.153.4')
+    expect(snap.harnesses?.codex).toMatchObject({ failed: 'failed', running: false, account: { id: 'acct-chosen', auto: false } })
+  })
+
+  it('the account set for it at its usage limit: one attempt, said with the account named as chosen, and the record says limit', async () => {
+    svc.pref.claude = 'off'
+    svc.accounts = [codexAccount('acct-work'), codexAccount('acct-chosen')]
+    settings.value = { sentinelCodexAccountId: 'acct-chosen' }
+    svc.prepareAnswer = (input) => ({
+      ok: true, lease: { release: () => { svc.released++ } }, binding: { providerAccountId: input.providerAccountId, authRealmId: 'realm-1' }, realmOnly: false,
+      home: 'C:\\realms\\realm-1', executable: 'C:\\Tools\\codex.exe', env: {}, sessionsDir: 'C:\\realms\\realm-1\\sessions',
+    })
     review.answer = () => ({ ok: false, code: 'failed', message: "Codex exited with code 1: You've hit your usage limit." })
     const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
     await s.sentinelStartupCheck()
-    expect(svc.prepares.map((p) => p.providerAccountId)).toEqual(['acct-chosen', undefined])
-    expect(svc.prepares.map((p) => p.acknowledgeRealmOnly)).toEqual([undefined, undefined])
-    // A usage limit stops after one attempt, and names the account that ran.
+    expect(svc.prepares.map((p) => p.providerAccountId)).toEqual(['acct-chosen'])
     expect(review.runs).toHaveLength(1)
-    const err = s.getSentinelState()!.snapshot().lastAnalysisError!
-    expect(err).toContain('usage limit')
-    expect(err).toContain('Work; auto-picked, your chosen analysis account could not be used')
-    expect(s.getSentinelState()!.snapshot().lastSeenCodexVersion).toBe('0.153.4')
+    const snap = s.getSentinelState()!.snapshot()
+    expect(snap.lastAnalysisError).toContain('usage limit')
+    expect(snap.lastAnalysisError).toContain('Work, the account chosen in Settings')
+    expect(snap.harnesses?.codex).toMatchObject({ failed: 'limit', account: { id: 'acct-chosen', auto: false } })
     expect(svc.released).toBe(1)
   })
 
   // Owner findings 2026-10-11: an account that must be confirmed at each
   // launch is never confirmed for an unattended analysis, so the panel names
   // the way forward (the real Settings labels), never the confirm text.
-  const NEEDS_ACCOUNT = "Sentinel's analysis could not run on Codex: the Codex account it would use must be confirmed at each launch, and a background analysis has nobody to confirm it. Choose another Analysis account in Settings, General, Sentinel, or add a Codex account on the Accounts page with Add account, then choose it as the Analysis account."
+  const NEEDS_ACCOUNT = "Sentinel's analysis could not run on Codex: the Codex account it would use must be confirmed at each launch, and a background analysis has nobody to confirm it. Choose another Codex account under Account in Settings, General, Sentinel, or add a Codex account on the Accounts page with Add account, then choose it there."
   const CONFIRM_TEXT = 'This sign-in is unverified: confirm that this launch may use it.'
 
   it('no Codex account can run it unattended: the panel names the way forward, not the confirm text, and nothing runs', async () => {
@@ -491,17 +556,17 @@ describe("the analysis of a Codex update, on the provider that is on (row 42; OD
     expect(svc.prepares.map((p) => p.acknowledgeRealmOnly)).toEqual([undefined])
   })
 
-  it("the chosen account cannot run and Codex's review default must be confirmed at each launch (the reviewer fallback): the way forward, not the confirm text", async () => {
+  it("the account set for it must be confirmed at each launch: the way forward, not the confirm text, and no other account is tried", async () => {
     svc.pref.claude = 'off'
     svc.accounts = [codexAccount('acct-work'), codexAccount('acct-chosen')]
     settings.value = { sentinelCodexAccountId: 'acct-chosen' }
     svc.prepareAnswer = (input) => input.providerAccountId === 'acct-chosen'
-      ? { ok: false, code: 'not-found', message: 'That account is not available.' }
-      : { ok: false, code: 'acknowledgement-required', message: CONFIRM_TEXT }
+      ? { ok: false, code: 'acknowledgement-required', message: CONFIRM_TEXT }
+      : null
     const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
     await s.sentinelStartupCheck()
-    expect(svc.prepares.map((p) => p.providerAccountId)).toEqual(['acct-chosen', undefined])
-    expect(svc.prepares.map((p) => p.acknowledgeRealmOnly)).toEqual([undefined, undefined])
+    expect(svc.prepares.map((p) => p.providerAccountId)).toEqual(['acct-chosen'])
+    expect(svc.prepares.map((p) => p.acknowledgeRealmOnly)).toEqual([undefined])
     expect(review.runs).toHaveLength(0)
     expect(s.getSentinelState()!.snapshot().lastAnalysisError).toBe(NEEDS_ACCOUNT)
     expect(s.getSentinelState()!.snapshot().lastSeenCodexVersion).toBe('0.153.4')
@@ -551,8 +616,9 @@ describe("the analysis of a Codex update, on the provider that is on (row 42; OD
     expect(s.getSentinelState()!.snapshot().lastAnalysisError).toBe('Codex is off. Turn it on in Settings, Accounts.')
   })
 
-  // [host] WP2 PR 4, P4.3: Sentinel follows the Settings row "Ask Conductor
-  // runs on", and a provider switched off never rewrites the saved choice.
+  // [host] WP2 PR 4, P4.3: the Settings row "Ask Conductor runs on" says
+  // Codex but Codex is off: Sentinel checks Claude Code on Claude Code (it
+  // no longer follows the row), and the saved choice is left as it was.
   it('P4.3: the row says Codex but Codex is switched off: Claude Code\'s update is analysed on Claude Code, no Codex run, and the setting is left as it was', async () => {
     settings.value = { askConductorProvider: 'codex' }
     svc.pref.codex = 'off'
@@ -567,16 +633,456 @@ describe("the analysis of a Codex update, on the provider that is on (row 42; OD
     expect(settings.value).toEqual({ askConductorProvider: 'codex' })
   })
 
-  it('both updated at once: each is analysed, Claude Code first, and each version is recorded', async () => {
+  it('both updated at once: each is analysed on its own assistant, Claude Code first, and each version is recorded', async () => {
     fetchChangelog.mockImplementation(async () => '## 2.1.300\n- claude change')
+    let claudeFirst = false
+    review.answer = () => { claudeFirst = claudeAnalyses().length === 1; return { ok: true, text: JSON.stringify({ breakingChanges: [] }) } }
     const s = await sentinel({ lastSeenCcVersion: '2.1.200', lastSeenCodexVersion: '0.153.4' })
     await s.sentinelStartupCheck()
     fetchChangelog.mockImplementation(async () => null)
     const prompts = claudeAnalyses().map((c) => String(c[2]))
-    expect(prompts).toHaveLength(2)
+    expect(prompts).toHaveLength(1)
     expect(prompts[0]).toMatch(/--- BEGIN CHANGELOG [0-9a-f]{16} ---/)
-    expect(prompts[1]).toMatch(/--- BEGIN RELEASE NOTES [0-9a-f]{16} ---/)
+    expect(review.runs).toHaveLength(1)
+    expect(review.runs[0].prompt).toMatch(/--- BEGIN RELEASE NOTES [0-9a-f]{16} ---/)
+    expect(claudeFirst).toBe(true)
     expect(s.getSentinelState()!.snapshot()).toMatchObject({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.155.1', lastAnalysisError: null })
+  })
+})
+
+// 2.1.3-beta.36 (lane SVS; Services and Sentinel v4, canvas
+// 2db7e0ab91292cecba6c3577): each assistant is checked on its own account
+// and keeps a record of its last check.
+describe("each assistant's own account and record (2.1.3-beta.36)", () => {
+  const weekly = (used: number) => [{ key: 'weekly', label: 'Weekly', group: 'weekly', percent: used, resetsAt: new Date(Date.now() + 30 * 3600_000).toISOString(), severity: 'normal' }]
+  const usageLimit = () => ({ ok: false, code: 'failed', message: "Codex exited with code 1: You've hit your usage limit." })
+  const snap = (s: Awaited<ReturnType<typeof sentinel>>) => s.getSentinelState()!.snapshot()
+
+  it('Auto picks the account with the most weekly room from the readings held, for each assistant, and never asks for a fresh read', async () => {
+    claudeUpdateNotes()
+    claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'A', isPrimary: true }, { id: 'profile-b', accountEmail: 'B' }]
+    held.profiles = [{ profileId: 'profile-a', buckets: weekly(80) }, { profileId: 'profile-b', buckets: weekly(10) }]
+    svc.accounts = [codexAccount('acct-work'), codexAccount('acct-roomy')]
+    held.accounts = { 'acct-work': weekly(70), 'acct-roomy': weekly(5) }
+    svc.prepareAnswer = (input) => ({
+      ok: true, lease: { release: () => { svc.released++ } }, binding: { providerAccountId: input.providerAccountId, authRealmId: 'realm-1' }, realmOnly: false,
+      home: 'C:\\realms\\realm-1', executable: 'C:\\Tools\\codex.exe', env: {}, sessionsDir: 'C:\\realms\\realm-1\\sessions',
+    })
+    const s = await sentinel({ ...CLAUDE_UPDATE, lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    // Each update on its own assistant and on its own Auto account.
+    expect(claudeAnalyses()).toHaveLength(1)
+    expect(claudeAccounts.asked).toContain('profile-b')
+    expect(claudeAccounts.asked).not.toContain('profile-a')
+    expect(svc.prepares.map((p) => p.providerAccountId)).toEqual(['acct-roomy'])
+    expect(snap(s).harnesses?.claude?.account).toEqual({ id: 'profile-b', auto: true })
+    expect(snap(s).harnesses?.codex?.account).toEqual({ id: 'acct-roomy', auto: true })
+    // The held readings only: every ask says not to read afresh.
+    expect(held.usageAsks.length).toBeGreaterThan(0)
+    for (const a of held.usageAsks) expect(a.opts).toEqual({ read: false })
+  })
+
+  it('an account set in Settings is used as set, whatever Auto would pick', async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'A', isPrimary: true }, { id: 'profile-b', accountEmail: 'B' }]
+    held.profiles = [{ profileId: 'profile-a', buckets: weekly(90) }, { profileId: 'profile-b', buckets: weekly(10) }]
+    settings.value = { sentinelAccountProfileId: 'profile-a' }
+    const s = await sentinel(CLAUDE_UPDATE)
+    await s.sentinelStartupCheck()
+    expect(claudeAccounts.asked).not.toContain('profile-b')
+    expect(snap(s).harnesses?.claude?.account).toEqual({ id: 'profile-a', auto: false })
+  })
+
+  it('on a Mac, Claude Code\'s Auto is the primary sign-in only', async () => {
+    const real = process.platform
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+    try {
+      claudeUpdateNotes()
+      svc.pref.codex = 'off'
+      claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'A', isPrimary: true }, { id: 'profile-b', accountEmail: 'B' }]
+      held.profiles = [{ profileId: 'profile-a', buckets: weekly(90) }, { profileId: 'profile-b', buckets: weekly(10) }]
+      const s = await sentinel(CLAUDE_UPDATE)
+      await s.sentinelStartupCheck()
+      expect(claudeAccounts.asked).not.toContain('profile-b')
+      expect(snap(s).harnesses?.claude?.account).toEqual({ id: 'profile-a', auto: true })
+    } finally {
+      Object.defineProperty(process, 'platform', { value: real, configurable: true })
+    }
+  })
+
+  it('an Auto check that fails for an account reason tries the next usable account once, then stops', async () => {
+    svc.pref.claude = 'off'
+    svc.accounts = [codexAccount('acct-1'), codexAccount('acct-2'), codexAccount('acct-3')]
+    held.accounts = { 'acct-1': weekly(10), 'acct-2': weekly(20), 'acct-3': weekly(30) }
+    svc.prepareAnswer = (input) => ({
+      ok: true, lease: { release: () => { svc.released++ } }, binding: { providerAccountId: input.providerAccountId, authRealmId: 'realm-1' }, realmOnly: false,
+      home: 'C:\\realms\\realm-1', executable: 'C:\\Tools\\codex.exe', env: {}, sessionsDir: 'C:\\realms\\realm-1\\sessions',
+    })
+    review.answer = usageLimit
+    const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    expect(svc.prepares.map((p) => p.providerAccountId)).toEqual(['acct-1', 'acct-2'])
+    expect(review.runs).toHaveLength(2)
+    expect(svc.released).toBe(2)
+    expect(snap(s).harnesses?.codex).toMatchObject({ failed: 'limit', account: { id: 'acct-2', auto: true } })
+  })
+
+  it('the next account that runs: the check completes on it, and the record names it', async () => {
+    svc.pref.claude = 'off'
+    svc.accounts = [codexAccount('acct-1'), codexAccount('acct-2')]
+    held.accounts = { 'acct-1': weekly(10), 'acct-2': weekly(20) }
+    svc.prepareAnswer = (input) => input.providerAccountId === 'acct-1'
+      ? { ok: false, code: 'not-signed-in', message: 'Sign in to this account first.' }
+      : null
+    const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    expect(svc.prepares.map((p) => p.providerAccountId)).toEqual(['acct-1', 'acct-2'])
+    expect(snap(s).lastSeenCodexVersion).toBe('0.155.1')
+    expect(snap(s).harnesses?.codex).toMatchObject({ failed: null, account: { id: 'acct-work', auto: true } })
+  })
+
+  it('a failure that is not the account\'s is not tried on another account', async () => {
+    svc.pref.claude = 'off'
+    svc.accounts = [codexAccount('acct-1'), codexAccount('acct-2')]
+    review.answer = () => ({ ok: false, code: 'failed', message: 'Codex exited with code 1: unexpected status 400 Bad Request.' })
+    const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    expect(svc.prepares).toHaveLength(1)
+    expect(snap(s).harnesses?.codex?.failed).toBe('failed')
+  })
+
+  it('every failure reason is its own code, taken where the run failed', async () => {
+    svc.pref.claude = 'off'
+    // A switched-off account (the launch rule's lifecycle refusal).
+    svc.prepareAnswer = () => ({ ok: false, code: 'lifecycle', message: 'This account is switched off.' })
+    let s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.codex?.failed).toBe('inactive')
+    // Release notes that could not be read.
+    svc.prepareAnswer = null
+    fetchCodexReleaseNotes.mockImplementationOnce(async () => null)
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.codex?.failed).toBe('notes')
+    // Claude Code's service not reached.
+    svc.pref = { claude: 'on', codex: 'off' }
+    claudeUpdateNotes()
+    claude.failWith = 'API Error: Connection error. getaddrinfo ENOTFOUND api.anthropic.com'
+    s = await sentinel(CLAUDE_UPDATE)
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.claude?.failed).toBe('unreachable')
+  })
+
+  it('a check that could not run keeps the time of the last check that ran: only a check that ran moves it (UX review of the shots, 12 Dec)', async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+    await s.sentinelStartupCheck()
+    const ranAt = snap(s).harnesses!.claude!.checkedAt!
+    expect(ranAt).toBeGreaterThan(0)
+    // Its service not reached: the Re-run could not check.
+    claude.failWith = 'API Error: Connection error. getaddrinfo ENOTFOUND api.anthropic.com'
+    await new Promise((r) => setTimeout(r, 5))
+    await s.sentinelRerun('claude')
+    expect(snap(s).harnesses?.claude).toMatchObject({ failed: 'unreachable', running: false, checkedAt: ranAt })
+    // A check that threw is the same.
+    claude.failWith = null
+    versionThrows.on = true
+    await s.sentinelRerun('claude')
+    expect(snap(s).harnesses?.claude).toMatchObject({ failed: 'failed', running: false, checkedAt: ranAt })
+    // The next check that runs moves it.
+    versionThrows.on = false
+    await new Promise((r) => setTimeout(r, 5))
+    await s.sentinelRerun('claude')
+    const after = snap(s).harnesses!.claude!
+    expect(after.failed).toBeNull()
+    expect(after.checkedAt!).toBeGreaterThan(ranAt)
+  })
+
+  it('a failed check before any ran has no time at all', async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    claude.failWith = 'API Error: Connection error. getaddrinfo ENOTFOUND api.anthropic.com'
+    const s = await sentinel(CLAUDE_UPDATE)
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.claude).toMatchObject({ failed: 'unreachable', checkedAt: null })
+  })
+
+  it('a Re-run the launch rule refuses because it cannot read whether the assistant is on says so on its record, and keeps the time of its last check', async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+    await s.sentinelStartupCheck()
+    const ranAt = snap(s).harnesses!.claude!.checkedAt!
+    svc.pref.claude = 'unknown'
+    await s.sentinelRerun('claude')
+    expect(snap(s).harnesses?.claude).toMatchObject({ failed: 'unreadable', running: false, checkedAt: ranAt })
+    // The panel's note says it too, as before.
+    expect(snap(s).lastAnalysisError).toContain('could not read whether Claude Code is on')
+    // Once the rule can answer, the next Re-run clears it.
+    svc.pref.claude = 'on'
+    await new Promise((r) => setTimeout(r, 5))
+    await s.sentinelRerun('claude')
+    expect(snap(s).harnesses?.claude).toMatchObject({ failed: null, running: false })
+  })
+
+  it('a Re-run refused with no record yet (the start-up check could not read it either) leaves one that says so', async () => {
+    svc.pref = { claude: 'unknown', codex: 'off' }
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.claude).toBeUndefined()
+    await s.sentinelRerun()
+    expect(snap(s).harnesses?.claude).toMatchObject({ failed: 'unreadable', running: false })
+    // The one that is off has none.
+    expect(snap(s).harnesses?.codex).toBeUndefined()
+  })
+
+  for (const pref of ['off', 'undecided'] as Pref[]) {
+    it(`a Re-run for an assistant that is ${pref} shows nothing on its record: it has no row, and a check it was running only stops`, async () => {
+      claudeUpdateNotes()
+      svc.pref.codex = 'off'
+      const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+      await s.sentinelStartupCheck()
+      const before = snap(s).harnesses!.claude!
+      svc.pref.claude = pref
+      await s.sentinelRerun('claude')
+      expect(snap(s).harnesses?.claude).toEqual(before)
+    })
+  }
+
+  it('after a check: what is installed, the newest tested, the Version word, the model figures, when, and not running', async () => {
+    claudeUpdateNotes()
+    const s = await sentinel({ ...CLAUDE_UPDATE, lastSeenCodexVersion: '0.153.4' })
+    const before = Date.now()
+    await s.sentinelStartupCheck()
+    const rec = snap(s).harnesses!
+    // Codex: tested is the package's newest tested version.
+    expect(rec.codex).toMatchObject({ installed: '0.155.1', tested: '0.156.1', versionState: 'in range', running: false, failed: null })
+    expect(rec.codex!.modelsFound).toBe(5)
+    expect(rec.codex!.modelsKnown).toBeGreaterThan(0)
+    expect(rec.codex!.checkedAt!).toBeGreaterThanOrEqual(before)
+    // Claude Code: tested is the highest version Sentinel has checked.
+    expect(rec.claude).toMatchObject({ installed: '2.1.300', tested: '2.1.300', versionState: 'in range', running: false, failed: null })
+    expect(rec.claude!.modelsFound).toBeGreaterThan(0)
+  })
+
+  it('a Codex newer than tested is "newer"; an update whose findings could not be matched is "untested"', async () => {
+    svc.pref.claude = 'off'
+    svc.installation = { discoveryState: 'found', version: '0.157.0', compatibility: 'supported' }
+    let s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.codex).toMatchObject({ installed: '0.157.0', tested: '0.156.1', versionState: 'newer' })
+    review.answer = () => reply('{"tokens":{"refresh_token":"FAKE"}}')
+    s = await sentinel({ lastSeenCodexVersion: '0.153.4', highestCheckedCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.codex).toMatchObject({ installed: '0.157.0', versionState: 'untested', failed: null })
+  })
+
+  it('checking: running while its own check runs, and the other assistant not', async () => {
+    svc.pref.claude = 'off'
+    let release!: () => void
+    review.hold = new Promise<void>((r) => { release = r })
+    const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
+    const done = s.sentinelStartupCheck()
+    let during: [boolean | undefined, boolean | undefined] = [undefined, undefined]
+    try {
+      for (let i = 0; i < 200 && review.runs.length === 0; i++) await new Promise((r) => setTimeout(r, 5))
+      during = [snap(s).harnesses?.codex?.running, snap(s).harnesses?.claude?.running]
+    } finally {
+      // Released whatever was seen: a held run never outlives this case.
+      release()
+      await done
+    }
+    expect(during[0]).toBe(true)
+    expect(during[1] ?? false).toBe(false)
+    expect(snap(s).harnesses?.codex?.running).toBe(false)
+  })
+
+  it('a Re-run of one assistant checks that one alone and leaves the other\'s record as it was', async () => {
+    claudeUpdateNotes()
+    const s = await sentinel({ ...CLAUDE_UPDATE, lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    const claudeBefore = snap(s).harnesses!.claude
+    const codexBefore = snap(s).harnesses!.codex!
+    const analysesBefore = claudeAnalyses().length
+    await new Promise((r) => setTimeout(r, 5))
+    await s.sentinelRerun('codex')
+    expect(claudeAnalyses()).toHaveLength(analysesBefore)
+    expect(snap(s).harnesses!.claude).toEqual(claudeBefore)
+    expect(snap(s).harnesses!.codex!.checkedAt!).toBeGreaterThan(codexBefore.checkedAt!)
+    expect(review.runs).toHaveLength(2)
+  })
+
+  it("a Re-run of one pressed while the start-up check analyses the other waits for it: that analysis completes and its record ends, then the Re-run runs", async () => {
+    claudeUpdateNotes()
+    let release!: () => void
+    review.hold = new Promise<void>((r) => { release = r })
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.153.4' })
+    const start = s.sentinelStartupCheck()
+    let rerun: Promise<void> | null = null
+    let during: { analyses: number; codexRunning: boolean | undefined } = { analyses: -1, codexRunning: undefined }
+    try {
+      for (let i = 0; i < 200 && review.runs.length === 0; i++) await new Promise((r) => setTimeout(r, 5))
+      const analysesBefore = claudeAnalyses().length
+      rerun = s.sentinelRerun('claude')
+      await new Promise((r) => setTimeout(r, 20))
+      during = { analyses: claudeAnalyses().length - analysesBefore, codexRunning: snap(s).harnesses?.codex?.running }
+    } finally {
+      release()
+      await start
+      await rerun
+    }
+    // Nothing of the Re-run ran while the Codex analysis was held.
+    expect(during).toEqual({ analyses: 0, codexRunning: true })
+    expect(review.runs).toHaveLength(1)
+    expect(snap(s).harnesses?.codex).toMatchObject({ running: false, failed: null, installed: '0.155.1' })
+    expect(snap(s).lastSeenCodexVersion).toBe('0.155.1')
+    expect(claudeAnalyses().length).toBeGreaterThan(0)
+    expect(snap(s).harnesses?.claude).toMatchObject({ running: false, failed: null })
+    expect(snap(s).analyzing).toBe(false)
+  })
+
+  it("a Re-run whose version check throws ends Claude Code's run, and fails only the assistant reached: the other's record is left as it was", async () => {
+    claudeUpdateNotes()
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    const codexBefore = snap(s).harnesses!.codex!
+    expect(codexBefore.failed).toBeNull()
+    versionThrows.on = true
+    await s.sentinelRerun()
+    expect(s.sentinelClaudeRunsInFlight()).toBe(0)
+    expect(snap(s).harnesses?.claude).toMatchObject({ running: false, failed: 'failed' })
+    expect(snap(s).harnesses!.codex).toEqual(codexBefore)
+    expect(snap(s)).toMatchObject({ analyzing: false, lastAnalysisError: 'the version check broke', lastAnalysisFailed: true })
+  })
+
+  it('a second Re-run asked while one that covers it waits to begin joins it: one analysis each, not two', async () => {
+    claudeUpdateNotes()
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.155.1' })
+    const before = { claude: claudeAnalyses().length, codex: review.runs.length }
+    const first = s.sentinelRerun()
+    const again = s.sentinelRerun()
+    const one = s.sentinelRerun('claude')
+    expect(again).toBe(first)
+    expect(one).toBe(first)
+    await first
+    expect(claudeAnalyses().length - before.claude).toBe(1)
+    expect(review.runs.length - before.codex).toBe(1)
+    // Once it has ended, a Re-run runs again.
+    await s.sentinelRerun('claude')
+    expect(claudeAnalyses().length - before.claude).toBe(2)
+  })
+
+  it('a Re-run marks its assistants checking at its first step, before the press is answered, so the window never offers Re-run or Use between', async () => {
+    claudeUpdateNotes()
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.155.1' })
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.claude?.running).toBe(false)
+    const p = s.sentinelRerun('claude')
+    await null
+    const at = snap(s).harnesses?.claude?.running
+    await p
+    expect(at).toBe(true)
+    expect(snap(s).harnesses?.claude?.running).toBe(false)
+  })
+
+  it("a Re-run's model read holds no one's turn: once its records have ended, the next Re-run runs while that read still waits", async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+    await s.sentinelStartupCheck()
+    let release!: () => void
+    articleHold.p = new Promise<void>((r) => { release = r })
+    const before = claudeAnalyses().length
+    const first = s.sentinelRerun('claude')
+    let second: Promise<void> | null = null
+    let ranMeanwhile = -1
+    try {
+      for (let i = 0; i < 200 && claudeAnalyses().length === before; i++) await new Promise((r) => setTimeout(r, 5))
+      for (let i = 0; i < 200 && snap(s).harnesses?.claude?.running; i++) await new Promise((r) => setTimeout(r, 5))
+      second = s.sentinelRerun('claude')
+      for (let i = 0; i < 200 && claudeAnalyses().length < before + 2; i++) await new Promise((r) => setTimeout(r, 5))
+      ranMeanwhile = claudeAnalyses().length - before
+    } finally {
+      release()
+      await first
+      await second
+    }
+    expect(ranMeanwhile).toBe(2)
+  })
+
+  it('a Re-run of every assistant gives one never in use no record', async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+    await s.sentinelStartupCheck()
+    await s.sentinelRerun()
+    expect(snap(s).harnesses?.codex).toBeUndefined()
+  })
+
+  it('Codex only: Claude Code gets no record at start or after a Re-run; once turned on, its figures come with its next check', async () => {
+    svc.pref.claude = 'off'
+    const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.codex).toBeDefined()
+    expect(snap(s).harnesses?.claude).toBeUndefined()
+    await s.sentinelRerun()
+    expect(snap(s).harnesses?.claude).toBeUndefined()
+    claudeUpdateNotes()
+    svc.pref.claude = 'on'
+    await s.sentinelRerun('claude')
+    expect(snap(s).harnesses?.claude?.modelsFound).toBeGreaterThan(0)
+  })
+
+  it('a Use press after a Re-run has begun is not joined to it: it runs after, on the account set then', async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'A', isPrimary: true }, { id: 'profile-b', accountEmail: 'B' }]
+    settings.value = { sentinelAccountProfileId: 'profile-a' }
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+    const first = s.sentinelRerun('claude')
+    await null
+    settings.value = { sentinelAccountProfileId: 'profile-b' }
+    const second = s.sentinelRerun('claude')
+    expect(second).not.toBe(first)
+    await second
+    expect(claudeAnalyses()).toHaveLength(2)
+    expect(snap(s).harnesses?.claude?.account).toEqual({ id: 'profile-b', auto: false })
+  })
+
+  it('a Re-run of every assistant asked while a Re-run of one runs is not covered by it: it runs after', async () => {
+    claudeUpdateNotes()
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.155.1' })
+    const before = { claude: claudeAnalyses().length, codex: review.runs.length }
+    const one = s.sentinelRerun('claude')
+    const all = s.sentinelRerun()
+    expect(all).not.toBe(one)
+    await all
+    expect(claudeAnalyses().length - before.claude).toBe(2)
+    expect(review.runs.length - before.codex).toBe(1)
+  })
+
+  it('a Re-run of every assistant checks each one after the other', async () => {
+    claudeUpdateNotes()
+    const order: string[] = []
+    review.answer = () => { order.push('codex'); return { ok: true, text: JSON.stringify({ breakingChanges: [] }) } }
+    spawnClaudeHeadless.mockImplementationOnce(async () => { order.push('claude-version'); return { code: 0, stdout: '2.1.300 (Claude Code)', stderr: '' } })
+    const s = await sentinel({ ...CLAUDE_UPDATE, lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelRerun()
+    expect(order[0]).toBe('claude-version')
+    expect(order).toContain('codex')
+    expect(snap(s).harnesses?.claude?.checkedAt).not.toBeNull()
+    expect(snap(s).harnesses?.codex?.checkedAt).not.toBeNull()
+  })
+
+  it("Unmute: 'open' returns a muted finding to the count; a dismissed one is left as it is", async () => {
+    const s = await sentinel({})
+    const st = s.getSentinelState()!
+    st.upsertFinding({ id: 'x:muted', kind: 'compat', severity: 'warn', title: 'T', evidence: 'e', status: 'muted', createdAt: 1 })
+    st.upsertFinding({ id: 'x:gone', kind: 'compat', severity: 'warn', title: 'T', evidence: 'e', status: 'dismissed', createdAt: 1 })
+    s.sentinelSetStatus('x:muted', 'open')
+    s.sentinelSetStatus('x:gone', 'open')
+    expect(st.snapshot().findings.map((f) => [f.id, f.status])).toEqual([['x:muted', 'open'], ['x:gone', 'dismissed']])
   })
 })
 
@@ -650,12 +1156,14 @@ describe("the title-bar chip's failed-analysis mark (owner answers review, E-S6)
     const s = await sentinel({ lastSeenCcVersion: '2.1.290' })
     await s.sentinelStartupCheck()
     expect(snap(s)).toMatchObject({ analyzing: false, lastAnalysisError: 'the changelog read broke, as a plain value', lastAnalysisFailed: true })
-    expect(deriveDotState(true, snap(s))).toBe('incomplete')
+    // 2.1.3-beta.36: the part's dot says the assistant was not checked.
+    expect(sentinelDot(snap(s), ['claude'])).toMatchObject({ state: 'void' })
     versionThrows.on = true
     versionThrows.value = 'the version check broke, as a plain value'
     await s.sentinelRerun()
     expect(snap(s)).toMatchObject({ analyzing: false, lastAnalysisError: 'the version check broke, as a plain value', lastAnalysisFailed: true })
-    expect(deriveDotState(true, snap(s))).toBe('incomplete')
+    // 2.1.3-beta.36: the part's dot says the assistant was not checked.
+    expect(sentinelDot(snap(s), ['claude'])).toMatchObject({ state: 'void' })
   })
   it('a problem carried beside an analysis that completed is not a failure [host]', async () => {
     svc.installation = { discoveryState: 'error', compatibility: 'unknown' }
@@ -787,7 +1295,6 @@ describe('a Re-run (P3.9)', () => {
 for (const p of ['codex', 'claude'] as const) {
   const name = p === 'codex' ? 'Codex' : 'Claude Code'
   const [LAST, A, B, C] = p === 'codex' ? ['0.153.4', '0.155.1', '0.156.0', '0.157.0'] : ['2.1.300', '2.1.301', '2.1.302', '2.1.303']
-  const scope = p === 'codex' ? { claudeOn: false, codexOn: true } : CLAUDE_ONLY_SCOPE
   /** Only `p` is on; its notes cover every version used here. */
   function only(): void {
     svc.pref = p === 'codex' ? { claude: 'off', codex: 'on' } : { claude: 'on', codex: 'off' }
@@ -882,8 +1389,8 @@ for (const p of ['codex', 'claude'] as const) {
       await seed(B)
       expect(await startOn(A)).toEqual({ version: A, analysed: 0, shown: A, checked: B })
       const snap = (await sentinel()).getSentinelState()!.snapshot()
-      expect(sentinelVersionParts(snap, scope)).toEqual([p === 'codex' ? `Codex ${A}` : `CC ${A}`])
-      expect(sentinelCompatibleSubject(snap, scope).text).toBe(`${name} ${A}`)
+      // 2.1.3-beta.36: its row names the version installed.
+      expect(harnessLabel(snap, p)).toBe(`${name} ${A}`)
       expect(await startOn(LAST)).toEqual({ version: LAST, analysed: 0, shown: LAST, checked: B })
       expect(await startOn(C)).toEqual({ version: C, analysed: 1, shown: C, checked: C })
       // The update is analysed from the highest version checked, not the one
@@ -1011,7 +1518,9 @@ describe('fixer 13: a Re-run undoes a highest version checked stuck far ahead, w
     svc.installation = { discoveryState: 'found', version: '0.156.0', compatibility: 'supported' }
     const s = await sentinel(STUCK)
     await s.sentinelRerun()
-    expect(claudeAnalyses()).toHaveLength(2)
+    // 2.1.3-beta.36: each on its own assistant.
+    expect(claudeAnalyses()).toHaveLength(1)
+    expect(review.runs).toHaveLength(1)
     expect(s.getSentinelState()!.snapshot()).toMatchObject({ highestCheckedCcVersion: '2.1.302', highestCheckedCodexVersion: '0.156.0', lastSeenCcVersion: '2.1.302', lastSeenCodexVersion: '0.156.0' })
   })
 
@@ -1111,15 +1620,16 @@ describe('the analysis account message (owner report, 2.1.3-beta.1)', () => {
   const bothUpdates = { lastSeenCcVersion: '2.1.299', lastSeenCodexVersion: '0.153.4' }
   const withClaudeNotes = () => fetchChangelog.mockImplementation(async () => '## 2.1.300\n- A change to the hooks.\n\n## 2.1.299\n- An older change.\n')
 
-  it('both updates fail on the same expired login: said once per run, as a sign-in problem, with the remedy whole', async () => {
+  it('an expired login: said once, as a sign-in problem, with the remedy whole; the record says signed out', async () => {
+    svc.pref.codex = 'off'
     withClaudeNotes()
     claude.failWith = EXPIRED_LOGIN
     claudeAccounts.used = 'profile-a'
     claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'ACCOUNT', isPrimary: true }]
     const s = await sentinel(bothUpdates)
     await s.sentinelStartupCheck()
-    // Each update was tried, once (an expired login is not retried).
-    expect(claudeAnalyses()).toHaveLength(2)
+    // Tried once (an expired login is not retried, and Auto has no other account).
+    expect(claudeAnalyses()).toHaveLength(1)
     const err = s.getSentinelState()!.snapshot().lastAnalysisError!
     expect(times(err, 'The Sentinel analysis account')).toBe(1)
     expect(times(err, 'The deterministic checks still ran.')).toBe(1)
@@ -1127,12 +1637,15 @@ describe('the analysis account message (owner report, 2.1.3-beta.1)', () => {
     expect(err).not.toMatch(/usage limit/)
     expect(err).not.toContain('(cut short)')
     expect(err).not.toContain('claude auth login')
-    expect(err).toContain('(ACCOUNT, the primary account)')
+    // 2.1.3-beta.36: nothing set, so Auto picked it, and the label says so.
+    expect(err).toContain('(ACCOUNT, picked by Auto)')
     expect(err.endsWith('The deterministic checks still ran.')).toBe(true)
     expect(s.getSentinelState()!.snapshot().lastAnalysisFailed).toBe(true)
+    expect(s.getSentinelState()!.snapshot().harnesses?.claude).toMatchObject({ failed: 'signed-out', account: { id: 'profile-a', auto: true } })
   })
 
-  it('a Re-run that fails the same way for both updates says it once too', async () => {
+  it('a Re-run that fails on a usage limit says it once too', async () => {
+    svc.pref.codex = 'off'
     withClaudeNotes()
     claude.failWith = "You've hit your weekly limit · resets 4am"
     const s = await sentinel(bothUpdates)
@@ -1140,11 +1653,12 @@ describe('the analysis account message (owner report, 2.1.3-beta.1)', () => {
     const err = s.getSentinelState()!.snapshot().lastAnalysisError!
     expect(times(err, 'has hit its usage limit')).toBe(1)
     expect(err).toContain('resets 4am')
+    expect(s.getSentinelState()!.snapshot().harnesses?.claude?.failed).toBe('limit')
   })
 
   it('two different problems in one run are both still said', async () => {
     // Claude Code's changelog cannot be read; the Codex update's analysis fails.
-    claude.failWith = EXPIRED_LOGIN
+    review.answer = () => ({ ok: false, code: 'failed', message: 'Codex exited with code 1: unexpected status 401 Unauthorized' })
     const s = await sentinel(bothUpdates)
     await s.sentinelStartupCheck()
     const err = s.getSentinelState()!.snapshot().lastAnalysisError!
@@ -1152,38 +1666,42 @@ describe('the analysis account message (owner report, 2.1.3-beta.1)', () => {
     expect(times(err, 'The Sentinel analysis account')).toBe(1)
   })
 
-  it('the owner\'s case: a saved choice whose account was removed runs on the primary account and says so, never "auto-picked"', async () => {
+  it('the owner\'s case: a saved choice whose account was removed is Auto (as Settings shows it), and says so, never "auto-picked"', async () => {
+    svc.pref.codex = 'off'
+    withClaudeNotes()
     claude.failWith = EXPIRED_LOGIN
     settings.value = { sentinelAccountProfileId: 'profile-removed' }
     claudeAccounts.used = 'profile-a'
     claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'ACCOUNT', isPrimary: true }]
-    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.153.4' })
+    const s = await sentinel(bothUpdates)
     await s.sentinelStartupCheck()
     const err = s.getSentinelState()!.snapshot().lastAnalysisError!
-    expect(err).toContain('(ACCOUNT, the primary account)')
+    expect(err).toContain('(ACCOUNT, picked by Auto)')
     expect(err).not.toMatch(/auto-picked|no longer available/)
   })
 
-  it('a chosen account that is still listed but cannot be used: auto-picked, said as that', async () => {
+  it('a chosen account that is still listed but cannot be used: the run\'s home falls back as before, and the label says the choice could not be used', async () => {
+    svc.pref.codex = 'off'
+    withClaudeNotes()
     claude.failWith = EXPIRED_LOGIN
     settings.value = { sentinelAccountProfileId: 'profile-b' }
     claudeAccounts.used = 'profile-a'
     claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'ACCOUNT', isPrimary: true }, { id: 'profile-b', accountEmail: 'OTHER' }]
-    const s = await sentinel({ lastSeenCcVersion: '2.1.300', lastSeenCodexVersion: '0.153.4' })
+    const s = await sentinel(bothUpdates)
     await s.sentinelStartupCheck()
     expect(s.getSentinelState()!.snapshot().lastAnalysisError).toContain('(ACCOUNT; auto-picked — your chosen analysis account is no longer available)')
   })
 
-  it('Codex: a saved choice Settings no longer offers is the default there, so the review account runs it and is named as that', async () => {
+  it('Codex: a saved choice Settings no longer offers is Auto there, so Auto\'s account runs it and is named as that', async () => {
     svc.pref.claude = 'off'
     settings.value = { sentinelCodexAccountId: 'acct-gone' }
     review.answer = () => ({ ok: false, code: 'failed', message: "Codex exited with code 1: You've hit your usage limit." })
     const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
     await s.sentinelStartupCheck()
-    // The removed account is not tried: Settings shows the default.
-    expect(svc.prepares.map((p) => p.providerAccountId)).toEqual([undefined])
+    // The removed account is not tried: Settings shows Auto.
+    expect(svc.prepares.map((p) => p.providerAccountId)).toEqual(['acct-work'])
     const err = s.getSentinelState()!.snapshot().lastAnalysisError!
-    expect(err).toContain('(Work, the Codex review account)')
+    expect(err).toContain('(Work, picked by Auto)')
     expect(err).not.toMatch(/auto-picked/)
   })
 
@@ -1194,8 +1712,19 @@ describe('the analysis account message (owner report, 2.1.3-beta.1)', () => {
     review.answer = () => ({ ok: false, code: 'failed', message: "Codex exited with code 1: You've hit your usage limit." })
     const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
     await s.sentinelStartupCheck()
+    expect(svc.prepares.map((p) => p.providerAccountId)).toEqual(['acct-work'])
+    expect(s.getSentinelState()!.snapshot().lastAnalysisError).toContain('(Work, picked by Auto)')
+  })
+
+  it('Codex: Auto had no account to pick (none offered): the review account runs it and is named as that', async () => {
+    svc.pref.claude = 'off'
+    svc.accounts = []
+    review.answer = () => ({ ok: false, code: 'failed', message: "Codex exited with code 1: You've hit your usage limit." })
+    const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
     expect(svc.prepares.map((p) => p.providerAccountId)).toEqual([undefined])
-    expect(s.getSentinelState()!.snapshot().lastAnalysisError).toContain('(Work, the Codex review account)')
+    // Not listed, so not named: the account Codex reviews run on.
+    expect(s.getSentinelState()!.snapshot().lastAnalysisError).toContain('(your Codex account, the Codex review account)')
   })
 
   it('Codex: the chosen account, used, is said as chosen', async () => {

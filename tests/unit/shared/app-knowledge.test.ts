@@ -417,7 +417,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // Fixer 13 (gate 3 F16, fixer 12 quality NIT 1): the Re-run moves the
     // newest checked once its analysis is done, and an unmatched one of a
     // version no start analyses asks for another Re-run.
-    expect(s).toMatch(/At start it analyses only a version newer than the newest one it has checked, so going back to an older version runs no analysis and the panel names the version installed\. Re-run analyses the installed version and, once that analysis is done, makes it the newest one checked, so a newer version you go back to afterwards is an update again, with the same limit of three analyses\. When a version no start analyses has a finding that cannot be matched, the panel asks you to use Re-run again\./)
+    expect(s).toMatch(/At start it analyses only a version newer than the newest one it has checked, so going back to an older version runs no analysis and the panel names the version installed\. Re-run analyses the installed version and, once that analysis is done, makes it the newest one checked, so a newer version you go back to afterwards is an update again, with the same limit of three analyses\. When a version no start analyses has a finding that cannot be matched, use Re-run again; Copy report carries the note\./)
     expect(s).not.toMatch(/the last one it checked/)
     const all = top.changes.map((c) => c.description).join('\n')
     expect(all).toMatch(/Sentinel no longer runs an analysis at start when you go back to an older Claude Code version \(Codex works the same way\): it analyses only a version newer than the newest one it has checked/)
@@ -3784,7 +3784,8 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
       'and your Codex accounts are on the Accounts page. Test connection is now Check sign-in, in the Sign-in part of each Codex account\'s details there',
       "To stop confirming, add a Codex account with Add account on the Accounts page and choose Make default in its details' menu.",
       'its Accounts link opens the Accounts page, where Add account adds one.',
-      'or to add a Codex account with Add account on the Accounts page and choose it as the Analysis account.',
+      // 2.1.3-beta.36 (lane SVS): one Account for each assistant under Sentinel.
+      'or to add a Codex account with Add account on the Accounts page and choose it there.',
       'the Accounts page lists your Codex accounts and whether each is signed in',
       // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
       "On the Accounts page, such an account reads Can't check here (point at it for why), not Signed out.",
@@ -4371,5 +4372,38 @@ describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
     expect(body('known-issues')).toContain('for a machine, press Check on the Machines page so the app reads the new version; then press Restart.')
     expect(body('statusline')).toContain('its update is advertised only where its install step can run')
     expect(body('statusline')).toContain('the warning says newer than tested beside it')
+  })
+})
+
+// 2.1.3-beta.36 (lane SVS), Sentinel beside Services: the account each
+// assistant is checked on is its own, and a row whose check could not run
+// still names the findings it counts (the UX review of the shots, 12 Dec).
+describe('Sentinel: its account and its counts (2.1.3-beta.36)', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+
+  it('Ask Conductor\'s choice is Ask Conductor\'s alone: no surface says Sentinel follows it', () => {
+    expect(body('ask-conductor')).toContain('turning one of them off never changes what it is set to. While both are on')
+    const surfaces = [
+      ...APP_KNOWLEDGE_SECTIONS.map((x) => x.body),
+      ...TIPS_LIBRARY.flatMap((x) => Object.values(x.variants).map((v) => v.body)),
+      ...trainingSteps.map((x) => JSON.stringify(x)),
+    ].join('\n')
+    expect(surfaces).not.toMatch(/Sentinel's analysis follows/)
+    expect(surfaces).not.toMatch(/Sentinel follows (the same choice|it)/)
+  })
+
+  it('when a check could not run the findings still count: the row names them first, and says not checked alone only with none', () => {
+    const sentinel = body('sentinel')
+    expect(sentinel).toContain('When a check could not run, a finding that reaches your setup')
+    expect(sentinel).toContain('stays listed and counted, so the row names it first (N breaking or N warnings), its mark and the dot keep their colour, and its Checks say not checked where the time stands')
+    expect(sentinel).toContain('The row says not checked alone only when it has none of them.')
+    // The old reading, a not-checked row beside a red mark, is gone.
+    expect(sentinel).not.toContain('A row that says not checked can still carry a count and a mark')
+    expect(sentinel).toContain('and Setting unread when a Re-run found the app could not read whether the assistant is on')
+  })
+
+  it('the Sentinel tip names the title bar as well as Settings', () => {
+    const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.sentinel')!.variants.primary
+    expect(tip.focusHint).toBe('Title bar -- Sentinel; Settings > General -- under Sentinel')
   })
 })

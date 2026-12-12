@@ -15,7 +15,7 @@ import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
 import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
 import type { ModelRegistry } from '../shared/model-registry'
-import type { SentinelStateSnapshot } from '../shared/sentinel-types'
+import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
 import type {
   CanvasAnnotationDraft,
   CanvasChangedEvent,
@@ -420,8 +420,10 @@ export interface ElectronAPI {
     getState(): Promise<SentinelStateSnapshot | null>
     apply(id: string): Promise<{ ok: boolean; error?: string }>
     revert(id: string): Promise<void>
-    setStatus(id: string, status: 'dismissed' | 'muted'): Promise<void>
-    rerun(): Promise<void>
+    /** 2.1.3-beta.36: 'open' is Unmute (a muted finding only). */
+    setStatus(id: string, status: 'dismissed' | 'muted' | 'open'): Promise<void>
+    /** 2.1.3-beta.36: one assistant's check alone, or every one. */
+    rerun(harness?: SentinelProvider): Promise<void>
     onUpdate(cb: (snap: SentinelStateSnapshot) => void): () => void
   }
   accountIdentity: {
@@ -1327,8 +1329,9 @@ const electronAPI: ElectronAPI = {
     getState: () => ipcRenderer.invoke(IPC.SENTINEL_GET_STATE),
     apply: (findingId: string) => ipcRenderer.invoke(IPC.SENTINEL_APPLY, findingId),
     revert: (findingId: string) => ipcRenderer.invoke(IPC.SENTINEL_REVERT, findingId),
-    setStatus: (findingId: string, status: 'dismissed' | 'muted') => ipcRenderer.invoke(IPC.SENTINEL_SET_STATUS, findingId, status),
-    rerun: () => ipcRenderer.invoke(IPC.SENTINEL_RERUN),
+    setStatus: (findingId: string, status: 'dismissed' | 'muted' | 'open') => ipcRenderer.invoke(IPC.SENTINEL_SET_STATUS, findingId, status),
+    // 2.1.3-beta.36: one assistant by its id (a short string), else none.
+    rerun: (harness?: SentinelProvider) => (typeof harness === 'string' && harness.length <= 32 ? ipcRenderer.invoke(IPC.SENTINEL_RERUN, harness) : ipcRenderer.invoke(IPC.SENTINEL_RERUN)),
     onUpdate: (callback) => onChannel<SentinelStateSnapshot>(IPC.SENTINEL_STATE_UPDATE, callback),
   },
   accountIdentity: {

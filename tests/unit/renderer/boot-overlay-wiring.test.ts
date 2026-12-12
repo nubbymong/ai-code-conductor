@@ -34,10 +34,15 @@ describe('AccountLaunchGate is suppressed by the boot-gate chain', () => {
     expect((APP.match(/<HostSignInNotice\b/g) ?? []).length, 'exactly one notice render site').toBe(1)
   })
 
-  it('SentinelPanel keeps its own suppression', () => {
-    // The sibling overlay this fix was modelled on -- if it regresses, the
-    // reasoning behind the account-gate fix has gone with it.
-    expect(APP).toContain('{bootGate === null && <SentinelPanel />}')
+  it('Sentinel is no overlay of App any more: it opens from the title bar, on a press', () => {
+    // The sibling overlay this fix was modelled on was suppressed while a
+    // gate was up, because it opened itself. 2.1.3-beta.36 (lane SVS): it
+    // never opens itself and lives beside Services in the title bar, so no
+    // gate can be painted over by it.
+    expect(APP).not.toMatch(/<SentinelPanel\b/)
+    expect(APP).not.toContain("from './components/sentinel/SentinelPanel'")
+    const BAR = readSrc('src/renderer/components/TitleBar.tsx')
+    expect((BAR.match(/<SentinelPanel\b/g) ?? []).length, 'exactly one render site').toBe(1)
   })
 })
 

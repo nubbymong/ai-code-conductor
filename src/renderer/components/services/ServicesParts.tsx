@@ -108,7 +108,7 @@ export function ItemMenu({ label, items, x, y, alignRight, onClose }: { label: s
 /** A label and its figure, as a counter. */
 export function FigureCell({ f }: { f: Figure }) {
   return (
-    <span className="svc-kv-i" title={f.title}>
+    <span className="svc-kv-i" title={f.title} data-wide={f.wide ? '' : undefined}>
       <span className="svc-k">{f.k}</span>
       <span className="svc-v" data-hot={f.hot ? '' : undefined}>{f.v}</span>
     </span>

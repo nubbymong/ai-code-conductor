@@ -27,7 +27,7 @@ import { act } from 'react'
 // The title bar's own neighbours, stubbed as update-channel-follows-build.test.tsx does.
 vi.mock('../../../src/renderer/components/ThemeToggle', () => ({ default: () => React.createElement('div') }))
 vi.mock('../../../src/renderer/components/ConductorHealthPill', () => ({ default: () => React.createElement('div') }))
-vi.mock('../../../src/renderer/components/sentinel/SentinelDot', () => ({ default: () => React.createElement('div') }))
+vi.mock('../../../src/renderer/components/sentinel/SentinelDot', () => ({ default: () => React.createElement('div'), useSentinelInUse: () => [] }))
 
 const configSave = vi.fn(() => Promise.resolve(true))
 
