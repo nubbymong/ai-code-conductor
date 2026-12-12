@@ -43,6 +43,13 @@
  * help), and a press main never saw. overlayWaitOutcome tells them apart from
  * main's '[snap]' and '[screenshot]' lines since the press and a look of
  * RED_WAIT_LOOK_ON_MS after the wait; overlayWaitLine is the error's first line.
+ *
+ * One more rule (lane SNAPD12C, after the independent check of that lane):
+ *
+ * - a step back (above) lands only where no rate was read in [the step back, the
+ *   rate that overshot): the ceiling cut makes 60 over 1.5 (40) fall under the 45
+ *   that read short (target 4: 8 under the 9), and a reading there is one more
+ *   slowed reading that noise could keep under a rate that read short.
  */
 
 /** A part reaches its target when the page runs at least this share of the target slower. */
@@ -122,10 +129,11 @@ export const slowingFactor = (atOneMs: number, atRateMs: number): number =>
  * What to do next for one target, given the rates already tried in order and
  * the slowing read at each: try the target first; accept the first rate whose
  * factor reached the target, unless it overshot (above SLOWING_OVERSHOOT times
- * the target): then step it back once (a rate not read yet, and lower) and keep
- * the lower rate only if its factor reached the target too; otherwise raise the
- * last rate (each step at least one higher, so the search ends), cut to the
- * ceiling, until the ceiling itself has been tried and read short.
+ * the target): then step it back once (to a rate lower than the hit, with no
+ * rate read from it up to the hit) and keep the lower rate only if its factor
+ * reached the target too; otherwise raise the last rate (each step at least one
+ * higher, so the search ends), cut to the ceiling, until the ceiling itself has
+ * been tried and read short.
  */
 export function nextSlowing(target: number, tried: readonly SlowingTry[]): SlowingDecision {
   if (tried.length === 0) return { kind: 'try', rate: target }
@@ -139,8 +147,9 @@ export function nextSlowing(target: number, tried: readonly SlowingTry[]): Slowi
     const stepped = tried[at + 1]
     if (stepped) return reaches(stepped) ? { kind: 'reached', rate: stepped.rate, factor: stepped.factor } : kept
     const back = slowingStepBack(hit.rate)
-    // A rate below the hit that was read already was read short (else it would be the hit): nothing to step back to.
-    return back < hit.rate && !tried.some((t) => t.rate === back) ? { kind: 'try', rate: back } : kept
+    // A rate below the hit that was read already was read short (else it would be the hit), and a step back is no use at or under one:
+    // after the ceiling cut the rate over 1.5 can fall between earlier readings (60 over 1.5 is 40, under the 45 that read short).
+    return back < hit.rate && !tried.some((t) => t.rate >= back && t.rate < hit.rate) ? { kind: 'try', rate: back } : kept
   }
   const ceiling = slowingCeiling(target)
   const top = Math.max(...tried.map((t) => t.rate))

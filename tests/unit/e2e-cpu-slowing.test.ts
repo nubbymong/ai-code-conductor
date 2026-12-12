@@ -41,6 +41,12 @@
  * are wrapped, their bounds unchanged, the evidence goes to the readings under
  * the press's label and into D12's log line.
  *
+ * Lane SNAPD12C (the independent check of that merge, two test-only NITs):
+ *
+ *  - a step back lands only where no rate was read in [the step back, the rate that
+ *    overshot): the ceiling cut makes 60 over 1.5 (40) fall under the 45 that read
+ *    short (target 4: 8 under the 9).
+ *
  * Touches no file but the spec it reads: every reading here is made in memory.
  */
 import { describe, it, expect } from 'vitest'
@@ -291,17 +297,68 @@ describe('the overshoot: an accepted rate above 2 times the target is stepped ba
     expect(search(4, (rate) => rate * 2.25).end).toEqual({ kind: 'reached', rate: 3, factor: 6.75 })
   })
 
-  it('applies to a rate that was raised to, and keeps the one that reached when the step back falls short', () => {
-    // 20 -> 30 -> 45 -> 60 (the ceiling): 50 times at 60, over the 40; 40 is read next and falls short.
-    const { rates, end } = search(20, (rate) => (rate >= 60 ? 50 : 5))
-    expect(rates).toEqual([20, 30, 45, 60, 40])
-    expect(end).toEqual({ kind: 'reached', rate: 60, factor: 50 })
-  })
-
   it('does not read again a rate it has already read short (30 stepped back is 20, read at 9)', () => {
     const { rates, end } = search(20, (rate) => (rate >= 30 ? 45 : 9))
     expect(rates).toEqual([20, 30])
     expect(end).toEqual({ kind: 'reached', rate: 30, factor: 45 })
+  })
+
+  // Lane SNAPD12C: a step back lands only where nothing was read between it and the rate that
+  // overshot. The ceiling cuts the last raise short (20 -> 30 -> 45 -> 67.5 is cut to 60), so the
+  // rate over 1.5 can fall between earlier readings: 60 over 1.5 is 40, below the 45 that read
+  // short. A reading at 40 would add a slowed reading and, with noise, could keep a rate under
+  // one that read short.
+  it('does not step back below a rate that read short: the ceiling cut 20 -> 30 -> 45 -> 60 overshoots, and 60 is kept with no reading at 40', () => {
+    const { rates, end } = search(20, (rate) => (rate >= 60 ? 50 : 5))
+    expect(rates).toEqual([20, 30, 45, 60])
+    expect(end).toEqual({ kind: 'reached', rate: 60, factor: 50 })
+  })
+
+  it('does the same for the 4: 4 -> 6 -> 9 -> 12 (the ceiling) overshoots, and 12 is kept with no reading at 8, below the 9 that read short', () => {
+    const { rates, end } = search(4, (rate) => (rate >= 12 ? 9 : 1))
+    expect(rates).toEqual([4, 6, 9, 12])
+    expect(end).toEqual({ kind: 'reached', rate: 12, factor: 9 })
+  })
+
+  it('asks the same of the readings alone: the overshoot above the ceiling-cut rate is kept, not stepped back', () => {
+    expect(nextSlowing(20, [{ rate: 20, factor: 5 }, { rate: 30, factor: 5 }, { rate: 45, factor: 5 }, { rate: 60, factor: 50 }])).toEqual({ kind: 'reached', rate: 60, factor: 50 })
+    expect(nextSlowing(4, [{ rate: 4, factor: 1 }, { rate: 6, factor: 1 }, { rate: 9, factor: 1 }, { rate: 12, factor: 9 }])).toEqual({ kind: 'reached', rate: 12, factor: 9 })
+  })
+
+  it('still steps back when no rate read lies in [the step back, the rate that overshot): a rate under it does not block it, one at it or above does', () => {
+    // 20 over 1.5 is 13: 10 (read) is under it, so 13 is read.
+    expect(nextSlowing(20, [{ rate: 10, factor: 3 }, { rate: 20, factor: 45 }])).toEqual({ kind: 'try', rate: 13 })
+    // 13 itself was read: not again.
+    expect(nextSlowing(20, [{ rate: 13, factor: 3 }, { rate: 20, factor: 45 }])).toEqual({ kind: 'reached', rate: 20, factor: 45 })
+    // 14 was read, above the 13: the step back would land under it.
+    expect(nextSlowing(20, [{ rate: 14, factor: 3 }, { rate: 20, factor: 45 }])).toEqual({ kind: 'reached', rate: 20, factor: 45 })
+    // 45 over 1.5 is 30, read: kept. 61 over 1.5 is 41, under the 45 that read short: kept; 70 over 1.5 is 47, above it: read.
+    expect(nextSlowing(20, [{ rate: 20, factor: 5 }, { rate: 30, factor: 5 }, { rate: 45, factor: 50 }])).toEqual({ kind: 'reached', rate: 45, factor: 50 })
+    expect(nextSlowing(20, [{ rate: 45, factor: 5 }, { rate: 61, factor: 50 }])).toEqual({ kind: 'reached', rate: 61, factor: 50 })
+    expect(nextSlowing(20, [{ rate: 45, factor: 5 }, { rate: 70, factor: 50 }])).toEqual({ kind: 'try', rate: 47 })
+  })
+
+  it('never reads a rate under one that read short: whatever the page, a step back lies above every rate read before the rate that overshot', () => {
+    // A number from 0 up to 1 that is fixed by the seed and the rate (a hash of both): noise, as a busy runner gives.
+    const noise = (seed: number, rate: number): number => {
+      let t = (Math.imul(seed + 1, 7919) + Math.imul(rate, 104729)) >>> 0
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+    let stepBacks = 0
+    for (const target of [4, 20]) {
+      for (let seed = 0; seed < 4000; seed++) {
+        // A page whose slowing at each rate is a fixed pseudo-random number from 0 to 3 times the target.
+        const { rates } = search(target, (rate) => noise(seed, rate) * 3 * target)
+        const back = rates[rates.length - 1]
+        const hit = rates[rates.length - 2]
+        if (rates.length < 2 || back >= hit) continue
+        stepBacks++
+        expect(rates.slice(0, -2).every((r) => r < back), `target ${target}, seed ${seed}: ${rates.join(', ')}`).toBe(true)
+      }
+    }
+    expect(stepBacks, 'the readings made a step back often enough to say something').toBeGreaterThan(20)
   })
 
   it('does not step back from a rate that has no lower rate (rate 1)', () => {
