@@ -268,12 +268,12 @@ describe('isPtySessionLive: the session has not ended (a stored fact, not "a pro
     expectAt('it landed', true, true, true, 0)
   })
 
-  it('P8, a write error: the process is no longer the session\'s and is not killed, the session stays live, and its exit is still the session\'s end', () => {
+  it('P8, a write error: the run ends (S2.6 H4: killed), the session stays live until its exit, which is the session\'s end', () => {
     const proc = startTerminal()
     proc.writeError = 'EPIPE'
     writePty(id, 'ls\r')
     expectAt('after the write error', true, false, false, 0)
-    expect(proc.kills, 'the process is not killed').toBe(0)
+    expect(proc.kills, 'the process is killed (before S2.6 H4 it was left running)').toBe(1)
     proc.exit(0)
     expectAt('its exit', false, false, false, 1)
   })
@@ -283,7 +283,7 @@ describe('isPtySessionLive: the session has not ended (a stored fact, not "a pro
     proc.resizeError = 'EIO'
     resizePty(id, 100, 30)
     expectAt('after the resize error', true, false, false, 0)
-    expect(proc.kills, 'the process is not killed').toBe(0)
+    expect(proc.kills, 'the process is killed (S2.6 H4)').toBe(1)
     proc.exit(0)
     expectAt('its exit', false, false, false, 1)
   })
