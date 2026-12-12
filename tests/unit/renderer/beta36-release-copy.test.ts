@@ -8,9 +8,9 @@
 //     line, and the way back to beta.35;
 //   - the known issue of a partner on this computer whose shell is slow to
 //     start, tied to the cap and the words in the source;
-//   - the short button dialog's names (a switch under More, Page watch, a Page
-//     button) in the knowledge, the tips, the Feature Guide cards and the
-//     README;
+//   - the short button dialog's names, as the dialog shows them (Send to all
+//     under More, Page watch, a Page button) in the knowledge, the tips, the
+//     Feature Guide cards and the README;
 //   - the README's shot of the far session's button dialog.
 // No word of the second assistant is in this file, for the WP1 gate (the
 // legacy-assistant manifest lists every file that names it).
@@ -81,13 +81,18 @@ describe('a partner on this computer whose shell is slow to start', () => {
 })
 
 describe('the short button dialog, by its own names', () => {
-  it('the switch is Send to every open session, under More', () => {
-    expect(source('src/renderer/lib/commandBroadcast.ts')).toContain('BROADCAST_OPTION_LABEL = \'Send to every open session\'')
-    expect(section('sessions')).toContain('Turn on Send to every open session, under More in its edit dialog')
+  it('the switch is Send to all, under More, by the name the row shows', () => {
+    // The row's visible name; 'Send to every open session' is only the
+    // switch's aria-label, words a user never reads in the dialog.
+    expect(source('src/renderer/components/CommandDialog.tsx')).toContain('<MoreRow name="Send to all"')
+    expect(section('sessions')).toContain('Turn on Send to all, under More in its edit dialog')
     expect(knowledge).not.toContain('Tick Send to every open session')
+    expect(knowledge).not.toContain('Turn on Send to every open session')
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.command-broadcast-shift-click')!
-    expect(tip.variants.primary.body).toContain('turn on **Send to every open session**, under **More**')
-    expect(source('README.md')).toContain('turn on **Send to every open session** under More')
+    expect(tip.variants.primary.body).toContain('turn on **Send to all**, under **More**')
+    expect(tip.variants.primary.body).not.toContain('**Send to every open session**')
+    expect(source('README.md')).toContain('turn on **Send to all** under More')
+    expect(source('README.md')).not.toContain('**Send to every open session**')
   })
 
   it('the Webview Pane card names Page watch, the Page button and the Browser button', () => {
