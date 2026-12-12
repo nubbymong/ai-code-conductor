@@ -282,6 +282,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const barState = useCommandBarStore((s) => s.state)
   const toggleSectionCollapse = useCommandBarStore((s) => s.toggleSection)
   const setOverflow = useCommandBarStore((s) => s.setOverflow)
+  const setCompact = useCommandBarStore((s) => s.setCompact)
   const hideCoreTool = useCommandBarStore((s) => s.hideCoreTool)
   const showCoreTool = useCommandBarStore((s) => s.showCoreTool)
   const setBarCollapsed = useCommandBarStore((s) => s.setBarCollapsed)
@@ -297,6 +298,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const collapsedSectionIds: string[] = Array.isArray(barState?.collapsedSectionIds) ? barState.collapsedSectionIds : []
   const barCollapsed = !!barState?.barCollapsed
   const overflowMode: CommandBarOverflow = barState?.overflow === 'wrap2' ? 'wrap2' : 'fold'
+  // 2.1.3-beta.37 (lane CBC): Compact, each button its symbol in a square
+  // the size of Announce. Off is the bar as it was.
+  const compact = barState?.compact === true
   const hidden = barState?.hiddenCoreTools ?? NO_HIDDEN
   const hiddenHere = useMemo(() => new Set<CoreToolId>([...(hidden.everywhere ?? []), ...((hidden.bySession ?? {})[webviewKey] ?? [])]), [hidden, webviewKey])
 
@@ -1616,6 +1620,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           onAddCommand={caps.isAsk ? undefined : () => { setMenu(null); setShowDialog({ scope: configId ? 'config' : 'global' }) }}
           onAddSection={caps.isAsk ? undefined : () => { setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }); setMenu(null) }}
           onOverflow={(v) => { setMenu(null); setOverflow?.(v) }}
+          compact={compact}
+          onCompact={caps.isAsk ? undefined : (on) => { setMenu(null); setCompact?.(on) }}
           onShowTool={(tool) => { setMenu(null); showCoreTool?.(tool, hidden.everywhere?.includes(tool) ? 'everywhere' : 'session', webviewKey) }}
           onManage={() => { setMenu(null); openSettingsTab('commands') }}
           onHideBar={() => { setMenu(null); setBarCollapsed?.(true) }}

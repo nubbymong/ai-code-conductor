@@ -16,6 +16,10 @@ import { CardConnMark, type CardConn } from '../sidebar/Badges'
 
 const MENU_STYLE: React.CSSProperties = { background: 'var(--surface-overlay)', border: '1px solid var(--border-strong)' }
 
+/** The items the arrow keys walk: plain items and the ticked ones (the bar
+ *  menu's Compact, 2.1.3-beta.37), not a disabled one. */
+const MENU_ITEMS = '[role="menuitem"]:not([aria-disabled="true"]), [role="menuitemcheckbox"]:not([aria-disabled="true"])'
+
 function usePlacement(x: number, y: number, ref: React.RefObject<HTMLDivElement | null>, above = false) {
   const [pos, setPos] = React.useState<{ left: number; top?: number; bottom?: number }>(above ? { left: x, bottom: window.innerHeight - y } : { left: x })
   React.useEffect(() => {
@@ -52,12 +56,12 @@ export function Menu({ x, y, onClose, children, ariaLabel, returnFocusTo, testId
   const pos = usePlacement(x, y, ref, above)
   React.useEffect(() => {
     const el = ref.current
-    const first = el?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')
+    const first = el?.querySelector<HTMLElement>(MENU_ITEMS)
     first?.focus()
     return () => { returnFocusTo?.focus?.() }
   }, [returnFocusTo])
   const onKey = (e: React.KeyboardEvent) => {
-    const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])
+    const items = Array.from(ref.current?.querySelectorAll<HTMLElement>(MENU_ITEMS) ?? [])
     const i = items.indexOf(document.activeElement as HTMLElement)
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() }
     else if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus() }
@@ -98,12 +102,15 @@ export function MenuHeader({ title, sub }: { title: string; sub?: string }) {
   )
 }
 
-export function MenuItem({ onClick, children, danger, disabled, hint, icon, testId, submenu, open, end, uxId }: {
+export function MenuItem({ onClick, children, danger, disabled, hint, icon, testId, submenu, open, end, uxId, checked }: {
   onClick?: () => void; children: React.ReactNode; danger?: boolean; disabled?: boolean; hint?: string
   icon?: React.ReactNode; testId?: string; submenu?: React.ReactNode; open?: boolean
   /** A mark at the row's end, after its hint (the Partner menu's place mark). */
   end?: React.ReactNode
   uxId?: string
+  /** A switch: a ticked item (menuitemcheckbox), its tick at the row's end
+   *  while it is on (the bar menu's Compact, as the sidebar's Compact view). */
+  checked?: boolean
 }) {
   const [hover, setHover] = React.useState(false)
   const showSub = !!submenu && (hover || open)
@@ -111,7 +118,8 @@ export function MenuItem({ onClick, children, danger, disabled, hint, icon, test
     <div className="relative" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <button
         type="button"
-        role="menuitem"
+        role={checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+        aria-checked={checked}
         aria-disabled={disabled || undefined}
         aria-haspopup={submenu ? 'menu' : undefined}
         aria-expanded={submenu ? showSub : undefined}
@@ -131,6 +139,11 @@ export function MenuItem({ onClick, children, danger, disabled, hint, icon, test
         <span className="flex-1 truncate">{children}</span>
         {hint && <span className="ml-3 text-[10.5px] font-mono shrink-0" style={{ color: danger ? 'var(--status-danger)' : 'var(--text-muted)' }}>{hint}</span>}
         {end}
+        {checked !== undefined && (
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="ml-3 shrink-0" aria-hidden style={{ opacity: checked ? 1 : 0, color: 'var(--accent)' }}>
+            <polyline points="20 6 9 17 4 12" />
+          </svg>
+        )}
         {submenu && <span className="ml-2 text-[10px]" style={{ color: 'var(--text-muted)' }}>▸</span>}
       </button>
       {showSub && (
@@ -433,6 +446,9 @@ export function BarMenu(p: {
   /** Absent on the slim Ask bar (#465): it renders no bands, so a command
    *  added from here would be created and never appear — a dead end. */
   onAddCommand?: () => void; onAddSection?: () => void; onOverflow: (v: CommandBarOverflow) => void
+  /** Compact (2.1.3-beta.37): each button its symbol in a square. Absent on
+   *  the slim Ask bar, which draws no command buttons. */
+  compact?: boolean; onCompact?: (on: boolean) => void
   onShowTool: (tool: CoreToolId) => void; onManage: () => void; onHideBar: () => void
   onClose: () => void; returnFocusTo?: HTMLElement | null
 }) {
@@ -443,6 +459,7 @@ export function BarMenu(p: {
       {(p.onAddCommand || p.onAddSection) && <MenuRule />}
       <MenuItem onClick={() => p.onOverflow('fold')} testId="bar-overflow-fold">{p.overflow === 'fold' ? '● ' : '○ '}One row — fold the rest</MenuItem>
       <MenuItem onClick={() => p.onOverflow('wrap2')} testId="bar-overflow-wrap2">{p.overflow === 'wrap2' ? '● ' : '○ '}Two rows, then fold</MenuItem>
+      {p.onCompact && <MenuItem onClick={() => p.onCompact?.(!p.compact)} checked={!!p.compact} testId="bar-compact">Compact</MenuItem>}
       <MenuItem icon={I.eyeoff} testId="bar-show-hidden" disabled={p.hiddenTools.length === 0} hint={p.hiddenTools.length ? String(p.hiddenTools.length) : 'none'} submenu={
         p.hiddenTools.length ? <>{p.hiddenTools.map((t) => <MenuItem key={t.tool} onClick={() => p.onShowTool(t.tool)} testId={`bar-show-${t.tool}`}>Show {t.label}</MenuItem>)}</> : undefined
       }>Show hidden tools</MenuItem>

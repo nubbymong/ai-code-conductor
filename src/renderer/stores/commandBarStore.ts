@@ -37,6 +37,12 @@ export interface CommandBarUiState {
   /** The one-time upgrade review of existing commands ran for this version
    *  (0 = never). See lib/command-upgrade. */
   upgradeReviewVersion: number
+  /** 2.1.3-beta.37 (lane CBC): Compact, from the bar's menu: each command
+   *  button its symbol alone, in a square the size of Announce. Present
+   *  (true) only while it is on: off is the shape the state had before
+   *  Compact existed, so a file that never had it loads and is written back
+   *  as it was. */
+  compact?: true
 }
 
 interface CommandBarStore {
@@ -54,6 +60,8 @@ interface CommandBarStore {
   toggleBar: () => void
   setBarCollapsed: (value: boolean) => void
   setOverflow: (value: CommandBarOverflow) => void
+  /** Compact on or off, written at once. */
+  setCompact: (value: boolean) => void
   hideCoreTool: (tool: CoreToolId, where: 'session' | 'everywhere', sessionId: string) => void
   /** Show a tool again: in one session, or everywhere (clears every hide of it). */
   showCoreTool: (tool: CoreToolId, where: 'session' | 'everywhere', sessionId?: string) => void
@@ -95,6 +103,7 @@ export function coerceCommandBarUi(next: Record<string, unknown> | Partial<Comma
     overflow: n.overflow === 'wrap2' ? 'wrap2' : 'fold',
     hiddenCoreTools: { everywhere: toolList(hidden.everywhere), bySession },
     upgradeReviewVersion: typeof n.upgradeReviewVersion === 'number' && Number.isFinite(n.upgradeReviewVersion) ? n.upgradeReviewVersion : 0,
+    ...(n.compact === true ? { compact: true as const } : {}),
   }
 }
 
@@ -142,6 +151,15 @@ export const useCommandBarStore = create<CommandBarStore>((set, get) => ({
     set((s) => {
       if (s.state.overflow === value) return s
       const nextState = { ...s.state, overflow: value }
+      saveConfigNow('commandBarUi', nextState)
+      return { state: nextState }
+    }),
+
+  setCompact: (value) =>
+    set((s) => {
+      if ((s.state.compact === true) === value) return s
+      const { compact: _was, ...rest } = s.state
+      const nextState: CommandBarUiState = value ? { ...rest, compact: true } : rest
       saveConfigNow('commandBarUi', nextState)
       return { state: nextState }
     }),
