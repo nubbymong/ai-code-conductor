@@ -28,13 +28,15 @@
  *
  * A tab is one thing (the reviewer of aicc_planning#473):
  *  - a partner terminal lost on its own starts again by its own view alone
- *    (restartPartnerNow `alone`: its own key), so the session's view and its
+ *    (restartPartnerNow: its own place's key), so the session's view and its
  *    scrollback stay, shown or not;
  *  - a session terminal that starts again leaves a partner terminal that
  *    still runs running, and its view with its output (keepPartner: only the
  *    session's own view is mounted again, sessionGeneration), and when the
  *    partner was lost too before that start, the one Restart of the tab
- *    starts both;
+ *    starts both (only a tab on this computer waits for its conversation to
+ *    be read: a session on another machine starts again at once, keeping both
+ *    its partners, and each one that is lost starts alone after it);
  *  - the session's spawn tracker stays set from its exit to the Restart's own
  *    kill, so a view mounted in between adopts instead of starting a second
  *    time with no conversation and no account (TerminalView markExited).
@@ -105,7 +107,7 @@ function appDeps(): LostTerminalDeps {
       return t && typeof t.uuid === 'string' && t.uuid && typeof t.cwd === 'string' && t.cwd ? { uuid: t.uuid, cwd: t.cwd } : null
     },
     restartSession: (session, overrides, options) => restartSessionNow(session, overrides, options),
-    restartPartner: (session, place) => restartPartnerNow(session, undefined, { alone: true, place }),
+    restartPartner: (session, place) => restartPartnerNow(session, undefined, { place }),
     clearSpawned: (id) => clearSpawned(id),
     now: () => Date.now(),
   }
@@ -223,7 +225,10 @@ async function startSessionAgain(ptyId: string, pending: PendingTab, deps: LostT
   // A partner lost meanwhile is started by the same Restart (its process is
   // ended with the session's, and both views mount again); one that runs is
   // left running. This computer's partner lost meanwhile, while its
-  // machine's runs on, starts alone after it, by its own view.
+  // machine's runs on, starts alone after it, by its own view. (Only a tab on
+  // this computer waits here, for its conversation to be read: a session on
+  // another machine starts again at once, with the partners it has kept, so
+  // this computer's shell that runs is never ended with it.)
   if (deps.restartSession(live, overrides, { pickConversation, keepPartner: !pending.withPartner })) {
     if (pending.withHere && !pending.withPartner) startPartnerAgain(hereId, ptyId, deps)
     return

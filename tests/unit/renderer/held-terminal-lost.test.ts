@@ -72,7 +72,7 @@ function heldTargets(): { answer: () => void } {
 
 beforeEach(() => {
   _resetLostTerminalsForTest()
-  for (const id of ['tab-a', 'tab-a-partner', 'tab-b', 'tab-c', 'tab-t']) clearSpawned(id)
+  for (const id of ['tab-a', 'tab-a-partner', 'tab-a-partner-here', 'tab-b', 'tab-c', 'tab-t']) clearSpawned(id)
   kill.mockClear()
   getResumeTarget.mockReset()
   getResumeTarget.mockImplementation(async (id: string) => targets[id] ?? null)
@@ -378,6 +378,60 @@ describe('this computer\'s partner of a tab on another machine', () => {
     await settle()
     expect(deps.restartSession.mock.calls.map((c) => c[2])).toEqual([{ pickConversation: false, keepPartner: true }])
     expect(deps.restartPartner.mock.calls.map((c) => [c[0].id, c[1]])).toEqual([['tab-a', 'here']])
+  })
+
+  // A session on another machine has two partners, and its start waits for no
+  // conversation to be read (only a tab on this computer does), so a partner lost
+  // along with it is never "pending" with it: the session starts at once, keeping
+  // both partners, and each partner that is lost starts alone. This computer's
+  // shell that runs is never ended for the sake of the machine's (a review of
+  // the first build asked; it holds, and these pin it).
+  const FAR = { sessionType: 'ssh', sshConfig: { host: 'box', port: 22, username: 'u', remotePath: '/srv' } }
+
+  it('on a session on another machine, the session starts at once keeping both partners, and the machine\'s partner lost with it starts alone after it, as this computer\'s does', async () => {
+    useSessionStore.setState({ sessions: [tab('tab-a', FAR), tab('tab-b')], activeSessionId: 'tab-a' })
+    const read = heldTargets()
+    const deps = depsWith()
+    heldTerminalLost('tab-a', deps)
+    heldTerminalLost('tab-a-partner', deps)
+    heldTerminalLost('tab-a-partner-here', deps)
+    read.answer()
+    await settle()
+    expect(deps.restartSession.mock.calls.map((c) => (c[2] as { keepPartner: boolean }).keepPartner)).toEqual([true])
+    expect(deps.restartPartner.mock.calls.map((c) => [c[0].id, c[1]])).toEqual([['tab-a', 'session'], ['tab-a', 'here']])
+  })
+
+  it('on a session on this computer the partner lost with it is still started by the one Restart of the tab', async () => {
+    const read = heldTargets()
+    const deps = depsWith()
+    heldTerminalLost('tab-a', deps)
+    heldTerminalLost('tab-a-partner', deps)
+    read.answer()
+    await settle()
+    expect(deps.restartSession.mock.calls.map((c) => (c[2] as { keepPartner: boolean }).keepPartner)).toEqual([false])
+    expect(deps.restartPartner).not.toHaveBeenCalled()
+  })
+
+  it('the real stores: this computer\'s partner that runs is never ended nor mounted again, whichever of the others were lost; the machine\'s partner starts by its own count', async () => {
+    useSessionStore.setState({ sessions: [tab('tab-a', FAR), tab('tab-b')], activeSessionId: 'tab-a' })
+    const read = heldTargets()
+    markSpawned('tab-a')
+    markSpawned('tab-a-partner')
+    markSpawned('tab-a-partner-here')
+    const before = createdAt('tab-a')
+    heldTerminalLost('tab-a')
+    heldTerminalLost('tab-a-partner')
+    read.answer()
+    await settle()
+    // The session's terminal and the machine's partner are ended as a Restart's; this computer's is not.
+    expect(kill.mock.calls).toEqual([['tab-a', 'restart'], ['tab-a-partner', 'restart']])
+    expect(hasSpawned('tab-a-partner-here')).toBe(true)
+    // Its view is not mounted again: the tab's key and its own count did not move.
+    expect(createdAt('tab-a')).toBe(before)
+    expect(session('tab-a')).not.toHaveProperty('herePartnerGeneration')
+    // The machine's partner starts by its own count; the session's view by its own.
+    expect(session('tab-a')).toMatchObject({ partnerGeneration: 1, sessionGeneration: 1 })
+    expect(takeLostExit('tab-a-partner')).toEqual({ restarting: true })
   })
 
   it('a refused session Restart while both partners were lost with it: each starts by its own view instead', async () => {

@@ -47,7 +47,7 @@ function appDeps(): HelperUpdateDeps {
   return {
     getSession: (id) => useSessionStore.getState().getSession(id),
     restartSession: (session) => restartSessionNow(session, undefined, { keepPartner: true }),
-    restartPartner: (session, place) => restartPartnerNow(session, undefined, { alone: true, place }),
+    restartPartner: (session, place) => restartPartnerNow(session, undefined, { place }),
   }
 }
 

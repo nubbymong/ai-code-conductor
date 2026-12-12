@@ -220,8 +220,7 @@ describe('the SSH overlay\'s Retry in a partner pane (#86)', () => {
     await mount({ sessionId: 's-2-partner', configId: 'cfg', shellOnly: true, ssh: SSH })
     const last = restartCalls[restartCalls.length - 1]
     expect(last.session?.id).toBe('s-2')
-    // The partner in view, by its place (Command buttons v1): the session's machine's.
-    expect(last.isShowingPartner).toBe('session')
+    expect(last.isShowingPartner).toBe(true)
     const overlay = overlays[overlays.length - 1]
     expect(overlay).toBeTruthy()
     expect(overlay.onRetry).toBe(last.restart)

@@ -200,7 +200,7 @@ function raiseDisconnected(ptyId: string, sentence: string): void {
   const reconnect = () => {
     const live = useSessionStore.getState().getSession(tabId)
     if (!live) return
-    if (partnerOf !== null) restartPartnerNow(live, undefined, { alone: true, place: partnerPlaceOfPtyId(ptyId) ?? 'session' })
+    if (partnerOf !== null) restartPartnerNow(live, undefined, { place: partnerPlaceOfPtyId(ptyId) ?? 'session' })
     else restartSessionNow(live, undefined, { keepPartner: true })
   }
   usePasteHintStore.getState().notify(tabId, {
@@ -399,7 +399,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   const partnerOf = ssh ? parentOfPartnerPtyId(sessionId) : null
   const hasPartnerParent = useSessionStore((s) => partnerOf !== null && s.sessions.some((sess) => sess.id === partnerOf))
   const partnerParent = hasPartnerParent ? useSessionStore.getState().sessions.find((sess) => sess.id === partnerOf) : undefined
-  const { restart: sshRestart } = useRestartSession(session ?? partnerParent, !session && !!partnerParent ? (partnerPlaceOfPtyId(sessionId) ?? 'session') : false)
+  const { restart: sshRestart } = useRestartSession(session ?? partnerParent, !session && !!partnerParent)
 
   // Extracted hooks
   useStatuslineSubscription(sessionId)
