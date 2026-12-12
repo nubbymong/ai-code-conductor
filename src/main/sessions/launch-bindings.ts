@@ -114,7 +114,6 @@ export interface CodexHooks { hookFile: CodexHookFile | null; tokenMinted: boole
  *  bindings read and write, handed over once when it loads. Each is
  *  pty-manager.ts's own; this module keeps no record of its own. */
 export interface LaunchBindingPorts {
-  ptySessions: ReadonlyMap<string, { ptyProcess: pty.IPty }>
   takenCodexLeases: WeakSet<AccountLease>
   indexedRuns: Map<string, { configId?: string; provider: ProviderId }>
   notIndexedSessions: Map<string, { since: number; provider: ProviderId }>

@@ -698,7 +698,6 @@ export interface LifecycleRunPart { readonly id: ProviderId; readonly part: unkn
  *  move with the local cutover. Handed to the object, never imported by it,
  *  so no package reaches pty-manager.ts or the launch bindings. */
 export interface LifecycleCore {
-  readonly ptySessions: ReadonlyMap<string, { ptyProcess: IPty }>
   readonly notIndexedSessions: Map<string, { since: number; provider: ProviderId }>
   readonly claudeTranscripts: Pick<Map<string, string>, 'delete' | 'get'>
   noteGatewayToken(sessionId: string, codex: boolean): void
@@ -780,7 +779,7 @@ export interface LocalLaunchStarted {
  *  moved here unchanged, its spawn included), so it owes what the PTY
  *  manager's own branches do for a session: the terminal started through
  *  `core.spawnAgentPty`; its data sent to the window on `pty:data:<session id>`
- *  only while `core.ptySessions` holds this terminal for the session, counted
+ *  only while this terminal is the session's (`core.isCurrentProcess`), counted
  *  by the PTY integrity monitor and fed to the Watchdog first; what its run
  *  needs bound (its lifecycle object's `bind`); and, for a launch it refuses
  *  or that fails, a throw having started nothing, or having ended what it

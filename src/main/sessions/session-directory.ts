@@ -386,22 +386,9 @@ export function isLiveOrStarting(id: string): boolean {
   return !!r && (r.run !== null || r.starting !== null)
 }
 
-/** The current run of each tab, by its id, in the shape of the map it
- *  replaces (pty-manager.ts's ptySessions): read-only, for the four
- *  comparisons outside pty-manager.ts (the two providers' take-overs, the
- *  second provider's local launch, and the launch bindings' pane), until
- *  S2.7 hands them isCurrent. */
-export const runsById: ReadonlyMap<string, Run> = {
-  get: (id) => records.get(id)?.run ?? undefined,
-  has: (id) => !!records.get(id)?.run,
-  get size() { return currentRuns().length },
-  forEach: (fn, thisArg) => { byId().forEach(fn, thisArg) },
-  entries: () => byId().entries(),
-  keys: () => byId().keys(),
-  values: () => byId().values(),
-  [Symbol.iterator]: () => byId().entries(),
-}
-function byId(): Map<string, Run> { return new Map(currentRuns().map((run) => [run.session.id, run])) }
+// S2.7, second part: the read-only view of the current runs by id (runsById, in the shape of pty-manager.ts's old
+// ptySessions) is gone: its four comparisons outside pty-manager.ts (the two providers' take-overs, the second
+// provider's local launch and the launch bindings' pane) each ask isCurrentProcess.
 
 // ---------------------------------------------------------------------------
 // Writing: pty-manager.ts (the run, the pending start, the Restart mark).
