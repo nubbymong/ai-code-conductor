@@ -111,3 +111,33 @@ these it was:
 
 A red after the longer wait is not by itself proof of lost: the outcome in the error says which. Not
 changed here: the product code that makes the press.
+
+### 2026-12-12 -- lane SNAPD12C: two test-only NITs from the independent check of the merge (056bb2d27)
+
+Lane SNAPD12C (branch fix/b36-snap-d12-nits, base 056bb2d27, CI run 48974118396 green on the merge).
+Test only: no product code, no wait bound changed (OVERLAY_MS, CANCEL_MS, TAB_MS, LAUNCH_MS and
+PRESS_TEST_MS are the same numbers; a red wait still always fails the test with its own error).
+
+- The look after a red overlay wait was not bounded by the time the test had left. overlayWaitFailed
+  looked on 5 s, read a check still running (up to 2 s) and made two evidence reads (up to 2 s each):
+  up to 11 s. A red in the pictures stage of a 30 s press test (two 10 s waits) could pass the test's
+  timeout, and Playwright then reported only "Test timeout of 30000ms exceeded", the evidence and the
+  wait's own error lost. redWaitLookOnMs (helpers/cpu-slowing.ts) gives the look as 5 s cut to the time
+  left once the three reads and a 1 s margin are paid for (7 s), none when less is left; a test with no
+  timeout keeps the whole look. The spec knows when the test began (a file-level beforeEach) and passes
+  test.info().timeout and the time run. The reads keep their 2 s bound. The record's lookOnMs and the
+  error's first line carry the look that was made, and say so when none was. Only the look gives way: a
+  red with under about 5 s left in the test (the two reads alone) can still meet the test's own
+  timeout. On the one-display CI runner a press test's red in the pictures stage leaves 9.9 s, so it
+  gets a look of 2.9 s and its reads.
+- The step back could land under a rate that read short. After the ceiling cut the rate over 1.5 falls
+  between earlier readings: 20, 30, 45, 60 (cut from 68) overshooting stepped back to 40, under the 45
+  that read short; target 4 read 4, 6, 9, 12 and stepped back to 8, under the 9. One more slowed
+  reading, and noise could keep a rate below one that read short. nextSlowing now steps back only when no
+  rate in [back, hit) was read, so both paths keep the rate that overshot with no extra reading; a first
+  hit with nothing read near it still steps back as before.
+
+Proof: tests/unit/e2e-cpu-slowing.test.ts, 107 of 107 pass. Against the base helper and spec, 19 of its
+cases failed (5 for the step back: the ceiling-cut path, its target-4 twin, the readings alone, the
+range's edges and 1 property over 8000 noisy searches; 8 for the look's arithmetic; 1 for its wording; 5
+for the spec's source). The e2e itself runs only in CI.
