@@ -44,7 +44,7 @@ import type { IPty } from 'node-pty'
 import { logWarn } from '../debug-logger'
 import { processGone } from '../process-alive'
 import { walkGrace, walkKeys, walkProcessGone, type ProcessGoneCalls } from './release-table'
-import { awaitRunEnd, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, takeRunKeys, type EndLease, type ProcessEnd, type Run } from './session-directory'
+import { awaitRunEnd, heldKeys, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, takeRunKeys, type EndLease, type ProcessEnd, type Run } from './session-directory'
 
 /** A killed process's end is waited for this long when its exit is never
  *  reported (node-pty closes the pseudo-console, then kills its processes; on
@@ -138,8 +138,11 @@ function confirmGone(end: ProcessEnd, asked: number): void {
     return
   }
   if (asked >= GONE_RECHECKS) {
-    const held = end.run.session.sessionScope?.held() ?? []
-    logWarn(`[pty] Session ${end.run.session.id}: its process ${pid} is still there ${Math.round((EXIT_GRACE_MS + asked * GONE_RECHECK_MS) / 60_000)} min after its kill, its exit never reported; the session's end waits for it, held until then: ${held.length > 0 ? held.join(', ') : 'nothing in its scope'}`)
+    // What its session's end will let go of: the keys its runs hold (the session-end rows by id hold the rest), and its scope.
+    const id = end.run.session.id
+    const keys = heldKeys(id)
+    const scope = end.run.session.sessionScope?.held() ?? []
+    logWarn(`[pty] Session ${id}: its process ${pid} is still there ${Math.round((EXIT_GRACE_MS + asked * GONE_RECHECK_MS) / 60_000)} min after its kill, its exit never reported; the session's end waits for it, held until then: keys ${keys.length > 0 ? keys.join(', ') : 'none'}; in its scope ${scope.length > 0 ? scope.join(', ') : 'nothing'}`)
     return
   }
   const timer = setTimeout(() => confirmGone(end, asked + 1), GONE_RECHECK_MS)

@@ -599,6 +599,8 @@ export function keyHeldByNewer(run: Run, key: RunKey): boolean {
   const held = (run.session as Slots).keys.get(key)
   return held !== undefined && held.seq > run.seq
 }
+/** S2.6 H2: the keys the tab's runs still hold in its key table (for the line a process that never ends writes). */
+export function heldKeys(id: string): RunKey[] { return [...(records.get(id)?.keys.keys() ?? [])] }
 /** S2.6 H1: the keys `run` still holds, taken out of the table, with the release each claim gave (process-gone.ts lets
  *  go of them when the run's process is gone and its session goes on). */
 export function takeRunKeys(run: Run): Array<[RunKey, () => void]> {

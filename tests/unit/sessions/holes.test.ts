@@ -222,7 +222,7 @@ vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => nul
 
 const { spawnPty, killPty, killAllPty, isSessionWritable, writePty, resizePty } = await import('../../../src/main/pty-manager')
 const { currentRun, endingRuns, session } = await import('../../../src/main/sessions/session-directory')
-const { RELEASE_ROWS } = await import('../../../src/main/sessions/release-table')
+const { RELEASE_ROWS, RUN_KEYS } = await import('../../../src/main/sessions/release-table')
 const { isPtySessionLive } = await import('../../../src/main/session-registry')
 const { isSessionLiveOrStarting } = await import('../../../src/main/pty-manager')
 const { ptyDataChannel } = await import('../../../src/shared/ipc-channels')
@@ -518,6 +518,7 @@ describe('H2: a killed process whose exit is never reported: the session ends at
     const lines = h.journal.slice(from).filter((l) => l.startsWith('warn ') && l.includes(id))
     expect(lines, 'one line').toHaveLength(1)
     expect(lines[0], 'it names its process and what stays held').toMatch(new RegExp(`${pidOf(run)}.*held`))
+    for (const key of RUN_KEYS) expect(lines[0], `it names the key ${key} its run still holds`).toContain(key)
     ended(id, run, 'agent', 0)
     expect(vi.getTimerCount(), 'no timer of it is left').toBe(0)
     // Its exit, if it ever comes, is the session's end.
