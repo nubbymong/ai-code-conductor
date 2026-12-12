@@ -25,7 +25,9 @@ Start picker on A (or the primary), not B.
   start through the session helper with the machine's device id. A restored tab's first start
   and a kept tab's re-attach only fill an empty entry (seedOnly), so Multi Spawn's copy started
   or switched last wins. A terminal only tab, Ask Conductor, a start with no config, a sign-in
-  tab, a start on a machine's own sign-in and the usual SSH path write nothing.
+  tab, a start on a machine's own sign-in and the usual SSH path write nothing. Nor does a start
+  that names a registry provider's default only to carry its acknowledgement: the spawn says so
+  (`accountFromDefault: true`) and the record leaves it out (round 3).
 - Seed: the session:load handler's text is unchanged (two tests pin it); instead index.ts wraps
   the durability core's `loadNewest` once with `seedConfigAccountsOnLoad`
   (`sessionDurability.loadNewest = seedConfigAccountsOnLoad(...)`), so the state session:load
@@ -59,6 +61,14 @@ Start picker on A (or the primary), not B.
   `src/main/ipc/pty-handlers.ts` and `src/main/remote-helper/index.ts` only note what was
   launched (the config id, the provider, the account named and whether it is a seed; on This
   computer also the tab's id), after the launch is taken, inside a try.
+- `pty:spawn` gains one optional field, `accountFromDefault` (`spawnOptionsSchema` and the
+  handler's type in `src/main/ipc/pty-handlers.ts`, the bridge's type in `src/preload/index.ts`;
+  set by `launchStep` in `src/renderer/utils/launchAccount.ts` only when `resolveLaunchAccount`
+  named the provider default for its acknowledgement). Checked as a strict boolean (any other
+  value is refused at the door with the request); only `true` counts, and its one effect is
+  that the config-account note gets no registry account for that start. The account named, the
+  acknowledgement check, the lease, argv and env are unchanged. A compromised renderer could
+  use it only to keep a start out of the record (which the forget channel already allows).
 - `src/main/ipc/config-handlers.ts`: the `onConfigsSaved` hook's type changes from
   `() => void` to `(configs: unknown[]) => void`, and it is handed the list just saved (already
   checked by `isValidConfigsPayload`); index.ts passes it to `forgetConfigsNotIn`. The save, its
@@ -95,8 +105,8 @@ Start picker on A (or the primary), not B.
   own account, which main then wrote over the record. The store now asks for the machines once
   (`useHostAccountsStore.load()`: their last reads, no exec) as soon as the record names one.
 - MINOR 1 (an unbound registry provider's config whose default needs an acknowledgement is
-  recorded on that default): kept as built, written into ADR-041 as decided exception 8;
-  separating it needs a new spawn field (ADR-009) in files outside this phase: the owner's call.
+  recorded on that default): kept as built in round 1, as ADR-041's exception 8; decided and
+  built in round 3 (below).
 - MINOR 2: with Ask each time, a restored tab on This computer started on another account than
   its saved tab named was taken as a seed. The seed keeps each saved This computer tab's account
   in memory, `spawnSession` passes the tab's id, and such a start writes as a choice. This
@@ -123,6 +133,26 @@ Start picker on A (or the primary), not B.
   regression tests, both red at the round 1 tip: the helper re-attach in
   `config-accounts-machine.test.ts`, and the record's own rule in `config-accounts.test.ts`.
 
+### Round 3 (the review's MINOR 1, decided)
+
+- The orchestrator decided round 1's MINOR 1 on 12 Dec 2026 under the owner's scope grant:
+  take the review's first option, not the recorded exception. A start that names the provider
+  default only to carry its acknowledgement now says so on the spawn (`accountFromDefault:
+  true`, set by the renderer's launch step only when `resolveLaunchAccount` had no bound
+  account), and `spawnSession` hands the record no registry account for it. The config goes on
+  following the default: after the default moves, its next fresh start names the new default.
+  A start bound to an account still writes. The acknowledgement still covers one launch only.
+  ADR-041 decision 8 says the decision and why.
+- Tests, red at the round 2 tip (6 of 163 in the three files): the record stays empty on such a
+  start and the next fresh start after the default moves takes the new default
+  (`config-accounts-launch.test.ts`, through the real `pty:spawn` handler, the real record and
+  the renderer's real launch step and record read), a non-boolean marker is refused at the door;
+  the launch step marks the default's start, asked or not (`launch-account.test.ts`, two); the
+  view's spawn carries the marker and a Restart asks again (`terminalview-account-launch.test.tsx`).
+  Guards green at that tip and red under their mutants: a marker of `false` is no marker; a
+  bound start is never marked and still writes; the marker changes nothing else of the launch
+  and does not reach a profile start's note; the marker never carries the acknowledgement.
+
 ### Open
 
 - A start through the session helper notes its account when the tab opens there, before the
@@ -130,6 +160,5 @@ Start picker on A (or the primary), not B.
   signed in there, for example) has still written its entry. Its next start asks again there.
 - The owner's Windows check on the released beta: start on A, Switch account to B, end the app,
   Don't open, start the config: B is preselected.
-- The owner's call on ADR-041's decided exception 8: whether a start that names a registry
-  provider's default only to carry its acknowledgement should be told apart (a new spawn field,
-  an ADR-009 surface) or stay recorded as built.
+- ADR-041 decision 8 was decided under the owner's scope grant (round 3); the owner may reverse
+  it on return.

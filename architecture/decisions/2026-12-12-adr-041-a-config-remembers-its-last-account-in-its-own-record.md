@@ -37,8 +37,9 @@ cleaned up with the tabs, so it cannot carry the answer either.
    launch, and a start through the session helper once its tab is open there.
    A Switch account's restart is such a start, so the record follows the
    switch. A terminal only tab, Ask Conductor, a sign-in tab, a start on a
-   machine's own sign-in and the usual SSH path write nothing. No renderer
-   channel sets an entry.
+   machine's own sign-in and the usual SSH path write nothing, and neither does
+   a start that names the provider default only to carry its acknowledgement
+   (decision 8). No renderer channel sets an entry.
 3. **The copy started or switched last wins (Multi Spawn).** A restored tab's
    first start and a kept tab's re-attach only fill a key that has no entry,
    so a restore never overwrites a later choice. Through the session helper,
@@ -85,17 +86,34 @@ cleaned up with the tabs, so it cannot carry the answer either.
    never written over until a read succeeds; a write happens only on a change;
    the record never stops or changes a launch.
 
-8. **A decided exception to "only a start that names its account".** A
-   registry provider's config that stores no account follows the provider
-   default, and its start names nothing, so nothing is written. When that
-   default needs an acknowledgement, the launch names the default only to
-   carry the acknowledgement (an acknowledgement counts only with the id it
-   names: `resolveLaunchAccount`, src/renderer/utils/launchAccount.ts). Main
-   cannot tell that start from one bound to the same account, so it is
-   recorded, and the config then starts on that account even after the
-   default moves, until an account is picked in its dialog. Telling the two
-   apart needs a new field on the spawn request (an ADR-009 surface, in files
-   outside this phase), so it is left to the owner.
+8. **A start on the provider default is no choice, also when it needs an
+   acknowledgement.** A registry provider's config that stores no account
+   follows the provider default, and its start names nothing, so nothing is
+   written. When that default needs an acknowledgement, the launch names the
+   default all the same, only to carry the acknowledgement (an acknowledgement
+   counts only with the id it names: `resolveLaunchAccount`,
+   src/renderer/utils/launchAccount.ts), and main could not tell that start
+   from one bound to the same account. Recorded, it pinned the config to that
+   account: after the default moved, the config still started on the old one
+   and asked for its acknowledgement, so what the config ran on followed an
+   acknowledgement rule, not a choice. Such a start now says what it is: the
+   renderer's launch step sets the spawn field `accountFromDefault: true`
+   when `resolveLaunchAccount` had no bound account and named the default,
+   and main hands the record no registry account for that start. The config
+   goes on following the default, whichever account that is at its next
+   start, exactly as when the default needs nothing. The acknowledgement still
+   covers its one launch only (the confirm is asked again at the next).
+   The field is a new `pty:spawn` input, an ADR-009 surface: main checks it
+   as a strict boolean (any other value is refused at the door with the
+   request, as for every boolean field there), acts only on `true`, and its
+   one effect is that the record leaves that account out. The account named,
+   the acknowledgement check, the lease, argv and env are the same with or
+   without it. A compromised renderer can use it only to keep a start out of
+   the record, which the forget channel already allows.
+   Decided by the orchestrator on 12 Dec 2026 under the owner's scope grant
+   ("you can decide scope you knwo the score."), taking the review's first
+   option over keeping the start recorded as an exception; the owner may
+   reverse it.
 
 ## Consequences
 
@@ -105,7 +123,9 @@ cleaned up with the tabs, so it cannot carry the answer either.
   the dialog's pick sets. Editing a Codex config shows the recorded account; an
   untouched save keeps what is stored.
 - Three IPC channels (the list, the forget request, the push), behind the
-  trusted-sender check: an ADR-009 surface for the round before stable. The
+  trusted-sender check, and one optional `pty:spawn` field
+  (`accountFromDefault`, decision 8): ADR-009 surfaces for the round before
+  stable. The
   launch's own checks in main are unchanged and still refuse an inactive,
   archived or blocked account.
 - A start through the session helper notes its account when its tab opens on
