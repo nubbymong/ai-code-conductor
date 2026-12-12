@@ -247,8 +247,8 @@ export interface SessionRecord {
    *  replaced (`ending`), put here by dropRun and adoptRun.
    *  Each goes when its process's exit is walked (process-gone.ts, runGone),
    *  not at its grace: a process still there is still ending (S2.6 H2: the
-   *  grace asks whether it is gone, and reaches its exit point if so). The
-   *  record is kept while one is here. */
+   *  grace asks whether it is gone, and if so reaches its exit point and the
+   *  run goes from here then). The record is kept while one is here. */
   readonly ending: ReadonlySet<Run>
   /** The killed run whose end a Switch account's carry waits for, the newest
    *  such kill's (a kill that held an account lease), with that wait's own

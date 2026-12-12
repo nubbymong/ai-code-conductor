@@ -25,14 +25,16 @@
  * The walked exit also tells the session directory (runGone): the run's
  * `ended` is true, and a run that is not its session's any more leaves its
  * record's `ending`. The grace makes the run's `ended` false; the run stays
- * ending until its exit is walked.
+ * ending until its exit is walked, or until the process table says it is gone
+ * (S2.6 H2, below).
  *
  * S2.6 H2: every killed run has a grace, and at it, when its session's exit
  * point is armed and its exit was not walked, the process table is asked
  * (process-alive.ts, signal 0). Gone: the exit point is reached now, with no
  * exit code (the session's end, or a stale or parked exit, as at an exit).
  * Still there: asked again every GONE_RECHECK_MS, GONE_RECHECKS times, then
- * one line names what stays held until its exit. A pid of 0 (a helper tab's
+ * one line names what stays held until its exit. Gone, the run leaves its
+ * record's `ending` then (runGone), as at a walked exit. A pid of 0 (a helper tab's
  * terminal) is not asked: its holder reports its end, with its own limit.
  *
  * Names no provider. Imports the release table, the directory, the process
@@ -117,15 +119,22 @@ function armGrace(end: ProcessEnd): void {
 }
 
 /** S2.6 H2: whether a killed process whose exit was not walked is gone, asked at its grace and then `GONE_RECHECKS` times
- *  more. Gone: its session's exit point is reached now, with no exit code, once. */
+ *  more. Gone: its session's exit point is reached now, with no exit code, once, and the run leaves its record's
+ *  `ending` (its process is gone; an exit reported later walks the process-gone rows only), so the record goes when
+ *  nothing else holds it. */
 function confirmGone(end: ProcessEnd, asked: number): void {
   end.recheck = null
   if (end.gone || end.sessionEnded || !end.sessionExit || !end.run) return
   const pid = end.proc.pid
   if (!pid) return
   if (processGone(pid)) {
+    const run = end.run
     end.sessionEnded = true
-    end.sessionExit(undefined as unknown as number) // an exit code not known, as node-pty can report one
+    try {
+      end.sessionExit(undefined as unknown as number) // an exit code not known, as node-pty can report one
+    } finally {
+      runGone(run)
+    }
     return
   }
   if (asked >= GONE_RECHECKS) {

@@ -47,6 +47,8 @@ const h = vi.hoisted(() => {
     otherChildren: [] as string[],
     nextPid: 6_000_001,
     byPid: new Map<number, StandIn>(),
+    /** S2.6 H2: killed stand-ins the process table still has (any other killed one is gone by it). */
+    stillThere: new Set<StandIn>(),
     /** An id whose metadata write throws after its run was adopted, before its exit point is armed (plan 1.5 H3). */
     throwMetaFor: '',
     push(name: string): void { state.probe?.(); state.journal.push(name) },
@@ -76,7 +78,7 @@ const h = vi.hoisted(() => {
   return state
 })
 
-vi.mock('../../../src/main/process-alive', () => ({ processGone: (pid: unknown) => { const rec = typeof pid === 'number' ? h.byPid.get(pid) : undefined; return rec ? rec.kills > 0 : false } }))
+vi.mock('../../../src/main/process-alive', () => ({ processGone: (pid: unknown) => { const rec = typeof pid === 'number' ? h.byPid.get(pid) : undefined; return rec ? rec.kills > 0 && !h.stillThere.has(rec) : false } }))
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 vi.mock('electron', () => ({
   BrowserWindow: Object.assign(class {}, { getAllWindows: () => [], fromWebContents: () => null }),
@@ -330,6 +332,7 @@ afterEach(() => {
   h.probe = null
   h.throwMetaFor = ''
   h.closed.length = 0
+  h.stillThere.clear()
   killAllPty()
   for (const r of h.runs) r.exit(0)
   h.runs.length = 0
@@ -563,11 +566,12 @@ describe('what waits on a run\'s end stays until its exit (the review of S2.5.2)
     }
   })
 
-  it('a killed run whose exit is never reported: its ended is false at its grace, and it stays ending until its exit', async () => {
+  it('a killed run whose exit is never reported and whose process is still there: its ended is false at its grace, and it stays ending until its exit', async () => {
     vi.useFakeTimers()
     const id = sid('ending-grace')
     const tab = await start('Claude Code', id)
     const run = currentRun(id)!
+    h.stillThere.add(tab.stand)
     ipcKill(id)
     await vi.advanceTimersByTimeAsync(GRACE)
     expect(await settledWith(run.ended)).toBe(false)
@@ -575,6 +579,22 @@ describe('what waits on a run\'s end stays until its exit (the review of S2.5.2)
     expect(session(id)).toBeDefined()
     tab.stand.exit(0)
     expect(endingRuns(id)).toEqual([])
+    expect(session(id)).toBeUndefined()
+  })
+
+  it('a killed run whose exit is never reported, gone by the process table at its grace (S2.6 H2): it leaves ending then, and the record goes', async () => {
+    vi.useFakeTimers()
+    const id = sid('gone-grace')
+    const tab = await start('Claude Code', id)
+    const run = currentRun(id)!
+    ipcKill(id)
+    await vi.advanceTimersByTimeAsync(GRACE)
+    expect(await settledWith(run.ended), 'its exit was not reported').toBe(false)
+    expect(run.phase).toBe('ended')
+    expect(endingRuns(id), 'its process is gone').toEqual([])
+    expect(session(id), 'the session ended and nothing of it is ending: the record went').toBeUndefined()
+    // An exit reported later walks the process-gone rows only, and changes nothing here.
+    tab.stand.exit(0)
     expect(session(id)).toBeUndefined()
   })
 
