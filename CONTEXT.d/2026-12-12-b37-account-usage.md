@@ -61,8 +61,14 @@ ADR-042.
 
 ### Open
 
-- The first review round (spec and quality, by another agent) found two MAJOR, four MINOR and
-  four NIT findings; all were fixed in a round on top. Its re-review is owed.
+- Review: round 1 (spec and quality, by another agent) found 2 MAJOR, 4 MINOR and 5 NIT. Nine
+  were fixed in a round on top. One was kept as a deviation recorded in ADR-042 (Refresh is not
+  offered for an account in use). One is left to the squash-merge title (commit 73f23045c, whose
+  subject fails commitlint subject-case). The recheck of that round found 1 MINOR (the bound of
+  the refusal and its workaround) and 1 NIT (the electron.d.ts usageStream comment), and the ADR
+  number clashed with the crash recovery lane's ADR-041; round 2 fixed all three (this lane's
+  ADR is now 042). The recheck of round 2 found 2 doc NITs (this bullet, and a line wrap in
+  ADR-042), fixed by the orchestrating session.
 - The registry accounts' weekly history is not repaired (the profiles' history is the one the
   earlier builds wrote into).
 - Where the build differs from the plan (Refresh not offered for an account in use, the strip's

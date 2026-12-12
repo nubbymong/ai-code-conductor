@@ -79,10 +79,10 @@ plan, and nothing acted on that day.
    it. When it does, the read comes after the later of the held reading plus
    3 hours and the tab's close, in turn with the other accounts: within
    about 3 hours of the close, and at the next turn when the tab stayed
-   open past the reading's due time. Refresh does not shorten it: a held window whose reset is still
-   ahead is not in the state. The workaround that always works is a session
-   on that account on this computer; closing the tab helps only while the
-   stored sign-in is valid.
+   open past the reading's due time. Refresh does not shorten it: a held
+   window whose reset is still ahead is not in the state. The workaround
+   that always works is a session on that account on this computer;
+   closing the tab helps only while the stored sign-in is valid.
 4. **Repair once.** At the first start of a build, the readings of profiles
    that no longer exist are dropped (the build is stored in
    usage-history.json). An account's first full reading after the update
