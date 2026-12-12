@@ -46,6 +46,7 @@ export const changelog: ChangelogEntry[] = [
     version: '2.1.3-beta.37',
     date: '2026-12-12',
     changes: [
+      { type: 'feature', description: 'Compact view, in the command bar\'s right-click menu, draws each command button as its symbol alone, in a square the size of Announce, so more buttons fit on the row before N more. Point at a button for its name. A button that sends to every open session, carries a secret or runs on This computer keeps that mark in a corner, and Announce keeps its own colour and its place first. The choice is kept between runs.' },
       { type: 'fix', description: 'A change to the terminal font, Font Size or Line Height in Settings now reaches the terminals already open, not only the ones opened after it. Each keeps its scrollback and its cursor, and a terminal on a tab not on screen takes the new size when it is shown.' },
     ],
   },
