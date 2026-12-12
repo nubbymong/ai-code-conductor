@@ -1264,7 +1264,10 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await sleep(IS_WIN ? 3000 : 1500)
     await type(page, here, `${SAY.here()}\r`)
     const user = os.userInfo().username
-    if (IS_WIN) await shows(page, here, new RegExp(`HERE:${escape(user)}:${escape(appHome)}\\\\?$`, 'mi'), 'E17-here')
+    // On Windows the folder as the shell names it: the run's temporary folder
+    // can be given in its short 8.3 form (RUNNER~1), which PowerShell shows
+    // long; either form, its letters in either case.
+    if (IS_WIN) await shows(page, here, new RegExp(`HERE:${escape(user)}:(${escape(appHome)}|${escape(fs.realpathSync.native(appHome))})\\\\?$`, 'mi'), 'E17-here')
     else await shows(page, here, `HERE:42:${user}:${fs.realpathSync(appHome)}`, 'E17-here')
     // Both stay open: each its own terminal, each switch's dot filled.
     await expect(page.locator(`[data-terminal-session="${partner}"]`)).toHaveCount(1)
