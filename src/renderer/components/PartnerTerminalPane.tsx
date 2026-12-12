@@ -100,7 +100,7 @@ export default function PartnerTerminalPane({ session, inView, open, agentName, 
               <CapPart name={PARTNER_WORDS.thisComputer} title={PARTNER_WORDS.thisComputer} s={dot('here')} pressed={inView === 'here'} onPress={() => onShow('here')} testId="partner-switch-this-computer" uxId="cb-partner-switch-local" />
             </>
           ) : (
-            <CapPart name={PARTNER_WORDS.thisComputer} title={PARTNER_WORDS.thisComputer} s="ok" testId="partner-switch-this-computer" />
+            <CapPart name={PARTNER_WORDS.thisComputer} title={PARTNER_WORDS.thisComputer} s="ok" testId="partner-switch-this-computer" uxId="cb-partner-switch-local" />
           )}
         </Cap>
         {/* A new folder fades in (keyed on its text). */}

@@ -178,6 +178,9 @@ describe('the header of a This computer tab', () => {
     expect(here.tagName).not.toBe('BUTTON')
     expect(here.textContent).toBe('This computer')
     expect(here.getAttribute('data-s')).toBe('ok')
+    // The approved mockup names this part cb-partner-switch-local in both
+    // forms: a button on a far tab, a span on a This computer tab.
+    expect(here.getAttribute('data-ux-id')).toBe('cb-partner-switch-local')
     expect(q('partner-switch-machine')).toBeNull()
     expect(q('partner-folder')!.textContent).toBe('C:\\work\\app')
   })
