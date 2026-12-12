@@ -67,6 +67,7 @@ import {
   CLAUDE_SIGN_IN_BROWSER_PROVEN,
 } from './claude-conformance-lib.mjs'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
+import { endSpawned } from '../helpers/started-processes'
 
 const BIN = process.env.CCC_CLAUDE_CONFORMANCE_BIN ?? ''
 const LIVE = BIN.length > 0
@@ -134,19 +135,9 @@ const BROWSER_BOUND_MS = 20_000
 /** How long a launch already recorded is given to finish writing. */
 const BROWSER_GRACE_MS = 1_000
 
-/** End a run started detached: its process group outside Windows, its tree
- *  on Windows. Never throws. */
-function endRun(pid: number | undefined): void {
-  if (!pid) return
-  try {
-    if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true, timeout: 15_000 })
-    else process.kill(-pid, 'SIGKILL')
-  } catch { /* already ended */ }
-}
-
 /** Start the sign-in (no shell, output to the run's own files, stdin held
  *  open), wait until the recorder has written or the bound has passed, then
- *  end it. Answers the record and whether the CLI printed an https link. */
+ *  end it through its handle. Answers the record and whether the CLI printed an https link. */
 async function signInWithRecorder(dir: string, env: Record<string, string>, recordFile: string): Promise<{ record: string | null; printedLink: boolean; exit: number | null }> {
   const outFile = path.join(dir, 'stdout.txt')
   const errFile = path.join(dir, 'stderr.txt')
@@ -154,7 +145,7 @@ async function signInWithRecorder(dir: string, env: Record<string, string>, reco
   const fdErr = fs.openSync(errFile, 'w')
   let exit: number | null = null
   try {
-    const child = spawn(BIN, ['auth', 'login', '--claudeai'], { stdio: ['pipe', fdOut, fdErr], env, windowsHide: true, shell: false, detached: process.platform !== 'win32' })
+    const child = spawn(BIN, ['auth', 'login', '--claudeai'], { stdio: ['pipe', fdOut, fdErr], env, windowsHide: true, shell: false })
     const ended = new Promise<void>((resolve) => { child.once('exit', (code) => { exit = code; resolve() }); child.once('error', () => resolve()) })
     const started = Date.now()
     let seenAt = 0
@@ -165,7 +156,9 @@ async function signInWithRecorder(dir: string, env: Record<string, string>, reco
       if (seenAt && Date.now() - seenAt >= BROWSER_GRACE_MS) break
       await new Promise((r) => setTimeout(r, 250))
     }
-    if (!done) endRun(child.pid)
+    // Ended through its own handle (tests/helpers/started-processes.ts),
+    // never by a bare pid; one that outlives the ask is ended hard.
+    if (!done && !(await endSpawned(child, 5_000))) { try { child.kill('SIGKILL') } catch { /* already ended */ } }
     await Promise.race([ended, new Promise((r) => setTimeout(r, 10_000))])
     try { child.stdin?.destroy() } catch { /* already closed */ }
   } finally {
