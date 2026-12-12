@@ -287,10 +287,11 @@ function SignInProgress({ prefix, lines, method, providerName, phase, accountOf 
             <div className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
               Open{' '}
               {opens ? (
+                // Not select-all: one click opens it; drag to select it.
                 <span
                   role="link"
                   tabIndex={0}
-                  className="font-mono select-all break-all underline cursor-pointer"
+                  className="font-mono select-text break-all underline cursor-pointer"
                   style={{ color: 'var(--text-primary)' }}
                   onClick={open}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); open() } }}

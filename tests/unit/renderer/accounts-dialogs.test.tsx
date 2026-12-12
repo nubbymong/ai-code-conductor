@@ -315,6 +315,8 @@ describe('Add Codex account', () => {
       await openAdd()
       await click('add-account-method-device')
       act(() => { signInOutput!({ accountId: 'acc-new', text: 'Open this link: https://auth.example.com/device\nThen enter the code ABCD-EFGH' }) })
+      // A click opens it, so it does not also select the whole address.
+      expect(q('add-account-url')?.className).not.toMatch(/\bselect-all\b/)
       await click('add-account-url')
       expect(door).toHaveBeenCalledExactlyOnceWith('acc-new', 'https://auth.example.com/device')
       expect(openExternal).not.toHaveBeenCalled()
