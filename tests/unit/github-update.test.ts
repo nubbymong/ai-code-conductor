@@ -856,13 +856,14 @@ describe('github-update', () => {
       expect(Array.isArray(mockExecFile.mock.calls[0][1])).toBe(true)
     })
 
-    it('returns null when public API and gh CLI both fail', async () => {
+    // 2.1.3-beta.36: a check no leg could answer fails with a reason; it is
+    // never null (Up to date).
+    it('fails, never Up to date, when public API and gh CLI both fail', async () => {
       httpsState.nextResponse = { statusCode: 404, body: null as any }
       mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => {
         cb(new Error('gh: command not found'), '', '')
       })
-      const result = await checkGitHubRelease()
-      expect(result).toBeNull()
+      await expect(checkGitHubRelease()).rejects.toMatchObject({ name: 'UpdateCheckFailedError', reason: 'not-found' })
     })
   })
 
@@ -1037,8 +1038,8 @@ describe('github-update', () => {
           'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 3600),
         },
       }
-      const result = await checkGitHubRelease()
-      expect(result).toBeNull()
+      // 2.1.3-beta.36: the limit is a check that could not ask, not Up to date.
+      await expect(checkGitHubRelease()).rejects.toMatchObject({ name: 'UpdateCheckFailedError', reason: 'rate-limited' })
       // Crucial: gh CLI should NOT have been called — it wouldn't help with a public API rate limit
       expect(mockExecFile).not.toHaveBeenCalled()
     })
@@ -1055,6 +1056,70 @@ describe('github-update', () => {
       const result = await checkGitHubRelease()
       expect(result).not.toBeNull()
       expect(mockExecFile).toHaveBeenCalled()
+    })
+  })
+
+  // 2.1.3-beta.36 (lane RNU): the updater takes the next installer names too,
+  // and the newest name when a release holds two. Which file it picks changes
+  // nothing about verification: CHECKSUMS.txt from the same release must name
+  // the picked file, or nothing is downloaded.
+  describe('a release holding two installer names: the newest is picked, and CHECKSUMS.txt still decides', () => {
+    const proc = process as unknown as { getSystemVersion?: () => string }
+    const realGetSystemVersion = proc.getSystemVersion
+    beforeEach(() => { proc.getSystemVersion = () => '15.0' })
+    afterEach(() => {
+      if (realGetSystemVersion) proc.getSystemVersion = realGetSystemVersion
+      else delete proc.getSystemVersion
+    })
+    const NAMES = [
+      'AI-Code-Conductor-1.2.125.exe', 'AI-Dev-Conductor-1.2.125.exe',
+      'AI-Code-Conductor-1.2.125-linux-x86_64.AppImage', 'AI-Dev-Conductor-1.2.125-linux-x86_64.AppImage',
+      'AICodeConductor-1.2.125-macos13.dmg', 'AIDevConductor-1.2.125-macos13.dmg',
+    ]
+    /** The file of the next name this host's updater must pick. */
+    const wanted = (): string => (process.platform === 'darwin'
+      ? 'AIDevConductor-1.2.125-macos13.dmg'
+      : NAMES.find((n) => n.startsWith('AI-Dev-Conductor-') && n.endsWith(installerExtForPlatform(process.platform)))!)
+    const older = (name: string): string => name.replace('AI-Dev-Conductor-', 'AI-Code-Conductor-').replace('AIDevConductor-', 'AICodeConductor-')
+    async function picked(): Promise<{ name: string; url: string }> {
+      httpsState.nextResponse = {
+        statusCode: 200,
+        body: [{ tag_name: 'v1.2.125', draft: false, prerelease: false, assets: NAMES.map((name) => ({ name, browser_download_url: `https://h/r/download/v1.2.125/${name}` })) }],
+      }
+      const r = await checkGitHubRelease()
+      return { name: r!.installerName!, url: r!.installerUrl! }
+    }
+
+    it('the check offers the installer of the newest name', async () => {
+      expect((await picked()).name).toBe(wanted())
+    })
+
+    it('a CHECKSUMS.txt that names only the older file refuses the picked one, and nothing is downloaded', async () => {
+      const { name, url } = await picked()
+      const manifest = `${'a'.repeat(64)}  ${older(name)}\n`
+      mockReadFileSync.mockReturnValue(manifest)
+      mockStatSync.mockReturnValue({ size: manifest.length })
+      mockExecFile.mockImplementation((_cmd: string, _args: string[], _opts: any, cb: any) => { cb(new Error('gh not available'), '', '') })
+      httpsState.callUrls = []
+      httpsState.responses = [{ statusCode: 200, bodyBuffer: Buffer.from(manifest) }]
+      await expect(downloadGitHubRelease('v1.2.125', name, url)).rejects.toThrow(InstallerIntegrityError)
+      expect(httpsState.callUrls.every((u: string) => u.endsWith('/CHECKSUMS.txt'))).toBe(true)
+    })
+
+    it('a CHECKSUMS.txt that names the picked file verifies it', async () => {
+      const { name, url } = await picked()
+      const body = Buffer.from('the next-name installer bytes')
+      const digest = require('crypto').createHash('sha256').update(body).digest('hex')
+      const manifest = `${'b'.repeat(64)}  ${older(name)}\n${digest}  ${name}\n`
+      mockReadFileSync.mockReturnValue(manifest)
+      mockStatSync.mockReturnValue({ size: manifest.length })
+      mockExistsSync.mockImplementation((p: string) => !String(p).endsWith('.part'))
+      httpsState.responses = [
+        { statusCode: 200, bodyBuffer: Buffer.from(manifest) },
+        { statusCode: 200, bodyBuffer: body },
+      ]
+      const verified = await downloadGitHubRelease('v1.2.125', name, url)
+      expect(verified?.sha256).toBe(digest)
     })
   })
 

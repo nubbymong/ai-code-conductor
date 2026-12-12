@@ -1,20 +1,26 @@
 // HOST QUARANTINE: starts real processes (reg.exe reads the app's registry key). [CI] [VM] only -- never run on the owner's machine.
-// Pre-emptive repo-rename soft-switch (adoptRenamedRepoIfLive):
-//   - an existing override naming one of the project's two repositories wins
-//     (manual choice / prior adopt); any other override is ignored
-//   - no override + renamed repo LIVE  -> adopt + persist + use it this session
-//   - no override + renamed repo 404/error -> stay on the current repo (fail-safe)
+// Pre-emptive repo-rename soft-switch (adoptRenamedRepoIfLive), 2.1.3-beta.36:
+//   - an existing override naming the next name (a prior adopt) wins and
+//     nothing is probed; an override naming an older name of the project no
+//     longer stops the probe; any other override is ignored
+//   - renamed repo LIVE (GitHub answers it with this repository's id)
+//     -> adopt + persist + use it this session
+//   - renamed repo 404/error -> stay on the older override, or the current
+//     name (PREVIOUS_REPO) when there is none (fail-safe)
 // Deps are injected so this needs no network or registry.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   adoptRenamedRepoIfLive,
   activeRepo,
   RENAMED_REPO,
+  PREVIOUS_REPO,
   _resetActiveRepoForTest,
   type AdoptRenamedDeps,
 } from '../../../src/main/github-update'
 
-const DEFAULT_REPO = 'nubbymong/claude-command-center'
+const ORIGINAL_REPO = 'nubbymong/claude-command-center'
+/** Where the updater stays with no override while the renamed repo is not live. */
+const DEFAULT_REPO = PREVIOUS_REPO
 
 function deps(over: Partial<AdoptRenamedDeps> = {}): AdoptRenamedDeps & { writes: string[] } {
   const writes: string[] = []
@@ -52,13 +58,24 @@ describe('adoptRenamedRepoIfLive', () => {
     expect(d.writes).toEqual([])
   })
 
-  it.each([DEFAULT_REPO, RENAMED_REPO])('respects an existing override of %s and never re-probes', async (value) => {
+  it('respects an existing override of the renamed repo and never re-probes', async () => {
     const probe = vi.fn(async () => true)
-    const d = deps({ readOverride: () => value, probe })
+    const d = deps({ readOverride: () => RENAMED_REPO, probe })
     const got = await adoptRenamedRepoIfLive(d)
-    expect(got).toBe(value)
+    expect(got).toBe(RENAMED_REPO)
     expect(probe).not.toHaveBeenCalled()
+    expect(activeRepo()).toBe(RENAMED_REPO)
+  })
+
+  it.each([ORIGINAL_REPO, PREVIOUS_REPO])('an override of the older name %s is kept while the renamed repo is not live, and probed past once it is', async (value) => {
+    const notLive = deps({ readOverride: () => value, probe: async () => false })
+    expect(await adoptRenamedRepoIfLive(notLive)).toBe(value)
+    expect(notLive.writes).toEqual([])
     expect(activeRepo()).toBe(value)
+    _resetActiveRepoForTest()
+    const live = deps({ readOverride: () => value, probe: async (slug) => slug === RENAMED_REPO })
+    expect(await adoptRenamedRepoIfLive(live)).toBe(RENAMED_REPO)
+    expect(live.writes).toEqual([RENAMED_REPO])
   })
 
   it('ignores an override naming any other repository and probes as if none were set', async () => {
@@ -84,8 +101,9 @@ describe('adoptRenamedRepoIfLive', () => {
     expect(activeRepo()).toBe(RENAMED_REPO)
   })
 
-  it('the renamed target is a well-formed same-owner slug (nubbymong/ai-code-conductor)', () => {
-    expect(RENAMED_REPO).toBe('nubbymong/ai-code-conductor')
+  it('the renamed target is a well-formed same-owner slug (nubbymong/ai-dev-conductor)', () => {
+    expect(RENAMED_REPO).toBe('nubbymong/ai-dev-conductor')
+    expect(PREVIOUS_REPO).toBe('nubbymong/ai-code-conductor')
     expect(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/.test(RENAMED_REPO)).toBe(true)
   })
 })
