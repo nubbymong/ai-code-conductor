@@ -9,8 +9,11 @@
  *
  * What a commit must do to an open terminal: set its font options, then ONE
  * fit and, when the fit changed its size, ONE size to main, per terminal per
- * commit (commits closer together than a refit, as a slider that commits each
- * step makes, are applied once, at the last value). The terminal itself, its
+ * commit (commits closer together than the 80 ms settle wait, as a quick drag
+ * that commits each step makes, are applied once, at the last value; commits
+ * further apart each get their own fit, so the one-size-per-drag guarantee
+ * rests on a slider that commits on release). A commit and its revert inside
+ * that wait leave the terminal as it was: no fit, no size. The terminal itself, its
  * scrollback and its cursor are kept. A tab that is hidden takes the font at
  * once and sends its size when it is shown; a terminal before its first fit
  * starts at the new font's size; a face not loaded yet is waited for first, as
@@ -451,6 +454,19 @@ describe('a committed terminal font change reaches the terminals already open', 
     expect(term().fits).toBe(1)
     expect(resize.mock.calls).toEqual([['s-1', 83, 21]])
     expect(term().optionSets.filter((k) => k === 'fontSize'), 'the size set once, not per step').toEqual(['fontSize'])
+  })
+
+  it('a commit and its revert inside one wait leave the terminal as it was: no option set, no fit, no size', async () => {
+    await startedOne()
+    // Two commits, each its own render (not one batched act, which would never
+    // change the view's font key), the second back to the size the terminal has.
+    commit({ fontSize: 16 })
+    commit({ fontSize: 13 })
+    await settle()
+    expect(term().options.fontSize).toBe(13)
+    expect(term().optionSets, 'no option set').toEqual([])
+    expect(term().fits, 'nothing to refit').toBe(0)
+    expect(resize.mock.calls, 'nothing sent').toEqual([])
   })
 
   it('the scrollback and the cursor are kept: the same terminal, never reset, every line still in its buffer, the cursor where it was', async () => {
