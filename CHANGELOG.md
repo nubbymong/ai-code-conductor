@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - The Services overlay stands 8 px under the title bar, and a long note in its head ends in an ellipsis.
+- Security: the dependency updates of the 2.1.3 releases since 2.1.2 fix these publicly known vulnerabilities, by package, each by its CVE id or, where it has none, its GHSA id: @hono/node-server (CVE-2026-126210, CVE-2026-126343); @modelcontextprotocol/sdk (CVE-2026-104850, CVE-2026-111767, CVE-2026-111768, CVE-2026-111769, CVE-2026-111771, GHSA-f897-62hf-6gxq); body-parser (CVE-2026-111181); cross-spawn (CVE-2026-137198); dompurify (CVE-2026-140391, CVE-2026-144292, GHSA-c6gr-qvv4-5v3f, GHSA-mrv2-3pqr-j5jr); electron (CVE-2026-115570); fast-uri (CVE-2026-110095, CVE-2026-110180, CVE-2026-110306, CVE-2026-110725); hono (CVE-2026-111757, CVE-2026-126355, CVE-2026-126356, CVE-2026-126357, CVE-2026-126358, CVE-2026-126359); ip-address (CVE-2026-111997); katex (CVE-2026-103923); proxy-addr (CVE-2026-90711); source-map-js (CVE-2026-93749); ws (CVE-2026-140009). The Electron update (Electron 45) carries Chromium's and Node's security fixes, as listed in Electron's own release notes.
 
 ## [2.1.3-beta.35] - 2026-12-11
 
