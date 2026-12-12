@@ -32,6 +32,8 @@ const h = vi.hoisted(() => ({
   // The accounts service's own list (main's source for the provider default).
   accounts: [] as unknown[],
   snapshotThrows: false,
+  // How many times main read that list.
+  snapshotCalls: 0,
 }))
 vi.mock('electron', () => ({
   ipcMain: {
@@ -75,7 +77,7 @@ vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal
 vi.mock('../../../src/main/provider-accounts', () => ({
   getAccountsService: () => ({
     remoteLaunchRefusal: () => null,
-    snapshot: () => { if (h.snapshotThrows) throw new Error('registry gone'); return { accounts: h.accounts } },
+    snapshot: () => { h.snapshotCalls++; if (h.snapshotThrows) throw new Error('registry gone'); return { accounts: h.accounts } },
     prepareLaunch: async (req: { providerAccountId?: string }) => (h.prepared.push(req), {
       ok: true, lease: { accountId: req.providerAccountId ?? 'acct-0000000000000000', release: () => {} }, executable: 'x', env: {}, sessionsDir: '/s', home: '/h',
     }),
@@ -106,6 +108,7 @@ beforeEach(() => {
   h.prepared = []
   h.accounts = []
   h.snapshotThrows = false
+  h.snapshotCalls = 0
 })
 
 describe('a start on This computer notes its config\'s account', () => {
@@ -326,11 +329,15 @@ describe('a start on the provider default, named only to carry its acknowledgeme
       expect(configAccountEntries()).toEqual([{ configId: CFG, providerId: REGISTRY, accountId: DEF_A }])
     })
 
-    it('an unmarked start never asks the list, and a marked start names its default', async () => {
+    it('an unmarked start never asks the list, and is noted as the choice it is', async () => {
       h.accounts = listWithDefault(DEF_A).accounts
-      h.snapshotThrows = true
       await spawn(SID(), { configId: CFG, provider: REGISTRY, freshConversation: true, providerAccountId: DEF_A })
+      const unmarked = h.snapshotCalls
       expect(configAccountEntries()).toEqual([{ configId: CFG, providerId: REGISTRY, accountId: DEF_A }])
+      // The launch reads the list for the account's realm either way; only a marked start asks it for the default too.
+      h.snapshotCalls = 0
+      await spawn(SID(), { ...marked, providerAccountId: DEF_A })
+      expect(h.snapshotCalls - unmarked, 'main asks the list for the default only for a marked start').toBe(1)
     })
   })
 
