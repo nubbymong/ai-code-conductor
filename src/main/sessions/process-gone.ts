@@ -41,8 +41,8 @@
 import type { IPty } from 'node-pty'
 import { logWarn } from '../debug-logger'
 import { processGone } from '../process-alive'
-import { walkGrace, walkProcessGone, type ProcessGoneCalls } from './release-table'
-import { awaitRunEnd, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, type EndLease, type ProcessEnd, type Run } from './session-directory'
+import { walkGrace, walkKeys, walkProcessGone, type ProcessGoneCalls } from './release-table'
+import { awaitRunEnd, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, takeRunKeys, type EndLease, type ProcessEnd, type Run } from './session-directory'
 
 /** A killed process's end is waited for this long when its exit is never
  *  reported (node-pty closes the pseudo-console, then kills its processes; on
@@ -136,6 +136,12 @@ function confirmGone(end: ProcessEnd, asked: number): void {
   const timer = setTimeout(() => confirmGone(end, asked + 1), GONE_RECHECK_MS)
   ;(timer as unknown as { unref?: () => void }).unref?.()
   end.recheck = timer
+}
+
+/** S2.6 H1: an older run whose process is gone while its session goes on (a stale exit, a parked one whose start
+ *  landed): the keys still its own are let go of, each by the release its claim gave, in the table's order. */
+export function letGoOfRunKeys(run: Run): void {
+  walkKeys(takeRunKeys(run))
 }
 
 /** S2.6 H2: a killed run's end, confirmed at its grace (the kill row; one grace per ended run, shared with its waiters). */

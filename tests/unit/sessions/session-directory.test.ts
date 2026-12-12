@@ -13,13 +13,14 @@ import { describe, expect, it } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import * as dir from '../../../src/main/sessions/session-directory'
+import * as releaseTable from '../../../src/main/sessions/release-table'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 
 let n = 0
 const fresh = (): string => `dir-test-${++n}`
 const proc = (pid: number) => ({ pid }) as never
 const win = {} as never
-const start = (over: Record<string, unknown> = {}) => ({ cancel: () => {}, window: win, ...over }) as never
+const start = (over: Record<string, unknown> = {}) => ({ seq: 0, cancel: () => {}, window: win, ...over }) as never
 
 describe('a record exists only while it holds something', () => {
   it('opens with its first fact and goes with its last', () => {
@@ -245,11 +246,11 @@ describe('the run\'s input (plan S2.4)', () => {
     }
   })
 
-  it('a pending start holds no writes (plan 1.5 H6: a write to a tab with no process is dropped): its fields are these four', () => {
+  it('a pending start holds no writes (plan 1.5 H6: a write to a tab with no process is dropped): its fields are these five (S2.6 H1 added its seq)', () => {
     const text = readFileSync(resolve(__dirname, '..', '..', '..', 'src', 'main', 'sessions', 'session-directory.ts'), 'utf8').replace(/\r\n/g, '\n')
     const body = /export interface PendingStart \{\n([\s\S]*?)\n\}/.exec(text)?.[1] ?? ''
     const names = [...body.matchAll(/^ {2}(?:readonly )?(\w+)\??:/gm)].map((m) => m[1])
-    expect(names).toEqual(['cancel', 'parkedEnd', 'window', 'agent'])
+    expect(names).toEqual(['seq', 'cancel', 'parkedEnd', 'window', 'agent'])
   })
 })
 
@@ -416,13 +417,13 @@ describe('what waits on a process\'s end (plan S2.5.2)', () => {
     dir.dropRun(a.session.id, 'ended')
   })
 
-  it('the session\'s and the tab\'s scopes open with a run, let go of once each; one that holds something keeps its record', () => {
+  it('the session\'s and the tab\'s scopes open with a spawn, before its run (S2.6 H1), let go of once each; one that holds something keeps its record', () => {
     const id = fresh()
-    dir.openScopes(id, () => { throw new Error('no record: no scope') })
-    dir.adoptRun(id, fields(proc(67)))
     let made = 0
     const out: string[] = []
-    dir.openScopes(id, () => { made++; return { add: () => true, held: () => [], release: () => { out.push(`scope ${made}`) } } })
+    dir.openScopes(id, () => { made++; return { add: () => true, take: () => true, held: () => [], release: () => { out.push(`scope ${made}`) } } })
+    expect(dir.session(id), 'a spawn\'s scopes make its record').toBeDefined()
+    dir.adoptRun(id, fields(proc(67)))
     dir.openScopes(id, () => { throw new Error('an open scope is kept') })
     expect(made).toBe(2)
     expect(dir.session(id)?.sessionScope).not.toBeNull()
@@ -434,7 +435,7 @@ describe('what waits on a process\'s end (plan S2.5.2)', () => {
     expect(out).toHaveLength(2)
     const other = fresh()
     dir.adoptRun(other, fields(proc(68)))
-    dir.openScopes(other, () => ({ add: () => true, held: () => ['kill'], release: () => {} }))
+    dir.openScopes(other, () => ({ add: () => true, take: () => true, held: () => ['kill'], release: () => {} }))
     dir.dropRun(other, 'ended')
     expect(dir.session(other), 'a scope that holds something keeps its record').toBeDefined()
     dir.releaseSessionScope(other)
@@ -462,5 +463,63 @@ describe('read as text: who writes the live mark, and what the directory names',
     const text = readFileSync(join(ROOT, 'src', 'main', 'sessions', 'session-directory.ts'), 'utf8').toLowerCase()
     expect(PROVIDER_IDS.length).toBeGreaterThan(0)
     expect(PROVIDER_IDS.filter((name) => text.includes(name.toLowerCase()))).toEqual([])
+  })
+})
+
+describe('the key table (S2.6 H1): which identity holds each key', () => {
+  const { createScope } = releaseTable
+  const fields = (p: object) => ({ ptyProcess: p as never, window: win, agent: null, appStartedCli: false })
+  it('a spawn\'s identity exists before it acquires anything, is its pending start\'s and its run\'s, and counts 1, 2, 3 per tab', () => {
+    const id = fresh()
+    const first = dir.spawnSeq(id)
+    expect(dir.spawnSeq(id), 'given once, until adopted').toBe(first)
+    expect(dir.adoptRun(id, fields(proc(81))).seq, 'the run has it').toBe(first)
+    dir.dropRun(id, 'ending')
+    expect(dir.spawnSeq(id), 'the next spawn\'s').toBe(first + 1)
+    expect(dir.adoptRun(id, fields(proc(82))).seq).toBe(first + 1)
+    expect(dir.adoptRun(id, fields(proc(83))).seq, 'a run adopted with no spawn identity given takes the next').toBe(first + 2)
+  })
+
+  it('take claims the key for the spawn under way, then acquires; the newer claim wins; an older run lets go only of its own', () => {
+    const id = fresh()
+    const log: string[] = []
+    dir.openScopes(id, createScope)
+    const a = dir.adoptRun(id, fields(proc(84)))
+    dir.takeKey(id, 'launchFiles', () => log.push('a writes'), () => log.push('a releases files'))
+    dir.takeKey(id, 'binderRun', () => log.push('a registers'), () => log.push('a ends its binder run'))
+    dir.dropRun(id, 'ending')
+    // The next spawn claims the files before it writes: an older run's end between the two finds the key not its own.
+    const seen: boolean[] = []
+    dir.takeKey(id, 'launchFiles', () => { seen.push(dir.keyHeldByNewer(a, 'launchFiles')); log.push('b writes') }, () => log.push('b releases files'))
+    expect(seen, 'claimed before the acquisition').toEqual([true])
+    const b = dir.adoptRun(id, fields(proc(85)))
+    expect(dir.keyHeldByNewer(a, 'binderRun'), 'a key only the older run holds').toBe(false)
+    const own = dir.takeRunKeys(a)
+    expect(own.map(([key]) => key), 'only the keys still its own').toEqual(['binderRun'])
+    own.forEach(([, release]) => release())
+    expect(log).toEqual(['a writes', 'a registers', 'b writes', 'a ends its binder run'])
+    expect(dir.takeRunKeys(a), 'taken out once').toEqual([])
+    expect(dir.takeRunKeys(b).map(([key]) => key)).toEqual(['launchFiles'])
+  })
+
+  it('the session\'s end drops the keys from the table (its rows ran by id), bar a spawn\'s under way', () => {
+    const id = fresh()
+    dir.openScopes(id, createScope)
+    const a = dir.adoptRun(id, fields(proc(86)))
+    dir.takeKey(id, 'accountCapture', () => {}, () => {})
+    dir.dropRun(id, 'ending')
+    dir.takeKey(id, 'gatewayToken', () => {}, () => {})
+    dir.releaseSessionScope(id)
+    expect(dir.takeRunKeys(a), 'its keys left the table').toEqual([])
+    expect(dir.keyHeldByNewer(a, 'gatewayToken'), 'the spawn under way keeps its claim').toBe(true)
+    dir.runGone(a)
+  })
+
+  it('with no scope open, take acquires unclaimed: the session\'s end lets it go by id, as before', () => {
+    const id = fresh()
+    const a = dir.adoptRun(id, fields(proc(87)))
+    expect(dir.takeKey(id, 'binderRun', () => 'acquired', () => {}), 'the acquisition\'s value').toBe('acquired')
+    expect(dir.takeRunKeys(a)).toEqual([])
+    dir.dropRun(id, 'ended')
   })
 })

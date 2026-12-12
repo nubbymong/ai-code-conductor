@@ -33,8 +33,17 @@
  *  - the tab's close, by the pty:kill handler's close and nothing else (a
  *    sweep ends runs, never a tab). T1 stays in that handler.
  *
- * Every row is a call by session id or by the process it waits on, as before:
- * no keys, no dedupe. Each row is written once, in pty-manager.ts (or
+ * Every row is a call by session id or by the process it waits on, as before,
+ * with no dedupe. Six session-end rows are keyed (S2.6 H1, plan 2.3): what
+ * they let go of lives under the session id outside a run (the binder's run,
+ * the gateway token, the three files, the account capture and its watch), so
+ * the run that acquires it claims it first (Scope.take, for the spawn's
+ * identity, `seq`). They stay at the session's end, in its order, skipped only
+ * for a key a newer run holds; and when an older run's process is gone and its
+ * session goes on (a stale exit, or a parked one whose start landed), the keys
+ * still its own are let go of then (walkKeys), each by the release its claim
+ * gave. The third owner (a session served while its tab is not shown, files
+ * kept for an update) is never a key: its doors are asked first, unchanged. Each row is written once, in pty-manager.ts (or
  * sessions/process-gone.ts for the rows a process's end needs alone); each
  * calls record is typed by this table, so a row with no release, or a release
  * with no row, does not compile.
@@ -160,29 +169,29 @@ export const RELEASE_ROWS = [
   { row: 'loggingRun', block: 'session-end' },
   /** The run's indexed mark. */
   { row: 'indexedRun', block: 'session-end' },
-  /** The transcript binder's state for the session, so a reused id binds fresh. */
-  { row: 'transcriptBinder', block: 'session-end' },
+  /** The transcript binder's state for the session, so a reused id binds fresh. Keyed (S2.6 H1): the binder's run. */
+  { row: 'transcriptBinder', block: 'session-end', keys: ['binderRun'] },
   /** The second provider's log binder's (its run's claims). */
   { row: 'logBinder', block: 'session-end' },
   /** A remembered name that was never bound. */
   { row: 'sessionName', block: 'session-end' },
   /** The Services record: a Restart's mark restarts its count quietly; any other end ends it, with its event. */
   { row: 'servicesRecord', block: 'session-end' },
-  /** The gateway token and the three per-session files (each carries a token), unless an update keeps them. */
-  { row: 'launchFiles', block: 'session-end' },
+  /** The gateway token and the three per-session files (each carries a token), unless an update keeps them. Keyed. */
+  { row: 'launchFiles', block: 'session-end', keys: ['gatewayToken', 'launchFiles'] },
   /** The review opt-in registration. */
   { row: 'reviewSession', block: 'session-end' },
   /** The review usage record. */
   { row: 'reviewUsage', block: 'session-end' },
   // (the cleanup block, walked again here: T3's place in T5)
-  /** The account capture, the watched profile read first (the watch's stop clears it). */
-  { row: 'accountCapture', block: 'session-end-tail' },
-  /** The account identity watch. */
-  { row: 'accountWatch', block: 'session-end-tail' },
+  /** The account capture, the watched profile read first (the watch's stop clears it). Keyed. */
+  { row: 'accountCapture', block: 'session-end-tail', keys: ['accountCapture'] },
+  /** The account identity watch. Keyed, with the two rows that read it. */
+  { row: 'accountWatch', block: 'session-end-tail', keys: ['accountWatch'] },
   /** A token refresh in the shared profile home, backed up to the account's canonical copy (email-guarded). */
-  { row: 'profileBackup', block: 'session-end-tail' },
+  { row: 'profileBackup', block: 'session-end-tail', keys: ['accountWatch'] },
   /** The freshest primary token, pushed back to the global home (freshest wins, email-guarded). */
-  { row: 'credentialSync', block: 'session-end-tail' },
+  { row: 'credentialSync', block: 'session-end-tail', keys: ['accountWatch'] },
   /** The session's pinned vision browser target. */
   { row: 'vision', block: 'session-end-tail' },
   /** The canvas link state: HERE, not in the cleanup rows, because the pty:spawn handler writes it before the spawn
@@ -230,6 +239,14 @@ export type ProcessGoneCalls<P> = { readonly [R in RowsOf<'gone-head' | 'gone-ta
 
 /** The session's end rows (the cleanup block is walked between them): each a call with what the end read. */
 export type SessionEndCalls<E> = { readonly [R in RowsOf<'session-end' | 'session-end-tail'>]: (end: E) => void }
+
+/** S2.6 H1: what lives under the session id outside a run, claimed by the run that acquires it, in the table's order of
+ *  the keyed rows that let it go. A closed list: a key with no row does not compile. */
+export const RUN_KEYS = ['binderRun', 'gatewayToken', 'launchFiles', 'accountCapture', 'accountWatch'] as const
+export type RunKey = (typeof RUN_KEYS)[number]
+
+/** The key table a scope claims through (session-directory.ts): from the claim on, the key is the spawn's (its `seq`). */
+export interface KeyClaims { claim(key: RunKey, release: () => void): void }
 
 /** The tab-close rows: each a call by the tab's id. */
 export type TabCloseCalls = { readonly [R in RowsOf<'tab-close'>]: (sessionId: string) => void }
@@ -288,6 +305,12 @@ export function walkSessionEnd<E extends { readonly id: string }>(rows: SessionE
   for (const r of SESSION_END_TAIL) walkRow(r.row, () => rows[r.row as keyof SessionEndCalls<E>](end))
 }
 
+/** S2.6 H1: the keys an older run still holds when its process is gone and its session goes on, each let go of by the
+ *  release its claim gave, in the table's order, each its own try. */
+export function walkKeys(held: ReadonlyArray<readonly [RunKey, () => void]>): void {
+  for (const key of RUN_KEYS) for (const [k, release] of held) if (k === key) walkRow(`key ${key}`, release)
+}
+
 /** The tab's close: its rows, in order, once. */
 export function walkTabClose(rows: TabCloseCalls, sessionId: string): void {
   for (const r of TAB_CLOSE) walkRow(r.row, () => rows[r.row as keyof TabCloseCalls](sessionId))
@@ -302,6 +325,11 @@ export interface Scope {
    *  own try, as each release is), when the scope was already let go of: a
    *  late acquisition never outlives it. */
   add(row: RowName, release: () => void): boolean
+  /** S2.6 H1: claim `key` for the spawn's identity, then acquire, in one call, so an older run's end can never fall
+   *  between the claim and the acquisition; `release` lets go of it when that run's process is gone and the key is
+   *  still its own. False, and nothing claimed (`acquire` and then `release` run at once), when the scope was already
+   *  let go of. Throws for a scope opened with no key table (the tab's). */
+  take(key: RunKey, acquire: () => void, release: () => void): boolean
   /** The rows held and not let go of yet, in the table's order. */
   held(): RowName[]
   /** Let go of what is held, once: row by row in the table's order, a row's
@@ -313,7 +341,7 @@ export interface Scope {
 
 /** One release, in its own try: a throw is logged by row name and goes no
  *  further, so the releases after it still run. */
-function letGo(row: RowName, release: () => void): void {
+function letGo(row: string, release: () => void): void {
   try {
     release()
   } catch (err) {
@@ -321,10 +349,17 @@ function letGo(row: RowName, release: () => void): void {
   }
 }
 
-export function createScope(): Scope {
+export function createScope(keys?: KeyClaims): Scope {
   const byRow = new Map<RowName, Array<() => void>>()
   let released = false
   return {
+    take(key, acquire, release) {
+      if (!keys) throw new Error(`[release-table] key ${key} taken on a scope with no key table`)
+      if (released) { acquire(); letGo(`key ${key}`, release); return false }
+      keys.claim(key, release)
+      acquire()
+      return true
+    },
     add(row, release) {
       if (released) { letGo(row, release); return false }
       const list = byRow.get(row)

@@ -97,7 +97,7 @@ import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
 import { getSessionMeta } from '../session-registry'
-import { awaitedEndOf, currentRun, isLive, launchProviderOf, pendingStart, processEndOf, restartPending, runFolders, setLaunchProvider } from './session-directory'
+import { awaitedEndOf, currentRun, isLive, launchProviderOf, pendingStart, processEndOf, restartPending, runFolders, setLaunchProvider, takeKey } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -243,7 +243,7 @@ export function mintCodexHooks(sessionId: string, provider: SessionProvider): Co
   const gwStatus = gw?.status()
   if (gw && gwStatus?.listening && gwStatus.port && provider.prepareSessionHooks) {
     try {
-      const secret = gw.registerSession(sessionId)
+      const secret = takeKey(sessionId, 'gatewayToken', () => gw.registerSession(sessionId), () => releaseRunToken(sessionId))
       tokenMinted = true
       noteGatewayToken(sessionId, true)
       // Round 1 (A5): in the app's own data folder; round 4 (P1): in the
@@ -633,16 +633,34 @@ export function holdsCodexGatewayToken(sessionId: string): boolean {
  *  its start set aside and did not use go back to the store with them
  *  (planning #579 review round 3: here and at a failed launch, not at a kept
  *  session's cleanup). */
-export function unbindLaunchFiles(sessionId: string): void {
+export function unbindLaunchFiles(sessionId: string, heldByNewer: (key: 'gatewayToken' | 'launchFiles') => boolean = () => false): void {
   const { dropGatewayToken } = ports()
-  // (P3.10 round 1, B1: with the record that a Codex launch minted it.)
-  dropGatewayToken(sessionId)
-  if (launchKeptForUpdate(sessionId)) return
+  // (P3.10 round 1, B1: with the record that a Codex launch minted it.) S2.6 H1: each part left when a newer run of
+  // the tab holds its key (the session's end of an older run).
+  if (!heldByNewer('gatewayToken')) dropGatewayToken(sessionId)
+  if (launchKeptForUpdate(sessionId) || heldByNewer('launchFiles')) return
   forgetSessionTokenFiles(sessionId)
   removeLocalSessionSettings(sessionId)
   removeLocalSessionMcpConfig(sessionId)
   // ADR-009 token custody: the status-URL sidecar carries this session's MCP
   // token, so it is swept on the SAME teardown as the other two.
+  removeLocalSessionStatusUrl(sessionId)
+}
+
+/** S2.6 H1: a run's gateway token, let go of when its process is gone, its session goes on and the key is still its
+ *  own (process-gone.ts letGoOfRunKeys). The door first, unchanged: a token a served session holds is not a run's. */
+export function releaseRunToken(sessionId: string): void {
+  if (unseenServed.has(sessionId) || servedTokens.has(sessionId)) return
+  ports().dropGatewayToken(sessionId)
+}
+
+/** S2.6 H1: a run's three per-session files (and the token files its start set aside), likewise. The door first,
+ *  unchanged: files kept for an update stay. */
+export function releaseRunFiles(sessionId: string): void {
+  if (launchKeptForUpdate(sessionId)) return
+  forgetSessionTokenFiles(sessionId)
+  removeLocalSessionSettings(sessionId)
+  removeLocalSessionMcpConfig(sessionId)
   removeLocalSessionStatusUrl(sessionId)
 }
 

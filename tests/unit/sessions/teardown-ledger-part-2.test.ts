@@ -37,7 +37,7 @@
  *    and the Restart's kept resume target (keptByRestart).
  *
  * Expectations are written by lifetime class, never recorded. A hole is an
- * exception row carrying its id (H1, H10; S2.6 flipped H7, H9 and H2); an exception with no id
+ * exception row carrying its id (H10; S2.6 flipped H7, H9, H2 and H1); an exception with no id
  * fails. A fact the reader cannot answer fails. A row asserted through a
  * stand-in (a spy, a fake's count, the stand-in per-session file writer) is
  * counted as proved by a call; the file prints both counts and claims neither
@@ -252,7 +252,7 @@ const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryFo
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
 const { processGone } = await import('../../../src/main/process-alive')
 const { IPC } = await import('../../../src/shared/ipc-channels')
-const { launchProviderOf } = await import('../../../src/main/sessions/session-directory')
+const { launchProviderOf, takeKey } = await import('../../../src/main/sessions/session-directory')
 const { WatchdogManager, setWatchdogManagerForTest } = await import('../../../src/main/watchdog/watchdog-manager')
 const { PtyIntegrityMonitor, setPtyIntegrityMonitor } = await import('../../../src/main/services/pty-integrity-monitor')
 const { identityStoresForTest } = await import('../../../src/main/claude-account-identity')
@@ -471,17 +471,17 @@ const NOT_HELD: Partial<Record<Fact, string>> = {
 }
 
 interface Hole { id: string; fact: string; kinds: RegExp; endings: RegExp; point: RegExp; why: string }
+/** S2.6 H1: what the five keys hold (the account capture and its watch, the gateway token with the events it buffered,
+ *  the three files, the binder's run): an older run's stale exit lets go of those still its own. A Switch to a terminal
+ *  (P4.1x) takes none again. */
+const KEYED = ['identity bySession', 'identity profileBySession', 'identity watched', 'gateway secrets', 'gateway buffers', 'settings file', 'mcp config file', 'status address file', 'transcript binder run']
 /** The facts only the session's end lets go: the token and the three files are not among them in P7.2 and P7.3, whose sweep lets them go itself. */
 const END_FACTS = [...CORE_FACTS.filter((f) => CORE[f] === 'end' && NOT_HELD[f] === undefined), ...N_FACTS.filter((f) => ['end', 'endLoud', 'endOrFailedStart'].includes(NEIGHBOURS[f].klass))]
 const HOLES: Hole[] = [
   // (H2 flipped by S2.6: at the grace the killed process is gone by the process table, and the session ends there.)
   { id: 'H10', fact: 'agentRunFolders', kinds: /./, endings: /^P7\.[23]$/, point: /^graced$/, why: 'a killed agent run\'s folder entry has no grace (part 1)' },
-  // H1: a Switch to another kind; the old run's exit is stale, so what the old kind took and the new one does not take again
-  // stays until the tab's session ends. S2.6 moves these to "process gone, keyed"; the row flips then.
-  ...['identity bySession', 'identity profileBySession', 'identity watched', 'gateway secrets', 'settings file', 'mcp config file', 'status address file'].map((fact): Hole => ({ id: 'H1', fact, kinds: /Claude Code/, endings: /^P4\.1x$/, point: /^stale$/, why: 'a stale exit releases nothing; the next run, another kind, does not take the account capture again (plan 1.5 H1)' })),
-  // H1, the binder's ownership: the transcript binder's run of the old kind is ended only at the session's end (pty-manager.ts:6808),
-  // so after a Switch to a terminal the binder still holds the Claude Code run, which no transcript of the new kind ever binds.
-  { id: 'H1', fact: 'transcript binder run', kinds: /Claude Code/, endings: /^P4\.1x$/, point: /^stale$/, why: 'a stale exit ends no binder run; the run of the old kind stays the binder\'s until the session ends (plan 1.5 H1)' },
+  // (H1 flipped by S2.6: a Switch to another kind; the old run's stale exit lets go of the keys still its own, the
+  // KEYED facts below, which the next kind does not take again.)
 ]
 const holeAt = (kind: string, ending: string, point: string, fact: string): Hole | undefined =>
   HOLES.find((x) => x.fact === fact && x.point.test(point) && x.kinds.test(kind) && x.endings.test(ending))
@@ -735,7 +735,7 @@ const sid = (() => { let seq = 0; return (k: number, ending: string): string => 
 const tabId = (kind: Kind, base: string): string => (kind.name === 'partner terminal' ? `${base}-partner` : base)
 
 /** What the neighbours hold that the kind does not acquire itself: each taken through the neighbour's own door, for this id. */
-function seedNeighbours(id: string, kind: Kind): string[] {
+function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   const seeded: string[] = []
   const take = (fact: string, go: () => void): void => { go(); seeded.push(fact) }
   // (An SSH tab's output ends inside an OSC opening again, as its start left it: the SSH kinds hold that buffer.)
@@ -785,8 +785,14 @@ function seedNeighbours(id: string, kind: Kind): string[] {
   take('second idle marks', () => { idle[named('{w}IdleMarks')].set(id, { handle: setTimeout(() => {}, 3_600_000), clear: (t: ReturnType<typeof setTimeout>) => clearTimeout(t) }) })
   take('second pending approvals', () => { idle[named('{w}PendingApprovals')].set(id, { awaitingOwnPre: false }) })
   take('second open calls', () => { idle[named('{w}OpenCalls')].set(id, { at: Date.now() }) })
-  // The transcript binder's run of the session (its registerRun, gated on the log supervisor, which is off here).
-  take('transcript binder run', () => { h.binderOpen.add(id) })
+  // The transcript binder's run of the session (its registerRun, gated on the log supervisor, which is off here). For the
+  // Switch to another kind (P4.1x) it is stood in as a logged run's registration is made, with its claim (S2.6 H1:
+  // pty-manager.ts takes the binder's run as a key), so the old run's stale exit lets it go; the endings that respawn the
+  // same kind keep the plain stand-in, as their next run, logged, would claim it again.
+  take('transcript binder run', () => {
+    if (ending === 'P4.1x') takeKey(id, 'binderRun', () => { h.binderOpen.add(id) }, () => (h.binder as { endRun(id: string): void }).endRun(id))
+    else h.binderOpen.add(id)
+  })
   return seeded
 }
 
@@ -799,7 +805,7 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
   h.tabCalls.length = 0
   const run = await kind.start(id)
   const keys = run.keys
-  const seeded = seedNeighbours(id, kind)
+  const seeded = seedNeighbours(id, kind, ending)
   let before = snap(id, keys)
   for (const f of [...kind.holds, ...seeded]) expect(before[f], `${kind.name} holds ${f} before ${ending}`).toBe(true)
   for (const f of kind.lacks ?? []) expect(before[f], `${kind.name} never holds ${f}`).toBe(false)
@@ -840,6 +846,7 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
         if ((CORE as Record<string, Klass>)[f] === 'gone') continue
         const hole = holeAt(kind.name, ending, 'stale', f)
         if (hole && before[f]) { expect(stale[f], `${kind.name} ${ending} stale: ${f} is hole ${hole.id}: still held`).toBe(true); holesSeen.add(hole); continue }
+        if (ending === 'P4.1x' && KEYED.includes(f) && before[f]) { expect(stale[f], `${kind.name} P4.1x stale: ${f} is a key the old run still held: let go of (S2.6 H1)`).toBe(false); continue }
         expect(stale[f], `${kind.name} ${ending} stale: ${f} reads as after the respawn`).toBe(respawned[f])
       }
       // A Switch has no renderer kill: no T1, so the tab's own marks stay.

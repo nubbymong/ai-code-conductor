@@ -96,11 +96,11 @@ import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, 
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, awaitedEndOf, isCurrent, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, awaitedEndOf, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
-import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
-import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, type KeptSessionTakenOver } from './sessions/launch-bindings'
+import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
+import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
 
 import * as path from 'path'
 import * as fs from 'fs'
@@ -2288,7 +2288,7 @@ function deferSpawnUntil<T>(
   setPendingStart(sessionId, {
     cancel: () => { cancelled = true; clearPendingStart(sessionId); release() },
     // Carried over from the wait this spawn superseded (see spawnPty).
-    parkedEnd,
+    parkedEnd, seq: spawnSeq(sessionId),
     window: win,
     agent,
   })
@@ -2443,7 +2443,7 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
       cancelled = true
       clearPendingStart(sessionId, entry)
     },
-    parkedEnd,
+    parkedEnd, seq: spawnSeq(sessionId),
     window: win,
     agent,
   }
@@ -2608,8 +2608,7 @@ function spawnPtyResolved(
    *  not asked and takes its own branch below unchanged, and for a terminal
    *  tab, which starts no provider. */
   localLaunch: LocalLaunch | null,
-  /** S2.6 H3: set when a throw after the adoption ended the run and the session; a caller then writes only its reason. */
-  failed: { sessionEnded?: true } = {},
+  failed: { sessionEnded?: true } = {}, // S2.6 H3: a throw after the adoption ended the session; a caller writes its reason only
 ): void {
   // P3.16a round 2 (Q5): a Restart's mark is for the exit of the process it
   // ended before this spawn; this spawn's own process ends as any other does.
@@ -2627,6 +2626,7 @@ function spawnPtyResolved(
   const capturedResumeTarget = captureResumeTarget(sessionId, !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude')
 
   killPty(sessionId)
+  openScopes(sessionId, createScope) // S2.6 H1: before this spawn acquires anything; its keys are claimed through it
 
   if (capturedResumeTarget) {
     lastResumeTarget.set(sessionId, capturedResumeTarget)
@@ -6412,7 +6412,7 @@ function spawnPtyResolved(
         // per-session clone gets no statusLine key and Claude runs without the
         // bundled script. Sessions already running keep theirs until restarted.
         const statusLineOn = appSettings?.statusLineEnabled !== false
-        const sesPath = writeLocalSessionSettings(sessionId, {
+        const sesPath = takeKey(sessionId, 'launchFiles', () => writeLocalSessionSettings(sessionId, {
           disableWorkflows,
           resourcesDir: statusLineOn ? getResourcesDirectory() : undefined,
           // SEC-BATCH FLAG (2026-08-14): pre-allow CCC's own canvas tools so
@@ -6420,7 +6420,7 @@ function spawnPtyResolved(
           // transcript lost 11 minutes to one). Additive allow only — a user
           // deny still wins under Claude's permission semantics.
           allowCanvasTools: conductorOn,
-        })
+        }), () => releaseRunFiles(sessionId))
         // injectHooks rewrites the per-session settings file to point Claude's
         // hook events at our local gateway, which drives the session attention
         // pulse, statusline ingest, and conversation logging. Skipped only when
@@ -6430,7 +6430,7 @@ function spawnPtyResolved(
         const gwStatus = gw?.status()
         if (gw && gwStatus?.listening && gwStatus.port) {
           try {
-            const secret = gw.registerSession(sessionId)
+            const secret = takeKey(sessionId, 'gatewayToken', () => gw.registerSession(sessionId), () => releaseRunToken(sessionId))
             // P3.10 round 1 (B1): this token is a Claude launch's.
             noteGatewayToken(sessionId, false)
             injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd })
@@ -6584,13 +6584,10 @@ function spawnPtyResolved(
   // makes it count as the provider it starts in use while it is open
   // (Run.signInProvider).
   run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : (options?.provider ?? 'claude'), appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
-  // S2.6 H3: its exit point is armed first, so its end is heard whatever follows; a throw before the live mark ends the
-  // run as `failed`, then the session.
-  const exiting = run
+  const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
     armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))
-    // Plan S2.5.2: the session's and the tab's scopes (nothing is held in them yet).
-    openScopes(sessionId, createScope)
+    openScopes(sessionId, createScope) // the session's and the tab's (opened by the spawn; again if its session ended since)
     // 2.1.3-beta.19 section 2: whose lifecycle object its teardown's first part asks.
     if (localLaunch) noteLaunchProvider(sessionId, localLaunch.id)
     // P3.15 rounds 3 and 4 (K1, P4): every session's PTY, of every kind: an
@@ -6642,7 +6639,7 @@ function spawnPtyResolved(
       // FIX 4: register with the effective launch cwd so the 20s heuristic
       // fallback scans the folder Claude ran in (the resume override when active).
       const binder = getTranscriptBinder()
-      binder?.registerRun(sessionId, effectiveLaunchCwd, Date.now())
+      takeKey(sessionId, 'binderRun', () => binder?.registerRun(sessionId, effectiveLaunchCwd, Date.now()), () => getTranscriptBinder()?.endRun(sessionId))
       // Part A: DETERMINISTIC RESUME-BIND. When an exact-resume applied we already
       // know the conversation's uuid + the real launch cwd, so we can bind that
       // exact transcript IMMEDIATELY — no waiting for the hooks/statusline exact
@@ -6669,6 +6666,7 @@ function spawnPtyResolved(
 
     // A PTY IS RUNNING FOR THIS ID, marked last (the canvas ownership lease reads this fact, not the metadata map).
     markPtySessionAlive(sessionId)
+    if (parkedEnd) letGoOfRunKeys(parkedEnd.run) // S2.6 H1: the start landed; the replaced run's keys it did not take go
   } catch (err) {
     failAdoptedRun(exiting, err)
     failed.sessionEnded = true
@@ -6713,10 +6711,10 @@ function runExited(run: Run, exitCode: number): void {
     return
   }
   logInfo(`[pty] Stale exit for ${sessionId} — newer PTY has taken over, skipping cleanup and exit notification`)
+  letGoOfRunKeys(run) // S2.6 H1: what it still holds of the five keys (the newer run did not take them again)
 }
 
-/** S2.6 H3: a launch that threw after its adoption. The run ends as `failed` (killed), then the session's end, once (its
- *  exit walks the process-gone rows only); the caller rethrows. Before, the process ran on with no exit handler. */
+/** S2.6 H3: a launch that threw after its adoption: the run ends as `failed` (killed), then the session's end, once. */
 function failAdoptedRun(run: Run, err: unknown): void {
   logWarn(`[pty] Spawn for ${run.session.id} failed after its process was adopted; the process is ended (${(err as Error)?.message ?? err})`)
   endRun(run.session.id, 'failed')
@@ -6884,9 +6882,8 @@ interface SessionEnd {
   profileId: string | undefined
 }
 
-/** The session's end rows (T5) of the release table (sessions/release-table.ts, where each row's why is written), in
- *  finishSession's order; the cleanup rows are walked again between them. Each row is its own try in the walk (R1): a
- *  throw is logged by the row's name and the rows after it still run. */
+/** The session's end rows (T5) of the release table (sessions/release-table.ts: each row's why), in finishSession's order,
+ *  the cleanup rows walked again between them. Each its own try (R1); a keyed row leaves a key a newer run holds (H1). */
 const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   // item 5 (resume cascade): only while the flow still exists (a deliberate close destroyed it first). Never for a stale
   // exit: sshFlows is keyed by id, and on a Restart it holds the NEW flow (adversarial review 2026-08-18, BLOCKER).
@@ -6896,18 +6893,18 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   liveMark: ({ id }) => markPtySessionGone(id),
   loggingRun: ({ id, run, exitCode, exitCodeKnown }) => { run.logSup?.runEnd(id, Date.now(), !exitCodeKnown || exitCode === 0 ? 'exited' : 'crashed') },
   indexedRun: ({ id }) => { indexedRuns.delete(id) },
-  transcriptBinder: ({ id }) => { getTranscriptBinder()?.endRun(id) },
+  transcriptBinder: ({ id, run }) => { if (!keyHeldByNewer(run, 'binderRun')) getTranscriptBinder()?.endRun(id) },
   logBinder: ({ id }) => { getCodexLogBinder()?.endRun(id) },
   sessionName: ({ id }) => forgetSessionName(id),
   // P3.16a round 2 (Q5): a Restart's mark (its next process not started yet) restarts the count quietly.
   servicesRecord: ({ id }) => { if (takeRestart(id)) getPtyIntegrityMonitor()?.resetSession(id); else getPtyIntegrityMonitor()?.endSession(id) },
-  launchFiles: ({ id }) => unbindLaunchFiles(id),
+  launchFiles: ({ id, run }) => unbindLaunchFiles(id, (key) => keyHeldByNewer(run, key)),
   reviewSession: ({ id }) => unregisterCodexReviewSession(id),
   reviewUsage: ({ id }) => disposeCodexReviewUsage(id),
-  accountCapture: (end) => { end.profileId = getWatchedProfileId(end.id); clearClaudeAccount(end.id) },
-  accountWatch: ({ id }) => stopWatchingAccountIdentity(id),
-  profileBackup: ({ profileId }) => { if (profileId) { try { backupProfileHomeToCanonical(profileId) } catch { /* best-effort */ } } },
-  credentialSync: () => { try { syncPrimaryCredentialsWithGlobal() } catch { /* best-effort */ } },
+  accountCapture: (end) => { end.profileId = getWatchedProfileId(end.id); if (!keyHeldByNewer(end.run, 'accountCapture')) clearClaudeAccount(end.id) },
+  accountWatch: ({ id, run }) => { if (!keyHeldByNewer(run, 'accountWatch')) stopWatchingAccountIdentity(id) },
+  profileBackup: ({ run, profileId }) => { if (profileId && !keyHeldByNewer(run, 'accountWatch')) { try { backupProfileHomeToCanonical(profileId) } catch { /* best-effort */ } } },
+  credentialSync: ({ run }) => { if (!keyHeldByNewer(run, 'accountWatch')) { try { syncPrimaryCredentialsWithGlobal() } catch { /* best-effort */ } } },
   vision: ({ id }) => { try { teardownVisionSession(id) } catch { /* best-effort */ } },
   canvasLink: ({ id }) => forgetSessionForCanvas(id),
   effort: ({ id }) => forgetSessionEffort(id),
@@ -7005,8 +7002,7 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
 
 /** Why a run ends (plan 2.4). Only `close` and `restart` change what happens; `replaced` covers every kill with no reason (a
  *  spawn's own kill of the process it replaces, and the failed-launch kill in ipc/pty-handlers.ts), and `folder`
- *  (endAgentRunsInFolder), `quit` (the sweeps), `io` (a write or resize error, the I/O guard: S2.6 H4) and `failed` (a
- *  launch that threw after its adoption: S2.6 H3) do what it does. */
+ *  (endAgentRunsInFolder), `quit` (sweeps), `io` (a write/resize error: S2.6 H4), `failed` (S2.6 H3) do what it does. */
 type EndWhy = 'close' | 'restart' | 'replaced' | 'folder' | 'quit' | 'io' | 'failed'
 /** What endRun reads before the kill head, handed to each of its rows. `tmuxPersistent` is read there once: the tail's keep
  *  rule uses the head's answer, as before. */

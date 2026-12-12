@@ -46,7 +46,7 @@
 import type { IPty } from 'node-pty'
 import type { BrowserWindow } from 'electron'
 import type { ProviderId } from '../../shared/types'
-import type { Scope } from './release-table'
+import type { KeyClaims, RunKey, Scope } from './release-table'
 
 /** Where a run is: `live` while it is its session's process; `ending` once
  *  it was killed (a write or resize error kills it too since S2.6, H4: before,
@@ -137,6 +137,9 @@ export interface ProcessEnd {
 /** One process that was its tab's (today's PtySession). */
 export interface Run {
   readonly session: SessionRecord
+  /** Its identity in its tab, 1, 2, 3... (S2.6 H1): the spawn's, given before
+   *  it acquired anything (spawnSeq), so its keys are claimed for it. */
+  readonly seq: number
   readonly ptyProcess: IPty
   /** What waits on its process's end (made at the adoption when nothing made
    *  it before). */
@@ -188,6 +191,9 @@ export interface ParkedEnd {
  *  it and inherits its parked session end. It holds no writes: a write to a
  *  tab with no process is dropped (pty-manager.ts writePty, plan 1.5 H6). */
 export interface PendingStart {
+  /** The identity its run will have (spawnSeq; S2.6 H1): it exists before
+   *  the first acquisition. */
+  readonly seq: number
   readonly cancel: () => void
   /** The session end of the process this spawn replaced, whose exit arrived
    *  while the start was pending and was handed to it (the first one is
@@ -260,7 +266,12 @@ export interface SessionRecord {
  *  start were first held in: the runs and the pending starts are listed in
  *  that order, as the two maps they replace iterated (a map keeps a key's
  *  place when it is set again, and puts it last when it was deleted first). */
-type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionRecord[K] } & { readonly ending: Set<Run>; runOrder: number; startOrder: number }
+type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionRecord[K] } & {
+  readonly ending: Set<Run>; runOrder: number; startOrder: number
+  /** S2.6 H1: the identities given (`seq`), the one the spawn under way holds (null once adopted), and the key table:
+   *  which identity holds each key, with the release its claim gave. */
+  seqs: number; spawnSeq: number | null; readonly keys: Map<RunKey, { readonly seq: number; readonly release: () => void }>
+}
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
 const records = new Map<string, Slots>()
@@ -269,7 +280,7 @@ let clock = 0
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0 }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map() }
     records.set(id, r)
   }
   return r
@@ -372,7 +383,8 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
   const end = processEnd(fields.ptyProcess)
   let settleEnded!: (reported: boolean) => void
   const ended = new Promise<boolean>((resolve) => { settleEnded = resolve })
-  const run: RunSlots = { ...fields, session: r, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null } }
+  const run: RunSlots = { ...fields, session: r, seq: r.spawnSeq ?? ++r.seqs, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null } }
+  r.spawnSeq = null
   endedSettlers.set(run, settleEnded)
   end.sessionId = id
   end.run = run
@@ -535,24 +547,55 @@ export function settleRunEnded(run: Run, reported: boolean): void {
   settleEnded(reported)
 }
 
-/** The session's and the tab's scopes open with a run (pty-manager.ts, after
- *  the adoption; `create` is release-table.ts's createScope, which the
- *  directory does not import at run time). A scope still open is kept. */
-export function openScopes(id: string, create: () => Scope): void {
-  const r = records.get(id)
-  if (!r) return
-  r.sessionScope ??= create()
+/** The session's and the tab's scopes open with a spawn (pty-manager.ts,
+ *  from its first lines, before it acquires anything, and again after the
+ *  adoption; `create` is release-table.ts's createScope, which the directory
+ *  does not import at run time). The session's claims its keys through this
+ *  record's key table (S2.6 H1). A scope still open is kept. */
+export function openScopes(id: string, create: (keys?: KeyClaims) => Scope): void {
+  const r = slots(id)
+  r.sessionScope ??= create({ claim: (key, release) => { r.keys.set(key, { seq: r.spawnSeq ?? r.run?.seq ?? (r.spawnSeq = ++r.seqs), release }) } })
   r.tabScope ??= create()
 }
 /** The session's end lets go of what the session's scope holds; a new one
- *  opens with the next run. */
+ *  opens with the next run. Its keys go from the table (their rows ran), bar a
+ *  spawn's under way (S2.6 H1). */
 export function releaseSessionScope(id: string): void {
   const r = records.get(id)
   const scope = r?.sessionScope
   if (!r || !scope) return
   r.sessionScope = null
+  for (const [key, held] of r.keys) if (held.seq !== r.spawnSeq) r.keys.delete(key)
   scope.release()
   settle(r)
+}
+
+/** S2.6 H1: the identity of the spawn under way, given once, before it acquires anything (its pending start's too). */
+export function spawnSeq(id: string): number {
+  const r = slots(id)
+  return (r.spawnSeq ??= ++r.seqs)
+}
+/** S2.6 H1: claim `key` through the session's scope for the spawn under way (or the run, once adopted), then acquire;
+ *  the acquisition's value. With no scope open, acquired unclaimed: its release is the session's end's, as before. */
+export function takeKey<T>(id: string, key: RunKey, acquire: () => T, release: () => void): T {
+  let value!: T
+  const scope = records.get(id)?.sessionScope
+  if (scope) scope.take(key, () => { value = acquire() }, release)
+  else value = acquire()
+  return value
+}
+/** S2.6 H1: a newer run of the tab (or the spawn under way) holds `key`: the session's end of `run` leaves it. */
+export function keyHeldByNewer(run: Run, key: RunKey): boolean {
+  const held = (run.session as Slots).keys.get(key)
+  return held !== undefined && held.seq > run.seq
+}
+/** S2.6 H1: the keys `run` still holds, taken out of the table, with the release each claim gave (process-gone.ts lets
+ *  go of them when the run's process is gone and its session goes on). */
+export function takeRunKeys(run: Run): Array<[RunKey, () => void]> {
+  const keys = (run.session as Slots).keys
+  const own: Array<[RunKey, () => void]> = []
+  for (const [key, held] of keys) if (held.seq === run.seq) { keys.delete(key); own.push([key, held.release]) }
+  return own
 }
 /** The tab's close lets go of what the tab's scope holds. */
 export function releaseTabScope(id: string): void {

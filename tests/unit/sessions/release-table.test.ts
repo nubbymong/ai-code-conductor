@@ -8,7 +8,7 @@
 // order; a Scope lets go of what it holds in the same order, once.
 import { describe, expect, it, vi } from 'vitest'
 import {
-  RELEASE_ROWS, createScope, walkCleanup, walkGrace, walkProcessGone, walkRunEnd, walkSessionEnd, walkTabClose,
+  RELEASE_ROWS, RUN_KEYS, createScope, walkCleanup, walkGrace, walkKeys, walkProcessGone, walkRunEnd, walkSessionEnd, walkTabClose,
   type CleanupCalls, type ProcessGoneCalls, type RunEndCalls, type SessionEndCalls, type TabCloseCalls,
 } from '../../../src/main/sessions/release-table'
 
@@ -289,5 +289,50 @@ describe('Scope', () => {
     expect(errors[0]).toContain('row telemetry')
     expect(errors[0]).toContain('late broke')
     expect(scope.held()).toEqual([])
+  })
+})
+
+describe('keys (S2.6 H1): six session-end rows are keyed, claimed before the acquisition, let go of by their claim', () => {
+  it('the keyed rows and their keys, in the table\'s order; every key has a row, and the keys list in that order', () => {
+    const keyedRows = RELEASE_ROWS.filter((r) => 'keys' in r).map((r) => [r.row, r.block, [...(r as { keys: readonly string[] }).keys]])
+    expect(keyedRows).toEqual([
+      ['transcriptBinder', 'session-end', ['binderRun']],
+      ['launchFiles', 'session-end', ['gatewayToken', 'launchFiles']],
+      ['accountCapture', 'session-end-tail', ['accountCapture']],
+      ['accountWatch', 'session-end-tail', ['accountWatch']],
+      ['profileBackup', 'session-end-tail', ['accountWatch']],
+      ['credentialSync', 'session-end-tail', ['accountWatch']],
+    ])
+    expect([...new Set(keyedRows.flatMap(([, , keys]) => keys as string[]))], 'the keys, in the rows\' order').toEqual([...RUN_KEYS])
+    // Nothing else is keyed: vision, the canvas link, a pending name, the Services record and review usage stay at the session's end.
+    for (const row of ['vision', 'canvasLink', 'sessionName', 'servicesRecord', 'reviewUsage', 'reviewSession']) {
+      expect(RELEASE_ROWS.find((r) => r.row === row) && 'keys' in RELEASE_ROWS.find((r) => r.row === row)!, `${row} is not keyed`).toBe(false)
+    }
+  })
+
+  it('take claims the key, then acquires, in one call; a scope let go of claims nothing and lets go at once; a scope with no key table refuses', () => {
+    const log: string[] = []
+    const scope = createScope({ claim: (key) => log.push(`claim ${key}`) })
+    expect(scope.take('launchFiles', () => log.push('write'), () => log.push('remove'))).toBe(true)
+    expect(log).toEqual(['claim launchFiles', 'write'])
+    scope.release()
+    log.length = 0
+    expect(scope.take('binderRun', () => log.push('register'), () => log.push('end'))).toBe(false)
+    expect(log, 'acquired and let go of at once, never claimed').toEqual(['register', 'end'])
+    expect(() => createScope().take('binderRun', () => {}, () => {})).toThrow(/no key table/)
+  })
+
+  it('walkKeys lets go in the table\'s order whatever order they were held in, each its own try', () => {
+    errors.length = 0
+    const log: string[] = []
+    walkKeys([
+      ['accountWatch', () => log.push('watch')],
+      ['launchFiles', () => { throw new Error('files broke') }],
+      ['binderRun', () => log.push('binder')],
+      ['gatewayToken', () => log.push('token')],
+    ])
+    expect(log).toEqual(['binder', 'token', 'watch'])
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toContain('key launchFiles')
   })
 })
