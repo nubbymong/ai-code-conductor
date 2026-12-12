@@ -52,7 +52,7 @@
  * windowsHide: true })" had no timeout; "await t.pty.ended" had no limit).
  */
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'fs'
+import { readdirSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { MOST_ENDED, treeOf, windowsCommand, windowsTools, type ProcessRow } from '../../live/host-tools'
 
@@ -243,6 +243,25 @@ describe('the live file ends a tree only as readTree walked it', () => {
     expect(live).toContain('const controlTree = TOOLS.readTree(control.out, controlPid!)\n')
     expect(live).toContain('const ended = onHost(account(\'administrator\'), TOOLS.killTree(controlTree))\n')
     expect(live).toContain('expect(ended.status, ended.err).toBe(0)\n')
+  })
+
+  // Run 49022983150 (windows-arm64, job 150788788943): the restart check's
+  // cliUnder still called readTree with no root ("a process id is a positive
+  // whole number, not undefined"). Every live file is read here, not one.
+  it('every live file that reads a tree walks it from a root it names: readTree always has two arguments, tree one', () => {
+    const dir = join(__dirname, '..', '..', 'live')
+    const files = readdirSync(dir).filter((f) => /\.(?:live\.)?ts$/.test(f) && f !== 'host-tools.ts')
+    expect(files).toContain('remote-restart.live.ts')
+    const reads: string[] = []
+    for (const f of files) {
+      const text = readFileSync(join(dir, f), 'utf8')
+      for (const m of text.match(/\bTOOLS\.readTree\([^)]*\)/g) ?? []) reads.push(`${f}: ${m}`)
+      for (const m of text.match(/\bTOOLS\.tree\(/g) ?? []) reads.push(`${f}: ${m}`)
+    }
+    const treeReads = reads.filter((r) => r.includes('TOOLS.readTree('))
+    expect(treeReads.map((r) => r.split(':')[0]).sort()).toEqual(['remote-restart.live.ts', 'remote-windows-host.live.ts', 'remote-windows-host.live.ts', 'remote-windows-host.live.ts', 'remote-windows-host.live.ts'])
+    for (const r of treeReads) expect(r, r).toMatch(/TOOLS\.readTree\(\w+\.out, /)
+    expect(reads.filter((r) => r.endsWith('TOOLS.tree(')).length).toBe(4)
   })
 })
 
