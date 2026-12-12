@@ -150,11 +150,13 @@ arguments) and changes what its callers do when it is reached. No SSH statusline
   migration's first call: 25 s) before its error, where before it waited for good. That holds
   with the re-entry guard (folderReadBusy); without it the logger's own read of the folder made it
   up to 40 s.
-- Every registry line written while the first data folder read is in progress (a timed-out call,
-  a slow call, an adoption from a legacy key) goes to the console only: the app log cannot find
-  its folder yet. When that read does not answer, no registry line reaches the app log at all
-  (the migration's own line starts that same read), and the error box is the visible record.
-  (Review round 3: corrected; round 2 said the migration's lines reach the app log.)
+- A registry line written while the first data folder read is in progress goes to the console
+  only when that read was started from outside registry.ts (folderReadBusy refuses the logger's
+  nested read). When a registry line started it (the migration's, on a registry that does not
+  answer), note() leaves the read's own lines out (its did-not-answer, could-not-be-read,
+  slow-call and adopted lines), so the migration's line is the only one, on the console. Either
+  way no registry line reaches the app log, and the error box is the visible record. (Corrected
+  twice: review round 3, then the beta.36 merge check.)
 - Review round 3: the RC1 row's start error is now kept in the helper's beforeClose hook before
   any wait (the hook is given the error), so a start that fails late is not lost to the
   beforeAll's own 120 s limit while the close runs. Pinned in start-wiring-guard.test.ts.
