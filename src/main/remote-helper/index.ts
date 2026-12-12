@@ -1155,8 +1155,11 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // tab (a Restart, or a Switch account's restart: forgetRemoteHelperTab
   // keeps the path across it) writes as any start does. A start on the
   // machine's own sign-in names none and notes nothing. Never stops the start.
+  // No tab id is passed: a tab here never gets the Start picker, so a first
+  // start on another account than its saved tab named is no choice (it is a
+  // re-attach built with the config's own account) and stays a seed.
   if (namedAccount && options.configId) {
-    try { noteConfigLaunch({ configId: options.configId, providerId, machineId: m.did, accountId: namedAccount, seedOnly: marked && !lastPath.has(sessionId), sessionId }) } catch { /* the start goes on */ }
+    try { noteConfigLaunch({ configId: options.configId, providerId, machineId: m.did, accountId: namedAccount, seedOnly: marked && !lastPath.has(sessionId) }) } catch { /* the start goes on */ }
   }
   startedThroughHelper.set(sessionId, pty)
   if (persistent) todayTabs.delete(sessionId)

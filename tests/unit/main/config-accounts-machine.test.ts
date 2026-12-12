@@ -20,7 +20,7 @@ import { remoteSessionId } from '../../../src/main/remote-helper/session'
 import { _resetHostAccountsForTest, type HostProfile } from '../../../src/main/remote-helper/host-accounts'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
-import { _resetConfigAccountsForTest, configAccountEntries, initConfigAccounts, noteConfigLaunch } from '../../../src/main/config-accounts'
+import { _resetConfigAccountsForTest, configAccountEntries, initConfigAccounts, noteConfigLaunch, seedConfigAccounts } from '../../../src/main/config-accounts'
 import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import { FakeHolder } from './session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from '../remote-helper/fake-ssh'
@@ -169,6 +169,18 @@ describe('a start through the session helper notes its config\'s account there',
     try { first!.kill() } catch { /* gone */ }
     forgetRemoteHelperTab('t1', true)
     expect(start('t1', PERSISTENT_TAB, { configId: CFG, profileId: 'profile-b', remoteVia: 'helper' })).not.toBeNull()
+    expect(onMachine(CFG)).toBe('profile-b')
+  })
+
+  // Review round 2, MAJOR: a tab on a machine is never given the Start
+  // picker, so its first start on another account than its saved tab named is
+  // no choice: it is the Machines page's re-attach of a kept session after
+  // Don't open, built with the config's own stored account. It stays a seed,
+  // and the account the config was switched to is kept.
+  it('a re-attach after Don\'t open, named with the config\'s own account, keeps the switched account', () => {
+    seedConfigAccounts({ sessions: [{ id: 't1', label: 'x', sessionType: 'ssh', remoteVia: 'helper', remoteDid: MACHINE.did, provider: PROFILES, configId: CFG, profileId: 'profile-b' }] })
+    expect(onMachine(CFG)).toBe('profile-b')
+    expect(start('t1', PERSISTENT_TAB, { configId: CFG, profileId: 'profile-a', remoteVia: 'helper' })).not.toBeNull()
     expect(onMachine(CFG)).toBe('profile-b')
   })
 })
