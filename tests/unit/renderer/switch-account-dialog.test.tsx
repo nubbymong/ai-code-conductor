@@ -547,10 +547,14 @@ describe('Sign in on This computer does what the Accounts page\'s card does', ()
     // The sign-in lands: its credentials are on disk, main reads the account.
     authInfo = (authInfo as Array<{ profileId: string }>).map((a) => (a.profileId === C() ? { ...a, refreshTokenExpiresAt: NOW + 30 * DAY } : a))
     fetchOne.mockResolvedValue({ ...(SEED.profiles.usage[C()] as object), status: 'ok', detail: undefined, buckets: [weekly(8, NOW + 50 * HOUR)], fetchedAt: NOW })
-    await act(async () => {
-      vi.advanceTimersByTime(4100)
-      for (let i = 0; i < 30; i++) await Promise.resolve()
-    })
+    // Two polls: a new stamp is judged once it has held for a whole poll (the
+    // sign-in guard: /login writes the identity a moment after the credentials).
+    for (let poll = 0; poll < 2; poll++) {
+      await act(async () => {
+        vi.advanceTimersByTime(4100)
+        for (let i = 0; i < 30; i++) await Promise.resolve()
+      })
+    }
     await settle()
     expect(fetchOne).toHaveBeenCalledWith(C())
     expect(action()).toBeNull()

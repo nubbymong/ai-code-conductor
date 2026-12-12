@@ -114,3 +114,25 @@ describe('vision getBrowserPaths', () => {
     })
   })
 })
+
+// The sign-in guard (owner, 12 Dec 2026): on Linux the default browser is
+// named by its desktop file, not a path, so the private window's program
+// comes from these fixed lists, one per family; Firefox, Brave and Chromium
+// are new here. The vision lists above are unchanged by them.
+describe('getLinuxPrivateBrowserPaths', () => {
+  it('names Firefox, Brave and Chromium as well as Chrome and Edge, deb and rpm first', async () => {
+    const { getLinuxPrivateBrowserPaths } = await import('../../src/main/browser-paths')
+    expect(getLinuxPrivateBrowserPaths('firefox')[0]).toBe('/usr/bin/firefox')
+    expect(getLinuxPrivateBrowserPaths('firefox')).toContain('/snap/bin/firefox')
+    expect(getLinuxPrivateBrowserPaths('brave')[0]).toBe('/usr/bin/brave-browser')
+    expect(getLinuxPrivateBrowserPaths('chromium')).toEqual(expect.arrayContaining(['/usr/bin/chromium', '/usr/bin/chromium-browser']))
+    expect(getLinuxPrivateBrowserPaths('chrome')[0]).toBe('/usr/bin/google-chrome')
+    expect(getLinuxPrivateBrowserPaths('edge')[0]).toBe('/usr/bin/microsoft-edge')
+  })
+
+  it('leaves the vision lists alone: no snap Chromium there', async () => {
+    const { getBrowserPaths: paths } = await import('../../src/main/browser-paths')
+    expect(paths('chrome', 'linux').some((p) => p.startsWith('/snap/'))).toBe(false)
+    expect(paths('chrome', 'linux').some((p) => p.includes('firefox'))).toBe(false)
+  })
+})

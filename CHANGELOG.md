@@ -20,10 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Compact view, in the command bar's right-click menu, draws each command button as its symbol alone, in a square the size of Announce, so more buttons fit on the row before N more. Point at a button for its name. A button that sends to every open session, carries a secret or runs on This computer keeps that mark in a corner, and Announce keeps its own colour and its place first. The choice is kept between runs.
 - Refresh, on the card and in the details bar of an account in that state, reads that one account now, at most once a minute and never while a rate limit pauses its host. If its sign-in has lapsed, or Anthropic refused it, it says so and offers Sign in: nothing renews a sign-in, and a refused one is not sent again until the account is signed in again.
 - A throwaway account becomes inactive on its day. Making it active again in Accounts sticks, and a later day arms it again. The primary and the last active account are never changed, and a running session is left alone.
+- A sign-in link the app opens for you opens in a private window of your default browser, so the sign-in does not start from the browser's own saved sign-in: Chrome, Chromium and Brave in an incognito window, Edge in an InPrivate window, Firefox in a private window. This covers every link in a sign-in tab on this computer; every link in a sign-in tab on another machine but a Claude account's own sign-in link, which still opens in that account's own window in the app when this computer holds it; the sign-in link of a Claude account this computer does not hold or that signs in with SSO; and the address a Codex sign-in shows in Accounts. Private windows of one browser share one session while any of them is open, so close the others first.
+- On Linux, a Codex browser sign-in on this computer opens in that private window too. Elsewhere it opens your normal browser, as before.
 
 ### Changed
 - Editing a Codex config shows the account it last ran on. Pick another account there and the config starts on that one next time.
 - Deleting an account, or archiving a Codex account, takes it off every config, so nothing starts on it again. An account only made inactive is kept: a config goes back to it once it is active again.
+- Where no private window can open (another default browser, or one the app cannot find), the link opens in your normal browser and the tab or dialog says Normal window, with the reason on hover.
 
 ### Fixed
 - A change to the terminal font, Font Size or Line Height in Settings now reaches the terminals already open, not only the ones opened after it. Each keeps its scrollback and its cursor, and a terminal on a tab not on screen takes the new size when it is shown.
@@ -32,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A tab through the session helper no longer files another account's usage under its own. A reading whose windows disagree with the account's held reading is refused, a start on another account does not replay the earlier account's figures, and an attach to a kept session files its usage under the account the session was launched on.
 - What earlier betas filed under the wrong account is repaired once. An account's first full reading clears the other account's points and the false reset from its weekly history, and the readings of removed accounts are dropped at start. Removing an account now drops its readings too.
 - Menus that open from a button or a line, such as the three-dot menus on the Machines and Accounts pages and the Accounts page's right-click menu, no longer close by themselves when something else in the window scrolls (the tab strip bringing a tab into view, for one). They move with the button or line they opened from, and still close when you scroll with the wheel or a touch drag, click elsewhere or press Escape.
+- A sign-in on this computer that ends as another account than the one it was for is caught at once: the account keeps its name, its card shows Other account with Sign in instead of a reading, and its tab says Other account and stays open for a sign-in as the right account.
 
 ## [2.1.3-beta.36] - 2026-12-11
 

@@ -76,6 +76,8 @@ import { onPartitionRevoked } from './account-web/partition-revocation'
 import { removeWebSession } from './account-web/session-store'
 // WP2 PR 4, P4.6 (row 58): a Codex account's chatgpt.com web session.
 import { wireCodexWebArchive, wireCodexWebSession } from './account-web/codex-web-wiring'
+import { privateWindowCommandNow } from './account-web/private-window'
+import { setPrivateWindowSource } from './account-web/private-window-source'
 import { wireClaudeWebSession } from './account-web/claude-web-wiring'
 import { registerInsightsHandlers } from './ipc/insights-handlers'
 import { killInsightsPty } from './insights-runner'
@@ -877,6 +879,14 @@ if (!gotTheLock) {
     // incomplete sign-in) its panes close, so nothing writes the session back;
     // after the wipe its record goes (account-web/codex-web-wiring.ts).
     wireCodexWebSession({ getWindow, isCodexPtySession, leases: getConsumerLeases })
+    // The sign-in guard: the browser sign-in of a Codex account on this
+    // computer may open in the default browser's private window, where the
+    // CLI is proven to take it (providers/codex/cli-env.ts). The lookup is
+    // main's (account-web/private-window.ts); a failed lookup is no window.
+    setPrivateWindowSource(async () => {
+      const cmd = await privateWindowCommandNow()
+      return cmd.ok ? { program: cmd.program, flag: cmd.flag } : null
+    })
     // #216: a crash or forced quit can leave a sign-in browser profile behind, and
     // each one holds a live claude.ai session. Sweep them at boot.
     try { sweepAbandonedProfiles(getDataDirectory()) } catch { /* best effort */ }

@@ -336,8 +336,11 @@ describe('accountProfiles:credentialStamp handler', () => {
     expect(h.readProfileCredentialStamp).not.toHaveBeenCalled()
   })
 
-  it('a valid id reads the stamp and returns exactly { ok, stamp, signedIn }', () => {
-    expect(stamp({ id: 'profile-a1b2' })).toEqual({ ok: true, stamp: '1:2', signedIn: true })
+  // The sign-in guard (owner, 12 Dec 2026) adds identityBehind: one more
+  // stat-only flag (the identity file older than the credentials), never a
+  // token. Here no home exists, so it reads false.
+  it('a valid id reads the stamp and returns exactly { ok, stamp, signedIn, identityBehind }', () => {
+    expect(stamp({ id: 'profile-a1b2' })).toEqual({ ok: true, stamp: '1:2', signedIn: true, identityBehind: false })
     expect(h.readProfileCredentialStamp).toHaveBeenCalledWith('profile-a1b2')
   })
 })

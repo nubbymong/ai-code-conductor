@@ -62,6 +62,18 @@
 //   8. (2.1.3-beta.35, CXSB) the words the app reads Codex's Windows sandbox
 //      by (its three screens; from 0.162.0 its MXC refusal) are found in the
 //      native program the npm launcher starts; asserted on Windows legs.
+//   9. the sign-in guard (owner, 12 Dec 2026): whether `codex login`'s own
+//      browser launch runs BROWSER in the app's form (a program with one
+//      switch, the sign-in link appended). In a fresh home, `codex login`
+//      starts through the app's runner with BROWSER set to a recorder in
+//      that form (browser-recorder-lib.ts: this process's node and a script
+//      that writes its arguments to a file and opens nothing); once the
+//      recorder has written, or after a bounded few seconds, the run is
+//      ended and the record read. The answer must be cli-env.ts's table
+//      (CODEX_LOGIN_BROWSER_PROVEN), which decides where the app's own
+//      BROWSER is given to the browser sign-in. The link is never logged;
+//      nothing is signed in (nobody completes it; the home is removed).
+//      Prove-red: the table's answer turned over.
 //
 // CCC_CODEX_CONFORMANCE_PROVE_RED=1 (a dispatch input) runs every check above
 // against a deliberately wrong expectation, so the job goes red once with
@@ -95,6 +107,8 @@ import {
   HELP_CAPTURES, formatCapture, compareCapture, parseFeaturesList, argvShape, flagsMissingFromHelp,
   helpNamesSubcommand, disabledFeatures, expectedVersion, expectedOnPlatform, withRunPaths, withoutLastStdoutLine,
 } from './codex-conformance-lib'
+import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
+import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
 
 const BIN = process.env.CCC_CODEX_CONFORMANCE_BIN ?? ''
 const LIVE = BIN.length > 0
@@ -457,6 +471,39 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     note(`sandbox words in ${path.basename(path.dirname(path.dirname(found.file)))}/${path.basename(found.file)} (${bytes.length} bytes): ${absent.length === 0 ? `all ${words.length} found` : `not found: ${absent.join(' | ')}`}${asserted ? '' : ' (reported)'}`)
     if (!asserted) return
     expect(absent, PROVE_RED ? `${WRONG}\n${absent.join('\n')}` : absent.join('\n')).toEqual([])
+  }, CASE_MS)
+
+  // Check 9 (the header says how).
+  it("the sign-in guard: `codex login`'s own browser launch runs the app's BROWSER form (a program, one switch, the link last) where cli-env.ts says", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-conformance-browser-'))
+    try {
+      const recordFile = path.join(dir, 'record.json')
+      const script = path.join(dir, 'rec.cjs')
+      fs.writeFileSync(script, recorderSource(recordFile))
+      const browser = recorderBrowserValue(process.execPath, script, process.platform)
+      expect(browser, "the recorder cannot be written in the app's form on this runner").not.toBeNull()
+      const cmd = cliCommandLine(BIN, ['login'], process.platform, codexShellEnv(process.env, process.platform), 'Codex')
+      if ('refused' in cmd) throw new Error(`the app refuses to run login: ${cmd.refused}`)
+      const stop = new AbortController()
+      let seenAt = 0
+      const watch = setInterval(() => {
+        if (!seenAt && fs.existsSync(recordFile)) seenAt = Date.now()
+        if (seenAt && Date.now() - seenAt >= 1_000) stop.abort()
+      }, 250)
+      let out: CodexRunResult
+      try {
+        out = await withHome((home) => runCodexCli(cmd, { env: { ...codexCliEnv(process.env, home, process.platform), BROWSER: browser as string }, timeoutMs: 20_000, signal: stop.signal }))
+      } finally {
+        clearInterval(watch)
+      }
+      const record = fs.existsSync(recordFile) ? fs.readFileSync(recordFile, 'utf8') : null
+      const v = browserLaunchVerdict(record)
+      const expected = browserExpectation(CODEX_LOGIN_BROWSER_PROVEN, process.platform, PROVE_RED)
+      note(`sign-in browser (${process.platform}): recorder called ${v.called}, ${v.args} argument(s), an https link ${v.https}; the CLI printed an https link ${printedHttpsLink(out.stdout + out.stderr)}; ${out.timedOut ? 'ended at the bound' : stop.signal.aborted ? 'ended once recorded' : `exit ${out.exitCode}`}; cli-env.ts says ${browserExpectation(CODEX_LOGIN_BROWSER_PROVEN, process.platform, false)}`)
+      expect(v.https, `\`codex login\` runs the app's BROWSER form on ${process.platform}${PROVE_RED ? ` (${WRONG})` : ''}`).toBe(expected)
+    } finally {
+      try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ }
+    }
   }, CASE_MS)
 
   it('help: every P3.1 capture made again, written to the run artifacts and compared with the normalised fixture as this OS reads it', async () => {

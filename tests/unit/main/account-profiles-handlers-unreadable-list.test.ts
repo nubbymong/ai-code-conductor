@@ -10,6 +10,7 @@
 // claude.ai sign-in was cleared and the account kept. Everything below the
 // handlers is a fake: nothing is read or written, and nothing is started.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import fs from 'node:fs'
 import { IPC } from '../../../src/shared/ipc-channels'
 import type { AccountProfile } from '../../../src/shared/account-types'
 
@@ -58,7 +59,11 @@ vi.mock('../../../src/main/claude-account-identity', () => ({
   detectedNewAccountEmail: vi.fn(),
 }))
 vi.mock('../../../src/main/usage/account-usage', () => ({ allAccountsUsageNow: vi.fn(), streamAccountsUsageNow: vi.fn(), accountUsageNow: vi.fn(), forgetAccountUsage: (id: string) => { h.removal.push(`usage:${id}`) } }))
-vi.mock('../../../src/main/account-auth-info', () => ({ readAllProfileAuthInfo: vi.fn(() => []) }))
+vi.mock('../../../src/main/account-auth-info', async () => {
+  // The real identity rule (the sign-in guard), so a change to it is seen here.
+  const real = await vi.importActual<typeof import('../../../src/main/account-auth-info')>('../../../src/main/account-auth-info')
+  return { readAllProfileAuthInfo: vi.fn(() => []), signedInAsOther: real.signedInAsOther }
+})
 vi.mock('../../../src/main/account-web/artifacts', () => ({ closeArtifacts: (id: string) => { h.removal.push(`artifacts:${id}`) } }))
 vi.mock('../../../src/main/account-web/account-pane', () => ({ closeAccountPanesForProfile: (id: string) => { h.removal.push(`panes:${id}`) } }))
 vi.mock('../../../src/main/account-web/sign-in', () => ({ clearWebSession: async (id: string) => { h.removal.push(`clear:${id}`) } }))
@@ -100,11 +105,15 @@ describe('the identity refresh (asked by a poll) with a list that cannot be read
     expect(h.warn[0]).toMatch(/^\[account-profiles\] refreshIdentity for work: .*could not be read/)
   })
 
-  it('the list does not read at the read the handler makes: no email either, nothing saved, logged once, the backup still made', () => {
+  // The sign-in guard (owner, 12 Dec 2026): a list that does not read holds
+  // no label to check the sign-in against, and the backup's own guard would
+  // read the same empty list and let any account through, so nothing is
+  // backed up either (it was, before the guard); the poll asks again.
+  it('the list does not read at the read the handler makes: no email either, nothing saved or backed up, logged once', () => {
     h.unreadable = true
     expect(invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })).toEqual({ ok: true, email: null, configDir: '/profiles/work' })
     expect(h.upserts).toEqual([])
-    expect(h.backups).toEqual(['work'])
+    expect(h.backups).toEqual([])
     expect(h.warn).toHaveLength(1)
     expect(h.warn[0]).toMatch(/^\[account-profiles\] refreshIdentity for work: .*could not be read/)
   })
@@ -120,6 +129,50 @@ describe('the identity refresh (asked by a poll) with a list that cannot be read
     h.refuse = Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' })
     expect(() => invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })).toThrow(/ENOSPC/)
     expect(h.warn).toEqual([])
+  })
+})
+
+// The sign-in guard (owner, 12 Dec 2026): a sign-in on this computer that
+// ends as another account than the account's label keeps the label (the
+// account it is for), backs nothing up over the account's own copy, and says
+// so; the card then reads Other account (wrong-account). An account with no
+// label yet (a new one) is named by its sign-in, as before.
+describe('the identity refresh after a sign-in as another account', () => {
+  it('keeps the label, backs nothing up, answers otherAccount, and logs the id only', () => {
+    h.store = [{ id: 'work', name: 'Work', accountEmail: 'work@example.com', createdAt: 1 }]
+    expect(invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })).toEqual({ ok: true, email: 'me@example.com', otherAccount: true, configDir: '/profiles/work' })
+    expect(h.upserts).toEqual([])
+    expect(h.backups).toEqual([])
+    expect(h.warn).toHaveLength(1)
+    expect(h.warn[0]).toContain('work')
+    expect(h.warn[0]).not.toContain('@')
+  })
+
+  it('mid-/login (the identity older than the credentials): nothing is backed up, and the stamp says so', () => {
+    h.store = [{ id: 'work', name: 'Work', accountEmail: 'me@example.com', createdAt: 1 }]
+    const stat = vi.spyOn(fs, 'statSync').mockImplementation(((p: string) => ({ mtimeMs: String(p).endsWith('.credentials.json') ? 2_000 : 1_000 })) as never)
+    try {
+      expect(invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })).toEqual({ ok: true, email: 'me@example.com', configDir: '/profiles/work' })
+      expect(h.backups).toEqual([])
+      expect(invoke(IPC.ACCOUNT_PROFILES_CREDENTIAL_STAMP, { id: 'work' })).toMatchObject({ ok: true, identityBehind: true })
+    } finally {
+      stat.mockRestore()
+    }
+    // The identity write lands: backed up as before.
+    const after = vi.spyOn(fs, 'statSync').mockImplementation(((p: string) => ({ mtimeMs: String(p).endsWith('.credentials.json') ? 2_000 : 2_500 })) as never)
+    try {
+      invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })
+      expect(h.backups).toEqual(['work'])
+      expect(invoke(IPC.ACCOUNT_PROFILES_CREDENTIAL_STAMP, { id: 'work' })).toMatchObject({ ok: true, identityBehind: false })
+    } finally {
+      after.mockRestore()
+    }
+  })
+
+  it('the same account (any case): saved and backed up as before', () => {
+    h.store = [{ id: 'work', name: 'Work', accountEmail: 'ME@Example.com', createdAt: 1 }]
+    expect(invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })).toEqual({ ok: true, email: 'me@example.com', configDir: '/profiles/work' })
+    expect(h.backups).toEqual(['work'])
   })
 })
 

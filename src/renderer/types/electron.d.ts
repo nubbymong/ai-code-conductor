@@ -167,9 +167,13 @@ export interface ElectronAPI {
      *  after its claude.ai sign-in was cleared says `in-use-cleared`. */
     setActive: (id: string, active: boolean) => Promise<{ ok: boolean; error?: string; code?: 'in-use'; sessions?: string[] }>
     delete: (id: string) => Promise<{ ok: boolean; error?: string; code?: 'in-use' | 'in-use-cleared'; sessions?: string[]; unnamed?: number }>
-    refreshIdentity: (id: string) => Promise<{ ok: boolean; email: string | null; configDir?: string }>
+    /** `otherAccount`: the sign-in ended as another account than the
+     *  account's label; the label is kept (the sign-in guard). */
+    refreshIdentity: (id: string) => Promise<{ ok: boolean; email: string | null; configDir?: string; otherAccount?: true }>
     /** Credential generation (stat stamp + signed-in), never token contents (rc.14 review F7). */
-    credentialStamp?: (id: string) => Promise<{ ok: boolean; stamp: string | null; signedIn: boolean }>
+    /** `identityBehind`: the identity file is older than the credentials
+     *  (mid-/login, or after a token renewal; the sign-in guard). */
+    credentialStamp?: (id: string) => Promise<{ ok: boolean; stamp: string | null; signedIn: boolean; identityBehind?: boolean }>
     /** Per-profile credential state: forced-login countdown + identity cross-check.
      *  `quiet`: the duplicate warning is not logged again (a re-read). */
     authInfo: (opts?: { quiet?: boolean }) => Promise<import('../../shared/account-auth').ProfileAuthInfo[]>
@@ -561,9 +565,18 @@ export interface ElectronAPI {
     signOut: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
     openArtifacts: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
     /** Plan 2.1.3-beta.32 (L9.3): a link a sign-in tab's terminal shows. The
-     *  sign-in address opens in the account's own window; any other link in
-     *  the system browser. */
-    openSignInLink: (profileId: string, url: string) => Promise<{ ok: true; via: 'account' | 'system' } | { ok: false; error: string }>
+     *  sign-in address opens in the account's own window; any other link in a
+     *  private window of the default browser, else the normal browser with
+     *  one short reason (the sign-in guard, owner 12 Dec 2026). */
+    openSignInLink: (profileId: string, url: string) => Promise<{ ok: true; via: 'account' | 'private' } | { ok: true; via: 'system'; reason: string } | { ok: false; error: string }>
+    /** The sign-in guard: the sign-in link of an account the provider
+     *  registry holds (its sign-in tab on another machine, its device sign-in
+     *  here), by its registry id: a private window, else the normal browser. */
+    openRegistrySignInLink: (accountId: string, url: string) => Promise<{ ok: true; via: 'private' } | { ok: true; via: 'system'; reason: string } | { ok: false; error: string }>
+    /** The sign-in guard: a link a sign-in tab on this computer shows, for the
+     *  Claude account it signs in: a private window, else the normal browser
+     *  (never the account's own window). */
+    openLocalSignInLink: (profileId: string, url: string) => Promise<{ ok: true; via: 'private' } | { ok: true; via: 'system'; reason: string } | { ok: false; error: string }>
     setAuthMethod: (args: { profileId: string; method: 'claudeai' | 'sso' | 'console' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setAuthBrowser: (args: { profileId: string; browser: 'chrome' | 'edge' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setSignInMode: (args: { profileId: string; mode: 'auto' | 'internal-pane' }) => Promise<{ ok: true } | { ok: false; error: string }>

@@ -9,7 +9,7 @@ import { CLI_AUTH_METHODS } from '../../src/shared/account-web-session'
 import { PERMISSION_MODES } from '../../src/renderer/lib/claude-cli-options'
 import {
   isPlainSemver, platformPackage, packageBinPath, expectedVersion, flagListed, optionBlock, choicesOf, commandsOf, declaredSwitches, linesNaming,
-  reviewerFlagProblems, choiceProblems, authProblems, flagsOfArgs, withProveRed, PROVE_RED_FLAG, PROVE_RED_WORD,
+  reviewerFlagProblems, choiceProblems, authProblems, flagsOfArgs, withProveRed, PROVE_RED_FLAG, PROVE_RED_WORD, CLAUDE_SIGN_IN_BROWSER_PROVEN,
 } from './claude-conformance-lib.mjs'
 
 /**
@@ -297,5 +297,15 @@ describe('ci.yml: the claude-conformance job', () => {
 
   it('honours the prove-red input the way the Codex job does', () => {
     expect(job.env!.CCC_CLAUDE_CONFORMANCE_PROVE_RED).toBe("${{ inputs.conformance_prove_red && '1' || '0' }}")
+  })
+})
+
+// The sign-in guard (owner, 12 Dec 2026): the table check 6 of the real-CLI
+// case asserts. No system: the app gives a Claude sign-in tab no BROWSER of
+// its own (P2.4 is built only where the CI case proves the form is run).
+describe('the sign-in browser table', () => {
+  it('names no system where Claude Code runs the app\'s BROWSER form', () => {
+    expect({ ...CLAUDE_SIGN_IN_BROWSER_PROVEN }).toEqual({})
+    expect(Object.isFrozen(CLAUDE_SIGN_IN_BROWSER_PROVEN)).toBe(true)
   })
 })

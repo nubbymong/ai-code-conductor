@@ -19,7 +19,10 @@
  * window: any other link, an SSO account's address (an embedded window cannot
  * finish a managed workstation's SSO: signInLinkFitsAccountWindow), and an
  * address the window cannot take now (an account this computer does not
- * hold, a session being cleared), goes to the system browser, as before.
+ * hold, a session being cleared), and a link of an account the provider
+ * registry holds, goes to a PRIVATE window of the default browser
+ * (private-window.ts; the owner's sign-in direction of 12 Dec 2026), or to
+ * the normal browser with one short reason where no private window can open.
  *
  * SECURITY NOTES (this window rides a credential partition):
  *   - Only an address on claude.ai (https, its default port) whose path is
@@ -57,6 +60,7 @@ import { safeExternalHttpsHref } from '../../shared/safe-url'
 import { blockPartitionDownloads, diagHost, toChromeUserAgent } from './in-app-sign-in'
 import { allowPartitionPermissions, denyPartitionPermissions } from './partition-permissions'
 import { isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
+import { openPrivateWindow, PRIVATE_WINDOW_REASONS } from './private-window'
 
 /** The hosts the CLI's sign-in address is on (fact F11: `claude.ai`). */
 const SIGN_IN_HOSTS = new Set(['claude.ai', 'www.claude.ai'])
@@ -211,10 +215,15 @@ export function openSignInLinkWindow(profileId: string, href: string, parent?: B
   return { ok: true }
 }
 
-/** Where a terminal's link went: the account's own window, or the system browser. */
-export type SignInLinkResult = { ok: true; via: 'account' | 'system' } | { ok: false; error: string }
+/** Where a sign-in link went: the account's own window, a private window of
+ *  the default browser, or the normal browser (with the one short reason a
+ *  private window was not used). */
+export type SignInLinkResult =
+  | { ok: true; via: 'account' | 'private' }
+  | { ok: true; via: 'system'; reason: string }
+  | { ok: false; error: string }
 
-/** How a sign-in tab's link may open (the handler of ACCOUNT_WEB_OPEN_SIGN_IN_LINK decides it). */
+/** How a sign-in link may open (the handler of ACCOUNT_WEB_OPEN_SIGN_IN_LINK decides it). */
 export interface SignInLinkOptions {
   /** The account is one this computer holds: only then is its partition touched. */
   known: boolean
@@ -223,6 +232,13 @@ export interface SignInLinkOptions {
   /** The account's sign-in method (session-store getAuthMethod; absent: the
    *  default, a Claude subscription). See signInLinkFitsAccountWindow. */
   method?: CliAuthMethod
+  /** Whose link it is: a Claude account profile's sign-in tab on another
+   *  machine (the default); an account the provider registry holds, which has
+   *  no window of its own here; or a sign-in tab on this computer, whose
+   *  links never take the account's window (its CLI may send the sign-in back
+   *  to this computer over http, which that window refuses). The last two go
+   *  to a private window or the normal browser. */
+  kind?: 'profile' | 'registry' | 'local'
 }
 
 /**
@@ -239,28 +255,46 @@ export function signInLinkFitsAccountWindow(method: CliAuthMethod | undefined): 
 }
 
 /**
- * A link a sign-in tab's terminal shows (ACCOUNT_WEB_OPEN_SIGN_IN_LINK). https
- * only. The CLI's sign-in address, for an account this computer holds
- * (`known`) that does not sign in with SSO, opens in that account's own
- * window; any other link, an SSO account's address, and an address that
- * window cannot take now, open in the system browser.
+ * A sign-in link the app opens (ACCOUNT_WEB_OPEN_SIGN_IN_LINK). https only.
+ * In this order:
+ *   1. the CLI's sign-in address of a Claude account this computer holds
+ *     (`known`) that does not sign in with SSO, from a sign-in tab on another
+ *     machine (kind `profile`, the default), opens in that account's own
+ *     window (its partition, never another account's);
+ *   2. anything else (any other link, an SSO account's address, an address
+ *     that window cannot take now, a registry account's link, any link of a
+ *     sign-in tab on this computer) opens in a private window of the default
+ *     browser (private-window.ts), so the browser's session for another
+ *     account does not take the sign-in;
+ *   3. where no private window can open, the normal browser, and the answer
+ *     carries the one short reason.
+ * The link is never logged: its query holds one-time values.
  */
-export function openSignInLink(profileId: string, url: unknown, opts: SignInLinkOptions): SignInLinkResult {
+export async function openSignInLink(accountId: string, url: unknown, opts: SignInLinkOptions): Promise<SignInLinkResult> {
   const href = safeExternalHttpsHref(url)
   if (!href) return { ok: false, error: 'not an https address' }
-  if (opts.known && isClaudeSignInHref(href)) {
+  if ((opts.kind ?? 'profile') === 'profile' && opts.known && isClaudeSignInHref(href)) {
     if (!signInLinkFitsAccountWindow(opts.method)) {
-      logInfo(`[account-web] the sign-in address of ${profileId} went to the system browser: its account signs in with SSO`)
+      logInfo(`[account-web] the sign-in address of ${accountId} goes to a private window: its account signs in with SSO`)
     } else {
-      const r = openSignInLinkWindow(profileId, href, opts.parent)
+      const r = openSignInLinkWindow(accountId, href, opts.parent)
       if (r.ok) return { ok: true, via: 'account' }
-      logInfo(`[account-web] the sign-in address of ${profileId} went to the system browser: its own window did not open (${r.error})`)
+      logInfo(`[account-web] the sign-in address of ${accountId} goes to a private window: its own window did not open (${r.error})`)
     }
   }
+  let reason: string
+  try {
+    const p = await openPrivateWindow(href)
+    if (p.ok) return { ok: true, via: 'private' }
+    reason = p.reason
+  } catch {
+    reason = PRIVATE_WINDOW_REASONS.notStarted
+  }
+  logInfo(`[account-web] a sign-in link of ${accountId} went to the normal browser (${reason})`)
   void Promise.resolve(shell.openExternal(href)).catch((err) => {
     logError(`[account-web] the system browser did not take ${diagHost(href)} (${loadErrorCode(err)})`)
   })
-  return { ok: true, via: 'system' }
+  return { ok: true, via: 'system', reason }
 }
 
 /**

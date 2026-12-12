@@ -111,3 +111,58 @@ export function codexCliEnv(
 export function codexCliEnvAllowlist(): readonly string[] {
   return [...ALLOWED]
 }
+
+// ---------------------------------------------------------------------------
+// The sign-in guard (owner, 12 Dec 2026): `codex login` in a private window.
+//
+// The browser sign-in on this computer (`codex login`, the login-browser
+// operation) opens the browser itself. Where the CLI is proven to run
+// BROWSER as a program with one argument and the sign-in link appended
+// (CI's codex-conformance job, tests/integration/codex-real-cli-
+// conformance.test.ts, check 9, asserts this table on every system it
+// runs), that operation alone gets the APP'S OWN BROWSER: the default
+// browser's own program and its private-window switch
+// (account-web/private-window.ts privateWindowCommand). The inherited
+// BROWSER is still never kept (above): only this fixed value, built by the
+// app from a program the default https handler already names and a switch
+// from a fixed list, is added, and only for that one operation. Elsewhere
+// the CLI opens the normal window, and the identity check at the end of the
+// sign-in is the guard.
+
+/** The systems where `codex login` was proven to run BROWSER as a program
+ *  with one argument, the link appended. */
+export const CODEX_LOGIN_BROWSER_PROVEN: Readonly<Partial<Record<NodeJS.Platform, true>>> = Object.freeze({ linux: true })
+
+/** The private-window switches the app's own BROWSER may carry. */
+const LOGIN_BROWSER_SWITCHES: ReadonlySet<string> = new Set(['--incognito', '--inprivate', '-private-window'])
+
+/** A program path the CLI's BROWSER reading keeps whole: absolute, and no
+ *  space (it splits on white space), colon (it splits a list on it) or
+ *  percent sign (it expands %s, %c and %%). */
+const LOGIN_BROWSER_PROGRAM_RE = /^\/[A-Za-z0-9._+\/-]+$/
+
+/**
+ * The app's own BROWSER for the browser sign-in, or null: on a proven
+ * system, for a program and switch of the shape above. Never anything the
+ * environment brought.
+ */
+export function codexLoginBrowserValue(command: { program: string; flag: string } | null | undefined, platform: NodeJS.Platform = process.platform): string | null {
+  if (CODEX_LOGIN_BROWSER_PROVEN[platform] !== true || !command) return null
+  const { program, flag } = command
+  if (typeof program !== 'string' || typeof flag !== 'string') return null
+  if (!LOGIN_BROWSER_PROGRAM_RE.test(program) || program.includes('..') || !LOGIN_BROWSER_SWITCHES.has(flag)) return null
+  return `${program} ${flag}`
+}
+
+/** The environment of the browser sign-in: the allowlisted one, plus the
+ *  app's own BROWSER where codexLoginBrowserValue gives one. A new object;
+ *  the one given is left as it is. */
+export function codexLoginBrowserEnv(env: Readonly<Record<string, string>>, command: { program: string; flag: string } | null | undefined, platform: NodeJS.Platform = process.platform): Record<string, string> {
+  const out: Record<string, string> = Object.create(null) as Record<string, string>
+  for (const k of Object.keys(env)) if (k !== 'BROWSER' && k !== 'CODEX_HOME') out[k] = env[k]
+  const value = codexLoginBrowserValue(command, platform)
+  if (value !== null) out.BROWSER = value
+  // The realm stays last, as codexCliEnv sets it.
+  if (typeof env.CODEX_HOME === 'string') out.CODEX_HOME = env.CODEX_HOME
+  return out
+}

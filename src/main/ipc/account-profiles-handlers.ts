@@ -1,4 +1,6 @@
 // src/main/ipc/account-profiles-handlers.ts
+import fs from 'node:fs'
+import path from 'node:path'
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { IPC } from '../../shared/ipc-channels'
 import { ipcStreamEnd } from '../../shared/ipc-stream'
@@ -13,7 +15,7 @@ import { getAccountIdentity, getDefaultAccountEmail, getWatchedProfileId, isProf
 import { profileConsumerCount } from '../profile-consumers'
 import { appWindowSender } from './trusted-sender'
 import { allAccountsUsageNow, streamAccountsUsageNow, accountUsageNow, knownUsageLabels, lastKnownUsage, claudeAccountDataAllowed, forgetAccountUsage } from '../usage/account-usage'
-import { readAllProfileAuthInfo } from '../account-auth-info'
+import { readAllProfileAuthInfo, signedInAsOther } from '../account-auth-info'
 import { logError, logWarn } from '../debug-logger'
 import { clearWebSession } from '../account-web/sign-in'
 import { removeWebSession } from '../account-web/session-store'
@@ -36,6 +38,27 @@ function profilesForEdit(): AccountProfile[] {
   const all = readProfilesStrict()
   if (all === null) throw new ProfilesUnreadableError()
   return all.filter((x) => isValidProfileId(x?.id))
+}
+
+/**
+ * The sign-in guard (owner, 12 Dec 2026): is the account's identity
+ * (.claude.json, the email every check reads) older than its credentials?
+ * Claude Code's /login writes the credentials first and the identity a moment
+ * later, after it has read the new account's profile; between the two writes
+ * the home holds the new account's token beside the old account's email, the
+ * one state an email check cannot see through. Also true after a token
+ * renewal, which writes the credentials alone. Stat only; false when either
+ * file cannot be read.
+ */
+function identityBehindCredentials(id: string): boolean {
+  try {
+    const home = getProfileConfigDir(id)
+    const identity = fs.statSync(path.join(home, '.claude.json')).mtimeMs
+    const credentials = fs.statSync(path.join(home, '.claude', '.credentials.json')).mtimeMs
+    return credentials > identity
+  } catch {
+    return false
+  }
 }
 
 /** Runs an account edit the user asked for. A list that did not read, at the
@@ -329,14 +352,35 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
     if (!p || !isValidProfileId(p.id)) return { ok: false, email: null }
     const email = readProfileAccountEmail(p.id)
     let saved = true
+    // The sign-in guard (owner, 12 Dec 2026): a sign-in on this computer is
+    // checked against the account it was meant for as soon as it ends. An
+    // account that already has a label and is now signed in as someone else
+    // keeps its label (the account it is for), and its home is not backed up
+    // over its own good copy: the label and the home then differ, so the
+    // card reads Other account with Sign in (signInProblemOf, wrong-account)
+    // and no reading is filed for it. The answer says so, by id only.
     if (email) {
       // A poll asks this every few seconds while a sign-in is open, and it
       // stops at the first email it is given. So when the accounts list cannot
       // be read just now, at the read here or at the write, the email is not
       // saved and no email is answered either: the poll asks again and that
-      // ask saves it. Any other error is the caller's, as before.
+      // ask saves it. Any other error is the caller's, as before. A list that
+      // cannot be read at the read here holds no label to compare with, so
+      // nothing is backed up either (the backup's own guard would read the
+      // same empty list and let any account through).
+      let prof: AccountProfile | undefined
       try {
-        const prof = profilesForEdit().find((x) => x.id === p.id)
+        prof = profilesForEdit().find((x) => x.id === p.id)
+      } catch (err) {
+        if (!(err instanceof ProfilesUnreadableError)) throw err
+        logWarn(`[account-profiles] refreshIdentity for ${p.id}: ${err.message}`)
+        return { ok: true, email: null, configDir: getProfileConfigDir(p.id) }
+      }
+      if (signedInAsOther(prof?.accountEmail, email)) {
+        logWarn(`[account-profiles] refreshIdentity for ${p.id}: signed in as another account than its label; the label is kept`)
+        return { ok: true, email, otherAccount: true as const, configDir: getProfileConfigDir(p.id) }
+      }
+      try {
         if (prof) upsertProfile({ ...prof, accountEmail: email })
       } catch (err) {
         if (!(err instanceof ProfilesUnreadableError)) throw err
@@ -344,8 +388,11 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
         saved = false
       }
       // Ensure a canonical backup exists now (not just after the next restart),
-      // so a later capture/restore always has a source to restore from.
-      backupProfileHomeToCanonical(p.id)
+      // so a later capture/restore always has a source to restore from. Not
+      // while the identity is older than the credentials (the sign-in guard):
+      // mid-/login that is another account's token beside this account's
+      // email, which the backup's email check would let through.
+      if (!identityBehindCredentials(p.id)) backupProfileHomeToCanonical(p.id)
     }
     return { ok: true, email: saved ? email : null, configDir: getProfileConfigDir(p.id) }
   })
@@ -356,7 +403,9 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
   // token contents never cross the bridge.
   handle(IPC.ACCOUNT_PROFILES_CREDENTIAL_STAMP, (_e, p: { id: string }) => {
     if (!p || !isValidProfileId(p.id)) return { ok: false, stamp: null, signedIn: false }
-    return { ok: true, ...readProfileCredentialStamp(p.id) }
+    // identityBehind (the sign-in guard): the identity is older than the
+    // credentials, so the poll waits a little for /login's second write.
+    return { ok: true, ...readProfileCredentialStamp(p.id), identityBehind: identityBehindCredentials(p.id) }
   })
   handle(IPC.ACCOUNT_PROFILES_CREATE, (_e, p: { name?: string }) => createProfile(p?.name))
   handle(IPC.ACCOUNT_PROFILES_CAPTURE_DETECTED, (_e, p: { sessionId: string; name?: string }) => {

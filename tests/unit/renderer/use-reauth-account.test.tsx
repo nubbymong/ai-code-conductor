@@ -60,12 +60,12 @@ describe('useReauthAccount completion', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: false } as never)
-    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-aaa111', name: 'Work', accountEmail: 'work@corp.com', createdAt: 1 }] } as never)
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-aaa111', name: 'Work', accountEmail: 'work@corp.example', createdAt: 1 }] } as never)
     refreshIdentityMock.mockReset()
     credentialStampMock.mockReset()
     api.accountProfiles.credentialStamp = credentialStampMock
     // The expired account: its email is still on disk, its credentials unchanged.
-    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.com', configDir: '/p/work' })
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.example', configDir: '/p/work' })
     credentialStampMock.mockResolvedValue({ ok: true, stamp: '100:50', signedIn: true })
   })
   afterEach(() => { unmount?.(); unmount = undefined; vi.useRealTimers() })
@@ -91,11 +91,14 @@ describe('useReauthAccount completion', () => {
     await tick()
     expect(session()?.needsLogin).toBe(true)
 
-    // /login rewrote .credentials.json
+    // /login rewrote .credentials.json; judged once the stamp has held for a
+    // whole poll (the sign-in guard: the identity is a second write).
     credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true })
     await tick()
+    expect(session()?.needsLogin).toBe(true)
+    await tick()
     expect(session()?.needsLogin).toBe(false)
-    expect(session()?.label).toBe('work@corp.com')
+    expect(session()?.label).toBe('work@corp.example')
     expect(onDone).toHaveBeenCalledTimes(1)
 
     // The poll stopped: no further completion calls.
@@ -126,13 +129,221 @@ describe('useReauthAccount completion', () => {
   })
 })
 
+// The sign-in guard (owner, 12 Dec 2026): a sign-in on this computer that
+// ends as another account is caught at once. Main keeps the account's label
+// and answers otherAccount; the poll then asks for the account's card again
+// at once (onDone: the card reads Other account with Sign in), says so in the
+// tab in one word, keeps the tab a sign-in tab, and keeps watching from that
+// sign-in, so a /login as the right account still completes it.
+describe('a sign-in that ends as another account', () => {
+  let unmount: (() => void) | undefined
+  beforeEach(() => {
+    vi.useFakeTimers()
+    useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: false } as never)
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-aaa111', name: 'Work', accountEmail: 'work@corp.example', createdAt: 1 }] } as never)
+    refreshIdentityMock.mockReset()
+    credentialStampMock.mockReset()
+    api.accountProfiles.credentialStamp = credentialStampMock
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.example', configDir: '/p/work' })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '100:50', signedIn: true })
+  })
+  afterEach(() => { unmount?.(); unmount = undefined; vi.useRealTimers() })
+
+  it('reads the card again at once, says Other account in the tab, and keeps the tab a sign-in tab', async () => {
+    const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    // /login rewrote the credentials, as another account.
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'other@corp.example', configDir: '/p/work', otherAccount: true })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true })
+    await tick()
+    expect(onDone).not.toHaveBeenCalled()
+    await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(session()?.needsLogin).toBe(true)
+    expect(session()?.label).not.toBe('other@corp.example')
+    expect(usePasteHintStore.getState().notices['reauth-session']?.text).toBe('Other account')
+
+    // Nothing new: no second read of the card.
+    await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
+
+    // A /login as the right account completes it as usual.
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.example', configDir: '/p/work' })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '300:70', signedIn: true })
+    await tick(); await tick()
+    expect(session()?.needsLogin).toBe(false)
+    expect(session()?.label).toBe('work@corp.example')
+    expect(onDone).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the two writes of a /login (the sign-in guard)', () => {
+  let unmount: (() => void) | undefined
+  beforeEach(() => {
+    vi.useFakeTimers()
+    useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: false } as never)
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-aaa111', name: 'Work', accountEmail: 'work@corp.example', createdAt: 1 }] } as never)
+    refreshIdentityMock.mockReset()
+    credentialStampMock.mockReset()
+    api.accountProfiles.credentialStamp = credentialStampMock
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.example', configDir: '/p/work' })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '100:50', signedIn: true })
+  })
+  afterEach(() => { unmount?.(); unmount = undefined; vi.useRealTimers() })
+
+  it('new credentials beside the old identity are not taken for a finished sign-in: the identity a poll later decides', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    // The credentials are written; the identity still reads the old account.
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true })
+    await tick()
+    expect(session()?.needsLogin).toBe(true)
+    expect(onDone).not.toHaveBeenCalled()
+    // The identity write lands: another account.
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'other@corp.example', configDir: '/p/work', otherAccount: true })
+    await tick()
+    expect(session()?.needsLogin).toBe(true)
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('a settled stamp whose identity is older than its credentials waits for the identity write', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    // The credentials are written and settle; the identity write has not landed.
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true, identityBehind: true })
+    await tick(); await tick(); await tick()
+    expect(session()?.needsLogin).toBe(true)
+    expect(onDone).not.toHaveBeenCalled()
+    // It lands: another account.
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'other@corp.example', configDir: '/p/work', otherAccount: true })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true, identityBehind: false })
+    await tick()
+    expect(session()?.needsLogin).toBe(true)
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('an identity that never moves is judged as it reads after a few polls, so a sign-in is never stuck', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true, identityBehind: true })
+    await tick(); await tick(); await tick(); await tick()
+    expect(session()?.needsLogin).toBe(true)
+    await tick()
+    expect(session()?.needsLogin).toBe(false)
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('each poll reads the stamp before the identity, so an identity write between them is never missed', async () => {
+    const order: string[] = []
+    credentialStampMock.mockImplementation(async () => { order.push('stamp'); return { ok: true, stamp: '100:50', signedIn: true } })
+    refreshIdentityMock.mockImplementation(async () => { order.push('identity'); return { ok: true, email: 'work@corp.example', configDir: '/p/work' } })
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    order.length = 0
+    await tick(); await tick()
+    expect(order).toEqual(['stamp', 'identity', 'stamp', 'identity'])
+  })
+
+  it('one poll at a time: a slow answer is not asked again over itself', async () => {
+    let answer: (v: unknown) => void = () => {}
+    refreshIdentityMock.mockImplementation(() => new Promise((r) => { answer = r }))
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick(); await tick(); await tick()
+    expect(refreshIdentityMock).toHaveBeenCalledTimes(1)
+    await act(async () => { answer({ ok: true, email: 'work@corp.example', configDir: '/p/work' }); for (let i = 0; i < 10; i++) await Promise.resolve() })
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.example', configDir: '/p/work' })
+    await tick()
+    expect(refreshIdentityMock).toHaveBeenCalledTimes(2)
+  })
+
+  // Review finding (the sign-in guard is to act at once): a tab closed after
+  // the new credentials landed but before the poll judged them still gets
+  // the check, so the card reads Other account now, not at the next read.
+  it('a tab closed between the new credentials and the poll\'s judgement still reads the card again at once', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true })
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'other@corp.example', configDir: '/p/work', otherAccount: true })
+    await tick()
+    expect(onDone).not.toHaveBeenCalled()
+    // The user closes the tab before the stamp has held for a whole poll.
+    useSessionStore.setState({ sessions: [] } as never)
+    await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    const asked = refreshIdentityMock.mock.calls.length
+    await tick(); await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(refreshIdentityMock).toHaveBeenCalledTimes(asked)
+  })
+
+  it('a tab closed with no sign-in in it asks nothing more', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    const asked = refreshIdentityMock.mock.calls.length
+    useSessionStore.setState({ sessions: [] } as never)
+    await tick(); await tick()
+    expect(onDone).not.toHaveBeenCalled()
+    expect(refreshIdentityMock).toHaveBeenCalledTimes(asked)
+  })
+
+  it('a tab closed while the identity write is still awaited leaves the account to its next read', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true, identityBehind: true })
+    await tick()
+    useSessionStore.setState({ sessions: [] } as never)
+    await tick()
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it('after Other account, a stamp that cannot be read does not say it again', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'other@corp.example', configDir: '/p/work', otherAccount: true })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true })
+    await tick(); await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    credentialStampMock.mockResolvedValueOnce({ ok: false, stamp: null, signedIn: false })
+    await tick(); await tick(); await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+})
+
 // nubbymong/aicc_planning#444: the tab is a re-auth of an existing account, so
 // its banner says so (signInAgain), not "Setting up a new account".
 describe('a re-auth tab is marked as one', () => {
   it('the session it opens carries signInAgain beside needsLogin', async () => {
     vi.useFakeTimers()
     useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: false } as never)
-    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-aaa111', name: 'Work', accountEmail: 'work@corp.com', createdAt: 1 }] } as never)
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-aaa111', name: 'Work', accountEmail: 'work@corp.example', createdAt: 1 }] } as never)
     credentialStampMock.mockReset()
     credentialStampMock.mockResolvedValue({ ok: true, stamp: '100:50', signedIn: true })
     api.accountProfiles.credentialStamp = credentialStampMock
@@ -147,7 +358,7 @@ describe('a re-auth tab is marked as one', () => {
   it('the reason the card gave travels with the tab, for its banner', async () => {
     vi.useFakeTimers()
     useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: false } as never)
-    const dup = { kind: 'duplicate' as const, account: 'work@corp.com', profileIds: ['profile-bbb222'] }
+    const dup = { kind: 'duplicate' as const, account: 'work@corp.example', profileIds: ['profile-bbb222'] }
     const { result, unmount } = renderHook(() => useReauthAccount())
     await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, undefined, dup); for (let i = 0; i < 4; i++) await Promise.resolve() })
     expect(session()?.signInProblem).toEqual(dup)
@@ -160,11 +371,11 @@ describe('an abandoned re-auth tab still stops polling', () => {
   it('after the attempt backstop, no further identity/stamp reads happen even though the login stayed pending', async () => {
     vi.useFakeTimers()
     useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: false } as never)
-    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-aaa111', name: 'Work', accountEmail: 'work@corp.com', createdAt: 1 }] } as never)
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-aaa111', name: 'Work', accountEmail: 'work@corp.example', createdAt: 1 }] } as never)
     refreshIdentityMock.mockReset()
     credentialStampMock.mockReset()
     api.accountProfiles.credentialStamp = credentialStampMock
-    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.com', configDir: '/p/work' })
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.example', configDir: '/p/work' })
     credentialStampMock.mockResolvedValue({ ok: true, stamp: '100:50', signedIn: true })
     const { result, unmount } = renderHook(() => useReauthAccount())
     await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }); for (let i = 0; i < 4; i++) await Promise.resolve() })

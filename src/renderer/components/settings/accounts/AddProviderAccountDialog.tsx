@@ -39,6 +39,7 @@ import {
   DIALOG_INPUT_CLASS, DIALOG_INPUT_STYLE, DIALOG_LABEL_CLASS, DIALOG_LABEL_STYLE, DIALOG_HINT_CLASS, DIALOG_HINT_STYLE,
 } from '../../ui/Dialog'
 import { Pill, AccountsModal } from './accounts-ui'
+import { NORMAL_WINDOW_WORD } from '../../accounts/words'
 
 const MAX_LINES = 200
 const URL_RE = /https?:\/\/[^\s"'<>]+/g
@@ -249,11 +250,34 @@ function KeyField({ prefix, inputRef, providerName, onHasKey, onSubmit }: {
   )
 }
 
+/**
+ * The sign-in guard (owner, 12 Dec 2026): the sign-in address a running
+ * sign-in shows opens, when clicked, through main's door for the account
+ * (accountWeb.openRegistrySignInLink): a private window of the default
+ * browser, else the normal browser with its one short reason (`onNote`). A
+ * door that is missing or fails opens the system browser, so a click is
+ * never lost. https only; the address is never logged.
+ */
+function openSignInAddress(accountId: string | null, url: string, onNote: (note: string | null) => void): void {
+  const api = window.electronAPI
+  const toSystem = (): void => { void api?.shell?.openExternal?.(url) }
+  const toDoor = api?.accountWeb?.openRegistrySignInLink
+  if (!accountId || typeof toDoor !== 'function') { toSystem(); return }
+  void Promise.resolve(toDoor(accountId, url)).then((r) => {
+    if (r?.ok === true) { onNote(r.via === 'system' ? r.reason : null); return }
+    toSystem()
+  }, toSystem)
+}
+
 /** A running sign-in: the login URL and device code when the output carries
- *  them, and the output itself. */
-function SignInProgress({ prefix, lines, method, providerName, phase }: { prefix: string; lines: string[]; method: SignInMethod | null; providerName: string; phase?: SignInPhase | null }) {
+ *  them, and the output itself. An https address opens through main's door
+ *  for `accountOf()`'s account when clicked (openSignInAddress). */
+function SignInProgress({ prefix, lines, method, providerName, phase, accountOf }: { prefix: string; lines: string[]; method: SignInMethod | null; providerName: string; phase?: SignInPhase | null; accountOf?: () => string | null }) {
   const url = lastMatch(lines, URL_RE)
   const code = method === 'device' ? lastMatch(lines, CODE_RE) : undefined
+  const [note, setNote] = useState<string | null>(null)
+  const opens = !!url && url.startsWith('https://')
+  const open = (): void => { if (url && opens) openSignInAddress(accountOf?.() ?? null, url, setNote) }
   return (
     <div className="space-y-3" data-testid={`${prefix}-step-signing-in`}>
       <div className="text-[12.5px]" style={{ color: 'var(--text-secondary)' }} data-testid={`${prefix}-status`}>{phase ? signInPhaseText(phase) : 'Waiting for the sign-in to finish...'}</div>
@@ -261,8 +285,25 @@ function SignInProgress({ prefix, lines, method, providerName, phase }: { prefix
         <div className="rounded-[9px] border px-3 py-2.5 space-y-1.5" style={{ borderColor: 'var(--border-strong)', background: 'var(--surface-base)' }} data-testid={`${prefix}-prompt`}>
           {url && (
             <div className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-              Open <span className="font-mono select-all break-all" style={{ color: 'var(--text-primary)' }} data-testid={`${prefix}-url`}>{url}</span>
+              Open{' '}
+              {opens ? (
+                // Not select-all: one click opens it; drag to select it.
+                <span
+                  role="link"
+                  tabIndex={0}
+                  className="font-mono select-text break-all underline cursor-pointer"
+                  style={{ color: 'var(--text-primary)' }}
+                  onClick={open}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); open() } }}
+                  data-testid={`${prefix}-url`}
+                >{url}</span>
+              ) : (
+                <span className="font-mono select-all break-all" style={{ color: 'var(--text-primary)' }} data-testid={`${prefix}-url`}>{url}</span>
+              )}
             </div>
+          )}
+          {note && (
+            <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }} title={note} data-testid={`${prefix}-url-note`}>{NORMAL_WINDOW_WORD}: {note}</div>
           )}
           {code && (
             <div className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
@@ -506,7 +547,7 @@ export function AddProviderAccountDialog({ provider, resume, initialMethod, over
               <KeyField prefix="add-account" inputRef={keyRef} providerName={provider.displayName} onHasKey={setHasKey} onSubmit={() => { void submitKey() }} />
             )}
 
-            {step === 'signing-in' && <SignInProgress prefix="add-account" lines={runner.lines} method={method} providerName={provider.displayName} />}
+            {step === 'signing-in' && <SignInProgress prefix="add-account" lines={runner.lines} method={method} providerName={provider.displayName} accountOf={() => runner.accountIdRef.current} />}
 
             {step === 'failed' && (
               <div data-testid="add-account-step-failed">
@@ -772,7 +813,7 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
             {step === 'key' && (
               <KeyField prefix="sign-in-again" inputRef={keyRef} providerName={provider.displayName} onHasKey={setHasKey} onSubmit={() => { void submitKey() }} />
             )}
-            {step === 'signing-in' && <SignInProgress prefix="sign-in-again" lines={runner.lines} method={method} providerName={provider.displayName} phase={runner.phase} />}
+            {step === 'signing-in' && <SignInProgress prefix="sign-in-again" lines={runner.lines} method={method} providerName={provider.displayName} phase={runner.phase} accountOf={() => runner.accountIdRef.current} />}
             {step === 'failed' && <DialogCallout tone="warning" role="alert" testId="sign-in-again-error">{error ?? 'The sign-in did not finish.'}</DialogCallout>}
             {step === 'left' && <DialogCallout tone="warning" role="status" testId="sign-in-again-left">{error}</DialogCallout>}
             {error && step !== 'failed' && step !== 'left' && <div className="mt-3"><DialogCallout tone="danger" role="alert" testId="sign-in-again-error">{error}</DialogCallout></div>}

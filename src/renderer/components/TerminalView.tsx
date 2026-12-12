@@ -995,9 +995,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       linkHoverRef.current = linkHover
       // Plan 2.1.3-beta.32 (D50): ONE door for every link this terminal shows,
       // found or marked: https only (terminalLinks.ts openTerminalLink), then
-      // the tab's own way (utils/hostSignIn.ts openHostTabLink: a sign-in
-      // tab's sign-in address opens in its account's own window; every other
-      // link in the system browser; main checks https again).
+      // the tab's own way (utils/hostSignIn.ts openHostTabLink: the sign-in
+      // address of a Claude account's sign-in tab on another machine opens in
+      // that account's own window; every other link of a sign-in tab, one on
+      // this computer included, in the default browser's private window; every
+      // other tab's link in the system browser; main checks https again).
       const openLink = (uri: string) => { openTerminalLink(uri, (href) => openHostTabLink(sessionId, href)) }
       // Links a program marks itself (OSC 8, as Claude Code's sign-in address
       // is: fact F11) come to xterm's linkHandler option, for every tab kind.

@@ -1467,7 +1467,10 @@ jobs:
   # captures of each OS were reviewed (CI run 37134624406) and only the
   # differences reviewed are accepted (CCC_CODEX_HELP_ASSERT). See
   # tests/integration/codex-real-cli-conformance.test.ts and
-  # docs/wp1/evidence/ci-matrix.md.
+  # docs/wp1/evidence/ci-matrix.md. The sign-in guard's case (check 9) starts
+  # `codex login` in a fresh home with BROWSER set to a recorder in the app's
+  # form, ends it after a bounded few seconds without completing it, and
+  # asserts cli-env.ts's table of systems where that form is run.
   #
   # PR and push runs check the minimum and the pinned version, both read from
   # src/main/providers/codex/cli-contract.ts. The release candidate is a
@@ -2491,7 +2494,13 @@ jobs:
   #      command line (CLAUDE_REVIEW_ARGS), and --output-format still offers json;
   #   3. --permission-mode still offers every mode the launch picker writes;
   #   4. `claude auth --help` lists login, logout and status, and `claude auth
-  #      login --help` lists the three sign-in methods and --email.
+  #      login --help` lists the three sign-in methods and --email;
+  #   5. the Ask Conductor mod (the test file's header says how);
+  #   6. the sign-in guard: whether Claude Code's own browser launch runs
+  #      BROWSER in the app's form (a program, one switch, the link last),
+  #      against a recorder in a scratch Claude folder: `claude auth login
+  #      --claudeai` is started, ended after a bounded few seconds, and never
+  #      completed (no sign-in, the folder removed).
   # Not driven here, because each needs a sign-in, a model call or a live
   # session: the hooks run against a real Claude (tests/integration/hooks/
   # real-claude.test.ts), the statusline and transcript shapes, and the

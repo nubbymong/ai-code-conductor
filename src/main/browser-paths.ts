@@ -1,4 +1,4 @@
-// browser-paths.ts — where Chrome and Edge live, per platform.
+// browser-paths.ts — where Chrome and Edge live, per platform (and, on Linux, the private-window browsers).
 //
 // PURE, AND DELIBERATELY DEPENDENCY-FREE (but one leaf, below). This used to live in
 // `vision-manager.ts`, which meant anything wanting one list of file paths
@@ -77,4 +77,56 @@ export function getBrowserPaths(
     'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
     ...(local ? [`${local}\\Google\\Chrome\\Application\\chrome.exe`] : []),
   ]
+}
+
+/**
+ * The browser families a sign-in link can open in a private window of
+ * (account-web/private-window.ts). Chrome and Chromium are told apart here,
+ * unlike CdpBrowser, because on Linux the default browser is named by its
+ * desktop file, not its path, and each family has its own programs.
+ */
+export type PrivateWindowBrowser = 'chrome' | 'chromium' | 'edge' | 'brave' | 'firefox'
+
+/**
+ * Linux only: where a private-window browser's program lives, best first:
+ * the deb and rpm installs, then snap, then flatpak's exported launcher.
+ * Snap is fine here (no folder of the app's is handed to it, unlike the
+ * vision browser's CDP profile above). Every entry is an absolute path with
+ * no space, so the private window's command is one program and one switch.
+ */
+export function getLinuxPrivateBrowserPaths(browser: PrivateWindowBrowser): string[] {
+  switch (browser) {
+    case 'chrome': return [
+      '/usr/bin/google-chrome',
+      '/usr/bin/google-chrome-stable',
+      '/opt/google/chrome/google-chrome',
+      '/var/lib/flatpak/exports/bin/com.google.Chrome',
+    ]
+    case 'chromium': return [
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser',
+      '/snap/bin/chromium',
+      '/var/lib/flatpak/exports/bin/org.chromium.Chromium',
+    ]
+    case 'edge': return [
+      '/usr/bin/microsoft-edge',
+      '/usr/bin/microsoft-edge-stable',
+      '/opt/microsoft/msedge/msedge',
+      '/var/lib/flatpak/exports/bin/com.microsoft.Edge',
+    ]
+    case 'brave': return [
+      '/usr/bin/brave-browser',
+      '/usr/bin/brave-browser-stable',
+      '/opt/brave.com/brave/brave-browser',
+      '/snap/bin/brave',
+      '/var/lib/flatpak/exports/bin/com.brave.Browser',
+    ]
+    case 'firefox': return [
+      '/usr/bin/firefox',
+      '/usr/bin/firefox-esr',
+      '/usr/lib/firefox/firefox',
+      '/snap/bin/firefox',
+      '/var/lib/flatpak/exports/bin/org.mozilla.firefox',
+    ]
+  }
 }

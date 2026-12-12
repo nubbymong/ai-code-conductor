@@ -6,6 +6,9 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { resolveAccountName } from '../../shared/account-chip-color'
 import type { AccountProfile } from '../../shared/account-types'
 import type { UsageSignInProblem } from '../../shared/usage-types'
+import { usePasteHintStore } from '../stores/pasteHintStore'
+import { TOAST_MS } from '../lib/tab-toast-words'
+import { OTHER_ACCOUNT_WORD } from '../components/accounts/words'
 
 // Re-auth of an EXISTING account (its stored token expired). Same mechanism as
 // useAddAccount — open a shell-only login session pinned to the profile and
@@ -17,6 +20,9 @@ import type { UsageSignInProblem } from '../../shared/usage-types'
 // the credentials too and so completes the poll (nubbymong/aicc_planning#444).
 const POLL_MS = 4000
 const MAX_ATTEMPTS = 300 // ~20 min backstop; the session-gone check is the real bound
+/** How many polls a settled sign-in waits for its identity write (main's
+ *  identityBehind) before it is judged as it reads (the sign-in guard). */
+const IDENTITY_WAIT_POLLS = 3
 
 function pollForReauth(profileId: string, sessionId: string, onDone: () => void): void {
   let attempts = 0
@@ -32,21 +38,62 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
   if (stampApi) {
     stampApi(profileId).then((r) => { baseline = r ? r.stamp : null }).catch(() => { baseline = null })
   }
+  // The sign-in guard (owner, 12 Dec 2026): Claude Code's /login writes the
+  // credentials and the account's identity as two writes, a moment apart. A
+  // changed stamp is judged only once it has held for a whole poll (`seen`
+  // is the stamp the poll before read), so the identity read beside it is
+  // the finished sign-in's, never the old account's beside new credentials.
+  // A settled stamp whose identity is still older than its credentials
+  // (main's identityBehind) waits for the identity write, at most
+  // IDENTITY_WAIT_POLLS polls, then is judged as it reads. One tick runs at
+  // a time (`busy`), so "a poll later" is never two reads at once.
+  let seen: string | null | undefined
+  let behindPolls = 0
+  let busy = false
   const timer = setInterval(async () => {
+    if (busy) return
+    busy = true
+    try { await tick() } finally { busy = false }
+  }, POLL_MS)
+  async function tick(): Promise<void> {
     attempts++
     const exists = useSessionStore.getState().sessions.some((s) => s.id === sessionId)
-    if (!exists) { clearInterval(timer); return } // session closed -> stop
+    if (!exists) { clearInterval(timer); await lastLook(); return } // session closed -> one last look, then stop
     try {
+      // The stamp is read BEFORE the identity (the sign-in guard): /login
+      // writes the credentials, then the identity, so an identity read after
+      // a stamp that says it is not behind is the finished sign-in's. Read
+      // the other way round, the identity write could land between the two
+      // reads and an old email pass for a new one.
+      const now = stampApi ? await stampApi(profileId) : null
       const res = await window.electronAPI.accountProfiles.refreshIdentity(profileId)
       // Unchanged credentials (or a baseline not yet read) = still pending. Falls
       // through to the attempt backstop below rather than returning, so an
       // abandoned login tab stops polling after ~20 min like any other.
       let pending = false
+      let stamp: string | null = null
       if (res && res.email && stampApi) {
-        const now = await stampApi(profileId)
-        pending = !now || !now.signedIn || baseline === undefined || now.stamp === baseline
+        stamp = now ? now.stamp : null
+        const settled = !!now && now.stamp !== null && now.stamp === seen
+        seen = now ? now.stamp : null
+        pending = !now || !now.signedIn || baseline === undefined || now.stamp === baseline || !settled
+        if (!pending && now?.identityBehind === true && behindPolls < IDENTITY_WAIT_POLLS) { behindPolls++; pending = true }
+        if (!settled) behindPolls = 0
       }
-      if (res && res.email && !pending) {
+      // The sign-in ended as another account than this one. Main kept the
+      // account's label, so its card reads Other account with Sign in once it
+      // is read again, which is done now (onDone), not at the next background
+      // read; the tab says so in one word. The tab stays a sign-in tab and
+      // the watch goes on from this sign-in (its stamp is the new baseline):
+      // a /login as the right account completes it as usual.
+      if (res && res.email && !pending && res.otherAccount === true) {
+        usePasteHintStore.getState().notify(sessionId, { text: OTHER_ACCOUNT_WORD, tone: 'needs', ms: TOAST_MS.paste })
+        try { onDone() } catch { /* callback must not break the poll */ }
+        // An older preload with no stamp cannot tell the next sign-in from
+        // this one: the watch ends here, as it would have.
+        if (!stampApi) { clearInterval(timer); return }
+        baseline = stamp
+      } else if (res && res.email && !pending) {
         clearInterval(timer)
         await useAccountProfilesStore.getState().hydrate()
         useSessionStore.getState().updateSession(sessionId, { needsLogin: false, label: res.email })
@@ -55,7 +102,26 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
       }
     } catch { /* transient; keep polling */ }
     if (attempts >= MAX_ATTEMPTS) clearInterval(timer)
-  }, POLL_MS)
+  }
+  // The sign-in guard: a tab closed before the poll judged a new sign-in (its
+  // stamp had moved but not held for a whole poll, or the identity write was
+  // still awaited) gets one last look, so a sign-in as another account still
+  // reads Other account on its card at once, not at the next usage read. Only
+  // when the credentials moved since the tab opened (or since the last Other
+  // account), the account reads as signed in, and the identity is not older
+  // than the credentials: a tab closed with no sign-in asks nothing more, and
+  // a half-written sign-in is left to the next read, as before.
+  async function lastLook(): Promise<void> {
+    if (!stampApi || baseline === undefined) return
+    try {
+      const now = await stampApi(profileId)
+      if (!now || !now.signedIn || now.stamp === null || now.stamp === baseline || now.identityBehind === true) return
+      const res = await window.electronAPI.accountProfiles.refreshIdentity(profileId)
+      if (!res || !res.email) return
+      if (res.otherAccount !== true) await useAccountProfilesStore.getState().hydrate()
+      try { onDone() } catch { /* callback must not break the teardown */ }
+    } catch { /* the next usage read shows it */ }
+  }
 }
 
 /**
