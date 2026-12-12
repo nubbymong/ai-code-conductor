@@ -104,11 +104,15 @@ describe('the identity refresh (asked by a poll) with a list that cannot be read
     expect(h.warn[0]).toMatch(/^\[account-profiles\] refreshIdentity for work: .*could not be read/)
   })
 
-  it('the list does not read at the read the handler makes: no email either, nothing saved, logged once, the backup still made', () => {
+  // The sign-in guard (owner, 12 Dec 2026): a list that does not read holds
+  // no label to check the sign-in against, and the backup's own guard would
+  // read the same empty list and let any account through, so nothing is
+  // backed up either (it was, before the guard); the poll asks again.
+  it('the list does not read at the read the handler makes: no email either, nothing saved or backed up, logged once', () => {
     h.unreadable = true
     expect(invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })).toEqual({ ok: true, email: null, configDir: '/profiles/work' })
     expect(h.upserts).toEqual([])
-    expect(h.backups).toEqual(['work'])
+    expect(h.backups).toEqual([])
     expect(h.warn).toHaveLength(1)
     expect(h.warn[0]).toMatch(/^\[account-profiles\] refreshIdentity for work: .*could not be read/)
   })

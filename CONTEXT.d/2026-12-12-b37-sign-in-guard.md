@@ -59,3 +59,18 @@ Decision record: ADR-043.
   refreshIdentity, claude-account-identity.ts): the label kept, no backup over the account's own
   copy. Attack: a case or spelling variant of the same address, an empty label, a home that
   cannot be read, a sign-in that flips back.
+
+### Review round 1 (an independent code review of the lane's diff)
+
+- Fixed: a list that cannot be read at the identity refresh no longer lets the check through or
+  backs anything up (the backup's own guard reads the same empty list); the poll asks again.
+- Fixed: the re-auth poll judges a new credential stamp only once it has held for a whole poll,
+  so the identity read beside it is the finished sign-in's (Claude Code writes the credentials
+  and the identity as two writes); after Other account the stamp that caused it is the baseline,
+  so an unreadable stamp later does not say it again.
+- Kept, with a Feature Guide workaround: an SSO link opens in a private window, as decided; a
+  sign-in that needs the computer's own work sign-on can be refused there (Copy link address,
+  then the normal browser).
+- Kept as decided: a labelled account signed in again as another address keeps its label (no
+  relabel by sign-in; Remove and add again to change it); every link in a sign-in tab goes
+  through the door; the Linux default-browser lookup is Electron's own call.

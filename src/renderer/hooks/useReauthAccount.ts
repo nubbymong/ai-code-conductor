@@ -35,6 +35,12 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
   if (stampApi) {
     stampApi(profileId).then((r) => { baseline = r ? r.stamp : null }).catch(() => { baseline = null })
   }
+  // The sign-in guard (owner, 12 Dec 2026): Claude Code's /login writes the
+  // credentials and the account's identity as two writes, a moment apart. A
+  // changed stamp is judged only once it has held for a whole poll (`seen`
+  // is the stamp the poll before read), so the identity read beside it is
+  // the finished sign-in's, never the old account's beside new credentials.
+  let seen: string | null | undefined
   const timer = setInterval(async () => {
     attempts++
     const exists = useSessionStore.getState().sessions.some((s) => s.id === sessionId)
@@ -45,23 +51,27 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
       // through to the attempt backstop below rather than returning, so an
       // abandoned login tab stops polling after ~20 min like any other.
       let pending = false
+      let stamp: string | null = null
       if (res && res.email && stampApi) {
         const now = await stampApi(profileId)
-        pending = !now || !now.signedIn || baseline === undefined || now.stamp === baseline
+        stamp = now ? now.stamp : null
+        const settled = !!now && now.stamp !== null && now.stamp === seen
+        seen = now ? now.stamp : null
+        pending = !now || !now.signedIn || baseline === undefined || now.stamp === baseline || !settled
       }
-      // The sign-in guard (owner, 12 Dec 2026): the sign-in ended as another
-      // account than this one. Main kept the account's label, so its card
-      // reads Other account with Sign in once it is read again, which is
-      // done now (onDone), not at the next background read; the tab says so
-      // in one word. The tab stays a sign-in tab and the watch goes on from
-      // this sign-in: a /login as the right account completes it as usual.
+      // The sign-in ended as another account than this one. Main kept the
+      // account's label, so its card reads Other account with Sign in once it
+      // is read again, which is done now (onDone), not at the next background
+      // read; the tab says so in one word. The tab stays a sign-in tab and
+      // the watch goes on from this sign-in (its stamp is the new baseline):
+      // a /login as the right account completes it as usual.
       if (res && res.email && !pending && res.otherAccount === true) {
         usePasteHintStore.getState().notify(sessionId, { text: OTHER_ACCOUNT_WORD, tone: 'needs', ms: TOAST_MS.paste })
         try { onDone() } catch { /* callback must not break the poll */ }
         // An older preload with no stamp cannot tell the next sign-in from
         // this one: the watch ends here, as it would have.
         if (!stampApi) { clearInterval(timer); return }
-        try { const again = await stampApi(profileId); baseline = again ? again.stamp : baseline } catch { /* keep the old baseline */ }
+        baseline = stamp
       } else if (res && res.email && !pending) {
         clearInterval(timer)
         await useAccountProfilesStore.getState().hydrate()

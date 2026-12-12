@@ -63,6 +63,14 @@ shown.
   why.
 - On macOS the private window is built from the table and has not been tried
   on a Mac; the Feature Guide lists it as a known issue with its workaround.
+- A private window carries no work sign-on of the computer, so an SSO
+  sign-in that needs it can be refused there; Copy link address and the
+  normal browser remain (a Feature Guide known issue).
+- A labelled account cannot be relabelled by signing it in as another
+  address; Remove and add again does that.
+- The re-auth poll judges a new credential stamp once it has held for a
+  whole poll, because Claude Code writes the credentials and the identity
+  as two writes: completion takes up to one poll longer.
 - Nothing signs anyone out, ends a session or refuses a launch: an account
   signed in as another stays usable for whatever it is signed in as, and its
   card says so. A running non-shell Claude session on such a home still

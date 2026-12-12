@@ -91,8 +91,11 @@ describe('useReauthAccount completion', () => {
     await tick()
     expect(session()?.needsLogin).toBe(true)
 
-    // /login rewrote .credentials.json
+    // /login rewrote .credentials.json; judged once the stamp has held for a
+    // whole poll (the sign-in guard: the identity is a second write).
     credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true })
+    await tick()
+    expect(session()?.needsLogin).toBe(true)
     await tick()
     expect(session()?.needsLogin).toBe(false)
     expect(session()?.label).toBe('work@corp.com')
@@ -157,6 +160,8 @@ describe('a sign-in that ends as another account', () => {
     refreshIdentityMock.mockResolvedValue({ ok: true, email: 'other@corp.com', configDir: '/p/work', otherAccount: true })
     credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true })
     await tick()
+    expect(onDone).not.toHaveBeenCalled()
+    await tick()
     expect(onDone).toHaveBeenCalledTimes(1)
     expect(session()?.needsLogin).toBe(true)
     expect(session()?.label).not.toBe('other@corp.com')
@@ -169,10 +174,58 @@ describe('a sign-in that ends as another account', () => {
     // A /login as the right account completes it as usual.
     refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.com', configDir: '/p/work' })
     credentialStampMock.mockResolvedValue({ ok: true, stamp: '300:70', signedIn: true })
-    await tick()
+    await tick(); await tick()
     expect(session()?.needsLogin).toBe(false)
     expect(session()?.label).toBe('work@corp.com')
     expect(onDone).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the two writes of a /login (the sign-in guard)', () => {
+  let unmount: (() => void) | undefined
+  beforeEach(() => {
+    vi.useFakeTimers()
+    useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: false } as never)
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-aaa111', name: 'Work', accountEmail: 'work@corp.com', createdAt: 1 }] } as never)
+    refreshIdentityMock.mockReset()
+    credentialStampMock.mockReset()
+    api.accountProfiles.credentialStamp = credentialStampMock
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.com', configDir: '/p/work' })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '100:50', signedIn: true })
+  })
+  afterEach(() => { unmount?.(); unmount = undefined; vi.useRealTimers() })
+
+  it('new credentials beside the old identity are not taken for a finished sign-in: the identity a poll later decides', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    // The credentials are written; the identity still reads the old account.
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true })
+    await tick()
+    expect(session()?.needsLogin).toBe(true)
+    expect(onDone).not.toHaveBeenCalled()
+    // The identity write lands: another account.
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'other@corp.com', configDir: '/p/work', otherAccount: true })
+    await tick()
+    expect(session()?.needsLogin).toBe(true)
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('after Other account, a stamp that cannot be read does not say it again', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'other@corp.com', configDir: '/p/work', otherAccount: true })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true })
+    await tick(); await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    credentialStampMock.mockResolvedValueOnce({ ok: false, stamp: null, signedIn: false })
+    await tick(); await tick(); await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -676,6 +676,8 @@ After this update, each machine you added reads Needs Check on the Machines page
 
 A sign-in link opens in your normal browser, where another account's session can take it, when your default browser is not Chrome, Chromium, Brave, Edge or Firefox, or the app cannot find its program; the tab or dialog then says Normal window, with the reason. Workaround: open the link in a private window yourself, or sign the browser out first.
 
+An SSO sign-in that relies on your work computer's own sign-on (a work account signed in to Windows, or a device check) can be refused in a private window, which does not carry that sign-on. Workaround: right-click the link, choose Copy link address, and open it in your normal browser.
+
 On a Mac, the private window a sign-in link opens in is built from each browser's own switch and has not been tried on a Mac yet. Workaround: if a link opens in a normal window there, open it in a private window yourself, or sign the browser out first.
 
 A Codex browser sign-in on this computer opens your normal browser on Windows and macOS, because Codex opens the browser itself there; on Linux it opens in a private window. Workaround: choose the device sign-in and click its address in Accounts, which opens in a private window.`,

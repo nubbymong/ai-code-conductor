@@ -332,21 +332,27 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
     // card reads Other account with Sign in (signInProblemOf, wrong-account)
     // and no reading is filed for it. The answer says so, by id only.
     if (email) {
-      let label: string | undefined
-      try { label = profilesForEdit().find((x) => x.id === p.id)?.accountEmail } catch { label = undefined }
-      if (signedInAsOther(label, email)) {
-        logWarn(`[account-profiles] refreshIdentity for ${p.id}: signed in as another account than its label; the label is kept`)
-        return { ok: true, email, otherAccount: true as const, configDir: getProfileConfigDir(p.id) }
-      }
-    }
-    if (email) {
       // A poll asks this every few seconds while a sign-in is open, and it
       // stops at the first email it is given. So when the accounts list cannot
       // be read just now, at the read here or at the write, the email is not
       // saved and no email is answered either: the poll asks again and that
-      // ask saves it. Any other error is the caller's, as before.
+      // ask saves it. Any other error is the caller's, as before. A list that
+      // cannot be read at the read here holds no label to compare with, so
+      // nothing is backed up either (the backup's own guard would read the
+      // same empty list and let any account through).
+      let prof: AccountProfile | undefined
       try {
-        const prof = profilesForEdit().find((x) => x.id === p.id)
+        prof = profilesForEdit().find((x) => x.id === p.id)
+      } catch (err) {
+        if (!(err instanceof ProfilesUnreadableError)) throw err
+        logWarn(`[account-profiles] refreshIdentity for ${p.id}: ${err.message}`)
+        return { ok: true, email: null, configDir: getProfileConfigDir(p.id) }
+      }
+      if (signedInAsOther(prof?.accountEmail, email)) {
+        logWarn(`[account-profiles] refreshIdentity for ${p.id}: signed in as another account than its label; the label is kept`)
+        return { ok: true, email, otherAccount: true as const, configDir: getProfileConfigDir(p.id) }
+      }
+      try {
         if (prof) upsertProfile({ ...prof, accountEmail: email })
       } catch (err) {
         if (!(err instanceof ProfilesUnreadableError)) throw err
