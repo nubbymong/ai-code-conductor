@@ -93,8 +93,9 @@ export { codexLoginShellPath, codexOperationBaseEnv, extractMarkedPath, absolute
 export {
   CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, CODEX_MAX_TESTED_VERSION,
   parseCodexVersion, classifyCodexVersion, parseCodexLoginStatus,
+  parseCodexSignInIdentity, CODEX_SIGN_IN_FILE_MAX, CODEX_ID_TOKEN_MAX,
 } from './cli-contract'
-export type { CodexLoginStatus, CodexLoginVia } from './cli-contract'
+export type { CodexLoginStatus, CodexLoginVia, CodexSignInIdentity } from './cli-contract'
 export { codexInstallRecipes, codexInstallKind, CODEX_INSTALL_SOURCE_URL, CODEX_README_COMMIT } from './install-recipes'
 export type { CodexInstallKind } from './install-recipes'
 export { createCodexAuthOperations, createCodexOutputRedactor } from './auth-operations'
@@ -112,9 +113,9 @@ export {
 export type { CodexRealmRoots, CodexRealmHome, CodexExternalCandidate } from './realm-paths'
 export {
   createCodexRealmFolders, createCodexRealmLocks, codexRealmLockKey, resolveCodexRealmRoots, CODEX_REMOVE_MAX_DEPTH, CODEX_REMOVE_MAX_ENTRIES, CODEX_UNDER_LOCK_LOOKUP_MS, CODEX_CARRY_LOCK_WAIT_MS,
-  CODEX_HISTORY_MAX_ENTRIES, CODEX_FOLDER_BATCH,
+  CODEX_HISTORY_MAX_ENTRIES, CODEX_FOLDER_BATCH, readCodexSignInFile, readCodexSignInIdentity,
 } from './realm-folders'
-export type { CodexRealmFsPort, CodexRealmFsAsync, CodexFsEntry, CodexRealmLocks, CodexFolderLookup, CodexRealmFolderDeps, CodexRealmFolderLimits, CodexRootsResult } from './realm-folders'
+export type { CodexRealmFsPort, CodexRealmFsAsync, CodexFsEntry, CodexRealmLocks, CodexFolderLookup, CodexRealmFolderDeps, CodexRealmFolderLimits, CodexRootsResult, CodexSignInFileRead } from './realm-folders'
 // P3.10: Codex's hooks, delivered to the Hooks gateway.
 export {
   writeCodexHookFile, removeCodexHookFile, sweepStaleCodexHookFolders, codexHookCommand, codexHookConfigArgs, deployCodexHookScripts,

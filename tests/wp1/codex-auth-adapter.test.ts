@@ -1300,7 +1300,7 @@ const PERSON_1 = { subject: 'auth0|made-up-person-1', authority: 'made-up-worksp
 const fileOf = (over: Record<string, unknown> = {}) => signInFile(madeUpToken(claimsOf(over)))
 
 describe('who a Codex sign-in names (CODEXID)', () => {
-  it.fails('reads the person, the ChatGPT account and the email from the ID token, and nothing else', () => {
+  it('reads the person, the ChatGPT account and the email from the ID token, and nothing else', () => {
     const who = parseCodexSignInIdentity(fileOf())
     expect(who).toEqual(PERSON_1)
     expect(JSON.stringify(who)).not.toMatch(/made-up-(access|refresh|signature)|plus|auth\.example|1767225600/)
@@ -1315,7 +1315,7 @@ describe('who a Codex sign-in names (CODEXID)', () => {
     expect(parseCodexSignInIdentity(`\ufeff${fileOf()}`)).toEqual(PERSON_1)
   })
 
-  it.fails('names nobody for a file with no ID token: an API key sign-in, no tokens, a token that is not text', () => {
+  it('names nobody for a file with no ID token: an API key sign-in, no tokens, a token that is not text', () => {
     for (const text of [
       JSON.stringify({ OPENAI_API_KEY: 'sk-made-up-key-0000000000', tokens: null }),
       JSON.stringify({ OPENAI_API_KEY: null }),
@@ -1325,7 +1325,7 @@ describe('who a Codex sign-in names (CODEXID)', () => {
     ]) expect(parseCodexSignInIdentity(text), text.slice(0, 40)).toBeNull()
   })
 
-  it.fails('names nobody for a token that is not three parts of base64url JSON (bad base64 included)', () => {
+  it('names nobody for a token that is not three parts of base64url JSON (bad base64 included)', () => {
     const middle = b64u(JSON.stringify(claimsOf()))
     for (const token of [
       `${HEAD}.${middle}`, `${HEAD}.${middle}.sig.extra`, `${HEAD}..made-up-signature`, middle,
@@ -1343,7 +1343,7 @@ describe('who a Codex sign-in names (CODEXID)', () => {
     expect(parseCodexSignInIdentity(signInFile(`${HEAD}.${cut}.made-up-signature`))).toBeNull()
   })
 
-  it.fails('names nobody without the person or the ChatGPT account', () => {
+  it('names nobody without the person or the ChatGPT account', () => {
     expect(parseCodexSignInIdentity(fileOf({ sub: undefined }))).toBeNull()
     expect(parseCodexSignInIdentity(fileOf({ 'https://api.openai.com/auth': undefined }))).toBeNull()
     expect(parseCodexSignInIdentity(fileOf({ 'https://api.openai.com/auth': { chatgpt_plan_type: 'plus' } }))).toBeNull()
@@ -1352,7 +1352,7 @@ describe('who a Codex sign-in names (CODEXID)', () => {
     expect(parseCodexSignInIdentity(fileOf({ sub: '' }))).toBeNull()
   })
 
-  it.fails('refuses a claim with a control, format or spoofing character, one padded with space, an overlong one, and an email that is not one address', () => {
+  it('refuses a claim with a control, format or spoofing character, one padded with space, an overlong one, and an email that is not one address', () => {
     const C = String.fromCharCode
     for (const over of [
       { sub: `auth0|made-up${C(7)}` }, { sub: `auth0|made-up${C(0)}` }, { sub: `auth0|made-up${C(0x202e)}` }, { sub: `auth0|made${C(0x200b)}-up` },
@@ -1367,7 +1367,7 @@ describe('who a Codex sign-in names (CODEXID)', () => {
     expect(parseCodexSignInIdentity(fileOf({ sub: 's'.repeat(256) }))).toMatchObject({ subject: 's'.repeat(256) })
   })
 
-  it.fails('refuses an oversize file and an oversize token, and anything that is not text', () => {
+  it('refuses an oversize file and an oversize token, and anything that is not text', () => {
     expect(CODEX_SIGN_IN_FILE_MAX).toBe(64 * 1024)
     expect(CODEX_ID_TOKEN_MAX).toBe(16 * 1024)
     const big = JSON.stringify({ tokens: { id_token: madeUpToken(claimsOf()) }, pad: 'x'.repeat(CODEX_SIGN_IN_FILE_MAX) })
@@ -1406,7 +1406,7 @@ function signInFs(o: { text?: string; kind?: 'file' | 'link' | 'dir'; size?: num
 }
 
 describe('the bounded read of the sign-in file (CODEXID)', () => {
-  it.fails('reads auth.json in the home it is given, bounded, and gives back only who it names', async () => {
+  it('reads auth.json in the home it is given, bounded, and gives back only who it names', async () => {
     const asked: Array<[string, number]> = []
     const who = await readCodexSignInIdentity(HOME_A, 'win32', async (file, max) => { asked.push([file, max]); return fileOf() })
     expect(who).toEqual(PERSON_1)
@@ -1416,13 +1416,13 @@ describe('the bounded read of the sign-in file (CODEXID)', () => {
     expect(posix).toEqual(['/home/u/.aicc/r/auth.json'])
   })
 
-  it.fails('a read that fails, throws, or gives no text names nobody', async () => {
+  it('a read that fails, throws, or gives no text names nobody', async () => {
     for (const read of [async () => null, async () => { throw new Error('EACCES') }, () => { throw new Error('sync') }, async () => 42 as never, async () => 'garbage']) {
       expect(await readCodexSignInIdentity(HOME_A, 'win32', read as never)).toBeNull()
     }
   })
 
-  it.fails('the real read: a plain file within the bound, opened without following a link, and only the file the check saw', async () => {
+  it('the real read: a plain file within the bound, opened without following a link, and only the file the check saw', async () => {
     const ok = signInFs()
     expect(await readCodexSignInFile(`${HOME_A}\\auth.json`, CODEX_SIGN_IN_FILE_MAX, ok.fs)).toBe(fileOf())
     expect(ok.flags).toEqual([0x100 | 0x800])
