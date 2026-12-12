@@ -14,7 +14,7 @@ import * as os from 'os'
 import * as path from 'path'
 
 interface FakePty { cmd: string; exit: Array<(e: { exitCode: number }) => void>; kill: ReturnType<typeof vi.fn> }
-interface FakeSource { sid: string; opts: Record<string, any>; stop: ReturnType<typeof vi.fn>; noteExactRollout: ReturnType<typeof vi.fn> }
+interface FakeSource { sid: string; opts: Record<string, any>; stop: ReturnType<typeof vi.fn>; noteExactRollout: ReturnType<typeof vi.fn>; recheckShared: ReturnType<typeof vi.fn> }
 const TOKEN = '0f8b6a2c-1d3e-4f50-9a61-7b2c3d4e5f60'
 /** The second provider's id, and its word as pty-manager.ts's names spell it. */
 const W = await vi.hoisted(async () => {
@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
   exactResult: null as null | { id: string; cwd: string },
   failBuild: false,
   failSpawn: false,
+  failReview: false,
   warns: [] as string[],
   claudeSinks: [] as string[],
   removedFolders: [] as string[],
@@ -74,6 +75,8 @@ vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => {
   const real = await importOriginal<Record<string, unknown>>()
   const stub: Record<string, unknown> = { getConductorMcpPort: () => 0, issueMcpSessionToken: () => 'tok', registerClaudeReviewSession: () => {}, releaseMcpSessionProvider: () => {}, recordHeldToolSession: () => {} }
   for (const name of Object.keys(real)) if (/^(register|unregister)\w*ReviewSession$|^dispose\w*ReviewUsage$/.test(name)) stub[name] = () => {}
+  // A start that fails after its bind started its telemetry: the review's registration is the bind's last step.
+  stub.registerClaudeReviewSession = () => { if (h.failReview) throw new Error('review failed') }
   return stub
 })
 vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
@@ -94,7 +97,7 @@ vi.mock('../../../src/main/providers', async () => (await import('../../helpers/
       removeSessionHookFolder: (folder: string) => { h.removedFolders.push(folder) },
     } : {}),
     ingestSessionTelemetry: (sid: string, opts: Record<string, any>) => {
-      const src: FakeSource = { sid, opts, stop: vi.fn(), noteExactRollout: vi.fn(() => h.exactResult) }
+      const src: FakeSource = { sid, opts, stop: vi.fn(), noteExactRollout: vi.fn(() => h.exactResult), recheckShared: vi.fn() }
       h.sources.push(src)
       return src
     },
@@ -185,7 +188,7 @@ function keptPty() {
 
 beforeEach(() => {
   h.ptys = []; h.built = []; h.sources = []; h.registered = []; h.unregistered = []; h.disposed = []
-  h.hooksInstalled = true; h.exactResult = null; h.failBuild = false; h.failSpawn = false; h.warns = []; h.claudeSinks = []; h.removedFolders = []
+  h.hooksInstalled = true; h.exactResult = null; h.failBuild = false; h.failSpawn = false; h.failReview = false; h.warns = []; h.claudeSinks = []; h.removedFolders = []
   setKeptTakeOver(null)
 })
 
@@ -226,6 +229,25 @@ describe('the second provider\'s run part', () => {
     spawnPty(fakeWin, sid, { cwd: os.tmpdir() } as never)
     expect(dir.currentRun(sid)?.provider).toBeNull()
     expect(dir.partOf(sid)).toBeNull()
+  })
+
+  // Review round 1 (MINOR): a named deviation (the base kept it by the tab's id until the tab's next teardown). Its
+  // part goes with the spawn's claims, so it is stopped at the failure, as that teardown stopped it: once, and the
+  // sessions reading beside it told to re-check.
+  it('a start that fails after its bind started its telemetry: stopped once, the others told, no part left', () => {
+    const other = fresh()
+    start(other)
+    const beside = h.sources.at(-1)!
+    const sid = fresh()
+    h.failReview = true
+    expect(() => start(sid)).toThrow(/review failed/)
+    const source = h.sources.at(-1)!
+    expect(source.sid).toBe(sid)
+    expect(source.stop, 'stopped at the failure').toHaveBeenCalledTimes(1)
+    expect(beside.recheckShared, 'the session reading beside it re-checks').toHaveBeenCalledTimes(1)
+    expect(beside.stop).not.toHaveBeenCalled()
+    expect(dir.partOf(sid)).toBeNull()
+    expect(dir.partsOf(W.id).some(([id]) => id === sid)).toBe(false)
   })
 
   it('a failed start leaves no part, spawned or held', () => {

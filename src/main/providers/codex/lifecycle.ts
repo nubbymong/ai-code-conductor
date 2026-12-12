@@ -618,16 +618,16 @@ export function markAsk(sessionId: string, ask: boolean, core: LifecycleCore): v
 
 /** A launch that failed (local-launch.ts): its Ask mark, and its lease when it
  *  is still `lease`, go from its part; the lease itself is the launch's to let
- *  go. A telemetry its bind started goes too (stopped), as the failed launch's
- *  kill stopped it by the tab's id before S2.7. */
+ *  go. A telemetry its bind started is stopped here, as the teardown stops one
+ *  (unbindTelemetry: the sessions reading beside it re-check), because its part
+ *  goes with the spawn's claims and no later teardown by the tab's id reaches
+ *  it. Before S2.7 the tab's next teardown stopped it (a named deviation). */
 export function unwindFailedLaunch(sessionId: string, lease: AccountLease, core: LifecycleCore): void {
   const part = reached(sessionId, core)
   if (!part) return
   part.ask = false
   if (part.lease === lease) part.lease = undefined
-  const tel = part.telemetry
-  part.telemetry = undefined
-  if (tel) { try { tel.stop() } catch { /* best-effort */ } }
+  unbindTelemetry(sessionId, false, core)?.()
 }
 
 /** P3.10: the launch's hook file (its token) and its hooked mark go with the
