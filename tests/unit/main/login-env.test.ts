@@ -4,7 +4,10 @@
 // started with, how a direct start applies it (the app's own names winning,
 // PATH around the start's own, the program lookup rule applied again), when
 // it is read (no profile file: no run; a changed file: a new read; older than
-// ten minutes: a new read; a failure: a minute's wait) and a reading that
+// ten minutes: a new read; a failure: a minute's wait), what the read at the
+// app's start waits for (beta.36 lane SNAPD1: no PowerShell for the profile at
+// start where no start of the Claude Code found would use it, and the first
+// start that asks reads it) and a reading that
 // takes too long (PowerShell, and what its profile started, stopped; the
 // reason in the log). No value reaches any log sink. No process starts here:
 // the real Windows PowerShell 5.1 run is login-env-powershell.test.ts (CI).
@@ -18,11 +21,12 @@ const logInfo = vi.hoisted(() => vi.fn())
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo, logWarn: logInfo, logError: logInfo, logDebug: logInfo }))
 
 import {
-  POWERSHELL_PATH_UNKNOWN, PROFILE_FIRST_READ_WAIT_MS, PROFILE_NOT_READ_YET, PROFILE_READ_FAILED, PROFILE_READ_TIMED_OUT, PROFILE_READ_TIMEOUT_MS, PROFILE_READING_MAX_AGE_MS, PROFILE_RETRY_AFTER_FAILURE_MS,
-  _configureLoginEnvForTest, _profileReadSettledForTest, _setProfileReadingForTest,
+  POWERSHELL_PATH_UNKNOWN, PROFILE_FIRST_READ_WAIT_MS, PROFILE_NOT_READ_AT_START, PROFILE_NOT_READ_YET, PROFILE_READ_FAILED, PROFILE_READ_TIMED_OUT, PROFILE_READ_TIMEOUT_MS, PROFILE_READING_MAX_AGE_MS, PROFILE_RETRY_AFTER_FAILURE_MS,
+  _beginStartUpReadForTest, _configureLoginEnvForTest, _profileReadSettledForTest, _setProfileReadingForTest,
   awaitProfileRead, captureProfileEnvironment, parseProfileEnvironment, powerShellProfileFiles, profileCaptureCommand, profileChanges, profileForLaunch, profileReadPending,
   withProfileDifference, type ProfileCapture, type ProfileFileLook, type ProfileReading,
 } from '../../../src/main/login-env'
+import { profileReadWantedAtStart } from '../../../src/main/claude-direct-launch'
 
 const NONCE = '0123456789abcdef0123456789abcdef'
 const b64 = (s: string): string => Buffer.from(s, 'utf8').toString('base64')
@@ -418,6 +422,106 @@ describe('when the profile is read', () => {
     expect(profileForLaunch()).toEqual({ ok: true, reading: null })
     _setProfileReadingForTest({ failed: PROFILE_READ_FAILED })
     expect(profileForLaunch()).toEqual({ ok: false, why: PROFILE_READ_FAILED })
+  })
+})
+
+describe('the read at the app\'s start: only where a start of the Claude Code found would use it (beta.36 lane SNAPD1)', () => {
+  const FILE = { [USER_PROFILE]: { kind: 'file', size: 10, mtimeMs: 1 } } as Record<string, ProfileFileLook>
+  const NPM = 'C:\\Users\\someone\\AppData\\Roaming\\npm\\claude.cmd'
+  const NATIVE = 'C:\\Users\\someone\\.local\\bin\\claude.exe'
+  /** What main hands the start-up read (index.ts): the launch's own rule, for the Claude Code found. */
+  const wantedFor = (claudeBin: string | null, startInPowerShell = false) => () => profileReadWantedAtStart({ claudeBin, startInPowerShell })
+  afterEach(() => { _configureLoginEnvForTest(null) })
+
+  it('an npm claude.cmd found at start: no PowerShell runs for the profile, the log says why, and the first start that asks reads it', async () => {
+    const w = world({ files: FILE })
+    _beginStartUpReadForTest(wantedFor(NPM))
+    await _profileReadSettledForTest()
+    expect(w.capture).not.toHaveBeenCalled()
+    expect(w.look).not.toHaveBeenCalled()
+    expect(w.log.mock.calls).toEqual([[PROFILE_NOT_READ_AT_START]])
+    // Nothing is under way, so a restored tab is not held for a reading that will not come.
+    expect(profileReadPending()).toBe(false)
+    // A later consumer (a native claude.exe installed since, the switch turned off) still gets it: this start goes through PowerShell, the next has the reading.
+    expect(profileForLaunch()).toEqual({ ok: false, why: PROFILE_NOT_READ_YET })
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(1)
+    expect(profileForLaunch()).toMatchObject({ ok: true })
+    expect(w.capture).toHaveBeenCalledTimes(1)
+  })
+
+  it('a native claude.exe found at start: the profile is read at start, as before', async () => {
+    const w = world({ files: FILE })
+    _beginStartUpReadForTest(wantedFor(NATIVE))
+    await _profileReadSettledForTest()
+    expect(w.capture).toHaveBeenCalledTimes(1)
+    expect(w.log).toHaveBeenCalledWith('[login-env] the PowerShell profile changes 2 variables')
+    expect(w.log).not.toHaveBeenCalledWith(PROFILE_NOT_READ_AT_START)
+    expect(profileForLaunch()).toMatchObject({ ok: true })
+    expect(w.capture).toHaveBeenCalledTimes(1)
+  })
+
+  it('no gate (nothing handed), Claude Code not found, a rule that cannot answer: read at start, as before', async () => {
+    for (const wanted of [undefined, wantedFor(null), () => { throw new Error('the lookup broke') }, () => Promise.reject(new Error('the lookup broke'))]) {
+      const w = world({ files: FILE })
+      _beginStartUpReadForTest(wanted)
+      await _profileReadSettledForTest()
+      expect(w.capture, String(wanted)).toHaveBeenCalledTimes(1)
+      _configureLoginEnvForTest(null)
+    }
+  })
+
+  it('the switch Start in PowerShell on, or a Claude Code not named by its full path: no start would use the reading, so none is made at start', async () => {
+    for (const [bin, onSwitch] of [[NATIVE, true], ['claude.exe', false], [NPM, true]] as const) {
+      const w = world({ files: FILE })
+      _beginStartUpReadForTest(wantedFor(bin, onSwitch))
+      await _profileReadSettledForTest()
+      expect(w.capture, `${bin} ${onSwitch}`).not.toHaveBeenCalled()
+      _configureLoginEnvForTest(null)
+    }
+  })
+
+  it('the rule is asked once the start\'s look for Claude Code is over: the read counts as under way meanwhile (a restored tab waits for it), and a start asking meanwhile gets it even when the rule says no', async () => {
+    let decide!: (wanted: boolean) => void
+    const w = world({ files: FILE })
+    _beginStartUpReadForTest(() => new Promise<boolean>((r) => { decide = r }))
+    expect(profileReadPending()).toBe(true)
+    let ended = false
+    const waited = awaitProfileRead().then(() => { ended = true })
+    await Promise.resolve()
+    expect(ended).toBe(false)
+    expect(w.capture).not.toHaveBeenCalled()
+    expect(profileForLaunch()).toEqual({ ok: false, why: PROFILE_NOT_READ_YET })
+    decide(false)
+    await waited
+    expect(w.capture).toHaveBeenCalledTimes(1)
+    expect(w.log).not.toHaveBeenCalledWith(PROFILE_NOT_READ_AT_START)
+    expect(profileReadPending()).toBe(false)
+    expect(profileForLaunch()).toMatchObject({ ok: true })
+  })
+
+  it('a rule that says yes while a restored tab waits: the wait ends with the reading', async () => {
+    let decide!: (wanted: boolean) => void
+    const w = world({ files: FILE })
+    _beginStartUpReadForTest(() => new Promise<boolean>((r) => { decide = r }))
+    const waited = awaitProfileRead()
+    decide(true)
+    await waited
+    expect(w.capture).toHaveBeenCalledTimes(1)
+    expect(profileForLaunch()).toMatchObject({ ok: true })
+  })
+
+  it('off Windows, or with Claude Code switched off: nothing runs, the rule is not even asked', async () => {
+    const wanted = vi.fn(() => true)
+    for (const over of [{ platform: 'linux' as const }, { allowed: () => false }]) {
+      const w = world({ files: FILE })
+      _configureLoginEnvForTest({ ...over, look: w.look, capture: w.capture, log: w.log })
+      _beginStartUpReadForTest(wanted)
+      await _profileReadSettledForTest()
+      expect(w.capture).not.toHaveBeenCalled()
+      _configureLoginEnvForTest(null)
+    }
+    expect(wanted).not.toHaveBeenCalled()
   })
 })
 

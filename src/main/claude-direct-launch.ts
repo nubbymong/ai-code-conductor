@@ -74,6 +74,25 @@ export function claudeStartWay(o: { platform: NodeJS.Platform | string; claudeBi
   return way
 }
 
+/**
+ * Whether the PowerShell profile is worth reading at the app's start
+ * (login-env.ts startClaudeProfileRead): by the launch's own rule, so the two
+ * cannot drift. The reading is used by one consumer only, a direct start of a
+ * native claude.exe (claudeStartWay asks the profile last, after the checks
+ * below; claudeStartWouldGoDirect in ipc/pty-handlers.ts asks the rule with a
+ * stand-in reading). Where the Claude Code found at start is an npm
+ * claude.cmd (or any program not named a native .exe by its full path), or the
+ * switch "Start in PowerShell" is on, no start uses it, and a Windows
+ * PowerShell for it at start only competes with the tab's own. `claudeBin`
+ * is the Claude Code the start's walk of PATH found, null when it is not known
+ * (then the reading is made, as before: it may be a native one by the time a
+ * start asks). Pure: no log line, no reading asked.
+ */
+export function profileReadWantedAtStart(o: { claudeBin: string | null; startInPowerShell: boolean }): boolean {
+  if (o.claudeBin === null) return true
+  return startWayOf({ platform: 'win32', claudeBin: o.claudeBin, startInPowerShell: o.startInPowerShell, profile: () => ({ ok: true, reading: null }) }).direct
+}
+
 function startWayOf(o: { platform: NodeJS.Platform | string; claudeBin: string; startInPowerShell: boolean; profile: () => ProfileForLaunch }): ClaudeStartWay {
   if (o.platform !== 'win32') return { direct: false, why: null }
   if (o.startInPowerShell) return { direct: false, why: START_IN_POWERSHELL_ON }
