@@ -43,6 +43,13 @@
  * on its own; a tree of none, or of more than MOST_ENDED, or with a process
  * whose creation time does not read, sent; the live file ending a tree it
  * did not walk with readTree.
+ *
+ * Step 3 pins the live file's waits: every spawnSync has a time limit
+ * (reg.exe's three calls had none, and spawnSync holds the whole process
+ * while it runs), and a tab's end, or its End, is awaited only within a
+ * limit that fails by name. Red before step 3: both tests, on the step-2
+ * live file ("spawnSync(REG, ['query', ...], { encoding: 'utf8',
+ * windowsHide: true })" had no timeout; "await t.pty.ended" had no limit).
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
@@ -236,5 +243,27 @@ describe('the live file ends a tree only as readTree walked it', () => {
     expect(live).toContain('const controlTree = TOOLS.readTree(control.out, controlPid!)\n')
     expect(live).toContain('const ended = onHost(account(\'administrator\'), TOOLS.killTree(controlTree))\n')
     expect(live).toContain('expect(ended.status, ended.err).toBe(0)\n')
+  })
+})
+
+describe('the live file waits for nothing with no limit (lane HOSTKILL step 3)', () => {
+  const live = readFileSync(join(__dirname, '..', '..', 'live', 'remote-windows-host.live.ts'), 'utf8').split('\r\n').join('\n')
+
+  it('gives every spawnSync a time limit: reg.exe\'s three calls go through reg, ended at 30 s with a failure that says so', () => {
+    const calls = live.match(/spawnSync\([^\n]*/g) ?? []
+    expect(calls.length).toBeGreaterThanOrEqual(3)
+    for (const c of calls) expect(c, c).toMatch(/timeout: (?:\d[\d_]*|REG_MS)\b/)
+    expect(live).toContain('const REG_MS = 30_000\n')
+    expect(live).toContain('const r = spawnSync(REG, [...args], { encoding: \'utf8\', windowsHide: true, timeout: REG_MS })\n')
+    expect(live).toContain('did not end within ${REG_MS / 1000} s and was ended')
+    expect(live.match(/\breg\(\['(?:query|delete|add)'/g)).toEqual(["reg(['query'", "reg(['delete'", "reg(['add'"])
+    expect(live).not.toMatch(/spawnSync\(REG, \['/)
+  })
+
+  it('waits for a tab\'s end, or its End, only within a limit that fails by name', () => {
+    expect(live).not.toMatch(/await [\w!.]+\.pty\.(?:ended|end\(\))/)
+    expect(live.match(/within\([\w!.]+\.pty\.(?:ended|end\(\)), TAB_END_MS, /g)).toHaveLength(4)
+    expect(live).toContain('const TAB_END_MS = 60_000\n')
+    expect(live).toContain('reject(new Error(`timed out after ${ms / 1000} s waiting for ${what}`)), ms)')
   })
 })
