@@ -303,7 +303,7 @@ function choiceAccount(choice: AccountChoice): SentinelHarnessRecord['account'] 
  * A THROW is different: it means the guard did not run, so it raises a finding
  * of its own rather than disappearing into a log line (review Q5).
  */
-async function runModelCoverageCheck(): Promise<void> {
+async function runModelCoverageCheck(record: boolean): Promise<void> {
   if (!state) return
   try {
     // O8: a notice for a model this build's registry now covers is closed
@@ -316,9 +316,13 @@ async function runModelCoverageCheck(): Promise<void> {
     for (const f of current) state.upsertFinding(f)
     // 2.1.3-beta.36 (lane SVS): the Models check's figures for the record:
     // the models found (the article read now, else the list shipped with
-    // this build) and how many of them the registry knows.
-    const reference: ExpectedModelSet = liveIds && liveIds.length ? { ...EXPECTED_MODEL_SET, models: liveIds.map((id) => ({ id })) } : EXPECTED_MODEL_SET
-    state.setHarness('claude', modelFigures(evaluateModelCoverage(registry, reference)))
+    // this build) and how many of them the registry knows. Only while Claude
+    // Code is in use (`record`): the findings above are raised either way, but
+    // an assistant never in use gets no record of its own.
+    if (record) {
+      const reference: ExpectedModelSet = liveIds && liveIds.length ? { ...EXPECTED_MODEL_SET, models: liveIds.map((id) => ({ id })) } : EXPECTED_MODEL_SET
+      state.setHarness('claude', modelFigures(evaluateModelCoverage(registry, reference)))
+    }
     // The check completed: every other model finding it no longer stands
     // behind is closed too (never on the failure path below).
     state.retireOpen(staleModelFindingIds(state.snapshot().findings, registry, current, EXPECTED_MODEL_SET, liveIds))
@@ -1040,7 +1044,7 @@ async function startupCheck(): Promise<void> {
   // need a working `claude` binary, so it must not sit behind the --version
   // probe's fail-open return below. It reads the live article when the network
   // allows and falls back to the shipped snapshot when it does not (review S1).
-  await runModelCoverageCheck()
+  await Promise.all(SENTINEL_PROVIDERS.map((h) => MODEL_CHECKS[h]?.(inUse.includes(h))))
   let run: { end: () => void } | null = null
   try {
     // P3.9: the two providers' checks run side by side. Nothing the Codex
@@ -1245,14 +1249,19 @@ async function rerunCheck(only?: SentinelProvider): Promise<{ models: Promise<un
   // with a record (the start-up check makes one for each in use), so one
   // never in use gets none; one the launch rule refuses stops at once.
   for (const h of wanted) if (state.harness(h)) state.setHarness(h, { running: true })
-  const models = Promise.all(wanted.map((h) => MODEL_CHECKS[h]?.()))
-  await rerunChecks(wanted)
+  // Which of them are in use, asked once: for the version checks, and for the
+  // model reads, which run beside them and record their figures only for an
+  // assistant in use (their findings are raised either way). Never rejects.
+  const inUse = assistantsInUse(wanted)
+  const models = inUse.then((list) => Promise.all(wanted.map((h) => MODEL_CHECKS[h]?.(list.includes(h))))).catch(() => undefined)
+  await rerunChecks(wanted, inUse)
   return { models }                                  // never rejects: a throw is a finding of its own
 }
 
 /** A Re-run's checks of these assistants: each one's version, then each
- *  one's update analysed. Never rejects (a throw is a failed check). */
-async function rerunChecks(wanted: readonly SentinelProvider[]): Promise<void> {
+ *  one's update analysed. `inUse` is which of them the launch rule lets run,
+ *  asked by the caller. Never rejects (a throw is a failed check). */
+async function rerunChecks(wanted: readonly SentinelProvider[], inUse: Promise<SentinelProvider[]>): Promise<void> {
   if (!state) return
   let run: { end: () => void } | null = null
   let active: SentinelProvider[] = []
@@ -1260,7 +1269,7 @@ async function rerunChecks(wanted: readonly SentinelProvider[]): Promise<void> {
   // reached yet only stops checking (its record is left as it was).
   const reached: SentinelProvider[] = []
   try {
-    active = await assistantsInUse(wanted)
+    active = await inUse
     for (const h of wanted) {
       const running = state.harness(h)?.running === true
       if (active.includes(h) && !running) state.setHarness(h, { running: true })
@@ -1341,9 +1350,11 @@ async function codexRerunCheck(): Promise<RerunCheck> {
 
 const RERUN_CHECKS: Record<SentinelProvider, () => Promise<RerunCheck>> = { claude: claudeRerunCheck, codex: codexRerunCheck }
 
-/** The model check a Re-run of an assistant runs again beside the rest
- *  (O8): Claude Code's; Codex's runs inside its own checks (runCodexChecks). */
-const MODEL_CHECKS: Record<SentinelProvider, (() => Promise<void>) | null> = { claude: runModelCoverageCheck, codex: null }
+/** The model check of an assistant, run at start and again by a Re-run
+ *  beside the rest (O8), told whether the assistant is in use (its figures
+ *  go in a record only then): Claude Code's; Codex's runs inside its own
+ *  checks (runCodexChecks). */
+const MODEL_CHECKS: Record<SentinelProvider, ((record: boolean) => Promise<void>) | null> = { claude: runModelCoverageCheck, codex: null }
 
 /** Abort any in-flight analysis (kills its process tree) and clear `analyzing`.
  *  Wire to Sentinel-disable / analysis-account-change so a slow run can't linger.

@@ -940,6 +940,20 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
     expect(snap(s).harnesses?.codex).toBeUndefined()
   })
 
+  it('Codex only: Claude Code gets no record at start or after a Re-run; once turned on, its figures come with its next check', async () => {
+    svc.pref.claude = 'off'
+    const s = await sentinel({ lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.codex).toBeDefined()
+    expect(snap(s).harnesses?.claude).toBeUndefined()
+    await s.sentinelRerun()
+    expect(snap(s).harnesses?.claude).toBeUndefined()
+    claudeUpdateNotes()
+    svc.pref.claude = 'on'
+    await s.sentinelRerun('claude')
+    expect(snap(s).harnesses?.claude?.modelsFound).toBeGreaterThan(0)
+  })
+
   it('a Use press after a Re-run has begun is not joined to it: it runs after, on the account set then', async () => {
     claudeUpdateNotes()
     svc.pref.codex = 'off'
