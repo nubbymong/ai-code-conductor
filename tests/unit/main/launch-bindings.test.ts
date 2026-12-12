@@ -460,7 +460,10 @@ describe('a session\'s end drops what its launch bound, once each, in order', ()
     part(SID)!.telemetry = source
     const other = { stop: () => h.rec('other.stop')(), recheckShared: () => h.rec('other.recheckShared')() }
     dir.spawnPartOf(OTHER, 'codex', () => ({ telemetry: other }))
-    for (const m of [ports.notIndexedSessions, ports.claudeTranscripts, ports.claudeFolders]) m.set(SID, {} as never)
+    // S2.7, second part: the transcript and the folder a run named are the Claude Code run part's, let go of by its
+    // lifecycle's unbindTelemetry (tests/unit/providers/claude/session-part.test.ts); this tab's part is the second
+    // provider's, so the ports' two maps are not this teardown's any more.
+    for (const m of [ports.notIndexedSessions]) m.set(SID, {} as never)
     part(SID)!.folders = ['/proj/run']
     part(SID)!.ask = true
     CODEX_LIFECYCLE.unbind(SID, lb.lifecycleCore())
@@ -470,7 +473,7 @@ describe('a session\'s end drops what its launch bound, once each, in order', ()
     h.calls.length = 0
     lb.unbindLaunchTelemetry(SID)
     expect(h.calls).toEqual([`endSessionNotIndexed ${SID} false`, 'source.stop', 'other.recheckShared', `binder.endRun ${SID}`, `forgetCodexHooks ${SID}`])
-    for (const m of [ports.notIndexedSessions, ports.claudeTranscripts, ports.claudeFolders]) expect(m.has(SID)).toBe(false)
+    for (const m of [ports.notIndexedSessions]) expect(m.has(SID)).toBe(false)
     expect(part(SID)?.folders !== undefined).toBe(false)
     expect(dir.partsOf('codex').filter(([, p]) => (p as Record<string, unknown>).telemetry).map(([sid]) => sid)).toEqual([OTHER])
     h.calls.length = 0
