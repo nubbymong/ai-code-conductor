@@ -93,12 +93,20 @@
  *      menu that has not closed when the picture is taken), the page not
  *      slowed: the menu is seen in all 6 pictures (Rectangle and Whole
  *      screen, 3 runs each), so the check can fail. Then the page's CPU slowed
- *      by CDP (Emulation.setCPUThrottlingRate) at 4x and at 20x, from just
- *      before the Rectangle click until the overlay is up: 3 runs each of
- *      Rectangle and Whole screen at each rate, and the menu is seen in none of
- *      the 12. The slowing itself is read (a fixed loop's time on the page at
- *      rate 1 and at the rate) and is at least half the rate, or the run did
- *      not make its condition. Every box's two pictures differ on at least
+ *      by CDP (Emulation.setCPUThrottlingRate) about 4 and about 20 times,
+ *      from just before the Rectangle click until the overlay is up: 3 runs
+ *      each of Rectangle and Whole screen at each, and the menu is seen in none
+ *      of the 12. The slowing is read, not assumed: the rate asked of CDP is not
+ *      the slowing the page takes (run 48932433404: 9.1x when asked for 20, 89
+ *      ms at rate 1 and 810 ms at 20). Each slowed part reads a fixed loop's
+ *      time on the page (the median of 3, after one warm-up) at rate 1, then at
+ *      a rate that starts at the target and is raised (times 1.5, up to 3
+ *      times the target) until the page runs at least 0.8 of the target
+ *      slower; the presses of that part run at the rate that got there, and
+ *      every rate tried and factor read is in the D12 log line
+ *      (helpers/cpu-slowing.ts). A part that 3 times its target cannot bring to
+ *      0.8 of it fails the run, naming the part, the rates tried and the
+ *      factors read. Every box's two pictures differ on at least
  *      MENU_MIN_PIXELS pixels, or the box was not read. One test, so a red
  *      press still leaves every reading; it runs last, so a red one skips
  *      nothing.
@@ -320,6 +328,7 @@ import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
 import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, showsPowerShellPrompt, type EvidenceScrub } from './helpers/launch-evidence'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
+import { medianMs, nextSlowing, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  onboarding-provider-select.spec.ts's stand-in answers). */
@@ -818,7 +827,9 @@ const MENU_PIXEL_GAP = 48
 /** A box whose two page pictures differ on fewer pixels than this is not read. */
 const MENU_MIN_PIXELS = 50
 /** D12's three parts: the control (the page not slowed, the copy of the
- *  menu), then the page's CPU slowed 4 and 20 times (plan C3). */
+ *  menu), then the page's CPU slowed about 4 and about 20 times (plan C3). A
+ *  part's `rate` is its target slowing; the CDP rate its presses use is
+ *  searched for (readSlowing). */
 const MENU_PARTS = [{ rate: 1, copy: true }, { rate: 4, copy: false }, { rate: 20, copy: false }] as const
 
 type Box = { x: number; y: number; width: number; height: number }
@@ -904,6 +915,40 @@ const pageLoopMs = () => ctx!.page.evaluate(() => {
   for (let i = 0; i < 20_000_000; i++) x = (x + i) % 1_000_003
   return { ms: performance.now() - started, x }
 }).then((r) => r.ms)
+
+/** How many times the loop is read for one figure (its median is taken). */
+const SLOWING_READS = 3
+
+/** The middle of SLOWING_READS readings of the loop, in ms. */
+async function pageLoopMedianMs(): Promise<number> {
+  const ms: number[] = []
+  for (let i = 0; i < SLOWING_READS; i++) ms.push(await pageLoopMs())
+  return medianMs(ms)
+}
+
+/** One D12 part's slowing, read: the loop at rate 1 (after a warm-up), then at
+ *  the target and, while the page runs under 0.8 of the target slower, at
+ *  higher rates up to 3 times the target (nextSlowing). The page is back at
+ *  rate 1 after each reading. */
+async function readSlowing(target: number, set: (rate: number) => Promise<void>): Promise<SlowingReading> {
+  await pageLoopMs()
+  const atOneMs = await pageLoopMedianMs()
+  const tried: SlowingTry[] = []
+  let atRateMs = atOneMs
+  let step = nextSlowing(target, tried)
+  while (step.kind === 'try') {
+    await set(step.rate)
+    try { atRateMs = await pageLoopMedianMs() } finally { await set(1) }
+    tried.push({ rate: step.rate, factor: slowingFactor(atOneMs, atRateMs) })
+    step = nextSlowing(target, tried)
+  }
+  const last = tried[tried.length - 1]
+  const hundredths = (n: number) => Math.round(n * 100) / 100
+  return {
+    target, rate: last.rate, atOneMs: Math.round(atOneMs), atRateMs: Math.round(atRateMs), factor: hundredths(last.factor),
+    reached: step.kind === 'reached', tried: tried.map((t) => ({ rate: t.rate, factor: hundredths(t.factor) })),
+  }
+}
 
 /** A saved picture's box (all of it, or `crop` in its pixels) read against the
  *  page's two pictures of it, each brought to the box's size: on the pixels
@@ -1388,20 +1433,18 @@ test.describe('Snap on Windows', () => {
     await win.evaluate((w) => { w.setAlwaysOnTop(true); w.moveTop() })
     const cpu = await pageCpuRate()
     const reads: MenuRead[] = []
-    const slowing: Array<{ rate: number; atOneMs: number; atRateMs: number }> = []
+    const slowing: SlowingReading[] = []
     try {
-      for (const { rate, copy } of MENU_PARTS) {
-        if (rate !== 1) {
-          await pageLoopMs()
-          const atOneMs = await pageLoopMs()
-          await cpu.set(rate)
-          let atRateMs: number
-          try { atRateMs = await pageLoopMs() } finally { await cpu.set(1) }
-          slowing.push({ rate, atOneMs: Math.round(atOneMs), atRateMs: Math.round(atRateMs) })
+      for (const { rate: target, copy } of MENU_PARTS) {
+        let rate: number = target
+        if (target !== 1) {
+          const slowed = await readSlowing(target, cpu.set)
+          slowing.push(slowed)
+          rate = slowed.rate
         }
         for (let run = 1; run <= RUNS; run++) {
           for (const answerWith of ['rectangle', 'whole'] as const) {
-            reads.push(await pressReadingMenu(`${copy ? 'control' : `x${rate}`}-${answerWith}-${run}`, answerWith, rate, copy, cpu.set))
+            reads.push(await pressReadingMenu(`${copy ? 'control' : `x${target}`}-${answerWith}-${run}`, answerWith, rate, copy, cpu.set))
           }
         }
       }
@@ -1413,7 +1456,7 @@ test.describe('Snap on Windows', () => {
       readings.menuReads = reads
       console.log(`[snap-e2e] D12 ${JSON.stringify({ via: cpu.via, slowing, reads })}`)
     }
-    expect(slowing.filter((s) => s.atRateMs * 2 < s.atOneMs * s.rate), 'the page slowed to at least half of each rate').toEqual([])
+    expect(slowing.filter((s) => !s.reached).map(unreachedLine), 'the page slowed to at least 0.8 of each target, within 3 times the target').toEqual([])
     expect(reads.filter((r) => r.differing < MENU_MIN_PIXELS).map((r) => r.label), 'every box read: its two page pictures differ').toEqual([])
     expect(reads.filter((r) => !r.app).map((r) => r.label), 'every box shows the app, not another window').toEqual([])
     expect(reads.filter((r) => r.copy && !r.seen).map((r) => r.label), 'the control: the copy of the menu is seen').toEqual([])
