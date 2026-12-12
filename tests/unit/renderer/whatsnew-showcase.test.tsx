@@ -683,6 +683,10 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Sessions / One Restart.': '2.1.3-beta.34',
     'Sessions / A notice after an update.': '2.1.3-beta.34',
     'Sessions / Tab name, session name.': '2.1.3-beta.34',
+    'Across the app / Usage on a press.': '2.1.3-beta.36',
+    'Across the app / Sentinel beside Services.': '2.1.3-beta.36',
+    'Sessions / A partner on This computer.': '2.1.3-beta.36',
+    'Sessions / Buttons run where they say.': '2.1.3-beta.36',
     'Accounts & usage / Codex accounts.': '2.1.1-beta.2',
     'Accounts & usage / Switch mid-session.': '2.1.0-beta.16',
     'Accounts & usage / claude.ai in the app.': '2.1.0-beta.16',
@@ -804,6 +808,32 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     // A stable build shows no Froze toast, so the line says where it applies.
     const freeze = W.WHATS_NEW_SECTIONS.flatMap((s) => s.items).find((i) => i.title === 'Freezes are recorded.')!
     expect(freeze.desc).toContain('on a beta')
+  })
+
+  // 2.1.3-beta.36 (the release sweep before the cut): its headline features,
+  // the Services usage read, Sentinel beside Services, the partner on This
+  // computer and where a button runs, each told to an upgrader, and by no
+  // build before beta.36. beta.35 was fixes only, so a beta.35 user reads
+  // these four and nothing else new.
+  it('beta.36 tells its headline features to someone coming from beta.35, and no build before it does', () => {
+    const anchor = whatsNewAnchorFor({ seenVersion: '2.1.3-beta.35', currentVersion: '2.1.3-beta.36', releases: changelog })
+    expect(anchor).toBeDefined()
+    const view = { anchor: anchor!, fresh: false, withClaude: true, withCodex: true }
+    const titlesAt = (v: typeof view, version: string): string[] =>
+      W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
+    const B36 = ['Usage on a press.', 'Sentinel beside Services.', 'A partner on This computer.', 'Buttons run where they say.']
+    const at36 = titlesAt(view, '2.1.3-beta.36')
+    const at35 = titlesAt(view, '2.1.3-beta.35')
+    for (const t of B36) {
+      expect(at36, t).toContain(t)
+      expect(at35, t).not.toContain(t)
+    }
+    // Someone who has the beta.35 page already seen is told only these four.
+    expect(titlesAt({ ...view, anchor: '2.1.3-beta.35' }, '2.1.3-beta.36')).toEqual(B36)
+    // A fresh install keeps its introduction: they are told against a before.
+    for (const t of B36) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.36'), t).not.toContain(t)
+    // None of them needs Claude Code.
+    expect(titlesAt({ ...view, anchor: '2.1.3-beta.35', withClaude: false }, '2.1.3-beta.36')).toEqual(B36)
   })
 
   it('every tag parses as a version (an unreadable tag would rank oldest and never show)', () => {
