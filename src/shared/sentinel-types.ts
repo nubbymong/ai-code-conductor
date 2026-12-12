@@ -101,9 +101,11 @@ export function isSentinelProvider(v: unknown): v is SentinelProvider {
 
 /** Why an assistant's check could not run, as a short code: derived where
  *  the run fails (never parsed from a sentence). `limit`, `signed-out` and
- *  `inactive` are the account's; `unreachable`, `notes` and `failed` are not. */
-export type SentinelFailCode = 'limit' | 'signed-out' | 'inactive' | 'unreachable' | 'notes' | 'failed'
-export const SENTINEL_FAIL_CODES: readonly SentinelFailCode[] = Object.freeze(['limit', 'signed-out', 'inactive', 'unreachable', 'notes', 'failed'] as SentinelFailCode[])
+ *  `inactive` are the account's; `unreachable`, `notes` and `failed` are not,
+ *  and `unreadable` is a Re-run the launch rule refused because main could not
+ *  read whether the assistant is on. */
+export type SentinelFailCode = 'limit' | 'signed-out' | 'inactive' | 'unreachable' | 'notes' | 'failed' | 'unreadable'
+export const SENTINEL_FAIL_CODES: readonly SentinelFailCode[] = Object.freeze(['limit', 'signed-out', 'inactive', 'unreachable', 'notes', 'failed', 'unreadable'] as SentinelFailCode[])
 /** The codes that are the account's: only these offer another account. */
 export const SENTINEL_ACCOUNT_FAIL_CODES: readonly SentinelFailCode[] = Object.freeze(['limit', 'signed-out', 'inactive'] as SentinelFailCode[])
 

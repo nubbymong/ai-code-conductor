@@ -153,6 +153,18 @@ async function refusalOf(provider: SentinelProvider, quiet = false): Promise<str
   return (quiet ? gate.providerProbeRefusal(provider) : gate.providerLaunchRefusal(provider))?.message ?? null
 }
 
+/** A Re-run the launch rule refused for an assistant. It was asked for, so
+ *  when main could not read whether the assistant is on, its row says so
+ *  (a check that could not run, with its reason) and keeps the time of the
+ *  last check that ran. One that is off, or not set up, has no row and shows
+ *  nothing, as before; a check it was running only stops. */
+async function recordRefusal(h: SentinelProvider): Promise<void> {
+  if (!state) return
+  const gate = await import('../provider-launch-gate')
+  if (gate.providerProbeRefusal(h)?.code === 'provider-state-unknown') state.setHarness(h, { running: false, failed: 'unreadable' })
+  else if (state.harness(h)?.running === true) state.setHarness(h, { running: false })
+}
+
 /** The accounts service, lazily (its graph is heavy); null before it is up. */
 async function accountsService(): Promise<ReturnType<typeof import('../provider-accounts')['getAccountsService']>> {
   try {
@@ -1274,8 +1286,8 @@ async function rerunChecks(wanted: readonly SentinelProvider[], inUse: Promise<S
     active = await inUse
     for (const h of wanted) {
       const running = state.harness(h)?.running === true
-      if (active.includes(h) && !running) state.setHarness(h, { running: true })
-      else if (!active.includes(h) && running) state.setHarness(h, { running: false })
+      if (active.includes(h)) { if (!running) state.setHarness(h, { running: true }) }
+      else await recordRefusal(h)
     }
     if (active.length === 0) {
       // Asked for by the user, and still refused while the assistant asked

@@ -344,6 +344,14 @@ describe('a check that could not run is said inside the row (UX review of the sh
     expect(SENTINEL_CSS).toMatch(/\.sen-check-s\[data-state="void"\] \{ --tone: var\(--text-muted\)/)
     expect(SENTINEL_CSS).toMatch(/\.sen-check-s\[data-state="void"\] \.svc-dot \{ background-color: transparent; box-shadow: inset 0 0 0 1\.5px var\(--tone\)/)
   })
+
+  it('a Re-run main could not start because it could not read whether the assistant is on: its row says why in three words, with no offer', async () => {
+    await show(snapOf({ harnesses: { [A]: rec({ failed: 'unreadable' }) } }), [A])
+    expect(stateOf(A).textContent).toBe('not checked')
+    press(toggle(A))
+    expect(q(`[data-testid="sentinel-row-${A}-why"] [data-reason]`)!.textContent).toBe('Setting unread')
+    expect(q(`[data-testid="sentinel-row-${A}-use"]`)).toBeNull()
+  })
 })
 
 describe('Use <account>: only for an account reason, on a set account, with another to use', () => {

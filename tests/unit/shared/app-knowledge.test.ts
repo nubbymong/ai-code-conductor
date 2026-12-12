@@ -4343,6 +4343,7 @@ describe('Sentinel: its account and its counts (2.1.3-beta.36)', () => {
     expect(sentinel).toContain('The row says not checked alone only when it has none of them.')
     // The old reading, a not-checked row beside a red mark, is gone.
     expect(sentinel).not.toContain('A row that says not checked can still carry a count and a mark')
+    expect(sentinel).toContain('and Setting unread when a Re-run found the app could not read whether the assistant is on')
   })
 
   it('the Sentinel tip names the title bar as well as Settings', () => {

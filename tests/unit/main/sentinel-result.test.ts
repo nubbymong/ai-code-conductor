@@ -193,8 +193,10 @@ describe('the checks\' words', () => {
     expect(failWords('limit')).toBe('Limit reached')
     expect(failWords('signed-out')).toBe('Signed out')
     expect(failWords('unreachable')).toBe('Unreachable')
+    // A Re-run the launch rule refused because main could not read whether the assistant is on.
+    expect(failWords('unreadable')).toBe('Setting unread')
     expect(failWords(null)).toBeNull()
     expect(['limit', 'signed-out', 'inactive'].every((c) => isAccountFailure(c as never))).toBe(true)
-    expect(['unreachable', 'notes', 'failed'].some((c) => isAccountFailure(c as never))).toBe(false)
+    expect(['unreachable', 'notes', 'failed', 'unreadable'].some((c) => isAccountFailure(c as never))).toBe(false)
   })
 })

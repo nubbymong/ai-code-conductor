@@ -38,9 +38,9 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
 
-type Pref = 'on' | 'off' | 'undecided'
+type Pref = 'on' | 'off' | 'undecided' | 'unknown'
 const svc = vi.hoisted(() => ({
-  pref: { claude: 'on', codex: 'on' } as Record<string, 'on' | 'off' | 'undecided'>,
+  pref: { claude: 'on', codex: 'on' } as Record<string, 'on' | 'off' | 'undecided' | 'unknown'>,
   installation: { discoveryState: 'found', version: '0.155.1', compatibility: 'supported' } as Record<string, unknown>,
   catalogue: null as null | Record<string, unknown>,
   discovers: 0,
@@ -83,6 +83,8 @@ const refusal = (id: string) => {
   const name = id === 'codex' ? 'Codex' : 'Claude Code'
   if (p === 'off') return { code: 'provider-off', providerId: id, message: `${name} is off. Turn it on in Settings, Accounts.` }
   if (p === 'undecided') return { code: 'provider-not-set-up', providerId: id, message: `${name} is not set up.` }
+  // The saved on/off could not be read now (the launch rule fails closed).
+  if (p === 'unknown') return { code: 'provider-state-unknown', providerId: id, message: `This app could not read whether ${name} is on.` }
   return null
 }
 vi.mock('../../../src/main/provider-accounts', () => ({
@@ -805,6 +807,48 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
     await s.sentinelStartupCheck()
     expect(snap(s).harnesses?.claude).toMatchObject({ failed: 'unreachable', checkedAt: null })
   })
+
+  it('a Re-run the launch rule refuses because it cannot read whether the assistant is on says so on its record, and keeps the time of its last check', async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+    await s.sentinelStartupCheck()
+    const ranAt = snap(s).harnesses!.claude!.checkedAt!
+    svc.pref.claude = 'unknown'
+    await s.sentinelRerun('claude')
+    expect(snap(s).harnesses?.claude).toMatchObject({ failed: 'unreadable', running: false, checkedAt: ranAt })
+    // The panel's note says it too, as before.
+    expect(snap(s).lastAnalysisError).toContain('could not read whether Claude Code is on')
+    // Once the rule can answer, the next Re-run clears it.
+    svc.pref.claude = 'on'
+    await new Promise((r) => setTimeout(r, 5))
+    await s.sentinelRerun('claude')
+    expect(snap(s).harnesses?.claude).toMatchObject({ failed: null, running: false })
+  })
+
+  it('a Re-run refused with no record yet (the start-up check could not read it either) leaves one that says so', async () => {
+    svc.pref = { claude: 'unknown', codex: 'off' }
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.claude).toBeUndefined()
+    await s.sentinelRerun()
+    expect(snap(s).harnesses?.claude).toMatchObject({ failed: 'unreadable', running: false })
+    // The one that is off has none.
+    expect(snap(s).harnesses?.codex).toBeUndefined()
+  })
+
+  for (const pref of ['off', 'undecided'] as Pref[]) {
+    it(`a Re-run for an assistant that is ${pref} shows nothing on its record: it has no row, and a check it was running only stops`, async () => {
+      claudeUpdateNotes()
+      svc.pref.codex = 'off'
+      const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+      await s.sentinelStartupCheck()
+      const before = snap(s).harnesses!.claude!
+      svc.pref.claude = pref
+      await s.sentinelRerun('claude')
+      expect(snap(s).harnesses?.claude).toEqual(before)
+    })
+  }
 
   it('after a check: what is installed, the newest tested, the Version word, the model figures, when, and not running', async () => {
     claudeUpdateNotes()

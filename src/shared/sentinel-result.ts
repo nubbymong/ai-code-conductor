@@ -206,6 +206,7 @@ const FAIL_WORDS: Readonly<Record<SentinelFailCode, string>> = {
   unreachable: 'Unreachable',
   notes: 'Notes unread',
   failed: 'Check failed',
+  unreadable: 'Setting unread',
 }
 
 export function failWords(code: SentinelFailCode | null | undefined): string | null {
