@@ -1308,6 +1308,7 @@ export default function App() {
                         covered={isShowingExcalidraw}
                         className="flex-1 flex flex-col"
                         style={terminalPaneStyle({ shown: isShowingPartner && !altPaneShowing, startsBehind: partnerStartsBehind })}
+                        data-ux-id="cb-partner"
                       >
                         {/* The partner header (which terminal, and #86 WHERE it
                             runs: the session's machine or This computer, the

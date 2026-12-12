@@ -17,6 +17,8 @@
  *   connection only
  */
 import React from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -141,6 +143,28 @@ describe('the Partner tool on a far tab, no partner in view', () => {
     expect(menu()!.style.minWidth).toBe('220px')
   })
 
+  // One part for the card and the menu (sidebar/Badges.tsx CardConnMark), so a
+  // change of the card's mark reaches the menu too: its markup is the card's own.
+  it('each place wears the sidebar card\'s own connection mark: the same markup, from the one part', async () => {
+    const { CardStatePill } = await import('../../../src/renderer/components/sidebar/Badges')
+    const pill = document.createElement('div'); document.body.appendChild(pill)
+    const pillRoot = createRoot(pill)
+    const markOf = (conn: 'ssh' | 'local') => {
+      act(() => { pillRoot.render(React.createElement(CardStatePill, { conn, state: 'idle' })) })
+      return pill.querySelector('.st-conn')!.innerHTML
+    }
+    render()
+    act(() => { tool().click() })
+    expect(items()[0].querySelector('.st-conn')!.innerHTML).toBe(markOf('ssh'))
+    expect(items()[1].querySelector('.st-conn')!.innerHTML).toBe(markOf('local'))
+    act(() => { pillRoot.unmount() }); pill.remove()
+    // Red before the one part: the menu drew its own copy of the card's markup,
+    // which is equal today and drifts when the card's mark changes.
+    const menus = readFileSync(resolve(__dirname, '../../../src/renderer/components/command-bar/menus.tsx'), 'utf8')
+    expect(menus).toContain('<CardConnMark')
+    expect(menus).not.toMatch(/CONN_GLYPH|st-ico-here|st-word/)
+  })
+
   it('a place whose terminal is open says open; the other says nothing', () => {
     render({ open: ['here'] })
     act(() => { tool().click() })
@@ -193,6 +217,35 @@ describe('the Partner tool with a partner in view', () => {
       expect(menu()).toBeNull()
     })
   }
+})
+
+describe('the Partner tool\'s right-click menu, in the row\'s own words', () => {
+  const rightClick = () => act(() => { container.querySelector('[data-testid="core-tool-partner"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 20 })) })
+  const coreMenu = () => container.querySelector('[data-testid="core-tool-menu"]') as HTMLElement | null
+  const coreItems = () => Array.from(coreMenu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
+
+  it('a far tab lists its two places, the machine by its own name then This computer, and picking one shows it', () => {
+    render()
+    rightClick()
+    expect(coreMenu()!.textContent).toContain('Partner terminal')
+    expect(coreMenu()!.textContent).not.toMatch(/partner shell|main terminal/i)
+    expect(coreItems().slice(0, 2).map((i) => [i.dataset.testid, i.textContent])).toEqual([
+      ['menu-partner-machine', 'box'],
+      ['menu-partner-this-computer', 'This computer'],
+    ])
+    act(() => { coreItems()[1].click() })
+    expect(onShowPartner).toHaveBeenCalledWith('here')
+    expect(onTogglePartner).not.toHaveBeenCalled()
+    expect(coreMenu()).toBeNull()
+  })
+
+  it('with a partner in view it offers the way back by the agent\'s name, as the tool\'s own title does', () => {
+    render({ inView: 'here', open: ['here'] })
+    rightClick()
+    expect(coreItems()[0].dataset.testid).toBe('menu-partner-toggle')
+    expect(coreItems()[0].textContent).toBe('Back to Claude')
+    expect(tool().getAttribute('title')).toBe('Back to Claude')
+  })
 })
 
 describe('the Partner tool on a This computer tab', () => {

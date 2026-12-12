@@ -404,9 +404,7 @@ export function CardGlyph({ name, className }: { name: GlyphName; className?: st
 }
 export type { GlyphName as CardGlyphName }
 
-/** Each connection's mark, as the card's state pill wears it (and the Partner
- *  menu beside a place, Command buttons v1). */
-export const CONN_GLYPH: Readonly<Record<CardConn, GlyphName>> = { local: 'here', ssh: 'ssh', helper: 'link', tmux: 'tmux', unkept: 'unkept', box: 'box' }
+const CONN_GLYPH: Readonly<Record<CardConn, GlyphName>> = { local: 'here', ssh: 'ssh', helper: 'link', tmux: 'tmux', unkept: 'unkept', box: 'box' }
 const STATE_GLYPH: Readonly<Record<CardState, GlyphName>> = {
   working: 'play', sleeping: 'moon', waiting: 'need', idle: 'idle', ended: 'ended',
   error: 'alert', disconnected: 'off', retry: 'hg', gaveup: 'gaveup',
@@ -414,6 +412,20 @@ const STATE_GLYPH: Readonly<Record<CardState, GlyphName>> = {
 /** The test ids today's chips carried, kept on the parts that say the same. */
 const CONN_TEST_ID: Readonly<Partial<Record<CardConn, string>>> = { ssh: 'ssh-badge', unkept: 'ssh-badge', helper: 'ssh-persistent-badge', tmux: 'ssh-persistent-badge', box: 'ssh-container-badge' }
 const STATE_TEST_ID: Readonly<Partial<Record<CardState, string>>> = { working: 'working-badge', sleeping: 'moon-badge', retry: 'watchdog-badge', gaveup: 'watchdog-badge' }
+
+/**
+ * A connection's mark, as the card's state pill wears it: this computer's mark,
+ * or the connection's mark and SSH. One part for the card and for the Partner
+ * menu beside a place (Command buttons v1), so the two cannot drift.
+ */
+export function CardConnMark({ conn, testId }: { conn: CardConn; testId?: string }) {
+  return (
+    <span className="st-conn" data-testid={testId}>
+      <CardGlyph name={CONN_GLYPH[conn]} className={conn === 'local' ? 'st-ico-here' : 'st-ico-link'} />
+      {conn !== 'local' && conn !== 'box' && <span className="st-word">SSH</span>}
+    </span>
+  )
+}
 
 /** What the card's state pill says to a reader: where it runs, then its state. */
 export function cardStateLabel(conn: CardConn, state: CardState, time?: string, container?: string): string {
@@ -456,10 +468,7 @@ export function CardStatePill({ conn, state, time, container, agent, link }: { c
   else if (!still) fadeIn.current = false
   return (
     <span className="st-pill" data-conn={conn} data-state={linking ? 'attaching' : shown} data-link={link} role="img" aria-label={label} title={label} data-testid="card-state-pill">
-      <span className="st-conn" data-testid={CONN_TEST_ID[conn]}>
-        <CardGlyph name={CONN_GLYPH[conn]} className={conn === 'local' ? 'st-ico-here' : 'st-ico-link'} />
-        {conn !== 'local' && conn !== 'box' && <span className="st-word">SSH</span>}
-      </span>
+      <CardConnMark conn={conn} testId={CONN_TEST_ID[conn]} />
       <span className={shown === 'waiting' && !linking ? 'st-mark tab-toast-beat' : 'st-mark'}>
         <FadeSlot show={linking}>
           <span className="st-v" data-testid="card-link-dots">

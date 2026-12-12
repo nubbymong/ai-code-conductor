@@ -31,9 +31,10 @@ interface Props {
   onBack: () => void
 }
 
-/** How each partner's terminal is mounted again: with the tab (createdAt), or
- *  on its own when its held terminal was lost or it was restarted alone (its
- *  place's generation, aicc_planning#473), so the session's view stays. */
+/** How each partner's terminal is mounted again: with the tab (createdAt: a
+ *  Restart of the session, a Recover), or on its own, by its place's
+ *  generation, when it is restarted or starts again by itself (ADR-040), so
+ *  the session's view and the other partner stay. */
 function generationOf(session: PaneSession, place: PartnerPlace): number {
   return (place === 'here' ? session.herePartnerGeneration : session.partnerGeneration) ?? 0
 }
@@ -88,15 +89,15 @@ export default function PartnerTerminalPane({ session, inView, open, agentName, 
   return (
     <>
       <div className="cb-phead" data-ux-id="cb-partner-header" data-testid="partner-header">
-        <Cap label={PARTNER_WORDS.group} testId="partner-switch">
+        <Cap label={PARTNER_WORDS.group} testId="partner-switch" uxId="cb-partner-switch">
           <CapLogo partner testId="partner-switch-logo">
             <CardGlyph name="h-shell" />
             <span>{PARTNER_WORDS.partner}</span>
           </CapLogo>
           {far ? (
             <>
-              <CapPart name={machine} title={machine} s={dot('session')} pressed={inView === 'session'} onPress={() => onShow('session')} testId="partner-switch-machine" />
-              <CapPart name={PARTNER_WORDS.thisComputer} title={PARTNER_WORDS.thisComputer} s={dot('here')} pressed={inView === 'here'} onPress={() => onShow('here')} testId="partner-switch-this-computer" />
+              <CapPart name={machine} title={machine} s={dot('session')} pressed={inView === 'session'} onPress={() => onShow('session')} testId="partner-switch-machine" uxId="cb-partner-switch-remote" />
+              <CapPart name={PARTNER_WORDS.thisComputer} title={PARTNER_WORDS.thisComputer} s={dot('here')} pressed={inView === 'here'} onPress={() => onShow('here')} testId="partner-switch-this-computer" uxId="cb-partner-switch-local" />
             </>
           ) : (
             <CapPart name={PARTNER_WORDS.thisComputer} title={PARTNER_WORDS.thisComputer} s="ok" testId="partner-switch-this-computer" />

@@ -8,7 +8,7 @@ import { COMMAND_ICON_KEYS, CommandIcon } from '../command-icons'
 import { chipTitle, sendToAllOffer } from './layout'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { ON_BRAND } from '../ui/Dialog'
-import { CardGlyph, CONN_GLYPH, type CardConn } from '../sidebar/Badges'
+import { CardConnMark, type CardConn } from '../sidebar/Badges'
 
 /* ------------------------------------------------------------------------ */
 /* Shared menu chrome                                                        */
@@ -387,10 +387,7 @@ export function PlaceMark({ conn }: { conn: CardConn }) {
   return (
     <span className="cb-mi-mark" aria-hidden data-testid={`place-mark-${conn}`}>
       <span className="st-pill" data-conn={conn} data-state="idle">
-        <span className="st-conn">
-          <CardGlyph name={CONN_GLYPH[conn]} className={conn === 'local' ? 'st-ico-here' : 'st-ico-link'} />
-          {conn !== 'local' && conn !== 'box' && <span className="st-word">SSH</span>}
-        </span>
+        <CardConnMark conn={conn} />
       </span>
     </span>
   )

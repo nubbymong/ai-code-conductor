@@ -1425,7 +1425,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         <CoreToolMenu
           x={menu.x} y={menu.y} tool={menu.tool}
           title={TOOL_LABEL[menu.tool]}
-          sub={menu.tool === 'partner' ? 'the partner shell'
+          sub={menu.tool === 'partner' ? 'Partner terminal'
             : menu.tool === 'logs' ? (caps.logsEmptyReason ? 'nothing to show in this kind of session' : 'this session\'s transcript')
             : menu.tool === 'canvas' ? 'Agent Canvas · reviews and mock-ups'
             : menu.tool === 'snap' ? 'a screenshot, sent to the agent'
@@ -1440,7 +1440,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
                   { label: partnerMachine, onClick: () => { setMenu(null); onShowPartner?.('session') }, testId: 'menu-partner-machine' },
                   { label: 'This computer', onClick: () => { setMenu(null); onShowPartner?.('here') }, testId: 'menu-partner-this-computer' },
                 ]
-              : [{ label: partnerOn ? 'Back to the main terminal' : 'Open partner shell', onClick: () => { setMenu(null); onTogglePartner() }, testId: 'menu-partner-toggle' }]
+              : [{ label: partnerOn ? `Back to ${agentWord}` : 'Partner terminal', onClick: () => { setMenu(null); onTogglePartner() }, testId: 'menu-partner-toggle' }]
             )
             : menu.tool === 'snap' ? [{ label: 'Screenshot settings…', onClick: () => { setMenu(null); openSettingsTab('commands') }, testId: 'menu-snap-settings' }]
             : menu.tool === 'notes' ? [

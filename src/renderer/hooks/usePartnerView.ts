@@ -14,7 +14,7 @@
 // up front (adversarial review, #188). Nothing here is persisted; a tab that
 // closes forgets both.
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { PartnerPlace } from '../../shared/multi-spawn-rule'
+import { PARTNER_PLACES, type PartnerPlace } from '../../shared/multi-spawn-rule'
 
 /** The pane of a session in view: its own terminal, or one of its partners. */
 export type PaneInView = 'agent' | PartnerPlace
@@ -28,7 +28,6 @@ export interface PartnerViewOf {
 /** Every session's, by its id. A session with none is on its agent. */
 export type PartnerViews = Readonly<Record<string, PartnerViewOf>>
 
-const PLACE_ORDER: readonly PartnerPlace[] = ['session', 'here']
 const ON_AGENT: PartnerViewOf = Object.freeze({ view: 'agent', open: Object.freeze([]) as readonly PartnerPlace[] })
 
 export function partnerViewOf(views: PartnerViews, sessionId: string): PartnerViewOf {
@@ -48,7 +47,7 @@ function withView(views: PartnerViews, sessionId: string, next: PartnerViewOf): 
 /** Open `place` (once) and bring it into view. */
 export function showPartner(views: PartnerViews, sessionId: string, place: PartnerPlace): PartnerViews {
   const cur = partnerViewOf(views, sessionId)
-  const open = PLACE_ORDER.filter((p) => p === place || cur.open.includes(p))
+  const open = PARTNER_PLACES.filter((p) => p === place || cur.open.includes(p))
   return withView(views, sessionId, { view: place, open })
 }
 

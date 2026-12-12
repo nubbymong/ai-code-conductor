@@ -206,6 +206,22 @@ describe('the header of a This computer tab', () => {
   })
 })
 
+describe('the approved mockup\'s names (data-ux-id), where the header has them', () => {
+  it('the group, its two buttons, the folder, the back button and the header', () => {
+    render(ssh, { inView: 'here', open: ['session', 'here'] })
+    const ux = (id: string) => container.querySelector(`[data-ux-id="${id}"]`) as HTMLElement | null
+    expect(ux('cb-partner-header')).not.toBeNull()
+    expect(ux('cb-partner-switch')!.getAttribute('role')).toBe('group')
+    expect(ux('cb-partner-switch-remote')!.textContent).toBe('build-box')
+    expect(ux('cb-partner-switch-local')!.textContent).toBe('This computer')
+    expect(ux('cb-partner-folder')).not.toBeNull()
+    expect(ux('cb-partner-back')).not.toBeNull()
+    // Each partner's terminal, by the place it is on.
+    expect(ux('cb-partner-terminal-remote')!.getAttribute('data-place')).toBe('session')
+    expect(ux('cb-partner-terminal-local')!.getAttribute('data-place')).toBe('here')
+  })
+})
+
 describe('no sentence, and the way back', () => {
   it('the header says no sentence: its words are the logo, the places, the folder and the agent', () => {
     render(ssh, { inView: 'here', open: ['session', 'here'] })
@@ -241,7 +257,7 @@ describe('no sentence, and the way back', () => {
   })
 })
 
-describe('each partner\'s terminal mounted again on its own (aicc_planning#473; ADR-040)', () => {
+describe('each partner\'s terminal mounted again on its own (ADR-040)', () => {
   it('by its own count alone; with the tab too; never by a statusline tick', () => {
     const both = { inView: 'session' as const, open: ['session', 'here'] as Place[] }
     render(ssh, both)
