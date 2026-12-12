@@ -102,7 +102,7 @@ describe('Settings, Sentinel for Codex (P3.9)', () => {
     expect(accountSelect('codex')).toBeNull()
     expect(options(accountSelect('claude')!)).toEqual(['=Auto', 'p1=Home (home@example.com)'])
     expect(accountSelect('claude')!.value).toBe('')
-    expect(accountSelect('claude')!.closest('[data-testid]')!.textContent).toContain('Account')
+    expect(accountSelect('claude')!.closest('[data-testid]')!.textContent).toContain('Claude Code account')
     expect(container.textContent).not.toContain('Detects Claude Code updates')
     expect(container.textContent).not.toContain('Auto-open findings panel')
     expect(container.textContent).not.toContain('Analysis account')
@@ -151,7 +151,7 @@ describe('Settings, Sentinel for Codex (P3.9)', () => {
     render()
     expect([...container.querySelectorAll('[data-testid^="sentinel-account-"]')]).toHaveLength(2)
     // States and names only: no sentence in the section.
-    expect(sectionWords()).toEqual(['Sentinel', 'Enable Sentinel', 'Account', 'Account'])
+    expect(sectionWords()).toEqual(['Sentinel', 'Enable Sentinel', 'Claude Code account', 'Codex account'])
   })
 
   // [host] WP2 PR 4, P4.3 (OD27 M4, option B): the Settings, General row
