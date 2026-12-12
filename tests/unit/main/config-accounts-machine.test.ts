@@ -31,7 +31,7 @@ const INSTALL = 'f'.repeat(32)
 const MACHINE: RemoteMachineRecord = {
   did: '0123456789abcdef0123456789abcdef', host: 'rocky.lan', port: 22, user: 'dev', label: 'Rocky', addedAt: 1,
   os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
-  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, logind: { kill: 'no', exclude: '', linger: 'no' }, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
 }
 /** An SSH tab (the away clock), and an SSH Persistent one (kept until it is ended). */
 const HELPER_TAB: SSHOptions = { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~/work', detachable: false }
@@ -154,6 +154,21 @@ describe('a start through the session helper notes its config\'s account there',
     start('t2', PERSISTENT_TAB, { configId: CFG, profileId: 'profile-b', remoteVia: 'helper' })
     expect(onMachine(CFG)).toBe('profile-a')
     start('t3', HELPER_TAB, { configId: CFG, profileId: 'profile-b' })
+    expect(onMachine(CFG)).toBe('profile-b')
+  })
+
+  // Review round 1, MAJOR 1: a Switch account on a kept tab ends its kept
+  // session and starts the SAME tab again on the new account. Its path is
+  // kept across that restart (forgetRemoteHelperTab with restart) and the
+  // renderer sends the mark again, so the start is marked: it is still a
+  // new choice, and the record follows it.
+  it('a Switch account on a kept tab (the same tab, restarted on the new account) changes it', () => {
+    const first = start('t1', PERSISTENT_TAB, { configId: CFG, profileId: 'profile-a' })
+    expect(first).not.toBeNull()
+    expect(onMachine(CFG)).toBe('profile-a')
+    try { first!.kill() } catch { /* gone */ }
+    forgetRemoteHelperTab('t1', true)
+    expect(start('t1', PERSISTENT_TAB, { configId: CFG, profileId: 'profile-b', remoteVia: 'helper' })).not.toBeNull()
     expect(onMachine(CFG)).toBe('profile-b')
   })
 })

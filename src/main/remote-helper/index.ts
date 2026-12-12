@@ -1149,11 +1149,14 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   openTabs.set(sessionId, pty)
   // 2.1.3-beta.37 (crash recovery, phase 2): a start of a config through the
   // helper, on an account it names, is that config's last account on this
-  // machine (config-accounts.ts, keyed by its device id); a kept tab's
-  // re-attach (a marked tab) only fills an empty entry. A start on the
+  // machine (config-accounts.ts, keyed by its device id). A kept tab's
+  // re-attach, or a restored kept tab's first start (a marked tab with no
+  // path yet this run), only fills an empty entry; a later start of a marked
+  // tab (a Restart, or a Switch account's restart: forgetRemoteHelperTab
+  // keeps the path across it) writes as any start does. A start on the
   // machine's own sign-in names none and notes nothing. Never stops the start.
   if (namedAccount && options.configId) {
-    try { noteConfigLaunch({ configId: options.configId, providerId, machineId: m.did, accountId: namedAccount, seedOnly: marked }) } catch { /* the start goes on */ }
+    try { noteConfigLaunch({ configId: options.configId, providerId, machineId: m.did, accountId: namedAccount, seedOnly: marked && !lastPath.has(sessionId), sessionId }) } catch { /* the start goes on */ }
   }
   startedThroughHelper.set(sessionId, pty)
   if (persistent) todayTabs.delete(sessionId)
