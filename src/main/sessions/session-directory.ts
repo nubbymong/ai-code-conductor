@@ -38,10 +38,17 @@
  * record keeps the runs that are no longer its process and have not reported
  * their exit (`ending`), and is kept while one is there.
  *
+ * A run carries its provider's part (plan S2.7): what the provider's package
+ * keeps for that one run, opaque here, made by the spawn under way before its
+ * process is adopted (the record's spawn part, as its identity is) and placed
+ * on the run at the adoption. A tab keeps its providers' bounded tab facts (its
+ * slot, one per provider id): kept across its runs, its kill, exit and close,
+ * the oldest let go past each fact's own bound, and a record holding only them
+ * is kept and is never live.
+ *
  * Not here yet (each comes with its own step of the plan): what a run
- * acquired (S2.9's acquire sites fill the session's and the tab's scopes), the
- * provider and transport parts (S2.7, S2.8), and the run's own identity before
- * its process exists (S2.6).
+ * acquired (S2.9's acquire sites fill the session's and the tab's scopes), and
+ * the transport parts (S2.8).
  */
 import type { IPty } from 'node-pty'
 import type { BrowserWindow } from 'electron'
@@ -134,6 +141,14 @@ export interface ProcessEnd {
   grace: ReturnType<typeof setTimeout> | null
 }
 
+/** A run's provider part (plan S2.7): its provider's id, and what that
+ *  provider's package keeps for the run. Opaque here and to pty-manager.ts:
+ *  only the provider's own folder knows its type. */
+export interface RunPart {
+  readonly id: ProviderId
+  readonly part: unknown
+}
+
 /** One process that was its tab's (today's PtySession). */
 export interface Run {
   readonly session: SessionRecord
@@ -176,6 +191,10 @@ export interface Run {
   /** Its input: with the hold when a launch line is queued behind it, and
    *  nothing held and no submitted write when it is adopted. */
   readonly input: RunInput
+  /** Its provider's part (S2.7), made by its spawn before the adoption; null
+   *  for a run whose launch made none (a terminal tab, an SSH session, the
+   *  default provider's launch until S2.7's second part). */
+  readonly provider: RunPart | null
 }
 
 /** A session's end parked on a pending start: the run whose exit it is, and
@@ -277,6 +296,10 @@ type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionR
   /** S2.6 H1: the identities given (`seq`), the one the spawn under way holds (null once adopted), and the key table:
    *  which identity holds each key, with the release its claim gave. */
   seqs: number; spawnSeq: number | null; readonly keys: Map<RunKey, { readonly seq: number; readonly release: () => void }>
+  /** S2.7: the provider part the spawn under way makes, placed on its run at the adoption, dropped with its claims. */
+  spawnPart: RunPart | null
+  /** S2.7: the tab's slot: each provider's bounded tab facts, by the fact's name. */
+  tab: Map<ProviderId, Map<string, unknown>> | null
 }
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
@@ -286,7 +309,7 @@ let clock = 0
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map() }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null }
     records.set(id, r)
   }
   return r
@@ -298,6 +321,7 @@ function slots(id: string): Slots {
  *  it, and is never current again (isCurrent). */
 function settle(r: Slots): void {
   if (r.live || r.starting || r.run || r.restartMark !== 0 || r.launchProvider || r.ending.size > 0 || r.awaitedEnd) return
+  if (r.spawnPart || (r.tab?.size ?? 0) > 0) return
   if ((r.sessionScope?.held().length ?? 0) > 0 || (r.tabScope?.held().length ?? 0) > 0) return
   if (records.get(r.id) === r) records.delete(r.id)
 }
@@ -389,8 +413,10 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
   const end = processEnd(fields.ptyProcess)
   let settleEnded!: (reported: boolean) => void
   const ended = new Promise<boolean>((resolve) => { settleEnded = resolve })
-  const run: RunSlots = { ...fields, session: r, seq: r.spawnSeq ?? ++r.seqs, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null } }
+  // S2.7: the provider part its spawn made is the run's from here.
+  const run: RunSlots = { ...fields, session: r, seq: r.spawnSeq ?? ++r.seqs, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null }, provider: r.spawnPart }
   r.spawnSeq = null
+  r.spawnPart = null
   endedSettlers.set(run, settleEnded)
   end.sessionId = id
   end.run = run
@@ -596,6 +622,7 @@ export function takeKey<T>(id: string, key: RunKey, acquire: () => T, release: (
  *  spawn's any more), nor while a pending start holds the identity (a spawn that deferred itself). */
 export function dropSpawnClaims(id: string): void {
   const r = records.get(id)
+  if (r?.spawnPart) { r.spawnPart = null; settle(r) } // S2.7: its part too (its failure let go of what the part held)
   if (!r || r.spawnSeq === null || r.starting?.seq === r.spawnSeq) return
   for (const [key, held] of r.keys) if (held.seq === r.spawnSeq) r.keys.delete(key)
   r.spawnSeq = null
@@ -630,4 +657,110 @@ export function releaseTabScope(id: string): void {
   r.tabScope = null
   scope.release()
   settle(r)
+}
+
+// ---------------------------------------------------------------------------
+// S2.7: the run's provider part and the tab's slot. Each provider's package
+// reads and writes its own through the doors pty-manager.ts and the launch
+// bindings hand it (providers/types.ts LifecycleCore); nothing here reads a
+// part, or a tab fact's value.
+// ---------------------------------------------------------------------------
+
+/** The run whose end pty-manager.ts's walk of the release table is (endRun's,
+ *  finishSession's) while it runs: its cleanup rows let go of what the run's
+ *  part holds by the tab's id after the kill or the session's end dropped it. */
+let walked: Run | null = null
+export function walkingEnd<T>(run: Run | null, walk: () => T): T {
+  const before = walked
+  walked = run
+  try { return walk() } finally { walked = before }
+}
+
+/** The part a read or a release by the tab's id reaches: the part of the run
+ *  whose end is being walked, else the current run's, else the spawn under
+ *  way's. Null when none of them carries one. */
+export function partOf(id: string): RunPart | null {
+  if (walked?.session.id === id) return walked.provider
+  const r = records.get(id)
+  return r?.run?.provider ?? r?.spawnPart ?? null
+}
+
+/** The spawn under way's part of `provider`, made by `make` when it has none
+ *  (before its process exists, so a failure before the adoption lets go of it
+ *  by the tab's id); undefined when the spawn's part is another provider's. */
+export function spawnPartOf(id: string, provider: ProviderId, make: () => unknown): unknown {
+  const r = slots(id)
+  if (!r.spawnPart) r.spawnPart = { id: provider, part: make() }
+  return r.spawnPart.id === provider ? r.spawnPart.part : undefined
+}
+
+/** Every current run's part of `provider`, then every spawn under way's, with
+ *  its tab's id, in the order each was first held. */
+export function partsOf(provider: ProviderId): Array<[string, unknown]> {
+  const out: Array<[string, unknown]> = []
+  for (const run of currentRuns()) if (run.provider?.id === provider) out.push([run.session.id, run.provider.part])
+  for (const r of records.values()) if (r.spawnPart?.id === provider) out.push([r.id, r.spawnPart.part])
+  return out
+}
+
+/** The parts the tab's runs still carry, its current run's first, then each
+ *  ending one's (the teardown ledger's reader: a part a kill left held reads
+ *  held until its exit is walked). */
+export function tabPartsOf(id: string, provider: ProviderId): unknown[] {
+  const r = records.get(id)
+  if (!r) return []
+  return [r.run, ...r.ending].flatMap((run) => (run?.provider?.id === provider ? [run.provider.part] : []))
+}
+
+/** Whether `proc` is `id`'s current run: false before its adoption, once it
+ *  is ending or ended, and for another tab's process. */
+export function isCurrentProcess(id: string, proc: IPty): boolean {
+  const run = ends.get(proc)?.run ?? null
+  return isCurrent(run) && run.session.id === id
+}
+
+/** Each (provider, fact)'s tabs, oldest first: set again, a tab is the newest
+ *  (a map keeps the order its keys were last set in when each is deleted
+ *  first). Each fact's order is its own. */
+const tabOrders = new Map<string, Map<string, Slots>>()
+const orderKey = (provider: ProviderId, fact: string): string => `${provider} ${fact}`
+
+/** A tab fact of `provider`: kept on the tab's record (which it keeps), the
+ *  newest of its fact; past `max` tabs holding that fact, the oldest let go. */
+export function setTabFact(id: string, provider: ProviderId, fact: string, value: unknown, max: number): void {
+  const r = slots(id)
+  const slot = (r.tab ??= new Map()).get(provider) ?? new Map<string, unknown>()
+  r.tab.set(provider, slot)
+  slot.set(fact, value)
+  const key = orderKey(provider, fact)
+  const order = tabOrders.get(key) ?? new Map<string, Slots>()
+  tabOrders.set(key, order)
+  order.delete(id)
+  order.set(id, r)
+  while (order.size > max) {
+    const oldest = order.keys().next().value
+    if (oldest === undefined) break
+    dropTabFact(oldest, provider, fact)
+  }
+}
+
+/** The tab's fact of `provider`, undefined when it holds none. */
+export function tabFact(id: string, provider: ProviderId, fact: string): unknown {
+  return records.get(id)?.tab?.get(provider)?.get(fact)
+}
+
+/** The tab's fact of `provider` goes; the record goes when nothing else holds it. */
+export function dropTabFact(id: string, provider: ProviderId, fact: string): void {
+  tabOrders.get(orderKey(provider, fact))?.delete(id)
+  const r = records.get(id)
+  const slot = r?.tab?.get(provider)
+  if (!r || !slot?.delete(fact)) return
+  if (slot.size === 0) r.tab!.delete(provider)
+  if (r.tab!.size === 0) r.tab = null
+  settle(r)
+}
+
+/** Every tab holding `provider`'s `fact`, with its value, oldest first. */
+export function tabFacts(provider: ProviderId, fact: string): Array<[string, unknown]> {
+  return [...(tabOrders.get(orderKey(provider, fact)) ?? new Map<string, Slots>()).entries()].map(([id, r]) => [id, r.tab?.get(provider)?.get(fact)])
 }
