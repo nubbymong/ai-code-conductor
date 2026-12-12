@@ -164,6 +164,25 @@ describe('what writes, and what does not', () => {
     expect(on(X)).toBe(B)
   })
 
+  // Review round 1, MINOR 2: with Resuming sessions set to Ask each time, the
+  // Start picker of a restored tab can start it on another account than the
+  // one its saved tab named. That is a choice made at the restore, and the
+  // record follows it; the same restore confirmed on its own account is not.
+  it('a restored tab\'s first start on another account than its saved tab named is a choice; on its own, a seed', () => {
+    const tab = (id: string, profileId: string) => ({ id, label: 'x', sessionType: 'local', provider: PROFILES, configId: X, profileId })
+    seedConfigAccounts({ sessions: [tab('t1', A), tab('t2', A)] })
+    expect(on(X)).toBe(A)
+    noteConfigLaunch({ configId: X, providerId: PROFILES, profileId: A, seedOnly: true, sessionId: 't2' })
+    expect(on(X), 'confirmed on its own account: a seed').toBe(A)
+    noteConfigLaunch({ configId: X, providerId: PROFILES, profileId: B, seedOnly: true, sessionId: 't1' })
+    expect(on(X), 'picked another account at the restore: a choice').toBe(B)
+    // Read once: the same tab's later seed-only note, and a tab the load did
+    // not hold, are seeds as before.
+    noteConfigLaunch({ configId: X, providerId: PROFILES, profileId: C, seedOnly: true, sessionId: 't1' })
+    noteConfigLaunch({ configId: X, providerId: PROFILES, profileId: C, seedOnly: true, sessionId: 't9' })
+    expect(on(X)).toBe(B)
+  })
+
   it('the file holds ids and a time only', () => {
     noteConfigLaunch({ configId: X, providerId: REGISTRY, machineId: DID, accountId: ACCT_A })
     expect(onDisk()).toEqual({ version: 1, configs: [{ configId: X, providerId: REGISTRY, accountId: ACCT_A, machineId: DID, at: clock }] })

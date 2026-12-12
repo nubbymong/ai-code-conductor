@@ -95,7 +95,7 @@ describe('a start on This computer notes its config\'s account', () => {
   it('the account the request named, its provider and the config, once the launch is taken', async () => {
     await spawn(SID(), { configId: CFG, provider: PROFILES, profileId: PROFILE_B })
     expect(spawnPty).toHaveBeenCalledTimes(1)
-    expect(h.notes).toEqual([{ configId: CFG, providerId: PROFILES, profileId: PROFILE_B, providerAccountId: undefined, seedOnly: false }])
+    expect(h.notes).toEqual([{ configId: CFG, providerId: PROFILES, profileId: PROFILE_B, providerAccountId: undefined, seedOnly: false, sessionId: expect.any(String) }])
   })
 
   it('a start with no provider named is the default provider\'s', async () => {
@@ -106,12 +106,12 @@ describe('a start on This computer notes its config\'s account', () => {
   it('a registry provider\'s start hands on the registry account it named', async () => {
     await spawn(SID(), { configId: CFG, provider: REGISTRY, providerAccountId: ACCT_B, freshConversation: true })
     expect(spawnPty).toHaveBeenCalledTimes(1)
-    expect(h.notes).toEqual([{ configId: CFG, providerId: REGISTRY, profileId: undefined, providerAccountId: ACCT_B, seedOnly: false }])
+    expect(h.notes).toEqual([{ configId: CFG, providerId: REGISTRY, profileId: undefined, providerAccountId: ACCT_B, seedOnly: false, sessionId: expect.any(String) }])
   })
 
   it('a start that names no account is handed on as one (the record writes nothing for it)', async () => {
     await spawn(SID(), { configId: CFG, provider: PROFILES })
-    expect(h.notes).toEqual([{ configId: CFG, providerId: PROFILES, profileId: undefined, providerAccountId: undefined, seedOnly: false }])
+    expect(h.notes).toEqual([{ configId: CFG, providerId: PROFILES, profileId: undefined, providerAccountId: undefined, seedOnly: false, sessionId: expect.any(String) }])
   })
 
   it('a restored tab\'s first start is a seed; its next start is a choice', async () => {
@@ -119,7 +119,9 @@ describe('a start on This computer notes its config\'s account', () => {
     restored([id])
     await spawn(id, { configId: CFG, provider: PROFILES, profileId: PROFILE_B })
     await spawn(id, { configId: CFG, provider: PROFILES, profileId: PROFILE_B })
-    expect(h.notes).toMatchObject([{ seedOnly: true }, { seedOnly: false }])
+    // The tab's id rides along, so a restored start on another account than
+    // its saved tab named counts as a choice (config-accounts.ts).
+    expect(h.notes).toMatchObject([{ seedOnly: true, sessionId: id }, { seedOnly: false, sessionId: id }])
   })
 })
 
