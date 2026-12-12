@@ -496,6 +496,38 @@ describe('the right-click menu (#534 point 9) and Make inactive (point 10)', () 
     expect(bandKeys('not')).toContain(RESEARCH)
     expect(one('accounts-line-inactive', line(RESEARCH)!)?.textContent).toBe('Inactive')
   })
+
+  // 2.1.3-beta.37, lane MENU: the menu closed on any scroll anywhere in the window. A scroll no user made now moves it
+  // with the line it opened from; a user's wheel still closes it (the rule's own tests: menu-scroll.test.tsx). jsdom
+  // lays nothing out: every box is the window's, the line's is its own, the menu's is jsdom's.
+  it('a scroll no user made moves the menu with its line and keeps it open; a wheel elsewhere closes it (red before lane MENU: it closed)', async () => {
+    const proto = HTMLElement.prototype.getBoundingClientRect
+    const W = window.innerWidth
+    const H = window.innerHeight
+    let lineTop = 120
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.dataset.testid === 'accounts-line-menu') return proto.call(this)
+      const r = this.dataset.testid === 'accounts-row' && this.dataset.accountKey === RESEARCH
+        ? { top: lineTop, left: 0, width: W, height: 32 }
+        : { top: 0, left: 0, width: W, height: H }
+      return { ...r, bottom: r.top + r.height, right: r.left + r.width, x: r.left, y: r.top, toJSON() { return this } } as DOMRect
+    }
+    try {
+      await draw(seed())
+      await rightClick(line(RESEARCH))
+      const top = parseFloat(one('accounts-line-menu')!.style.top)
+      lineTop = 90
+      await act(async () => { container.dispatchEvent(new Event('scroll')) })
+      // The menu looks in the next animation frame, once for the scrolls and resizes of it.
+      await act(async () => { await new Promise<void>((r) => requestAnimationFrame(() => r())) })
+      expect(one('accounts-line-menu'), 'the menu is still open').not.toBeNull()
+      expect(parseFloat(one('accounts-line-menu')!.style.top)).toBe(top - 30)
+      await act(async () => { document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 40 })) })
+      expect(one('accounts-line-menu')).toBeNull()
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = proto
+    }
+  })
 })
 
 describe('a throwaway\'s days left; no spark (lane V2, mockup v2)', () => {

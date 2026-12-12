@@ -517,7 +517,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
           </div>
         )}
       </div>
-      {menu && menuItem && <LineMenu at={menu.at} items={menuItems} label={`Actions for ${menuItem.name}`} onClose={closeMenu} restoreFocus={() => lineEl(menu.key)?.focus()} />}
+      {menu && menuItem && <LineMenu at={menu.at} items={menuItems} label={`Actions for ${menuItem.name}`} onClose={closeMenu} restoreFocus={() => lineEl(menu.key)?.focus()} anchor={() => lineEl(menu.key)} />}
     </PageFrame>
   )
 }

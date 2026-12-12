@@ -60,6 +60,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'A tab through the session helper no longer files another account\'s usage under its own. A reading whose windows disagree with the account\'s held reading is refused, a start on another account does not replay the earlier account\'s figures, and an attach to a kept session files its usage under the account the session was launched on.' },
       { type: 'fix', description: 'What earlier betas filed under the wrong account is repaired once. An account\'s first full reading clears the other account\'s points and the false reset from its weekly history, and the readings of removed accounts are dropped at start. Removing an account now drops its readings too.' },
       { type: 'feature', description: 'A throwaway account becomes inactive on its day. Making it active again in Accounts sticks, and a later day arms it again. The primary and the last active account are never changed, and a running session is left alone.' },
+      { type: 'fix', description: 'Menus that open from a button or a line, such as the three-dot menus on the Machines and Accounts pages and the Accounts page\'s right-click menu, no longer close by themselves when something else in the window scrolls (the tab strip bringing a tab into view, for one). They move with the button or line they opened from, and still close when you scroll with the wheel or a touch drag, click elsewhere or press Escape.' },
     ],
   },
   {

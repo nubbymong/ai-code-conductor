@@ -5,10 +5,14 @@
 // is open, the first item focused, arrows, Home, End, Escape and Tab), with
 // the two things the mockup adds: an item in the danger colour (End, Remove),
 // and an item that is refused, greyed, with its reason beside it, once ("in
-// use", "2 tabs open").
+// use", "2 tabs open"). Scrolling and resizing (2.1.3-beta.37): a user's
+// scroll outside it closes it; any other scroll and a resize place it again
+// from its trigger, closing it only when the trigger is gone or out of view
+// (hooks/useMenuFollowsAnchor.ts).
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { useMenuFollowsAnchor } from '../../hooks/useMenuFollowsAnchor'
 
 export interface MachineMenuItem {
   key: string
@@ -52,27 +56,33 @@ export function MachineMenu({ items, label, testId }: {
     if (refocus) triggerRef.current?.focus()
   }, [])
 
-  useLayoutEffect(() => {
-    if (!open) return
+  // Placed from the trigger as it is now: below it, or above it when there is
+  // no room below. Again whenever a scroll no user made, or a resize, moves it.
+  const place = useCallback(() => {
     const t = triggerRef.current?.getBoundingClientRect()
     const h = menuRef.current?.getBoundingClientRect().height ?? 0
     if (!t) return
     const below = t.bottom + GAP
     const top = below + h <= window.innerHeight || t.top - GAP - h < 0 ? below : t.top - GAP - h
-    setPos({ top, right: Math.max(0, window.innerWidth - t.right) })
-  }, [open])
+    const right = Math.max(0, window.innerWidth - t.right)
+    setPos((p) => (p && p.top === top && p.right === right ? p : { top, right }))
+  }, [])
+
+  useLayoutEffect(() => { if (open) place() }, [open, place])
 
   const enabled = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])]
 
-  // The first item that can be pressed takes the focus; a menu whose every
-  // item is refused ("2 tabs open") takes it itself, so Escape and Tab still
-  // close it from the keyboard.
+  // The first item that can be pressed takes the focus, once, when the menu
+  // is first placed (placed again later, the focus stays where the user put
+  // it); a menu whose every item is refused ("2 tabs open") takes it itself,
+  // so Escape and Tab still close it from the keyboard.
+  const placed = pos !== null
   useLayoutEffect(() => {
-    if (!open || !pos) return
+    if (!open || !placed) return
     const first = enabled()[0]
     if (first) first.focus()
     else menuRef.current?.focus()
-  }, [open, pos])
+  }, [open, placed])
 
   useEffect(() => {
     if (!open) return
@@ -81,16 +91,11 @@ export function MachineMenu({ items, label, testId }: {
       if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return
       close(false)
     }
-    const onMove = () => close(false)
     document.addEventListener('mousedown', onDown)
-    window.addEventListener('resize', onMove)
-    window.addEventListener('scroll', onMove, true)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      window.removeEventListener('resize', onMove)
-      window.removeEventListener('scroll', onMove, true)
-    }
+    return () => document.removeEventListener('mousedown', onDown)
   }, [open, close])
+
+  useMenuFollowsAnchor(open, menuRef, { anchor: () => triggerRef.current, place, close: () => close(false) })
 
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); close(true); return }

@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A usage window past its reset with no newer reading shows No reading since reset and the age of its last reading, never 0%, on the Accounts cards and bar and in Switch account. Such an account sorts after every account with a known figure, there and in Sentinel Auto.
 - A tab through the session helper no longer files another account's usage under its own. A reading whose windows disagree with the account's held reading is refused, a start on another account does not replay the earlier account's figures, and an attach to a kept session files its usage under the account the session was launched on.
 - What earlier betas filed under the wrong account is repaired once. An account's first full reading clears the other account's points and the false reset from its weekly history, and the readings of removed accounts are dropped at start. Removing an account now drops its readings too.
+- Menus that open from a button or a line, such as the three-dot menus on the Machines and Accounts pages and the Accounts page's right-click menu, no longer close by themselves when something else in the window scrolls (the tab strip bringing a tab into view, for one). They move with the button or line they opened from, and still close when you scroll with the wheel or a touch drag, click elsewhere or press Escape.
 
 ## [2.1.3-beta.36] - 2026-12-11
 
