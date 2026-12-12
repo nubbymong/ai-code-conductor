@@ -19,6 +19,7 @@ import { getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl, removeLocalSe
 import { captureClaudeAccount, forgetClaudeAccountCapture, getClaudeProfileId, getWatchedProfileId, pushAccountIdentity, startWatchingAccountIdentity, stopWatchingAccountIdentity } from '../../claude-account-identity'
 import { backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal } from '../../account-profiles'
 import { takeKey } from '../../sessions/session-directory'
+import { makeRunPart } from './session-part'
 import { registerCodexReviewSession, getConductorMcpPort } from '../../conductor-mcp-server'
 import { registerCanvasUatRoot, designateCanvasWorktreeRoot, canvasRootRefusalReason, describeCanvasRootRefusal, setCanvasRootRefusal, isAppHelpFolder } from '../../canvas/canvas-store'
 
@@ -37,12 +38,13 @@ export interface ClaudeLaunchBinding {
 
 /**
  * A Claude Code launch's account capture and registrations, right after its
- * process has started: the account the session runs on and the watch on it,
- * the codex_review registration, the Agent Canvas serving root, and the
- * designated worktree.
+ * process has started: its run part (S2.7, second part: session-part.ts), the
+ * account the session runs on and the watch on it, the codex_review
+ * registration, the Agent Canvas serving root, and the designated worktree.
  */
-function bindClaudeLaunch(binding: ClaudeLaunchBinding): void {
+function bindClaudeLaunch(binding: ClaudeLaunchBinding, core: LifecycleCore): void {
   const { sessionId, resolvedProfileId, claudeCwd, resolvedCwd, designatedWorktree } = binding
+  makeRunPart(sessionId, core)
   // B3: capture identity ONLY after the spawn succeeds — if pty.spawn throws,
   // no map entry is created (no leak), and shell-only sessions never reach
   // here. resolvedProfileId is undefined when no explicit or primary profile
@@ -197,7 +199,7 @@ function claudeTakeOver(b: LifecycleTakeOver, proc: pty.IPty, kept: LifecycleKep
     if (url) writeLocalSessionStatusUrl(sessionId, url)
     else removeLocalSessionStatusUrl(sessionId)
   }
-  bindClaudeLaunch({ sessionId, resolvedProfileId: kept.account ?? undefined, claudeCwd: launchCwd, resolvedCwd, designatedWorktree: isHomeOrAncestor(resolvedCwd) ? null : designatedWorktreeDir(resolvedCwd, sessionId) })
+  bindClaudeLaunch({ sessionId, resolvedProfileId: kept.account ?? undefined, claudeCwd: launchCwd, resolvedCwd, designatedWorktree: isHomeOrAncestor(resolvedCwd) ? null : designatedWorktreeDir(resolvedCwd, sessionId) }, core)
   // Its output through the one output pipeline (session-output.ts), as every
   // session's: the generation guard of every session's data (only while this
   // terminal is the session's), the count, the Watchdog, its provider's run
@@ -212,7 +214,7 @@ function claudeTakeOver(b: LifecycleTakeOver, proc: pty.IPty, kept: LifecycleKep
 
 /** Claude Code's lifecycle object. */
 export const CLAUDE_LIFECYCLE: ProviderLifecycle<ClaudeLaunchBinding> = Object.freeze<ProviderLifecycle<ClaudeLaunchBinding>>({
-  bind: (binding: ClaudeLaunchBinding) => bindClaudeLaunch(binding),
+  bind: (binding: ClaudeLaunchBinding, core: LifecycleCore) => bindClaudeLaunch(binding, core),
   // A Claude Code session runs on the account it names or not at all; a
   // launch that names none takes the session on any.
   keptAccount: (b: LifecycleTakeOver) => (b.profileId ? { account: b.profileId } : {}),
