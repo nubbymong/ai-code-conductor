@@ -43,10 +43,17 @@ plan, and nothing acted on that day.
    from the app's own window, and decides everything: the account is active,
    it is in that state by the same rule, one read per account at a time, at
    most one a minute, never while a rate limit pauses the host, never a
-   sign-in renewal. The reading is stored whole, counted into the history
-   and told to the background checker, so the checker does not read it again
-   inside its interval. A lapsed sign-in comes back as Sign-in lapsed with
-   the existing Sign in.
+   sign-in renewal. The read is the background check's own (a Claude Code
+   profile's with its stored sign-in; a registry account's through the
+   accounts service's background read, whose failure feeds that host's
+   back-off). The reading is stored whole, counted into the history and told
+   to the background checker, so the checker does not read it again inside
+   its interval. A lapsed sign-in, or one the service refused (HTTP 401 or
+   403), comes back as Sign-in lapsed with the existing Sign in; a refused
+   sign-in is not sent again, by a check or a Refresh, until it is written
+   again. The card offers Refresh by the same rule main reads by, so it is
+   never offered where main would read nothing (a reading with no
+   account-wide weekly window shows the state without it).
 3. **A helper tab's frame is filed only where it fits.** A frame whose
    5-hour or weekly reset is more than 5 minutes from the account's held
    reading (both still ahead) is another account's and is refused
@@ -55,7 +62,19 @@ plan, and nothing acted on that day.
    A tab's launch account is recorded by profile id
    (`tab-launch-accounts.json`, at most 200), so an attach files under the
    account the session was launched on; an attach with no record files only
-   frames that agree.
+   frames that agree. The record is dropped when the session ends, not when
+   the tab only lets go of a kept session (its link stayed down): a Restart
+   attaches to it again.
+
+   The refusal's bound: the held reading may itself be the foreign one, and
+   then the tab's true frames are refused until a whole reading replaces it
+   or its window resets. For an account read only through a helper tab, that
+   is until the held window's own reset (at most 5 hours for the 5-hour
+   window, 7 days for the weekly one), or until the tab closes and the
+   background check reads the account (3 hours after the held reading at
+   most, in turn with the other accounts), or until a session on this
+   computer reports for it. Refresh does not shorten it: a held
+   window whose reset is still ahead is not in the state.
 4. **Repair once.** At the first start of a build, the readings of profiles
    that no longer exist are dropped (the build is stored in
    usage-history.json). An account's first full reading after the update
@@ -70,6 +89,28 @@ plan, and nothing acted on that day.
    It runs at start (an account already past its day, once) and at a
    checker turn once the local day has changed. A registry account goes
    through the accounts service and is tried again when refused.
+
+## Where the build differs from the plan
+
+- Refresh is not offered for an account in use (a session open on it, here
+  or through a helper tab), and main refuses it there. Such an account is
+  shown from its session's own figure, which takes the place of a stored
+  reading for every window the session reports, so a read then would not
+  change what the card shows; and the state the refusal bound above is about
+  (a held window still ahead) is not one Refresh is offered in.
+- The strip of a session and of a tab on another machine keeps its own
+  no-reading words ("5h reset 3:10 pm, no reading since", the D2 form the
+  dot and the rate limit bar share): it shows no figure, as the shared rule
+  says, and names the reset time because the strip is about the window's
+  time, not the reading's age.
+- The throwaway expiry is its own module (throwaway-expiry.ts), not part of
+  account-profiles.ts: it reads both stores through injected writes and is
+  tested apart. The removed-account rule is usage-repair.ts `orphansOf`,
+  imported by the held readings' prune and usage-history.ts
+  `pruneOrphans`; the weekly repair is usage-history.ts
+  `repairWeeklyHistory`, beside the record it reads. A removed account's
+  held reading is dropped from the held map, which writes the snapshot file,
+  so usage-snapshots.ts has no forget of its own.
 
 ## Consequences
 

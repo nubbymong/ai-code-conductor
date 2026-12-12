@@ -3657,6 +3657,9 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(helper!).toContain('A figure whose reset times disagree with that account\'s last reading is not filed, but if you sign in as another account inside that tab with /login, figures that do not yet disagree can go on showing on the first account\'s line until the tab starts again.')
     expect(helper!).toContain('a tab that attaches to a kept session uses the account kept for its launch')
     expect(helper!).toContain('Workaround: change a tab\'s account with Switch Account rather than /login, or Restart the tab after a /login')
+    // The refusal's bound (ADR-041): a held reading that was another account's.
+    expect(helper!).toContain('If the account\'s last reading was itself another account\'s, filed by an earlier version of the app, the tab\'s own figures are not filed until that reading is replaced: when its limit resets (at most 7 days for the weekly one)')
+    expect(helper!).toContain('Workaround: close the tab for a while, or open a session on that account on this computer.')
     for (const text of [body('accounts'), body('privacy'), lapsed!, helper!]) expect(text).not.toContain(EM_DASH)
   })
 

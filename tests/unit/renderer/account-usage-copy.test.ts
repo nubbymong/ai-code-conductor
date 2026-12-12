@@ -22,7 +22,7 @@ describe('the Feature Guide', () => {
     const a = section('accounts')
     expect(a).toContain('it says No reading since reset, with the age of the last reading')
     expect(a).toContain('the account sorts after every account with a known figure there, on the page and in Sentinel Auto')
-    expect(a).toContain('when its sign-in has lapsed it says Sign-in lapsed and offers Sign in')
+    expect(a).toContain('when its sign-in has lapsed, or Anthropic refused it, it says Sign-in lapsed and offers Sign in, and a refused sign-in is not sent again until the account is signed in again')
   })
 
   it('a helper tab files only what fits its account, and an attach uses its launch account', () => {
