@@ -2009,9 +2009,9 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['commands.create-command'],
     variants: {
       primary: {
-        shortText: 'Compact: more command buttons on one row',
+        shortText: 'Compact view: more command buttons on one row',
         title: 'A Compact Command Bar',
-        body: 'Right-click the command bar and tick **Compact**: each command button becomes its symbol alone, in a square the size of **Announce**, so more fit on the row before **N more**. Point at a button for its name.\n\nCompact is kept between runs; untick it for the names again.',
+        body: 'Right-click the command bar and tick **Compact view**: each command button becomes its symbol alone, in a square the size of **Announce**, so more fit on the row before **N more**. Point at a button for its name.\n\nThe choice is kept between runs; untick it for the names again.',
         focusHint: 'The command bar -- right-click it',
       },
     },
