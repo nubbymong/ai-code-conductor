@@ -821,7 +821,7 @@ export const SESSION_STORE_NAMES = {
   sshTargetBySession: 'sshTargetBySession', sshSetupTargetBySession: 'sshSetupTargetBySession', endDispatchedBySession: 'endDispatchedBySession',
   sshTmuxWrappedBySession: 'sshTmuxWrappedBySession',
   launchLeases: 'session-directory run.provider lease', takenLeases: 'takenCodexLeases', telemetrySources: 'session-directory run.provider telemetry', hookFiles: 'session-directory run.provider hookFile',
-  hookedLaunches: 'session-directory run.provider hooked', hooksHeard: 'session-directory run.provider hooksHeard', gatewayTokens: 'session-directory provider package gatewayTokens', resumedById: 'session-directory run.provider resumedId',
+  hookedLaunches: 'session-directory run.provider hooked', hooksHeard: 'session-directory run.provider hooksHeard', gatewayTokens: 'provider package gatewayTokens', resumedById: 'session-directory run.provider resumedId',
   refusedHookLogged: 'session-directory run.provider refusedLogged', lastHookRollout: 'session-directory run.provider lastHookRollout', askSessions: 'session-directory run.provider ask', endingRuns: 'session-directory awaitedEnd',
   folderSpellings: 'session-directory run.provider folders', keptConversations: 'session-directory tab keptConversation', contextRollouts: 'session-directory tab contextRollout',
   uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'lastResumeTarget', indexedRuns: 'indexedRuns',

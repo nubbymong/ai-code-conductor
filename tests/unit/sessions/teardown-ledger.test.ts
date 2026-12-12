@@ -360,7 +360,7 @@ const viaCall = (row: string): void => { byCall.add(row) }
 /** Release lines whose removal is red ONLY through a call: the fact still reads false by state, because a second release does it too (the mutant runs). */
 const CALL_ONLY: Array<{ fact: Fact; line: string; via: string }> = [
   { fact: 'refreshWaitSpawns', line: 'the landing spawn\'s own clear of its wait (pty-manager.ts:2588); the spawn\'s kill at :2757 clears it again', via: 'a landing ends no session' },
-  { fact: 'launchLeases', line: 'the kill\'s delete of the lease (pty-manager.ts:7257); the lifecycle unbind in the same kill\'s cleanup deletes it too (and releases the lease at once, which the call row catches)', via: 'the lease is held while its process winds down' },
+  { fact: 'launchLeases', line: 'the kill\'s delete of the lease (pty-manager.ts:6847); the lifecycle unbind in the same kill\'s cleanup deletes it too (and releases the lease at once, which the call row catches)', via: 'the lease is held while its process winds down' },
 ]
 const checked = { byState: new Set<Fact>(), cells: 0, declared: new Set<string>() }
 
@@ -1061,7 +1061,8 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
 
   it(`at most ${RATCHET}, and every one is a fact of the ledger (a store moved out lowers the number here, in the same change)`, () => {
     expect(stores.length).toBeLessThanOrEqual(RATCHET)
-    const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ') && !n.startsWith('session-directory ')))
+    // S2.7 review round 1: a fact a provider's package keeps (its gateway token mark, plan Q3) is no store of pty-manager.ts.
+    const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ') && !n.startsWith('session-directory ') && !n.startsWith('provider package ')))
     expect([...stores].sort()).toEqual([...read].sort())
   })
 })
