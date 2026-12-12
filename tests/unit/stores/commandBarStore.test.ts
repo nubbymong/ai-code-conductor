@@ -5,8 +5,8 @@ vi.mock('../../../src/renderer/utils/config-saver', () => ({
   saveConfigNow: vi.fn(),
 }))
 
-import { useCommandBarStore } from '../../../src/renderer/stores/commandBarStore'
-import { saveConfigDebounced } from '../../../src/renderer/utils/config-saver'
+import { useCommandBarStore, coerceCommandBarUi } from '../../../src/renderer/stores/commandBarStore'
+import { saveConfigDebounced, saveConfigNow } from '../../../src/renderer/utils/config-saver'
 
 describe('useCommandBarStore', () => {
   beforeEach(() => {
@@ -65,5 +65,64 @@ describe('useCommandBarStore', () => {
     expect(useCommandBarStore.getState().isCollapsed('foo')).toBe(true)
     useCommandBarStore.getState().toggleSection('foo')
     expect(useCommandBarStore.getState().isCollapsed('foo')).toBe(false)
+  })
+})
+
+// 2.1.3-beta.37 (lane CBC): the command bar's Compact view, one switch in the
+// bar's own menu, kept with the bar's other view state. Off is the shape the
+// state had before Compact existed: the field is there only while it is on,
+// so a file that never had it loads, and is written back, as it always was.
+describe('useCommandBarStore: Compact', () => {
+  const lastWrite = () => vi.mocked(saveConfigNow).mock.calls.at(-1)?.[1] as Record<string, unknown> | undefined
+
+  beforeEach(() => {
+    useCommandBarStore.setState({ state: coerceCommandBarUi({}), isLoaded: false })
+    vi.mocked(saveConfigNow).mockClear()
+    vi.mocked(saveConfigDebounced).mockClear()
+  })
+
+  it('is off unless the file says true: a file with no compact field (or a damaged one) loads with nothing added', () => {
+    expect('compact' in coerceCommandBarUi({ overflow: 'wrap2' })).toBe(false)
+    for (const bad of ['yes', 1, null, {}, []]) expect('compact' in coerceCommandBarUi({ compact: bad } as never), String(bad)).toBe(false)
+    expect(coerceCommandBarUi({ compact: true }).compact).toBe(true)
+  })
+
+  it('setCompact(true) turns it on and writes the whole state at once', () => {
+    useCommandBarStore.getState().hydrate({ overflow: 'wrap2', collapsedSectionIds: ['a'], upgradeReviewVersion: 1 })
+    useCommandBarStore.getState().setCompact(true)
+    const state = useCommandBarStore.getState().state
+    expect(state.compact).toBe(true)
+    expect(saveConfigNow).toHaveBeenCalledTimes(1)
+    expect(lastWrite()).toEqual({ ...state })
+    expect(lastWrite()).toMatchObject({ compact: true, overflow: 'wrap2', collapsedSectionIds: ['a'], upgradeReviewVersion: 1 })
+  })
+
+  it('is kept across a reload of the state: what was written loads as on', () => {
+    useCommandBarStore.getState().setCompact(true)
+    const onDisk = JSON.parse(JSON.stringify(lastWrite()))
+    useCommandBarStore.setState({ state: coerceCommandBarUi({}), isLoaded: false })
+    expect(useCommandBarStore.getState().state.compact).toBeUndefined()
+    useCommandBarStore.getState().hydrate(onDisk)
+    expect(useCommandBarStore.getState().state.compact).toBe(true)
+  })
+
+  it('the bar\'s other writes keep it', () => {
+    useCommandBarStore.getState().setCompact(true)
+    useCommandBarStore.getState().setOverflow('wrap2')
+    expect(lastWrite()).toMatchObject({ compact: true, overflow: 'wrap2' })
+    useCommandBarStore.getState().toggleSection('s-1')
+    expect(vi.mocked(saveConfigDebounced).mock.calls.at(-1)?.[1]).toMatchObject({ compact: true, collapsedSectionIds: ['s-1'] })
+  })
+
+  it('setCompact(false) turns it off, back to the shape it had before it was ever on; the same value again writes nothing', () => {
+    useCommandBarStore.getState().setCompact(false)
+    expect(saveConfigNow).not.toHaveBeenCalled()
+    useCommandBarStore.getState().setCompact(true)
+    useCommandBarStore.getState().setCompact(false)
+    expect('compact' in useCommandBarStore.getState().state).toBe(false)
+    expect(saveConfigNow).toHaveBeenCalledTimes(2)
+    expect(lastWrite()).toEqual(coerceCommandBarUi({}))
+    useCommandBarStore.getState().hydrate(JSON.parse(JSON.stringify(lastWrite())))
+    expect(useCommandBarStore.getState().state.compact).toBeUndefined()
   })
 })

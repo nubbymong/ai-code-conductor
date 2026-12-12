@@ -17,6 +17,11 @@
  *   dialog scrolls inside the window at 1280 by 720).
  * - partner-header-this-computer.png: the header of that tab's partner: one
  *   place, This computer, its folder, and Back; the Partner tool green.
+ * - command-row-compact-1600.png and command-row-compact-1280.png (2.1.3-beta.37,
+ *   lane CBC): the row with Compact on, from the bar menu: Announce and each
+ *   button one square of the same size, each button named by its hover and
+ *   its accessible name, the choice in command-bar-ui.json; Compact off
+ *   again, every box as it was.
  *
  * The far tab's half (a button that runs on This computer ending in its mark,
  * its hover the place) is shot by the app machine check on its Linux leg
@@ -236,5 +241,64 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
     await tool().screenshot({ path: path.join(OUT, 'partner-tool-in-view-this-computer.png') })
     await head.locator('[data-testid="partner-back"]').click()
     await expect(page().locator(`[data-terminal-session="${TAB}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+  })
+
+  // 2.1.3-beta.37 (lane CBC): the bar's Compact view, laid out by the real
+  // stylesheet. On: Announce and every button one square of the same size,
+  // the name gone from the chip but its hover and its accessible name, and
+  // the choice written to the bar's file; off: every box as it was before.
+  test('Compact: from the bar menu, every button a square the size of Announce, named by its hover; off again, the row is as it was', async () => {
+    const barFile = path.join(ctx!.dataDir, 'resources', 'CONFIG', 'command-bar-ui.json')
+    const readBar = (): Record<string, unknown> => { try { return JSON.parse(fs.readFileSync(barFile, 'utf8')) } catch { return {} } }
+    const boxes = () => row().locator('[data-testid="command-announce"], [data-testid="command-chip"]').evaluateAll((els) => els.map((e) => {
+      const r = e.getBoundingClientRect()
+      return { id: e.getAttribute('data-command-id') ?? 'announce', width: r.width, height: r.height, title: e.getAttribute('title'), name: e.getAttribute('aria-label'), label: e.querySelector('[data-testid="command-chip-label"]')?.textContent ?? null }
+    }))
+    const toggle = async () => {
+      const at = await row().boundingBox()
+      expect(at, 'the command row').not.toBeNull()
+      await page().mouse.click(at!.x + at!.width - 8, at!.y + at!.height / 2, { button: 'right' })
+      const item = page().locator('[data-testid="bar-compact"]')
+      await expect(item).toBeVisible({ timeout: 5_000 })
+      await item.click()
+      await expect(page().locator('[data-testid="bar-menu"]')).toHaveCount(0)
+    }
+
+    await size(1280, 720)
+    await rest()
+    const before = await boxes()
+    record('compact-off-before', before)
+    expect(before).toHaveLength(BUTTONS.length + 1)
+
+    await toggle()
+    await expect(row()).toHaveAttribute('data-compact', '')
+    await expect.poll(() => readBar().compact, { timeout: 10_000 }).toBe(true)
+    for (const [w, h] of [[1600, 1000], [1280, 720]] as const) {
+      await size(w, h)
+      await rest()
+      const on = await boxes()
+      record(`compact-on-${w}`, on)
+      const announce = on.find((b) => b.id === 'announce')!
+      expect(announce.width).toBe(announce.height)
+      for (const b of on) {
+        expect(b.width, b.id).toBe(announce.width)
+        expect(b.height, b.id).toBe(announce.height)
+      }
+      for (const btn of BUTTONS) {
+        const b = on.find((x) => x.id === btn.id)!
+        expect(b.label, btn.id).toBeNull()
+        expect(b.name, btn.id).toBe(btn.label)
+        expect(b.title, btn.id).toBe(btn.label)
+      }
+      await row().screenshot({ path: path.join(OUT, `command-row-compact-${w}.png`) })
+    }
+
+    await toggle()
+    await expect(row()).not.toHaveAttribute('data-compact', '')
+    await expect.poll(() => 'compact' in readBar(), { timeout: 10_000 }).toBe(false)
+    await rest()
+    const after = await boxes()
+    record('compact-off-after', after)
+    expect(after).toEqual(before)
   })
 })
