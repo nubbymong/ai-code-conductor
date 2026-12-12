@@ -22,6 +22,12 @@
  *      the app's own account, in the app's home folder; the machine's partner
  *      stays open (the menu says open), and the header's switch moves between
  *      the two.
+ *   E18 (Command buttons v1, PR 2; right after E17) Its command buttons: a
+ *      Global button with a secret set to This computer ends in the This
+ *      computer mark and its hover is the place; pressed, it types into this
+ *      computer's partner, which finds the secret's variable, and the
+ *      machine's partner does not; a button set to the session's machine
+ *      types into the machine's partner, in the session's folder.
  *   E3 Its connection dropped (the bridge's ssh on this computer ended): the
  *      tab comes back by itself on a new connection to the same program.
  *   E5 A tab whose config has a post-connect command: the command first, then
@@ -267,6 +273,7 @@ import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
 import { approvalMarkerLineFor } from '../../src/shared/canvas-marker-line'
 import { CLAUDE_NOT_READY_WHYS, claudeWhyOfTag } from '../../src/shared/claude-screen'
+import { commandSecretEnvName, commandSecretKey } from '../../src/shared/command-secret'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
 /** Keeps the app's own storage choice under Playwright (Linux and macOS; see the file). */
@@ -337,6 +344,14 @@ const USUAL = { id: 'cfgE2eAppUsual', label: 'E2E usual path' }
  *  arguments are the owner's form, a development channel. */
 const CHANNEL = { id: 'cfgE2eAppChannel', label: 'E2E channel' }
 const CHANNEL_WORDS = ['--dangerously-load-development-channels', 'server:aicc-e2e-channel'] as const
+/** E18 (Command buttons v1, PR 2): two Global command buttons, seeded. The
+ *  first carries a secret and runs on This computer; the second runs on the
+ *  session's machine (no place: the session's, as a partner button always ran).
+ *  Ids of the app's own shape (the secret's key and variable are made of them). */
+const HERE_BUTTON = { id: `cbE2eHere${RUN}`, label: 'E2E here' }
+const MACHINE_BUTTON = { id: `cbE2eMachine${RUN}`, label: 'E2E machine' }
+/** E18: the here button's secret, saved by E17 before this computer's partner starts. */
+const HERE_SECRET = `hs${RUN}`
 /** E13 (planning #543): the label of the config made in the New Session dialog (its id is the app's). */
 const DIALOG_LABEL = 'E2E dialog drive path'
 /** E13, Windows: the folder that config names, a drive path under the account's profile folder (a name
@@ -424,6 +439,10 @@ const SAY = {
   partner: (): string => !IS_WIN ? 'echo "PARTNER:$((6*7)):$(pwd -P)"' : winShell === 'cmd' ? 'echo PARTNER:%CD%' : "Write-Output ('PARTNER:' + (Get-Location).Path)",
   /** E17: this computer's partner of the tab, in this computer's shell (a local tab's: Windows PowerShell on Windows, the login shell elsewhere): the account and the folder. */
   here: (): string => !IS_WIN ? 'echo "HERE:$((6*7)):$(id -un):$(pwd -P)"' : "Write-Output ('HERE:' + $env:USERNAME + ':' + (Get-Location).Path)",
+  /** E18: the machine button's line, in the machine's partner: its folder (and on POSIX a sum). */
+  machine: (): string => !IS_WIN ? 'echo "MACHINE:$((6*7)):$(pwd -P)"' : winShell === 'cmd' ? 'echo MACHINE:%CD%' : "Write-Output ('MACHINE:' + (Get-Location).Path)",
+  /** E18: the here button's secret variable, read in the machine's partner (cmd leaves an unset one as typed). */
+  secretOnMachine: (name: string): string => !IS_WIN ? `echo "MSECRET:\${${name}}:END"` : winShell === 'cmd' ? `echo MSECRET:%${name}%:END` : `Write-Output ('MSECRET:' + $env:${name} + ':END')`,
   /** The password case's Terminal only tab: a sum on POSIX, the account's name on Windows. */
   password: (): string => !IS_WIN ? 'echo "PW:$((6*7))"' : winShell === 'cmd' ? 'echo PW:%USERNAME%' : "Write-Output ('PW:' + $env:USERNAME)",
   /** E9 (Windows): the usual path's Terminal only tab, the account's name. */
@@ -625,6 +644,14 @@ function seed(dir: string): void {
   // Linux, macOS and Windows: a Terminal only config on the password-only sshd, its password saved by the app (below).
   if (SAVED_PASSWORD_CASE) configs.push({ ...base, id: PASSWORD.id, label: PASSWORD.label, shellOnly: true, sshConfig: ssh(Number(passwordPort), { username: passwordUser, detachable: false, hasPassword: true }) })
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
+  // E18: the two Global command buttons; this computer's runs `echo` with its
+  // secret, the machine's prints its folder. The upgrade review is marked done.
+  const buttons = [
+    { id: HERE_BUTTON.id, label: HERE_BUTTON.label, scope: 'global', kind: 'shell', target: 'partner', place: 'here', prompt: 'echo', defaultArgs: ['HSECRET:{secret}:END'], hasSecretArg: true, color: '#A6E3A1', order: 0 },
+    { id: MACHINE_BUTTON.id, label: MACHINE_BUTTON.label, scope: 'global', kind: 'shell', target: 'partner', prompt: SAY.machine(), color: '#89DCEB', order: 1 },
+  ]
+  fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify(buttons, null, 2))
+  fs.writeFileSync(path.join(config, 'command-bar-ui.json'), JSON.stringify({ upgradeReviewVersion: 1 }, null, 2))
   // macOS: the app's own home names the run's keychain as its default, as the account does for the run.
   if (IS_MAC) note('app-home-keychain', useRunKeychain(isolatedHomeDir(dir)))
   // The Allow Multi Spawn page: a start that finds saved configs shows it once
@@ -1257,6 +1284,10 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await expect(menu.locator('[data-testid="partner-menu-this-computer"]')).not.toContainText('open')
     // Photographed beside the approved Command buttons v1 (the window is this suite's own size).
     if (OUT) await menu.screenshot({ path: path.join(OUT, 'partner-menu.png') })
+    // E18's secret, saved first: main puts a command button's secret in a
+    // shell's environment when that shell starts.
+    const secretSaved = await page.evaluate(([k, v]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(k, v), [commandSecretKey(HERE_BUTTON.id), HERE_SECRET] as const)
+    expect(secretSaved, `the app did not save the button's secret; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
     await menu.locator('[data-testid="partner-menu-this-computer"]').click()
     await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
     const head = page.locator('[data-testid="partner-header"]:visible')
@@ -1291,6 +1322,51 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
     await expect(page.locator(`[data-terminal-session="${here}"]`)).toHaveCount(1)
     note('E17', { here: 'open', machine: 'open' })
+  })
+
+  // Command buttons v1, PR 2: where a button runs. On this tab (on another
+  // machine) a button set to This computer ends in the This computer mark,
+  // its hover the place; pressed, it brings this computer's partner into view
+  // and types there, and that shell has the button's secret (E17 saved it
+  // before the shell started), which the machine's partner has not. A button
+  // set to the session's machine types into the machine's partner.
+  test('E18: a Global button with a secret set to This computer types into this computer\'s partner, which finds its variable and the machine\'s does not; a session\'s machine button types into the machine\'s partner', async () => {
+    test.setTimeout(120_000)
+    const page = pageOf()
+    const id = run.keyTab!
+    const partner = `${id}-partner`
+    const here = `${id}-partner-here`
+    const name = commandSecretEnvName(HERE_BUTTON.id)!
+    const chip = (b: { id: string }) => page.locator(`[data-testid="command-row"] [data-testid="command-chip"][data-command-id="${b.id}"]`)
+    await expect(chip(HERE_BUTTON)).toBeVisible({ timeout: 15_000 })
+    await expect(chip(MACHINE_BUTTON)).toBeVisible()
+    // The mark and the hover: the place, and nothing else.
+    await expect(chip(HERE_BUTTON).locator('[data-testid="command-here-mark"]')).toHaveCount(1)
+    await expect(chip(MACHINE_BUTTON).locator('[data-testid="command-here-mark"]')).toHaveCount(0)
+    await expect(chip(HERE_BUTTON)).toHaveAttribute('title', 'This computer')
+    const machineHover = await chip(MACHINE_BUTTON).getAttribute('title')
+    note('E18-hover', { here: 'This computer', machine: machineHover })
+    expect(machineHover, 'the machine button\'s hover names no place').toBeTruthy()
+    expect(machineHover).not.toBe('This computer')
+    if (OUT) await page.locator('[data-testid="command-row"]').screenshot({ path: path.join(OUT, 'command-row-far.png') })
+    // The here button: this computer's partner comes into view and has the secret.
+    await chip(HERE_BUTTON).click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    await shows(page, here, `HSECRET:${HERE_SECRET}:END`, 'E18-here-secret')
+    // The machine's partner: the variable is not there.
+    await type(page, partner, `${SAY.secretOnMachine(name)}\r`)
+    const machineScreen = await shows(page, partner, new RegExp(`^MSECRET:(%${escape(name)}%)?:END\\s*$`, 'm'), 'E18-machine-no-secret')
+    expect(machineScreen.includes(HERE_SECRET), 'the secret reached the machine\'s partner').toBe(false)
+    // The session's machine button: the machine's partner comes into view, the line runs in the session's folder.
+    await chip(MACHINE_BUTTON).click()
+    await expect(page.locator(`[data-terminal-session="${partner}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    if (IS_WIN) await shows(page, partner, new RegExp(`MACHINE:(${escape(FOLDER)}|${escape(run.folderReal!)})\\\\?$`, 'mi'), 'E18-machine')
+    else await shows(page, partner, `MACHINE:42:${run.folderReal}`, 'E18-machine')
+    expect((await screenOf(page, here)).includes('MACHINE:'), 'the machine button typed into this computer\'s partner').toBe(false)
+    // Back to the agent, both partners left open.
+    await page.locator('[data-testid="partner-header"]:visible [data-testid="partner-back"]').click()
+    await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+    note('E18', { here: 'secret found', machine: 'no secret; typed' })
   })
 
   // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the Services overlay
