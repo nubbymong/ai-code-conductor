@@ -41,13 +41,33 @@ cleaned up with the tabs, so it cannot carry the answer either.
    channel sets an entry.
 3. **The copy started or switched last wins (Multi Spawn).** A restored tab's
    first start and a kept tab's re-attach only fill a key that has no entry,
-   so a restore never overwrites a later choice.
+   so a restore never overwrites a later choice. Through the session helper,
+   that is a marked tab's first start this run (no path recorded for it yet);
+   a later start of the same kept tab, a Restart or the restart of a Switch
+   account, is a start like any other, because the tab keeps its path and
+   its mark across a restart. A restored tab's first start that names another
+   account than its saved tab named was chosen at that start (the Start
+   picker of Ask each time): it writes as a choice. A saved tab that named no
+   account (it ran on the primary) has nothing to compare, so its first start
+   stays a seed.
 4. **Read for fresh starts only.** A restored tab keeps its own saved account,
    and a reattach keeps its session's. A fresh start of a config
    (`buildLaunchSession` with no reused id) takes the recorded account first,
    while it can start a session at that place now; else the config's own
    account, as before. The Start picker preselects what the start names, so it
    shows that account. The picker's Most recent row is left as it is.
+   A machine's entry is read only while a start there goes through the
+   session helper (the switch on, or a provider that runs on other machines
+   through the helper only): on the usual SSH path the machine's own sign-in
+   runs the tab, and naming another account on it would only mislabel it.
+   The renderer reads the added machines once as soon as the record names
+   one, because nothing else reads them at start-up when no tab runs on a
+   machine (after Don't open, the case this record exists for).
+   The record wins over the account a registry provider's config stores
+   (`providerAccountId`) because a Switch account pins only the tab: the
+   config's own field goes stale at the first switch, while the record is
+   what last ran. Picking an account in the config dialog makes that pick the
+   config's own and lets the record go, so the two never disagree for long.
 5. **Seeded at load.** `session:load` fills each config that has no entry from
    its last saved tab, before the user can answer Don't open, so the first
    start after updating already knows.
@@ -60,6 +80,18 @@ cleaned up with the tabs, so it cannot carry the answer either.
 7. **On the same terms as the sessions record.** A file that does not read is
    never written over until a read succeeds; a write happens only on a change;
    the record never stops or changes a launch.
+
+8. **A decided exception to "only a start that names its account".** A
+   registry provider's config that stores no account follows the provider
+   default, and its start names nothing, so nothing is written. When that
+   default needs an acknowledgement, the launch names the default only to
+   carry the acknowledgement (an acknowledgement counts only with the id it
+   names: `resolveLaunchAccount`, src/renderer/utils/launchAccount.ts). Main
+   cannot tell that start from one bound to the same account, so it is
+   recorded, and the config then starts on that account even after the
+   default moves, until an account is picked in its dialog. Telling the two
+   apart needs a new field on the spawn request (an ADR-009 surface, in files
+   outside this phase), so it is left to the owner.
 
 ## Consequences
 

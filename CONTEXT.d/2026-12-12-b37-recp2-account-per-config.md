@@ -26,9 +26,12 @@ Start picker on A (or the primary), not B.
   and a kept tab's re-attach only fill an empty entry (seedOnly), so Multi Spawn's copy started
   or switched last wins. A terminal only tab, Ask Conductor, a start with no config, a sign-in
   tab, a start on a machine's own sign-in and the usual SSH path write nothing.
-- Seed: `session:load` hands the saved tabs to `seedConfigAccounts`, which fills each config
-  that has no entry from its last saved tab (no SSH tab unless it is a helper tab with a valid
-  device id).
+- Seed: the session:load handler's text is unchanged (two tests pin it); instead index.ts wraps
+  the durability core's `loadNewest` once with `seedConfigAccountsOnLoad`
+  (`sessionDurability.loadNewest = seedConfigAccountsOnLoad(...)`), so the state session:load
+  answers is handed to `seedConfigAccounts`, which fills each config that has no entry from its
+  last saved tab (no SSH tab unless it is a helper tab with a valid device id) and keeps each
+  saved tab's own account in memory for that tab's first start.
 - Removals: a config gone from the saved list (`onConfigsSaved` now gets the list just saved;
   an empty or malformed list removes nothing), a profile whose delete succeeded, a registry
   account whose archive succeeded, and the config dialog's pick (the forget channel). Don't
@@ -54,7 +57,21 @@ Start picker on A (or the primary), not B.
   account a start names, and main's existing launch checks still decide (an inactive, archived
   or blocked account is refused there as before). The two launch calls in
   `src/main/ipc/pty-handlers.ts` and `src/main/remote-helper/index.ts` only note what was
-  launched, after the launch is taken, inside a try.
+  launched (the config id, the provider, the account named, the tab's id and whether it is a
+  seed), after the launch is taken, inside a try.
+- `src/main/ipc/config-handlers.ts`: the `onConfigsSaved` hook's type changes from
+  `() => void` to `(configs: unknown[]) => void`, and it is handed the list just saved (already
+  checked by `isValidConfigsPayload`); index.ts passes it to `forgetConfigsNotIn`. The save, its
+  guards and the SSH credential invalidation are unchanged.
+- `src/main/ipc/account-profiles-handlers.ts`: `forgetAccountEverywhere(p.id)` after a profile's
+  delete has succeeded. No channel or check changes.
+- `src/main/ipc/provider-accounts-handlers.ts`: the `PROVIDER_ACCOUNTS_SET_LIFECYCLE` handler
+  becomes an async wrapper that awaits `svc.setLifecycle`, returns its answer unchanged, and
+  calls `forgetAccountEverywhere` only on an `ok` answer to an archive. The schema and the
+  trusted-sender check are unchanged.
+- A new file on disk, `CONFIG/config-accounts.json`: config ids, provider ids, account ids,
+  machine device ids and times. No e-mail, token, password or path; not a credential or
+  keychain path; written with the same atomic write as session-accounts.json.
 - Credential code is not touched; the record holds no credential, e-mail or path.
 
 ### Tests
@@ -67,6 +84,31 @@ Start picker on A (or the primary), not B.
   the inactive guard); extended: accounts-handlers, ipc-channels-accounts, use-launch-config (R4),
   session-dialog-codex-account (R5).
 
+### Review round 1 (independent Opus review: 2 MAJOR, 3 MINOR, 4 NIT; all handled)
+
+- MAJOR 1: a Switch account on a kept helper tab restarts the same tab with its mark and its
+  path kept, so `seedOnly: marked` made every such restart a seed and the record stayed on the
+  old account. Now `seedOnly: marked && !lastPath.has(sessionId)` (remote-helper/index.ts): only
+  a marked tab's first start this run (a re-attach, a restored kept tab) is a seed.
+- MAJOR 2: nothing read the added machines at start-up when no tab ran on one (after Don't open),
+  so a machine config's first fresh start found no place for its record and named the config's
+  own account, which main then wrote over the record. The store now asks for the machines once
+  (`useHostAccountsStore.load()`: their last reads, no exec) as soon as the record names one.
+- MINOR 1 (an unbound registry provider's config whose default needs an acknowledgement is
+  recorded on that default): kept as built, written into ADR-041 as decided exception 8;
+  separating it needs a new spawn field (ADR-009) in files outside this phase: the owner's call.
+- MINOR 2: with Ask each time, a restored tab started on another account than its saved tab
+  named was taken as a seed. The seed keeps each saved tab's account in memory, both launch
+  calls pass the tab's id, and such a start writes as a choice.
+- MINOR 3: this list of ADR-009 surfaces and the seed sentence above, corrected.
+- NIT 1: `lastAccountForNow` (used only by a test) removed; the test reads `lastAccountFieldsNow`.
+- NIT 2: a push main sent before it took the dialog's forget no longer brings the dropped entry
+  back: the entry stays out until the forget answers.
+- NIT 3: a machine's record is read only while a start there goes through the session helper
+  (the switch on, or a provider that runs there through the helper only), so a config on the
+  usual SSH path is not labelled with an account it does not run on.
+- NIT 4: ADR-041 says why the record wins over a registry provider config's stored account.
+
 ### Open
 
 - A start through the session helper notes its account when the tab opens there, before the
@@ -74,3 +116,6 @@ Start picker on A (or the primary), not B.
   signed in there, for example) has still written its entry. Its next start asks again there.
 - The owner's Windows check on the released beta: start on A, Switch account to B, end the app,
   Don't open, start the config: B is preselected.
+- The owner's call on ADR-041's decided exception 8: whether a start that names a registry
+  provider's default only to carry its acknowledgement should be told apart (a new spawn field,
+  an ADR-009 surface) or stay recorded as built.
