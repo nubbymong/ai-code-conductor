@@ -231,7 +231,8 @@
  *                              on Windows the set-up's (its accounts, their keys and password
  *                              files, and its password-only port), of which the space-name
  *                              account is the machine's, by key and on that port by password
- *   REMOTE_HELPER_OUT          the folder for the readings
+ *   REMOTE_HELPER_OUT          the folder for the readings (and menu-evidence/, written when a
+ *                              bar's "..." menu did not open or closed itself: menuEvidence)
  *   REMOTE_HELPER_ROW          the entry's row of the helper table (the leg), recorded
  *   REMOTE_APP_PASSWORD_PORT   (Linux, macOS) the password-only sshd's port
  *   REMOTE_APP_PASSWORD_FILE   (Linux, macOS) a 0600 file holding the password of the
@@ -977,6 +978,144 @@ async function checkMachine(page: Page, did: string, what: string): Promise<void
   expect(said.ok, `${what}: Check said: ${said.text}`).toBe(true)
 }
 
+/**
+ * 2.1.3-beta.37, lane MENU: watch a "..." menu open, so a menu that does not open, or closes itself, says why. From
+ * before the click on its trigger (`testId`) until menuWatchStop, the page records, each with its time from the start
+ * (ms) and its target (its data-testid, else its tag and classes): every scroll and resize the window hears (capture,
+ * so a scroll of any element), every wheel, mousedown and click (with where the pointer was and where the trigger was),
+ * each change of the trigger's aria-expanded, and the trigger or its menu coming and going. Once, a click on a freshly
+ * opened bar's menu left no menu for 30 s (1 run in 89, cause not proven); menuEvidence writes these out on the next.
+ */
+async function menuWatch(page: Page, testId: string): Promise<void> {
+  await page.evaluate((id) => {
+    type Row = Record<string, unknown>
+    const w = window as unknown as { aiccMenuWatch?: { rows: Row[]; stop: () => void } }
+    w.aiccMenuWatch?.stop()
+    const t0 = performance.now()
+    const rows: Row[] = []
+    const at = () => Math.round((performance.now() - t0) * 10) / 10
+    const push = (row: Row) => { if (rows.length < 500) rows.push(row) }
+    const name = (t: EventTarget | null): string => {
+      if (t === window) return 'window'
+      if (t === document) return 'document'
+      if (!(t instanceof Element)) return String(t)
+      const tid = t.getAttribute('data-testid')
+      if (tid) return `[data-testid="${tid}"]`
+      const cls = typeof t.className === 'string' ? t.className.trim().split(/\s+/).filter(Boolean).slice(0, 6).join('.') : ''
+      return `${t.tagName.toLowerCase()}${cls ? `.${cls}` : ''}`
+    }
+    const trigger = () => document.querySelector(`[data-testid="${id}"]`)
+    const box = (el: Element | null) => {
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }
+    }
+    const onEvent = (e: Event) => {
+      const row: Row = { at: at(), type: e.type, target: name(e.target), trusted: e.isTrusted }
+      if (e instanceof MouseEvent) { row.x = e.clientX; row.y = e.clientY; row.trigger = box(trigger()) }
+      if (e.type === 'scroll') {
+        if (e.target instanceof Element) { row.scrollTop = e.target.scrollTop; row.scrollLeft = e.target.scrollLeft } else row.scrollY = window.scrollY
+      }
+      push(row)
+    }
+    const capture = { capture: true, passive: true }
+    window.addEventListener('scroll', onEvent, capture)
+    window.addEventListener('resize', onEvent, capture)
+    for (const type of ['wheel', 'mousedown', 'click'] as const) document.addEventListener(type, onEvent, capture)
+    const sel = `[data-testid="${id}"], [data-testid="${id}-menu"]`
+    const changes = new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === 'attributes') {
+          if (r.target instanceof Element && r.target.getAttribute('data-testid') === id) push({ at: at(), type: 'aria-expanded', value: r.target.getAttribute('aria-expanded') })
+          continue
+        }
+        for (const [type, nodes] of [['added', r.addedNodes], ['removed', r.removedNodes]] as const) {
+          for (const n of Array.from(nodes)) {
+            if (!(n instanceof Element)) continue
+            for (const hit of n.matches(sel) ? [n] : Array.from(n.querySelectorAll(sel))) push({ at: at(), type, target: name(hit) })
+          }
+        }
+      }
+    })
+    changes.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-expanded'] })
+    push({ at: 0, type: 'start', trigger: box(trigger()), expanded: trigger()?.getAttribute('aria-expanded') ?? null })
+    w.aiccMenuWatch = {
+      rows,
+      stop: () => {
+        window.removeEventListener('scroll', onEvent, { capture: true })
+        window.removeEventListener('resize', onEvent, { capture: true })
+        for (const type of ['wheel', 'mousedown', 'click'] as const) document.removeEventListener(type, onEvent, { capture: true })
+        changes.disconnect()
+      },
+    }
+  }, testId)
+}
+
+/** Stop menuWatch; what it recorded. */
+async function menuWatchStop(page: Page): Promise<Array<Record<string, unknown>>> {
+  return page.evaluate(() => {
+    const w = window as unknown as { aiccMenuWatch?: { rows: Array<Record<string, unknown>>; stop: () => void } }
+    const rows = w.aiccMenuWatch?.rows ?? []
+    w.aiccMenuWatch?.stop()
+    delete w.aiccMenuWatch
+    return rows
+  })
+}
+
+/**
+ * 2.1.3-beta.37, lane MENU: a "..." menu that did not open, closed itself, or whose item stayed refused, written out
+ * under OUT/menu-evidence/ as `<what>-*`: what menuWatch recorded and the page as it is now (the bar's data-mode, the
+ * machine card's aria-current, the trigger's aria-expanded and box, the menu, the item and its reason, the focused
+ * element) in events.json, a screenshot, and the page's DOM. Kept in the readings too. A reading that holds the run's
+ * password is not written (as writeReadings). Its own failure is noted and never hides the check's.
+ */
+async function menuEvidence(page: Page, what: string, menu: { trigger: string; item: string; did: string }): Promise<void> {
+  try {
+    const events = await menuWatchStop(page).catch((e: unknown) => [{ type: 'unread', why: String(e) }])
+    const now = await page.evaluate(({ trigger, item, did }) => {
+      const one = (s: string) => document.querySelector(s)
+      const box = (el: Element | null) => {
+        if (!el) return null
+        const r = el.getBoundingClientRect()
+        return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }
+      }
+      const t = one(`[data-testid="${trigger}"]`)
+      const m = one(`[data-testid="${trigger}-menu"]`)
+      const i = one(`[data-testid="${trigger}-${item}"]`) as HTMLButtonElement | null
+      const active = document.activeElement
+      const tb = box(t)
+      const over = tb ? document.elementFromPoint(tb.left + tb.width / 2, tb.top + tb.height / 2) : null
+      return {
+        bars: Array.from(document.querySelectorAll('[data-testid="machines-bar"]')).map((b) => b.getAttribute('data-mode')),
+        cardCurrent: one(`[data-testid="remote-machine"][data-did="${did}"]`)?.getAttribute('aria-current') ?? null,
+        triggers: document.querySelectorAll(`[data-testid="${trigger}"]`).length,
+        triggerExpanded: t?.getAttribute('aria-expanded') ?? null,
+        triggerBox: tb,
+        // What a click on the trigger's middle would land on now (the trigger, or what covers it).
+        atTrigger: over ? `${over.tagName.toLowerCase()}${over.getAttribute('data-testid') ? `[data-testid="${over.getAttribute('data-testid')}"]` : ''}` : null,
+        menu: m !== null,
+        menuBox: box(m),
+        item: i ? { disabled: i.disabled, why: one(`[data-testid="${trigger}-${item}-why"]`)?.textContent ?? null } : null,
+        focused: active ? `${active.tagName.toLowerCase()}${active.getAttribute('data-testid') ? `[data-testid="${active.getAttribute('data-testid')}"]` : ''}` : null,
+        window: { width: window.innerWidth, height: window.innerHeight, scrollY: window.scrollY },
+      }
+    }, menu)
+    const reading = { what, now, events }
+    note(`${what}-menu-evidence`, reading)
+    if (!OUT) return
+    const dir = path.join(OUT, 'menu-evidence')
+    fs.mkdirSync(dir, { recursive: true })
+    const hides = (text: string) => password !== '' && text.includes(password)
+    const json = JSON.stringify(reading, null, 2)
+    fs.writeFileSync(path.join(dir, `${what}-events.json`), hides(json) ? '{"leaked":true}' : json)
+    const dom = await page.content()
+    fs.writeFileSync(path.join(dir, `${what}-dom.html`), hides(dom) ? '<!-- leaked: not written -->' : dom)
+    await page.screenshot({ path: path.join(dir, `${what}.png`), timeout: 10_000 })
+  } catch (e) {
+    note(`${what}-menu-evidence-failed`, String(e))
+  }
+}
+
 /** Remove the machine `did` on the Machines page (every tab on it closed first): its bar's menu, Remove, then the question's Remove. */
 async function removeMachine(page: Page, did: string, what: string): Promise<void> {
   // Leave the page and come back, so it reads its machines again (no tab runs there now).
@@ -985,9 +1124,21 @@ async function removeMachine(page: Page, did: string, what: string): Promise<voi
   const card = cardOf(page, did)
   await expect(card).toBeVisible({ timeout: 20_000 })
   await openMachineBar(page, did)
-  await page.locator('[data-testid="machines-bar-menu"]').click()
+  // The bar has just slid in: its menu is watched from before the click, so a menu that does not open or closes
+  // itself is written out with what happened around it (menuEvidence), not left as a missing item.
+  const trigger = page.locator('[data-testid="machines-bar-menu"]')
   const remove = page.locator('[data-testid="machines-bar-menu-remove"]')
-  await expect(remove, `${what}: Remove is held back`).toBeEnabled({ timeout: 30_000 })
+  await menuWatch(page, 'machines-bar-menu')
+  await trigger.click()
+  try {
+    await expect(trigger, `${what}: the bar's menu did not open or closed itself`).toHaveAttribute('aria-expanded', 'true', { timeout: 10_000 })
+    // Remove is refused (greyed, its reason beside it) while a tab on the machine is open or the page is busy.
+    await expect(remove, `${what}: Remove in the bar's open menu is missing or still refused (a tab open there, or the page busy)`).toBeEnabled({ timeout: 30_000 })
+  } catch (e) {
+    await menuEvidence(page, what, { trigger: 'machines-bar-menu', item: 'remove', did })
+    throw e
+  }
+  await menuWatchStop(page)
   await remove.click()
   const question = page.locator('[data-testid="machines-remove-question"]')
   await expect(question).toBeVisible({ timeout: 10_000 })
