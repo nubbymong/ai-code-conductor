@@ -5,7 +5,7 @@
  * Why these tests: the bar's shape used to change with the session (rows
  * appeared and vanished) and its labels lied about the session (a Codex
  * session said "Claude", an SSH session never said the partner shell is on
- * this PC). These pin the fixed order Add · Core · Global · Session, the one
+ * this computer). These pin the fixed order Add · Core · Global · Session, the one
  * tab stop per band, sections drawn INSIDE their scope band -- and ONLY in
  * it: a Global section or another config's section never leaks into the
  * Session band or a Session chip's "Move to section" list -- the Core-tool
@@ -385,7 +385,7 @@ describe('Core tools follow the capabilities matrix and the hide list (D3, D9, D
     const status = chipById('c3', session)
     expect(status).not.toBeNull()
     expect(status!.dataset.kind).toBe('shell')
-    expect(byTestId('command-cluster-main-shell', session)?.getAttribute('title')).toBe('These run in this shell')
+    expect(byTestId('command-cluster-main-shell', session)?.getAttribute('title')).toBe('This terminal')
     expect(byTestId('command-more-config')).toBeNull()
   })
 })
@@ -401,8 +401,9 @@ describe('the words come from the session, not from a hard-coded "Claude" (D2, D
     expect(row.querySelectorAll('select')).toHaveLength(0)
     expect(byTestId('codex-model-pill', row)).toBeNull()
     expect(allByTestId('command-cluster-agent')).toHaveLength(0)
-    expect(chipById('g1')?.title).toContain('sent to the agent')
-    expect(chipById('g1')?.title).not.toMatch(/claude|codex/i)
+    // Command buttons v1: a prompt chip has no hover; nothing names a harness.
+    expect(chipById('g1')?.hasAttribute('title')).toBe(false)
+    expect(chipById('g1')?.outerHTML).not.toMatch(/claude|codex/i)
     // P3.12 (d86fd80f, row 31): a local Codex session's conversation is
     // indexed as a Claude session's is, so Logs is live on a Codex tab: not
     // dimmed, no reason in its tooltip (it used to be dimmed as not indexed).
@@ -413,20 +414,22 @@ describe('the words come from the session, not from a hard-coded "Claude" (D2, D
   })
 
   // #86 (2.1.1): an SSH session's partner shell runs on the host, so nothing
-  // says "this PC" for it any more; its mark and chips name the host.
-  it('an SSH session names the host on the partner and agent marks, badges nothing "this PC", and dims Logs because the transcript lives on the host', async () => {
+  // says "this PC" for it any more. Command buttons v1: its one shell mark is
+  // Partner terminal, and a command chip's hover is its place, the machine.
+  it('an SSH session: one Partner terminal mark, a chip hovers its machine, nothing says "this PC", and Logs dims because the transcript lives on the host', async () => {
     SESSIONS = [{ ...BASE_SESSION, sessionType: 'ssh', sshConfig: { host: 'box' } }]
     await render({ sessionType: 'ssh', ...PARTNER() })
     const session = byTestId('command-band-config')!
     const partnerMark = byTestId('command-cluster-partner', session)
     expect(partnerMark).not.toBeNull()
     expect(byTestId('command-machine-badge', partnerMark!)).toBeNull()
-    expect(partnerMark!.getAttribute('title')).toBe('These run in the partner shell on box')
+    expect(partnerMark!.getAttribute('title')).toBe('Partner terminal')
     expect(byTestId('command-cluster-agent', session)).toBeNull()
     const partner = byTestId('partner-toggle')!
     expect(byTestId('command-machine-badge', partner)).toBeNull()
     expect(partner.getAttribute('title')).not.toContain('this PC')
-    expect(chipById('c1')?.title).toContain('runs in the partner shell on box')
+    expect(chipById('c1')?.title).toBe('box')
+    expect(byTestId('command-row')!.innerHTML.toLowerCase()).not.toContain('this pc')
     const logs = dimmedLogs()
     expect(logs).not.toBeNull()
     // The reason names the host (ADR-018 D3 / canvas: "lives on build-box").

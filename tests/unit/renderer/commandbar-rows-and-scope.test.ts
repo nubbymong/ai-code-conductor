@@ -200,20 +200,19 @@ describe('scope and target are visible on the chip', () => {
     // Session band holds one agent button and one partner button: one mark, the partner's.
     const partnerMark = byTestId('command-cluster-partner', session)
     expect(byTestId('command-cluster-agent', session)).toBeNull()
-    expect(partnerMark?.getAttribute('title')).toBe('These run in the partner shell')
+    // Command buttons v1: one shell mark, named Partner terminal.
+    expect(partnerMark?.getAttribute('title')).toBe('Partner terminal')
+    expect(partnerMark?.getAttribute('data-ux-id')).toBe('cb-shell-mark-session')
     // The Global band holds only a prompt: no mark at all.
     const global = byTestId('command-band-global')!
     expect(byTestId('command-cluster-agent', global)).toBeNull()
     expect(byTestId('command-cluster-partner', global)).toBeNull()
   })
 
-  it('says in the tooltip which pane a button runs in, and what Global costs -- there is no dashed "global" chip', () => {
+  it('on a tab on this computer a chip has no hover (Command buttons v1: the hover is a far tab\'s place); there is no dashed "global" chip', () => {
     render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
-    expect(chipNamed('Shell one')?.getAttribute('title')).toContain('runs in the partner shell')
-    expect(chipNamed('Claude one')?.getAttribute('title')).toContain('sent to the agent')
-    expect(chipNamed('Prompt one')?.getAttribute('title')).toContain('Global — every config')
-    expect(chipNamed('Claude one')?.getAttribute('title')).toContain('Session — this config only')
-    // Scope is words in the tooltip, not a badge on the chip surface.
+    for (const name of ['Shell one', 'Claude one', 'Prompt one']) expect(chipNamed(name)?.hasAttribute('title'), name).toBe(false)
+    // Scope is words in the right-click menu's header, not a badge on the chip surface.
     expect(allByTestId('command-global-chip')).toHaveLength(0)
     expect(chipNamed('Prompt one')?.textContent).not.toContain('global')
   })

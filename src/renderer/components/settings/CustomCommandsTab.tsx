@@ -5,7 +5,13 @@ import { useSessionStore } from '../../stores/sessionStore'
 import { useConfigStore } from '../../stores/configStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useMagicButtonStore } from '../../stores/magicButtonStore'
-import { sessionCapabilities, describeTarget, type SessionCapabilities } from '../../lib/session-capabilities'
+import { sessionCapabilities, type SessionCapabilities } from '../../lib/session-capabilities'
+import { storedPlaceWord } from '../../lib/command-place'
+import { useHostAccountsStore } from '../../stores/hostAccountsStore'
+import { tabMachine, type WhereTab } from '../../utils/tabWhere'
+import type { HostMachineRef } from '../../utils/hostAccounts'
+import { stripSpoofableText } from '../../../shared/safe-text'
+import { cardConnOf } from '../sidebar/cardState'
 import { effectiveKind } from '../command-bar/layout'
 import { CommandChip } from '../command-bar/chips'
 import { ConfirmCard } from '../command-bar/menus'
@@ -112,9 +118,17 @@ export function CustomCommandsTab() {
   const [deleting, setDeleting] = useState<CustomCommand | null>(null)
 
   const configById = useMemo(() => new Map(configs.map((c) => [c.id, c])), [configs])
+  const machines = useHostAccountsStore((s) => s.machines)
+  const configOf = (cmd: CustomCommand) => (cmd.scope === 'config' && cmd.configId ? configById.get(cmd.configId) : undefined)
+  /** What a button's config can do, its machine named as the sidebar names
+   *  it (Command buttons v1); a Global button's, none in particular. */
   const capsFor = (cmd: CustomCommand): SessionCapabilities => {
-    const cfg = cmd.scope === 'config' && cmd.configId ? configById.get(cmd.configId) : undefined
-    return cfg ? sessionCapabilities({ provider: cfg.provider, sessionType: cfg.sessionType, shellOnly: cfg.shellOnly, configId: cfg.id, sshConfig: cfg.sshConfig } as never) : GENERIC_CAPS
+    const cfg = configOf(cmd)
+    if (!cfg) return GENERIC_CAPS
+    const machine = cfg.sessionType === 'ssh' && cfg.sshConfig
+      ? stripSpoofableText(tabMachine(cfg as unknown as WhereTab, (machines ?? []) as readonly HostMachineRef[]), 120)
+      : undefined
+    return sessionCapabilities({ provider: cfg.provider, sessionType: cfg.sessionType, shellOnly: cfg.shellOnly, configId: cfg.id, sshConfig: cfg.sshConfig } as never, machine)
   }
   const q = query.trim().toLowerCase()
   const rows = commands.filter((c) => (!onlyReview || !!c.needsReview?.length) && (!q || c.label.toLowerCase().includes(q) || (c.prompt || '').toLowerCase().includes(q)))
@@ -240,15 +254,17 @@ export function CustomCommandsTab() {
             {rows.map((cmd) => {
               const caps = capsFor(cmd)
               const kind = effectiveKind(cmd, caps)
-              const kindWord = kind === 'page' ? 'Page' : kind === 'shell' ? 'Shell line' : 'Prompt'
-              const runsIn = kind === 'page' ? 'the browser pane' : describeTarget(caps, cmd.target === 'partner' ? 'partner' : 'claude')
-              const showsIn = cmd.scope === 'global' ? 'Global' : (configById.get(cmd.configId ?? '')?.label ?? 'a deleted config')
+              // Question 7: the chip, then its kind and place in words, then
+              // where it shows; no sentence.
+              const kindWord = kind === 'page' ? 'Page' : kind === 'shell' ? 'Command' : 'Prompt'
+              const placeWord = storedPlaceWord(cmd, kind, caps)
+              const showsIn = cmd.scope === 'global' ? 'Global' : (configById.get(cmd.configId ?? '')?.label ?? 'Deleted config')
               const section = sections.find((s) => s.id === cmd.sectionId)?.name
               return (
                 <div key={cmd.id} className="flex items-center gap-3 px-2 py-1.5 rounded-lg hover:bg-surface0/30 transition-colors" data-testid="settings-command-row" data-command-id={cmd.id}>
                   <CommandChip cmd={cmd} caps={caps} onClick={() => setEditing(cmd)} onContextMenu={(e) => { e.preventDefault(); setEditing(cmd) }} tabIndex={-1} />
-                  <span className="text-[11px] text-overlay0 flex-1 min-w-0 truncate">
-                    {kindWord} · runs in {runsIn} · shows in {showsIn}{section ? ` · section ${section}` : ''}
+                  <span className="text-[11px] text-overlay0 flex-1 min-w-0 truncate" data-testid="settings-command-words">
+                    {[kindWord, placeWord, showsIn, section].filter(Boolean).join(' · ')}
                   </span>
                   <button type="button" onClick={() => setEditing(cmd)} className="text-[11px] text-blue hover:text-blue/80 shrink-0" data-testid="settings-command-edit">Edit</button>
                   <button type="button" onClick={() => setDeleting(cmd)} className="text-[11px] text-red hover:text-red/80 shrink-0" data-testid="settings-command-delete">Delete</button>
@@ -265,6 +281,7 @@ export function CustomCommandsTab() {
           configId={editing.configId}
           configName={editing.configId ? configById.get(editing.configId)?.label : undefined}
           capabilities={capsFor(editing)}
+          machineConn={configOf(editing) ? cardConnOf(configOf(editing) as never) : undefined}
           onConfirm={(data, argSecret) => {
             updateCommand(editing.id, { ...data, needsReview: undefined })
             const key = commandSecretKey(editing.id)

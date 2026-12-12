@@ -20,8 +20,9 @@
  *     "Not readable" on every system when the folder cannot be read); and there is no Button
  *     colour (2.1.3-beta.22: nothing drew the Snap button in it, so the
  *     control did nothing);
- *   - Commands: a plain searchable list -- what kind, where it runs, where it
- *     shows -- with Edit (re-uses CommandDialog, the secret goes to the
+ *   - Commands: a plain searchable list -- the chip, then its kind and place
+ *     in words, then where it shows, no sentence (Command buttons v1,
+ *     question 7) -- with Edit (re-uses CommandDialog, the secret goes to the
  *     keychain) and Delete (a ConfirmCard that says what Global costs); and
  *     (#333) what prompt buttons do, Send the prompt or Type it only, saved
  *     to the settings main reads at each press.
@@ -438,7 +439,7 @@ describe('Commands card -- what prompt buttons do (#333)', () => {
 })
 
 describe('Commands card -- a plain searchable list', () => {
-  it('lists one row per command with its chip, and says what kind it is, where it runs, where it shows, and its section', () => {
+  it('lists one row per command with its chip, then its kind and place in words, where it shows and its section, no sentence', () => {
     render()
     expect(rowIds()).toEqual(['g1', 'c1', 'p1', 's1'])
     for (const id of ['g1', 'c1', 'p1', 's1']) {
@@ -447,38 +448,29 @@ describe('Commands card -- a plain searchable list', () => {
       expect(chip, `chip in row ${id}`).not.toBeNull()
       expect(chip!.getAttribute('data-command-id')).toBe(id)
     }
-    // g1: a Global prompt to the agent.
-    const g1 = rowFor('g1')!.textContent ?? ''
-    expect(g1).toContain('Prompt')
-    // 2.1.3-beta.31 (aicc_planning#539 change 7): no harness named, in the
-    // words the bar and the dialog use ("the agent").
-    expect(g1).toContain('runs in the agent · ')
-    expect(g1).toContain('shows in Global')
-    expect(g1).not.toContain('section')
-    // c1: a Session shell line to the partner shell, in a section.
-    const c1 = rowFor('c1')!.textContent ?? ''
-    expect(c1).toContain('Shell line')
-    expect(c1).toContain('runs in the partner shell')
-    expect(c1).not.toContain('(this PC)')
-    expect(c1).toContain('shows in My project')
-    expect(c1).toContain('section Release')
-    // p1: a page button -- it runs nothing, it opens the browser pane.
-    const p1 = rowFor('p1')!.textContent ?? ''
-    expect(p1).toContain('Page')
-    expect(p1).toContain('runs in the browser pane')
-    expect(p1).toContain('shows in Global')
-    // s1: on an SSH config the partner shell runs on the host (#86), and the row says so.
-    const s1 = rowFor('s1')!.textContent ?? ''
-    expect(s1).toContain('Shell line')
-    expect(s1).toContain('runs in the partner shell on box')
-    expect(s1).not.toContain('this PC')
-    expect(s1).toContain('shows in Box')
+    const words = (id: string) => byTestId('settings-command-words', rowFor(id)!)?.textContent
+    // g1: a Global prompt to the agent; no harness named (2.1.3-beta.31).
+    expect(words('g1')).toBe('Prompt · Agent · Global')
+    // c1: a Session command in the partner on this computer, in a section.
+    expect(words('c1')).toBe('Command · This computer · My project · Release')
+    // p1: a page button has no place.
+    expect(words('p1')).toBe('Page · Global')
+    // s1: on an SSH config the partner runs on its machine (#86), named as
+    // the sidebar names it.
+    expect(words('s1')).toBe('Command · box · Box')
+    for (const id of ['g1', 'c1', 'p1', 's1']) expect(rowFor(id)!.textContent).not.toMatch(/this PC|runs in|shows in/)
   })
 
-  it('a command scoped to a config that no longer exists shows in "a deleted config"', () => {
+  it('a button set to this computer on an SSH config says This computer', () => {
+    COMMANDS = [{ ...S1, place: 'here' }]
+    render()
+    expect(byTestId('settings-command-words', rowFor('s1')!)?.textContent).toBe('Command · This computer · Box')
+  })
+
+  it('a command scoped to a config that no longer exists shows in "Deleted config"', () => {
     COMMANDS = [...ALL, ORPHAN]
     render()
-    expect(rowFor('d1')!.textContent).toContain('shows in a deleted config')
+    expect(rowFor('d1')!.textContent).toContain('Deleted config')
   })
 
   it('search narrows the list by label; nothing matching says so; no commands at all points at the bar\'s Add button', () => {

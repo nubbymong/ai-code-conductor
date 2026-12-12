@@ -126,7 +126,8 @@ describe('3. a shell button with a secret turned into a page clears the typing-k
     })
     expect(byTest('command-secret-dropped')).toBeNull()
     act(() => { byTest('command-kind-page')!.click() })
-    expect(byTest('command-secret-dropped')!.textContent).toContain('removes the stored value')
+    // Command buttons v1: one short line, no sentence.
+    expect(byTest('command-secret-dropped')!.textContent).toBe('Saving drops secret')
     act(() => { type(byTest<HTMLInputElement>('command-page-url')!, 'localhost:5173') })
     submit()
     const [record] = onConfirm.mock.calls[0]
@@ -140,7 +141,9 @@ describe('3. a shell button with a secret turned into a page clears the typing-k
   it('the same warning shows when a stored secret would be dropped by saving as a prompt', () => {
     render({ initial: { id: 's1', label: 'Deploy', prompt: 'x', scope: 'global', target: 'partner', kind: 'shell', hasSecretArg: true } })
     act(() => { byTest('command-kind-prompt')!.click() })
-    expect(byTest('command-secret-dropped')!.textContent).toContain('a prompt')
+    expect(byTest('command-secret-dropped')!.textContent).toBe('Saving drops secret')
+    act(() => { byTest('command-kind-shell')!.click() })
+    expect(byTest('command-secret-dropped')).toBeNull()
   })
 })
 
@@ -179,7 +182,7 @@ describe('a whitespace-only secret is not a value', () => {
   it('blocks submit until something other than spaces is typed', () => {
     render({})
     act(() => { byTest('command-kind-shell')!.click() })
-    act(() => { type(q<HTMLInputElement>('input[placeholder^="e.g."]')!, 'D'); type(byTest<HTMLTextAreaElement>('command-text')!, 'x') })
+    act(() => { type(byTest<HTMLInputElement>('command-label')!, 'D'); type(byTest<HTMLTextAreaElement>('command-text')!, 'x') })
     act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
     act(() => { type(byTest<HTMLInputElement>('command-secret-value')!, '   ') })
     expect(byTest<HTMLButtonElement>('command-submit')!.disabled).toBe(true)

@@ -5,7 +5,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  assignCommandOrder, dissolveGlobalSections, reviewCommandsForUpgrade, looksLikeSecretArg, describeReviewReason,
+  assignCommandOrder, dissolveGlobalSections, reviewCommandsForUpgrade, looksLikeSecretArg, describeReviewReason, REVIEW_WORDS,
 } from '../../../src/renderer/lib/command-upgrade'
 import { bandMembers, type CustomCommand, type CommandSection } from '../../../src/renderer/stores/commandStore'
 
@@ -223,13 +223,24 @@ describe('reviewCommandsForUpgrade -- tagged, never changed', () => {
   })
   // #86 (2.1.1): the partner shell of an SSH session runs on the host now. The
   // reason is stored by its id, so the id stays; its words must say what is true.
-  it('the SSH-partner reason says the partner now runs on the host, not on this PC', () => {
+  // Command buttons v1: and that This computer is the choice that runs it here.
+  it('the SSH-partner reason says the partner now runs on the host, and names This computer', () => {
     const words = describeReviewReason('ssh-partner-is-local')
     expect(words).toContain('runs on the host')
-    expect(words).not.toMatch(/runs on this PC, not on the host/)
+    expect(words).toContain('This computer')
+    expect(words).not.toMatch(/this PC/i)
   })
   it('every reason has words for the user', () => {
     for (const r of ['secret-like-arg', 'prompt-inert-on-shell-configs', 'section-dissolved', 'ssh-partner-is-local'] as const)
       expect(describeReviewReason(r).length).toBeGreaterThan(20)
+  })
+  // Command buttons v1: the dialog's review is one line; each reason is a
+  // name of one to three words there, the sentence on a rest of the pointer.
+  it('every reason has a short name for the review line, one to three words', () => {
+    for (const r of ['secret-like-arg', 'prompt-inert-on-shell-configs', 'section-dissolved', 'ssh-partner-is-local'] as const) {
+      const n = REVIEW_WORDS[r].trim().split(/\s+/).length
+      expect(n, r).toBeGreaterThanOrEqual(1)
+      expect(n, r).toBeLessThanOrEqual(3)
+    }
   })
 })

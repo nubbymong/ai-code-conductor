@@ -5,7 +5,9 @@
  * page, main shell, partner, the same for every harness; only a shell cluster
  * has a title (its mark); a prompt's title names "the agent", never a
  * harness. Red on b522f332f (the partner before the page, an agent mark
- * titled by the harness, "runs in the Claude terminal").
+ * titled by the harness, "runs in the Claude terminal"). Command buttons v1
+ * (ADR-040, PR 2): the partner's mark is one, Partner terminal; the menu
+ * header says a word for each fact, no sentence.
  */
 import { describe, it, expect } from 'vitest'
 import { planBar, planBand, inapplicability, clusterOf, chipTitle, clusterTitle, pinnedFirst, isShellCluster, CLUSTER_ORDER } from '../../../src/renderer/components/command-bar/layout'
@@ -16,7 +18,7 @@ const cmd = (over: Partial<CustomCommand> & { id: string }): CustomCommand => ({
 const local = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
 const codex = sessionCapabilities({ provider: 'codex', sessionType: 'local', configId: 'cfg' } as never)
 const term = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg', shellOnly: true } as never)
-const ssh = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', sshConfig: { host: 'box' } } as never)
+const ssh = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', sshConfig: { host: 'box' } } as never, 'box')
 const noConfig = sessionCapabilities({ provider: 'claude', sessionType: 'local' } as never)
 
 describe('bands', () => {
@@ -81,10 +83,10 @@ describe('clusters inside a band follow the target, named for THIS session', () 
     expect(isShellCluster('page')).toBe(false)
     expect(isShellCluster('main-shell')).toBe(true)
     expect(isShellCluster('partner')).toBe(true)
-    // #86: an SSH session's partner shell runs on the host, and its mark says so.
-    expect(clusterTitle('partner', ssh)).toBe('These run in the partner shell on box')
-    expect(clusterTitle('partner', local)).toBe('These run in the partner shell')
-    expect(clusterTitle('main-shell', term)).toBe('These run in this shell')
+    // Command buttons v1: one mark for the partner's cluster, whichever
+    // partner each button types into; each chip says its own place.
+    expect(clusterTitle('partner')).toBe('Partner terminal')
+    expect(clusterTitle('main-shell')).toBe('This terminal')
   })
   it('sections group chips inside a cluster: unsectioned first, then the band\'s own sections in order', () => {
     const sections: CommandSection[] = [{ id: 'dep', name: 'Deploy', scope: 'global' }, { id: 'cfgsec', name: 'Mine', scope: 'config', configId: 'cfg' }]
@@ -110,10 +112,12 @@ describe('applicability -- computed, never stored', () => {
     expect(g.inapplicable.map((x) => [x.cmd.id, x.reason])).toEqual([['p', 'No agent in this session to read a prompt']])
   })
   it('a secret-bearing shell button whose shell is remote cannot run; a local partner can', () => {
-    expect(inapplicability(cmd({ id: 'r', target: 'claude', kind: 'shell', hasSecretArg: true }), sessionCapabilities({ provider: 'claude', sessionType: 'ssh', shellOnly: true, configId: 'cfg' } as never))?.reason).toContain('this PC only')
+    expect(inapplicability(cmd({ id: 'r', target: 'claude', kind: 'shell', hasSecretArg: true }), sessionCapabilities({ provider: 'claude', sessionType: 'ssh', shellOnly: true, configId: 'cfg' } as never))?.reason).toBe('this computer only')
     expect(inapplicability(cmd({ id: 'l', target: 'partner', hasSecretArg: true }), local)).toBeNull()
     // #86: an SSH session's partner is a shell on the host now, where main sets no env var
-    expect(inapplicability(cmd({ id: 'l', target: 'partner', hasSecretArg: true }), ssh)?.reason).toContain('this PC only')
+    expect(inapplicability(cmd({ id: 'l', target: 'partner', hasSecretArg: true }), ssh)?.reason).toBe('this computer only')
+    // Command buttons v1: this computer's partner of the same tab takes it.
+    expect(inapplicability(cmd({ id: 'l', target: 'partner', hasSecretArg: true, place: 'here' }), ssh)).toBeNull()
   })
   it('a page button always applies', () => {
     expect(inapplicability(cmd({ id: 'pg', kind: 'page', pageUrl: 'http://x' }), term)).toBeNull()
@@ -121,26 +125,27 @@ describe('applicability -- computed, never stored', () => {
 })
 
 describe('chip title = menu header, one string', () => {
-  it('says kind, where it runs, scope, section and args', () => {
+  it('says kind, where it runs, scope, section and args, a word each', () => {
     const t = chipTitle(cmd({ id: 'Deploy', label: 'Deploy', target: 'partner', defaultArgs: ['-Env prod'] }), ssh, 'Deploy')
-    expect(t).toBe('Deploy — Shell line · runs in the partner shell on box · Global — every config · section Deploy · args: -Env prod (Ctrl+click to change for one run)')
+    expect(t).toBe('Deploy — Command · box · Global · Deploy · -Env prod')
+    expect(chipTitle(cmd({ id: 'Here', label: 'Here', target: 'partner', place: 'here' }), ssh)).toBe('Here — Command · This computer · Global')
+    expect(chipTitle(cmd({ id: 'Loc', label: 'Loc', target: 'partner', scope: 'config', configId: 'cfg' }), local)).toBe('Loc — Command · This computer · Session')
   })
-  it('a prompt says it is sent to the agent, the same words for every harness, and the host on SSH; a page names its url (#539)', () => {
+  it('a prompt goes to the Agent, the same words for every harness; a page names its url (2.1.3-beta.31)', () => {
     const fix = cmd({ id: 'Fix', label: 'Fix' })
-    expect(chipTitle(fix, local)).toContain('sent to the agent')
+    expect(chipTitle(fix, local)).toBe('Fix — Prompt · Agent · Global')
     expect(chipTitle(fix, codex)).toBe(chipTitle(fix, local))
-    expect(chipTitle(fix, ssh)).toContain('sent to the agent on box')
+    expect(chipTitle(fix, ssh)).toBe(chipTitle(fix, local))
     for (const caps of [local, codex, ssh]) expect(chipTitle(fix, caps)).not.toMatch(/claude|codex/i)
-    expect(chipTitle(cmd({ id: 'D', label: 'Docs', kind: 'page', pageUrl: 'https://d/' }), local)).toContain('Opens https://d/ in the browser pane')
+    expect(chipTitle(cmd({ id: 'D', label: 'Docs', kind: 'page', pageUrl: 'https://d/' }), local)).toBe('Docs — Page · https://d/ · Global')
   })
-  it('a broadcast button says it sends to every open session, or the ones you pick (#413); the same record without the option does not (#399)', () => {
+  it('a broadcast button says Send to all (#413); the same record without the option does not (#399)', () => {
     const base = { id: 'Review', label: 'Review all', kind: 'prompt', target: 'claude' } as const
     const on = chipTitle(cmd({ ...base, broadcast: true }), local)
-    expect(on).toContain('sends to every open session, or the ones you pick')
-    expect(on).toContain('sent to the agent')
-    expect(chipTitle(cmd({ ...base }), local)).not.toContain('every open session')
+    expect(on).toBe('Review all — Prompt · Agent · Global · Send to all')
+    expect(chipTitle(cmd({ ...base }), local)).not.toContain('Send to all')
     // The option on a record that is not a simple prompt does nothing, so the title says nothing.
-    expect(chipTitle(cmd({ ...base, broadcast: true, defaultArgs: ['--strict'] }), local)).not.toContain('every open session')
+    expect(chipTitle(cmd({ ...base, broadcast: true, defaultArgs: ['--strict'] }), local)).not.toContain('Send to all')
   })
   it('pinnedFirst keeps relative order within each half', () => {
     expect(pinnedFirst([cmd({ id: 'a' }), cmd({ id: 'b', pinned: true }), cmd({ id: 'c' }), cmd({ id: 'd', pinned: true })]).map((c) => c.id)).toEqual(['b', 'd', 'a', 'c'])

@@ -2,7 +2,9 @@
  * One function says what a session can do. The bar, the dialog, the Logs button
  * and the Settings page read it and nothing else -- so a Codex session is never
  * called "Claude" again, and an SSH session's partner shell is described where
- * it runs: since #86 (2.1.1) on the host, as the session is.
+ * it runs: since #86 (2.1.1) on the host, as the session is. Command buttons
+ * v1 (ADR-040, PR 2): a machine is named by its given name, never its
+ * address, and a partner button whose place is 'here' runs on this computer.
  */
 import { describe, it, expect } from 'vitest'
 import { sessionCapabilities, describeTarget, describeAgent } from '../../../src/renderer/lib/session-capabilities'
@@ -49,10 +51,10 @@ describe('sessionCapabilities', () => {
   })
 
   // #86: the partner of an SSH session is a plain shell on the session's own
-  // host (PartnerTerminalPane). It was a shell on this PC, and every label that
-  // said so becomes false; they all read this function.
-  it('SSH Claude: the main pane and the partner are both on the host, logs live on the host', () => {
-    const c = sessionCapabilities(ssh())
+  // host (PartnerTerminalPane). It was a shell on this computer, and every
+  // label that said so becomes false; they all read this function.
+  it('SSH Claude: the main pane and the partner are both on the host, logs live on the host; the words name the machine by its name', () => {
+    const c = sessionCapabilities(ssh(), 'build-box')
     expect(c.mainRunsOn).toBe('remote')
     expect(c.partnerRunsOn).toBe('remote')
     expect(c.remoteHost).toBe('build-box')
@@ -62,24 +64,37 @@ describe('sessionCapabilities', () => {
     expect(c.runsOn('partner')).toBe('remote')
     expect(describeTarget(c, 'claude')).toBe('the agent on build-box')
     expect(describeAgent(c)).toBe('the agent on build-box')
-    expect(describeTarget(c, 'partner')).toBe('the partner shell on build-box')
+    expect(describeTarget(c, 'partner')).toBe('the partner on build-box')
+    // Command buttons v1: this computer's partner of the same tab.
+    expect(c.runsOn('partner', 'here')).toBe('local')
+    expect(describeTarget(c, 'partner', 'here')).toBe('the partner on This computer')
   })
 
-  it('an SSH tab with no ssh block: its partner is a shell on this PC (PartnerTerminalPane has nothing to connect with), and the labels say so', () => {
+  it('a machine with no name read is the session\'s machine in the words, never its address', () => {
+    const c = sessionCapabilities(ssh({ sshConfig: { host: '10.1.2.3', port: 22, username: 'u' } }))
+    expect(c.machineName).toBeUndefined()
+    expect(describeAgent(c)).toBe("the agent on the session's machine")
+    expect(describeTarget(c, 'partner')).toBe("the partner on the session's machine")
+    expect(describeTarget(c, 'partner')).not.toContain('10.1.2.3')
+  })
+
+  it('an SSH tab with no ssh block: its partner is a shell on this computer (PartnerTerminalPane has nothing to connect with), and the labels say so', () => {
     const c = sessionCapabilities(ssh({ sshConfig: undefined }))
     expect(c.mainRunsOn).toBe('remote')
     expect(c.partnerRunsOn).toBe('local')
     expect(c.panesOnDifferentMachines).toBe(true)
     expect(c.runsOn('partner')).toBe('local')
-    expect(describeTarget(c, 'partner')).toBe('the partner shell (this PC)')
+    expect(describeTarget(c, 'partner')).toBe('the partner on This computer')
     expect(c.canDeliverSecret('partner')).toBe(true)
   })
 
-  it('a local session\'s partner is on this PC, as before, and its label names no machine', () => {
-    const c = sessionCapabilities(local())
+  it('a local session\'s partner is on this computer, as before, and its label names no machine', () => {
+    const c = sessionCapabilities(local(), 'build-box')
     expect(c.partnerRunsOn).toBe('local')
     expect(c.runsOn('partner')).toBe('local')
-    expect(describeTarget(c, 'partner')).toBe('the partner shell')
+    expect(c.runsOn('partner', 'here')).toBe('local')
+    expect(c.machineName).toBeUndefined()
+    expect(describeTarget(c, 'partner')).toBe('the partner')
   })
 
   it('shell-only takes precedence over ssh and codex for the logs reason, as LogsPane does', () => {
@@ -103,6 +118,12 @@ describe('sessionCapabilities', () => {
       expect(sessionCapabilities(ssh()).canDeliverSecret('partner')).toBe(false)
       expect(sessionCapabilities(ssh({ shellOnly: true })).canDeliverSecret('claude')).toBe(false)
       expect(sessionCapabilities(ssh({ shellOnly: true })).canDeliverSecret('partner')).toBe(false)
+    })
+    it('SSH, this computer\'s partner (Command buttons v1): yes, it is a shell spawned here; an unknown place never', () => {
+      expect(sessionCapabilities(ssh()).canDeliverSecret('partner', 'here')).toBe(true)
+      expect(sessionCapabilities(ssh({ shellOnly: true })).canDeliverSecret('partner', 'here')).toBe(true)
+      expect(sessionCapabilities(ssh()).canDeliverSecret('claude', 'here')).toBe(false)
+      expect(sessionCapabilities(local()).canDeliverSecret('partner', null)).toBe(false)
     })
   })
 

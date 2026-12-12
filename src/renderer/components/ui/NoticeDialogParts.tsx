@@ -81,6 +81,14 @@ export interface NdChoice<K extends string> {
   /** What it does, a few words beside it. */
   sub: string
   testId?: string
+  /** A mark at the row's end, after `sub` (the command dialog's place
+   *  marks: this computer's, or the machine's connection). */
+  mark?: React.ReactNode
+  /** Folded away: not drawn and not reached by the arrow keys (the command
+   *  dialog's session's machine row of a Session button on a tab on this
+   *  computer). */
+  folded?: boolean
+  uxId?: string
 }
 
 /**
@@ -101,8 +109,10 @@ export function NdChoices<K extends string>({ label, choices, value, onPick, dis
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
     if (disabled) return
-    const at = Math.max(0, choices.findIndex((c) => c.key === value))
-    const next = choices[(at + (e.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length]
+    const live = choices.filter((c) => !c.folded)
+    if (live.length === 0) return
+    const at = Math.max(0, live.findIndex((c) => c.key === value))
+    const next = live[(at + (e.key === 'ArrowDown' ? 1 : live.length - 1)) % live.length]
     onPick(next.key)
     const row = (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-choice="${next.key}"]`)
     row?.focus()
@@ -117,16 +127,19 @@ export function NdChoices<K extends string>({ label, choices, value, onPick, dis
             type="button"
             role="radio"
             aria-checked={on}
-            tabIndex={on ? 0 : -1}
+            aria-hidden={c.folded || undefined}
+            tabIndex={on && !c.folded ? 0 : -1}
             disabled={disabled}
             className="nd-row focus-ring"
             onClick={() => onPick(c.key)}
             data-choice={c.key}
+            data-folded={c.folded ? '' : undefined}
             data-testid={c.testId}
+            data-ux-id={c.uxId}
           >
             <span className="nd-ring" aria-hidden="true" />
             <span className="nd-row-n">{c.name}</span>
-            <span className="nd-row-s">{c.sub}</span>
+            <span className="nd-row-s">{c.sub}{c.mark}</span>
           </button>
         )
       })}

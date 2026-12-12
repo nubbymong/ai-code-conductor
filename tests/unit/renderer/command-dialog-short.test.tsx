@@ -1,0 +1,324 @@
+// @vitest-environment jsdom
+/**
+ * The short button dialog (Command buttons v1, approved 2026-12-11, canvas
+ * b02fbd20; ADR-040, PR 2), as drawn:
+ *
+ *   head      New button / Edit button, and the chip itself as the preview
+ *   kind      one switch, Prompt / Command / Page; a new button opens on Command
+ *   fields    Label, then the kind's own field (Prompt, Command or Page)
+ *   where     Prompt: Agent. Page: none. Command on a far tab: the machine by
+ *             its name, then This computer. Command on a tab on this computer:
+ *             This computer, the session's machine folded unless Global
+ *   More      closed at open: Icon, Colour, Section, Shows in, Arguments,
+ *             Secret (command; this computer only), Send to all (prompt;
+ *             Global only), Page watch
+ *   footer    Cancel, Create / Save; Escape closes
+ *
+ * And the no-fluff rule: no sentence anywhere in it. A text node is a name or
+ * a state of one to three words; only a refusal the shared rules write (a
+ * secret value or a page the app cannot take) says more, in one line.
+ */
+import React from 'react'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
+import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+
+const store = vi.hoisted(() => ({ sections: [] as unknown[], addSection: vi.fn(), clearReview: vi.fn() }))
+vi.mock('../../../src/renderer/stores/commandStore', () => ({
+  useCommandStore: () => ({ sections: store.sections, addSection: store.addSection, clearReview: store.clearReview }),
+}))
+vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => 'test-id' }))
+
+const { default: CommandDialog } = await import('../../../src/renderer/components/CommandDialog')
+const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
+
+const near = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
+const far = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', sshConfig: { host: '192.0.2.9' } } as never, 'pi5')
+const farTerm = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', shellOnly: true, sshConfig: { host: '192.0.2.9' } } as never, 'pi5')
+
+let container: HTMLDivElement
+let root: Root
+beforeEach(() => {
+  container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+  store.sections = []
+})
+afterEach(() => { act(() => { root.unmount() }); container.remove() })
+
+const q = <T extends Element = HTMLElement>(sel: string) => container.querySelector(sel) as T | null
+const byTest = <T extends Element = HTMLElement>(id: string) => q<T>(`[data-testid="${id}"]`)
+function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+  Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value)
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+}
+function render(props: Record<string, unknown>) {
+  const onConfirm = vi.fn()
+  const onCancel = vi.fn()
+  act(() => { root.render(React.createElement(CommandDialog, { onConfirm, onCancel, configId: 'cfg', ...props } as never)) })
+  return { onConfirm, onCancel }
+}
+const click = (id: string) => act(() => { byTest(id)!.click() })
+const fill = (label: string, text: string) => act(() => { type(byTest<HTMLInputElement>('command-label')!, label); type(byTest<HTMLTextAreaElement>('command-text')!, text) })
+const submit = () => act(() => { byTest<HTMLButtonElement>('command-submit')!.click() })
+/** The rows of Where it runs that show, by key. */
+const rows = () => Array.from(container.querySelectorAll('[data-testid="command-runs-in"] [role="radio"]:not([data-folded])')).map((r) => r.getAttribute('data-choice'))
+const rowName = (key: string) => q(`[data-testid="command-where-${key}"] .nd-row-n`)!.textContent
+const checked = () => q('[data-testid="command-runs-in"] [aria-checked="true"]')?.getAttribute('data-choice') ?? null
+
+describe('the head, the kind switch and the fields', () => {
+  it('New button, the chip as preview, one switch of three opening on Command, Label then Command', () => {
+    render({ capabilities: near })
+    expect(byTest('command-dialog-title')!.textContent).toBe('New button')
+    expect(q('[data-testid="command-preview"] [data-testid="command-chip"]')).not.toBeNull()
+    expect(byTest('command-field-kind')!.getAttribute('role')).toBe('radiogroup')
+    expect(Array.from(byTest('command-field-kind')!.querySelectorAll('[role="radio"]')).map((r) => r.textContent)).toEqual(['Prompt', 'Command', 'Page'])
+    expect(byTest('command-kind-shell')!.getAttribute('aria-checked')).toBe('true')
+    const names = Array.from(container.querySelectorAll('.cb-form > .cb-field > .cb-lab')).map((l) => l.textContent)
+    expect(names).toEqual(['Label', 'Command', 'Where it runs'])
+  })
+
+  it('Prompt and Page change the second field\'s name and placeholder; Page has no Where it runs', () => {
+    render({ capabilities: near })
+    click('command-kind-prompt')
+    expect(byTest('command-text-name')!.textContent).toBe('Prompt')
+    expect(byTest('command-text')!.getAttribute('placeholder')).toBe('Review the diff')
+    click('command-kind-page')
+    expect(byTest('command-page-url')!.getAttribute('placeholder')).toBe('https://')
+    expect(byTest('command-field-runs')).toBeNull()
+  })
+
+  it('More is closed at open, and opens in place', () => {
+    render({ capabilities: near })
+    expect(byTest('command-more')!.getAttribute('aria-expanded')).toBe('false')
+    expect(byTest('command-more-fold')!.hasAttribute('data-open')).toBe(false)
+    click('command-more')
+    expect(byTest('command-more')!.getAttribute('aria-expanded')).toBe('true')
+    expect(byTest('command-more-fold')!.hasAttribute('data-open')).toBe(true)
+    const names = Array.from(container.querySelectorAll('[data-testid="command-more-fold"] .cb-mrow-n')).map((n) => n.textContent)
+    expect(names).toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Arguments', 'Secret', 'Page watch'])
+    click('command-kind-prompt')
+    expect(Array.from(container.querySelectorAll('[data-testid="command-more-fold"] .cb-mrow-n')).map((n) => n.textContent))
+      .toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Arguments', 'Send to all', 'Page watch'])
+  })
+
+  it('Edit button and Save on an edit', () => {
+    render({ capabilities: near, initial: { id: 'x', label: 'Old', prompt: 'dir', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell' } })
+    expect(byTest('command-dialog-title')!.textContent).toBe('Edit button')
+    expect(byTest('command-submit')!.textContent).toBe('Save')
+    expect(byTest('command-cancel')!.textContent).toBe('Cancel')
+  })
+})
+
+describe('Where it runs, per case, and what it stores', () => {
+  it('a prompt: Agent; stored prompt to the agent, no place', () => {
+    const { onConfirm } = render({ capabilities: far })
+    click('command-kind-prompt')
+    expect(rows()).toEqual(['agent'])
+    expect(rowName('agent')).toBe('Agent')
+    fill('Fix', 'fix it'); submit()
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ kind: 'prompt', target: 'claude' })
+    expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
+  })
+
+  it('a command on a far tab: the machine, then This computer; stored partner, place absent or here', () => {
+    const { onConfirm } = render({ capabilities: far })
+    expect(rows()).toEqual(['session', 'here'])
+    expect(rowName('session')).toBe('pi5')
+    expect(rowName('here')).toBe('This computer')
+    expect(checked()).toBe('session')
+    fill('Up', 'uptime'); submit()
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ kind: 'shell', target: 'partner' })
+    expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
+    click('command-where-here'); submit()
+    expect(onConfirm.mock.calls[1][0]).toMatchObject({ kind: 'shell', target: 'partner', place: 'here' })
+  })
+
+  it('a command on a tab on this computer: This computer; the session\'s machine folded unless Global', () => {
+    render({ capabilities: near })
+    expect(rows()).toEqual(['here'])
+    expect(checked()).toBe('here')
+    expect(byTest('command-where-session')!.hasAttribute('data-folded')).toBe(true)
+    click('command-scope-global')
+    expect(rows()).toEqual(['session', 'here'])
+    expect(rowName('session')).toBe("Session's machine")
+  })
+
+  it('a terminal-only tab offers This terminal first; stored to the main pane, no place', () => {
+    const { onConfirm } = render({ capabilities: farTerm })
+    expect(rows()).toEqual(['terminal', 'session', 'here'])
+    expect(rowName('terminal')).toBe('This terminal')
+    fill('Ls', 'ls'); submit()
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ kind: 'shell', target: 'claude' })
+    expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
+  })
+
+  it('a Session button edited on a tab on this computer keeps its place, whichever it holds', () => {
+    const { onConfirm } = render({ capabilities: near, initial: { id: 'h', label: 'H', prompt: 'x', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', place: 'here' } })
+    expect(checked()).toBe('here')
+    click('command-where-here')
+    submit()
+    expect(onConfirm.mock.calls[0][0].place).toBe('here')
+    act(() => { root.unmount() }); root = createRoot(container)
+    const second = render({ capabilities: near, initial: { id: 's', label: 'S', prompt: 'x', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell' } })
+    expect(checked()).toBe('here')
+    click('command-where-here')
+    submit()
+    expect(second.onConfirm.mock.calls[0][0].place).toBeUndefined()
+  })
+
+  it('an edit shows its stored place on a far tab', () => {
+    render({ capabilities: far, initial: { id: 'h', label: 'H', prompt: 'x', scope: 'global', target: 'partner', kind: 'shell', place: 'here' } })
+    expect(checked()).toBe('here')
+    act(() => { root.unmount() }); root = createRoot(container)
+    render({ capabilities: far, initial: { id: 's', label: 'S', prompt: 'x', scope: 'global', target: 'partner', kind: 'shell' } })
+    expect(checked()).toBe('session')
+  })
+
+  it('a place this build does not know is no row chosen, and the button cannot be saved until one is', () => {
+    const { onConfirm } = render({ capabilities: far, initial: { id: 'u', label: 'U', prompt: 'x', scope: 'global', target: 'partner', kind: 'shell', place: 'mars' } })
+    expect(checked()).toBeNull()
+    expect(byTest<HTMLButtonElement>('command-submit')!.disabled).toBe(true)
+    click('command-where-here')
+    submit()
+    expect(onConfirm.mock.calls[0][0].place).toBe('here')
+  })
+})
+
+describe('Secret and Send to all', () => {
+  it('a secret is unavailable on the machine, "this computer only"; picking the machine turns it off', () => {
+    render({ capabilities: far })
+    expect(byTest<HTMLInputElement>('command-secret-toggle')!.disabled).toBe(true)
+    expect(byTest('command-secret-unavailable')!.textContent).toBe('this computer only')
+    click('command-where-here')
+    expect(byTest<HTMLInputElement>('command-secret-toggle')!.disabled).toBe(false)
+    act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
+    expect(byTest<HTMLInputElement>('command-secret-toggle')!.checked).toBe(true)
+    click('command-where-session')
+    expect(byTest<HTMLInputElement>('command-secret-toggle')!.checked).toBe(false)
+  })
+
+  it('a Global or session\'s-machine button made on a tab on this computer can still hold a secret', () => {
+    render({ capabilities: near, presetScope: 'global' })
+    expect(checked()).toBe('session')
+    expect(byTest<HTMLInputElement>('command-secret-toggle')!.disabled).toBe(false)
+    expect(byTest('command-secret-unavailable')).toBeNull()
+  })
+
+  it('Send to all on a Session prompt: "Global only"', () => {
+    render({ capabilities: near })
+    click('command-kind-prompt')
+    expect(byTest<HTMLInputElement>('command-broadcast-toggle')!.disabled).toBe(true)
+    expect(byTest('command-broadcast-hint')!.textContent).toBe('Global only')
+    click('command-scope-global')
+    expect(byTest<HTMLInputElement>('command-broadcast-toggle')!.disabled).toBe(false)
+    expect(byTest('command-broadcast-hint')).toBeNull()
+  })
+})
+
+describe('the footer and Escape', () => {
+  it('Escape closes; Cancel closes', () => {
+    const { onCancel } = render({ capabilities: near })
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    click('command-cancel')
+    expect(onCancel).toHaveBeenCalledTimes(2)
+  })
+
+  it('Add on a tab with a config opens on Session', () => {
+    render({ capabilities: near })
+    expect(byTest('command-scope-config')!.getAttribute('aria-checked')).toBe('true')
+  })
+})
+
+describe('no sentence in the dialog (the no-fluff rule)', () => {
+  /** The refusals the shared rules write, in one line each: the only text
+   *  allowed past three words. */
+  const REFUSALS = ['command-secret-problem', 'command-secret-placement-problem', 'command-page-error']
+  /** A user's own text (a label, a section name, an argument) is theirs. */
+  const USER_TEXT = ['.cb-arg', 'option', '[data-testid="command-chip-label"]']
+  function longTextNodes(): string[] {
+    const out: string[] = []
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement!
+      if (REFUSALS.some((id) => el.closest(`[data-testid="${id}"]`))) continue
+      if (USER_TEXT.some((sel) => el.closest(sel))) continue
+      const words = (n.textContent ?? '').trim().split(/\s+/).filter(Boolean)
+      if (words.length > 3) out.push(n.textContent!.trim())
+    }
+    return out
+  }
+  /** Also a title or an aria-label is not a sentence, but a hover may give a
+   *  refusal its full reason. */
+  const states: Array<[string, () => void]> = [
+    ['a new command on a far tab, More open', () => { render({ capabilities: far }); click('command-more') }],
+    ['a new command on a tab on this computer, Global, secret and watch on', () => {
+      render({ capabilities: near, presetScope: 'global' }); click('command-more')
+      act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
+      act(() => { byTest<HTMLInputElement>('command-watch-toggle')!.click() })
+      click('command-arg-add')
+    }],
+    ['a Session prompt, Send to all refused', () => { render({ capabilities: near }); click('command-kind-prompt'); click('command-more') }],
+    ['a page, with the new section field open', () => {
+      render({ capabilities: near }); click('command-kind-page'); click('command-more')
+      const select = byTest<HTMLSelectElement>('command-section')!
+      act(() => { Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, '__new__'); select.dispatchEvent(new Event('change', { bubbles: true })) })
+    }],
+    ['an edit with every review reason and a secret that will be dropped', () => {
+      render({ capabilities: farTerm, initial: { id: 'r', label: 'R', prompt: 'x', scope: 'global', target: 'claude', kind: 'shell', hasSecretArg: true, defaultArgs: ['-T', '{secret}'], needsReview: ['secret-like-arg', 'prompt-inert-on-shell-configs', 'section-dissolved', 'ssh-partner-is-local'] } })
+      click('command-kind-prompt')
+      click('command-more')
+    }],
+    ['a watch address refused', () => {
+      render({ capabilities: near }); fill('Dev', 'npm run dev')
+      act(() => { byTest<HTMLInputElement>('command-watch-toggle')!.click() })
+      act(() => { type(byTest<HTMLInputElement>('command-watch-url')!, 'ftp://x') })
+      submit()
+    }],
+  ]
+  for (const [name, arrange] of states) {
+    it(`no text node over three words: ${name}`, () => {
+      arrange()
+      expect(container.textContent!.length).toBeGreaterThan(0)
+      expect(longTextNodes()).toEqual([])
+    })
+  }
+
+  it('the guard can fail: a sentence is caught', () => {
+    render({ capabilities: near })
+    const p = document.createElement('p')
+    p.textContent = 'This button runs on the machine'
+    byTest('command-field-runs')!.appendChild(p)
+    expect(longTextNodes()).toEqual(['This button runs on the machine'])
+  })
+})
+
+describe('"this PC" is said nowhere', () => {
+  // Command buttons v1: the place words are This computer and the machine's
+  // name. The files this change edits say neither "this PC" nor "this pc".
+  const EDITED = [
+    'src/renderer/lib/command-place.ts',
+    'src/renderer/lib/session-capabilities.ts',
+    'src/renderer/lib/command-upgrade.ts',
+    'src/renderer/stores/commandStore.ts',
+    'src/renderer/components/CommandBar.tsx',
+    'src/renderer/components/CommandDialog.tsx',
+    'src/renderer/components/command-bar/chips.tsx',
+    'src/renderer/components/command-bar/layout.ts',
+    'src/renderer/components/settings/CustomCommandsTab.tsx',
+    'src/renderer/components/ui/NoticeDialogParts.tsx',
+    'src/renderer/tips-library.ts',
+    'src/renderer/training-steps.ts',
+    'src/renderer/onboarding/CommandBarStep.tsx',
+  ]
+  for (const f of EDITED) {
+    it(f, () => {
+      const text = readFileSync(resolve(__dirname, '../../..', f), 'utf8')
+      expect(text).not.toMatch(/this PC/i)
+    })
+  }
+})
