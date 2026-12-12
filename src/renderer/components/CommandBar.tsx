@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useCommandStore, CustomCommand, CommandSection } from '../stores/commandStore'
 import { bandMembers, type CommandBand } from '../lib/command-bands'
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { sshMappedProfileId } from '../utils/sessionLaunch'
 import { useCommandBarStore, type CoreToolId, type CommandBarOverflow, type HiddenCoreTools } from '../stores/commandBarStore'
@@ -132,12 +132,23 @@ function promptButtonNote(result: PromptButtonResult): string | null {
 const NOT_SENT_AGAIN: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['session-gone', 'refused-text', 'too-tall', 'not-drawn'])
 
 /** #86: the SSH partner connections that have reported their shell, as the
- *  partner's PTY id -> its session's createdAt (a Restart or Retry bumps it,
- *  and that is a new connection). Kept outside the component because App
+ *  partner's PTY id -> its connection's key (the session's createdAt and the
+ *  machine's partner's own restart count, partnerConnectionKey: a Restart or
+ *  Retry of that partner moves one of them, and that is a new connection).
+ *  Kept outside the component because App
  *  remounts the bar on every tab switch, and main's state cannot say whether
  *  a 'claude-running' partner reached its shell first. One small entry per
  *  partner id, overwritten by its next connection. */
 const partnersAtShell = new Map<string, string>()
+
+/** The key of the session's machine's partner connection: the session's
+ *  createdAt (a Restart of the session) and that partner's own restart count
+ *  (a Restart or Retry of the partner alone moves partnerGeneration, not
+ *  createdAt, Command buttons v1). This computer's partner of a session on
+ *  another machine (herePartnerGeneration) is another terminal and not in it. */
+function partnerConnectionKey(session: Pick<Session, 'createdAt' | 'partnerGeneration'> | undefined): string {
+  return `${session?.createdAt ?? ''}/${session?.partnerGeneration ?? 0}`
+}
 
 /** 2.1.3-beta.26 (planning #485, review fix round): the bar's own word for a
  *  partner whose start through the session helper started nothing (main's
@@ -383,10 +394,14 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // ids. Any push other than the shell or that latch drops it (fail closed).
   // A partner that reports 'claude-running' before its shell (a banner, MOTD
   // or rc output with a rounded box) is never typed into: the note says to
-  // type the command in the partner view. The connection is the session record's
-  // createdAt: a Restart or Retry gives the partner a new connection, and main
-  // does not announce its 'connecting'. A ref for the state: it is read only
-  // at a press, for the note.
+  // type the command in the partner view. The connection is the session
+  // record's createdAt and the machine's partner's own restart count
+  // (partnerGeneration, partnerConnectionKey): a Restart of the session moves
+  // the first, a Restart or Retry of the partner alone moves the second, and
+  // either gives the partner a new connection that main does not announce as
+  // 'connecting'. This computer's partner has a count of its own
+  // (herePartnerGeneration) and is no part of this key. A ref for the state:
+  // it is read only at a press, for the note.
   //
   // 2.1.3-beta.26 (planning #485): a partner through the session helper on
   // its machine reports SSH_THROUGH_HELPER instead, at its start, and never
@@ -399,8 +414,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // one is no shell, and a press says so (PARTNER_NOTHING_STARTED).
   const partnerRemote = caps.partnerRunsOn === 'remote'
   const partnerFlowState = useRef<string>('connecting')
-  const sessionCreatedAt = session?.createdAt
-  const partnerConnection = String(sessionCreatedAt ?? '')
+  const partnerConnection = partnerConnectionKey(session)
   useEffect(() => {
     partnerFlowState.current = 'connecting'
     const ssh = window.electronAPI?.ssh
