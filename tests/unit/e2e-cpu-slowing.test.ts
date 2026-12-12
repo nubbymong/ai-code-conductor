@@ -43,6 +43,11 @@
  *
  * Lane SNAPD12C (the independent check of that merge, two test-only NITs):
  *
+ *  - the look after a red overlay wait is cut to the time the test has left
+ *    (redWaitLookOnMs): after a red in the pictures stage of a 30 s press test the
+ *    look (5 s), the read of a check still running (2 s) and the two evidence reads
+ *    (2 s each) could pass the test's own timeout, and Playwright would report only
+ *    "Test timeout of 30000ms exceeded", the evidence and the wait's own error lost;
  *  - a step back lands only where no rate was read in [the step back, the rate that
  *    overshot): the ceiling cut makes 60 over 1.5 (40) fall under the 45 that read
  *    short (target 4: 8 under the 9).
@@ -53,8 +58,9 @@ import { describe, it, expect } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import {
-  RED_WAIT_LOOK_ON_MS, SLOWING_CEILING, SLOWING_OVERSHOOT, SLOWING_RAISE, SLOWING_REACH, SLOWING_STEP_BACK, WAIT_SCALE_CAP, WAIT_SCALE_FROM,
-  isFallbackLine, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, scaledWaitMs, slowingCeiling, slowingFactor, slowingNeeded,
+  RED_WAIT_LOOK_ON_MS, RED_WAIT_MARGIN_MS, RED_WAIT_READS, RED_WAIT_READ_MS, RED_WAIT_RESERVE_MS, SLOWING_CEILING, SLOWING_OVERSHOOT, SLOWING_RAISE,
+  SLOWING_REACH, SLOWING_STEP_BACK, WAIT_SCALE_CAP, WAIT_SCALE_FROM,
+  isFallbackLine, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, redWaitLookOnMs, scaledWaitMs, slowingCeiling, slowingFactor, slowingNeeded,
   slowingOvershoot, slowingStepBack, unreachedLine,
   type RedOverlayWait, type SlowingDecision, type SlowingTry,
 } from '../e2e/helpers/cpu-slowing'
@@ -619,6 +625,73 @@ describe('overlayWaitOutcome: what a red overlay wait came to, from main\'s line
   })
 })
 
+describe('redWaitLookOnMs: the look after a red overlay wait is cut to the time the test has left', () => {
+  /** The press tests' bound (the spec's PRESS_TEST_MS) and the wait each of their two overlay waits has (OVERLAY_MS). */
+  const PRESS_TEST_MS = 30_000
+  const WAIT_MS = 10_000
+
+  it('keeps back three reads of 2 s and 1 s, the look being the most that is spent beyond them', () => {
+    expect(RED_WAIT_READ_MS).toBe(2_000)
+    expect(RED_WAIT_READS).toBe(3)
+    expect(RED_WAIT_MARGIN_MS).toBe(1_000)
+    expect(RED_WAIT_RESERVE_MS).toBe(7_000)
+  })
+
+  it('gives the whole 5 s look when the test has it, the reads and the margin left (12 s)', () => {
+    expect(redWaitLookOnMs(PRESS_TEST_MS, 0)).toBe(RED_WAIT_LOOK_ON_MS)
+    expect(redWaitLookOnMs(PRESS_TEST_MS, 18_000)).toBe(RED_WAIT_LOOK_ON_MS)
+    expect(redWaitLookOnMs(PRESS_TEST_MS, 17_999)).toBe(RED_WAIT_LOOK_ON_MS)
+  })
+
+  it('cuts the look to what is left after the reads and the margin, a ms at a time', () => {
+    expect(redWaitLookOnMs(PRESS_TEST_MS, 18_001)).toBe(4_999)
+    expect(redWaitLookOnMs(PRESS_TEST_MS, 20_100)).toBe(2_900)
+    expect(redWaitLookOnMs(PRESS_TEST_MS, 22_999)).toBe(1)
+  })
+
+  it('skips the look, and only reads, when 7 s or less is left, or the time is used up', () => {
+    expect(redWaitLookOnMs(PRESS_TEST_MS, 23_000)).toBe(0)
+    expect(redWaitLookOnMs(PRESS_TEST_MS, 23_001)).toBe(0)
+    expect(redWaitLookOnMs(PRESS_TEST_MS, 29_999)).toBe(0)
+    expect(redWaitLookOnMs(PRESS_TEST_MS, 30_000)).toBe(0)
+    expect(redWaitLookOnMs(PRESS_TEST_MS, 45_000)).toBe(0)
+  })
+
+  it('a press test: a red in the pages stage (after one wait) keeps the whole look, one in the pictures stage (after two) a look of what is left', () => {
+    expect(redWaitLookOnMs(PRESS_TEST_MS, WAIT_MS + 100)).toBe(RED_WAIT_LOOK_ON_MS)
+    // The pages came, and a page's picture ran out its own 10 s: 9.9 s of the test is left, and the whole look (5 s) and the reads (3 x 2 s) are 11 s.
+    const left = PRESS_TEST_MS - (2 * WAIT_MS + 100)
+    expect(left).toBe(9_900)
+    expect(RED_WAIT_LOOK_ON_MS + RED_WAIT_READS * RED_WAIT_READ_MS).toBeGreaterThan(left)
+    expect(redWaitLookOnMs(PRESS_TEST_MS, 2 * WAIT_MS + 100)).toBe(2_900)
+  })
+
+  it('never lets the look, the three reads and the margin pass the time left, and never gives more than 5 s or less than 0, in whole ms', () => {
+    for (const timeout of [PRESS_TEST_MS, 90_000, 600_000]) {
+      for (let elapsed = 0; elapsed <= timeout + 5_000; elapsed += 137) {
+        const look = redWaitLookOnMs(timeout, elapsed)
+        const left = timeout - elapsed
+        expect(Number.isInteger(look), `${timeout} - ${elapsed}`).toBe(true)
+        expect(look).toBeGreaterThanOrEqual(0)
+        expect(look).toBeLessThanOrEqual(RED_WAIT_LOOK_ON_MS)
+        if (left >= RED_WAIT_RESERVE_MS) expect(look + RED_WAIT_RESERVE_MS, `${timeout} - ${elapsed}`).toBeLessThanOrEqual(left)
+        else expect(look, `${timeout} - ${elapsed}`).toBe(0)
+      }
+    }
+  })
+
+  it('keeps the whole look for a test that has no timeout (0, as Playwright sets it), and when the time is not known', () => {
+    expect(redWaitLookOnMs(0, 600_000)).toBe(RED_WAIT_LOOK_ON_MS)
+    expect(redWaitLookOnMs(Number.NaN, 0)).toBe(RED_WAIT_LOOK_ON_MS)
+    expect(redWaitLookOnMs(PRESS_TEST_MS, Number.NaN)).toBe(RED_WAIT_LOOK_ON_MS)
+    expect(redWaitLookOnMs(Number.POSITIVE_INFINITY, 10_000)).toBe(RED_WAIT_LOOK_ON_MS)
+  })
+
+  it('a long test (D12\'s: 3 parts, 3 runs and 2 answers of 30 s each, and a minute) keeps the whole look', () => {
+    expect(redWaitLookOnMs(3 * 3 * 2 * PRESS_TEST_MS + 60_000, 400_000)).toBe(RED_WAIT_LOOK_ON_MS)
+  })
+})
+
 describe('overlayWaitLine: the first line of a red overlay wait\'s error', () => {
   const red = (over: Partial<RedOverlayWait>): RedOverlayWait => ({
     label: 'x20-rectangle-3', stage: 'pages', waitMs: 27_020, waitedMs: 27_034, lookOnMs: RED_WAIT_LOOK_ON_MS, seenAfterMs: null, lines: [], ...over,
@@ -656,6 +729,19 @@ describe('overlayWaitLine: the first line of a red overlay wait\'s error', () =>
     )
   })
 
+  it('says so when the look was skipped (the test had no time left for it), and not that it saw nothing in 0 ms', () => {
+    expect(overlayWaitLine(red({ lookOnMs: 0 }))).toBe(
+      'x20-rectangle-3: no overlay page for each display within 27020 ms (waited 27034 ms): lost, main wrote no [snap] or [screenshot] line since the press (no look after the wait: the test had no time left for it)',
+    )
+    expect(overlayWaitLine(red({ lookOnMs: 0, lines: [MAIN.ready] }))).toBe(
+      `x20-rectangle-3: no overlay page for each display within 27020 ms (waited 27034 ms): unseen, main says its pages were ready and the test did not see them up (no look after the wait: the test had no time left for it): ${MAIN.ready}`,
+    )
+    expect(overlayWaitLine(red({ lookOnMs: 2_900, lines: [MAIN.ready] }))).toMatch(/did not see them up in the 2900 ms after the wait: /)
+    // The outcomes that need no look read the same.
+    expect(overlayWaitLine(red({ lookOnMs: 0, lines: [MAIN.helperLate] }))).toMatch(/: fallback, main gave the press to the previous Snap/)
+    expect(overlayWaitLine(red({ lookOnMs: 0, lines: [MAIN.noDesktop] }))).toMatch(/: other, main: /)
+  })
+
   it('names the picture wait when the pages came and a picture did not', () => {
     expect(overlayWaitLine(red({ stage: 'pictures' }))).toMatch(/^x20-rectangle-3: an overlay page without its picture within 27020 ms \(waited 27034 ms\): lost, /)
   })
@@ -678,7 +764,8 @@ describe('the spec says what a red overlay wait came to, and its waits keep thei
 
   it('imports the rule from the helper', () => {
     expect(spec).toMatch(/import \{[^}]*\boverlayWaitLine\b[^}]*\} from '\.\/helpers\/cpu-slowing'/)
-    expect(spec).toMatch(/import \{[^}]*\bRED_WAIT_LOOK_ON_MS\b[^}]*\} from '\.\/helpers\/cpu-slowing'/)
+    expect(spec).toMatch(/import \{[^}]*\bredWaitLookOnMs\b[^}]*\} from '\.\/helpers\/cpu-slowing'/)
+    expect(spec).toMatch(/import \{[^}]*\bRED_WAIT_READ_MS\b[^}]*\} from '\.\/helpers\/cpu-slowing'/)
   })
 
   it('wraps pressNew\'s two overlay waits, and throws what overlayWaitFailed found', () => {
@@ -702,12 +789,33 @@ describe('the spec says what a red overlay wait came to, and its waits keep thei
     expect(failedOf()).not.toMatch(/timeout: /)
   })
 
-  it('reads main\'s [snap] and [screenshot] lines since the press, after a look of RED_WAIT_LOOK_ON_MS', () => {
+  it('reads main\'s [snap] and [screenshot] lines since the press, after a look cut to the time the test has left', () => {
     const failed = failedOf()
     expect(failed).toContain("linesSince(a.from, '[snap]')")
     expect(failed).toContain("linesSince(a.from, '[screenshot]')")
-    expect(failed).toContain('RED_WAIT_LOOK_ON_MS')
-    expect(failed.indexOf('RED_WAIT_LOOK_ON_MS')).toBeLessThan(failed.indexOf("linesSince(a.from, '[snap]')"))
+    expect(failed).toContain('const lookOnMs = redWaitLookOnMs(test.info().timeout, Date.now() - testStartMs)')
+    expect(failed.indexOf('const lookOnMs = ')).toBeLessThan(failed.indexOf('while (performance.now() - ended < lookOnMs)'))
+    expect(failed.indexOf('while (performance.now() - ended < lookOnMs)')).toBeLessThan(failed.indexOf("linesSince(a.from, '[snap]')"))
+  })
+
+  it('looks no longer than redWaitLookOnMs says, not the whole RED_WAIT_LOOK_ON_MS, and records and names the look it made', () => {
+    const failed = failedOf()
+    expect(failed).not.toContain('RED_WAIT_LOOK_ON_MS')
+    expect(failed.match(/waitedMs, lookOnMs, seenAfterMs/g)).toHaveLength(2)
+    expect(spec).not.toMatch(/import \{[^}]*\bRED_WAIT_LOOK_ON_MS\b[^}]*\} from '\.\/helpers\/cpu-slowing'/)
+  })
+
+  it('knows when the test began (its beforeEach hook), for the time the test has left', () => {
+    expect(spec).toMatch(/^let testStartMs = Date\.now\(\)$/m)
+    expect(spec).toMatch(/^test\.beforeEach\(\(\) => \{ testStartMs = Date\.now\(\) \}\)$/m)
+    expect(spec.indexOf('test.beforeEach(() => { testStartMs')).toBeLessThan(spec.indexOf("test.describe('Snap on Windows'"))
+  })
+
+  it('bounds each of its three reads by the helper\'s RED_WAIT_READ_MS, as many as the helper keeps time for, and holds no bound of its own', () => {
+    const failed = failedOf()
+    expect(failed.match(/\bwithin\(/g)).toHaveLength(RED_WAIT_READS)
+    expect(failed.match(/RED_WAIT_READ_MS/g)).toHaveLength(RED_WAIT_READS)
+    expect(spec).not.toContain('const RED_WAIT_READ_MS')
   })
 
   it('reads the windows Playwright knows (a previous Snap\'s window would show) and every page main holds', () => {
