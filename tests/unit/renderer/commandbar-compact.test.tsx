@@ -178,13 +178,20 @@ describe('the switch: Compact, in the bar\'s own menu', () => {
     expect(item, 'the Compact item').not.toBeNull()
     expect(item!.getAttribute('role')).toBe('menuitemcheckbox')
     expect(item!.getAttribute('aria-checked')).toBe('false')
-    expect(item!.textContent).toContain('Compact')
+    expect(byTestId('menu-tick', item!)!.style.opacity, 'its tick is drawn and unseen').toBe('0')
     const order = Array.from(menu.querySelectorAll<HTMLElement>('[data-testid]')).map((e) => e.dataset.testid)
     expect(order.indexOf('bar-overflow-wrap2')).toBeLessThan(order.indexOf('bar-compact'))
     expect(order.indexOf('bar-compact')).toBeLessThan(order.indexOf('bar-show-hidden'))
     click(item)
     expect(barFns.setCompact).toHaveBeenCalledWith(true)
     expect(byTestId('bar-menu')).toBeNull()
+  })
+
+  it('is named Compact view, as the sidebar\'s own switch is: the status strip\'s Compact compacts the conversation', () => {
+    COMMANDS = globals(2)
+    render()
+    rightClick(byTestId('command-bar'))
+    expect(byTestId('bar-compact')!.textContent).toBe('Compact view')
   })
 
   it('ticked while on; a press turns it off', () => {
@@ -194,6 +201,7 @@ describe('the switch: Compact, in the bar\'s own menu', () => {
     rightClick(byTestId('command-bar'))
     const item = byTestId('bar-compact')!
     expect(item.getAttribute('aria-checked')).toBe('true')
+    expect(byTestId('menu-tick', item)!.style.opacity, 'its tick is seen').toBe('1')
     click(item)
     expect(barFns.setCompact).toHaveBeenCalledWith(false)
   })
@@ -309,9 +317,24 @@ describe('Compact on: the marks that matter stay, in the corners', () => {
     const all = byTestId('command-corner-all', c)!
     expect(all, 'the all-sessions mark').not.toBeNull()
     expect(all.getAttribute('data-corner')).toBe('top-left')
-    expect(all.getAttribute('aria-label')).toBe(BROADCAST_PILL_LABEL)
     expect(byTestId('command-broadcast-pill', c)).toBeNull()
     expect(c.textContent).not.toContain('all')
+  })
+
+  it('the all-sessions mark keeps its meaning: the chip\'s hover says it after the name, and it is the description a screen reader gets, since a button\'s children are not read', () => {
+    const c = drawChip({ id: 'a', label: 'Review all', prompt: 'review', scope: 'global', kind: 'prompt', target: 'claude', broadcast: true }, near)
+    expect(c.getAttribute('aria-label')).toBe('Review all')
+    expect(c.getAttribute('title')).toBe(`Review all · ${BROADCAST_PILL_LABEL}`)
+    // The mark is drawn, not spoken: a name of its own would be markup nothing reads.
+    const all = byTestId('command-corner-all', c)!
+    expect(all.getAttribute('aria-hidden')).toBe('true')
+    expect(all.hasAttribute('role')).toBe(false)
+    expect(all.hasAttribute('aria-label')).toBe(false)
+  })
+
+  it('a button that does not send to every session has no such words in its hover', () => {
+    const c = drawChip({ id: 'p', label: 'Lint', prompt: 'npm run lint', scope: 'global', kind: 'shell', target: 'partner' }, near)
+    expect(c.getAttribute('title')).not.toContain(BROADCAST_PILL_LABEL)
   })
 
   it('a plain button on a tab on this computer has no corner marks, and no place in its hover', () => {
