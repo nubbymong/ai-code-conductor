@@ -768,15 +768,25 @@ export function tabFact(id: string, provider: ProviderId, fact: string): unknown
   return records.get(id)?.tab?.get(provider)?.get(fact)
 }
 
-/** The tab's fact of `provider` goes; the record goes when nothing else holds it. */
-export function dropTabFact(id: string, provider: ProviderId, fact: string): void {
+/** The tab's fact of `provider` goes, with its place in its fact's order; the value it let go of, undefined when the
+ *  tab held none. `settleAfter`: the record goes too when nothing else holds it (the one difference between the two
+ *  doors below). */
+function letGoTabFact(id: string, provider: ProviderId, fact: string, settleAfter: boolean): unknown {
   tabOrders.get(orderKey(provider, fact))?.delete(id)
   const r = records.get(id)
   const slot = r?.tab?.get(provider)
-  if (!r || !slot?.delete(fact)) return
+  if (!r || !slot || !slot.has(fact)) return undefined
+  const value = slot.get(fact)
+  slot.delete(fact)
   if (slot.size === 0) r.tab!.delete(provider)
   if (r.tab!.size === 0) r.tab = null
-  settle(r)
+  if (settleAfter) settle(r)
+  return value
+}
+
+/** The tab's fact of `provider` goes; the record goes when nothing else holds it. */
+export function dropTabFact(id: string, provider: ProviderId, fact: string): void {
+  letGoTabFact(id, provider, fact, true)
 }
 
 /** S2.7, second part: the tab's fact of `provider`, read and let go of by the
@@ -784,17 +794,11 @@ export function dropTabFact(id: string, provider: ProviderId, fact: string): voi
  *  Unlike dropTabFact, the record is not settled here: between its first
  *  lines and its adoption the spawn holds the record by its open scopes and
  *  its key table, which settle does not count, as before the fact was the
- *  tab's; its adoption or its failure settles it. Undefined when none. */
+ *  tab's. Once adopted, the run holds the record; a launch that fails before
+ *  its part exists is settled by the failed launch's kill rows (the spawn's
+ *  claims settle only when a spawn part exists). Undefined when none. */
 export function takeTabFact(id: string, provider: ProviderId, fact: string): unknown {
-  const r = records.get(id)
-  const slot = r?.tab?.get(provider)
-  if (!r || !slot || !slot.has(fact)) return undefined
-  const value = slot.get(fact)
-  tabOrders.get(orderKey(provider, fact))?.delete(id)
-  slot.delete(fact)
-  if (slot.size === 0) r.tab!.delete(provider)
-  if (r.tab!.size === 0) r.tab = null
-  return value
+  return letGoTabFact(id, provider, fact, false)
 }
 
 /** Every tab holding `provider`'s `fact`, with its value, oldest first. */
