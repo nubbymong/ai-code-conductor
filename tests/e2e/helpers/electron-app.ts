@@ -274,7 +274,7 @@ export async function launchIsolatedApp(opts?: {
   }
 }
 
-export async function closeIsolatedApp(a: Pick<IsolatedApp, 'app' | 'dataDir'> | undefined): Promise<void> {
+export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> & Partial<IsolatedApp>) | undefined): Promise<void> {
   if (!a) return
   // A graceful close can hang indefinitely when the test left a live PTY session
   // running (the shell keeps the app alive), which blows the afterAll hook
