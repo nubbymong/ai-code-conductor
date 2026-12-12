@@ -117,8 +117,9 @@ export interface LaunchProbe {
    *  for (40 s at most), before the helper closes the app and removes its
    *  data dir, so the caller can read what that takes away (the app's
    *  processes, its own log). Not called when electron.launch itself threw
-   *  (no app is left to close). */
-  beforeClose?: (dataDir: string) => Promise<void>
+   *  (no app is left to close). It is given the start's error first, so a
+   *  caller can keep it before any wait of its own. */
+  beforeClose?: (dataDir: string, err: unknown) => Promise<void>
 }
 
 // Pre-seed a clean, setup-complete CONFIG so the first-run boot gates
@@ -261,7 +262,7 @@ export async function launchIsolatedApp(opts?: {
       let timer: NodeJS.Timeout | undefined
       try {
         await Promise.race([
-          probe?.beforeClose?.(dataDir),
+          probe?.beforeClose?.(dataDir, err),
           new Promise<void>((resolve) => { timer = setTimeout(resolve, 40_000) }),
         ])
       } catch {

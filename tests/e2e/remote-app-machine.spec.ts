@@ -2398,7 +2398,8 @@ if (HOSTS) {
             output: (stream, text) => { rc1Output = `${rc1Output}[${stream}] ${text}`.slice(-64 * 1024) },
             launchTimeoutMs: RC1_LAUNCH_LIMIT_MS,
             // A start that failed after the app launched: the helper then closes the app and removes its data dir, so what is left of it is read first.
-            beforeClose: async (dir) => {
+            beforeClose: async (dir, err) => {
+              start.error = String((err as Error)?.message ?? err).slice(-32 * 1024)
               rc1ReadStart(start, dir)
               rc1Snapshot(start, 'start failed', t0)
               await Promise.allSettled(rc1Snapshots)

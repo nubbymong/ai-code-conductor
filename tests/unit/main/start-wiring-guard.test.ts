@@ -67,4 +67,12 @@ describe('tests/e2e/helpers/electron-app.ts: a start that fails after the app la
     expect(caught.indexOf('probe?.beforeClose')).toBeLessThan(caught.indexOf('closeIsolatedApp('))
     expect(read('tests/e2e/remote-app-machine.spec.ts')).toMatch(/\bbeforeClose:/)
   })
+
+  it('the start\'s error reaches the caller before any wait of the close, so a late failure is never lost to the hook\'s own limit', () => {
+    const caught = fn.slice(fn.indexOf('} catch (err) {'))
+    expect(caught).toMatch(/probe\?\.beforeClose\?\.\(dataDir, err\)/)
+    const spec = read('tests/e2e/remote-app-machine.spec.ts')
+    const hook = spec.slice(spec.indexOf('beforeClose: async ('))
+    expect(hook).toMatch(/^beforeClose: async \(dir, err\) => \{\s*start\.error = /)
+  })
 })

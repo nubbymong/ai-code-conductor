@@ -150,9 +150,14 @@ arguments) and changes what its callers do when it is reached. No SSH statusline
   migration's first call: 25 s) before its error, where before it waited for good. That holds
   with the re-entry guard (folderReadBusy); without it the logger's own read of the folder made it
   up to 40 s.
-- The log line a timed-out call writes during the very FIRST data folder read goes to the console
-  only (it cannot find the app log's folder yet); the lines of the migration, which runs first,
-  and every line after the folder is known reach the app log.
+- Every registry line written while the first data folder read is in progress (a timed-out call,
+  a slow call, an adoption from a legacy key) goes to the console only: the app log cannot find
+  its folder yet. When that read does not answer, no registry line reaches the app log at all
+  (the migration's own line starts that same read), and the error box is the visible record.
+  (Review round 3: corrected; round 2 said the migration's lines reach the app log.)
+- Review round 3: the RC1 row's start error is now kept in the helper's beforeClose hook before
+  any wait (the hook is given the error), so a start that fails late is not lost to the
+  beforeAll's own 120 s limit while the close runs. Pinned in start-wiring-guard.test.ts.
 - execFileSync enforces the limit from the loop it runs once reg.exe has been started, and its
   stop waits for Windows to end the process: a stall inside starting the process itself (an
   antivirus hold on process creation) is not cut short by it.
