@@ -75,6 +75,22 @@ removes the one mechanism found, and makes a next loss readable.
   true creation time was killed; the one sent 1 microsecond off was skipped as "id reused" and kept
   running; an id that had ended read "gone".
 
+### The first readings (CI runs 49022983150 and 49025096497)
+
+- The ancestry line, both legs, both runs: the runner's chain is alive from the step's PowerShell
+  to wininit.exe (pwsh.exe < Runner.Worker.exe < Runner.Listener.exe < hosted-compute-agent <
+  svchost.exe < services.exe < wininit.exe), and wininit.exe's own parent id is free in two of the
+  four ("720 gone", x64 of the first run; "748 gone", arm64 of the second) and held by a later
+  svchost.exe in the other two. A free id can pass to a test process. Under the parent-id walk, a
+  tree holding that process would have taken in wininit.exe and every process under it, the
+  runner's own chain among them. This is a path the readings show is open, not a record of a loss.
+- The new kill on the runner (x64, second run, each round's E12): it ended the helper, and read its
+  console and CLI as "gone" (they ended with it), nothing left. The E5 control's cmd.exe, conhost.exe
+  and PING.EXE read "gone" in every round: the control's own ssh session ends them when it closes,
+  before the second session's kill.
+- The watcher printed a block each 60 s and ended with the step ("[watch +536s end]", x64;
+  "[watch +313s end]", arm64, second run).
+
 ### ADR-009 note (#320)
 
 .github/workflows/ci.yml is touched, CI only: one step of the remote-helper-e2e-windows test job
