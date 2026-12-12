@@ -188,7 +188,6 @@ function registerClaudeLaunchTools(binding: Pick<ClaudeLaunchBinding, 'sessionId
  * bindClaudeLaunch's rule); and the data handler, as the Claude Code branch's.
  */
 function claudeTakeOver(b: LifecycleTakeOver, proc: pty.IPty, kept: LifecycleKeptSession, launchCwd: string, core: LifecycleCore): void {
-  const { ptySessions } = core
   const { sessionId, resolvedCwd, win } = b
   // Whether its launch got the app's status line, for the Usage page (read
   // back from the settings file that launch wrote, which the update kept).
@@ -202,10 +201,10 @@ function claudeTakeOver(b: LifecycleTakeOver, proc: pty.IPty, kept: LifecycleKep
   bindClaudeLaunch({ sessionId, resolvedProfileId: kept.account ?? undefined, claudeCwd: launchCwd, resolvedCwd, designatedWorktree: isHomeOrAncestor(resolvedCwd) ? null : designatedWorktreeDir(resolvedCwd, sessionId) }, core)
   // Its output through the one output pipeline (session-output.ts), as every
   // session's: the generation guard of every session's data (only while this
-  // terminal is the session's), the count, the Watchdog, its provider's run
-  // screen and the send.
+  // terminal is the session's: the core's current-process door, S2.7's second
+  // part), the count, the Watchdog, its provider's run screen and the send.
   const output: SessionOutputRoute = {
-    current: () => ptySessions.get(sessionId)?.ptyProcess === proc,
+    current: () => core.isCurrentProcess(sessionId, proc),
     screen: b.launch.provider.runScreen,
   }
   proc.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
