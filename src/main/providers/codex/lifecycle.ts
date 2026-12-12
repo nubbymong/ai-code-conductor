@@ -79,7 +79,7 @@ export interface CodexSandboxLaunch {
  * the Agent Canvas roots and guidance.
  */
 function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void {
-  const { notIndexedSessions, markCodexConversationUncertain, endSessionNotIndexed } = core
+  const { notIndexedOf, dropNotIndexed, markCodexConversationUncertain, endSessionNotIndexed } = core
   const keepCodexConversation = (id: string, conversation: { uuid: string; cwd: string }, accountId?: string, how?: { inferred: boolean }): void => keepConversation(id, conversation, accountId, how, core)
   const clearCodexDoubtFromHook = (uuid: string): void => clearDoubtFromHook(uuid, core)
   const noteCodexContextRollout = (id: string, rollout: { path: string; sessionsDir: string } | null): void => noteContextRollout(id, rollout, core)
@@ -92,7 +92,7 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
   getCodexLogBinder()?.beginLaunch(sessionId)
   // P3.12 (X1): this launch is not yet known as not indexed (its own run
   // block says, below); a claim it makes before that is not marked.
-  notIndexedSessions.delete(sessionId)
+  dropNotIndexed(sessionId)
   // PR-level ADR-009 round 1 (C1): the folder this launch runs in (its
   // watcher matches a new rollout by it), for its folder window when it is
   // not indexed.
@@ -152,7 +152,7 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
         // window opens when the session became not indexed, not now.
         // PR-level ADR-009 round 1 (C1): a claim let go closes the
         // conversation's window only; the folder's stays open.
-        const notIndexed = notIndexedSessions.get(sessionId)
+        const notIndexed = notIndexedOf(sessionId)
         if (notIndexed?.provider === runProvider) {
           if (rollout) { try { openNotIndexedWindow(sessionId, rollout.path, notIndexed.since, Date.now()) } catch { /* best-effort */ } }
           else endSessionNotIndexed(sessionId, Date.now(), { coversStay: true })
@@ -285,7 +285,8 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
   const throughHolder = kept.hooks === 'holder'
   let hookFile = throughHolder ? null : rewriteKeptCodexHooks(sessionId, kept.hookFolder, provider, core)
   // S2.7 review round 1 (NIT): a file written again is kept by this provider's part; on a spawn whose part is another
-  // provider's (none can be before S2.7.2) nothing would keep it or its token, so it goes at once, as one not written.
+  // provider's (none can be: since S2.7's second part each provider's part is made by its own launch's bind) nothing
+  // would keep it or its token, so it goes at once, as one not written.
   if (hookFile && !part) {
     try { hookFile.dispose() } catch { /* best-effort */ }
     core.dropGatewayToken(sessionId)

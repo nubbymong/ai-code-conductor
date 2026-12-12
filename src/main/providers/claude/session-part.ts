@@ -111,7 +111,7 @@ export function noteTranscript(sessionId: string, transcriptPath: string, core: 
   if (!ownFolder && normaliseClaudeFolder(path.dirname(path.dirname(canonical))) !== normaliseClaudeFolder(projectsRoot)) return
   part.transcript = canonical
   holdNewest(transcriptOrder, part, (oldest) => { oldest.transcript = null })
-  const notIndexed = core.notIndexedSessions.get(sessionId)
+  const notIndexed = core.notIndexedOf(sessionId)
   if (notIndexed?.provider === OWN_ID) {
     const now = Date.now()
     let kept: ReturnType<typeof keepNotIndexedWindow> = 'invalid'

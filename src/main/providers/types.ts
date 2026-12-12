@@ -728,6 +728,10 @@ export interface LifecycleCore {
   dropTabFact(sessionId: string, provider: ProviderId, fact: string): void
   /** S2.7, second part: read and let go of by the spawn under way, which still holds the tab's record. */
   takeTabFact(sessionId: string, provider: ProviderId, fact: string): unknown
+  /** S2.7, second part: the tab runs left out of the logs since `since`, as `provider` (a fact of its record), or null. */
+  notIndexedOf(sessionId: string): { readonly since: number; readonly provider: ProviderId } | null
+  /** S2.7, second part: the tab's launch is not yet known as not indexed (the mark goes). */
+  dropNotIndexed(sessionId: string): void
   tabFacts(provider: ProviderId, fact: string): Array<[string, unknown]>
   /** S2.7: whether `proc` is the tab's current run: false before its adoption, once it is ending, and for another tab's. */
   isCurrentProcess(sessionId: string, proc: IPty): boolean

@@ -95,7 +95,7 @@ import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, 
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
@@ -422,14 +422,16 @@ setCanvasCodexConversationLookup((sessionId) => getKeptCodexConversation(session
  * indexing them at once (applyLoggingSwitches), for both assistants.
  */
 const indexedRuns = new Map<string, { configId?: string; provider: 'claude' | 'codex' }>()
+// S2.7, second part: the indexed run is a fact of the tab's record in the session directory (setIndexed, indexedOf,
+// indexedSessions there), written and let go of at the same moments.
 
 /** P3.12 round 1 (V1): the run of `sessionId` stops being indexed: the worker
  *  drains and retires its transcripts and closes the run ('stopped'); a Codex
  *  session's later claims bind nothing (Claude's are dropped by the worker, as
  *  for a run that ended). The session itself runs on. */
 function stopIndexingRun(sessionId: string): void {
-  const run = indexedRuns.get(sessionId)
-  indexedRuns.delete(sessionId)
+  const run = indexedOf(sessionId)
+  setIndexed(sessionId, null)
   const now = Date.now()
   // P3.12 (X1): a session goes on not indexed: the conversation it is on, and
   // each it moves to from now, are marked written while not indexed (P3.16
@@ -449,10 +451,11 @@ function stopIndexingRun(sessionId: string): void {
  * session is not indexed again until it is started again).
  */
 export function applyLoggingSwitches(): void {
-  if (indexedRuns.size === 0) return
+  const held = indexedSessions()
+  if (held.length === 0) return
   const settings = readConfig<{ loggingEnabled?: boolean }>('settings') ?? {}
   const configs = readConfig<unknown>('configs')
-  for (const [sessionId, run] of [...indexedRuns]) {
+  for (const [sessionId, run] of held) {
     const off = settings.loggingEnabled === false || savedConfigLoggingOff(configs, run.configId, run.provider) === true
     if (off) stopIndexingRun(sessionId)
   }
@@ -493,6 +496,8 @@ function savedConfigLoggingOff(configs: unknown, configId: string | undefined, p
  * not indexed (shouldRegisterRun), not one whose log service is missing.
  */
 const notIndexedSessions = new Map<string, { since: number; provider: 'claude' | 'codex' }>()
+// S2.7, second part: the mark is a fact of the tab's record in the session directory (setNotIndexed, notIndexedOf
+// there), written and let go of at the same moments.
 
 /** P3.16 (M1): the transcript each local Claude session is on, the latest its
  *  hooks or status line named (or its exact resume at launch), canonical, for
@@ -510,7 +515,7 @@ const claudeFolders = new Map<string, string>()
 
 /** `since`: the moment the session became not indexed; `now`: this moment. */
 function markSessionNotIndexed(sessionId: string, provider: 'claude' | 'codex', since: number, now: number = since): void {
-  notIndexedSessions.set(sessionId, { since, provider })
+  setNotIndexed(sessionId, { since, provider })
   if (provider === 'codex') {
     // PR-level ADR-009 round 1 (C1): the folder it runs in is marked from
     // this moment until the session ends (a cover: its claims and a claim let
@@ -6648,7 +6653,7 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   sessionMeta: ({ id }) => clearSessionMeta(id),
   liveMark: ({ id }) => markPtySessionGone(id),
   loggingRun: ({ id, run, exitCode, exitCodeKnown }) => { run.logSup?.runEnd(id, Date.now(), !exitCodeKnown || exitCode === 0 ? 'exited' : 'crashed') },
-  indexedRun: ({ id }) => { indexedRuns.delete(id) },
+  indexedRun: ({ id }) => { setIndexed(id, null) },
   transcriptBinder: ({ id, run }) => { if (!keyHeldByNewer(run, 'binderRun')) endBinderRun(id) },
   logBinder: ({ id }) => { getCodexLogBinder()?.endRun(id) },
   sessionName: ({ id }) => forgetSessionName(id),
