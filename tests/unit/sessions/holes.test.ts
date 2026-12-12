@@ -570,6 +570,26 @@ describe('H2: a killed process whose exit is never reported: the session ends at
     ended(id, run, 'agent', 1)
   })
 
+  for (const [again, held] of [['agent', false], ['terminal', true]] as const) {
+    it(`never gone, a stale run (a Restart's old process, the new ${again === 'agent' ? 'agent' : 'terminal'} run current): its line names only the keys it holds, never the newer run's`, async () => {
+      const id = sid(`h2-never-stale-${again}`)
+      const old = await start(id)
+      h.alive.add(pidOf(old))
+      vi.useFakeTimers()
+      const from = h.journal.length
+      killPty(id, { reason: 'restart' })
+      await start(id, again)
+      await vi.advanceTimersByTimeAsync(GRACE + RECHECK * (RECHECKS + 5))
+      const lines = h.journal.slice(from).filter((l) => l.startsWith('warn ') && l.includes(`process ${pidOf(old)} `))
+      expect(lines, 'one line').toHaveLength(1)
+      expect(lines[0], 'its exit is a stale one: the tab goes on').toContain('its exit is a stale one')
+      expect(lines[0], 'and no scope waits on it').not.toContain('in its scope')
+      // An agent run again took each key from the old run (the old holds none); a terminal took none (the old run holds all).
+      for (const key of RUN_KEYS) expect(lines[0].includes(key), `the key ${key} is named only if the old run holds it`).toBe(held)
+      expect(lines[0].includes('keys none'), 'none when the old run holds none').toBe(!held)
+    })
+  }
+
   it('its exit during the re-asks: the session ends once, and the re-ask stops', async () => {
     const id = sid('h2-exit-between')
     const run = await start(id, 'terminal')

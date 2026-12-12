@@ -44,7 +44,7 @@ import type { IPty } from 'node-pty'
 import { logWarn } from '../debug-logger'
 import { processGone } from '../process-alive'
 import { walkGrace, walkKeys, walkProcessGone, type ProcessGoneCalls } from './release-table'
-import { awaitRunEnd, heldKeys, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, takeRunKeys, type EndLease, type ProcessEnd, type Run } from './session-directory'
+import { awaitRunEnd, keysHeldBy, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, takeRunKeys, type EndLease, type ProcessEnd, type Run } from './session-directory'
 
 /** A killed process's end is waited for this long when its exit is never
  *  reported (node-pty closes the pseudo-console, then kills its processes; on
@@ -138,11 +138,16 @@ function confirmGone(end: ProcessEnd, asked: number): void {
     return
   }
   if (asked >= GONE_RECHECKS) {
-    // What its session's end will let go of: the keys its runs hold (the session-end rows by id hold the rest), and its scope.
-    const id = end.run.session.id
-    const keys = heldKeys(id)
-    const scope = end.run.session.sessionScope?.held() ?? []
-    logWarn(`[pty] Session ${id}: its process ${pid} is still there ${Math.round((EXIT_GRACE_MS + asked * GONE_RECHECK_MS) / 60_000)} min after its kill, its exit never reported; the session's end waits for it, held until then: keys ${keys.length > 0 ? keys.join(', ') : 'none'}; in its scope ${scope.length > 0 ? scope.join(', ') : 'nothing'}`)
+    // What its exit will let go of. The keys this run holds, never a newer run's (a Restart's old process, with the new
+    // run current, holds only what the new run did not take again). Its exit is the session's end only when no newer run
+    // and no pending start took the tab on; then the session's scope waits on it too.
+    const run = end.run
+    const id = run.session.id
+    const keys = keysHeldBy(run)
+    const sessionEnds = run.session.run === null && run.session.starting === null
+    const scope = sessionEnds ? run.session.sessionScope?.held() ?? [] : []
+    const held = `keys ${keys.length > 0 ? keys.join(', ') : 'none'}${sessionEnds ? `; in its scope ${scope.length > 0 ? scope.join(', ') : 'nothing'}` : ''}`
+    logWarn(`[pty] Session ${id}: its process ${pid} is still there ${Math.round((EXIT_GRACE_MS + asked * GONE_RECHECK_MS) / 60_000)} min after its kill, its exit never reported; ${sessionEnds ? 'the session\'s end waits for it' : 'a newer start of the tab goes on, and its exit is a stale one'}, held until then: ${held}`)
     return
   }
   const timer = setTimeout(() => confirmGone(end, asked + 1), GONE_RECHECK_MS)

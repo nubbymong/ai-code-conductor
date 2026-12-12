@@ -605,8 +605,15 @@ export function keyHeldByNewer(run: Run, key: RunKey): boolean {
   const held = (run.session as Slots).keys.get(key)
   return held !== undefined && held.seq > run.seq
 }
-/** S2.6 H2: the keys the tab's runs still hold in its key table (for the line a process that never ends writes). */
+/** S2.6 H1: the keys the tab's runs still hold in its key table (a test's reader of the table). */
 export function heldKeys(id: string): RunKey[] { return [...(records.get(id)?.keys.keys() ?? [])] }
+/** S2.6 H2: the keys `run` itself still holds (its identity's), for the line a process that never ends writes: a newer
+ *  run of the tab holds its own, and they are not held by this process's end. */
+export function keysHeldBy(run: Run): RunKey[] {
+  const own: RunKey[] = []
+  for (const [key, held] of (run.session as Slots).keys) if (held.seq === run.seq) own.push(key)
+  return own
+}
 /** S2.6 H1: the keys `run` still holds, taken out of the table, with the release each claim gave (process-gone.ts lets
  *  go of them when the run's process is gone and its session goes on). */
 export function takeRunKeys(run: Run): Array<[RunKey, () => void]> {
