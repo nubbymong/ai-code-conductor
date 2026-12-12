@@ -103,13 +103,22 @@ cleaned up with the tabs, so it cannot carry the answer either.
    goes on following the default, whichever account that is at its next
    start, exactly as when the default needs nothing. The acknowledgement still
    covers its one launch only (the confirm is asked again at the next).
-   The field is a new `pty:spawn` input, an ADR-009 surface: main checks it
-   as a strict boolean (any other value is refused at the door with the
-   request, as for every boolean field there), acts only on `true`, and its
-   one effect is that the record leaves that account out. The account named,
-   the acknowledgement check, the lease, argv and env are the same with or
-   without it. A compromised renderer can use it only to keep a start out of
-   the record, which the forget channel already allows.
+   The field is a new `pty:spawn` input, an ADR-009 surface, and its limits
+   are main's, not the renderer's: it is a strict boolean (any other value is
+   refused at the door with the request, as for every boolean field there);
+   it is refused on a start of the profiles provider, with the account and the
+   acknowledgement it travels with; main acts only on `true`, and only while
+   the account the start named is the provider default as main's own registry
+   has it (an active account marked default: the one `chooseSessionAccount`
+   names for a start that names none, read through the accounts service's
+   snapshot, never from a value the renderer sends). A marked start of any
+   other account, or one main cannot check, is noted as the choice it is. The
+   one effect is that the record leaves the default's start out. The account
+   named, the acknowledgement check, the lease, argv and env are the same with
+   or without it. So a compromised renderer cannot use the field even to keep a
+   start out of the record: it can already omit the config id or call the
+   forget channel, and the field adds nothing to those. (Review round 3's
+   NITs, fixed in round 4.)
    Decided by the orchestrator on 12 Dec 2026 under the owner's scope grant
    ("you can decide scope you knwo the score."), taking the review's first
    option over keeping the start recorded as an exception; the owner may
@@ -124,8 +133,8 @@ cleaned up with the tabs, so it cannot carry the answer either.
   untouched save keeps what is stored.
 - Three IPC channels (the list, the forget request, the push), behind the
   trusted-sender check, and one optional `pty:spawn` field
-  (`accountFromDefault`, decision 8): ADR-009 surfaces for the round before
-  stable. The
+  (`accountFromDefault`, decision 8, checked against main's own provider
+  default): ADR-009 surfaces for the round before stable. The
   launch's own checks in main are unchanged and still refuse an inactive,
   archived or blocked account.
 - A start through the session helper notes its account when its tab opens on

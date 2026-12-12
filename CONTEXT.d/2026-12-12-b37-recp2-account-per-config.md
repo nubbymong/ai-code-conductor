@@ -62,13 +62,19 @@ Start picker on A (or the primary), not B.
   launched (the config id, the provider, the account named and whether it is a seed; on This
   computer also the tab's id), after the launch is taken, inside a try.
 - `pty:spawn` gains one optional field, `accountFromDefault` (`spawnOptionsSchema` and the
-  handler's type in `src/main/ipc/pty-handlers.ts`, the bridge's type in `src/preload/index.ts`;
-  set by `launchStep` in `src/renderer/utils/launchAccount.ts` only when `resolveLaunchAccount`
-  named the provider default for its acknowledgement). Checked as a strict boolean (any other
-  value is refused at the door with the request); only `true` counts, and its one effect is
-  that the config-account note gets no registry account for that start. The account named, the
-  acknowledgement check, the lease, argv and env are unchanged. A compromised renderer could
-  use it only to keep a start out of the record (which the forget channel already allows).
+  handler's type in `src/main/ipc/pty-handlers.ts`, the bridge's types in `src/preload/index.ts`
+  and `src/renderer/types/electron.d.ts`; set by `launchStep` in
+  `src/renderer/utils/launchAccount.ts` only when `resolveLaunchAccount` named the provider
+  default for its acknowledgement). Checked as a strict boolean (any other value is refused at
+  the door with the request) and refused on a start of the profiles provider, in the same door
+  rule as `providerAccountId` and `acknowledgeRealmOnly` (round 4). Only `true` counts, and
+  only while the account the start named is the provider default as main's own registry has it
+  (`isProviderDefaultAccount` in `pty-handlers.ts`: the accounts service's snapshot, an active
+  account marked default; never a value the renderer sends); a marked start of any other
+  account is noted as the choice it is (round 4). Its one effect is that the config-account
+  note gets no registry account for the default's start. The account named, the acknowledgement
+  check, the lease, argv and env are unchanged. A compromised renderer gains nothing from it:
+  it can already omit the config id or call the forget channel.
 - `src/main/ipc/config-handlers.ts`: the `onConfigsSaved` hook's type changes from
   `() => void` to `(configs: unknown[]) => void`, and it is handed the list just saved (already
   checked by `isValidConfigsPayload`); index.ts passes it to `forgetConfigsNotIn`. The save, its
@@ -87,7 +93,8 @@ Start picker on A (or the primary), not B.
 ### Tests
 
 - `tests/unit/main/config-accounts.test.ts` (R1 to R4 main halves, the latch, the cap, seed,
-  removals), `config-accounts-launch.test.ts` (the This computer call), `config-accounts-machine.test.ts`
+  removals), `config-accounts-launch.test.ts` (the This computer call; the marker's door and
+  main's own default check), `config-accounts-machine.test.ts`
   (the helper call, R3 with a machine), `config-accounts-doors.test.ts` (the removal doors and
   the index.ts wiring), `tests/unit/stores/configAccountsStore.test.ts`,
   `tests/unit/renderer/account-launch-gate-config-account.test.tsx` (R1 and R2 renderer halves,
@@ -152,6 +159,41 @@ Start picker on A (or the primary), not B.
   Guards green at that tip and red under their mutants: a marker of `false` is no marker; a
   bound start is never marked and still writes; the marker changes nothing else of the launch
   and does not reach a profile start's note; the marker never carries the acknowledgement.
+
+### Round 4 (the recheck's three NITs; each fixed, none noted)
+
+- NIT 1: main honoured `accountFromDefault === true` without checking that the account named is
+  the provider default, so a compromised renderer could mark a bound start and skip its note.
+  Built: main's own source for the default is the accounts service's snapshot
+  (`getAccountsService().snapshot().accounts`, an active account with `isProviderDefault`, the
+  rule `providerDefaultAccount` in `src/shared/providers/registry.ts` applies for
+  `chooseSessionAccount`); the one new function is `isProviderDefaultAccount` in
+  `pty-handlers.ts`, asked only when the marker is `true`. A marked start whose account is not
+  that default, or whose registry cannot be read, is noted as the unmarked start it is. The
+  renderer sends no value main trusts for this. If the default moves during the launch, the
+  start that ran is recorded as a choice, which is harmless.
+- NIT 2: the door refused `providerAccountId` and `acknowledgeRealmOnly` on a start of the
+  profiles provider but accepted the marker. Now the same `superRefine` rule refuses all three
+  (a marker of `false` too: the field has no meaning there), and its issue names the first of
+  them present as its path.
+- NIT 3: `src/renderer/types/electron.d.ts` (the renderer's copy of the spawn options type) gains
+  `accountFromDefault?: boolean` with the same comment as the bridge's type, so the two match.
+  This is a type-only line in a file outside the lane's first list; the orchestrator allowed it.
+  No unit test pins it: the typecheck passes either way, because `TerminalView` hands the
+  field through a spread, which is not checked for excess properties. The pin is the type
+  itself, read by the typecheck wherever a caller names the field.
+- Tests, red at the round 3 tip (6 of 24 in `config-accounts-launch.test.ts`): a marked start
+  naming an account that is not the default still writes its record; the same for an inactive
+  default, a default of another provider, and no list or one that cannot be read; a start of the
+  profiles provider carrying the marker is refused at the door (with an account, with the other
+  two fields, alone, with the provider left out, and as `false`). Each guard is red under its
+  own mutant: the marker honoured on its own word (4 red); the default need not be active (1);
+  a default of any provider (1); a registry that cannot be read throws (1); the door lets the
+  marker through (2).
+- CI: run 48984675852 on the round 3 tip failed on one job, Remote helper e2e (windows-arm64),
+  with GitHub's own annotation "The hosted runner lost communication with the server" and no job
+  log; it was not re-run. This round's commits make a new tip, and one fresh dispatch of
+  `ci.yml` with `windows_tests` and `remote_helper_e2e` is its evidence.
 
 ### Open
 
