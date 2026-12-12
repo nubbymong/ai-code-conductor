@@ -31,10 +31,13 @@ vi.mock('../../../src/renderer/components/sentinel/sentinelAccounts', async (ori
   return { ...real, useSentinelLedger: () => [], sentinelAccountRows: (_items: unknown, h: string) => accts.rows[h] ?? [] }
 })
 
-const { default: SentinelPanel } = await import('../../../src/renderer/components/sentinel/SentinelPanel')
+const panelModule = await import('../../../src/renderer/components/sentinel/SentinelPanel')
+const SentinelPanel = panelModule.default
 const { useSentinelStore } = await import('../../../src/renderer/stores/sentinelStore')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { formatSentinelReportText } = await import('../../../src/renderer/components/sentinel/sentinel-report-text')
+const { SEN_HOURS_NUMBER, SEN_HOURS_UNIT, SENTINEL_CSS } = await import('../../../src/renderer/components/sentinel/sentinelCss')
+const { ResetHours } = await import('../../../src/renderer/components/switch-account/SwitchRows')
 
 const row = (id: string, name: string, over: Partial<SentinelAccountRow> = {}): SentinelAccountRow => ({
   id, name, role: null, colourKey: 'blue', used: 20, approx: false, band: 'green', usedTitle: 'Weekly 20% used', hours: 30, hoursTitle: 'Resets in 30 h', order: 0, usable: true, primary: false, ...over,
@@ -110,6 +113,10 @@ describe('the rows: one for each assistant in use', () => {
       expect(isOpen(h)).toBe(false)
       expect(q(`[data-testid="sentinel-row-${h}-detail"]`)!.hasAttribute('inert')).toBe(true)
     }
+  })
+
+  it('the panel\'s module exports its component alone (a default export is the file\'s sole export)', () => {
+    expect(Object.keys(panelModule)).toEqual(['default'])
   })
 
   it('only the assistants in use', async () => {
@@ -244,6 +251,43 @@ describe('the checks and the account line', () => {
     expect(lines[0].querySelector('[data-hot]')!.textContent).toBe('2.1.301')
     expect(lines[1].textContent).toBe('ModelsFound6Known42 new')
     expect(lines[1].querySelector('.sen-check-s')!.getAttribute('data-state')).toBe('warn')
+  })
+
+  it('a new model takes the tone of the model finding it comes with: breaking red, a warning amber, none amber; covered is green', async () => {
+    const models = (found: number, known: number) => ({ harnesses: { [A]: rec({ modelsFound: found, modelsKnown: known }) } })
+    const word = () => rowEl(A).querySelectorAll('.sen-check')[1].querySelector('.sen-check-s')!
+    await show(snapOf({ ...models(6, 4), findings: [finding('models:missing:opus-9', 'high')] }), [A])
+    press(toggle(A))
+    expect(word().textContent).toBe('2 new')
+    expect(word().getAttribute('data-state')).toBe('high')
+    await show(snapOf({ ...models(6, 4), findings: [finding('models:missing:opus-9', 'warn')] }), [A])
+    expect(word().getAttribute('data-state')).toBe('warn')
+    // A breaking finding that is not a model one does not colour it.
+    await show(snapOf({ ...models(6, 4), findings: [finding('cc:2.1.300:1', 'high')] }), [A])
+    expect(word().getAttribute('data-state')).toBe('warn')
+    await show(snapOf({ ...models(6, 4), findings: [] }), [A])
+    expect(word().getAttribute('data-state')).toBe('warn')
+    await show(snapOf({ ...models(4, 4), findings: [finding('models:missing:opus-9', 'high')] }), [A])
+    expect(word().textContent).toBe('covered')
+    expect(word().getAttribute('data-state')).toBe('ok')
+    expect(SENTINEL_CSS).toMatch(/\.sen-check-s\[data-state="high"\] \{ --tone: var\(--status-danger\)/)
+  })
+
+  it('the account line\'s hours are found by their place in the real ResetHours, not by its utility classes', async () => {
+    // The overlay's own Account line.
+    accts.rows = { [A]: [row('acc-1', 'Home')] }
+    await show(snapOf({ harnesses: { [A]: rec({ account: { id: 'acc-1', auto: true } }) } }), [A])
+    press(toggle(A))
+    const line = q(`[data-testid="sentinel-row-${A}-account"]`)!
+    expect(line.querySelector(SEN_HOURS_NUMBER)!.textContent).toBe('30')
+    expect(line.querySelector(SEN_HOURS_UNIT)!.textContent).toBe('h')
+    // The rule that styles them is written with those very selectors; a dash (one span) has neither.
+    expect(SENTINEL_CSS).toContain(`.sen-acct-line ${SEN_HOURS_NUMBER} {`)
+    expect(SENTINEL_CSS).toContain(`.sen-acct-line ${SEN_HOURS_UNIT} {`)
+    expect(SENTINEL_CSS).not.toMatch(/text-\\\[/)
+    act(() => root.render(<span data-sen-hours><ResetHours row={{ hours: null, hoursTitle: '' }} /></span>))
+    expect(container.querySelector(SEN_HOURS_NUMBER)).toBeNull()
+    expect(container.querySelector(SEN_HOURS_UNIT)).toBeNull()
   })
 
   it('the account it ran on: its dot, name, Auto when Auto picked it, share and hours', async () => {

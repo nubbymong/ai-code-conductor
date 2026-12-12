@@ -4,7 +4,10 @@
  * rules word for word): an assistant's result (its row's one pill), the
  * Sentinel part's dot and tip (the worst of them all), and an assistant's
  * mark on its own title-bar group. Main and the window read the same rules,
- * so the row, the dot and the mark never disagree.
+ * so the row, the dot and the mark are one reading, with the one difference
+ * the last paragraph records: after a check that could not run, the row says
+ * not checked while its mark still shows the findings' count, and the dot
+ * says N breaking before it says not checked.
  *
  * An assistant's result, first that holds:
  *  - checking, only while that assistant's check runs;
@@ -180,6 +183,14 @@ export function versionStateOf(installed: string | null, tested: string | null, 
 export function modelsWord(found: number | null, known: number | null): { word: string; ok: boolean } | null {
   if (found === null || known === null) return null
   return known >= found ? { word: 'covered', ok: true } : { word: `${found - known} new`, ok: false }
+}
+
+/** The Models check's tone when a model is new: that of the model findings it
+ *  comes with (their ids start `models:`), the worst of them; amber when none
+ *  is listed. Today these are warnings (sentinel-models.ts keeps them off
+ *  `high`), so it reads amber, and it follows the finding if that changes. */
+export function modelsTone(listed: readonly Pick<SentinelFinding, 'id' | 'severity'>[]): 'high' | 'warn' {
+  return listed.some((f) => f.id.startsWith('models:') && f.severity === 'high') ? 'high' : 'warn'
 }
 
 /** Why a check could not run, in a few words. */

@@ -1,3 +1,10 @@
+/** The hours figure of a Switch row (SwitchRows.tsx ResetHours): its number and
+ *  its unit are the two spans of the span inside the wrapper, found by place and
+ *  not by their Tailwind classes; a dash (one span) is left as it is. The
+ *  Sentinel overlay test pins both against the real ResetHours. */
+export const SEN_HOURS_NUMBER = '[data-sen-hours] > span > span:first-child:not(:last-child)'
+export const SEN_HOURS_UNIT = '[data-sen-hours] > span > span:last-child:not(:first-child)'
+
 /**
  * 2.1.3-beta.36 (lane SVS): the Sentinel overlay's own look, from the
  * approved Services and Sentinel v4 (canvas 2db7e0ab91292cecba6c3577), over
@@ -51,6 +58,7 @@ export const SENTINEL_CSS = `
 .svc-panel.sen-panel .sen-check-f .svc-v { transition: color var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease); }
 .svc-panel.sen-panel .sen-check-s { --tone: var(--status-success); display: inline-flex; align-items: center; gap: 5px; font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; color: color-mix(in srgb, var(--tone) 78%, var(--text-primary)); transition: color var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease); }
 .svc-panel.sen-panel .sen-check-s[data-state="warn"] { --tone: var(--status-warning); }
+.svc-panel.sen-panel .sen-check-s[data-state="high"] { --tone: var(--status-danger); }
 .svc-panel.sen-panel .sen-check-s .svc-dot { transition: background-color var(--svc-motion) var(--svc-ease); }
 
 .svc-panel.sen-panel .sen-find { --sev: var(--status-info); transition: opacity var(--svc-motion) var(--svc-ease); }
@@ -75,8 +83,8 @@ export const SENTINEL_CSS = `
 .svc-panel.sen-panel .sen-acct-line { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; }
 .svc-panel.sen-panel .sen-acct-line .svc-use-l { flex: none; margin-right: 2px; }
 .svc-panel.sen-panel .sen-acct-line [data-testid="switch-row-name"] { color: var(--text-secondary) !important; }
-.svc-panel.sen-panel .sen-acct-line [data-sen-hours] .text-\\[15px\\] { font-size: 12px; color: var(--text-secondary) !important; }
-.svc-panel.sen-panel .sen-acct-line [data-sen-hours] .text-\\[11px\\] { font-size: 10px; }
+.svc-panel.sen-panel .sen-acct-line ${SEN_HOURS_NUMBER} { font-size: 12px; color: var(--text-secondary) !important; }
+.svc-panel.sen-panel .sen-acct-line ${SEN_HOURS_UNIT} { font-size: 10px; }
 .svc-panel.sen-panel .sen-use { flex: none; display: flex; align-items: center; gap: 8px; }
 .svc-panel.sen-panel .sen-detail .svc-why { height: 28px; padding: 0 1px 0 8px; }
 .svc-panel.sen-panel .sen-offer { flex: 0 1 auto; min-width: 0; gap: 5px; }

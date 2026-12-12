@@ -7,7 +7,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  harnessResult, sentinelDot, harnessMark, harnessFindings, versionStateOf, modelsWord, failWords, isAccountFailure, findingHarness,
+  harnessResult, sentinelDot, harnessMark, harnessFindings, versionStateOf, modelsWord, modelsTone, failWords, isAccountFailure, findingHarness,
 } from '../../../src/shared/sentinel-result'
 import { SENTINEL_PROVIDERS, emptyHarnessRecord, type SentinelFinding, type SentinelHarnessRecord, type SentinelProvider, type SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
 
@@ -129,6 +129,13 @@ describe('an assistant whose check could not run', () => {
     expect(harnessMark(s, CC)).toMatchObject({ tone: 'down', count: 1 })
     expect(sentinelDot(s, BOTH)).toEqual({ state: 'down', tip: 'Sentinel: 1 breaking' })
   })
+
+  it('the row and the mark differ by that rule alone: the dot says breaking before it says not checked, and not checked before a warning', () => {
+    const warn = snap([finding('warn')], { [CC]: rec({ failed: 'unreachable' }), [OTHER]: rec() })
+    expect(harnessResult(warn, CC)).toMatchObject({ state: 'void', word: 'not checked', warn: 1 })
+    expect(harnessMark(warn, CC)).toMatchObject({ tone: 'warn', count: 1 })
+    expect(sentinelDot(warn, BOTH)).toEqual({ state: 'void', tip: 'Sentinel: Claude Code 2.1.142 not checked' })
+  })
 })
 
 describe('the checks\' words', () => {
@@ -144,6 +151,16 @@ describe('the checks\' words', () => {
     expect(modelsWord(4, 4)).toEqual({ word: 'covered', ok: true })
     expect(modelsWord(5, 3)).toEqual({ word: '2 new', ok: false })
     expect(modelsWord(null, 3)).toBeNull()
+  })
+  it('Models, when a model is new: the tone of the model findings it comes with, breaking over a warning, amber with none', () => {
+    const model = (severity: SentinelFinding['severity'], id = 'models:missing:opus-9') => finding(severity, { id })
+    expect(modelsTone([model('high')])).toBe('high')
+    expect(modelsTone([model('warn'), model('high', 'models:retired:old')])).toBe('high')
+    expect(modelsTone([model('warn')])).toBe('warn')
+    expect(modelsTone([model('info', 'models:fixture-stale:2026-01-01')])).toBe('warn')
+    expect(modelsTone([])).toBe('warn')
+    // A breaking finding of another kind does not colour it.
+    expect(modelsTone([finding('high')])).toBe('warn')
   })
   it('a failure in a few words, and which are the account\'s', () => {
     expect(failWords('limit')).toBe('Limit reached')

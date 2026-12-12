@@ -9,7 +9,7 @@ import {
   type SentinelFinding, type SentinelHarnessRecord, type SentinelProvider, type SentinelStateSnapshot,
 } from '../../../shared/sentinel-types'
 import {
-  failWords, harnessFindings, harnessLabel, harnessNotChecked, harnessRecord, harnessResult, harnessRunning, modelsWord,
+  failWords, harnessFindings, harnessLabel, harnessNotChecked, harnessRecord, harnessResult, harnessRunning, modelsTone, modelsWord,
 } from '../../../shared/sentinel-result'
 import { formatFindingText, formatSentinelReportText, surfaceLabel } from './sentinel-report-text'
 import { sentinelAccountRows, sentinelOffer, sentinelOfferTip, useSentinelLedger, type SentinelAccountRow } from './sentinelAccounts'
@@ -40,7 +40,7 @@ const SENTINEL_KEEP = ['[data-sentinel-part]', '[data-sen-mark]', '[data-service
 
 /** The accounts each assistant's Settings select lists (null: every one of
  *  its accounts): Codex's, the ones a check may run on unattended. */
-export const SENTINEL_OFFERED: Readonly<Record<SentinelProvider, (snapshot: AccountsSnapshot | null) => string[] | null>> = {
+const SENTINEL_OFFERED: Readonly<Record<SentinelProvider, (snapshot: AccountsSnapshot | null) => string[] | null>> = {
   claude: () => null,
   codex: (snapshot) => sentinelCodexAccountChoices(snapshot).map((a) => a.id),
 }
@@ -69,7 +69,7 @@ interface Props {
   onClose: () => void
   /** The part it opened from: Escape gives focus back to it. */
   returnFocusTo?: React.RefObject<HTMLElement | null>
-  /** The assistants in use, in the title bar's order (SentinelDot useSentinelInUse). */
+  /** The assistants in use, in the title bar's order (useSentinelInUse). */
   inUse: readonly SentinelProvider[]
 }
 
@@ -360,7 +360,7 @@ function HarnessRow({ h, snap, open, openEv, rows, setId, primaryOnly, onToggle,
                 ))}
               </div>
             ) : null}
-            {r ? <Checks r={r} /> : null}
+            {r ? <Checks r={r} findings={findings} /> : null}
             {ranOn && acct ? (
               <div className="sen-acct-line" data-testid={`sentinel-row-${h}-account`}>
                 <span className="svc-use-l">Account</span>
@@ -413,7 +413,7 @@ function Finding({ f, h, evOpen, onEvidence, onCopy }: { f: SentinelFinding; h: 
 
 /** The checks: when it last ran, its version against the newest tested, and
  *  the models it offers against the ones the app knows. */
-function Checks({ r }: { r: SentinelHarnessRecord }) {
+function Checks({ r, findings }: { r: SentinelHarnessRecord; findings: readonly SentinelFinding[] }) {
   const models = modelsWord(r.modelsFound, r.modelsKnown)
   const newer = r.versionState === 'newer' || r.versionState === 'untested'
   return (
@@ -439,7 +439,7 @@ function Checks({ r }: { r: SentinelHarnessRecord }) {
             <span className="svc-kv-i" title="Models offered"><span className="svc-k">Found</span><span className="svc-v">{r.modelsFound}</span></span>
             <span className="svc-kv-i" title="Models the app knows"><span className="svc-k">Known</span><span className="svc-v">{r.modelsKnown}</span></span>
           </span>
-          <span className="sen-check-s" data-state={models.ok ? 'ok' : 'warn'}><span className="svc-dot" /><span className="sen-check-w">{models.word}</span></span>
+          <span className="sen-check-s" data-state={models.ok ? 'ok' : modelsTone(findings)}><span className="svc-dot" /><span className="sen-check-w">{models.word}</span></span>
         </div>
       ) : null}
     </div>
