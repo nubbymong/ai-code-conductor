@@ -263,9 +263,9 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['commands.create-command'],
     variants: {
       primary: {
-        shortText: 'Target commands at your partner terminal',
-        title: 'Command Targeting',
-        body: 'You use partner terminals -- did you know **each command button can target a specific terminal**?\n\nWhen editing a command, set **Target** to:\n• **The assistant** -- always runs in the Claude or Codex pane\n• **Partner** -- always runs in your partner shell\n• **Any** (default) -- runs in whichever pane is active\n\nGreat for `git status`, `npm test`, `docker ps` -- commands you want in the shell, not typed into the assistant\'s prompt.',
+        shortText: 'Run a command here or on the machine',
+        title: 'Where a Command Runs',
+        body: 'You use partner terminals -- **a Command button runs in a partner**, and its dialog says which in **Where it runs**:\n• On a session on another machine: **the machine**, by its own name, or **This computer** -- a partner of its own here, opened and brought into view when you press the button\n• On a session on this computer: **This computer**, its one partner\n• A **Prompt** runs in the **Agent**\n\nA button that runs here from a remote tab ends in a small computer mark, and hovering a button there shows where it runs. A secret reaches a shell on this computer only.',
       },
     },
   },
@@ -302,9 +302,9 @@ export const TIPS_LIBRARY: Tip[] = [
         body: 'A **partner terminal** is a second shell that runs in the same session tab, alongside Claude or Codex. The Partner button in the command bar opens it and takes you back — every session has one, no setup needed.\n\nUse it to:\n• Run `npm run dev` while the assistant edits code\n• Keep a test watcher running\n• Run git commands without the assistant\'s interference\n• Tail a log file\n\nOn a local session it opens in the session\'s working directory on This computer. On an SSH session it is a plain shell on the host, in the config\'s remote folder there, and a second one on **This computer** sits beside it: Partner opens a menu of the two, and the header above a partner names where it runs and switches between them. If it does not recognise the host\'s shell prompt, or you type in it before that prompt shows (a password typed by hand counts), it opens in your home folder there instead (see Known issues in the Feature Guide).',
       },
       postUse: {
-        shortText: 'Route command buttons to your partner shell',
-        title: 'Target Commands at Partner',
-        body: 'Now that you use partner terminals: **each command button can target a specific terminal**. When editing a command, set **Target: Partner** and it\'ll always run in the partner shell.\n\nGreat for `git status`, `npm test`, `docker ps` -- anything you want in the shell instead of sent to Claude or Codex as a prompt.',
+        shortText: 'Run command buttons in a partner',
+        title: 'Commands in the Partner',
+        body: 'Now that you use partner terminals: a **Command** button types its line into a partner. On a session on another machine, choose in **Where it runs** whether it runs on the machine or on **This computer**; a press opens that partner first.\n\nGreat for `git status`, `npm test`, `docker ps` -- anything you want in the shell instead of sent to Claude or Codex as a prompt.',
       },
     },
   },
@@ -532,7 +532,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'A browser pane beside every session',
         title: 'The Browser Pane',
-        body: 'Every session has a **Browser** button next to Snap, Canvas and Logs. It opens a real Chrome view in place of the terminal, with an address bar, back/forward, a home page, saved **favourites** (the star) and **open in your real browser** for anything that needs more than a sandbox.\n\nA command button can point it at a page too:\n• Tick **Watch for a page** on a command that starts a server and give it the URL. The poll starts the moment the command is sent and runs for up to 30 s -- the Browser button pulses **blue** while waiting, turns **green** the moment the page answers, **red** on timeout. Any other command press re-checks the URL, so a stopped server goes red without background polling.\n• Make an **Open a page** button -- the one kind that types nothing. Click it and the browser goes there.\n\nPages load in a sandbox with every permission off (no camera, microphone, location or notifications). The **Freeze** button snapshots the page into Excalidraw for annotation.',
+        body: 'Every session has a **Browser** button next to Snap, Canvas and Logs. It opens a real Chrome view in place of the terminal, with an address bar, back/forward, a home page, saved **favourites** (the star) and **open in your real browser** for anything that needs more than a sandbox.\n\nA command button can point it at a page too:\n• Turn on **Page watch** (under **More** in the button\'s dialog) on a command that starts a server and give it the URL. The poll starts the moment the command is sent and runs for up to 30 s -- the Browser button pulses **blue** while waiting, turns **green** the moment the page answers, **red** on timeout. Any other command press re-checks the URL, so a stopped server goes red without background polling.\n• Make a **Page** button -- the one kind that types nothing. Click it and the browser goes there.\n\nPages load in a sandbox with every permission off (no camera, microphone, location or notifications). The **Freeze** button snapshots the page into Excalidraw for annotation.',
       },
     },
   },
@@ -1575,7 +1575,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The command bar is one row now -- right-click it',
         title: 'The One-Row Command Bar',
-        body: 'The command bar is **one row by default**: core tools on the left as icons, then your Global commands, then this config\'s Session ones -- and anything that does not fit folds into a **"N more" pill** at the end of its band instead of wrapping. (Settings can give it a second row before folding.)\n\nThe bar is worth a right-click. **Right-click empty bar** for Add command… and Add section…; **right-click a command** to edit, move, or retarget it; **right-click a core tool** to hide it from the row.\n\nHidden core tools come back under **Settings > Custom Commands**, which also has the switch for the whole row. And **Ctrl+click** any command that takes arguments still opens the one-run arguments editor.',
+        body: 'The command bar is **one row by default**: core tools on the left as icons, then your Global commands, then this config\'s Session ones -- and anything that does not fit folds into a **"N more" pill** at the end of its band instead of wrapping. (Settings can give it a second row before folding.)\n\nThe bar is worth a right-click. **Right-click empty bar** for Add command… and Add section…; **right-click a command** to edit or move it (its dialog says where it runs); **right-click a core tool** to hide it from the row.\n\nHidden core tools come back under **Settings > Custom Commands**, which also has the switch for the whole row. And **Ctrl+click** any command that takes arguments still opens the one-run arguments editor.',
         focusHint: 'The command bar above the terminal -- try a right-click',
       },
     },

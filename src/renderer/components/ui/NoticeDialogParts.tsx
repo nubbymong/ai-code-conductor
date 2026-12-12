@@ -58,10 +58,10 @@ export function WhereChip({ tab, testId }: { tab: WhereTab; testId?: string }) {
 
 /** The title row: the title, cut with an ellipsis when it is long (its whole
  *  text on a rest of the pointer), and the where-chip on its right. */
-export function NdTitle({ id, title, where, testId }: { id: string; title: string; where?: React.ReactNode; testId?: string }) {
+export function NdTitle({ id, title, where, testId, uxId }: { id: string; title: string; where?: React.ReactNode; testId?: string; uxId?: string }) {
   return (
     <div className="flex items-center gap-3 px-[18px] pt-4">
-      <h2 id={id} className="flex-1 min-w-0 m-0 truncate text-[15px] leading-5 font-semibold" style={{ color: 'var(--text-primary)' }} title={title} data-testid={testId}>
+      <h2 id={id} className="flex-1 min-w-0 m-0 truncate text-[15px] leading-5 font-semibold" style={{ color: 'var(--text-primary)' }} title={title} data-testid={testId} data-ux-id={uxId}>
         {title}
       </h2>
       {where}
@@ -80,7 +80,18 @@ export interface NdChoice<K extends string> {
   name: string
   /** What it does, a few words beside it. */
   sub: string
+  /** The approved design's id for `sub` (the command dialog's note beside
+   *  the machine's row, cb-where-session-machine-note). */
+  subUxId?: string
   testId?: string
+  /** A mark at the row's end, after `sub` (the command dialog's place
+   *  marks: this computer's, or the machine's connection). */
+  mark?: React.ReactNode
+  /** Folded away: not drawn and not reached by the arrow keys (the command
+   *  dialog's session's machine row of a Session button on a tab on this
+   *  computer). */
+  folded?: boolean
+  uxId?: string
 }
 
 /**
@@ -101,12 +112,21 @@ export function NdChoices<K extends string>({ label, choices, value, onPick, dis
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
     if (disabled) return
-    const at = Math.max(0, choices.findIndex((c) => c.key === value))
-    const next = choices[(at + (e.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length]
+    const live = choices.filter((c) => !c.folded)
+    if (live.length === 0) return
+    const at = live.findIndex((c) => c.key === value)
+    // None picked (the command dialog's place a build does not know): the
+    // first arrow picks the first row, or the last.
+    const next = at === -1
+      ? live[e.key === 'ArrowDown' ? 0 : live.length - 1]
+      : live[(at + (e.key === 'ArrowDown' ? 1 : live.length - 1)) % live.length]
     onPick(next.key)
     const row = (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-choice="${next.key}"]`)
     row?.focus()
   }
+  // The group's one tab stop: the row picked, or, when none that shows is,
+  // the first that shows, so the keyboard can still reach the group.
+  const stop = choices.find((c) => !c.folded && c.key === value) ?? choices.find((c) => !c.folded)
   return (
     <div role="radiogroup" aria-label={label} className="nd-rows" onKeyDown={onKeyDown} data-testid={testId}>
       {choices.map((c) => {
@@ -117,16 +137,19 @@ export function NdChoices<K extends string>({ label, choices, value, onPick, dis
             type="button"
             role="radio"
             aria-checked={on}
-            tabIndex={on ? 0 : -1}
+            aria-hidden={c.folded || undefined}
+            tabIndex={c === stop ? 0 : -1}
             disabled={disabled}
             className="nd-row focus-ring"
             onClick={() => onPick(c.key)}
             data-choice={c.key}
+            data-folded={c.folded ? '' : undefined}
             data-testid={c.testId}
+            data-ux-id={c.uxId}
           >
             <span className="nd-ring" aria-hidden="true" />
             <span className="nd-row-n">{c.name}</span>
-            <span className="nd-row-s">{c.sub}</span>
+            <span className="nd-row-s">{c.subUxId && c.sub ? <span data-ux-id={c.subUxId}>{c.sub}</span> : c.sub}{c.mark}</span>
           </button>
         )
       })}

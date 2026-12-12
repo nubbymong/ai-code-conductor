@@ -188,7 +188,7 @@ afterEach(() => {
 })
 
 describe('right-click a chip: the button menu', () => {
-  it('opens exactly one menu, headed by the chip, with its tooltip minus its own name as the sub-line, and every item in place', async () => {
+  it('opens exactly one menu, headed by the chip, a word for each fact on the sub-line, and every item in place', async () => {
     await mount()
     rightClick(chip('g1'))
     const open = menus()
@@ -196,8 +196,8 @@ describe('right-click a chip: the button menu', () => {
     expect(open[0].dataset.testid).toBe('command-menu')
     // The bar's own right-click handler sits underneath: it must NOT also fire.
     expect(byTestId('bar-menu')).toBeNull()
-    // 2.1.3-beta.31 (aicc_planning#539): a prompt is "sent to the agent", no harness named.
-    expect(headerOf(open[0])).toEqual({ title: 'Prompt one', sub: 'Prompt · sent to the agent · Global — every config' })
+    // Since 2.1.3-beta.31 a prompt goes to the agent, no harness named. Command buttons v1: a word for each fact, no sentence.
+    expect(headerOf(open[0])).toEqual({ title: 'Prompt one', sub: 'Prompt · Agent · Global' })
     for (const id of ['menu-run', 'menu-run-args', 'menu-edit', 'menu-duplicate', 'menu-icon-colour', 'menu-pin', 'menu-show-in', 'menu-move-section', 'menu-move', 'menu-delete']) {
       expect(byTestId(id), id).not.toBeNull()
     }
@@ -207,15 +207,15 @@ describe('right-click a chip: the button menu', () => {
     expect(hintOf(byTestId('menu-delete'))).toBe('from every config')    // a Global chip
   })
 
-  it('the chip tooltip and the menu header are ONE string: "<title> — <sub>" (D4), for a loose chip and a sectioned chip with args alike', async () => {
+  it('the menu header is the chip\'s label and a sub-line (D4), for a loose chip and a sectioned chip with args alike; the chip on a tab on this computer has no hover (Command buttons v1)', async () => {
     await mount()
     for (const id of ['g1', 'g2', 'c1']) {
       const c = chip(id)!
       rightClick(c)
       const { title, sub } = headerOf(mustGet('command-menu'))
-      expect(title, id).not.toBe('')
+      expect(title, id).toBe(c.querySelector('[data-testid="command-chip-label"]')?.textContent ?? c.textContent)
       expect(sub, id).not.toBe('')
-      expect(c.title, id).toBe(`${title} — ${sub}`)
+      expect(c.hasAttribute('title'), id).toBe(false)
       key(document.activeElement, 'Escape')
     }
   })
@@ -226,7 +226,7 @@ describe('right-click a chip: the button menu', () => {
     rightClick(chip('c1'))
     const menu = mustGet('command-menu')
     expect(headerOf(menu).title).toBe('Shell one')
-    expect(headerOf(menu).sub).toContain('Shell line · runs in the partner shell · Session — this config only')
+    expect(headerOf(menu).sub).toBe('Command · This computer · Session · --watch')
     expect(headerOf(menu).sub).not.toMatch(/^Shell one/)
     expect(isDisabled(byTestId('menu-run-args'))).toBe(false)
     expect(byTestId('menu-pin')?.textContent).toBe('Unpin from bar')

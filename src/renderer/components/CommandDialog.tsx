@@ -1,31 +1,34 @@
-import React, { useState } from 'react'
+import React, { useId, useState } from 'react'
 import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 import { CustomCommand, CommandSection, CommandReviewReason, useCommandStore } from '../stores/commandStore'
 import { generateId } from '../utils/id'
-import { buildCommandLine, commandSecretRef, COMMAND_SECRET_TOKEN, secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
+import { buildCommandLine, COMMAND_SECRET_TOKEN, secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
 import { normaliseBrowserInput } from '../../shared/browser-url'
-import { sessionCapabilities, describeTarget, describeAgent, type SessionCapabilities, type CommandTarget } from '../lib/session-capabilities'
-import { swatchesFor, DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
-import { describeReviewReason, planSecretMove } from '../lib/command-upgrade'
+import { sessionCapabilities, type SessionCapabilities, type CommandTarget } from '../lib/session-capabilities'
+import { swatchesFor, COMMAND_SWATCHES, DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
+import { describeReviewReason, planSecretMove, REVIEW_WORDS } from '../lib/command-upgrade'
+import { machineWord, placeOf, tabIsFar, PLACE_WORDS, type CommandPlace } from '../lib/command-place'
 import { CommandChip } from './command-bar/chips'
 import { effectiveKind } from './command-bar/layout'
-import { IconColourPicker } from './command-bar/menus'
+import { IconColourPicker, PlaceMark } from './command-bar/menus'
 import { CommandIcon } from './command-icons'
-import { ON_BRAND } from './ui/Dialog'
-import { ASK_CLAUDE_OFF, useAskConductorBlocked } from '../lib/askConductorGate'
-import { broadcastBlocker, BROADCAST_OPTION_LABEL } from '../lib/commandBroadcast'
+import { NdButton, NdChoices, NdFooter, NdTitle, type NdChoice } from './ui/NoticeDialogParts'
+import { broadcastBlocker, BROADCAST_BLOCKED, BROADCAST_OPTION_LABEL, type BroadcastBlocked } from '../lib/commandBroadcast'
+import type { CardConn } from './sidebar/Badges'
 
 /**
- * What a command button DOES. This is the first question the dialog asks,
- * because it is the one fact that explains everything else about a command:
- * the same text field is a shell line for one kind and an English sentence for
- * the other, and the old dialog showed one "Prompt" box with a placeholder that
- * only fitted one of them.
+ * The command button dialog, as Command buttons v1 draws it (approved
+ * 2026-12-11, canvas b02fbd20; ADR-040, PR 2): short. What the button does
+ * (one switch, Prompt / Command / Page), its label, its text, and where it
+ * runs; the rest (icon, colour, section, where it shows, arguments, a
+ * secret, send to all, a page watch) folded under More, closed when it
+ * opens. No sentence: a field is named once, a state is a word, and a
+ * refusal is one short line.
  *
- * From 2.1.0-beta.17 the kind IS stored (`CustomCommand.kind`, ADR-018 D6):
- * once a Global button can be seen from a terminal-only session, `target`
- * alone cannot say whether a claude-target button is a prompt or that shell's
- * own line. Old records without it are read by `effectiveKind` (layout.ts).
+ * What a command button DOES is stored (`CustomCommand.kind`, ADR-018 D6);
+ * old records without it are read by `effectiveKind` (layout.ts). Where a
+ * command runs is its place (`CustomCommand.place`, lib/command-place.ts):
+ * the session's machine (absent) or this computer ('here').
  */
 export type CommandKind = 'prompt' | 'shell' | 'page'
 
@@ -39,8 +42,8 @@ interface Props {
   initial?: CustomCommand
   configId?: string
   /** What THIS session can do (ADR-018 D2, D12): which agent, where each pane
-   *  runs, whether a secret can reach the destination. The dialog reads this
-   *  and nothing else about the session. */
+   *  runs, whether a secret can reach the destination, the machine's name.
+   *  The dialog reads this and nothing else about the session. */
   capabilities?: SessionCapabilities
   /** Legacy: true when the session's MAIN pane is a plain shell. Used only when
    *  `capabilities` is not given (older callers and tests). */
@@ -48,8 +51,11 @@ interface Props {
   /** A NEW command opened from a band / section: start in that scope and section. */
   presetScope?: 'global' | 'config'
   presetSectionId?: string
-  /** The config's name, for the Session wording. */
+  /** The config's name, for the Session half's hover. */
   configName?: string
+  /** How the session reaches its machine (the sidebar's connection mark,
+   *  sidebar/cardState cardConnOf), drawn on the machine's row. */
+  machineConn?: CardConn
 }
 
 /** Where a shell command runs: the main pane (when it IS a shell) or the partner shell. */
@@ -71,116 +77,203 @@ export function targetFor(kind: CommandKind, caps: SessionCapabilities, shellWhe
 
 /**
  * The exact text the button will type, built by the SAME rule the command bar
- * uses (`prompt + ' ' + args.join(' ')`). Exported so the preview and the
- * bar cannot drift: a preview that showed one thing while the bar typed
- * another would be worse than no preview.
+ * uses (`prompt + ' ' + args.join(' ')`). Exported so a caller that shows it
+ * and the bar cannot drift.
  */
 export function previewLine(prompt: string, args: readonly string[], secretRef?: string | null): string {
   return buildCommandLine(prompt, args, secretRef)
 }
 
-export interface WhereOption {
-  id: ShellWhere | 'browser'
-  /** The machine, in words: "On this PC" / "On build-box" / "From this PC". */
-  place: string
-  /** What runs there: "partner shell", "the agent", "the browser pane"… */
-  detail: string
-  enabled: boolean
-  /** Why it cannot be chosen, when it cannot. */
-  reason?: string
+/** A row of Where it runs: the agent (a prompt), a terminal-only tab's own
+ *  terminal, the session's machine's partner, or this computer's. */
+export type WhereKey = 'agent' | 'terminal' | 'session' | 'here'
+
+export interface WhereRow {
+  key: WhereKey
+  name: string
+  /** The note beside the machine's row of a Global button on a far tab. */
+  note?: string
+  /** The mark at the row's end: this computer's, or the machine's connection. */
+  mark?: 'here' | 'machine'
+  /** Folded away: the session's machine of a Session button on a tab on
+   *  this computer (there it is this computer). */
+  folded?: boolean
 }
 
 /**
- * "Where it runs", machine-explicit on every kind (ADR-018 D12). Where only
- * one answer exists the other chip is still drawn, disabled, with the reason:
- * on an agent session the main pane reads prompts, not shell lines. The
- * partner shell runs where the session runs (#86): on an SSH session it is a
- * shell on the host, and its chip names the host. 2.1.3-beta.31
- * (aicc_planning#539): the main pane of an agent session is "the agent",
- * whichever harness runs there.
+ * The rows of Where it runs, per kind and tab (Command buttons v1). A prompt:
+ * Agent. A page: none. A command: on a tab whose session runs on another
+ * machine, that machine by its name (with "session's machine" beside it
+ * when the button is Global, so it follows the tab it is pressed on), then
+ * This computer; on a tab on this computer, This computer, and the
+ * session's machine row only when the button is Global. A terminal-only
+ * tab's own terminal comes first (question 4), and so does it for a button
+ * that holds one, edited anywhere (`keepsTerminal`), so the edit does not
+ * move it.
  */
-export function whereOptions(kind: CommandKind, caps: SessionCapabilities): WhereOption[] {
-  const mainPlace = caps.mainRunsOn === 'remote' ? `On ${caps.remoteHost ?? 'the host'}` : 'On this PC'
-  if (kind === 'page') return [{ id: 'browser', place: 'From this PC', detail: 'the browser pane', enabled: true }]
-  if (kind === 'prompt') return [{ id: 'main', place: mainPlace, detail: 'the agent', enabled: true }]
-  const main: WhereOption = caps.mainPaneIsShell
-    ? { id: 'main', place: mainPlace, detail: 'this shell', enabled: true }
-    : { id: 'main', place: mainPlace, detail: 'the agent, not a shell', enabled: false, reason: 'The main pane is an agent; it reads prompts, not shell lines.' }
-  const partnerPlace = caps.partnerRunsOn === 'remote' ? `On ${caps.remoteHost ?? 'the host'}` : 'On this PC'
-  const partner: WhereOption = { id: 'partner', place: partnerPlace, detail: 'partner shell', enabled: true }
-  return [main, partner]
+export function whereRows(kind: CommandKind, caps: SessionCapabilities, scope: 'global' | 'config', keepsTerminal = false): WhereRow[] {
+  if (kind === 'page') return []
+  if (kind === 'prompt') return [{ key: 'agent', name: PLACE_WORDS.agent }]
+  const rows: WhereRow[] = []
+  if (caps.mainPaneIsShell || keepsTerminal) rows.push({ key: 'terminal', name: PLACE_WORDS.thisTerminal })
+  if (tabIsFar(caps)) rows.push({ key: 'session', name: machineWord(caps), note: scope === 'global' ? PLACE_WORDS.sessionMachineNote : undefined, mark: 'machine' })
+  else rows.push({ key: 'session', name: PLACE_WORDS.sessionMachine, folded: scope !== 'global' })
+  rows.push({ key: 'here', name: PLACE_WORDS.thisComputer, mark: 'here' })
+  return rows
 }
+
+/** The row that shows as chosen. On a tab on this computer a Session
+ *  command's one place is this computer, whichever it holds. */
+export function checkedWhere(kind: CommandKind, where: WhereKey | null, caps: SessionCapabilities, scope: 'global' | 'config'): WhereKey | null {
+  if (kind === 'page') return null
+  if (kind === 'prompt') return 'agent'
+  if (where === null || where === 'terminal') return where
+  if (!tabIsFar(caps) && scope !== 'global') return 'here'
+  return where === 'agent' ? 'session' : where
+}
+
+/** What a choice stores (Command buttons v1): a prompt, kind prompt and
+ *  target claude; a terminal-only tab's own terminal, kind shell and target
+ *  claude; a partner, kind shell, target partner, and its place: absent for
+ *  the session's machine, 'here' for this computer. */
+export function storedWhere(kind: CommandKind, where: WhereKey | null): { target: CommandTarget; place: CommandPlace | undefined } {
+  if (kind !== 'shell' || where === 'terminal' || where === 'agent') return { target: 'claude', place: undefined }
+  // No row chosen yet (a place this build does not know): nothing is saved
+  // until one is (canSubmit).
+  if (where === null) return { target: 'partner', place: undefined }
+  return { target: 'partner', place: where === 'here' ? 'here' : undefined }
+}
+
+/** The kind's own words, icon and colour (a new button's icon and colour
+ *  follow its kind until one is picked). */
+const KIND_FACE: Readonly<Record<CommandKind, { word: string; field: string; placeholder: string; icon: string; colour: string; seg: string }>> = {
+  prompt: { word: 'Prompt', field: 'Prompt', placeholder: 'Review the diff', icon: 'chat', colour: '#89B4FA', seg: 'chat' },
+  shell: { word: 'Command', field: 'Command', placeholder: 'npm test', icon: 'play', colour: '#A6E3A1', seg: 'terminal' },
+  page: { word: 'Page', field: 'Page', placeholder: 'https://', icon: 'globe', colour: '#94E2D5', seg: 'globe' },
+}
+const KINDS: readonly CommandKind[] = ['prompt', 'shell', 'page']
+
+/** The colours' names, in COMMAND_SWATCHES order. */
+const SWATCH_NAMES = ['Blue', 'Green', 'Yellow', 'Red', 'Mauve', 'Teal', 'Peach', 'Sapphire', 'Pink', 'Lavender', 'Grey'] as const
+const swatchName = (hex: string): string => {
+  const at = COMMAND_SWATCHES.findIndex((s) => s.toUpperCase() === hex.toUpperCase())
+  return at === -1 ? 'Kept colour' : SWATCH_NAMES[at]
+}
+
+/** The short words of a refusal the dialog itself makes. */
+const WATCH_WHY = { none: 'Address needed', bad: 'Not an address', scheme: 'http(s) only' } as const
+/** Send to all's refusal in words, by the reason broadcastBlocker names (its
+ *  sentence is the hover). Keyed on the reason, never on its wording. */
+export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
+  [BROADCAST_BLOCKED.notAPrompt]: 'Prompt only',
+  [BROADCAST_BLOCKED.notGlobal]: 'Global only',
+  [BROADCAST_BLOCKED.hasArguments]: 'No arguments',
+})
 
 const noop = () => {}
 
-// ---- E5 look: the tokens the new dialogs share --------------------------------
-const INPUT_CLASS = 'w-full h-8 px-2.5 rounded-lg border text-[12.5px] outline-none focus-ring'
-const INPUT_STYLE: React.CSSProperties = { background: 'var(--surface-base)', borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }
-const LABEL_CLASS = 'block text-[12.5px] font-medium mb-1.5'
-const LABEL_STYLE: React.CSSProperties = { color: 'var(--text-primary)' }
-const HINT_CLASS = 'text-[11px] mt-1 leading-snug'
-const HINT_STYLE: React.CSSProperties = { color: 'var(--text-muted)' }
-const SEG_CHIP = 'h-[30px] px-3 rounded-md border text-xs inline-flex items-center gap-1.5 whitespace-nowrap focus-ring transition-colors'
-const segStyle = (selected: boolean, disabled?: boolean): React.CSSProperties => ({
-  background: selected ? 'color-mix(in srgb, var(--brand) 14%, transparent)' : 'var(--surface-raised)',
-  borderColor: selected ? 'color-mix(in srgb, var(--brand) 55%, transparent)' : 'var(--border-subtle)',
-  color: selected ? '#5cb0ff' : 'var(--text-secondary)',
-  opacity: disabled ? 0.5 : 1,
-  cursor: disabled ? 'not-allowed' : 'pointer',
-})
-
-function Field({ label, small, children, hint, right, testId }: { label: React.ReactNode; small?: string; children: React.ReactNode; hint?: React.ReactNode; right?: React.ReactNode; testId?: string }) {
+/** A row of More: its name, then what it holds. */
+function MoreRow({ name, uxId, testId, disabled, children, after }: { name: string; uxId: string; testId?: string; disabled?: boolean; children: React.ReactNode; after?: React.ReactNode }) {
   return (
-    <div className="mb-3" data-testid={testId}>
-      <label className={`${LABEL_CLASS} flex items-center`} style={LABEL_STYLE}>
-        <span>{label}{small && <span className="ml-1.5 font-normal" style={{ color: 'var(--text-muted)' }}>{small}</span>}</span>
-        {right && <span className="ml-auto">{right}</span>}
-      </label>
-      {children}
-      {hint && <p className={HINT_CLASS} style={HINT_STYLE}>{hint}</p>}
-    </div>
+    <>
+      <div className="cb-mrow" aria-disabled={disabled || undefined} data-ux-id={uxId} data-testid={testId}>
+        <span className="cb-mrow-n">{name}</span>
+        <span className="cb-mrow-e">{children}</span>
+      </div>
+      {after}
+    </>
   )
 }
 
-export default function CommandDialog({ onConfirm, onCancel, initial, configId, capabilities, mainPaneIsShell = false, presetScope, presetSectionId, configName }: Props) {
+/** An on/off switch: a checkbox drawn as the app's switch (styles.css .cb-sw). */
+function Switch({ label, checked, disabled, onChange, testId, uxId }: { label: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void; testId: string; uxId?: string }) {
+  return (
+    <input
+      type="checkbox"
+      role="switch"
+      className="cb-sw"
+      aria-label={label}
+      aria-checked={checked}
+      checked={checked}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.checked)}
+      data-testid={testId}
+      data-ux-id={uxId}
+    />
+  )
+}
+
+const Caret = () => (
+  <svg className="cb-caret" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+)
+
+export default function CommandDialog({ onConfirm, onCancel, initial, configId, capabilities, mainPaneIsShell = false, presetScope, presetSectionId, configName, machineConn = 'ssh' }: Props) {
   // Window-covering modal with its own backdrop (not DialogOverlay): hold the
   // native panes hidden while mounted, or the browser pane paints over it.
   useOccludesNativePanes()
   const isEdit = !!initial
   const caps = capabilities ?? sessionCapabilities({ provider: 'claude', sessionType: 'local', shellOnly: mainPaneIsShell, configId } as never)
+  const far = tabIsFar(caps)
+  const ids = useId()
+  const titleId = `${ids}-title`
+  const moreId = `${ids}-more`
 
-  // A NEW command starts with no kind chosen and the dialog reveals itself once
-  // it is answered; EDIT opens fully revealed with the stored (or inferred) kind.
-  const [kind, setKind] = useState<CommandKind | null>(initial ? kindOf(initial, caps) : null)
-  const [shellWhere, setShellWhere] = useState<ShellWhere>(initial?.target === 'partner' ? 'partner' : initial ? 'main' : caps.mainPaneIsShell ? 'main' : 'partner')
+  // A new button opens on Command (on a tab with no agent too); an edit on
+  // the stored (or inferred) kind.
+  const [kind, setKind] = useState<CommandKind>(() => (initial ? kindOf(initial, caps) : 'shell'))
+  /** A stored line for a terminal-only tab's own shell (kind shell, target
+   *  the main pane). Edited from Settings or an agent tab it keeps that row,
+   *  This terminal, so a save does not move it to a partner (question 4). */
+  const keepsTerminal = !!initial && kindOf(initial, caps) === 'shell' && initial.target !== 'partner'
+  /** Where a command goes when Command is chosen with no place yet. */
+  const shellDefault: WhereKey = caps.mainPaneIsShell || keepsTerminal ? 'terminal' : 'session'
+  // Where a command runs. An edit reads its place; a place this build does
+  // not know is no row (null) until one is picked.
+  const initialWhere = (): WhereKey | null => {
+    if (!initial) return shellDefault
+    const k = kindOf(initial, caps)
+    if (k === 'prompt') return 'agent'
+    if (k !== 'shell' || initial.target !== 'partner') return shellDefault
+    const place = placeOf(initial)
+    return place === null ? null : place === 'here' ? 'here' : 'session'
+  }
+  const [where, setWhere] = useState<WhereKey | null>(initialWhere)
+  /** The partner place a Session button holds, kept through an edit on a tab
+   *  on this computer (where it shows as This computer). */
+  const keptPartner: WhereKey = initial && placeOf(initial) === 'here' ? 'here' : 'session'
 
   const [label, setLabel] = useState(initial?.label || '')
   const [prompt, setPrompt] = useState(initial?.prompt || '')
   const [scope, setScope] = useState<'global' | 'config'>(configId ? (initial?.scope || presetScope || 'config') : 'global')
-  const [color, setColor] = useState(initial?.color || DEFAULT_COMMAND_COLOR)
-  const [icon, setIcon] = useState<string | undefined>(initial?.icon)
+  const [color, setColor] = useState(initial?.color || (initial ? DEFAULT_COMMAND_COLOR : KIND_FACE[kind].colour))
+  const [icon, setIcon] = useState<string | undefined>(initial ? initial.icon : KIND_FACE[kind].icon)
+  /** A new button's icon and colour follow its kind until one is picked. */
+  const [faceTouched, setFaceTouched] = useState(isEdit)
   const [defaultArgs, setDefaultArgs] = useState<string[]>(initial?.defaultArgs || [])
+  const [argOpen, setArgOpen] = useState(false)
   const [argInput, setArgInput] = useState('')
   const [sectionId, setSectionId] = useState<string | undefined>(initial?.sectionId ?? presetSectionId)
   const [newSectionName, setNewSectionName] = useState('')
   const [showNewSection, setShowNewSection] = useState(false)
+  const [iconOpen, setIconOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
   const [webViewEnabled, setWebViewEnabled] = useState<boolean>(!!initial?.webView?.enabled)
   const [webViewUrl, setWebViewUrl] = useState(initial?.webView?.url || '')
   const [webViewUrlError, setWebViewUrlError] = useState<string | null>(null)
-  // The page an "Open a page" button goes to. Normalised on save by the same
-  // rule as the address bar (scheme-less localhost:5173 becomes http://...).
+  // The page a Page button goes to. Normalised on save by the same rule as
+  // the address bar (scheme-less localhost:5173 becomes http://...).
   const [pageUrl, setPageUrl] = useState(initial?.pageUrl || '')
   const [pageUrlError, setPageUrlError] = useState<string | null>(null)
-  // Secret argument (shell kind only). `storedSecret` is whether the keychain
-  // holds one already; `secretValue` is a NEW value typed now. On edit with a
-  // stored secret and nothing typed, the stored one is kept.
+  // Secret argument (command kind only). `storedSecret` is whether the
+  // keychain holds one already; `secretValue` is a NEW value typed now. On
+  // edit with a stored secret and nothing typed, the stored one is kept.
   const storedSecret = !!initial?.hasSecretArg
   const [hasSecret, setHasSecret] = useState<boolean>(storedSecret)
   const [secretValue, setSecretValue] = useState('')
   // #399: a plain press goes to every open session, or the sessions picked
   // (it asks, #413); a simple prompt only.
   const [broadcast, setBroadcast] = useState<boolean>(!!initial?.broadcast)
-  // The upgrade review banner (D13): reasons fixed here, or the whole thing dismissed.
+  // The upgrade review line (D13): reasons fixed here, or the whole thing dismissed.
   const [fixedReasons, setFixedReasons] = useState<CommandReviewReason[]>([])
   const [reviewDismissed, setReviewDismissed] = useState(false)
   /** The value the one-click fix moved to the keychain (so remembered args holding it are forgotten on save). */
@@ -195,14 +288,30 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     sections.filter((x) => (s === 'global' ? x.scope === 'global' : (x.scope === 'config' && x.configId === configId)))
   const visibleSections = sectionsFor(scope)
 
-  // On an agent session the main pane cannot take a shell line, so "partner"
-  // is the only answer however the state was seeded.
-  const effectiveWhere: ShellWhere = kind === 'shell' && !caps.mainPaneIsShell ? 'partner' : shellWhere
-  const target: CommandTarget = kind ? targetFor(kind, caps, effectiveWhere) : 'claude'
-  const options = kind ? whereOptions(kind, caps) : []
-  const selectedWhere: WhereOption['id'] = kind === 'page' ? 'browser' : kind === 'prompt' ? 'main' : effectiveWhere
-  // Where the text goes, in words the preview and the run-location line share.
-  const destination = kind === 'page' ? 'the browser pane (from this PC)' : describeTarget(caps, target)
+  const { target, place } = storedWhere(kind, where)
+  const rows = whereRows(kind, caps, scope, keepsTerminal)
+  const checked = checkedWhere(kind, where, caps, scope)
+  /** The place the secret rule reads: this computer's partner, or the session's. */
+  const secretPlace: CommandPlace = where === 'here' ? 'here' : 'session'
+
+  const pickKind = (next: CommandKind) => {
+    if (next === kind || (next === 'prompt' && !caps.agent)) return
+    setKind(next)
+    if (!faceTouched && !isEdit) { setIcon(KIND_FACE[next].icon); setColor(KIND_FACE[next].colour) }
+    if (next === 'prompt') setWhere('agent')
+    else if (next === 'shell' && (where === 'agent' || where === null)) setWhere(shellDefault)
+  }
+
+  const pickWhere = (key: string) => {
+    const k = key as WhereKey
+    // A Session command on a tab on this computer keeps its place: its one
+    // row is this computer, whichever it holds.
+    if (kind === 'shell' && k !== 'terminal' && !far && scope !== 'global') { setWhere(keptPartner); return }
+    setWhere(k)
+    // A secret reaches a shell on this computer only: choosing the machine
+    // turns it off (Command buttons v1).
+    if (kind === 'shell' && k === 'session' && far) setHasSecret(false)
+  }
 
   const handleAddArg = () => {
     const arg = argInput.trim()
@@ -212,7 +321,6 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     }
   }
   const handleRemoveArg = (idx: number) => setDefaultArgs(defaultArgs.filter((_, i) => i !== idx))
-  const handleArgKeyDown = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); handleAddArg() } }
 
   /** Flip the scope: the chosen section must exist in the NEW band, or it goes. */
   const changeScope = (next: 'global' | 'config') => {
@@ -234,54 +342,45 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   }
 
   // Mirror the main-process webview IPC's allowlist (see webview-handlers.ts
-  // urlSchema). Validating here means a typo / file:// / missing scheme
-  // surfaces inline instead of being saved-then-failed at runtime.
+  // urlSchema): a typo, file:// or a missing scheme is refused here, not
+  // saved and then failed at runtime.
   const validateWebviewUrl = (raw: string): string | null => {
     const trimmed = raw.trim()
-    if (!trimmed) return 'URL is required when the page watch is on'
+    if (!trimmed) return WATCH_WHY.none
     let parsed: URL
-    try { parsed = new URL(trimmed) } catch { return 'Invalid URL -- must include http:// or https://' }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return `Unsupported scheme "${parsed.protocol}" -- only http and https are allowed`
+    try { parsed = new URL(trimmed) } catch { return WATCH_WHY.bad }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return WATCH_WHY.scheme
     return null
   }
 
-  // A secret can only be OFFERED where its value can arrive: a local shell
-  // (ADR-018 D12). Main sets the env var when a local shell starts; the SSH
-  // branch never does, and a reference typed into an agent's TUI is just text.
-  const secretAllowed = kind === 'shell' && caps.canDeliverSecret(target)
+  // A secret can only be OFFERED where its value can arrive: a shell on this
+  // computer (ADR-018 D12; Command buttons v1: this computer's partner of a
+  // session on another machine too). Main sets the env var when such a shell
+  // starts; the SSH branch never does, and a reference typed into an agent's
+  // TUI is just text.
+  const secretAllowed = kind === 'shell' && where !== null && caps.canDeliverSecret(target, target === 'partner' ? secretPlace : undefined)
+  // A stored secret where it cannot arrive stays until it is switched off
+  // (nothing is deleted unasked); it says why.
   const secretOn = kind === 'shell' && hasSecret && (secretAllowed || storedSecret)
-  // A value PowerShell 5.1 cannot pass to a command intact (a double quote, a
-  // trailing backslash, cmd metacharacters for .cmd-based tools) is refused
-  // here, because the app cannot rewrite a secret. One rule, shared with the
-  // terminal config's secret argument: shared/command-secret.secretValueProblem.
+  // A value PowerShell 5.1 cannot pass to a command intact is refused here,
+  // because the app cannot rewrite a secret (shared/command-secret).
   const secretProblem = secretOn && secretValue.length > 0 ? secretValueProblem(secretValue, isWin) : null
-  // Where the token SITS matters as much as what the value is: a {secret} just
-  // outside a closed quote, inside single quotes, or in the command position has
-  // no safe reference form, so it is left literal at launch rather than
-  // substituted (the ADR-009 pass measured the alternative putting the value in
-  // its own argv entry). Tell the user here instead of letting the command fail
-  // mysteriously. (#371)
+  // Where the token SITS matters as much as what the value is (#371).
   const placementProblem = secretOn
     ? secretPlacementProblem(prompt, { isCommandLine: true }) ?? defaultArgs.map((a) => secretPlacementProblem(a)).find(Boolean) ?? null
     : null
-  // A secret that is switched on must HAVE a value: stored already, or typed now
-  // (not whitespace), and a typed value must be one the shell can carry.
   const typedSecret = secretValue.trim().length > 0
   const secretReady = !secretOn || ((storedSecret || typedSecret) && !secretProblem && !placementProblem)
-  // #399: "Send to every open session", for a simple prompt only (the owner:
-  // "Broadcasty should onlly be for simple prompts"). Read off the button as
-  // it will be saved; its remembered Ctrl+click arguments are forgotten on a
-  // save with the option on, so they do not count against it here. Shown on
-  // a prompt; any other button says why it cannot take it.
-  const broadcastWhyNot = kind
-    ? broadcastBlocker({ kind, target, scope, defaultArgs, hasSecretArg: secretOn || undefined })
-    : null
+  const tokenMissing = secretOn && ![prompt, ...defaultArgs].some((t) => t.includes(COMMAND_SECRET_TOKEN))
+  // #399: "Send to every open session", for a simple Global prompt only. Its
+  // remembered Ctrl+click arguments are forgotten on a save with it on.
+  const broadcastWhyNot = broadcastBlocker({ kind, target, scope, defaultArgs, hasSecretArg: secretOn || undefined })
   const broadcastOn = kind === 'prompt' && broadcast && broadcastWhyNot === null
-  const canSubmit = !!kind && !!label.trim() && secretReady && (kind === 'page' ? !!pageUrl.trim() : !!prompt.trim())
+  const canSubmit = !!label.trim() && secretReady && (kind === 'page' ? !!pageUrl.trim() : !!prompt.trim() && (kind !== 'shell' || where !== null))
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!canSubmit || !kind) return
+    if (!canSubmit) return
     const base = {
       label: label.trim(),
       scope,
@@ -291,58 +390,44 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
       sectionId,
     }
     if (kind === 'page') {
-      // The one kind that types nothing. No prompt, no args, no secret, no
-      // watch -- a label, a page, and where it is filed. The typing-kind fields
-      // are cleared EXPLICITLY: the store merges, so a shell button turned into
-      // a page would otherwise keep `hasSecretArg: true` while the caller
-      // deletes its keychain value (ADR-009 pass on #386).
+      // The one kind that types nothing. The typing-kind fields are cleared
+      // EXPLICITLY: the store merges, so a shell button turned into a page
+      // would otherwise keep `hasSecretArg: true` while the caller deletes
+      // its keychain value (ADR-009 pass on #386).
       const result = normaliseBrowserInput(pageUrl)
       if (!result.ok) { setPageUrlError(result.error); return }
       setPageUrlError(null)
-      onConfirm({ ...base, prompt: '', target: 'claude', kind: 'page', pageUrl: result.url, defaultArgs: undefined, lastCustomArgs: undefined, hasSecretArg: undefined, webView: undefined, broadcast: undefined })
+      onConfirm({ ...base, prompt: '', target: 'claude', place: undefined, kind: 'page', pageUrl: result.url, defaultArgs: undefined, lastCustomArgs: undefined, hasSecretArg: undefined, webView: undefined, broadcast: undefined })
       return
     }
     if (webViewEnabled) {
       const urlError = validateWebviewUrl(webViewUrl)
-      if (urlError) { setWebViewUrlError(urlError); return }
+      if (urlError) { setWebViewUrlError(urlError); setMoreOpen(true); return }
     }
     setWebViewUrlError(null)
     onConfirm({
       ...base,
       prompt: prompt.trim(),
       target,
+      // Written either way: the store merges, so a button moved to the
+      // session's machine must lose a 'here' it held.
+      place,
       kind,
       defaultArgs: defaultArgs.length > 0 ? defaultArgs : undefined,
       // The REMEMBERED (Ctrl+click) arguments are typed too. Once a secret is
       // on, or a value was just moved to the keychain, they may hold that value
       // in plain text -- they are forgotten rather than re-typed. A button that
-      // goes to every open session has no arguments at all (#399 Q4), so it
-      // forgets them too.
+      // goes to every open session has no arguments at all (#399 Q4).
       lastCustomArgs: secretOn || movedValue !== null || broadcastOn ? undefined : initial?.lastCustomArgs,
       hasSecretArg: secretOn ? true : undefined,
       webView: webViewEnabled ? { enabled: true, url: webViewUrl.trim() } : undefined,
-      // Written either way: the store merges, so an option turned off (or a
-      // button no longer able to take it) must be cleared explicitly.
       broadcast: broadcastOn ? true : undefined,
     }, secretOn && typedSecret ? secretValue : undefined)
   }
 
-  // Copy that follows the kind. One field, two very different things typed
-  // into it -- the label, helper and placeholder have to say which.
-  const textField = kind === 'shell'
-    ? { label: 'Command to run', helper: 'Typed into the terminal exactly as written, then Enter.', placeholder: 'e.g. npm test', mono: true }
-    : { label: 'Prompt to send', helper: 'Submitted to the agent as if you had typed it and pressed Enter.', placeholder: 'Fix all lint errors and run the linter again', mono: false }
-
-  // The preview shows the REFERENCE the shell will see, never a value. On
-  // create the id does not exist yet, so the name is shown with a placeholder.
-  const previewRef = secretOn
-    ? (initial?.id ? commandSecretRef(initial.id, isWin) : (isWin ? '${env:CCC_CMD_SECRET_<id>}' : '"$CCC_CMD_SECRET_<id>"'))
-    : undefined
-  const line = previewLine(prompt, defaultArgs, previewRef)
-  const pageNormalised = kind === 'page' ? normaliseBrowserInput(pageUrl) : null
-
   // The preview draws the REAL chip (D12): the same component the bar uses,
   // fed a draft record, so the first time you see your icon is not after Create.
+  const pageNormalised = kind === 'page' ? normaliseBrowserInput(pageUrl) : null
   const draft: CustomCommand = {
     id: initial?.id ?? '__preview',
     label: label.trim() || 'Button',
@@ -352,7 +437,8 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     color,
     icon,
     target,
-    kind: kind ?? 'prompt',
+    place,
+    kind,
     pageUrl: pageNormalised?.ok ? pageNormalised.url : undefined,
     defaultArgs: defaultArgs.length ? defaultArgs : undefined,
     hasSecretArg: secretOn || undefined,
@@ -362,14 +448,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     broadcast: broadcastOn || undefined,
   }
 
-  // The one decoration the preview may draw beside the chip, and only because
-  // the USER named it. No section chosen -> nothing; a section whose name is
-  // blank -> nothing. Nothing is invented on the user's behalf.
-  const previewSection = sectionId ? visibleSections.find((s) => s.id === sectionId) : undefined
-  const previewSectionName = previewSection?.name?.trim() || undefined
-  const previewSectionColor = previewSection?.color
-
-  // ---- the upgrade review banner (D13) ----------------------------------------
+  // ---- the upgrade review line (D13) ----------------------------------------
   const pendingReasons = (initial?.needsReview ?? []).filter((r) => !fixedReasons.includes(r))
   const showReview = isEdit && !reviewDismissed && pendingReasons.length > 0
   // What the one-click fix WOULD move (null = nothing movable, button withheld).
@@ -390,31 +469,19 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     setReviewDismissed(true)
   }
 
-  // Ask runs on Claude Code: while that is off the button is disabled and says
-  // why. The gate is its own small module, so the launcher itself still loads
-  // only on click.
-  const askOff = useAskConductorBlocked()
-  const askConductor = () => {
-    if (askOff) return
-    // Loaded on click so the dialog has no import-time dependency on the help
-    // session's module (it is never needed until someone asks).
-    const q = kind
-      ? `I'm editing a command-bar button of kind "${kind}". What can it do, and how should I fill in the dialog?`
-      : 'I\'m adding a command-bar button. Should it send a prompt, run a command, or open a page — and what does each do?'
-    void import('../lib/askConductor').then((m) => m.launchAskConductor(q)).catch((err: unknown) => console.warn('[CommandDialog] Ask Conductor failed:', err))
-  }
-
-  // Escape closes wherever focus is -- a one-click fix in the review banner
+  // Escape closes wherever focus is -- a one-click fix in the review line
   // unmounts the button that had focus, and a dialog that only listens on
   // itself goes deaf the moment focus falls to the body (VM proof 2026-08-22).
+  // An open in-place control closes first.
   const escapeRef = React.useRef<() => void>(() => {})
   escapeRef.current = () => {
-    if (showNewSection) { setShowNewSection(false); setNewSectionName('') } else onCancel()
+    if (showNewSection) { setShowNewSection(false); setNewSectionName('') }
+    else if (argOpen) { setArgOpen(false); setArgInput('') }
+    else if (iconOpen) setIconOpen(false)
+    else onCancel()
   }
-  // Only while it can be seen: opened from the command bar or Settings'
-  // Commands page, both of which stay mounted while another tab shows. Left
-  // open there it hears no Escape, so the key reaches the terminal or page in
-  // front and the half-made button is not thrown away unseen (TabOnScreen).
+  // Only while it can be seen (TabOnScreen): left open behind another tab it
+  // hears no Escape, so the half-made button is not thrown away unseen.
   const onScreen = useSurfaceOnScreen()
   React.useEffect(() => {
     if (!onScreen) return
@@ -423,452 +490,368 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     return () => window.removeEventListener('keydown', onKey, true)
   }, [onScreen])
 
-  const kindTile = (value: CommandKind, glyph: string, title: string, sub: string) => {
-    const active = kind === value
-    return (
-      <button
-        key={value}
-        type="button"
-        role="radio"
-        aria-checked={active}
-        data-testid={`command-kind-${value}`}
-        onClick={() => setKind(value)}
-        className="flex flex-col items-center gap-1 rounded-[10px] border px-2 py-2.5 text-center focus-ring transition-colors"
-        style={{
-          background: active ? 'color-mix(in srgb, var(--brand) 15%, var(--surface-base))' : 'var(--surface-base)',
-          borderColor: active ? 'var(--brand)' : 'var(--border-subtle)',
-          color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-        }}
-      >
-        <CommandIcon icon={glyph} color={active ? 'var(--brand)' : 'currentColor'} label={title} size={15} />
-        <span className="text-[12.5px] font-semibold">{title}</span>
-        <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{sub}</span>
-      </button>
-    )
+  const onKindKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    const open = KINDS.filter((k) => k !== 'prompt' || caps.agent)
+    const at = Math.max(0, open.indexOf(kind))
+    const next = open[(at + (e.key === 'ArrowRight' ? 1 : open.length - 1)) % open.length]
+    pickKind(next)
+    e.currentTarget.querySelector<HTMLElement>(`[data-kind="${next}"]`)?.focus()
   }
 
-  const promptSub = `to ${describeAgent(caps)}`
+  const choices: Array<NdChoice<WhereKey>> = rows.map((r) => ({
+    key: r.key,
+    name: r.name,
+    sub: r.note ?? '',
+    folded: r.folded,
+    subUxId: r.note ? 'cb-where-session-machine-note' : undefined,
+    testId: `command-where-${r.key}`,
+    uxId: r.key === 'agent' ? 'cb-where-agent' : r.key === 'terminal' ? 'cb-where-this-terminal' : r.key === 'here' ? 'cb-where-this-computer' : 'cb-where-session-machine',
+    // Each place ends in the sidebar card's own connection mark, as the
+    // Partner menu's rows do: this computer's, or the machine's.
+    mark: r.mark === 'here' ? <PlaceMark conn="local" /> : r.mark === 'machine' ? <PlaceMark conn={machineConn} /> : undefined,
+  }))
+
+  const typing = kind !== 'page'
+  const secretWhy = kind === 'shell' && !secretAllowed ? PLACE_WORDS.secretHereOnly : null
+  const swatches = swatchesFor(initial?.color)
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" data-testid="command-dialog">
       <div
-        className="rounded-[14px] shadow-2xl w-[560px] max-w-[94vw] max-h-[88vh] overflow-y-auto flex flex-col"
-        style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
+        className="nd-dlg cb-dlg border flex flex-col"
+        style={{ background: 'var(--surface-raised)', borderColor: 'var(--border-subtle)' }}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="command-dialog-title"
+        aria-labelledby={titleId}
+        data-ux-id="cb-dialog"
       >
-        <div className="px-[18px] pt-4 pb-3 shrink-0" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-          <h2 id="command-dialog-title" className="text-[15px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-            {isEdit ? 'Edit command button' : 'New command button'}
-          </h2>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>A button in the command bar that runs something for you.</p>
-        </div>
+        <NdTitle
+          id={titleId}
+          title={isEdit ? 'Edit button' : 'New button'}
+          testId="command-dialog-title"
+          uxId="cb-dialog-title"
+          where={(
+            <span className="cb-preview-at" data-testid="command-preview" aria-live="polite">
+              <CommandChip cmd={draft} caps={caps} onClick={noop} onContextMenu={noop} tabIndex={-1} preview={{ className: 'cb-preview', uxId: 'cb-dialog-preview', emptyLabel: !label.trim() }} />
+            </span>
+          )}
+        />
 
         <form onSubmit={handleSubmit} className="flex flex-col min-h-0">
-          <div className="px-[18px] pt-3.5 pb-1 overflow-y-auto">
-            {/* The upgrade review (D13): what clashed with the new model, with
-                one-click fixes. Nothing was changed without this click. */}
+          <div className="cb-form">
+            {/* The upgrade review (D13): one short line, its reasons in words
+                (each says itself in full on a rest of the pointer), a fix where
+                one click makes it, and Keep. Saving clears it. */}
             {showReview && (
-              <div className="mb-3 rounded-[9px] border px-3 py-2.5 text-xs" style={{ borderColor: 'color-mix(in srgb, var(--status-warning) 40%, transparent)', background: 'color-mix(in srgb, var(--status-warning) 9%, transparent)', color: 'var(--text-secondary)' }} data-testid="command-review-banner" role="status">
-                <div className="flex items-center gap-1.5 font-semibold mb-1.5" style={{ color: 'var(--status-warning)' }}>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>
-                  This button needs a look after the command-bar update
-                </div>
-                <ul className="space-y-1.5">
-                  {pendingReasons.map((r) => (
-                    <li key={r} className="flex items-start gap-2" data-testid={`command-review-reason-${r}`}>
-                      <span className="flex-1 leading-snug">{describeReviewReason(r)}</span>
-                      {r === 'secret-like-arg' && kind === 'shell' && secretAllowed && secretMove && (
-                        <button type="button" onClick={makeArgSecret} className="shrink-0 h-6 px-2 rounded-md text-[11px] font-medium" style={{ background: 'var(--brand)', color: ON_BRAND }} title={`Moves the value of "${defaultArgs[secretMove.index]}" to the keychain`} data-testid="command-review-fix-secret">Make this argument a secret</button>
-                      )}
-                      {r === 'prompt-inert-on-shell-configs' && configId && scope === 'global' && (
-                        <button type="button" onClick={() => { changeScope('config'); markFixed('prompt-inert-on-shell-configs') }} className="shrink-0 h-6 px-2 rounded-md text-[11px] font-medium" style={{ background: 'var(--brand)', color: ON_BRAND }} data-testid="command-review-fix-session">Make it Session-only</button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                <div className="flex items-center gap-2 mt-2">
-                  <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>Saving clears this. Or:</span>
-                  <button type="button" onClick={dismissReview} className="h-6 px-2 rounded-md text-[11px]" style={{ background: 'var(--surface-overlay)', color: 'var(--text-primary)' }} data-testid="command-review-dismiss">Keep as is</button>
-                </div>
+              <div className="cb-review" data-testid="command-review-banner" role="status">
+                <span className="cb-review-n">Review</span>
+                {pendingReasons.map((r) => (
+                  <span key={r} className="cb-review-r" title={describeReviewReason(r)} data-testid={`command-review-reason-${r}`}>
+                    {REVIEW_WORDS[r]}
+                    {r === 'secret-like-arg' && kind === 'shell' && secretAllowed && secretMove && (
+                      <button type="button" onClick={makeArgSecret} className="cb-pick" title={defaultArgs[secretMove.index]} data-testid="command-review-fix-secret">Make secret</button>
+                    )}
+                    {r === 'prompt-inert-on-shell-configs' && configId && scope === 'global' && (
+                      <button type="button" onClick={() => { changeScope('config'); markFixed('prompt-inert-on-shell-configs') }} className="cb-pick" data-testid="command-review-fix-session">Session only</button>
+                    )}
+                  </span>
+                ))}
+                <button type="button" onClick={dismissReview} className="cb-pick cb-review-keep" data-testid="command-review-dismiss">Keep</button>
               </div>
             )}
 
-            {/* Kind FIRST. Everything below depends on the answer. */}
-            <Field
-              label="What should it do?"
-              testId="command-field-kind"
-              right={!caps.isAsk && (
-                <button type="button" onClick={askConductor} disabled={askOff} className="inline-flex items-center gap-1.5 h-6 px-2 rounded-full border text-[11px] font-semibold focus-ring disabled:opacity-50 disabled:cursor-not-allowed" style={{ color: 'var(--brand)', borderColor: 'color-mix(in srgb, var(--brand) 45%, transparent)', background: 'color-mix(in srgb, var(--brand) 12%, transparent)' }} title={askOff ? ASK_CLAUDE_OFF : 'Open Ask Conductor with this question'} data-testid="command-ask-conductor">
-                  <CommandIcon icon="chat" color="currentColor" label="Ask" size={11} />
-                  Ask Conductor
-                </button>
-              )}
-              hint={!kind ? 'Changes what the fields below ask for: a shell line is not a sentence, and a page is neither.' : undefined}
-            >
-              <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${caps.agent ? 3 : 2}, minmax(0, 1fr))` }} role="radiogroup" aria-label="What the button does">
-                {/* A terminal-only session has no agent to prompt; offering the
-                    tile would be offering a button that cannot work. */}
-                {caps.agent && kindTile('prompt', 'chat', 'Send a prompt', promptSub)}
-                {kindTile('shell', 'terminal', 'Run a command', 'in a shell')}
-                {kindTile('page', 'globe', 'Open a page', 'in the browser')}
-              </div>
-            </Field>
-
-            {kind && (
-              <>
-                {storedSecret && kind !== 'shell' && (
-                  <p className="mb-3 rounded-[9px] border px-3 py-2 text-[11.5px] leading-snug" style={{ borderColor: 'color-mix(in srgb, var(--status-warning) 40%, transparent)', background: 'color-mix(in srgb, var(--status-warning) 9%, transparent)', color: 'var(--text-secondary)' }} data-testid="command-secret-dropped">
-                    This button stores a secret. A secret rides a shell line only, so saving it as {kind === 'page' ? 'a page' : 'a prompt'} removes the stored value from the keychain.
-                  </p>
-                )}
-                <Field label="Button label">
-                  <input
-                    type="text"
-                    value={label}
-                    onChange={(e) => setLabel(e.target.value)}
-                    className={INPUT_CLASS}
-                    style={INPUT_STYLE}
-                    placeholder={kind === 'shell' ? 'e.g. Run tests' : kind === 'page' ? 'e.g. Docs' : 'e.g. Fix lint'}
-                    maxLength={20}
-                    autoFocus
-                    data-testid="command-label"
-                  />
-                </Field>
-
-                {kind === 'page' ? (
-                  <Field
-                    label="Page to open"
-                    hint={pageUrlError
-                      ? <span id="page-url-error" style={{ color: 'var(--status-danger)' }} role="alert">{pageUrlError}</span>
-                      : 'http and https only. Nothing is typed into any terminal: the button sends this session\'s browser pane to the page, fetched from this PC.'}
+            <div className="cb-kind" role="radiogroup" aria-label="What it does" data-kind={kind} onKeyDown={onKindKey} data-testid="command-field-kind" data-ux-id="cb-dialog-kind">
+              {KINDS.map((k) => {
+                const off = k === 'prompt' && !caps.agent
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    role="radio"
+                    aria-checked={kind === k}
+                    aria-disabled={off || undefined}
+                    disabled={off}
+                    tabIndex={kind === k ? 0 : -1}
+                    title={off ? 'No agent' : undefined}
+                    className="cb-seg focus-ring"
+                    onClick={() => pickKind(k)}
+                    data-kind={k}
+                    data-testid={`command-kind-${k}`}
+                    data-ux-id={`cb-dialog-kind-${k === 'shell' ? 'command' : k}`}
                   >
-                    <input
-                      type="text"
-                      value={pageUrl}
-                      onChange={(e) => { setPageUrl(e.target.value); if (pageUrlError) setPageUrlError(null) }}
-                      className={`${INPUT_CLASS} font-mono`}
-                      style={{ ...INPUT_STYLE, borderColor: pageUrlError ? 'var(--status-danger)' : INPUT_STYLE.borderColor }}
-                      placeholder="localhost:5173, or https://docs.example.com"
-                      spellCheck={false}
-                      autoComplete="off"
-                      aria-invalid={!!pageUrlError}
-                      aria-describedby={pageUrlError ? 'page-url-error' : undefined}
-                      data-testid="command-page-url"
-                    />
-                  </Field>
-                ) : (
-                  <>
-                    <Field label={textField.label} hint={textField.helper}>
-                      <textarea
-                        value={prompt}
-                        onChange={(e) => setPrompt(e.target.value)}
-                        className={`w-full px-2.5 py-1.5 rounded-lg border text-[12.5px] outline-none focus-ring resize-none ${textField.mono ? 'font-mono' : ''}`}
-                        style={INPUT_STYLE}
-                        rows={kind === 'shell' ? 2 : 3}
-                        placeholder={textField.placeholder}
-                        spellCheck={kind !== 'shell'}
-                        data-testid="command-text"
-                      />
-                    </Field>
+                    <CommandIcon icon={KIND_FACE[k].seg} color="currentColor" label={KIND_FACE[k].word} size={12} />
+                    <span>{KIND_FACE[k].word}</span>
+                  </button>
+                )
+              })}
+            </div>
 
-                    <Field label="Arguments" small="optional">
-                      <div className="flex flex-wrap gap-1 mb-1.5">
-                        {defaultArgs.map((arg, idx) => (
-                          <span key={idx} className="inline-flex items-center gap-1 px-2 h-6 text-xs rounded-md border font-mono" style={{ background: 'var(--surface-base)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}>
-                            {arg}
-                            <button type="button" onClick={() => handleRemoveArg(idx)} className="ml-0.5" style={{ color: 'var(--text-muted)' }} aria-label={`Remove argument ${arg}`}>
-                              <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5"><line x1="1" y1="1" x2="7" y2="7" /><line x1="7" y1="1" x2="1" y2="7" /></svg>
-                            </button>
-                          </span>
-                        ))}
+            {storedSecret && kind !== 'shell' && (
+              <p className="cb-why-line" data-testid="command-secret-dropped">Saving drops secret</p>
+            )}
+
+            <label className="cb-field" data-ux-id="cb-dialog-label-field">
+              <span className="cb-lab">Label</span>
+              <input
+                type="text"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                className="cb-input"
+                maxLength={20}
+                autoFocus
+                spellCheck={false}
+                autoComplete="off"
+                data-testid="command-label"
+                data-ux-id="cb-dialog-label"
+              />
+            </label>
+
+            {kind === 'page' ? (
+              <label className="cb-field" data-ux-id="cb-dialog-page-field">
+                <span className="cb-lab">{KIND_FACE.page.field}</span>
+                <input
+                  type="text"
+                  value={pageUrl}
+                  onChange={(e) => { setPageUrl(e.target.value); if (pageUrlError) setPageUrlError(null) }}
+                  className="cb-input cb-input--mono"
+                  placeholder={KIND_FACE.page.placeholder}
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-invalid={!!pageUrlError}
+                  aria-describedby={pageUrlError ? `${ids}-page-error` : undefined}
+                  data-testid="command-page-url"
+                  data-ux-id="cb-dialog-page"
+                />
+                {pageUrlError && <span id={`${ids}-page-error`} className="cb-err" role="alert" data-testid="command-page-error">{pageUrlError}</span>}
+              </label>
+            ) : (
+              <label className="cb-field" data-ux-id="cb-dialog-command-field">
+                <span className="cb-lab" data-testid="command-text-name">{KIND_FACE[kind].field}</span>
+                <textarea
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  className={`cb-input cb-text ${kind === 'shell' ? 'cb-input--mono' : ''}`}
+                  rows={1}
+                  placeholder={KIND_FACE[kind].placeholder}
+                  spellCheck={kind === 'prompt'}
+                  data-testid="command-text"
+                  data-ux-id="cb-dialog-command"
+                />
+              </label>
+            )}
+
+            {typing && (
+              <div className="cb-field" data-testid="command-field-runs" data-ux-id="cb-where">
+                <span className="cb-lab">Where it runs</span>
+                <NdChoices<WhereKey> label="Where it runs" choices={choices} value={(checked ?? '') as WhereKey} onPick={pickWhere} testId="command-runs-in" />
+              </div>
+            )}
+
+            <button type="button" className="cb-more-line focus-ring" aria-expanded={moreOpen} aria-controls={moreId} onClick={() => setMoreOpen((o) => !o)} data-testid="command-more" data-ux-id="cb-dialog-more">
+              <span className="cb-lab">More</span>
+              <span className="cb-exp" aria-hidden="true"><svg viewBox="0 0 12 12" focusable="false"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg></span>
+            </button>
+            <div className="cb-fold" id={moreId} data-open={moreOpen ? '' : undefined} data-testid="command-more-fold">
+              <div>
+                <div className="cb-tray" data-ux-id="cb-more-rows">
+                  <MoreRow
+                    name="Icon"
+                    uxId="cb-more-icon"
+                    testId="command-field-icon"
+                    after={(
+                      <div className="cb-inset" hidden={!iconOpen} data-testid="command-icon-picks">
+                        <IconColourPicker icon={icon} color={color} label={label || 'Button'} onIcon={(k) => { setIcon(k); setFaceTouched(true) }} onColor={noop} compact showColours={false} />
                       </div>
-                      <div className="flex gap-1.5">
+                    )}
+                  >
+                    <button type="button" className="cb-pick" aria-label="Icon" aria-expanded={iconOpen} onClick={() => setIconOpen((o) => !o)} data-testid="command-icon-pick" data-ux-id="cb-more-icon-pick">
+                      <CommandIcon icon={icon} color={color} label={label || 'Button'} size={11} />
+                      <Caret />
+                    </button>
+                  </MoreRow>
+
+                  <MoreRow name="Colour" uxId="cb-more-colour" testId="command-field-colour">
+                    <span className="cb-dots" role="radiogroup" aria-label="Colour" data-testid="command-colours" data-ux-id="cb-more-colour-dots">
+                      {swatches.map((c) => {
+                        const on = c.toUpperCase() === color.toUpperCase()
+                        const name = swatchName(c)
+                        return (
+                          <button
+                            key={c}
+                            type="button"
+                            role="radio"
+                            aria-checked={on}
+                            aria-label={name}
+                            title={name}
+                            className="cb-dot focus-ring"
+                            style={{ ['--c' as string]: c }}
+                            onClick={() => { setColor(c); setFaceTouched(true) }}
+                            data-colour={c}
+                            data-ux-id={`cb-more-colour-${name.toLowerCase().replace(/\s+/g, '-')}`}
+                          />
+                        )
+                      })}
+                    </span>
+                  </MoreRow>
+
+                  <MoreRow
+                    name="Section"
+                    uxId="cb-more-section"
+                    testId="command-field-section"
+                    after={showNewSection ? (
+                      <div className="cb-mrow cb-mrow--in">
                         <input
                           type="text"
-                          value={argInput}
-                          onChange={(e) => setArgInput(e.target.value)}
-                          onKeyDown={handleArgKeyDown}
-                          className={`${INPUT_CLASS} flex-1 font-mono`}
-                          style={INPUT_STYLE}
-                          placeholder={kind === 'shell' ? 'e.g. -Port 8080' : 'e.g. --verbose'}
-                          data-testid="command-arg-input"
+                          value={newSectionName}
+                          onChange={(e) => setNewSectionName(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleCreateSection() } }}
+                          className="cb-input"
+                          placeholder="Name"
+                          autoFocus
+                          aria-label="New section"
+                          data-testid="command-new-section-name"
                         />
-                        <button type="button" onClick={handleAddArg} disabled={!argInput.trim()} className="h-8 px-2.5 text-xs rounded-lg border disabled:opacity-40" style={{ background: 'var(--surface-overlay)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}>
-                          Add
-                        </button>
+                        <button type="button" onClick={handleCreateSection} disabled={!newSectionName.trim()} className="cb-pick" data-testid="command-new-section-create">Create</button>
                       </div>
-                      {/* Two things nobody could have known from this dialog. The first
-                          is a correctness trap: arguments are concatenated onto the
-                          command with single spaces and NOTHING is quoted, so a value
-                          containing a space becomes two arguments. The second is a real
-                          feature that was taught only by a tip -- which may never have fired. */}
-                      <p className={HINT_CLASS} style={HINT_STYLE}>
-                        Appended after the {kind === 'shell' ? 'command' : 'prompt'}, separated by spaces. Nothing is quoted for you, so an argument containing a space arrives as two.
-                        {' '}<span style={{ color: 'var(--text-secondary)' }}>Ctrl+click the button</span> to change these for one run without editing the command.
-                      </p>
-                    </Field>
-
-                    {kind === 'shell' && (
-                      <div className="mb-3">
-                        {secretAllowed ? (
-                          <>
-                            <label className="flex items-center gap-2 text-[12.5px] font-medium cursor-pointer select-none" style={LABEL_STYLE}>
-                              <input type="checkbox" checked={hasSecret} onChange={(e) => setHasSecret(e.target.checked)} className="accent-[var(--brand)]" data-testid="command-secret-toggle" />
-                              One of the arguments is a secret
-                            </label>
-                            {hasSecret && (
-                              <div className="mt-1.5">
-                                <input
-                                  type="password"
-                                  value={secretValue}
-                                  onChange={(e) => setSecretValue(e.target.value)}
-                                  className={`${INPUT_CLASS} font-mono`}
-                                  style={{ ...INPUT_STYLE, borderColor: secretProblem ? 'var(--status-danger)' : INPUT_STYLE.borderColor }}
-                                  placeholder={storedSecret ? 'Stored -- type here to replace it' : 'The secret value'}
-                                  autoComplete="off"
-                                  aria-invalid={!!secretProblem}
-                                  data-testid="command-secret-value"
-                                />
-                                {secretProblem && <p className="mt-1 text-[10.5px]" style={{ color: 'var(--status-danger)' }} role="alert" data-testid="command-secret-problem">{secretProblem}</p>}
-                                {placementProblem && <p className="mt-1 text-[10.5px]" style={{ color: 'var(--status-danger)' }} role="alert" data-testid="command-secret-placement-problem">{placementProblem}</p>}
-                                {/* Same mechanism a terminal config's secret argument already
-                                    uses, and for the same reason: the shell writes every
-                                    submitted line to disk (PSReadLine), so the value must
-                                    never be in the line. It rides the shell's ENVIRONMENT
-                                    from the keychain, and the button types the reference. */}
-                                <div className="mt-1.5 flex items-start gap-2 rounded-[9px] border px-2.5 py-2 text-[11.5px] leading-snug" style={{ borderColor: 'color-mix(in srgb, var(--status-warning) 35%, transparent)', background: 'color-mix(in srgb, var(--status-warning) 8%, transparent)', color: 'var(--text-secondary)' }} data-testid="command-secret-callout">
-                                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--status-warning)" strokeWidth="2" className="shrink-0 mt-px" aria-hidden><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
-                                  <span>
-                                    <b style={{ color: 'var(--text-primary)' }}>Mark an argument secret</b> and its value goes to the OS keychain. The button passes a reference the shell expands, so the value never appears in the command line and never reaches your shell history. Write <span className="font-mono" style={{ color: 'var(--text-primary)' }}>{COMMAND_SECRET_TOKEN}</span> where the value belongs, e.g. <span className="font-mono" style={{ color: 'var(--text-primary)' }}>-Token {COMMAND_SECRET_TOKEN}</span>.
-                                    {' '}The button types {isWin ? <span className="font-mono">{'${env:NAME}'}</span> : <span className="font-mono">"$NAME"</span>} ({isWin ? 'PowerShell' : 'bash, zsh'}); a shell of another kind, such as {isWin ? 'cmd.exe or WSL' : 'PowerShell or nushell'}, will not expand it.
-                                    {' '}A shell that is already open does not have it yet -- restart the shell after saving.
-                                    {isWin && <> On Windows the value cannot contain a double quote or <span className="font-mono">&amp; | ^ &lt; &gt; %</span>, or end with a backslash -- PowerShell cannot pass those to a command intact. A value longer than about 8,000 characters will not reach a tool launched through a <span className="font-mono">.cmd</span> wrapper (most <span className="font-mono">npm</span>-installed tools), which is a limit of the Windows command line itself.</>}
-                                  </span>
-                                </div>
-                              </div>
-                            )}
-                          </>
-                        ) : (
-                          <p className="text-[11px] leading-snug" style={HINT_STYLE} data-testid="command-secret-unavailable">
-                            Secret values reach shells on this PC only{storedSecret ? ' -- this button carries one, and it will not arrive where this runs.' : ', so no secret argument is offered here.'}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-
-                {/* Where it runs: the machine AND the pane, on every kind (D12). */}
-                <Field
-                  label="Where it runs"
-                  testId="command-field-runs"
-                  hint={kind === 'page'
-                    ? 'The page is fetched from this computer and shown in this session\'s browser pane.'
-                    : caps.panesOnDifferentMachines
-                      ? <>This is an SSH session: {caps.mainPaneIsShell ? 'the main shell' : 'the agent'} runs on {caps.remoteHost ?? 'the host'}, the partner shell runs on this computer. A remote shell line belongs in the SSH config's "After connecting, run".</>
-                      : kind === 'shell' ? 'On the bar it sits after the shell mark.' : undefined}
-                >
-                  <div className="flex gap-1.5 flex-wrap" role="radiogroup" aria-label="Where it runs" data-testid="command-runs-in">
-                    {options.map((o) => {
-                      const selected = selectedWhere === o.id
-                      return (
-                        <button
-                          key={o.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          aria-disabled={!o.enabled || undefined}
-                          disabled={!o.enabled}
-                          title={o.reason}
-                          onClick={() => { if (o.enabled && kind === 'shell' && (o.id === 'main' || o.id === 'partner')) setShellWhere(o.id) }}
-                          className={SEG_CHIP}
-                          style={segStyle(selected, !o.enabled)}
-                          data-testid={`command-where-${o.id}`}
-                        >
-                          <span>{o.place}</span>
-                          <span style={{ color: selected ? 'inherit' : 'var(--text-muted)' }}>— {o.detail}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </Field>
-
-                {kind !== 'page' && (
-                  <div className="mb-3">
-                    <label className="flex items-center gap-2 text-[12.5px] font-medium cursor-pointer select-none" style={LABEL_STYLE}>
-                      <input type="checkbox" checked={webViewEnabled} onChange={(e) => setWebViewEnabled(e.target.checked)} className="accent-[var(--brand)]" data-testid="command-watch-toggle" />
-                      Watch for a page and open the browser when it responds
-                    </label>
-                    {webViewEnabled && (
-                      <div className="mt-1.5">
-                        <input
-                          type="url"
-                          value={webViewUrl}
-                          onChange={(e) => { setWebViewUrl(e.target.value); if (webViewUrlError) setWebViewUrlError(null) }}
-                          className={`${INPUT_CLASS} font-mono`}
-                          style={{ ...INPUT_STYLE, borderColor: webViewUrlError ? 'var(--status-danger)' : INPUT_STYLE.borderColor }}
-                          placeholder="http://localhost:3000"
-                          aria-invalid={!!webViewUrlError}
-                          aria-describedby={webViewUrlError ? 'webview-url-error' : undefined}
-                          data-testid="command-watch-url"
-                        />
-                        {webViewUrlError ? (
-                          <p id="webview-url-error" className="mt-1 text-[10.5px]" style={{ color: 'var(--status-danger)' }}>{webViewUrlError}</p>
-                        ) : (
-                          <p className={HINT_CLASS} style={HINT_STYLE}>
-                            Polled from this PC from the moment the command is SENT -- it is watching for a server that is still starting up. Every second for up to 30 s; the Browser button turns green as soon as the page answers, red on timeout.
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <Field label="Icon" small="optional — the first letter is used if you pick none" testId="command-field-icon">
-                  <IconColourPicker icon={icon} color={color} label={label || 'Button'} onIcon={setIcon} onColor={setColor} compact showColours={false} />
-                </Field>
-
-                <Field label="Colour" testId="command-field-colour" hint="The eleven section pastels; an existing colour outside the set stays as an extra swatch.">
-                  <div className="flex flex-wrap gap-1.5" data-testid="command-colours">
-                    {swatchesFor(initial?.color).map((c) => {
-                      const on = c.toUpperCase() === color.toUpperCase()
-                      return (
-                        <button
-                          key={c}
-                          type="button"
-                          onClick={() => setColor(c)}
-                          aria-label={`Colour ${c}`}
-                          aria-pressed={on}
-                          className={`w-4 h-4 rounded-full border-2 transition-all focus-ring ${on ? 'scale-110' : ''}`}
-                          style={{ backgroundColor: c, borderColor: on ? '#fff' : 'transparent', boxShadow: on ? '0 0 0 1px var(--border-strong)' : undefined }}
-                          title={swatchesFor(undefined).includes(c) ? c : `${c} — your existing colour, kept`}
-                        />
-                      )
-                    })}
-                  </div>
-                </Field>
-
-                {/* Scope, in the bar's own words (D6): the band the button sits in. */}
-                <Field
-                  label="Where it shows"
-                  testId="command-field-scope"
-                  hint={!configId
-                    ? 'This session has no saved config, so there is no "this config" to scope to -- the button is Global.'
-                    : scope === 'global'
-                      ? 'Appears in every config\'s Global band. Editing or deleting it changes all of them.'
-                      : `Appears only in this config's Session band${configName ? ` (${configName})` : ''}.`}
-                >
-                  <div className="flex gap-1.5" role="radiogroup" aria-label="Where it shows" data-testid="command-scope">
-                    <button type="button" role="radio" aria-checked={scope === 'global'} onClick={() => changeScope('global')} className={SEG_CHIP} style={segStyle(scope === 'global')} data-testid="command-scope-global">Global — every config</button>
-                    <button type="button" role="radio" aria-checked={scope === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => changeScope('config')} className={SEG_CHIP} style={segStyle(scope === 'config', !configId)} title={!configId ? 'This session has no saved config' : undefined} data-testid="command-scope-config">Session — this config only</button>
-                  </div>
-                </Field>
-
-                {/* #399: "Send to every open session". A press asks: All, or the sessions picked (#413). Offered on a simple Global prompt; any other button shows it off, with why. */}
-                <div className="mb-3" data-testid="command-field-broadcast">
-                  <label className={`flex items-center gap-2 text-[12.5px] font-medium select-none ${broadcastWhyNot ? 'cursor-not-allowed' : 'cursor-pointer'}`} style={{ ...LABEL_STYLE, opacity: broadcastWhyNot ? 0.55 : 1 }}>
-                    <input
-                      type="checkbox"
-                      checked={broadcastOn}
-                      disabled={broadcastWhyNot !== null}
-                      onChange={(e) => setBroadcast(e.target.checked)}
-                      className="accent-[var(--brand)]"
-                      aria-describedby="command-broadcast-hint"
-                      data-testid="command-broadcast-toggle"
-                    />
-                    {BROADCAST_OPTION_LABEL}
-                  </label>
-                  <p id="command-broadcast-hint" className={HINT_CLASS} style={HINT_STYLE} data-testid="command-broadcast-hint">
-                    {broadcastWhyNot ?? 'One press asks where to send it: All, every open agent session (SSH and background tabs included), or the sessions you pick. Terminal-only tabs and Ask Conductor get nothing. Without it, Shift+click asks the same.'}
-                  </p>
-                </div>
-
-                <Field label="Section" hint={`…or "New section…" — created in the ${scope === 'global' ? 'Global' : 'Session'} band.`} testId="command-field-section">
-                  {!showNewSection ? (
-                    <select
-                      value={sectionId || ''}
-                      onChange={(e) => { const val = e.target.value; if (val === '__new__') setShowNewSection(true); else setSectionId(val || undefined) }}
-                      className={INPUT_CLASS}
-                      style={INPUT_STYLE}
-                      data-testid="command-section"
-                    >
-                      <option value="">No section</option>
-                      {visibleSections.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
-                      <option value="__new__">New section…</option>
-                    </select>
-                  ) : (
-                    <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        value={newSectionName}
-                        onChange={(e) => setNewSectionName(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleCreateSection() } }}
-                        className={`${INPUT_CLASS} flex-1`}
-                        style={INPUT_STYLE}
-                        placeholder="Section name"
-                        autoFocus
-                        data-testid="command-new-section-name"
-                      />
-                      <button type="button" onClick={handleCreateSection} disabled={!newSectionName.trim()} className="h-8 px-2.5 text-xs rounded-lg font-semibold disabled:opacity-40" style={{ background: 'var(--brand)', color: ON_BRAND }} data-testid="command-new-section-create">Create</button>
-                      <button type="button" onClick={() => { setShowNewSection(false); setNewSectionName('') }} className="h-8 px-2.5 text-xs rounded-lg" style={{ background: 'var(--surface-overlay)', color: 'var(--text-secondary)' }}>Cancel</button>
-                    </div>
-                  )}
-                </Field>
-
-                {/* The button, drawn by the bar's own component, and the exact text
-                    it will type -- built by the same rule the bar uses. */}
-                <div className="rounded-[9px] border px-2.5 py-2 mb-1" style={{ background: 'var(--surface-base)', borderColor: 'var(--border-subtle)' }} data-testid="command-preview" aria-live="polite">
-                  <div className="text-[9.5px] font-semibold uppercase tracking-[.09em] mb-1.5" style={{ color: 'var(--text-muted)' }}>Preview · on the bar</div>
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {/* Wordless (owner, harmonise-remote): the GLOBAL/SESSION
-                        wordmark and the automatic cluster STAR are both gone —
-                        the bar itself stopped drawing the band label, so a
-                        preview that still shouted one was showing a bar that no
-                        longer exists. The only decoration left is the section
-                        label, and only when the USER named a section: nothing is
-                        decorated on the user's behalf. Where the text goes is
-                        already said in words on the right of this row. */}
-                    {previewSectionName && (
-                      <span
-                        className="shrink-0 flex items-center h-4 pl-1.5 pr-1 text-[9.5px] font-semibold uppercase tracking-[.08em] rounded border-l"
-                        style={{ color: previewSectionColor || 'var(--text-secondary)', borderColor: 'var(--border-strong)' }}
-                        data-testid="command-preview-section"
+                    ) : undefined}
+                  >
+                    <span className="cb-select-at">
+                      <select
+                        value={showNewSection ? '__new__' : (sectionId || '')}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          if (val === '__new__') setShowNewSection(true)
+                          else { setShowNewSection(false); setNewSectionName(''); setSectionId(val || undefined) }
+                        }}
+                        className="cb-pick cb-select"
+                        aria-label="Section"
+                        data-testid="command-section"
+                        data-ux-id="cb-more-section-pick"
                       >
-                        {previewSectionName}
-                      </span>
-                    )}
-                    <CommandChip cmd={draft} caps={caps} onClick={noop} onContextMenu={noop} tabIndex={-1} />
-                    <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      {kind === 'page' ? 'opens in' : kind === 'prompt' ? 'sends to' : 'types into'} <span style={{ color: 'var(--text-secondary)' }}>{destination}</span>
+                        <option value="">None</option>
+                        {visibleSections.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
+                        <option value="__new__">New section…</option>
+                      </select>
+                      <Caret />
                     </span>
-                  </div>
-                  <div className="mt-1.5 font-mono text-[11.5px] whitespace-pre-wrap break-words" style={{ color: 'var(--text-secondary)' }} data-testid="command-preview-line">
-                    {kind === 'page'
-                      ? (pageNormalised?.ok ? <>{pageNormalised.url} <span style={{ color: 'var(--text-muted)' }}>(types nothing)</span></> : <span style={{ color: 'var(--text-muted)' }}>(no page yet)</span>)
-                      : line
-                        ? <>{line} <span style={{ color: 'var(--text-muted)' }}>{String.fromCodePoint(0x23ce)} — {destination}</span></>
-                        : <span style={{ color: 'var(--text-muted)' }}>(nothing yet)</span>}
-                  </div>
-                  {webViewEnabled && webViewUrl.trim() && kind !== 'page' && (
-                    <div className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }} data-testid="command-preview-watch">
-                      then watches <span className="font-mono" style={{ color: 'var(--text-secondary)' }}>{webViewUrl.trim()}</span> from this PC
-                    </div>
+                  </MoreRow>
+
+                  <MoreRow name="Shows in" uxId="cb-more-shows-in" testId="command-field-scope">
+                    <span className="cb-sw2" role="radiogroup" aria-label="Shows in" data-v={scope === 'global' ? 'global' : 'session'} data-testid="command-scope">
+                      <button type="button" role="radio" aria-checked={scope === 'global'} onClick={() => changeScope('global')} data-testid="command-scope-global" data-ux-id="cb-more-shows-in-global">Global</button>
+                      <button type="button" role="radio" aria-checked={scope === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => changeScope('config')} title={configId ? configName : 'No saved config'} data-testid="command-scope-config" data-ux-id="cb-more-shows-in-session">Session</button>
+                    </span>
+                  </MoreRow>
+
+                  {typing && (
+                    <MoreRow
+                      name="Arguments"
+                      uxId="cb-more-arguments"
+                      testId="command-field-args"
+                      after={argOpen ? (
+                        <div className="cb-mrow cb-mrow--in">
+                          <input
+                            type="text"
+                            value={argInput}
+                            onChange={(e) => setArgInput(e.target.value)}
+                            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddArg() } }}
+                            className="cb-input cb-input--mono"
+                            placeholder={kind === 'shell' ? '--watch' : '--verbose'}
+                            autoFocus
+                            aria-label="Argument"
+                            data-testid="command-arg-input"
+                          />
+                          <button type="button" onClick={handleAddArg} disabled={!argInput.trim()} className="cb-pick" data-testid="command-arg-confirm">Add</button>
+                        </div>
+                      ) : undefined}
+                    >
+                      {defaultArgs.map((arg, idx) => (
+                        <span key={`${idx}-${arg}`} className="cb-arg">
+                          {arg}
+                          <button type="button" onClick={() => handleRemoveArg(idx)} aria-label={`Remove argument ${arg}`}>
+                            <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><line x1="1" y1="1" x2="7" y2="7" /><line x1="7" y1="1" x2="1" y2="7" /></svg>
+                          </button>
+                        </span>
+                      ))}
+                      <button type="button" className="cb-pick" aria-expanded={argOpen} onClick={() => { setArgOpen((o) => !o); setArgInput('') }} data-testid="command-arg-add" data-ux-id="cb-more-arguments-add">
+                        <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 2.5v7M2.5 6h7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+                        <span>Add</span>
+                      </button>
+                    </MoreRow>
+                  )}
+
+                  {kind === 'shell' && (
+                    <MoreRow
+                      name="Secret"
+                      uxId="cb-more-secret"
+                      testId="command-field-secret"
+                      disabled={!secretAllowed && !secretOn}
+                      after={secretOn ? (
+                        <div className="cb-mrow cb-mrow--in cb-mrow--stack">
+                          <input
+                            type="password"
+                            value={secretValue}
+                            onChange={(e) => setSecretValue(e.target.value)}
+                            className="cb-input cb-input--mono"
+                            placeholder={storedSecret ? 'Stored' : `Value of ${COMMAND_SECRET_TOKEN}`}
+                            autoComplete="off"
+                            aria-label="Secret value"
+                            aria-invalid={!!secretProblem}
+                            data-testid="command-secret-value"
+                          />
+                          {secretProblem && <span className="cb-err" role="alert" data-testid="command-secret-problem">{secretProblem}</span>}
+                          {placementProblem && <span className="cb-err" role="alert" data-testid="command-secret-placement-problem">{placementProblem}</span>}
+                          {!placementProblem && tokenMissing && <span className="cb-why" data-testid="command-secret-token-missing">No {COMMAND_SECRET_TOKEN} token</span>}
+                        </div>
+                      ) : undefined}
+                    >
+                      {secretWhy && <span className="cb-why" data-testid="command-secret-unavailable" data-ux-id="cb-more-secret-why">{secretWhy}</span>}
+                      <Switch label="Secret" checked={secretOn} disabled={!secretAllowed && !secretOn} onChange={setHasSecret} testId="command-secret-toggle" uxId="cb-more-secret-switch" />
+                    </MoreRow>
+                  )}
+
+                  {kind === 'prompt' && (
+                    <MoreRow name="Send to all" uxId="cb-more-send-to-all" testId="command-field-broadcast" disabled={broadcastWhyNot !== null}>
+                      {broadcastWhyNot && <span className="cb-why" title={broadcastWhyNot} data-testid="command-broadcast-hint" data-ux-id="cb-more-send-to-all-why">{BROADCAST_WHY[broadcastWhyNot]}</span>}
+                      <Switch label={BROADCAST_OPTION_LABEL} checked={broadcastOn} disabled={broadcastWhyNot !== null} onChange={setBroadcast} testId="command-broadcast-toggle" uxId="cb-more-send-to-all-switch" />
+                    </MoreRow>
+                  )}
+
+                  {typing && (
+                    <MoreRow
+                      name="Page watch"
+                      uxId="cb-more-page-watch"
+                      testId="command-field-watch"
+                      after={webViewEnabled ? (
+                        <div className="cb-mrow cb-mrow--in cb-mrow--stack">
+                          <input
+                            type="url"
+                            value={webViewUrl}
+                            onChange={(e) => { setWebViewUrl(e.target.value); if (webViewUrlError) setWebViewUrlError(null) }}
+                            className="cb-input cb-input--mono"
+                            placeholder="http://localhost:3000"
+                            aria-label="Page watch address"
+                            aria-invalid={!!webViewUrlError}
+                            data-testid="command-watch-url"
+                          />
+                          {webViewUrlError && <span className="cb-err" role="alert" data-testid="command-watch-error">{webViewUrlError}</span>}
+                        </div>
+                      ) : undefined}
+                    >
+                      <Switch label="Page watch" checked={webViewEnabled} onChange={setWebViewEnabled} testId="command-watch-toggle" uxId="cb-more-page-watch-switch" />
+                    </MoreRow>
                   )}
                 </div>
-              </>
-            )}
+              </div>
+            </div>
           </div>
 
-          <div className="px-[18px] pt-3 pb-3.5 mt-2 flex justify-end gap-2 shrink-0" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-            <button type="button" onClick={onCancel} className="h-7 px-3 rounded-[7px] text-xs" style={{ background: 'var(--surface-overlay)', color: 'var(--text-secondary)' }}>
-              Cancel
-            </button>
-            <button type="submit" disabled={!canSubmit} data-testid="command-submit" className="h-7 px-3 rounded-[7px] text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed" style={{ background: 'var(--brand)', color: ON_BRAND }}>
-              {isEdit ? 'Save' : 'Create button'}
-            </button>
-          </div>
+          <NdFooter>
+            <NdButton onClick={onCancel} testId="command-cancel" data-ux-id="cb-dialog-cancel">Cancel</NdButton>
+            <NdButton go type="submit" disabled={!canSubmit} testId="command-submit" data-ux-id="cb-dialog-save">{isEdit ? 'Save' : 'Create'}</NdButton>
+          </NdFooter>
         </form>
       </div>
     </div>

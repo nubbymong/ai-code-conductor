@@ -140,7 +140,7 @@ export default function BandOverflow({ plan, folded, caps, anchor, onRun, onCont
                     data-command-id={cmd.id}
                     data-inapplicable={reason ? 'true' : undefined}
                   >
-                    <TargetMark kind={clusterOf(cmd, caps)} caps={caps} />
+                    <TargetMark kind={clusterOf(cmd, caps)} />
                     <CommandIcon icon={cmd.icon} color={color} label={cmd.label} size={14} />
                     <span className="truncate">{cmd.label}</span>
                     {/* #399: the same pill as on the bar, so a folded broadcast

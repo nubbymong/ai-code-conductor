@@ -50,7 +50,11 @@ import { usePasteHintStore } from '../stores/pasteHintStore'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastTally } from '../lib/commandBroadcast'
-import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, sentTo, sentWithout } from '../lib/tab-toast-words'
+import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentTo, sentWithout } from '../lib/tab-toast-words'
+import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
+import { homeFolder } from '../utils/homeFolder'
+import { hasSpawned } from '../ptyTracker'
+import { isStartAwaited } from '../stores/tabLinkStore'
 import { tabRunStamp } from './TabToast'
 import BroadcastChooser from './command-bar/BroadcastChooser'
 
@@ -154,6 +158,15 @@ function partnerConnectionKey(session: Pick<Session, 'createdAt' | 'partnerGener
  *  partner whose start through the session helper started nothing (main's
  *  flow state SSH_THROUGH_HELPER with `nothing`): not at its shell. */
 const PARTNER_NOTHING_STARTED = 'through-helper-nothing'
+
+/** Command buttons v1 (ADR-040, PR 2): the time a pane switch is given
+ *  before a line is typed into the partner it brought into view, so the
+ *  keyboard follows (ccc:focus-terminal reaches a terminal that is shown). */
+const PANE_SWITCH_MS = 100
+/** The longest a press waits for a partner on this computer to start before
+ *  it gives up and says so. Not a poll: one timer per press, ended by the
+ *  partner's first output. */
+const SHELL_UP_CAP_MS = 10_000
 
 const TOOL_LABEL: Record<CoreToolId, string> = { snap: 'Snap', canvas: 'Canvas', logs: 'Logs', browser: 'Browser', artifacts: 'Artifacts', partner: 'Partner', notes: 'Notes' }
 const NO_HIDDEN: HiddenCoreTools = { everywhere: [], bySession: {} }
@@ -290,9 +303,15 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // The session this bar belongs to. The PTY id may differ from the session id
   // (the partner pane is its own PTY), so resolve the session by its id first.
   const session = useSessionStore((s) => s.sessions.find((sess) => sess.id === webviewKey) ?? s.sessions.find((sess) => sess.id === sessionId))
+  const machines = useHostAccountsStore((s) => s.machines)
+  /** A session on another machine's machine, by its own name (tabWhere.ts
+   *  tabMachine): the Partner menu's row, a chip's hover, the dialog's row. */
+  const machineName = session && session.sessionType === 'ssh' && session.sshConfig
+    ? stripSpoofableText(tabMachine(session as unknown as WhereTab, (machines ?? []) as readonly HostMachineRef[]), 120)
+    : ''
   const caps = useMemo(
-    () => sessionCapabilities(session ?? ({ provider: 'claude', sessionType, shellOnly: mainPaneIsShell, configId } as never)),
-    [session, sessionType, mainPaneIsShell, configId],
+    () => sessionCapabilities(session ?? ({ provider: 'claude', sessionType, shellOnly: mainPaneIsShell, configId } as never), machineName || undefined),
+    [session, sessionType, mainPaneIsShell, configId, machineName],
   )
 
   // Command buttons v1 (ADR-040): the partner in view. Without the two-partner
@@ -307,7 +326,6 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     else if (!isPartnerActive) onTogglePartner?.()
   }
   const [partnerMenu, setPartnerMenu] = useState<{ x: number; y: number; el: HTMLElement | null } | null>(null)
-  const machines = useHostAccountsStore((s) => s.machines)
 
   // #501: the Artifacts core tool opens this account's artifacts on claude.ai via
   // the existing accountWeb.openArtifacts IPC (the Sidebar's per-session action).
@@ -573,6 +591,23 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       // listens for this and focuses the helper textarea.
       window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: ptyId } }))
     }
+    // Command buttons v1 (ADR-040, PR 2): a partner button types into the
+    // partner its place names (lib/command-place.ts partnerFor). A place this
+    // build does not know is never run (the row greys it; a press that gets
+    // here anyway types nothing).
+    const partner = target === 'partner' ? partnerFor(placeApplies(cmd) ? cmd : {}, caps) : null
+    if (target === 'partner' && partner === null) return
+    if (partner === 'here') {
+      // This computer's partner of a session on another machine: the local
+      // path, never the gate below (that one follows the machine's partner's
+      // connection). Open it and bring it into view, then type once its shell
+      // is up.
+      const hereId = partnerPtyIdOf(webviewKey, 'here')
+      const switching = partnerShown !== 'here'
+      if (switching) onShowPartner?.('here')
+      writeWhenUp(hereId, () => writeTo(hereId), switching, PLACE_WORDS.thisComputer)
+      return
+    }
     if (target === 'partner' && partnerRemote && partnerSessionId && partnersAtShell.get(partnerSessionId) !== partnerConnection) {
       // Show it (the press often starts its connection), type nothing, and say
       // so. No queueing: the user signs in if asked and presses again at the
@@ -582,20 +617,33 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       // in states a plain-shell partner never enters); if it happens, main
       // moves it to 'shell-only' at its next prompt, and a Restart also works.
       if (partnerShown !== 'session') showSessionPartner()
-      // planning #553: a state and a few words, in the tab's toast. No
-      // machine is named: the partner view the press opened shows it.
+      // A state and a few words, in the tab's toast. Command buttons v1: the
+      // tab has two partners, so the toast names the one it was for, the
+      // machine by its given name.
       const state = partnerFlowState.current
       const words = state === 'failed' ? PARTNER_NOT_TYPED.failed
         : state === 'skipped' ? PARTNER_NOT_TYPED.skipped
           : state === 'claude-running' ? PARTNER_NOT_TYPED.notAtPrompt
             : state === PARTNER_NOTHING_STARTED ? PARTNER_NOT_TYPED.nothingStarted
               : PARTNER_NOT_TYPED.connecting
-      usePasteHintStore.getState().notify(sessionId, { text: words.text, hint: [words.hint], tone: 'info', ms: TOAST_MS.paste, origin: 'partner' })
+      usePasteHintStore.getState().notify(sessionId, { ...partnerNotTyped(words, machineName), tone: 'info', ms: TOAST_MS.paste, origin: 'partner' })
       return
     }
     if (target === 'partner' && partnerShown !== 'session' && (onShowPartner || onTogglePartner) && partnerSessionId) {
       showSessionPartner()
-      setTimeout(() => writeTo(partnerSessionId), 100)
+      // The machine's partner passed the gate above: its shell is up. A
+      // partner on this computer may be opening for the first time: its line
+      // waits for its shell (writeWhenUp), so no keystroke is lost.
+      if (partnerRemote) setTimeout(() => writeTo(partnerSessionId), PANE_SWITCH_MS)
+      else writeWhenUp(partnerSessionId, () => writeTo(partnerSessionId), true)
+      return
+    }
+    if (target === 'partner' && partnerSessionId && !partnerRemote) {
+      // A partner on this computer already in view may still be starting
+      // (pressed just after Partner opened it): its line waits for its shell
+      // too, so no keystroke goes to a PTY that is not there yet. One that
+      // runs takes it at once.
+      writeWhenUp(partnerSessionId, () => writeTo(partnerSessionId), false)
       return
     }
     if (target === 'claude' && isPartnerActive && onTogglePartner) {
@@ -607,10 +655,65 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     writeTo(targetId)
   }
 
+  /**
+   * Command buttons v1 (ADR-040, PR 2): type into a partner on this computer
+   * once its shell is up. One that runs (its start answered) takes the line
+   * at once, after the pane switch when one was made; one opening for the
+   * first time takes it at its first output, so no keystroke goes to a PTY
+   * that is not there yet. One listener and one timer per press, gone at the
+   * first output or the cap; a partner that has not started by the cap gets
+   * nothing, and the toast says so (`where`: the partner's place, This
+   * computer, on a tab with two). A preload without the output channel (an
+   * older one, a test harness) keeps the old fixed delay.
+   */
+  const writeWhenUp = (ptyId: string, write: () => void, switching: boolean, where?: string) => {
+    const up = () => hasSpawned(ptyId) && !isStartAwaited(ptyId)
+    const onData = window.electronAPI?.pty?.onData
+    if (up() || typeof onData !== 'function') {
+      if (switching) setTimeout(write, PANE_SWITCH_MS)
+      else write()
+      return
+    }
+    let done = false
+    let stop: (() => void) | undefined
+    let cap: ReturnType<typeof setTimeout> | undefined
+    const finish = (ok: boolean) => {
+      if (done) return
+      done = true
+      stop?.()
+      if (cap !== undefined) clearTimeout(cap)
+      if (ok) { write(); return }
+      usePasteHintStore.getState().notify(sessionId, { ...partnerNotTyped(PARTNER_NOT_TYPED.notUp, where), tone: 'info', ms: TOAST_MS.paste, origin: 'partner' })
+    }
+    cap = setTimeout(() => finish(up()), SHELL_UP_CAP_MS)
+    stop = onData(ptyId, () => finish(true))
+    if (done) stop()
+  }
+
+  /** This computer's home folder once main has answered it (homeFolder.ts,
+   *  asked once for the app's run): the folder a line for this computer's
+   *  partner of a session on another machine is probed and captured in.
+   *  undefined: not asked by this bar yet. */
+  const home = useRef<string | null | undefined>(undefined)
+
+  /** Whether a line goes to this computer's partner of a session on another
+   *  machine: it runs here, in this computer's home folder. */
+  const runsInHerePartner = (cmd: CustomCommand): boolean =>
+    cmd.target === 'partner' && placeApplies(cmd) && tabIsFar(caps) && partnerFor(cmd, caps) === 'here'
+
+  /** The folder a line for a shell on this computer is probed and captured
+   *  in (#379): the session's folder, or, for this computer's partner of a
+   *  session on another machine, this computer's home folder (that partner
+   *  starts there; the session's folder is on the machine, and is never
+   *  used). undefined for that one while the home folder is not known yet;
+   *  null when main gave none. */
+  const localCwdFor = (cmd: CustomCommand): string | null | undefined =>
+    runsInHerePartner(cmd) ? home.current : session?.workingDirectory
+
   /** Run a command line from the console-less main process and show its log. */
   const runCaptured = (cmd: CustomCommand, fullCommand: string) => {
     void window.electronAPI.exe
-      .runCaptured({ command: fullCommand, cwd: session?.workingDirectory })
+      .runCaptured({ command: fullCommand, cwd: localCwdFor(cmd) ?? undefined })
       .then((res) => {
         if (!res.runId) {
           // Refused (the file changed between the probe and the spawn, or the
@@ -657,14 +760,25 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     if (effectiveKind(cmd, caps) !== 'shell') return () => typeIntoPty(cmd, fullCommand)
     // #86: a line for a shell on another machine (an SSH tab's partner, or its
     // own terminal) runs THERE. The probe and a captured run look at, and
-    // start, programs on this PC, so neither applies: it is typed, as always.
-    if (caps.runsOn(cmd.target || 'claude') === 'remote') return () => typeIntoPty(cmd, fullCommand)
+    // start, programs on this computer, so neither applies: it is typed, as
+    // always. Command buttons v1: a line for this computer's partner runs
+    // here, and is probed in its home folder.
+    const place = cmd.target === 'partner' && placeApplies(cmd) ? (partnerFor(cmd, caps) ?? undefined) : undefined
+    if (caps.runsOn(cmd.target || 'claude', place) === 'remote') return () => typeIntoPty(cmd, fullCommand)
     if (cmd.guiExePolicy === 'terminal') return () => typeIntoPty(cmd, fullCommand, true)
     // No probe available (an older preload, or a test harness that does not stub
     // it): type it, exactly as the button always did. The warning is an
     // improvement on the old behaviour, never a precondition for it.
     if (typeof window.electronAPI?.exe?.probe !== 'function') return () => typeIntoPty(cmd, fullCommand)
-    const cached = getCachedProbe(fullCommand, session?.workingDirectory)
+    if (runsInHerePartner(cmd)) {
+      // The home folder not known yet: the probe waits for it (sendCommand).
+      if (home.current === undefined) return null
+      // Main gave none: never the session's folder on the machine; typed, as
+      // a line with no probe is.
+      if (home.current === null) return () => typeIntoPty(cmd, fullCommand)
+    }
+    const cwd = localCwdFor(cmd) ?? undefined
+    const cached = getCachedProbe(fullCommand, cwd)
     if (cached) return () => actOnProbe(cmd, fullCommand, cached)
     return null
   }
@@ -689,9 +803,10 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     pendingSends.current += 1
     sendQueue.current = sendQueue.current
       .then(async () => {
+        if (runsInHerePartner(cmd) && home.current === undefined) home.current = await homeFolder()
         const again = syncDecision(cmd, fullCommand)
         if (again) { again(); return }
-        const cwd = session?.workingDirectory
+        const cwd = localCwdFor(cmd) ?? undefined
         try {
           const res = await window.electronAPI.exe.probe({ command: fullCommand, cwd })
           setCachedProbe(fullCommand, cwd, res)
@@ -1117,7 +1232,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           )}
           {plan.clusters.map((cluster) => (
             <React.Fragment key={cluster.kind}>
-              {cluster.chips.some((c) => !foldedIds.has(c.id) && !(c.sectionId && collapsedSectionIds.includes(c.sectionId))) && <TargetMark kind={cluster.kind} caps={caps} />}
+              {cluster.chips.some((c) => !foldedIds.has(c.id) && !(c.sectionId && collapsedSectionIds.includes(c.sectionId))) && <TargetMark kind={cluster.kind} band={band} />}
               {cluster.groups.map((group) => {
                 const section = group.section
                 const collapsed = !!section && collapsedSectionIds.includes(section.id)
@@ -1222,9 +1337,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    *  the menu of the two places while no partner is in view. */
   const partnerMenuOffered = partnerRemote && !partnerOn && !!onShowPartner
   /** The session's machine by its own name (tabWhere.ts tabMachine). */
-  const partnerMachine = partnerRemote && session
-    ? stripSpoofableText(tabMachine(session as unknown as WhereTab, machines as readonly HostMachineRef[]), 120)
-    : ''
+  const partnerMachine = partnerRemote ? machineName : ''
   const onPartnerTool = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (partnerOn || !partnerMenuOffered) { onTogglePartner?.(); return }
     const el = e.currentTarget
@@ -1359,6 +1472,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           configId={configId}
           configName={configName}
           capabilities={caps}
+          machineConn={session ? cardConnOf(session) : undefined}
           presetScope={showDialog.scope}
           presetSectionId={showDialog.sectionId}
         />
@@ -1371,6 +1485,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           configId={configId}
           configName={configName}
           capabilities={caps}
+          machineConn={session ? cardConnOf(session) : undefined}
         />
       )}
 
@@ -1629,7 +1744,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           testId="confirm-scope"
           title={confirm.band === 'global' ? `Show "${confirmCmd.label}" in every config?` : `Keep "${confirmCmd.label}" only in this config?`}
           body={confirm.band === 'global'
-            ? <>It becomes <b>Global</b>: it appears in every config, and editing or deleting it reaches all of them.{confirmCmd.hasSecretArg ? <> Its secret then rides the environment of every shell you open on this PC, not only this config's.</> : null}</>
+            ? <>It becomes <b>Global</b>: it appears in every config, and editing or deleting it reaches all of them.{confirmCmd.hasSecretArg ? <> Its secret then rides the environment of every shell you open on this computer, not only this config's.</> : null}</>
             : <>It becomes <b>Session</b>-only: it leaves your other {configCount && configCount > 1 ? `${configCount - 1} config${configCount - 1 === 1 ? '' : 's'}` : 'configs'} and shows only here{configName ? ` (${configName})` : ''}.{confirmCmd.broadcast ? ' It also stops sending to every open session.' : null}</>}
           actions={[{ label: confirm.band === 'global' ? 'Make Global' : 'Keep it here only', primary: true, testId: 'confirm-scope-ok', onClick: () => {
             store.moveCommand(confirm.commandId, confirm.beforeId, confirm.band, configId)

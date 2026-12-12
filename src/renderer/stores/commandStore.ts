@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { saveConfigNow, saveConfigDebounced } from '../utils/config-saver'
 import { bandOf, bandMembers, type CommandBand } from '../lib/command-bands'
 import type { GuiExePolicy } from '../../shared/gui-exe'
+import type { CommandPlace } from '../lib/command-place'
 
 /**
  * Why an existing command was tagged for the user's attention on the first
@@ -18,8 +19,10 @@ export type CommandReviewReason =
    *  into the fixed Global band. */
   | 'section-dissolved'
   /** A shell button scoped to an SSH config. Written when its partner shell
-   *  ran on this PC, which the old row label never said; since #86 (2.1.1) the
-   *  partner runs on the host. The id is stored, so it keeps its name. */
+   *  ran on this computer, which the old row label never said; since #86
+   *  (2.1.1) the partner runs on the host. The id is stored, so it keeps its
+   *  name. Command buttons v1: the dialog's This computer row is its fix, and
+   *  saving clears it. */
   | 'ssh-partner-is-local'
 
 export interface CustomCommand {
@@ -35,6 +38,15 @@ export interface CustomCommand {
    *  on screen saying so. Absent means 'claude', which is what it always meant.
    *  Commands stored with the old 'any' are migrated on load. */
   target?: 'claude' | 'partner'
+  /** Command buttons v1 (ADR-040, PR 2): which partner a partner button types
+   *  into. Absent means 'session', the tab's own partner on the session's
+   *  machine, which is what every button stored before it means, so nothing
+   *  is written at load. 'here' is this computer's partner of a session on
+   *  another machine (on a tab on this computer there is one partner, and
+   *  every button runs there). A value a build does not know fails closed:
+   *  the button is not run (lib/command-place.ts). `target` and `kind` are
+   *  unchanged by it. */
+  place?: CommandPlace
   sectionId?: string       // Which section this button belongs to
   defaultArgs?: string[]   // Default arguments (run on normal click)
   /** One of the arguments is a secret: its VALUE is in the OS keychain under

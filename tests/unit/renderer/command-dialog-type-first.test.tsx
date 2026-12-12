@@ -5,8 +5,11 @@
  *
  * The old dialog had one "Prompt" field that was a shell line for the partner
  * terminal and an English sentence for Claude, with a placeholder that only
- * fitted one of them, and no way to see the button or the text it would type
- * before saving it.
+ * fitted one of them, and no way to see the button before saving it.
+ *
+ * Command buttons v1 (approved 2026-12-11; ADR-040, PR 2): one switch,
+ * Prompt / Command / Page, opening on Command; the field named by the kind;
+ * the preview is the chip itself in the dialog's head; the rest in More.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -64,21 +67,28 @@ function render(props: Record<string, unknown>) {
   return { onConfirm }
 }
 
-const labelInput = () => q<HTMLInputElement>('input[placeholder^="e.g."]')!
+const labelInput = () => byTest<HTMLInputElement>('command-label')!
+const openMore = () => act(() => { byTest('command-more')!.click() })
+const addArg = (value: string) => {
+  if (!byTest('command-arg-input')) act(() => { byTest('command-arg-add')!.click() })
+  act(() => { type(byTest<HTMLInputElement>('command-arg-input')!, value) })
+  act(() => { byTest<HTMLInputElement>('command-arg-input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+}
 
-describe('the dialog asks what the button does FIRST', () => {
-  it('hides every field until a kind is chosen, and cannot submit', () => {
+describe('the dialog asks what the button does FIRST (Command buttons v1: one switch, opening on Command)', () => {
+  it('one switch of three; a new button opens on Command, with its fields, and cannot submit empty', () => {
     render({})
-    expect(byTest('command-kind-prompt')).not.toBeNull()
-    expect(byTest('command-kind-shell')).not.toBeNull()
-    expect(byTest('command-text')).toBeNull()
-    expect(byTest('command-preview')).toBeNull()
+    const kinds = Array.from(byTest('command-field-kind')!.querySelectorAll('[role="radio"]'))
+    expect(kinds.map((k) => k.textContent)).toEqual(['Prompt', 'Command', 'Page'])
+    expect(byTest('command-kind-shell')!.getAttribute('aria-checked')).toBe('true')
+    expect(byTest('command-text')).not.toBeNull()
+    expect(byTest('command-preview')).not.toBeNull()
     expect(byTest<HTMLButtonElement>('command-submit')!.disabled).toBe(true)
+    expect(byTest('command-submit')!.textContent).toBe('Create')
   })
 
-  it('"Run a command" produces a shell-kind button aimed at the partner shell', () => {
+  it('Command produces a shell-kind button aimed at the partner shell', () => {
     const { onConfirm } = render({ configId: 'cfg' })
-    act(() => { byTest('command-kind-shell')!.click() })
     act(() => { type(labelInput(), 'Tests'); type(byTest<HTMLTextAreaElement>('command-text')!, 'npm test') })
     act(() => { byTest('command-submit')!.click() })
     expect(onConfirm).toHaveBeenCalledTimes(1)
@@ -87,26 +97,29 @@ describe('the dialog asks what the button does FIRST', () => {
     expect(onConfirm.mock.calls[0][0].prompt).toBe('npm test')
   })
 
-  it('"Send a prompt" produces a prompt-kind button aimed at the agent', () => {
+  it('Prompt produces a prompt-kind button aimed at the agent', () => {
     const { onConfirm } = render({ configId: 'cfg' })
     act(() => { byTest('command-kind-prompt')!.click() })
     act(() => { type(labelInput(), 'Fix'); type(byTest<HTMLTextAreaElement>('command-text')!, 'fix the lint') })
     act(() => { byTest('command-submit')!.click() })
     expect(onConfirm.mock.calls[0][0].target).toBe('claude')
     expect(onConfirm.mock.calls[0][0].kind).toBe('prompt')
+    expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
   })
 
-  it('the text field says which kind of thing it is', () => {
+  it('the second field is named by the kind, mono for a command, with the kind\'s own placeholder', () => {
     render({})
-    act(() => { byTest('command-kind-shell')!.click() })
-    expect(container.textContent).toContain('Command to run')
-    expect(container.textContent).toContain('exactly as written')
+    const text = () => byTest<HTMLTextAreaElement>('command-text')!
+    expect(byTest('command-text-name')!.textContent).toBe('Command')
+    expect(text().getAttribute('placeholder')).toBe('npm test')
+    expect(text().classList.contains('cb-input--mono')).toBe(true)
     act(() => { byTest('command-kind-prompt')!.click() })
-    expect(container.textContent).toContain('Prompt to send')
-    expect(container.textContent).toContain('Submitted to the agent')
+    expect(byTest('command-text-name')!.textContent).toBe('Prompt')
+    expect(text().getAttribute('placeholder')).toBe('Review the diff')
+    expect(text().classList.contains('cb-input--mono')).toBe(false)
   })
 
-  it('EDIT opens fully revealed with the kind read off the stored target', () => {
+  it('EDIT opens with the kind read off the stored target', () => {
     render({
       initial: { id: 'x', label: 'Old', prompt: 'dir', scope: 'global', target: 'partner' },
     })
@@ -114,102 +127,110 @@ describe('the dialog asks what the button does FIRST', () => {
     expect(byTest('command-kind-prompt')!.getAttribute('aria-checked')).toBe('false')
     expect(byTest('command-text')).not.toBeNull()
     expect(byTest<HTMLButtonElement>('command-submit')!.disabled).toBe(false)
+    expect(byTest('command-submit')!.textContent).toBe('Save')
   })
 })
 
-describe('a terminal-only session has no Claude to prompt', () => {
-  it('offers only the shell kind, and asks WHICH shell -- both on this PC, both enabled', () => {
+describe('a terminal-only session has no agent to prompt', () => {
+  it('Prompt is drawn, off; Where it runs offers This terminal first, then this computer\'s partner', () => {
     render({ capabilities: shellCaps })
-    expect(byTest('command-kind-prompt')).toBeNull()
-    expect(byTest('command-kind-shell')).not.toBeNull()
-    act(() => { byTest('command-kind-shell')!.click() })
+    expect(byTest<HTMLButtonElement>('command-kind-prompt')!.disabled).toBe(true)
+    expect(byTest('command-kind-shell')!.getAttribute('aria-checked')).toBe('true')
     expect(q('[role="radiogroup"][aria-label="Where it runs"]')).not.toBeNull()
-    const main = byTest<HTMLButtonElement>('command-where-main')!
-    const partner = byTest<HTMLButtonElement>('command-where-partner')!
-    expect(main.disabled).toBe(false)
-    expect(partner.disabled).toBe(false)
-    expect(main.textContent).toContain('this shell')
-    expect(partner.textContent).toContain('partner shell')
+    const term = byTest<HTMLButtonElement>('command-where-terminal')!
+    const here = byTest<HTMLButtonElement>('command-where-here')!
+    expect(term.textContent).toBe('This terminal')
+    expect(here.textContent).toBe('This computer')
+    expect(term.getAttribute('aria-checked')).toBe('true')
   })
 
   it('the legacy prop still works: mainPaneIsShell alone describes a terminal-only session', () => {
     render({ mainPaneIsShell: true })
-    expect(byTest('command-kind-prompt')).toBeNull()
-    act(() => { byTest('command-kind-shell')!.click() })
-    expect(byTest<HTMLButtonElement>('command-where-main')!.disabled).toBe(false)
+    expect(byTest<HTMLButtonElement>('command-kind-prompt')!.disabled).toBe(true)
+    expect(byTest('command-where-terminal')).not.toBeNull()
   })
 
-  it('"This shell" means the main pane, so the target is claude -- the pane the main shell IS', () => {
+  it('This terminal means the main pane, so the target is claude -- the pane the main shell IS', () => {
     const { onConfirm } = render({ capabilities: shellCaps })
-    act(() => { byTest('command-kind-shell')!.click() })
-    expect(byTest('command-where-main')!.getAttribute('aria-checked')).toBe('true')
     act(() => { type(labelInput(), 'L'); type(byTest<HTMLTextAreaElement>('command-text')!, 'ls') })
     act(() => { byTest('command-submit')!.click() })
     expect(onConfirm.mock.calls[0][0].target).toBe('claude')
     expect(onConfirm.mock.calls[0][0].kind).toBe('shell')
+    expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
   })
 
-  it('"Partner shell" targets partner', () => {
+  it('This computer targets the partner', () => {
     const { onConfirm } = render({ capabilities: shellCaps })
-    act(() => { byTest('command-kind-shell')!.click() })
-    act(() => { byTest('command-where-partner')!.click() })
+    act(() => { byTest('command-where-here')!.click() })
     act(() => { type(labelInput(), 'L'); type(byTest<HTMLTextAreaElement>('command-text')!, 'ls') })
     act(() => { byTest('command-submit')!.click() })
     expect(onConfirm.mock.calls[0][0].target).toBe('partner')
   })
 
-  it('on an agent session the main pane is offered but disabled, with the reason', () => {
-    render({ capabilities: claudeCaps })
-    act(() => { byTest('command-kind-shell')!.click() })
-    const main = byTest<HTMLButtonElement>('command-where-main')!
-    expect(main.disabled).toBe(true)
-    expect(main.textContent).toContain('not a shell')
-    expect(byTest('command-where-partner')!.getAttribute('aria-checked')).toBe('true')
+  it('on an agent session there is no This terminal row: the main pane reads prompts', () => {
+    // A Session button on a tab on this computer: This computer, the
+    // session's machine folded (it is this computer too).
+    render({ capabilities: claudeCaps, configId: 'cfg' })
+    expect(byTest('command-where-terminal')).toBeNull()
+    expect(byTest('command-where-here')!.getAttribute('aria-checked')).toBe('true')
+    expect(byTest('command-where-session')!.hasAttribute('data-folded')).toBe(true)
+  })
+
+  it('a Global button on a tab on this computer offers the session\'s machine, and opens on it (place absent)', () => {
+    const { onConfirm } = render({ capabilities: claudeCaps })
+    expect(byTest('command-where-session')!.hasAttribute('data-folded')).toBe(false)
+    expect(byTest('command-where-session')!.getAttribute('aria-checked')).toBe('true')
+    act(() => { type(labelInput(), 'L'); type(byTest<HTMLTextAreaElement>('command-text')!, 'ls') })
+    act(() => { byTest('command-submit')!.click() })
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ target: 'partner', kind: 'shell' })
+    expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
   })
 })
 
-describe('the preview shows the button and the exact text it will type', () => {
-  // The preview draws the REAL chip (the bar's own component), so the label is
-  // read off that chip -- its monogram tile precedes the text.
+describe('the preview draws the button as the row will', () => {
+  // The preview draws the REAL chip (the bar's own component).
   const previewChip = () => byTest('command-preview')!.querySelector('[data-testid="command-chip"]')!
 
-  it('tracks label, text and arguments live, and ends the line with an Enter mark', () => {
+  it('tracks the label live; "Button", muted, until one is typed', () => {
     render({})
-    act(() => { byTest('command-kind-shell')!.click() })
     expect(previewChip().textContent).toContain('Button')
+    expect(previewChip().querySelector('[data-testid="command-chip-label"]')!.hasAttribute('data-empty')).toBe(true)
     act(() => { type(labelInput(), 'Start'); type(byTest<HTMLTextAreaElement>('command-text')!, './start.ps1') })
     expect(previewChip().textContent).toContain('Start')
     expect(previewChip().textContent).not.toContain('Button')
-    expect(byTest('command-preview-line')!.textContent).toContain('./start.ps1')
-    // Add two arguments the way a user does.
-    const argInput = q<HTMLInputElement>('input[placeholder^="e.g. -Port"]')!
-    act(() => { type(argInput, '-Port 8080') })
-    act(() => { argInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
-    act(() => { type(argInput, '-Background') })
-    act(() => { argInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
-    const line = byTest('command-preview-line')!.textContent!
-    expect(line).toContain('./start.ps1 -Port 8080 -Background')
-    expect(line).toContain(String.fromCodePoint(0x23ce))
+    expect(previewChip().querySelector('[data-testid="command-chip-label"]')!.hasAttribute('data-empty')).toBe(false)
   })
 
-  it('says where the text goes, in the kind\'s own verb', () => {
-    render({})
-    act(() => { byTest('command-kind-shell')!.click() })
-    expect(byTest('command-preview')!.textContent).toContain('types into the partner shell')
-    act(() => { byTest('command-kind-prompt')!.click() })
-    expect(byTest('command-preview')!.textContent).toContain('sends to the agent')
+  it('arguments are added in More, and saved in order', () => {
+    const { onConfirm } = render({})
+    act(() => { type(labelInput(), 'Start'); type(byTest<HTMLTextAreaElement>('command-text')!, './start.ps1') })
+    openMore()
+    addArg('-Port 8080')
+    addArg('-Background')
+    expect(byTest('command-field-args')!.textContent).toContain('-Port 8080')
+    act(() => { byTest('command-submit')!.click() })
+    expect(onConfirm.mock.calls[0][0].defaultArgs).toEqual(['-Port 8080', '-Background'])
   })
 
-  it('shows the page it will watch once the watch is on', () => {
-    render({})
-    act(() => { byTest('command-kind-shell')!.click() })
-    expect(byTest('command-preview-watch')).toBeNull()
-    // By testid, not "the first checkbox": the secret toggle now comes first
-    // in DOM order, and that is exactly what this assertion tripped over.
-    const cb = byTest<HTMLInputElement>('command-watch-toggle')!
-    act(() => { cb.click() })
-    act(() => { type(q<HTMLInputElement>('input[type="url"]')!, 'http://localhost:5173') })
-    expect(byTest('command-preview-watch')!.textContent).toContain('http://localhost:5173')
+  it('the page watch opens one address field, and saving writes it', () => {
+    const { onConfirm } = render({})
+    act(() => { type(labelInput(), 'Dev'); type(byTest<HTMLTextAreaElement>('command-text')!, 'npm run dev') })
+    expect(byTest('command-watch-url')).toBeNull()
+    act(() => { byTest<HTMLInputElement>('command-watch-toggle')!.click() })
+    act(() => { type(byTest<HTMLInputElement>('command-watch-url')!, 'http://localhost:5173') })
+    act(() => { byTest('command-submit')!.click() })
+    expect(onConfirm.mock.calls[0][0].webView).toEqual({ enabled: true, url: 'http://localhost:5173' })
+  })
+
+  it('a watch address that is not http or https is refused in a few words, and nothing is saved', () => {
+    const { onConfirm } = render({})
+    act(() => { type(labelInput(), 'Dev'); type(byTest<HTMLTextAreaElement>('command-text')!, 'npm run dev') })
+    act(() => { byTest<HTMLInputElement>('command-watch-toggle')!.click() })
+    act(() => { type(byTest<HTMLInputElement>('command-watch-url')!, 'file:///etc/passwd') })
+    act(() => { byTest('command-submit')!.click() })
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(byTest('command-watch-error')!.textContent).toBe('http(s) only')
+    expect(byTest('command-more')!.getAttribute('aria-expanded')).toBe('true')
   })
 })
 
@@ -245,7 +266,6 @@ describe('the pure rules the preview and the bar share', () => {
 describe('a secret argument (shell kind only)', () => {
   const armShell = () => {
     render({ configId: 'cfg' })
-    act(() => { byTest('command-kind-shell')!.click() })
     act(() => { type(labelInput(), 'Deploy'); type(byTest<HTMLTextAreaElement>('command-text')!, './deploy.ps1') })
   }
 
@@ -266,7 +286,6 @@ describe('a secret argument (shell kind only)', () => {
   it('hands the VALUE to the caller separately, and marks the command -- the value is never in the record', () => {
     const onConfirm = vi.fn()
     act(() => { root.render(React.createElement(CommandDialog, { onConfirm, onCancel: vi.fn(), configId: 'cfg' } as never)) })
-    act(() => { byTest('command-kind-shell')!.click() })
     act(() => { type(labelInput(), 'Deploy'); type(byTest<HTMLTextAreaElement>('command-text')!, './deploy.ps1') })
     act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
     act(() => { type(byTest<HTMLInputElement>('command-secret-value')!, 'sk-verysecret') })
@@ -277,18 +296,26 @@ describe('a secret argument (shell kind only)', () => {
     expect(JSON.stringify(record)).not.toContain('sk-verysecret')
   })
 
-  it('the preview shows the REFERENCE where {secret} is, never the value', () => {
-    ;(globalThis as any).window.electronPlatform = 'win32'
-    armShell()
-    const argInput = q<HTMLInputElement>('input[placeholder^="e.g. -Port"]')!
-    act(() => { type(argInput, '-Token {secret}') })
-    act(() => { argInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+  it('the value is never on screen nor in the record: the line keeps {secret}, and the value field is a password field', () => {
+    const onConfirm = vi.fn()
+    act(() => { root.render(React.createElement(CommandDialog, { onConfirm, onCancel: vi.fn(), configId: 'cfg' } as never)) })
+    act(() => { type(labelInput(), 'Deploy'); type(byTest<HTMLTextAreaElement>('command-text')!, './deploy.ps1') })
+    addArg('-Token {secret}')
     act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
+    expect(byTest('command-secret-token-missing')).toBeNull()
     act(() => { type(byTest<HTMLInputElement>('command-secret-value')!, 'sk-verysecret') })
-    const line = byTest('command-preview-line')!.textContent!
-    expect(line).toContain('-Token "${env:CCC_CMD_SECRET_')
-    expect(line).not.toContain('sk-verysecret')
-    expect(line).not.toContain('{secret}')
+    expect(byTest<HTMLInputElement>('command-secret-value')!.type).toBe('password')
+    expect(container.textContent).not.toContain('sk-verysecret')
+    act(() => { byTest('command-submit')!.click() })
+    const [record] = onConfirm.mock.calls[0]
+    expect(record.defaultArgs).toEqual(['-Token {secret}'])
+    expect(JSON.stringify(record)).not.toContain('sk-verysecret')
+  })
+
+  it('a secret on with no {secret} in the line says so in a few words', () => {
+    armShell()
+    act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
+    expect(byTest('command-secret-token-missing')!.textContent).toBe('No {secret} token')
   })
 
   it('on edit, a stored secret is kept unless replaced, and switching it off reports that', () => {

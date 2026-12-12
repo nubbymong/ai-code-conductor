@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
 import {
-  TOAST_WORDS, PARTNER_NOT_TYPED, MISS_WORDS, LAUNCH_WORDS, wordsOfNote, hintText, missHint, sentTo, typedInto, sentAndTyped,
+  TOAST_WORDS, PARTNER_NOT_TYPED, MISS_WORDS, LAUNCH_WORDS, wordsOfNote, hintText, missHint, sentTo, typedInto, sentAndTyped, partnerNotTyped,
   notDeliveredTo, sentWithout, someSentWithout, alreadySent, DECISION_HINTS, DECISION_WORDS, decisionName, decisionSent, decisionToastWords,
   type MissCause, type ToastWords,
 } from '../../../src/renderer/lib/tab-toast-words'
@@ -250,6 +250,20 @@ describe('the toast\'s own words keep the rule (review NIT, fix round 1: TOAST_W
 
   it('PARTNER_NOT_TYPED: a state and its hint', () => {
     for (const w of Object.values(PARTNER_NOT_TYPED)) expectState(w)
+  })
+
+  // Command buttons v1 (ADR-040, PR 2), review fix round: a tab whose
+  // session runs on another machine has two partners, so a Not typed names
+  // the one it was for, as the toast's where chip; and a partner on this
+  // computer that had not started by the cap has its own words, not the
+  // session helper's "not started, see partner view".
+  it('partnerNotTyped: the machine by its given name, or This computer, as the where chip; none on a tab with one partner', () => {
+    expect(partnerNotTyped(PARTNER_NOT_TYPED.connecting, 'pi5')).toEqual({ text: 'Not typed: partner connecting', hint: ['sign in, retry'], where: 'pi5' })
+    expect(partnerNotTyped(PARTNER_NOT_TYPED.notUp, 'This computer')).toEqual({ text: 'Not typed: partner not up', hint: ['press again'], where: 'This computer' })
+    expect(partnerNotTyped(PARTNER_NOT_TYPED.notUp)).toEqual({ text: 'Not typed: partner not up', hint: ['press again'] })
+    expect(partnerNotTyped(PARTNER_NOT_TYPED.notUp, '  ')).not.toHaveProperty('where')
+    expect(PARTNER_NOT_TYPED.notUp.hint).not.toBe(PARTNER_NOT_TYPED.nothingStarted.hint)
+    expect(PARTNER_NOT_TYPED.notUp.text).not.toBe(PARTNER_NOT_TYPED.nothingStarted.text)
   })
 
   it('MISS_WORDS: at most three words each, and every cause has its words', () => {

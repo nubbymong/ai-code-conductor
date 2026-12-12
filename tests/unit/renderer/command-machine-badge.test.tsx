@@ -1,39 +1,37 @@
 // @vitest-environment jsdom
 /**
- * harmonise-remote Phase 3 (owner, 2026-08-30): the ONLY machine badge kept on
- * a cluster mark is "this PC" on the PARTNER cluster (the partner shell really
- * is local while the main pane is remote). The "remote" badge on the
- * main-shell/agent clusters is dropped — the cluster tooltip and the header's
- * "SSH: user@host" line already say where those run, so it was redundant chrome
- * over the command buttons. (#570 had already cut the raw-IP form down to a
- * side label; this removes the remaining "remote" side label.)
+ * The marks on the command row.
  *
- * #86 (2.1.1): the partner shell of an SSH session runs on the host now, so the
- * two panes are on the same machine and the "this PC" badge would be a lie
- * there: no cluster carries a machine badge on any session type. The cluster
- * tooltip names the host.
+ * harmonise-remote Phase 3 (owner, 2026-08-30) kept one machine badge, "this
+ * PC" on the partner cluster; #86 (2.1.1) took it off every session type,
+ * since the partner of an SSH session runs on the host; 2.1.3-beta.31 took
+ * the agent cluster's mark away.
  *
- * 2.1.3-beta.31 (aicc_planning#538 change 5): the agent cluster has no mark
- * at all; its buttons' own titles name the host ("sent to the agent on
- * <host>"). Red on b522f332f, which drew an agent mark.
+ * Command buttons v1 (approved 2026-12-11, canvas b02fbd20; ADR-040, PR 2):
+ *   - the one new mark: a button that runs on this computer, on a tab whose
+ *     session runs on another machine, ends in the sidebar's here glyph
+ *     (.cb-here, named This computer, ux id cb-mark-this-computer-<label>);
+ *     none on a tab on this computer, where every button runs here;
+ *   - one shell mark, Partner terminal, opens a band's command chips, in one
+ *     cluster (cb-shell-mark-global / cb-shell-mark-session); no badge;
+ *   - a command chip's hover on a far tab is its place only (This computer,
+ *     or the machine by its name, never its address); no hover on a tab on
+ *     this computer.
  */
 import React from 'react'
 import { describe, it, expect, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
-import { TargetMark } from '../../../src/renderer/components/command-bar/chips'
-import { chipTitle } from '../../../src/renderer/components/command-bar/layout'
+import { TargetMark, CommandChip } from '../../../src/renderer/components/command-bar/chips'
 import { sessionCapabilities } from '../../../src/renderer/lib/session-capabilities'
+import type { CustomCommand } from '../../../src/renderer/stores/commandStore'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const ssh = (over: Record<string, unknown> = {}) => ({
-  provider: 'claude',
-  sessionType: 'ssh',
-  configId: 'cfg',
-  sshConfig: { host: '192.0.2.201', port: 22, username: 'pi', remotePath: '/' },
-  ...over,
-}) as never
+const SSH = { provider: 'claude', sessionType: 'ssh', configId: 'cfg', sshConfig: { host: '192.0.2.201', port: 22, username: 'pi', remotePath: '/' } } as never
+const far = sessionCapabilities(SSH, 'pi5')
+const farUnnamed = sessionCapabilities(SSH)
+const near = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
 
 let root: Root | null = null
 let host: HTMLElement | null = null
@@ -52,37 +50,72 @@ afterEach(() => {
   host = null
 })
 
-describe('TargetMark machine badge (harmonise-remote Phase 3)', () => {
-  it('draws no mark and no badge for the agent cluster on SSH; a prompt button\'s own title names the host (#538 change 5)', () => {
-    const caps = sessionCapabilities(ssh())
-    render(<TargetMark kind="agent" caps={caps} />)
-    expect(host!.querySelector('[data-testid="command-machine-badge"]')).toBeNull()
-    expect(host!.querySelector('[data-testid="command-cluster-agent"]')).toBeNull()
+const cmd = (over: Partial<CustomCommand> = {}): CustomCommand => ({ id: 'c', label: 'Lint', prompt: 'npm run lint', scope: 'global', kind: 'shell', target: 'partner', ...over })
+const chip = (c: CustomCommand, caps: ReturnType<typeof sessionCapabilities>) => <CommandChip key={c.id} cmd={c} caps={caps} onClick={() => {}} onContextMenu={() => {}} />
+const q = (sel: string) => host!.querySelector(sel)
+
+describe('the here mark', () => {
+  it('a here button on a far tab ends in the here mark, named This computer, the chip\'s last part', () => {
+    render(chip(cmd({ place: 'here' }), far))
+    const mark = q('[data-testid="command-here-mark"]')!
+    expect(mark).not.toBeNull()
+    expect(mark.getAttribute('role')).toBe('img')
+    expect(mark.getAttribute('aria-label')).toBe('This computer')
+    expect(mark.classList.contains('cb-here')).toBe(true)
+    expect(mark.getAttribute('data-ux-id')).toBe('cb-mark-this-computer-lint')
+    expect(mark.querySelector('svg')).not.toBeNull()
+    expect(q('[data-testid="command-chip"]')!.lastElementChild).toBe(mark)
+  })
+
+  it('no mark on a button set to the session\'s machine, nor on a tab on this computer, nor on a prompt', () => {
+    render(<>{chip(cmd(), far)}{chip(cmd({ id: 'h', place: 'here' }), near)}{chip(cmd({ id: 'p', kind: 'prompt', target: 'claude', place: 'here' }), far)}</>)
+    expect(q('[data-testid="command-here-mark"]')).toBeNull()
+  })
+})
+
+describe('a command chip\'s hover is its place, on a far tab only', () => {
+  it('This computer, or the machine by its name', () => {
+    render(<>{chip(cmd({ id: 'a', place: 'here' }), far)}{chip(cmd({ id: 'b' }), far)}</>)
+    const [a, b] = Array.from(host!.querySelectorAll('[data-testid="command-chip"]'))
+    expect(a.getAttribute('title')).toBe('This computer')
+    expect(b.getAttribute('title')).toBe('pi5')
+  })
+
+  it('a machine with no name read is the session\'s machine, never its address', () => {
+    render(chip(cmd(), farUnnamed))
+    expect(q('[data-testid="command-chip"]')!.getAttribute('title')).toBe("Session's machine")
+    expect(host!.innerHTML).not.toContain('192.0.2.201')
+  })
+
+  it('no hover on a tab on this computer, nor on a prompt', () => {
+    render(<>{chip(cmd({ id: 'a', place: 'here' }), near)}{chip(cmd({ id: 'b' }), near)}{chip(cmd({ id: 'p', kind: 'prompt', target: 'claude' }), far)}</>)
+    for (const c of Array.from(host!.querySelectorAll('[data-testid="command-chip"]'))) expect(c.hasAttribute('title')).toBe(false)
+  })
+})
+
+describe('the shell mark', () => {
+  it('one mark named Partner terminal, with its band\'s ux id, and no badge', () => {
+    render(<><TargetMark kind="partner" band="global" /><TargetMark kind="partner" band="config" /></>)
+    const marks = Array.from(host!.querySelectorAll('[data-testid="command-cluster-partner"]'))
+    expect(marks.map((m) => m.getAttribute('title'))).toEqual(['Partner terminal', 'Partner terminal'])
+    expect(marks.map((m) => m.getAttribute('aria-label'))).toEqual(['Partner terminal', 'Partner terminal'])
+    expect(marks.map((m) => m.getAttribute('data-ux-id'))).toEqual(['cb-shell-mark-global', 'cb-shell-mark-session'])
+    expect(q('[data-testid="command-machine-badge"]')).toBeNull()
+    expect(host!.textContent).toBe('')
+  })
+
+  it('a terminal-only tab\'s own shell is This terminal', () => {
+    render(<TargetMark kind="main-shell" />)
+    expect(q('[data-testid="command-cluster-main-shell"]')!.getAttribute('title')).toBe('This terminal')
+  })
+
+  it('no mark for the agent cluster or a page (2.1.3-beta.31)', () => {
+    render(<><TargetMark kind="agent" /><TargetMark kind="page" /></>)
     expect(host!.innerHTML).toBe('')
-    expect(chipTitle({ id: 'p', label: 'Review', prompt: 'x', scope: 'global' }, caps)).toContain('sent to the agent on 192.0.2.201')
   })
 
-  it('shows NO badge on the main-shell cluster, nor (#86) "this PC" on the partner cluster on SSH: its tooltip names the host', () => {
-    const caps = sessionCapabilities(ssh())
-    render(
-      <>
-        <TargetMark kind="main-shell" caps={caps} />
-        <TargetMark kind="partner" caps={caps} />
-      </>,
-    )
-    expect(host!.querySelector('[data-testid="command-machine-badge"]')).toBeNull()
-    const mark = host!.querySelector('[data-testid="command-cluster-partner"]')
-    expect(mark!.getAttribute('title')).toBe('These run in the partner shell on 192.0.2.201')
-  })
-
-  it('shows no badge at all when both panes are on this PC', () => {
-    const caps = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
-    render(
-      <>
-        <TargetMark kind="agent" caps={caps} />
-        <TargetMark kind="partner" caps={caps} />
-      </>,
-    )
-    expect(host!.querySelector('[data-testid="command-machine-badge"]')).toBeNull()
+  it('says "this PC" nowhere', () => {
+    render(<><TargetMark kind="partner" band="global" />{chip(cmd({ place: 'here' }), far)}{chip(cmd({ id: 'b' }), near)}</>)
+    expect(host!.innerHTML.toLowerCase()).not.toContain('this pc')
   })
 })

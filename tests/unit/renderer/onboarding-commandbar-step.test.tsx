@@ -47,7 +47,8 @@ describe('the command-bar welcome page', () => {
   it('says what the beta.31 bar shows: shell marks only, the same buttons on every agent, Announce', () => {
     render({ onNext: vi.fn() })
     const text = byUx('commandbar-sections')!.textContent!
-    expect(text).toContain('Where a shell button runs. A small mark opens each shell cluster: the main shell, the partner shell. Hover a mark to see where it runs. Prompts and pages carry no mark.')
+    expect(text).toContain('Where a command runs. In a partner terminal. On a session on another machine, on the machine or on This computer, as its dialog says; one that runs here ends in a small computer mark. Hover a button there to see where it runs.')
+    expect(text).not.toContain('Where a shell button runs.')
     expect(text).toContain('The same buttons on every agent.')
     // Round 2: the pills are one kind of session's (the second assistant's); its name stays out
     // of the pin because WP1's gate matches any test file that holds it.

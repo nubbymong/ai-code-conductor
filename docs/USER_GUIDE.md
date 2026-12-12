@@ -87,6 +87,24 @@ instance of it. You can run many sessions from the same config.
   Partner opens it as before. With *Plain terminals through the session
   helper* on, This computer's partner is kept by the session helper on this
   computer, as a local partner is.
+- **Command buttons, here or on the machine.** On an SSH tab, a **Command**
+  button runs where its dialog's **Where it runs** says: on the machine (by
+  its own name), or on **This computer**. A press of a This computer button
+  opens This computer's partner, brings it into view and types the line once
+  its shell is up; the button ends in a small This computer mark, and
+  hovering a button on the tab shows where it runs. A secret reaches a shell
+  on this computer only: a button with a secret set to the machine is greyed
+  with *this computer only*. A Windows program a This computer button starts
+  is checked, and captured, in your home folder here. On a tab on this
+  computer every button runs in its one partner.
+- **The button dialog.** **New button** (or **Edit button**) with the button
+  drawn beside it; one switch, **Prompt**, **Command** or **Page** (a new
+  button opens on Command); the label and the prompt, command or page;
+  **Where it runs** (a prompt runs in the **Agent**; a terminal-only tab
+  offers **This terminal** first). **More** holds its icon, colour, section,
+  **Shows in** (Global or Session), arguments, secret, **Send to all** (a
+  Global prompt with no arguments) and **Page watch**. Settings, **Custom
+  Commands** lists each button's kind, where it runs and where it shows.
 - **Sudo in a post-connect command on another machine.** With the same
   preview on, a `sudo` in an *After connecting, run* command (and the
   container engine's own sudo, *The container engine needs sudo* in Runtime)

@@ -14,7 +14,13 @@
  * Also here: the overlay has no click-to-close (the modal-backdrop rule in
  * AGENTS.md -- Ctrl+C fires click events), and the Icon field carries no
  * colour row of its own (the colours have their own field).
+ *
+ * Command buttons v1 (ADR-040, PR 2): the short dialog draws with the
+ * notice dialog's parts (.nd-*) and its own .cb-* rules in styles.css, so
+ * the tokens live in those rules; the sweep below reads them.
  */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -60,7 +66,6 @@ function render(props: Record<string, unknown>) {
   return { onConfirm, onCancel }
 }
 const pick = (kind: 'prompt' | 'shell' | 'page') => act(() => { byTest(`command-kind-${kind}`)!.click() })
-const click = (id: string) => act(() => { byTest(id)!.click() })
 
 /** Every class token on every element inside the dialog that is still a
  *  Catppuccin palette utility. Empty means the surfaces are token-driven. */
@@ -80,7 +85,8 @@ describe('the dialog shell', () => {
     render({ capabilities: local, configId: 'cfg' })
     const panel = q<HTMLElement>('[role="dialog"]')!
     expect(panel.style.background).toBe('var(--surface-raised)')
-    expect(panel.style.border).toContain('var(--border-subtle)')
+    expect(panel.style.borderColor).toBe('var(--border-subtle)')
+    expect(panel.classList.contains('cb-dlg')).toBe(true)
   })
 
   it('clicking the overlay does NOT close the dialog (Ctrl+C fires click events)', () => {
@@ -92,63 +98,57 @@ describe('the dialog shell', () => {
     expect(onCancel).not.toHaveBeenCalled()
   })
 
-  it('the submit button is the brand colour', () => {
+  it('the submit button is the notice dialog\'s action button, in the brand colour', () => {
     render({ capabilities: local, configId: 'cfg' })
-    expect(byTest('command-submit')!.style.background).toBe('var(--brand)')
+    expect(byTest('command-submit')!.classList.contains('kr-btn--go')).toBe(true)
+    expect(byTest('command-cancel')!.classList.contains('kr-btn--go')).toBe(false)
   })
 })
 
-describe('the kind tiles and segment chips', () => {
-  it('the chosen tile takes the brand border; the others the subtle one', () => {
-    render({ capabilities: local, configId: 'cfg' })
-    pick('shell')
-    const shell = byTest('command-kind-shell')!
-    const prompt = byTest('command-kind-prompt')!
-    expect(shell.getAttribute('aria-checked')).toBe('true')
-    expect(shell.style.borderColor).toBe('var(--brand)')
-    expect(prompt.getAttribute('aria-checked')).toBe('false')
-    expect(prompt.style.borderColor).toBe('var(--border-subtle)')
-  })
+/** The .cb-* rules styles.css adds for the row's mark and the dialog. */
+const CB_RULES = (() => {
+  const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+  return css.split(/\r?\n/).filter((l) => /^\s*\.cb-(here|dlg|preview|form|field|lab|input|text|kind|seg|more|exp|fold|tray|mrow|inset|why|err|sw|pick|select|dots|dot|arg|review)\b/.test(l))
+})()
 
-  it('the chosen "Where it shows" chip is a brand tint mixed from the token', () => {
+describe('the kind switch, the rows and the fields take their colours from tokens', () => {
+  it('the kind switch follows the chosen kind', () => {
     render({ capabilities: local, configId: 'cfg' })
+    expect(byTest('command-field-kind')!.getAttribute('data-kind')).toBe('shell')
     pick('prompt')
-    const session = byTest('command-scope-config')!
-    const global = byTest('command-scope-global')!
-    expect(session.getAttribute('aria-checked')).toBe('true')
-    expect(session.style.background).toContain('color-mix')
-    expect(session.style.background).toContain('var(--brand)')
-    expect(global.style.background).toBe('var(--surface-raised)')
+    expect(byTest('command-field-kind')!.getAttribute('data-kind')).toBe('prompt')
+    expect(byTest('command-kind-prompt')!.getAttribute('aria-checked')).toBe('true')
+    expect(byTest('command-kind-shell')!.getAttribute('aria-checked')).toBe('false')
   })
-})
 
-describe('inputs and callouts', () => {
-  it('the text input sits on the base surface with the strong border', () => {
+  it('Shows in is one two-way switch that follows the band', () => {
     render({ capabilities: local, configId: 'cfg' })
-    pick('prompt')
-    const input = byTest('command-label')!
-    expect(input.style.background).toBe('var(--surface-base)')
-    expect(input.style.borderColor).toBe('var(--border-strong)')
+    expect(byTest('command-scope')!.getAttribute('data-v')).toBe('session')
+    act(() => { byTest('command-scope-global')!.click() })
+    expect(byTest('command-scope')!.getAttribute('data-v')).toBe('global')
   })
 
-  it('the review banner is bordered with the warning status token', () => {
+  it('the rules are there, and no rule names a raw hex colour: surfaces, lines and text are tokens', () => {
+    expect(CB_RULES.length).toBeGreaterThan(30)
+    const hex = CB_RULES.filter((l) => /#[0-9a-f]{3,8}\b/i.test(l))
+    expect(hex).toEqual([])
+    // Review fix round: no raw rgb()/rgba()/hsl() either (the More tray's
+    // shadow is the inset highlight token and the scrim token, mixed).
+    const raw = CB_RULES.filter((l) => /\b(rgba?|hsla?)\(/i.test(l))
+    expect(raw).toEqual([])
+    expect(CB_RULES.some((l) => l.includes('var(--accent)'))).toBe(true)
+  })
+
+  it('the inputs, the review line and the secret field draw with their rules\' classes, no inline colour', () => {
     render({
       capabilities: local, configId: 'cfg',
-      initial: { id: 's1', label: 'X', prompt: 'dir', scope: 'global', target: 'partner', kind: 'shell', needsReview: ['section-dissolved'] },
+      initial: { id: 's1', label: 'X', prompt: 'dir', scope: 'global', target: 'partner', kind: 'shell', hasSecretArg: true, defaultArgs: ['-T {secret}'], needsReview: ['section-dissolved'] },
     })
-    const banner = byTest('command-review-banner')!
-    expect(banner).not.toBeNull()
-    expect(banner.style.borderColor).toContain('var(--status-warning)')
-  })
-
-  it('the secret callout, once the toggle is on, uses the warning status token', () => {
-    render({ capabilities: local, configId: 'cfg' })
-    pick('shell')
-    expect(byTest('command-secret-callout')).toBeNull()
-    click('command-secret-toggle')
-    const callout = byTest('command-secret-callout')!
-    expect(callout).not.toBeNull()
-    expect(callout.style.borderColor).toContain('var(--status-warning)')
+    expect(byTest('command-label')!.classList.contains('cb-input')).toBe(true)
+    expect(byTest('command-label')!.getAttribute('style')).toBeNull()
+    expect(byTest('command-review-banner')!.classList.contains('cb-review')).toBe(true)
+    expect(byTest('command-review-banner')!.getAttribute('style')).toBeNull()
+    expect(byTest('command-secret-value')!.classList.contains('cb-input')).toBe(true)
   })
 })
 
@@ -159,13 +159,15 @@ describe('no Catppuccin class soup on the new surfaces', () => {
     expect(paletteSurvivors()).toEqual([])
   })
 
-  it('a shell button with the secret on, the watch on, and the review banner up', () => {
+  it('a shell button with the secret on, the watch on, and the review line up', () => {
     render({
       capabilities: local, configId: 'cfg',
       initial: { id: 'r1', label: 'Deploy', prompt: './deploy.ps1', scope: 'global', target: 'partner', kind: 'shell', hasSecretArg: true, defaultArgs: ['-T {secret}'], webView: { enabled: true, url: 'http://localhost:3000' }, needsReview: ['secret-like-arg', 'ssh-partner-is-local'] },
     })
+    act(() => { byTest('command-more')!.click() })
     expect(byTest('command-review-banner')).not.toBeNull()
-    expect(byTest('command-secret-callout')).not.toBeNull()
+    expect(byTest('command-secret-value')).not.toBeNull()
+    expect(byTest('command-watch-url')).not.toBeNull()
     expect(paletteSurvivors()).toEqual([])
   })
 
@@ -187,10 +189,10 @@ describe('the Icon field', () => {
   it('carries the icon picks and no colour row of its own -- colours have their own field', () => {
     render({ capabilities: local, configId: 'cfg' })
     pick('prompt')
-    expect(q('[data-testid="command-field-icon"] [data-testid="icon-colour-picker"]')).not.toBeNull()
-    expect(q('[data-testid="command-field-icon"] [data-testid="icon-pick-monogram"]')).not.toBeNull()
+    expect(q('[data-testid="command-icon-picks"] [data-testid="icon-colour-picker"]')).not.toBeNull()
+    expect(q('[data-testid="command-icon-picks"] [data-testid="icon-pick-monogram"]')).not.toBeNull()
     expect(q('[data-testid="command-field-colour"] [data-testid="command-colours"]')).not.toBeNull()
     // honours showColours={false} (menus.tsx)
-    expect(container.querySelector('[data-testid="command-field-icon"] [data-testid="colour-picks"]')).toBeNull()
+    expect(container.querySelector('[data-testid="command-icon-picks"] [data-testid="colour-picks"]')).toBeNull()
   })
 })

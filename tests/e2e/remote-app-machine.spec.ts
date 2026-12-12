@@ -22,6 +22,12 @@
  *      the app's own account, in the app's home folder; the machine's partner
  *      stays open (the menu says open), and the header's switch moves between
  *      the two.
+ *   E18 (Command buttons v1, PR 2; right after E17) Its command buttons: a
+ *      Global button with a secret set to This computer ends in the This
+ *      computer mark and its hover is the place; pressed, it types into this
+ *      computer's partner, which finds the secret's variable, and the
+ *      machine's partner does not; a button set to the session's machine
+ *      types into the machine's partner, in the session's folder.
  *   E3 Its connection dropped (the bridge's ssh on this computer ended): the
  *      tab comes back by itself on a new connection to the same program.
  *   E5 A tab whose config has a post-connect command: the command first, then
@@ -267,6 +273,7 @@ import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
 import { approvalMarkerLineFor } from '../../src/shared/canvas-marker-line'
 import { CLAUDE_NOT_READY_WHYS, claudeWhyOfTag } from '../../src/shared/claude-screen'
+import { commandSecretEnvName, commandSecretKey } from '../../src/shared/command-secret'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
 /** Keeps the app's own storage choice under Playwright (Linux and macOS; see the file). */
@@ -337,6 +344,14 @@ const USUAL = { id: 'cfgE2eAppUsual', label: 'E2E usual path' }
  *  arguments are the owner's form, a development channel. */
 const CHANNEL = { id: 'cfgE2eAppChannel', label: 'E2E channel' }
 const CHANNEL_WORDS = ['--dangerously-load-development-channels', 'server:aicc-e2e-channel'] as const
+/** E18 (Command buttons v1, PR 2): two Global command buttons, seeded. The
+ *  first carries a secret and runs on This computer; the second runs on the
+ *  session's machine (no place: the session's, as a partner button always ran).
+ *  Ids of the app's own shape (the secret's key and variable are made of them). */
+const HERE_BUTTON = { id: `cbE2eHere${RUN}`, label: 'E2E here' }
+const MACHINE_BUTTON = { id: `cbE2eMachine${RUN}`, label: 'E2E machine' }
+/** E18: the here button's secret, saved by E17 before this computer's partner starts. */
+const HERE_SECRET = `hs${RUN}`
 /** E13 (planning #543): the label of the config made in the New Session dialog (its id is the app's). */
 const DIALOG_LABEL = 'E2E dialog drive path'
 /** E13, Windows: the folder that config names, a drive path under the account's profile folder (a name
@@ -424,6 +439,10 @@ const SAY = {
   partner: (): string => !IS_WIN ? 'echo "PARTNER:$((6*7)):$(pwd -P)"' : winShell === 'cmd' ? 'echo PARTNER:%CD%' : "Write-Output ('PARTNER:' + (Get-Location).Path)",
   /** E17: this computer's partner of the tab, in this computer's shell (a local tab's: Windows PowerShell on Windows, the login shell elsewhere): the account and the folder. */
   here: (): string => !IS_WIN ? 'echo "HERE:$((6*7)):$(id -un):$(pwd -P)"' : "Write-Output ('HERE:' + $env:USERNAME + ':' + (Get-Location).Path)",
+  /** E18: the machine button's line, in the machine's partner: its folder (and on POSIX a sum). */
+  machine: (): string => !IS_WIN ? 'echo "MACHINE:$((6*7)):$(pwd -P)"' : winShell === 'cmd' ? 'echo MACHINE:%CD%' : "Write-Output ('MACHINE:' + (Get-Location).Path)",
+  /** E18: the here button's secret variable, read in the machine's partner (cmd leaves an unset one as typed). */
+  secretOnMachine: (name: string): string => !IS_WIN ? `echo "MSECRET:\${${name}}:END"` : winShell === 'cmd' ? `echo MSECRET:%${name}%:END` : `Write-Output ('MSECRET:' + $env:${name} + ':END')`,
   /** The password case's Terminal only tab: a sum on POSIX, the account's name on Windows. */
   password: (): string => !IS_WIN ? 'echo "PW:$((6*7))"' : winShell === 'cmd' ? 'echo PW:%USERNAME%' : "Write-Output ('PW:' + $env:USERNAME)",
   /** E9 (Windows): the usual path's Terminal only tab, the account's name. */
@@ -625,6 +644,14 @@ function seed(dir: string): void {
   // Linux, macOS and Windows: a Terminal only config on the password-only sshd, its password saved by the app (below).
   if (SAVED_PASSWORD_CASE) configs.push({ ...base, id: PASSWORD.id, label: PASSWORD.label, shellOnly: true, sshConfig: ssh(Number(passwordPort), { username: passwordUser, detachable: false, hasPassword: true }) })
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
+  // E18: the two Global command buttons; this computer's runs `echo` with its
+  // secret, the machine's prints its folder. The upgrade review is marked done.
+  const buttons = [
+    { id: HERE_BUTTON.id, label: HERE_BUTTON.label, scope: 'global', kind: 'shell', target: 'partner', place: 'here', prompt: 'echo', defaultArgs: ['HSECRET:{secret}:END'], hasSecretArg: true, color: '#A6E3A1', order: 0 },
+    { id: MACHINE_BUTTON.id, label: MACHINE_BUTTON.label, scope: 'global', kind: 'shell', target: 'partner', prompt: SAY.machine(), color: '#89DCEB', order: 1 },
+  ]
+  fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify(buttons, null, 2))
+  fs.writeFileSync(path.join(config, 'command-bar-ui.json'), JSON.stringify({ upgradeReviewVersion: 1 }, null, 2))
   // macOS: the app's own home names the run's keychain as its default, as the account does for the run.
   if (IS_MAC) note('app-home-keychain', useRunKeychain(isolatedHomeDir(dir)))
   // The Allow Multi Spawn page: a start that finds saved configs shows it once
@@ -793,6 +820,37 @@ async function shows(page: Page, ptyId: string, want: string | RegExp, what: str
   }
   note(`screen-${what}`, screen.split('\n').filter((l) => l.trim()).slice(-30))
   throw new Error(`${what}: the terminal did not show ${String(want)} within ${ms} ms; its rows:\n${screen.split('\n').filter((l) => l.trim()).slice(-30).join('\n')}`)
+}
+
+/** The approved Command buttons v1 shots' two sizes, 1600 by 1000 and 1280 by 720 (the viewport emulated: the runner's screen
+ *  may be smaller), `fn` run at each; then the window's own size again, so the checks after it see what they saw before. */
+async function atShotSizes(page: Page, fn: (width: number) => Promise<void>): Promise<void> {
+  const own = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  try {
+    for (const [width, height] of [[1600, 1000], [1280, 720]] as const) {
+      let emulated = true
+      try { await page.setViewportSize({ width, height }) } catch { emulated = false }
+      await sleep(600)
+      const drawn = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+      note(`shot-size-${width}`, { asked: { width, height }, emulated, drawn, own })
+      await fn(width)
+    }
+  } finally {
+    try { await page.setViewportSize(own) } catch { /* never emulated */ }
+    await sleep(600)
+  }
+}
+
+/** At rest for a shot: the pointer off everything, and every motion inside `selector` over (a tool's colour going back once
+ *  its partner left view: the first command-row-far.png caught the Partner tool half green). An endless one is not waited
+ *  for, and nothing waits past 3 s. */
+async function atRest(page: Page, selector: string): Promise<void> {
+  await page.mouse.move(1, 1)
+  await sleep(300)
+  await page.locator(selector).first().evaluate((el) => Promise.race([
+    Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => undefined))),
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]))
 }
 
 /** The main process's line for tab `ptyId`'s start, among its lines from `from` on: through the session helper (its session id), or the reason it was not. */
@@ -1083,7 +1141,7 @@ async function holdersGone(did: string, ms: number): Promise<string[]> {
 
 // --- the run ---
 /** What the steps hand on. */
-const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string; dialogFolderReal?: string; e15Tab?: string; e15Line?: string } = {}
+const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string; dialogFolderReal?: string; e15Tab?: string; e15Line?: string; hereSecret?: boolean } = {}
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9 and planning #543\'s E13 and E14; E9 and E14 on the windows-x64 entry only)', () => {
@@ -1257,6 +1315,22 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await expect(menu.locator('[data-testid="partner-menu-this-computer"]')).not.toContainText('open')
     // Photographed beside the approved Command buttons v1 (the window is this suite's own size).
     if (OUT) await menu.screenshot({ path: path.join(OUT, 'partner-menu.png') })
+    // E18's secret, saved first: main puts a command button's secret in a
+    // shell's environment when that shell starts. The save needs this start's
+    // storage to encrypt. Linux's first start cannot (Playwright starts the
+    // app with its basic text store, which Electron's storage does not
+    // encrypt with; the saved password case starts the app again without
+    // it), so there E18 reads the variable empty on both sides and says so;
+    // on macOS and Windows the storage must encrypt.
+    const store = await storageOf(live!.app)
+    note('E17-secret-store', { available: store.available, backend: store.backend })
+    run.hereSecret = store.available
+    if (store.available) {
+      const secretSaved = await page.evaluate(([k, v]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(k, v), [commandSecretKey(HERE_BUTTON.id), HERE_SECRET] as const)
+      expect(secretSaved, `the app did not save the button's secret; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
+    } else {
+      expect(IS_LINUX, `Electron's storage cannot encrypt in this start (back end ${store.backend ?? 'unknown'}); only Linux's first start is expected not to`).toBe(true)
+    }
     await menu.locator('[data-testid="partner-menu-this-computer"]').click()
     await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
     const head = page.locator('[data-testid="partner-header"]:visible')
@@ -1291,6 +1365,106 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
     await expect(page.locator(`[data-terminal-session="${here}"]`)).toHaveCount(1)
     note('E17', { here: 'open', machine: 'open' })
+  })
+
+  // Command buttons v1, PR 2: where a button runs. On this tab (on another
+  // machine) a button set to This computer ends in the This computer mark,
+  // its hover the place; pressed, it brings this computer's partner into view
+  // and types there, and that shell has the button's secret (E17 saved it
+  // before the shell started), which the machine's partner has not. A button
+  // set to the session's machine types into the machine's partner.
+  test('E18: a Global button with a secret set to This computer types into this computer\'s partner, which finds its variable and the machine\'s does not; a session\'s machine button types into the machine\'s partner', async () => {
+    test.setTimeout(240_000)
+    const page = pageOf()
+    const id = run.keyTab!
+    const partner = `${id}-partner`
+    const here = `${id}-partner-here`
+    const name = commandSecretEnvName(HERE_BUTTON.id)!
+    const chip = (b: { id: string }) => page.locator(`[data-testid="command-row"] [data-testid="command-chip"][data-command-id="${b.id}"]`)
+    await expect(chip(HERE_BUTTON)).toBeVisible({ timeout: 15_000 })
+    await expect(chip(MACHINE_BUTTON)).toBeVisible()
+    // The mark and the hover: the place, and nothing else.
+    await expect(chip(HERE_BUTTON).locator('[data-testid="command-here-mark"]')).toHaveCount(1)
+    await expect(chip(MACHINE_BUTTON).locator('[data-testid="command-here-mark"]')).toHaveCount(0)
+    await expect(chip(HERE_BUTTON)).toHaveAttribute('title', 'This computer')
+    const machineHover = await chip(MACHINE_BUTTON).getAttribute('title')
+    note('E18-hover', { here: 'This computer', machine: machineHover })
+    expect(machineHover, 'the machine button\'s hover names no place').toBeTruthy()
+    expect(machineHover).not.toBe('This computer')
+    // The far tab's half of the approved shots (review fix round), each asserted before it is taken: the row at rest at
+    // both sizes (no partner in view, so the Partner tool is not green), then the dialog a press of Add opens here.
+    const tool = page.locator('[data-testid="partner-toggle"]')
+    await expect(tool).not.toHaveAttribute('data-on', '')
+    const dialog = page.locator('[data-ux-id="cb-dialog"]')
+    const whereRow = (key: string) => page.locator(`[data-testid="command-where-${key}"]`)
+    await atShotSizes(page, async (w) => {
+      await atRest(page, '[data-testid="command-bar"]:visible')
+      if (OUT) await page.locator('[data-testid="command-row"]').screenshot({ path: path.join(OUT, `command-row-far-${w}.png`) })
+      // New button on this tab (its config saved: Session), on Command: the machine by its name ending in its connection
+      // mark, chosen, then This computer ending in this computer's mark; More closed.
+      await page.locator('[data-testid="command-add-button"]').click()
+      await expect(dialog).toBeVisible({ timeout: 10_000 })
+      await expect(page.locator('[data-testid="command-kind-shell"]')).toHaveAttribute('aria-checked', 'true')
+      await page.locator('[data-testid="command-label"]').fill('Deploy')
+      await page.locator('[data-testid="command-text"]').fill('make deploy')
+      await expect(whereRow('session').locator('.nd-row-n')).toHaveText(machineHover!)
+      await expect(whereRow('session')).toHaveAttribute('aria-checked', 'true')
+      await expect(whereRow('session').locator('[data-testid^="place-mark-"]')).toHaveCount(1)
+      await expect(whereRow('session').locator('[data-testid="place-mark-local"]')).toHaveCount(0)
+      await expect(whereRow('here').locator('.nd-row-n')).toHaveText('This computer')
+      await expect(whereRow('here').locator('[data-testid="place-mark-local"]')).toHaveCount(1)
+      await expect(page.locator('[data-testid="command-more"]')).toHaveAttribute('aria-expanded', 'false')
+      await atRest(page, '[data-ux-id="cb-dialog"]')
+      const box = await dialog.evaluate((el) => ({ width: (el as HTMLElement).offsetWidth, height: (el as HTMLElement).offsetHeight }))
+      note(`E18-dialog-far-${w}`, { box, where: await page.locator('[data-testid="command-field-runs"]').innerText() })
+      expect(box.width).toBe(440)
+      if (OUT) await dialog.screenshot({ path: path.join(OUT, `command-dialog-far-${w}.png`) })
+      // More open, Shows in Global: the machine's row notes it is the session's machine; with the machine chosen, Secret is
+      // off and unavailable, this computer only.
+      await page.locator('[data-testid="command-more"]').click()
+      await page.locator('[data-testid="command-scope-global"]').click()
+      await expect(whereRow('session').locator('[data-ux-id="cb-where-session-machine-note"]')).toHaveText('session\'s machine')
+      await expect(page.locator('[data-testid="command-secret-unavailable"]')).toHaveText('this computer only')
+      await expect(page.locator('[data-testid="command-secret-toggle"]')).toBeDisabled()
+      await atRest(page, '[data-ux-id="cb-dialog"]')
+      if (OUT) await dialog.screenshot({ path: path.join(OUT, `command-dialog-far-more-${w}.png`) })
+      // This computer chosen, the secret can be had.
+      await whereRow('here').click()
+      await expect(page.locator('[data-testid="command-secret-toggle"]')).toBeEnabled()
+      await expect(page.locator('[data-testid="command-secret-unavailable"]')).toHaveCount(0)
+      // Escape closes it, nothing made.
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('[data-testid="command-row"] [data-testid="command-chip"][data-command-id^="cbE2e"]')).toHaveCount(2)
+    })
+    // The here button: this computer's partner comes into view and has the
+    // secret (where E17 could save it: see there).
+    await chip(HERE_BUTTON).click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    await shows(page, here, run.hereSecret ? `HSECRET:${HERE_SECRET}:END` : 'HSECRET::END', 'E18-here-secret')
+    // The session's machine button: the machine's partner comes into view,
+    // the line runs in the session's folder. (A terminal out of view is not
+    // drawn, so each is read while it is in view.)
+    await chip(MACHINE_BUTTON).click()
+    await expect(page.locator(`[data-terminal-session="${partner}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    if (IS_WIN) await shows(page, partner, new RegExp(`MACHINE:(${escape(FOLDER)}|${escape(run.folderReal!)})\\\\?$`, 'mi'), 'E18-machine')
+    else await shows(page, partner, `MACHINE:42:${run.folderReal}`, 'E18-machine')
+    // The machine's partner: the variable is not there.
+    await type(page, partner, `${SAY.secretOnMachine(name)}\r`)
+    const machineScreen = await shows(page, partner, new RegExp(`^MSECRET:(%${escape(name)}%)?:END\\s*$`, 'm'), 'E18-machine-no-secret')
+    expect(machineScreen.includes(HERE_SECRET), 'the secret reached the machine\'s partner').toBe(false)
+    // This computer's partner, in view again: the machine button typed nothing there.
+    const head = page.locator('[data-testid="partner-header"]:visible')
+    await head.locator('[data-testid="partner-switch-this-computer"]').click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+    await sleep(1000)
+    const hereScreen = await screenOf(page, here)
+    expect(hereScreen.includes(run.hereSecret ? `HSECRET:${HERE_SECRET}:END` : 'HSECRET::END'), 'this computer\'s partner is not the one E18 pressed into').toBe(true)
+    expect(hereScreen.includes('MACHINE:'), 'the machine button typed into this computer\'s partner').toBe(false)
+    // Back to the agent, both partners left open.
+    await head.locator('[data-testid="partner-back"]').click()
+    await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+    note('E18', { here: run.hereSecret ? 'secret found' : 'typed here; no secret saved in this start', machine: 'no secret; typed' })
   })
 
   // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the Services overlay
@@ -1601,6 +1775,38 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await shows(page, again, 'echo: before-quit', 'E4-replay', 60_000)
     await type(page, again, 'after-quit\r')
     await shows(page, again, 'echo: after-quit', 'E4-after')
+  })
+
+  // Command buttons v1, PR 2 (review fix round): the first press of a button set to This computer, on a partner never
+  // opened in this start (E4's quit ended this computer's partner, and a start opens none). The press opens it and types
+  // its line at the shell's first output, so each system's own shell must take what is typed before its prompt: once, no
+  // keystroke lost. This start keeps the app's own storage choice (keep-store-choice.cjs), so the button's secret is
+  // saved here on Linux too (E17's first start could not), before this computer's partner starts, and that shell has it.
+  test('E19: a button set to This computer, pressed before this computer\'s partner was ever opened in this start, opens it and runs its line once, with its secret', async () => {
+    test.setTimeout(120_000)
+    const page = pageOf()
+    const id = await openSession(page, KEY.label)
+    const here = `${id}-partner-here`
+    const store = await storageOf(live!.app)
+    note('E19-secret-store', { available: store.available, backend: store.backend })
+    const secretAgain = await page.evaluate(([k, v]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(k, v), [commandSecretKey(HERE_BUTTON.id), HERE_SECRET] as const)
+    expect(secretAgain, `the app did not save the button's secret in this start; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
+    // Never opened in this start: no terminal of it yet.
+    await expect(page.locator(`[data-terminal-session="${here}"]`)).toHaveCount(0)
+    const chip = page.locator(`[data-testid="command-row"] [data-testid="command-chip"][data-command-id="${HERE_BUTTON.id}"]`)
+    await expect(chip).toBeVisible({ timeout: 15_000 })
+    await chip.click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    const want = `HSECRET:${HERE_SECRET}:END`
+    await shows(page, here, want, 'E19-first-press', 45_000)
+    // Once: a second write of the line would print it again.
+    await sleep(IS_WIN ? 3000 : 1500)
+    const screen = await screenOf(page, here)
+    const times = screen.split(want).length - 1
+    note('E19', { times, rows: screen.split('\n').filter((l) => l.trim()).slice(-8).map((l) => l.split(HERE_SECRET).join('<secret>')) })
+    expect(times, 'the first press ran its line more than once').toBe(1)
+    await page.locator('[data-testid="partner-header"]:visible [data-testid="partner-back"]').click()
+    await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
   })
 
   test('E7: every tab closed, the kept one ended, Remove takes the machine away: its folder is gone and no helper process of it is left', async () => {

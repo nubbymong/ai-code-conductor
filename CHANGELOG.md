@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Warnings
 - A session on a machine whose session helper is older than this version shows a line of dashes in that machine's Usage, and Sessions adds up only the sessions that answered. Restart that tab to start it on this version's helper.
+- Going back to 2.1.3-beta.35 runs a command button set to This computer in the partner on the session's machine, as every partner button ran there before: that version does not know where a button runs. On a session on another machine, a button with a secret set to This computer is greyed there.
 - A Sentinel account you never chose now means Auto: each assistant is checked on its usable account with the most weekly allowance left, where before Sentinel used the primary account for Claude Code and the review account for Codex. Choose an Account for each in Settings, General, under Sentinel, to keep one.
 
 > In the Services overlay's Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine's helper and sessions. Nothing reads usage in the background. Sentinel opens beside Services, one row for each assistant you use, and its result shows on that assistant's group in the title bar; it never opens by itself.
@@ -25,12 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each assistant's group in the title bar carries Sentinel's result for it: a red count of breaking findings, or an amber count of warnings. Press it to open Sentinel at that assistant's row.
 - Each assistant is checked on its own account. Settings, General, under Sentinel, has one Account for each assistant you use, Auto first. When a check stops for the account you chose (a limit, signed out, inactive), its row offers Use with the best other account, and one press chooses it and checks again.
 - A session on another machine has a second partner terminal, on This computer. Partner opens a menu of the two, the machine by its own name and This computer, and both stay open. The header above a partner names where it runs, switches between the two, shows its folder and goes back to the assistant; while a partner is in view, the Partner button is green and reads the assistant's name.
+- A command button on a session on another machine runs where you choose: on that machine, or on This computer. Where it runs, in the button's dialog, offers the machine by its own name and This computer. A press of a button set to This computer opens This computer's partner, brings it into view and types once its shell is up, and the button ends in a small This computer mark. Hovering a button on such a tab shows where it runs; a tab on this computer has one partner, and every button runs there.
+- A command button's secret reaches a shell on this computer only: on a session on another machine, a button with a secret set to the machine is greyed with this computer only, and This computer's partner takes it. A Windows program such a button starts is checked, and its output captured, in your home folder here, never in the session's folder on the machine.
 
 ### Changed
 - In Advanced, a machine card's line of figures starts with Helper, so its CPU and memory are not read as the app's.
 - When the window is short, the Services overlay's sections scroll under its head, and fade at the foot while there is more below. Opening a usage read brings it into view.
 - Sentinel never opens by itself, at startup or after a check, and the Auto-open findings panel setting is gone. Its dot in the title bar is the worst result of the assistants you use, and its hover says it in a few words.
 - In a Sentinel row, a finding has Mute and Open: where it meets the app, the version it started in and its evidence, with Copy. Copy report, in the menu, copies a section for each assistant, the open row's first.
+- The button dialog is short: New button or Edit button with the button itself beside it, one switch for Prompt, Command or Page (a new button opens on Command, and its icon and colour follow until you pick one), its label and its prompt, command or page, then Where it runs. Icon, colour, section, where it shows, arguments, secret, Send to all and page watch are under More. Ask Conductor is no longer in the dialog.
+- The upgrade review in the button dialog is one line: each reason in a few words, the whole sentence when you point at it, its one-click fix, and Keep. Settings, Custom Commands lists each button's kind, where it runs and where it shows in a few words.
+- The marks on the command bar say less: one Partner terminal mark opens the shell buttons, a button that runs on this computer from a session on another machine ends in the This computer mark, and the badge that named the machine is gone.
 
 ### Fixed
 - The Services overlay stands 8 px under the title bar, and a long note in its head ends in an ellipsis.

@@ -8,7 +8,7 @@
  * single boolean, `mainPaneIsShell`. Provider and transport never reached the
  * labels, so a Codex session was told "Claude", and on every SSH session the
  * partner shell -- then a LOCAL PTY -- was described only as "the partner
- * shell", with nothing on screen saying it ran on this PC and not on the host.
+ * shell", with nothing on screen saying it ran on this computer and not on the host.
  * Three axes standing behind one flag is exactly how those lies happened;
  * deriving everything here is how they stop. A future session type is added in
  * this file alone.
@@ -19,6 +19,7 @@
  * the same machine on every session type.
  */
 import type { Session } from '../stores/sessionStore'
+import type { CommandPlace } from './command-place'
 
 export type CommandTarget = 'claude' | 'partner'
 export type AgentId = 'claude' | 'codex'
@@ -42,12 +43,18 @@ export interface SessionCapabilities {
   /** Where the partner shell runs: where the main pane runs (#86), unless an
    *  SSH tab has no ssh block to connect with (its partner is a shell here). */
   partnerRunsOn: 'local' | 'remote'
-  /** Host name for wording when the main pane is remote. */
+  /** The ssh block's host (an address), for a caller that has no name for
+   *  the machine (the Logs button's reason, a broadcast row). The command
+   *  bar's and the dialog's words never show it: they say `machineName`. */
   remoteHost?: string
+  /** Command buttons v1 (ADR-040, PR 2): the session's machine by its given
+   *  name (utils/tabWhere tabMachine), when the caller has read it; absent,
+   *  the words say "Session's machine". Only a session on another machine
+   *  has one. */
+  machineName?: string
   /** Whether the two panes are on different computers. Since #86 the partner
    *  runs where the session runs, so this is false but for an SSH tab with no
-   *  ssh block (its partner is a shell here); the labels that read it say
-   *  "this PC" only then. */
+   *  ssh block (its partner is a shell here). */
   panesOnDifferentMachines: boolean
   /** Mirrors LogsPane's structural predicate: a shell has no transcript; an SSH
    *  transcript lives on the host. A local Codex session's rollout is indexed
@@ -60,20 +67,26 @@ export interface SessionCapabilities {
   hasConfig: boolean
   /** True when this is the Ask Conductor help session. */
   isAsk: boolean
-  /** Where a button with this target runs. A page button has no target. */
-  runsOn: (target: CommandTarget) => 'local' | 'remote'
+  /** Where a button with this target runs. A page button has no target.
+   *  `place` (Command buttons v1): a partner button that says 'here' runs in
+   *  this computer's partner, so on this computer whatever the session's
+   *  partner does. */
+  runsOn: (target: CommandTarget, place?: CommandPlace) => 'local' | 'remote'
   /** A secret argument is injected only into LOCAL shell spawns (main sets the
    *  env var when the shell starts; the SSH branch never does, the partner of
    *  an SSH session included), and a reference typed into an agent's TUI is
-   *  just text. So: a local shell target only. */
-  canDeliverSecret: (target: CommandTarget) => boolean
+   *  just text. So: a local shell target only. A partner button whose place
+   *  says 'here' runs in this computer's partner of a session on another
+   *  machine, a shell spawned here with no ssh block, so its secret arrives.
+   *  `place` null (a place this build does not know) never does. */
+  canDeliverSecret: (target: CommandTarget, place?: CommandPlace | null) => boolean
   /** Whether the main pane IS a shell (the old `mainPaneIsShell`). */
   mainPaneIsShell: boolean
 }
 
 const AGENT_NAMES: Record<AgentId, string> = { claude: 'Claude', codex: 'Codex' }
 
-export function sessionCapabilities(session: CapabilitySource | null | undefined): SessionCapabilities {
+export function sessionCapabilities(session: CapabilitySource | null | undefined, machineName?: string): SessionCapabilities {
   const provider: AgentId = session?.provider === 'codex' ? 'codex' : 'claude'
   const shellOnly = !!session?.shellOnly
   const ssh = session?.sessionType === 'ssh'
@@ -84,7 +97,11 @@ export function sessionCapabilities(session: CapabilitySource | null | undefined
   // PartnerTerminalPane starts it (utils/partnerShell): over SSH on the host,
   // unless the tab has no ssh block to connect with (then a shell here).
   const partnerRunsOn: 'local' | 'remote' = ssh && session?.sshConfig ? 'remote' : 'local'
-  const runsOn = (target: CommandTarget): 'local' | 'remote' => (target === 'partner' ? partnerRunsOn : mainRunsOn)
+  // Command buttons v1: a partner button whose place says 'here' types into
+  // this computer's partner (on a session on another machine, its second
+  // partner; on a session here, its one partner).
+  const runsOn = (target: CommandTarget, place?: CommandPlace): 'local' | 'remote' =>
+    target === 'partner' ? (place === 'here' ? 'local' : partnerRunsOn) : mainRunsOn
   return {
     agent,
     agentName: agent ? AGENT_NAMES[agent] : '',
@@ -92,6 +109,7 @@ export function sessionCapabilities(session: CapabilitySource | null | undefined
     mainRunsOn,
     partnerRunsOn,
     remoteHost: ssh ? session?.sshConfig?.host : undefined,
+    machineName: ssh && machineName?.trim() ? machineName.trim() : undefined,
     panesOnDifferentMachines: partnerRunsOn !== mainRunsOn,
     logsEmptyReason,
     canIndexLogs: logsEmptyReason === null,
@@ -101,29 +119,7 @@ export function sessionCapabilities(session: CapabilitySource | null | undefined
     runsOn,
     // A 'claude' target on a shell-only session IS the main shell (that is what
     // "the row the main pane is" meant); on an agent session it is the agent.
-    canDeliverSecret: (target) => runsOn(target) === 'local' && (target === 'partner' || shellOnly),
+    canDeliverSecret: (target, place) => place !== null && runsOn(target, place) === 'local' && (target === 'partner' || shellOnly),
     mainPaneIsShell: shellOnly,
   }
-}
-
-/** Plain words for where a target runs, for tooltips, menus and the dialog.
- *  2.1.3-beta.31 (aicc_planning#539 change 7): the main pane of an agent
- *  session is "the agent", or "the agent on <host>" over SSH, whichever
- *  harness runs there (describeAgent's words, so the bar, the dialog and
- *  Settings say the same): a command is the same command in each, so no
- *  command's words single one out. */
-export function describeTarget(caps: SessionCapabilities, target: CommandTarget): string {
-  // #86: the partner runs where the session runs; over SSH, on its host.
-  if (target === 'partner') {
-    if (caps.partnerRunsOn === 'remote') return `the partner shell on ${caps.remoteHost ?? 'the host'}`
-    return caps.panesOnDifferentMachines ? 'the partner shell (this PC)' : 'the partner shell'
-  }
-  if (caps.mainPaneIsShell) return caps.mainRunsOn === 'remote' ? `this shell on ${caps.remoteHost ?? 'the host'}` : 'this shell'
-  return describeAgent(caps)
-}
-
-/** The agent in the main pane, in words that name no harness: "the agent",
- *  or "the agent on <host>" over SSH (aicc_planning#539). */
-export function describeAgent(caps: SessionCapabilities): string {
-  return caps.mainRunsOn === 'remote' ? `the agent on ${caps.remoteHost ?? 'the host'}` : 'the agent'
 }

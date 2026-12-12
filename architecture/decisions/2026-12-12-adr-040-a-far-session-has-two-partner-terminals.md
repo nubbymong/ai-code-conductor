@@ -92,3 +92,45 @@ nowhere to run.
 - The security surfaces (the second partner id class, the new channel, the
   Re-attach result's place) are listed for the pre-stable ADR-009 round in
   this lane's CONTEXT.d fragment.
+
+## PR 2 (2026-12-12): where a command button runs
+
+Decided with the build of point 8:
+
+- **Absent stays the session's.** A button with no `place` runs where every
+  partner button ran before, so no stored button is rewritten and no version
+  moves: a healthy start writes nothing. A place the app does not know (one a
+  later version saved) fails closed: the button is greyed with Unknown place
+  and never runs.
+- **This computer runs only in this computer's partner.** On a tab on
+  another machine, a This computer press writes to `-partner-here` alone,
+  opening it and bringing it into view first, and types once its shell is up;
+  it never takes the machine's partner's connection gate. On a tab on this
+  computer every button runs in the one partner.
+- **A secret follows the shell, not the button.** A secret may be typed only
+  into a shell on this computer: on a tab on another machine a secret button
+  set to the machine is greyed (this computer only). Main's rule for which
+  spawn carries the secrets is unchanged.
+- **Windows' GUI probe runs where the program will.** For a This computer
+  button the probe and the captured run use the home folder here (point 7's
+  `app:homeDir`), never the session's folder on the machine.
+- **Downgrade.** Going back to 2.1.3-beta.35 runs a This computer button in
+  the machine's partner; the changelog says so.
+
+Decided in the review's fix round (2026-12-12):
+
+- **Any shell on this computer is waited for.** A press into a partner on
+  this computer waits for its shell's first output whether the press opened
+  it or it was already in view and still starting, so nothing is typed into
+  a PTY that is not there yet; the machine's partner keeps its connection
+  gate. A partner that has not started by the cap gets nothing, and the
+  toast says Not typed: partner not up.
+- **A Not typed names its partner.** On a tab with two partners the toast's
+  where chip names the one the press was for: the machine by its given name,
+  or This computer.
+- **A This terminal button stays one.** A line for a terminal-only tab's own
+  shell, edited from Settings or an agent tab, keeps its This terminal row,
+  so a save never moves it to a partner.
+
+The surfaces PR 2 adds are listed for the pre-stable ADR-009 round in its
+CONTEXT.d fragment (2026-12-12-b36-command-buttons-pr2.md).
