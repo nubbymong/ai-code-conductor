@@ -5086,6 +5086,10 @@ jobs:
       # the file starts are running. It ends with the step (a stop file, the
       # step's PowerShell gone, or 1230 s at most). Its own failure never
       # changes the step's result, which is the live file's exit code as before.
+      # The step waits 30 s for the watcher's end block, so that block's three
+      # CIM reads wait 5 s each (15 s at most, after the 5 s between its looks),
+      # where a start or tick block's wait 20 s each: on a stuck WMI the end
+      # block would otherwise be cut off in exactly the case it is for.
       # First, once (lane HOSTKILL), the runner's own ancestry: from the step's
       # PowerShell up, each process's name, id and whether it is alive, the
       # line ending at a parent id that names no process ("gone") or names one
@@ -5132,12 +5136,12 @@ jobs:
           $script:lastCpu = @{}
           $script:lastAt = $began
           function Out-Line([string]$s) { [Console]::Out.WriteLine($s); [Console]::Out.Flush() }
-          function Write-Block([string]$why) {
+          function Write-Block([string]$why, [int]$CimSeconds = 20) {
             try {
               $now = Get-Date
               $interval = [int]($now - $script:lastAt).TotalSeconds
               $parentOf = @{}
-              try { foreach ($w in (Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId -OperationTimeoutSec 20)) { $parentOf[[int]$w.ProcessId] = [int]$w.ParentProcessId } } catch { }
+              try { foreach ($w in (Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId -OperationTimeoutSec $CimSeconds)) { $parentOf[[int]$w.ProcessId] = [int]$w.ParentProcessId } } catch { }
               $rows = [System.Collections.Generic.List[object]]::new()
               $cpuNow = @{}
               foreach ($p in (Get-Process)) {
@@ -5151,13 +5155,13 @@ jobs:
               }
               $mem = 'mem ?'
               try {
-                $os = Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec 20
+                $os = Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec $CimSeconds
                 $tot = $os.TotalVisibleMemorySize / 1MB; $used = $tot - $os.FreePhysicalMemory / 1MB
                 $ctot = $os.TotalVirtualMemorySize / 1MB; $cused = $ctot - $os.FreeVirtualMemory / 1MB
                 $mem = 'mem {0:N1}/{1:N1} GB used ({2:N0}%), commit {3:N1}/{4:N1} GB' -f $used, $tot, (100 * $used / $tot), $cused, $ctot
               } catch { }
               $load = '?'
-              try { $load = '{0:N0}%' -f (Get-CimInstance -ClassName Win32_Processor -OperationTimeoutSec 20 | Measure-Object -Property LoadPercentage -Average).Average } catch { }
+              try { $load = '{0:N0}%' -f (Get-CimInstance -ClassName Win32_Processor -OperationTimeoutSec $CimSeconds | Measure-Object -Property LoadPercentage -Average).Average } catch { }
               $byName = @{}
               foreach ($r in $rows) { $byName[$r.Name] = 1 + [int]$byName[$r.Name] }
               $counts = ($counted | ForEach-Object { '{0}={1}' -f $_, [int]$byName[$_] }) -join ' '
@@ -5176,7 +5180,7 @@ jobs:
           Write-Block 'start'
           while (((Get-Date) - $began).TotalSeconds -lt $CapSeconds) {
             Start-Sleep -Seconds 5
-            if (Test-Path -LiteralPath $StopFile) { Write-Block 'end'; return }
+            if (Test-Path -LiteralPath $StopFile) { Write-Block 'end' 5; return }
             $parent = Get-Process -Id $ParentId -ErrorAction SilentlyContinue
             $gone = $null -eq $parent
             if (-not $gone) { try { $gone = $parent.StartTime.Ticks -ne $ParentStart } catch { } }

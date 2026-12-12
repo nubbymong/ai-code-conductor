@@ -2068,6 +2068,21 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(String(live.run)).toContain("\"`\"$watchStop`\"\", 1230)")
     expect(String(live.run)).toContain("} catch { Write-Host \"::warning::the step's watcher did not start: $($_.Exception.Message)\" }")
     expect(String(live.run)).toContain("if ($watcher -and -not $watcher.WaitForExit(30000)) { Stop-Process -Id $watcher.Id -Force -ErrorAction SilentlyContinue }")
+    // Lane HOSTKILL, review round: the step waits 30 s for the watcher to
+    // print its end block, and a block makes three CIM calls, each of which
+    // could wait its own 20 s on a stuck WMI (60 s), so the end block was
+    // lost in exactly the case it is for. A block takes its CIM wait as a
+    // parameter: 20 s for the start and each tick as before, 5 s for the end
+    // block (15 s at most, after the 5 s the watcher sleeps between looks).
+    expect(liveLines).toContain('function Write-Block([string]$why, [int]$CimSeconds = 20) {')
+    expect(liveLines).toContain("if (Test-Path -LiteralPath $StopFile) { Write-Block 'end' 5; return }")
+    expect(liveLines).toContain("Write-Block 'start'")
+    expect(liveLines).toContain("if (((Get-Date) - $script:lastAt).TotalSeconds -ge 60) { Write-Block 'tick' }")
+    const timeouts = liveLines.flatMap((l) => l.match(/-OperationTimeoutSec (?:\$CimSeconds|\d+)/g) ?? [])
+    // Three in the block (its process list, memory, CPU) and the ancestry's one at 20.
+    expect(timeouts.filter((t) => t === '-OperationTimeoutSec $CimSeconds')).toHaveLength(3)
+    expect(timeouts.filter((t) => t === '-OperationTimeoutSec 20')).toHaveLength(1)
+    expect(timeouts).toHaveLength(4)
     // Lane HOSTKILL: the runner's ancestry, printed once before anything
     // else: a bounded read (20 s, at most 24 processes up), each process's
     // name, id and alive, ending at a gone or reused parent id; its failure
