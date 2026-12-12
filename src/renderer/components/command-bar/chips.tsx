@@ -309,16 +309,18 @@ function ChipMarks({ cmd }: { cmd: CustomCommand }) {
  * Compact's marks (2.1.3-beta.37, lane CBC): the three a button must not
  * lose with its name, each 8 px in a corner of its square and out of flow,
  * so every square stays the size of Announce: it sends to every open
- * session (top left, named as the "all" pill is), it carries a secret (top
- * right, the lock in its yellow), it runs on This computer on a tab whose
- * session runs on another machine (bottom right, the here mark). The rest
- * (browser, arguments, pin, review) are in its menu and its dialog.
+ * session (top left), it carries a secret (top right, the lock in its
+ * yellow), it runs on This computer on a tab whose session runs on another
+ * machine (bottom right, the here mark). The rest (browser, arguments, pin,
+ * review) are in its menu and its dialog. A button's children are not read
+ * to a screen reader, so what the all mark means is said by the chip's hover
+ * (compactHover), its description; the mark itself is drawn, not spoken.
  */
 function CornerMarks({ cmd, here, hereUxId }: { cmd: CustomCommand; here: boolean; hereUxId: string }) {
   return (
     <>
       {isBroadcastButton(cmd) && (
-        <span role="img" aria-label={BROADCAST_PILL_LABEL} className="absolute top-px left-px flex" style={{ color: 'var(--text-muted)' }} data-corner="top-left" data-testid="command-corner-all">
+        <span aria-hidden className="absolute top-px left-px flex" style={{ color: 'var(--text-muted)' }} data-corner="top-left" data-testid="command-corner-all">
           <Mark d={Paths.broadcast} size={8} />
         </span>
       )}
@@ -332,10 +334,12 @@ function CornerMarks({ cmd, here, hereUxId }: { cmd: CustomCommand; here: boolea
   )
 }
 
-/** A Compact chip's hover: its name, then its place where the chip shows
- *  one (a far tab, chipHover). */
+/** A Compact chip's hover: its name, then what its all mark says where it
+ *  has one (it sends to every open session), then its place where the chip
+ *  shows one (a far tab, chipHover). It is the chip's accessible description
+ *  too, so a corner mark never carries a meaning the hover lacks. */
 function compactHover(cmd: CustomCommand, caps: SessionCapabilities): string {
-  return [cmd.label, chipHover(cmd, caps)].filter(Boolean).join(' · ')
+  return [cmd.label, isBroadcastButton(cmd) ? BROADCAST_PILL_LABEL : '', chipHover(cmd, caps)].filter(Boolean).join(' · ')
 }
 
 /**
