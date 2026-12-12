@@ -59,7 +59,8 @@ describe('a Claude Code session taken over by its tab: each chunk reaches the wi
       proc as never,
       kept,
       tmpdir(),
-      { ptySessions } as never,
+      // S2.7: the take-over's bind makes its run part through the core's spawn door; this core keeps none.
+      { ptySessions, spawnPartOf: () => undefined } as never,
     )
     proc.emit('the replay')
     proc.emit('more')
