@@ -518,6 +518,8 @@ describe('the right-click menu (#534 point 9) and Make inactive (point 10)', () 
       const top = parseFloat(one('accounts-line-menu')!.style.top)
       lineTop = 90
       await act(async () => { container.dispatchEvent(new Event('scroll')) })
+      // The menu looks in the next animation frame, once for the scrolls and resizes of it.
+      await act(async () => { await new Promise<void>((r) => requestAnimationFrame(() => r())) })
       expect(one('accounts-line-menu'), 'the menu is still open').not.toBeNull()
       expect(parseFloat(one('accounts-line-menu')!.style.top)).toBe(top - 30)
       await act(async () => { document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 40 })) })

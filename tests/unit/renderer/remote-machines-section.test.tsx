@@ -438,10 +438,19 @@ describe('the bar\'s "..." menu and scrolling (2.1.3-beta.37)', () => {
     trigger.getBoundingClientRect = () => box
     await click(trigger)
     expect($('machines-bar-menu-menu'), 'the menu opened').not.toBeNull()
-    return { trigger, move: (t: number) => { box = at(t) } }
+    return {
+      trigger,
+      move: (t: number) => { box = at(t) },
+      /** Its bar collapsed to nothing where it was: a box with no size, inside the window. */
+      collapse: () => { box = { ...box, width: 0, height: 0, right: box.left, bottom: box.top } as DOMRect },
+      /** Its bar hidden (display none up the tree): the all-zero box. */
+      hide: () => { box = { ...at(0, 0), width: 0, height: 0, right: 0, bottom: 0 } as DOMRect },
+    }
   }
   const menu = () => $('machines-bar-menu-menu')
-  const fire = async (el: EventTarget, e: Event) => { await act(async () => { el.dispatchEvent(e) }); await flush() }
+  // A scroll or a resize only asks the menu to look; it looks in the next animation frame.
+  const frame = () => act(async () => { await new Promise<void>((r) => requestAnimationFrame(() => r())) })
+  const fire = async (el: EventTarget, e: Event) => { await act(async () => { el.dispatchEvent(e) }); await frame(); await flush() }
   /** Something else in the window that scrolls, holding neither the trigger nor the menu. */
   const elsewhere = () => document.body.appendChild(document.createElement('div'))
 
@@ -455,13 +464,20 @@ describe('the bar\'s "..." menu and scrolling (2.1.3-beta.37)', () => {
     expect(menu()!.style.top).toBe(top)
   })
 
-  it('a scroll that moves its trigger (the bar\'s own, a layout clamp) places it again under the trigger (red before lane MENU: it closed)', async () => {
+  it('a scroll that moves its trigger (the bar\'s own, a layout clamp) places it again under the trigger, and the focus stays where the user put it (red before lane MENU: it closed)', async () => {
     const { move } = await openMenu(80)
     expect(menu()!.style.top).toBe('106px')
+    // The bar's menu has the one item (Remove), which takes the focus when the menu opens; the focus is put elsewhere in
+    // the menu (its own frame), as a screen reader or a click on its padding would.
+    expect(document.activeElement).toBe($('machines-bar-menu-remove'))
+    await act(async () => { menu()!.focus() })
+    const focused = document.activeElement
+    expect(focused, 'the focus is on the menu itself now').toBe(menu())
     move(140)
     await fire($('machines-bar') as HTMLElement, new Event('scroll'))
     expect(menu(), 'the menu is still open').not.toBeNull()
     expect(menu()!.style.top).toBe('166px')
+    expect(document.activeElement, 'placed again, the focus stays where the user put it').toBe(focused)
   })
 
   it('a resize places it again from its trigger and keeps it open (red before lane MENU: it closed)', async () => {
@@ -488,20 +504,35 @@ describe('the bar\'s "..." menu and scrolling (2.1.3-beta.37)', () => {
     expect(menu()).toBeNull()
   })
 
-  it('a scroll that carries its trigger out of the window closes it, as does one after its trigger has gone', async () => {
+  it('a scroll that carries its trigger out of the window closes it', async () => {
     const { move } = await openMenu(80)
     move(-60)
     await fire($('machines-bar') as HTMLElement, new Event('scroll'))
     expect(menu()).toBeNull()
-    // The bar closes (Escape on it): its trigger, and the menu with it, are gone.
-    move(80)
-    await click($('machines-bar-menu'))
+  })
+
+  it('a scroll after its trigger has no box (collapsed to nothing where it was, or hidden with display none) closes it', async () => {
+    const { trigger, collapse, hide } = await openMenu(80)
+    collapse()
+    await fire(document, new Event('scroll'))
+    expect(menu(), 'a trigger with no size is gone from view').toBeNull()
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    await click(trigger)
     expect(menu()).not.toBeNull()
+    hide()
+    await fire(document, new Event('scroll'))
+    expect(menu(), 'a trigger hidden with display none is gone from view').toBeNull()
+  })
+
+  it('the bar closing, menu and bar in turn from the keyboard, leaves no menu and no stale listener behind', async () => {
+    const { move } = await openMenu(80)
     await key($('machines-bar-menu-menu'), 'Escape')
+    expect(menu()).toBeNull()
     await key($('machines-bar-menu'), 'Escape')
     expect($('machines-bar-menu')).toBeNull()
-    expect(menu()).toBeNull()
+    move(300)
     await fire(document, new Event('scroll'))
+    await fire(window, new Event('resize'))
     expect(menu()).toBeNull()
   })
 
