@@ -8,12 +8,12 @@ import { sessionCapabilities, type SessionCapabilities, type CommandTarget } fro
 import { swatchesFor, COMMAND_SWATCHES, DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
 import { describeReviewReason, planSecretMove, REVIEW_WORDS } from '../lib/command-upgrade'
 import { machineWord, placeOf, tabIsFar, PLACE_WORDS, type CommandPlace } from '../lib/command-place'
-import { CommandChip, HereMark } from './command-bar/chips'
+import { CommandChip } from './command-bar/chips'
 import { effectiveKind } from './command-bar/layout'
 import { IconColourPicker, PlaceMark } from './command-bar/menus'
 import { CommandIcon } from './command-icons'
 import { NdButton, NdChoices, NdFooter, NdTitle, type NdChoice } from './ui/NoticeDialogParts'
-import { broadcastBlocker, BROADCAST_OPTION_LABEL } from '../lib/commandBroadcast'
+import { broadcastBlocker, BROADCAST_BLOCKED, BROADCAST_OPTION_LABEL, type BroadcastBlocked } from '../lib/commandBroadcast'
 import type { CardConn } from './sidebar/Badges'
 
 /**
@@ -107,13 +107,15 @@ export interface WhereRow {
  * when the button is Global, so it follows the tab it is pressed on), then
  * This computer; on a tab on this computer, This computer, and the
  * session's machine row only when the button is Global. A terminal-only
- * tab's own terminal comes first (question 4).
+ * tab's own terminal comes first (question 4), and so does it for a button
+ * that holds one, edited anywhere (`keepsTerminal`), so the edit does not
+ * move it.
  */
-export function whereRows(kind: CommandKind, caps: SessionCapabilities, scope: 'global' | 'config'): WhereRow[] {
+export function whereRows(kind: CommandKind, caps: SessionCapabilities, scope: 'global' | 'config', keepsTerminal = false): WhereRow[] {
   if (kind === 'page') return []
   if (kind === 'prompt') return [{ key: 'agent', name: PLACE_WORDS.agent }]
   const rows: WhereRow[] = []
-  if (caps.mainPaneIsShell) rows.push({ key: 'terminal', name: PLACE_WORDS.thisTerminal })
+  if (caps.mainPaneIsShell || keepsTerminal) rows.push({ key: 'terminal', name: PLACE_WORDS.thisTerminal })
   if (tabIsFar(caps)) rows.push({ key: 'session', name: machineWord(caps), note: scope === 'global' ? PLACE_WORDS.sessionMachineNote : undefined, mark: 'machine' })
   else rows.push({ key: 'session', name: PLACE_WORDS.sessionMachine, folded: scope !== 'global' })
   rows.push({ key: 'here', name: PLACE_WORDS.thisComputer, mark: 'here' })
@@ -160,7 +162,13 @@ const swatchName = (hex: string): string => {
 
 /** The short words of a refusal the dialog itself makes. */
 const WATCH_WHY = { none: 'Address needed', bad: 'Not an address', scheme: 'http(s) only' } as const
-const BROADCAST_WHY = (why: string, scope: 'global' | 'config'): string => (scope !== 'global' ? 'Global only' : /argument/i.test(why) ? 'No arguments' : 'Prompt only')
+/** Send to all's refusal in words, by the reason broadcastBlocker names (its
+ *  sentence is the hover). Keyed on the reason, never on its wording. */
+export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
+  [BROADCAST_BLOCKED.notAPrompt]: 'Prompt only',
+  [BROADCAST_BLOCKED.notGlobal]: 'Global only',
+  [BROADCAST_BLOCKED.hasArguments]: 'No arguments',
+})
 
 const noop = () => {}
 
@@ -213,14 +221,19 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   // A new button opens on Command (on a tab with no agent too); an edit on
   // the stored (or inferred) kind.
   const [kind, setKind] = useState<CommandKind>(() => (initial ? kindOf(initial, caps) : 'shell'))
+  /** A stored line for a terminal-only tab's own shell (kind shell, target
+   *  the main pane). Edited from Settings or an agent tab it keeps that row,
+   *  This terminal, so a save does not move it to a partner (question 4). */
+  const keepsTerminal = !!initial && kindOf(initial, caps) === 'shell' && initial.target !== 'partner'
+  /** Where a command goes when Command is chosen with no place yet. */
+  const shellDefault: WhereKey = caps.mainPaneIsShell || keepsTerminal ? 'terminal' : 'session'
   // Where a command runs. An edit reads its place; a place this build does
   // not know is no row (null) until one is picked.
   const initialWhere = (): WhereKey | null => {
-    if (!initial) return caps.mainPaneIsShell ? 'terminal' : 'session'
+    if (!initial) return shellDefault
     const k = kindOf(initial, caps)
     if (k === 'prompt') return 'agent'
-    if (k !== 'shell') return caps.mainPaneIsShell ? 'terminal' : 'session'
-    if (initial.target !== 'partner') return caps.mainPaneIsShell ? 'terminal' : 'session'
+    if (k !== 'shell' || initial.target !== 'partner') return shellDefault
     const place = placeOf(initial)
     return place === null ? null : place === 'here' ? 'here' : 'session'
   }
@@ -276,7 +289,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const visibleSections = sectionsFor(scope)
 
   const { target, place } = storedWhere(kind, where)
-  const rows = whereRows(kind, caps, scope)
+  const rows = whereRows(kind, caps, scope, keepsTerminal)
   const checked = checkedWhere(kind, where, caps, scope)
   /** The place the secret rule reads: this computer's partner, or the session's. */
   const secretPlace: CommandPlace = where === 'here' ? 'here' : 'session'
@@ -286,7 +299,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     setKind(next)
     if (!faceTouched && !isEdit) { setIcon(KIND_FACE[next].icon); setColor(KIND_FACE[next].colour) }
     if (next === 'prompt') setWhere('agent')
-    else if (next === 'shell' && (where === 'agent' || where === null)) setWhere(caps.mainPaneIsShell ? 'terminal' : 'session')
+    else if (next === 'shell' && (where === 'agent' || where === null)) setWhere(shellDefault)
   }
 
   const pickWhere = (key: string) => {
@@ -492,9 +505,12 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     name: r.name,
     sub: r.note ?? '',
     folded: r.folded,
+    subUxId: r.note ? 'cb-where-session-machine-note' : undefined,
     testId: `command-where-${r.key}`,
     uxId: r.key === 'agent' ? 'cb-where-agent' : r.key === 'terminal' ? 'cb-where-this-terminal' : r.key === 'here' ? 'cb-where-this-computer' : 'cb-where-session-machine',
-    mark: r.mark === 'here' ? <HereMark testId="command-where-here-mark" decorative /> : r.mark === 'machine' ? <PlaceMark conn={machineConn} /> : undefined,
+    // Each place ends in the sidebar card's own connection mark, as the
+    // Partner menu's rows do: this computer's, or the machine's.
+    mark: r.mark === 'here' ? <PlaceMark conn="local" /> : r.mark === 'machine' ? <PlaceMark conn={machineConn} /> : undefined,
   }))
 
   const typing = kind !== 'page'
@@ -515,6 +531,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
           id={titleId}
           title={isEdit ? 'Edit button' : 'New button'}
           testId="command-dialog-title"
+          uxId="cb-dialog-title"
           where={(
             <span className="cb-preview-at" data-testid="command-preview" aria-live="polite">
               <CommandChip cmd={draft} caps={caps} onClick={noop} onContextMenu={noop} tabIndex={-1} preview={{ className: 'cb-preview', uxId: 'cb-dialog-preview', emptyLabel: !label.trim() }} />
@@ -700,22 +717,25 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                       </div>
                     ) : undefined}
                   >
-                    <select
-                      value={showNewSection ? '__new__' : (sectionId || '')}
-                      onChange={(e) => {
-                        const val = e.target.value
-                        if (val === '__new__') setShowNewSection(true)
-                        else { setShowNewSection(false); setNewSectionName(''); setSectionId(val || undefined) }
-                      }}
-                      className="cb-pick cb-select"
-                      aria-label="Section"
-                      data-testid="command-section"
-                      data-ux-id="cb-more-section-pick"
-                    >
-                      <option value="">None</option>
-                      {visibleSections.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
-                      <option value="__new__">New section…</option>
-                    </select>
+                    <span className="cb-select-at">
+                      <select
+                        value={showNewSection ? '__new__' : (sectionId || '')}
+                        onChange={(e) => {
+                          const val = e.target.value
+                          if (val === '__new__') setShowNewSection(true)
+                          else { setShowNewSection(false); setNewSectionName(''); setSectionId(val || undefined) }
+                        }}
+                        className="cb-pick cb-select"
+                        aria-label="Section"
+                        data-testid="command-section"
+                        data-ux-id="cb-more-section-pick"
+                      >
+                        <option value="">None</option>
+                        {visibleSections.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
+                        <option value="__new__">New section…</option>
+                      </select>
+                      <Caret />
+                    </span>
                   </MoreRow>
 
                   <MoreRow name="Shows in" uxId="cb-more-shows-in" testId="command-field-scope">
@@ -794,7 +814,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
 
                   {kind === 'prompt' && (
                     <MoreRow name="Send to all" uxId="cb-more-send-to-all" testId="command-field-broadcast" disabled={broadcastWhyNot !== null}>
-                      {broadcastWhyNot && <span className="cb-why" title={broadcastWhyNot} data-testid="command-broadcast-hint" data-ux-id="cb-more-send-to-all-why">{BROADCAST_WHY(broadcastWhyNot, scope)}</span>}
+                      {broadcastWhyNot && <span className="cb-why" title={broadcastWhyNot} data-testid="command-broadcast-hint" data-ux-id="cb-more-send-to-all-why">{BROADCAST_WHY[broadcastWhyNot]}</span>}
                       <Switch label={BROADCAST_OPTION_LABEL} checked={broadcastOn} disabled={broadcastWhyNot !== null} onChange={setBroadcast} testId="command-broadcast-toggle" uxId="cb-more-send-to-all-switch" />
                     </MoreRow>
                   )}
@@ -829,8 +849,8 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
           </div>
 
           <NdFooter>
-            <NdButton onClick={onCancel} testId="command-cancel">Cancel</NdButton>
-            <NdButton go type="submit" disabled={!canSubmit} testId="command-submit">{isEdit ? 'Save' : 'Create'}</NdButton>
+            <NdButton onClick={onCancel} testId="command-cancel" data-ux-id="cb-dialog-cancel">Cancel</NdButton>
+            <NdButton go type="submit" disabled={!canSubmit} testId="command-submit" data-ux-id="cb-dialog-save">{isEdit ? 'Save' : 'Create'}</NdButton>
           </NdFooter>
         </form>
       </div>

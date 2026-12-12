@@ -2751,7 +2751,7 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .cb-fold > * { min-height: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: opacity var(--m) var(--m-ease), visibility 0s linear var(--m-light); }
 .cb-fold[data-open] { grid-template-rows: 1fr; margin-top: 0; }
 .cb-fold[data-open] > * { opacity: 1; visibility: visible; transition: opacity var(--m-light) var(--m-ease) 60ms, visibility 0s; }
-.cb-tray { display: flex; flex-direction: column; gap: 1px; padding: 3px; border-radius: 9px; border: 1px solid var(--card-line); background-color: var(--card-surface); box-shadow: inset 0 1px 0 rgba(255,255,255,.025), 0 6px 12px -9px rgba(0,0,0,.6); }
+.cb-tray { display: flex; flex-direction: column; gap: 1px; padding: 3px; border-radius: 9px; border: 1px solid var(--card-line); background-color: var(--card-surface); box-shadow: var(--highlight-inset), 0 6px 12px -9px color-mix(in srgb, var(--scrim) 60%, transparent); }
 .cb-mrow { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 6px 0 10px; border-radius: 6px; transition: background-color var(--m) var(--m-ease); }
 .cb-mrow:hover { background-color: var(--row-lit); }
 .cb-mrow-n { flex: none; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--card-name); white-space: nowrap; }
@@ -2776,7 +2776,9 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .cb-pick:disabled { opacity: .45; cursor: not-allowed; }
 .cb-pick > svg { flex: none; display: block; width: 11px; height: 11px; }
 .cb-pick > .cb-caret { width: 8px; height: 8px; color: var(--text-muted); }
-.cb-select { appearance: none; padding-right: 8px; max-width: 196px; text-overflow: ellipsis; }
+.cb-select-at { position: relative; flex: none; display: inline-flex; align-items: center; }
+.cb-select { appearance: none; padding-right: 20px; max-width: 196px; text-overflow: ellipsis; }
+.cb-select-at > .cb-caret { position: absolute; right: 7px; top: 50%; width: 8px; height: 8px; margin-top: -4px; color: var(--text-muted); pointer-events: none; }
 .cb-dots { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px; }
 .cb-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px transparent; transition: box-shadow var(--m) var(--m-ease); }
 .cb-dot[aria-checked="true"] { box-shadow: 0 0 0 1.5px var(--surface-raised), 0 0 0 3px var(--c); }

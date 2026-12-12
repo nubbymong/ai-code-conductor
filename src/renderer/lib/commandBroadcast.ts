@@ -167,6 +167,12 @@ const NOT_A_PROMPT = 'Only a prompt can go to every open session.'
 const NOT_GLOBAL = 'Only a Global button can go to every open session.'
 const HAS_ARGUMENTS = 'Only a prompt with no arguments can go to every open session.'
 
+/** The reasons broadcastBlocker gives, by name, so a caller that says one
+ *  in its own words (the button dialog's one-to-three-word refusal) keys on
+ *  the reason, not on its sentence's wording. */
+export const BROADCAST_BLOCKED = Object.freeze({ notAPrompt: NOT_A_PROMPT, notGlobal: NOT_GLOBAL, hasArguments: HAS_ARGUMENTS } as const)
+export type BroadcastBlocked = (typeof BROADCAST_BLOCKED)[keyof typeof BROADCAST_BLOCKED]
+
 /** A prompt for the agent. An old record with no stored kind is one unless
  *  it aims at the partner shell or carries a secret, as layout.ts's
  *  effectiveKind reads it on a Global button, or on any button in an agent
@@ -187,7 +193,7 @@ function hasArguments(cmd: BroadcastFields): boolean {
  * for the agent (isAgentPrompt), shown on every config's bar, with no
  * arguments, no remembered Ctrl+click arguments and no secret argument.
  */
-export function broadcastBlocker(cmd: BroadcastFields): string | null {
+export function broadcastBlocker(cmd: BroadcastFields): BroadcastBlocked | null {
   if (!isAgentPrompt(cmd)) return NOT_A_PROMPT
   if (cmd.scope !== 'global') return NOT_GLOBAL
   if (hasArguments(cmd)) return HAS_ARGUMENTS
@@ -202,7 +208,7 @@ export function broadcastBlocker(cmd: BroadcastFields): string | null {
  * shows on does not change. The button's own option is neither read nor
  * changed here.
  */
-export function oneOffBroadcastBlocker(cmd: BroadcastFields): string | null {
+export function oneOffBroadcastBlocker(cmd: BroadcastFields): BroadcastBlocked | null {
   if (!isAgentPrompt(cmd)) return NOT_A_PROMPT
   if (hasArguments(cmd)) return HAS_ARGUMENTS
   return null

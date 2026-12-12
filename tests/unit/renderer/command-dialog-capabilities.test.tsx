@@ -155,7 +155,11 @@ describe('b. a session on another machine names it, and offers this computer', (
     expect(rowNames()).toEqual(['build-box', 'This computer'])
     expect(checkedRow()).toBe('session')
     expect(within('command-where-session', '[data-testid="place-mark-ssh"]')).not.toBeNull()
-    expect(within('command-where-here', '[data-testid="command-where-here-mark"]')).not.toBeNull()
+    // Review fix round: both rows end in the sidebar card's own connection
+    // mark (PlaceMark), as the Partner menu's rows do: the machine's, and
+    // this computer's (the approved cbMark('local')).
+    expect(within('command-where-here', '[data-testid="place-mark-local"]')).not.toBeNull()
+    expect(within('command-where-here', '[data-testid="command-here-mark"]')).toBeNull()
     // Never the address, nor a sentence.
     expect(container.innerHTML).not.toContain('192.0.2.7')
     expect(rowWords('command-where-session')).toBe('build-box')

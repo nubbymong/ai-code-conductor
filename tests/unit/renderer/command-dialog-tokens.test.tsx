@@ -132,6 +132,10 @@ describe('the kind switch, the rows and the fields take their colours from token
     expect(CB_RULES.length).toBeGreaterThan(30)
     const hex = CB_RULES.filter((l) => /#[0-9a-f]{3,8}\b/i.test(l))
     expect(hex).toEqual([])
+    // Review fix round: no raw rgb()/rgba()/hsl() either (the More tray's
+    // shadow is the inset highlight token and the scrim token, mixed).
+    const raw = CB_RULES.filter((l) => /\b(rgba?|hsla?)\(/i.test(l))
+    expect(raw).toEqual([])
     expect(CB_RULES.some((l) => l.includes('var(--accent)'))).toBe(true)
   })
 

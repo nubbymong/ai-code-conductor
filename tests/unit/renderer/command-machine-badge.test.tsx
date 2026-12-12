@@ -95,7 +95,7 @@ describe('a command chip\'s hover is its place, on a far tab only', () => {
 
 describe('the shell mark', () => {
   it('one mark named Partner terminal, with its band\'s ux id, and no badge', () => {
-    render(<><TargetMark kind="partner" caps={far} band="global" /><TargetMark kind="partner" caps={far} band="config" /></>)
+    render(<><TargetMark kind="partner" band="global" /><TargetMark kind="partner" band="config" /></>)
     const marks = Array.from(host!.querySelectorAll('[data-testid="command-cluster-partner"]'))
     expect(marks.map((m) => m.getAttribute('title'))).toEqual(['Partner terminal', 'Partner terminal'])
     expect(marks.map((m) => m.getAttribute('aria-label'))).toEqual(['Partner terminal', 'Partner terminal'])
@@ -105,17 +105,17 @@ describe('the shell mark', () => {
   })
 
   it('a terminal-only tab\'s own shell is This terminal', () => {
-    render(<TargetMark kind="main-shell" caps={near} />)
+    render(<TargetMark kind="main-shell" />)
     expect(q('[data-testid="command-cluster-main-shell"]')!.getAttribute('title')).toBe('This terminal')
   })
 
   it('no mark for the agent cluster or a page (2.1.3-beta.31)', () => {
-    render(<><TargetMark kind="agent" caps={far} /><TargetMark kind="page" caps={far} /></>)
+    render(<><TargetMark kind="agent" /><TargetMark kind="page" /></>)
     expect(host!.innerHTML).toBe('')
   })
 
   it('says "this PC" nowhere', () => {
-    render(<><TargetMark kind="partner" caps={far} band="global" />{chip(cmd({ place: 'here' }), far)}{chip(cmd({ id: 'b' }), near)}</>)
+    render(<><TargetMark kind="partner" band="global" />{chip(cmd({ place: 'here' }), far)}{chip(cmd({ id: 'b' }), near)}</>)
     expect(host!.innerHTML.toLowerCase()).not.toContain('this pc')
   })
 })

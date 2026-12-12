@@ -234,6 +234,76 @@ describe('the footer and Escape', () => {
   })
 })
 
+describe('review fix round: keyboard, a This terminal button, the approved ids, the preview', () => {
+  /** The rows of Where it runs the Tab key can land on (tabIndex 0). */
+  const tabStops = () => Array.from(container.querySelectorAll<HTMLElement>('[data-testid="command-runs-in"] [role="radio"]')).filter((r) => r.tabIndex === 0).map((r) => r.getAttribute('data-choice'))
+
+  it('a place this build does not know: Tab still reaches Where it runs (its first row), and an arrow picks a row', () => {
+    const { onConfirm } = render({ capabilities: far, initial: { id: 'u', label: 'U', prompt: 'x', scope: 'global', target: 'partner', kind: 'shell', place: 'mars' } })
+    expect(checked()).toBeNull()
+    expect(tabStops()).toEqual(['session'])
+    act(() => { byTest('command-runs-in')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
+    expect(checked()).toBe('session')
+    expect(tabStops()).toEqual(['session'])
+    submit()
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ target: 'partner' })
+    expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
+  })
+
+  it('a picked row is the one tab stop; a folded row never is', () => {
+    render({ capabilities: near })
+    expect(tabStops()).toEqual(['here'])
+  })
+
+  it('a Global This terminal button edited from Settings or an agent tab keeps This terminal, and a save stores it unmoved', () => {
+    // Settings' caps for a Global button: an agent session on this computer.
+    const { onConfirm } = render({ capabilities: near, configId: undefined, initial: { id: 't', label: 'T', prompt: 'ls', scope: 'global', target: 'claude', kind: 'shell' } })
+    expect(rows()).toEqual(['terminal', 'session', 'here'])
+    expect(checked()).toBe('terminal')
+    submit()
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ kind: 'shell', target: 'claude' })
+    expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
+    act(() => { root.unmount() }); root = createRoot(container)
+    // On a far agent tab too; picking a partner row still moves it, when asked.
+    const second = render({ capabilities: far, initial: { id: 't', label: 'T', prompt: 'ls', scope: 'global', target: 'claude', kind: 'shell' } })
+    expect(checked()).toBe('terminal')
+    click('command-where-here')
+    submit()
+    expect(second.onConfirm.mock.calls[0][0]).toMatchObject({ kind: 'shell', target: 'partner', place: 'here' })
+  })
+
+  it('a new command on an agent tab offers no This terminal row', () => {
+    render({ capabilities: far })
+    expect(rows()).toEqual(['session', 'here'])
+  })
+
+  it('the approved design\'s ids: the title, Cancel, Save, and the note beside the machine of a Global button', () => {
+    render({ capabilities: far, presetScope: 'global' })
+    expect(q('[data-ux-id="cb-dialog-title"]')!.textContent).toBe('New button')
+    expect(q('[data-ux-id="cb-dialog-cancel"]')!.textContent).toBe('Cancel')
+    expect(q('[data-ux-id="cb-dialog-save"]')!.textContent).toBe('Create')
+    expect(q('[data-testid="command-where-session"] [data-ux-id="cb-where-session-machine-note"]')!.textContent).toBe("session's machine")
+    click('command-scope-config')
+    expect(q('[data-ux-id="cb-where-session-machine-note"]')).toBeNull()
+  })
+
+  it('the preview draws the bar chip\'s marks: an argument\'s chevron', () => {
+    render({ capabilities: near, initial: { id: 'a', label: 'A', prompt: 'npm run build', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', defaultArgs: ['--watch'] } })
+    expect(q('[data-testid="command-preview"] [data-testid="command-args-mark"]')).not.toBeNull()
+  })
+
+  it('the Section pick carries its caret', () => {
+    render({ capabilities: near })
+    expect(q('[data-testid="command-field-section"] .cb-select-at > .cb-caret')).not.toBeNull()
+  })
+
+  it('Send to all\'s refusal is keyed on the reason, every reason has its words', async () => {
+    const { BROADCAST_WHY } = await import('../../../src/renderer/components/CommandDialog')
+    const { BROADCAST_BLOCKED } = await import('../../../src/renderer/lib/commandBroadcast')
+    expect(Object.values(BROADCAST_BLOCKED).map((r) => BROADCAST_WHY[r])).toEqual(['Prompt only', 'Global only', 'No arguments'])
+  })
+})
+
 describe('no sentence in the dialog (the no-fluff rule)', () => {
   /** The refusals the shared rules write, in one line each: the only text
    *  allowed past three words. */

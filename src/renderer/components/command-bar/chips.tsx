@@ -129,7 +129,7 @@ export function BroadcastPill({ className }: { className?: string }) {
  *  in one cluster; each button that runs on this computer carries its own
  *  mark (HereMark). No machine badge beside it. `band` names it for the
  *  approved design (cb-shell-mark-global, cb-shell-mark-session). */
-export function TargetMark({ kind, band }: { kind: ClusterKind; caps?: SessionCapabilities; band?: CommandBand }) {
+export function TargetMark({ kind, band }: { kind: ClusterKind; band?: CommandBand }) {
   if (!isShellCluster(kind)) return null
   const name = clusterTitle(kind)
   return (
@@ -263,6 +263,32 @@ export interface CommandChipProps {
 const uxSlug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'button'
 
 /**
+ * The right-edge marks of a user button, the same on the bar and in the
+ * dialog's preview (D12): the "all" pill, lock, browser, chevron (it has
+ * arguments), pin, and the amber review dot. The this-computer mark comes
+ * after them, drawn by each caller (the preview keeps it mounted to fade).
+ */
+function ChipMarks({ cmd }: { cmd: CustomCommand }) {
+  const hasArgs = !!(cmd.defaultArgs?.length || cmd.lastCustomArgs?.length)
+  return (
+    <>
+      {isBroadcastButton(cmd) && <BroadcastPill />}
+      {cmd.hasSecretArg && <Mark d={Paths.lock} size={9} style={{ color: 'var(--color-yellow)' }} />}
+      {cmd.webView?.enabled && <Mark d={Paths.browser} size={9} style={{ color: 'var(--color-blue)' }} />}
+      {hasArgs && (
+        <svg width="7" height="7" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.3" className="shrink-0 opacity-50" style={{ color: 'var(--text-muted)' }} aria-hidden data-testid="command-args-mark">
+          <path d="M2 3.5l3 3 3-3" />
+        </svg>
+      )}
+      {cmd.pinned && <Mark d={Paths.pin} size={9} style={{ color: 'var(--text-muted)' }} />}
+      {!!cmd.needsReview?.length && (
+        <span className="inline-block w-1.5 h-1.5 rounded-full shrink-0" style={{ background: 'var(--status-warning)' }} aria-label="needs review" data-testid="command-review-mark" />
+      )}
+    </>
+  )
+}
+
+/**
  * A user button: icon + label like the Core tools, the colour in the ICON
  * (glyph or monogram tile) never on the surface, and right-edge marks only
  * -- the "all" pill (a broadcast button, #399, #413), lock (carries a
@@ -276,8 +302,6 @@ export function CommandChip(p: CommandChipProps) {
   const { cmd, caps } = p
   const color = cmd.color || DEFAULT_COMMAND_COLOR
   const kind = effectiveKind(cmd, caps)
-  const hasArgs = !!(cmd.defaultArgs?.length || cmd.lastCustomArgs?.length)
-  const needsReview = !!cmd.needsReview?.length
   const here = chipShowsHere(cmd, caps)
   const preview = p.preview
   if (preview) {
@@ -293,10 +317,7 @@ export function CommandChip(p: CommandChipProps) {
       >
         {kind === 'page' ? <PageGlyph color={color} /> : <CommandIcon icon={cmd.icon} color={color} label={cmd.label} size={13} />}
         <span className="truncate max-w-[150px]" style={preview.emptyLabel ? { color: 'var(--text-muted)' } : undefined} data-empty={preview.emptyLabel ? '' : undefined} data-testid="command-chip-label">{cmd.label}</span>
-        {isBroadcastButton(cmd) && <BroadcastPill />}
-        {cmd.hasSecretArg && <Mark d={Paths.lock} size={9} style={{ color: 'var(--color-yellow)' }} />}
-        {cmd.webView?.enabled && <Mark d={Paths.browser} size={9} style={{ color: 'var(--color-blue)' }} />}
-        {cmd.pinned && <Mark d={Paths.pin} size={9} style={{ color: 'var(--text-muted)' }} />}
+        <ChipMarks cmd={cmd} />
         <HereMark gone={!here} uxId={preview.uxId ? `${preview.uxId}-mark` : undefined} />
       </span>
     )
@@ -337,18 +358,7 @@ export function CommandChip(p: CommandChipProps) {
         <CommandIcon icon={cmd.icon} color={color} label={cmd.label} size={13} />
       )}
       <span className="truncate max-w-[160px]" data-testid="command-chip-label">{cmd.label}</span>
-      {isBroadcastButton(cmd) && <BroadcastPill />}
-      {cmd.hasSecretArg && <Mark d={Paths.lock} size={9} style={{ color: 'var(--color-yellow)' }} />}
-      {cmd.webView?.enabled && <Mark d={Paths.browser} size={9} style={{ color: 'var(--color-blue)' }} />}
-      {hasArgs && (
-        <svg width="7" height="7" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.3" className="shrink-0 opacity-50" style={{ color: 'var(--text-muted)' }} aria-hidden data-testid="command-args-mark">
-          <path d="M2 3.5l3 3 3-3" />
-        </svg>
-      )}
-      {cmd.pinned && <Mark d={Paths.pin} size={9} style={{ color: 'var(--text-muted)' }} />}
-      {needsReview && (
-        <span className="inline-block w-1.5 h-1.5 rounded-full shrink-0" style={{ background: 'var(--status-warning)' }} aria-label="needs review" data-testid="command-review-mark" />
-      )}
+      <ChipMarks cmd={cmd} />
       {here && <HereMark uxId={`cb-mark-this-computer-${uxSlug(cmd.label)}`} />}
     </button>
   )
