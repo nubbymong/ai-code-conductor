@@ -93,6 +93,28 @@ export interface IsolatedApp {
   dataDir: string
 }
 
+/**
+ * Diagnostics only, for a caller that must read a start that did not finish
+ * (the RC1 row of remote-app-machine.spec.ts): each step of the launch as it is
+ * reached, what the app's main process prints once electron.launch has
+ * returned, and electron.launch's own limit. A start that finishes is the same
+ * with or without it.
+ */
+export interface LaunchProbe {
+  /** A step reached: `seeded`, `launch` (electron.launch called), `launched`
+   *  (it returned), `window` (firstWindow), `loaded` (domcontentloaded),
+   *  `shell` (the sidebar's anchor), `ready`; or `<step> threw`. With
+   *  Date.now() and the instance's data dir. */
+  step?: (name: string, at: number, dataDir: string) => void
+  /** A chunk the main process printed on stdout or stderr after
+   *  electron.launch returned (before that, Playwright's call log holds it). */
+  output?: (stream: 'stdout' | 'stderr', text: string) => void
+  /** electron.launch's own limit in ms; absent, Playwright's default (3 min).
+   *  Under the caller's hook budget, a launch that hangs throws, and the
+   *  error's call log holds every line the process printed until then. */
+  launchTimeoutMs?: number
+}
+
 // Pre-seed a clean, setup-complete CONFIG so the first-run boot gates
 // (pickBootGate priority chain in src/renderer/utils/bootGates.ts) don't block.
 function seedCleanConfig(dataDir: string): void {
@@ -170,33 +192,61 @@ export async function launchIsolatedApp(opts?: {
    *  `Path`, and two spellings in one environment block leave which one wins
    *  to chance); `undefined` removes it. */
   env?: (dataDir: string) => Record<string, string | undefined>
+  /** Diagnostics only (LaunchProbe): nothing in it changes a start that finishes. */
+  probe?: LaunchProbe
 }): Promise<IsolatedApp> {
   sweepStaleTempDirs()
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-'))
   seedCleanConfig(dataDir)
   opts?.seedExtra?.(dataDir)
-  // P3.16 (M7): a home of its own inside dataDir, so a session's files under
-  // the home never land in the runner's real one (isolated-env.ts).
-  const app = await electron.launch({
-    args: [APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
-    env: isolatedLaunchEnv(dataDir, opts?.env?.(dataDir) ?? {}),
-  })
-  const page = await app.firstWindow()
-  await page.waitForLoadState('domcontentloaded')
-  // Deterministic readiness: the sidebar's Saved TAB (which carries the
-  // data-tour="new-config" tour anchor since the two-mode panel) renders once
-  // the shell has hydrated and setup is complete (env hook → isSetupComplete).
-  // NOT button[title="Settings"] — that title no longer exists on the nav item,
-  // so the wait could only ever time out.
-  await page.waitForSelector('[data-tour="new-config"]', { timeout: 20000 })
-  // Belt-and-suspenders: dismiss any first-run boot-gate modal (what's-new /
-  // training) the seed didn't fully suppress, so its backdrop can't intercept
-  // clicks in tests.
-  for (let i = 0; i < 3; i++) {
-    await page.keyboard.press('Escape').catch(() => {})
-    await page.waitForTimeout(150)
+  const probe = opts?.probe
+  let step = 'seeded'
+  const reach = (name: string): void => {
+    step = name
+    probe?.step?.(name, Date.now(), dataDir)
   }
-  return { app, page, dataDir }
+  reach('seeded')
+  try {
+    // P3.16 (M7): a home of its own inside dataDir, so a session's files under
+    // the home never land in the runner's real one (isolated-env.ts).
+    const env = isolatedLaunchEnv(dataDir, opts?.env?.(dataDir) ?? {})
+    reach('launch')
+    const app = await electron.launch({
+      args: [APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
+      env,
+      ...(probe?.launchTimeoutMs !== undefined ? { timeout: probe.launchTimeoutMs } : {}),
+    })
+    reach('launched')
+    const output = probe?.output
+    if (output) {
+      const child = app.process()
+      child.stdout?.on('data', (b: Buffer) => output('stdout', b.toString('utf8')))
+      child.stderr?.on('data', (b: Buffer) => output('stderr', b.toString('utf8')))
+    }
+    const page = await app.firstWindow()
+    reach('window')
+    await page.waitForLoadState('domcontentloaded')
+    reach('loaded')
+    // Deterministic readiness: the sidebar's Saved TAB (which carries the
+    // data-tour="new-config" tour anchor since the two-mode panel) renders once
+    // the shell has hydrated and setup is complete (env hook → isSetupComplete).
+    // NOT button[title="Settings"] — that title no longer exists on the nav item,
+    // so the wait could only ever time out.
+    await page.waitForSelector('[data-tour="new-config"]', { timeout: 20000 })
+    reach('shell')
+    // Belt-and-suspenders: dismiss any first-run boot-gate modal (what's-new /
+    // training) the seed didn't fully suppress, so its backdrop can't intercept
+    // clicks in tests.
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Escape').catch(() => {})
+      await page.waitForTimeout(150)
+    }
+    reach('ready')
+    return { app, page, dataDir }
+  } catch (err) {
+    probe?.step?.(`${step} threw`, Date.now(), dataDir)
+    throw err
+  }
 }
 
 export async function closeIsolatedApp(a: IsolatedApp | undefined): Promise<void> {
