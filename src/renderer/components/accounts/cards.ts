@@ -14,7 +14,8 @@
 // Pure: the page's real readings in, the card's figure, its reset and the
 // order out.
 import type { UsageBucket } from '../../../shared/usage-types'
-import { isModelBucket, relAgo } from '../../../shared/usage-labels'
+import { isModelBucket, noReadingSinceReset, relAgo } from '../../../shared/usage-labels'
+import { judgedBucket } from '../../../shared/sentinel-account-pick'
 import { mainWindow, stateRank, usedNow, type UsageGridEntry } from '../../utils/accountUsageGrid'
 import { canOfferSignInAgain } from '../../stores/providerAccountsStore'
 import { ragFor, type RagState } from '../usage-dots'
@@ -206,10 +207,15 @@ export function needsSignIn(item: Pick<LedgerItem, 'entry' | 'source' | 'auth' |
  * usable and idle (`ready`: not inactive, not off, not in use, not used up
  * until a reset), never read before counts as nothing to refresh, and one
  * that must sign in first offers Sign in instead. Not while its own read
- * runs (`busy`). Main checks the same state itself before it reads.
+ * runs (`busy`). The state is judged by the one rule main reads by before
+ * it reads (usage-labels.ts noReadingSinceReset over sentinel-account-pick.ts
+ * judgedBucket), so the button is never offered where main would read
+ * nothing: a reading with no account-wide weekly window (only its 5h, or
+ * only per-model windows) shows the state with no Refresh.
  */
 export function canRefresh(item: LedgerItem, now: number, busy = false): boolean {
   if (busy || item.entry.state !== 'ready') return false
   if (needsSignIn(item, now)) return false
-  return cardUsage(item, now, false).figure.kind === 'past'
+  if (cardUsage(item, now, false).figure.kind !== 'past') return false
+  return noReadingSinceReset(judgedBucket(readingBuckets(item), now), now)
 }

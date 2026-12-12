@@ -191,18 +191,24 @@ export interface AccountCardProps {
   refreshing?: boolean
 }
 
-/** A card's pill in the sign-in cell: "Sign in" (a sign-in that has ended)
- *  or "Refresh" (No reading since reset), one shape, the press kept off the
- *  card. */
-function CardPill({ children, onPress, testId }: { children: React.ReactNode; onPress: () => void; testId: string }) {
+/** A card's pill in the sign-in cell: "Sign in" (a sign-in that has ended,
+ *  `urgent`: the amber fill) or "Refresh" (No reading since reset, `quiet`:
+ *  an outline, as a line action is drawn, since nothing is wrong with the
+ *  account), one shape and width, the press kept off the card. */
+function CardPill({ children, onPress, testId, tone }: { children: React.ReactNode; onPress: () => void; testId: string; tone: 'urgent' | 'quiet' }) {
   return (
     <button
       type="button"
       onClick={(e) => { e.stopPropagation(); onPress() }}
       onKeyDown={(e) => e.stopPropagation()}
       className="h-[18px] px-2 rounded-full inline-flex items-center text-[10px] font-bold whitespace-nowrap focus-ring"
-      style={{ color: 'var(--surface-chrome)', background: 'var(--status-warning)' }}
+      // The quiet outline is an inset shadow, not a border: the pill keeps
+      // the urgent one's width (accounts-widths.test.ts).
+      style={tone === 'urgent'
+        ? { color: 'var(--surface-chrome)', background: 'var(--status-warning)' }
+        : { color: 'var(--text-secondary)', background: 'transparent', boxShadow: 'inset 0 0 0 1px var(--border-strong)' }}
       data-testid={testId}
+      data-tone={tone}
     >
       {children}
     </button>
@@ -292,11 +298,11 @@ export function AccountCard({ item, now, today, theme, reading, selected, stepBa
         <CardResetCell reset={reset} step={step} />
         <span className={`inline-flex items-center gap-1.5 justify-self-end ${signInNow ? '' : step}`} style={{ transition: STEP_MOTION }} title={`${CARD_SIGN_IN}: ${signIn.title ?? signIn.text}`} data-testid="accounts-card-sign-in" data-need={signInNow ? 'true' : 'false'}>
           {signInNow
-            ? <CardPill onPress={() => onSignIn(item.account, usageSignInProblem(item.row?.signInProblem))} testId="accounts-card-sign-in-now">{CARD_SIGN_IN_NOW}</CardPill>
+            ? <CardPill onPress={() => onSignIn(item.account, usageSignInProblem(item.row?.signInProblem))} testId="accounts-card-sign-in-now" tone="urgent">{CARD_SIGN_IN_NOW}</CardPill>
             : refreshNow
               ? (
                 <>
-                  <CardPill onPress={() => onRefresh!(item.account)} testId="accounts-card-refresh">{REFRESH}</CardPill>
+                  <CardPill onPress={() => onRefresh!(item.account)} testId="accounts-card-refresh" tone="quiet">{REFRESH}</CardPill>
                   <SignInDot cell={signIn} />
                 </>
               )

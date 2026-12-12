@@ -319,6 +319,8 @@ describe('change 3: one big number of hours to the reset, rounded up; a past res
     const s = withBuckets(seed(), 'fam1ly', [session(10, NOW + 2 * HOUR), weekly(18, NOW - 22 * HOUR - 5 * MIN)])
     await draw(s, fakeActions({ refreshUsage }))
     expect(one('accounts-card-refresh', card(WORK)!)).toBeNull()
+    // Quiet: nothing is wrong with the account, so not Sign in's amber.
+    expect(one('accounts-card-refresh', card(FAMILY)!)?.dataset.tone).toBe('quiet')
     await click(one('accounts-card-refresh', card(FAMILY)!))
     expect(refreshUsage).toHaveBeenCalledTimes(1)
     expect(refreshUsage).toHaveBeenCalledWith(expect.objectContaining({ source: 'profile', id: pid('fam1ly') }))

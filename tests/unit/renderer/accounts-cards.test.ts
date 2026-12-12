@@ -22,6 +22,8 @@ import { barBuckets } from '../../../src/renderer/components/accounts/UsageCell'
 import { ledgerItems } from '../../../src/renderer/components/accounts/ledger'
 import { sortEntries, type UsageGridEntry } from '../../../src/renderer/utils/accountUsageGrid'
 import type { UsageBucket } from '../../../src/shared/usage-types'
+import { noReadingSinceReset } from '../../../src/shared/usage-labels'
+import { judgedBucket } from '../../../src/shared/sentinel-account-pick'
 import { DAY, DEC, HOUR, MIN, NOW, model, on, ownerSeed, pid, session, weekly } from './fixtures/accounts-page-seeds'
 
 const entry = (key: string, weeklyUsed: number | null, fiveHourUsed: number | null, state: UsageGridEntry['state'] = 'ready'): UsageGridEntry => ({
@@ -209,6 +211,11 @@ describe('No reading since reset: the card', () => {
     expect(cardUsage(itemOf([kept]), NOW, false).figure).toEqual({ kind: 'past', label: 'Weekly', at: NOW - 6 * DAY })
   })
 
+  it('a per-model window past its reset in the pie\'s hover says the state\'s own words', () => {
+    const buckets = [weekly(30, NOW + 2 * DAY), model('Fable', 90, NOW - HOUR)]
+    expect(cardWeek(buckets, buckets[0], NOW, false).week.title).toBe('Weekly 30% used · Fable: No reading since reset')
+  })
+
   it('a 5h window alone past its reset beside a known week: the week\'s figure, not the state', () => {
     const u = cardUsage(itemOf([session(80, NOW - HOUR), weekly(30, NOW + 2 * DAY)]), NOW, false)
     expect(u.figure).toMatchObject({ kind: 'figure', used: 30 })
@@ -221,6 +228,23 @@ describe('No reading since reset: the card', () => {
     expect(canRefresh(itemOf([weekly(100, NOW - HOUR)], { active: false }, true), NOW)).toBe(false)
     expect(canRefresh(itemOf([weekly(100, NOW - HOUR)], { signInLapsed: true }), NOW)).toBe(false)
     expect(canRefresh(itemOf([weekly(100, NOW - HOUR)], { inSession: true }), NOW)).toBe(false)
+  })
+
+  it('Refresh is offered by the one rule main reads by (noReadingSinceReset over judgedBucket): a reading with only a 5h window, or only per-model windows, past its reset shows the state with no Refresh', () => {
+    const readings: UsageBucket[][] = [
+      [weekly(100, NOW - HOUR)],
+      [session(80, NOW - HOUR), weekly(30, NOW - HOUR)],
+      [session(80, NOW - HOUR)],
+      [model('Fable', 90, NOW - HOUR)],
+      [weekly(40, NOW + DAY)],
+    ]
+    for (const buckets of readings) {
+      const main = noReadingSinceReset(judgedBucket(buckets, NOW), NOW)
+      expect(canRefresh(itemOf(buckets), NOW), JSON.stringify(buckets.map((b) => b.key))).toBe(main)
+    }
+    // The 5h-only one still reads the state on the card: no figure, never 0%.
+    expect(cardUsage(itemOf([session(80, NOW - HOUR)]), NOW, false).figure.kind).toBe('past')
+    expect(canRefresh(itemOf([session(80, NOW - HOUR)]), NOW)).toBe(false)
   })
 })
 

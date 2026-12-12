@@ -298,9 +298,10 @@ export const NO_READING_SINCE_RESET = 'No reading since reset'
 export function noReadingSinceResetTitle(ago: string): string {
   return ago ? `${NO_READING_SINCE_RESET} · ${ago}` : NO_READING_SINCE_RESET
 }
-/** A window past its reset in a list of windows (the card pie's hover). */
+/** A window past its reset in a list of windows (the card pie's hover):
+ *  "Weekly: No reading since reset", the state's own words. */
 export function pastWindowTitle(label: string): string {
-  return `${label}: no reading since reset`
+  return `${label}: ${NO_READING_SINCE_RESET}`
 }
 /** The state's one action: read that one account now. */
 export const REFRESH = 'Refresh'
