@@ -78,7 +78,8 @@ vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => {
   const real = await importOriginal<Record<string, unknown>>()
   const stub: Record<string, unknown> = { getConductorMcpPort: () => 0, issueMcpSessionToken: () => 'tok', registerClaudeReviewSession: () => {}, releaseMcpSessionProvider: () => {}, recordHeldToolSession: () => {} }
   for (const name of Object.keys(real)) if (/^(register|unregister)\w*ReviewSession$|^dispose\w*ReviewUsage$/.test(name)) stub[name] = () => {}
-  // A start that fails after its bind started its telemetry: the review's registration is the bind's last step.
+  // A start that fails after its bind started its telemetry: the review's registration is inside the bind's last call
+  // (its tools' registration), after the telemetry has started.
   stub.registerClaudeReviewSession = () => { if (h.failReview) throw new Error('review failed') }
   return stub
 })
@@ -236,8 +237,8 @@ describe('the second provider\'s run part', () => {
 
   // Review round 1 (MINOR), signed off as a named deviation (the base kept it by the tab's id until the tab's next
   // teardown). Its part goes with the spawn's claims, so it is stopped at the failure, as that teardown stopped it:
-  // once, and the sessions reading beside it told to re-check. The failure is the bind's own last step (the review's
-  // registration), so the telemetry the bind started is running when the launch fails. Red when the failure's unwind
+  // once, and the sessions reading beside it told to re-check. The failure is inside the bind's last call (its tools'
+  // registration, where the review registers), after the telemetry has started, so the telemetry the bind started is running when the launch fails. Red when the failure's unwind
   // does not stop it (no stop, no re-check by the session beside it).
   it('a start that fails after its bind started its telemetry: stopped once, the others told, no part left', () => {
     const other = fresh()

@@ -202,7 +202,8 @@ base's rows read the maps before their own deletes. Held by
   quoted exactly: "you can decide scope you knwo the score."): ACCEPTED as a
   named deviation. Pinned in `provider-part-run.test.ts` ("a start that fails
   after its bind started its telemetry"): a failure after the bind (the
-  review's registration, the bind's last step) leaves the source its bind
+  review's registration, inside the bind's last call, its tools' registration,
+  after the telemetry has started) leaves the source its bind
   started stopped exactly once (not again by the process's end or the tab's
   teardown), the session beside it told to re-check, and no part of the
   session, a run's or a spawn's. Red with the stop removed (expected 1 stop,
