@@ -42,6 +42,7 @@ import { parseUsage } from './usage-buckets'
 import { loadSnapshots, saveSnapshots, type UsageSnapshot } from './usage-snapshots'
 import { heldProfileFor } from './remote-tab-usage'
 import { windowsAgainstHeld } from './reset-agreement'
+import { filesOnAgreement, setFilesOnAgreement } from '../remote-helper/tab-launch-account'
 import { USAGE_HOST, parseRetryAfter, usageHostPauses } from './usage-rate-limit'
 import { UsageChecker, IDLE_CHECK_INTERVAL_MS, type CheckOutcome, type CheckSchedule } from './usage-checker'
 import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo } from '../../shared/usage-types'
@@ -597,7 +598,12 @@ function noteHelperFrameRefused(tabId: string, why: string): void {
  *  window resets more than a few minutes from the same window of the
  *  account's held reading, both still ahead, is another account's (the
  *  tab's first frames after its CLI there signed in as another account),
- *  and the whole frame is refused (reset-agreement.ts). */
+ *  and the whole frame is refused (reset-agreement.ts). A tab that attached
+ *  to a kept session with no launch kept for it (remote-helper/
+ *  tab-launch-account.ts) files a frame only when it agrees: a window both
+ *  carry, both resets ahead, within a few minutes of each other; with
+ *  nothing to compare, nothing is filed. The first frame that agrees files,
+ *  and the tab's frames are filed as any other's from then on. */
 export function recordHelperTabUsage(tabId: string, profileId: string, buckets: unknown, now: number = Date.now()): void {
   if (typeof tabId !== 'string' || !tabId || typeof profileId !== 'string' || !profileId) return
   if (!Array.isArray(buckets)) return
@@ -605,9 +611,17 @@ export function recordHelperTabUsage(tabId: string, profileId: string, buckets: 
   if (clean.length === 0) return
   if (!remoteSessionsOnProfile(profileId).includes(tabId)) return
   hydrateSnapshots()
-  if (windowsAgainstHeld(clean, lastGoodUsage.get(profileId)?.buckets, now) === 'contradicts') {
+  const verdict = windowsAgainstHeld(clean, lastGoodUsage.get(profileId)?.buckets, now)
+  if (verdict === 'contradicts') {
     noteHelperFrameRefused(tabId, `its windows reset at other times than the ${clean.length === 1 ? 'window' : 'windows'} held for it`)
     return
+  }
+  if (filesOnAgreement(tabId)) {
+    if (verdict !== 'agrees') {
+      noteHelperFrameRefused(tabId, 'it attached to a session with no launch kept for it, and no window agrees with the reading held for it')
+      return
+    }
+    setFilesOnAgreement(tabId, false)
   }
   fileLiveReading(tabId, profileId, clean, now)
 }

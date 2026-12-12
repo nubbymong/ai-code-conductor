@@ -22,7 +22,7 @@ import { instanceRecordPath } from '../session-helper/install'
 import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../conductor-mcp-server'
 import { conductorToolsMasterOn } from '../conductor-tools-switch'
 import { endHelperHooks, helperHookEvent } from '../session-signals/hooks'
-import { dispatchHelperStatus, endHelperAccount, setHelperAccount } from '../statusline-watcher'
+import { dispatchHelperStatus, endHelperAccount, noteHelperStart, setHelperAccount } from '../statusline-watcher'
 import { setRemoteHelperDeps, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
@@ -90,6 +90,9 @@ const remoteSignals: RemoteSignalDeps = {
   // this computer's own reading of that account, through the provider
   // package's usage source (none: nothing is looked up).
   account: (appPtyId, read, usage) => setHelperAccount(appPtyId, read, usage),
+  // Launch or attach, on which machine: a launch keeps the account it read
+  // as the tab's; an attach files under the account kept for its launch.
+  started: (appPtyId, kind, machineId) => noteHelperStart(appPtyId, kind, machineId),
   // The tab's run is over: its hook state goes, as a held session's does
   // (session-helper/app-wiring.ts), so a Restart's feed starts empty; and its
   // account and usage source.

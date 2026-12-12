@@ -45,6 +45,7 @@ export { setTranscriptPathSink, setStatuslineUsageSink } from './session-signals
 import { REMOTE_ACCOUNT_NOT_SHOWN, type RemoteAccountNotShown, type RemoteUsageNotShown, type StatuslineData } from '../shared/types'
 import type { RemoteAccountUsage } from './providers/types'
 import { EXTRA_USAGE_OFF, RemoteTabUsageReader, heldProfileFor, helperFrameBuckets } from './usage/remote-tab-usage'
+import { forgetTabLaunch, noteTabLaunch, setFilesOnAgreement, tabLaunchRecord } from './remote-helper/tab-launch-account'
 
 /** The boot heal of a legacy global statusLine stanza, kept here for its boot
  *  caller and done by the Claude package through the registry. Throws while
@@ -192,6 +193,13 @@ interface HelperAccount {
   /** The windows the tab's frames last showed, filed or not (an account
    *  this computer does not hold has none filed). */
   seenWindows?: string
+  /** The look-up of the account is done (profileId set, or none). */
+  resolved?: boolean
+  /** The accounts this computer holds, as the look-up found them. */
+  held?: ReadonlyArray<{ id: string; accountEmail?: string }>
+  /** Whether this start launched the tab's session or attached to one kept
+   *  for it, and on which machine (noteHelperStart); `applied` once acted on. */
+  start?: { kind: 'launch' | 'attach'; machineId: string; applied: boolean }
   /** The earlier start's last windows, when this start named another
    *  account (owner, 12 Dec 2026): the holder first sends the newest status
    *  it kept, which is the earlier account's, so a frame with these windows
@@ -368,12 +376,16 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
   else st.usage = source
   helperAccounts.set(appPtyId, st)
   deliverHelperAccount(appPtyId)
-  if (!email || !source) return
+  if (!email || !source) {
+    st.resolved = true
+    return
+  }
   void (async () => {
     let profiles: ReadonlyArray<{ id: string; accountEmail?: string }> = []
     try { profiles = await source.profiles() } catch { profiles = [] }
     const now = helperAccounts.get(appPtyId)
     if (!now || now.gen !== gen) return
+    now.held = profiles
     // 2.1.3-beta.25 plan phase 5: a source that names the tab's account (a
     // provider whose accounts here carry no email: Codex) is that account,
     // while this computer still lists it; else the profile with that email.
@@ -381,16 +393,82 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
     const id = named !== undefined ? (profiles.some((p) => p.id === named) ? named : undefined) : heldProfileFor(email, profiles)
     if (!id) {
       now.usageNotShown = 'own-sign-in'
+      now.resolved = true
       deliverHelperAccount(appPtyId)
+      await applyHelperStart(appPtyId)
       return
     }
     now.profileId = id
-    // nubbymong/aicc_planning#509: the tab is a session open on that account
-    // (in use on the Account usage page), told before any of its readings and
-    // before this start's end, which tells its usage source in turn.
+    now.resolved = true
+    // The tab is a session open on that account (in use on the Accounts
+    // page), told before any of its readings and before this start's end,
+    // which tells its usage source in turn.
     if (source.tabSession) await inTabOrder(appPtyId, () => source.tabSession?.(appPtyId, id))
     await readHelperUsage(appPtyId, gen)
+    await applyHelperStart(appPtyId)
   })().catch(() => { /* a reading that fails shows not available */ })
+}
+
+/**
+ * Whether one start of a tab launched its session or attached to one kept
+ * for it, on machine `machineId` (owner, 12 Dec 2026; remote-helper/
+ * signals.ts RemoteSignals.started, once its holder answered). A launch
+ * keeps the account its start read as the tab's (remote-helper/
+ * tab-launch-account.ts). An attach takes the account kept for its launch on
+ * that machine, whatever the machine's CLI names now; with none kept, it
+ * keeps the account its start read, and its frames are filed only when they
+ * agree with that account's held reading.
+ */
+export function noteHelperStart(appPtyId: string, kind: 'launch' | 'attach', machineId: string): void {
+  const st = helperAccounts.get(appPtyId)
+  // No account read for the tab (none named, or none made at this start and
+  // none before it in this run): nothing is filed, nothing is kept.
+  if (!st) return
+  st.start = { kind, machineId, applied: false }
+  void applyHelperStart(appPtyId).catch(() => { /* a reading that fails shows not available */ })
+}
+
+/** Acts on a start's launch-or-attach once both it and the account's
+ *  look-up are known. */
+async function applyHelperStart(appPtyId: string): Promise<void> {
+  const st = helperAccounts.get(appPtyId)
+  if (!st?.start || st.start.applied || !st.resolved) return
+  st.start.applied = true
+  const { kind, machineId } = st.start
+  if (kind === 'launch') {
+    setFilesOnAgreement(appPtyId, false)
+    noteTabLaunch(appPtyId, machineId, st.profileId ?? null)
+    return
+  }
+  const kept = tabLaunchRecord(appPtyId)
+  if (!kept || kept.machineId !== machineId) {
+    setFilesOnAgreement(appPtyId, st.profileId !== undefined)
+    return
+  }
+  setFilesOnAgreement(appPtyId, false)
+  const source = st.usage
+  if (!source) return
+  const want = kept.profileId !== null && st.held?.some((p) => p.id === kept.profileId) ? kept.profileId : undefined
+  if (want === st.profileId) return
+  // The session kept for the tab runs on the account it was launched on.
+  endHelperTabSession(appPtyId, st)
+  const gen = st.gen
+  st.profileId = want
+  st.lastWindows = undefined
+  if (!want) {
+    st.usageNotShown = 'own-sign-in'
+    deliverHelperAccount(appPtyId)
+    return
+  }
+  st.usageNotShown = undefined
+  // Its label: that account's own (a source that names accounts by their
+  // folder keeps the start's read).
+  const named = typeof source.account === 'string' && source.account !== ''
+  const label = named ? undefined : sanitiseRemoteAccountEmail(st.held?.find((p) => p.id === want)?.accountEmail)
+  if (label) { st.email = label; st.accountNotShown = undefined }
+  if (source.tabSession) await inTabOrder(appPtyId, () => source.tabSession?.(appPtyId, want))
+  if (helperAccounts.get(appPtyId)?.gen !== gen) return
+  await readHelperUsage(appPtyId, gen)
 }
 
 /** Whether a start names the same account as the earlier start of its tab:
@@ -408,6 +486,8 @@ export function endHelperAccount(appPtyId: string): void {
   const st = helperAccounts.get(appPtyId)
   helperAccounts.delete(appPtyId)
   endHelperTabSession(appPtyId, st)
+  // Its holder ended: no attach can follow, so its launch is not kept.
+  forgetTabLaunch(appPtyId)
 }
 
 /**

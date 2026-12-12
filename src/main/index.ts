@@ -83,6 +83,7 @@ import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
 import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
+import { initTabLaunchAccounts, TAB_LAUNCH_ACCOUNTS_FILE } from './remote-helper/tab-launch-account'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
@@ -622,6 +623,13 @@ if (!gotTheLock) {
       file: () => join(getConfigDir(), SESSION_ACCOUNTS_FILE),
       primaryProfileId: () => getPrimaryProfileId(),
       profileProviderId: () => profileProviderId(),
+      log: (m) => logInfo(m),
+    })
+    // The account each tab through the session helper was launched on
+    // (tab-launch-account.ts), so an attach to its kept session files its
+    // usage under that account. Nothing is read until something asks.
+    initTabLaunchAccounts({
+      file: () => join(getConfigDir(), TAB_LAUNCH_ACCOUNTS_FILE),
       log: (m) => logInfo(m),
     })
 

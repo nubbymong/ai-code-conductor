@@ -81,6 +81,7 @@ function signals() {
   const served: Array<{ id: string; link: HelperToolLink }> = []
   const ended: string[] = []
   const accounts: Array<[string, HostAccountRead]> = []
+  const starts: Array<[string, string, string]> = []
   const deps: RemoteSignalDeps = {
     toolsServed: () => true,
     status: (id, line) => { status.push([id, line]) },
@@ -88,8 +89,9 @@ function signals() {
     serve: (id, _p, link) => { served.push({ id, link }); return true },
     ended: (id) => { ended.push(id) },
     account: (id, read) => { accounts.push([id, read]) },
+    started: (id, kind, machineId) => { starts.push([id, kind, machineId]) },
   }
-  return { deps, status, events, served, ended, accounts }
+  return { deps, status, events, served, ended, accounts, starts }
 }
 
 function plugIn(deps: RemoteSignalDeps, machine: RemoteMachineRecord = MACHINE): void {
@@ -255,6 +257,9 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     // clipboard stand-in (`standin`, which writes nothing), as its launch asks for one.
     expect(ssh.calls.slice(before).map((c) => c.script)).toEqual(['reads', 'field', 'hold', 'list', 'standin', 'bridge'])
     expect(s.accounts).toEqual([[id, { account: 'dev@example.com' }], [id, { account: 'home@example.com' }]])
+    // Owner, 12 Dec 2026: each start tells the tab whether it launched or
+    // attached, on which machine, after its account read.
+    expect(s.starts).toEqual([[id, 'launch', MACHINE.did], [id, 'attach', MACHINE.did]])
     expect((second as RemoteHelperPty).attachedToKept).toBe(true)
     // The queued hook event comes once, as this tab's.
     await until('the hook event', () => s.events.length === 1)

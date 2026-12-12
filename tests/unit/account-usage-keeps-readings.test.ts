@@ -393,3 +393,46 @@ describe('a helper tab\'s frame is filed when nothing says it is another account
     expect(filed()).toBe(FRAME_AT)
   })
 })
+
+// Owner, 12 Dec 2026: a tab that attached to a kept session with no launch
+// kept for it files a frame only when it agrees with the account's held
+// reading; the first that agrees files, and the tab's frames are filed as
+// any other's from then on.
+describe('an attach with no launch kept files only on agreement', () => {
+  const win = (key: 'session:' | 'weekly_all:', percent: number, resetsAt: string): UsageBucket =>
+    key === 'session:' ? five(percent, { resetsAt }) : { ...week(percent), resetsAt }
+  const filed = () => usage.lastKnownUsage().find((u) => u.profileId === P)?.fetchedAt
+  const HELD_RESET = '2026-12-12T06:00:00.000Z'
+  beforeEach(async () => { (await import('../../src/main/remote-helper/tab-launch-account'))._resetTabLaunchAccountsForTest() })
+
+  it('nothing held to compare: nothing filed', async () => {
+    const { setFilesOnAgreement } = await import('../../src/main/remote-helper/tab-launch-account')
+    noteHelperTabSession('tab-1', P)
+    setFilesOnAgreement('tab-1', true)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+    expect(filed()).toBeUndefined()
+  })
+
+  it('a frame with no window the held reading carries ahead: not filed; the first that agrees is, and the next frames are filed as any other\'s', async () => {
+    const { filesOnAgreement, setFilesOnAgreement } = await import('../../src/main/remote-helper/tab-launch-account')
+    h.disk = { [P]: { buckets: [win('weekly_all:', 90, HELD_RESET)], fetchedAt: FRAME_AT - HOUR } }
+    noteHelperTabSession('tab-1', P)
+    setFilesOnAgreement('tab-1', true)
+    // Only a 5h window: nothing both carry, so nothing agrees.
+    recordHelperTabUsage('tab-1', P, [win('session:', 7, '2026-12-08T10:50:00.000Z')], FRAME_AT)
+    expect(filed()).toBe(FRAME_AT - HOUR)
+    // The week, its reset within a minute of the held one: agrees, filed.
+    recordHelperTabUsage('tab-1', P, [win('weekly_all:', 91, '2026-12-12T06:00:30.000Z')], FRAME_AT + 1)
+    expect(filed()).toBe(FRAME_AT + 1)
+    expect(filesOnAgreement('tab-1')).toBe(false)
+    // From then on, as any other tab's.
+    recordHelperTabUsage('tab-1', P, [win('session:', 8, '2026-12-08T10:50:00.000Z')], FRAME_AT + 2)
+    expect(filed()).toBe(FRAME_AT + 2)
+  })
+
+  it('a tab not marked files as before', () => {
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+    expect(filed()).toBe(FRAME_AT)
+  })
+})

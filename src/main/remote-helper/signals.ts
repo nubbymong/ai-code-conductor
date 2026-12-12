@@ -67,6 +67,11 @@ export interface RemoteSignalDeps {
    *  that account), undefined when it gives none, so nothing is looked up.
    *  Absent: the tab names no account. */
   account?(appPtyId: string, read: HostAccountRead, usage: RemoteAccountUsage | undefined): void
+  /** Whether this start of the tab launched its session or attached to one
+   *  kept for it, on the machine `machineId` (its did), once its holder
+   *  answered (owner, 12 Dec 2026; statusline-watcher.ts noteHelperStart:
+   *  which account the tab's usage is filed under). Absent: not told. */
+  started?(appPtyId: string, kind: 'launch' | 'attach', machineId: string): void
   /** The tab's session is over and its holder ended: its hook state goes
    *  (session-signals/hooks.ts endHelperHooks: its feed ring, and its overflow
    *  and lost-event marks). Once per run, before a Restart's run starts. */
@@ -87,6 +92,8 @@ export interface RemoteSignalsOptions {
   launch: LaunchKeeps
   /** The launch names the app's tool server. */
   tools: boolean
+  /** The machine the tab runs on (its did), for `started`. */
+  machineId?: string
   deps: RemoteSignalDeps
   log: (message: string) => void
 }
@@ -129,6 +136,18 @@ export class RemoteSignals {
       this.o.deps.account?.(this.o.appPtyId, read, this.o.via.accountUsage?.(options))
     } catch (err) {
       this.o.log(`[remote-helper] ${this.o.appPtyId}: the account read did not reach the tab (${(err as Error).message})`)
+    }
+  }
+
+  /** This start launched the tab's session (`launch`) or attached to one
+   *  kept for it (`attach`), as its holder answered; told once per start. */
+  started(kind: 'launch' | 'attach'): void {
+    const machineId = this.o.machineId
+    if (!machineId) return
+    try {
+      this.o.deps.started?.(this.o.appPtyId, kind, machineId)
+    } catch (err) {
+      this.o.log(`[remote-helper] ${this.o.appPtyId}: the start's kind did not reach the tab (${(err as Error).message})`)
     }
   }
 

@@ -1551,7 +1551,7 @@ export class RemoteDriver implements HelperPtyDriver {
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     const plan = o.plan
     if (plan && o.signals) {
-      this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, deps: o.signals, log: o.log })
+      this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, machineId: o.machine.did, deps: o.signals, log: o.log })
     }
     this.untilEnded = o.kind === 'until-ended'
     // planning #489: a session kept until it is ended outlives every connection; an anchored one ends with its exec.
@@ -1706,6 +1706,9 @@ export class RemoteDriver implements HelperPtyDriver {
         this.imagePasteKey = undefined
         this.adopted = true
         this.untilEnded = true
+        // An attach: the tab's usage is filed under the account its launch
+        // was on (no host read was made at this start).
+        this.signals?.started('attach')
         return { record: kept, attach: true }
       }
     }
@@ -1721,6 +1724,9 @@ export class RemoteDriver implements HelperPtyDriver {
       this.adopted = true
       this.untilEnded = true
     }
+    // Launch or attach, now that the holder answered: which account the
+    // tab's usage is filed under (statusline-watcher.ts noteHelperStart).
+    this.signals?.started(held.attach ? 'attach' : 'launch')
     if (launch) {
       this.signals?.launched(launch)
       // 2.1.3-beta.21: the key this start read for the CLI's image paste.
