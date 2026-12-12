@@ -183,6 +183,17 @@ describe('what writes, and what does not', () => {
     expect(on(X)).toBe(B)
   })
 
+  // Review round 2, MAJOR: that rule is This computer's only. A tab on a
+  // machine never gets the Start picker, so a first start there on another
+  // account than its saved tab named is a re-attach built with the config's
+  // own stored account, not a choice: it stays a seed, even given the tab id.
+  it('a machine tab\'s first start on another account than its saved tab named stays a seed', () => {
+    seedConfigAccounts({ sessions: [{ id: 't1', label: 'x', sessionType: 'ssh', remoteVia: 'helper', remoteDid: DID, provider: PROFILES, configId: X, profileId: B }] })
+    expect(on(X, PROFILES, DID)).toBe(B)
+    noteConfigLaunch({ configId: X, providerId: PROFILES, machineId: DID, accountId: A, seedOnly: true, sessionId: 't1' })
+    expect(on(X, PROFILES, DID)).toBe(B)
+  })
+
   it('the file holds ids and a time only', () => {
     noteConfigLaunch({ configId: X, providerId: REGISTRY, machineId: DID, accountId: ACCT_A })
     expect(onDisk()).toEqual({ version: 1, configs: [{ configId: X, providerId: REGISTRY, accountId: ACCT_A, machineId: DID, at: clock }] })

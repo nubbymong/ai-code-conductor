@@ -20,9 +20,10 @@
  * its account writes; a start on the account already recorded writes nothing.
  * A restored tab's first start and a kept tab's re-attach only fill a key that
  * has no entry (`seedOnly`), and so does the first load of the saved tabs
- * (seedConfigAccounts); a restored tab's first start on another account than
- * its saved tab named was chosen at that start (the Start picker of Ask each
- * time), and writes as any choice does.
+ * (seedConfigAccounts); a restored tab's first start on This computer on
+ * another account than its saved tab named was chosen at that start (the
+ * Start picker of Ask each time), and writes as any choice does. A tab on a
+ * machine never gets that picker, so there such a start stays a seed.
  *
  * Removed only:
  *  - with its config: the configs save hands its list in (forgetConfigsNotIn);
@@ -102,9 +103,10 @@ export interface ConfigLaunchNote {
   /** A restored tab's first start or a kept tab's re-attach: not a new
    *  choice, so it fills a key that has no entry and never changes one. */
   seedOnly?: boolean
-  /** The tab's id. A `seedOnly` start of a restored tab that names another
-   *  account than its saved tab named (the last load of the saved tabs) was
-   *  chosen at that start, so it writes as a choice. */
+  /** The tab's id. A `seedOnly` start of a restored tab on This computer that
+   *  names another account than its saved tab named (the last load of the
+   *  saved tabs) was chosen at that start, so it writes as a choice. A tab on
+   *  a machine is never compared (no Start picker there). */
   sessionId?: unknown
 }
 
@@ -121,9 +123,11 @@ let loaded = false
  *  did not see it (session-accounts' persist-latch rule). */
 let readFailed = false
 const listeners = new Set<(list: ConfigAccountEntry[]) => void>()
-/** The account each saved tab named, by tab id, from the last load of the
- *  saved tabs (seedConfigAccounts): its key and account. Read, and let go, at
- *  that tab's first note; at most TABS_MAX; in memory only. */
+/** The account each saved tab on This computer named, by tab id, from the
+ *  last load of the saved tabs (seedConfigAccounts): its key and account.
+ *  Read, and let go, at that tab's first note; at most TABS_MAX; in memory
+ *  only. A tab on a machine is not kept: it never gets the Start picker, so a
+ *  first start there on another account is a re-attach, never a choice. */
 let savedTabAccounts = new Map<string, { key: string; accountId: string }>()
 /** A tab id as the saved tabs hold it: a short string. */
 const TAB_ID_MAX = 128
@@ -246,8 +250,8 @@ function changed(): void {
  * that place and provider names the account the start named. A start that
  * names none, or names the account already recorded, writes nothing; a
  * `seedOnly` start fills an empty key only, unless it is a restored tab's
- * start on another account than its saved tab named (a choice made at that
- * start). Never throws.
+ * start on This computer on another account than its saved tab named (a
+ * choice made at that start). Never throws.
  */
 export function noteConfigLaunch(note: ConfigLaunchNote): void {
   try {
@@ -277,8 +281,9 @@ export function noteConfigLaunch(note: ConfigLaunchNote): void {
  * Don't open still knows each config's account. A key that has an entry is
  * never changed. A tab that names no account, a terminal only tab, Ask
  * Conductor, a tab with no config and a tab on the usual SSH path seed
- * nothing. Each tab's own account is kept in memory for its first start
- * (noteConfigLaunch: a restored start on another account is a choice).
+ * nothing. Each This computer tab's own account is kept in memory for its
+ * first start (noteConfigLaunch: a restored start there on another account is
+ * a choice; a machine's tab never gets the Start picker, so it is not kept).
  * Never throws.
  */
 export function seedConfigAccounts(state: unknown): void {
@@ -301,7 +306,7 @@ export function seedConfigAccounts(state: unknown): void {
       const ids = idsOf(t.configId, providerId, namedAccount({ profileId: t.profileId, providerAccountId: t.providerAccountId }, providerId), machineId)
       if (!ids) continue
       seen.set(keyOf(ids), ids)
-      if (typeof t.id === 'string' && t.id.length > 0 && t.id.length <= TAB_ID_MAX) savedTabAccounts.set(t.id, { key: keyOf(ids), accountId: ids.accountId })
+      if (machineId === undefined && typeof t.id === 'string' && t.id.length > 0 && t.id.length <= TAB_ID_MAX) savedTabAccounts.set(t.id, { key: keyOf(ids), accountId: ids.accountId })
     }
     if (seen.size === 0) return
     load()
