@@ -500,7 +500,7 @@ describe('the right-click menu (#534 point 9) and Make inactive (point 10)', () 
   // 2.1.3-beta.37, lane MENU: the menu closed on any scroll anywhere in the window. A scroll no user made now moves it
   // with the line it opened from; a user's wheel still closes it (the rule's own tests: menu-scroll.test.tsx). jsdom
   // lays nothing out: every box is the window's, the line's is its own, the menu's is jsdom's.
-  it.fails('a scroll no user made moves the menu with its line and keeps it open; a wheel elsewhere closes it (red before lane MENU: it closed)', async () => {
+  it('a scroll no user made moves the menu with its line and keeps it open; a wheel elsewhere closes it (red before lane MENU: it closed)', async () => {
     const proto = HTMLElement.prototype.getBoundingClientRect
     const W = window.innerWidth
     const H = window.innerHeight

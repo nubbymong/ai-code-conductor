@@ -8,13 +8,18 @@
 // native panes aside for as long as it is mounted, and portals onto
 // document.body with that hold (RowMenu's pattern), so no line's overflow
 // clips it. Keyboard: the first item takes focus, arrows move, Escape and
-// Tab close it; a click outside, a scroll or a resize closes it too. Escape,
-// Tab and a choice give the focus back to the line it opened from
-// (`restoreFocus`), before the choice runs (so a choice that moves the focus
-// on, Rename to the name field, still does).
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+// Tab close it; a click outside closes it too. Escape, Tab and a choice give
+// the focus back to the line it opened from (`restoreFocus`), before the
+// choice runs (so a choice that moves the focus on, Rename to the name
+// field, still does). Scrolling and resizing (2.1.3-beta.37): a user's scroll
+// outside it (the wheel, a touch drag) closes it; any other scroll and a
+// resize move it with its line (`anchor`), by as far as the line has moved,
+// and close it only when the line is gone or out of view
+// (hooks/useMenuFollowsAnchor.ts). Before, any scroll anywhere closed it.
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { useMenuFollowsAnchor } from '../../hooks/useMenuFollowsAnchor'
 
 export interface LineMenuItem {
   key: string
@@ -24,7 +29,7 @@ export interface LineMenuItem {
 
 const GAP = 2
 
-export function LineMenu({ at, items, label, onClose, restoreFocus }: {
+export function LineMenu({ at, items, label, onClose, restoreFocus, anchor }: {
   /** The pointer's place, in the window's coordinates. */
   at: { x: number; y: number }
   items: readonly LineMenuItem[]
@@ -32,36 +37,65 @@ export function LineMenu({ at, items, label, onClose, restoreFocus }: {
   onClose: () => void
   /** Give the focus back to the line the menu opened from. */
   restoreFocus?: () => void
+  /** The line it opened from: a scroll no user made moves the menu with it,
+   *  and the menu closes when it is gone or out of view. */
+  anchor: () => HTMLElement | null
 }) {
   useMenuOccludesNativePanes(true, { onBody: true })
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  const anchorRef = useRef(anchor)
+  useLayoutEffect(() => { anchorRef.current = anchor })
 
-  useLayoutEffect(() => {
+  // How far the line has moved since the menu opened at the pointer, summed
+  // a step at a time (a line drawn anew adds nothing, so the menu never jumps).
+  const moved = useRef({ x: 0, y: 0 })
+  const last = useRef<{ el: Element; left: number; top: number } | null>(null)
+  const track = useCallback(() => {
+    const el = anchorRef.current()
+    if (!el) { last.current = null; return }
+    const r = el.getBoundingClientRect()
+    if (last.current && last.current.el === el) {
+      moved.current.x += r.left - last.current.left
+      moved.current.y += r.top - last.current.top
+    }
+    last.current = { el, left: r.left, top: r.top }
+  }, [])
+
+  const place = useCallback(() => {
     const el = ref.current
     if (!el) return
     const r = el.getBoundingClientRect()
-    const left = Math.max(0, Math.min(at.x + GAP, window.innerWidth - r.width - GAP))
-    const top = at.y + GAP + r.height <= window.innerHeight ? at.y + GAP : Math.max(0, at.y - GAP - r.height)
-    setPos({ left, top })
+    const x = at.x + moved.current.x
+    const y = at.y + moved.current.y
+    const left = Math.max(0, Math.min(x + GAP, window.innerWidth - r.width - GAP))
+    const top = y + GAP + r.height <= window.innerHeight ? y + GAP : Math.max(0, y - GAP - r.height)
+    setPos((p) => (p && p.left === left && p.top === top ? p : { left, top }))
   }, [at.x, at.y])
 
+  // Opened (or opened again elsewhere): at the pointer, the line's place noted.
   useLayoutEffect(() => {
-    if (pos) ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
-  }, [pos])
+    moved.current = { x: 0, y: 0 }
+    last.current = null
+    track()
+    place()
+  }, [place, track])
+
+  // The first item takes the focus when the menu is first placed, and again
+  // when it opens at another pointer place; moved with its line, the focus
+  // stays where the user put it.
+  const opened = pos !== null
+  useLayoutEffect(() => {
+    if (opened) ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+  }, [opened, at.x, at.y])
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
-    const onMove = () => onClose()
     document.addEventListener('mousedown', onDown)
-    window.addEventListener('resize', onMove)
-    window.addEventListener('scroll', onMove, true)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      window.removeEventListener('resize', onMove)
-      window.removeEventListener('scroll', onMove, true)
-    }
+    return () => document.removeEventListener('mousedown', onDown)
   }, [onClose])
+
+  useMenuFollowsAnchor(true, ref, { anchor: () => anchorRef.current(), place: () => { track(); place() }, close: onClose })
 
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const list = [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]

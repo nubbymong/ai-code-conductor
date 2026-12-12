@@ -184,7 +184,7 @@ describe('the Accounts page\'s right-click line menu (accounts/LineMenu) and scr
   }
   const menu = () => $('accounts-line-menu')
 
-  it.fails('stays open, where it was, when something that does not hold its line scrolls with no user behind it (red before lane MENU: it closed)', async () => {
+  it('stays open, where it was, when something that does not hold its line scrolls with no user behind it (red before lane MENU: it closed)', async () => {
     const m = await openMenu()
     try {
       expect(menu()!.style.top).toBe('152px')
@@ -196,7 +196,7 @@ describe('the Accounts page\'s right-click line menu (accounts/LineMenu) and scr
     } finally { m.restore() }
   })
 
-  it.fails('a scroll that moves its line moves it by as far, and a resize keeps it open (red before lane MENU: it closed)', async () => {
+  it('a scroll that moves its line moves it by as far, and a resize keeps it open (red before lane MENU: it closed)', async () => {
     const m = await openMenu(140)
     try {
       m.move(110)
