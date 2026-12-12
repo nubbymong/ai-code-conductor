@@ -288,10 +288,10 @@ export interface AppSettings {
    *  both on (owner decision 2026-09-27, OD27 M4, option B; row 53, WP2 PR 4
    *  P4.3): the Settings, General row "Ask Conductor runs on", shown only
    *  while both are on (Sentinel does not follow it: each assistant is checked
-   *  on its own account). Claude Code by
-   *  default; turning a provider off never rewrites it. Read it only through
-   *  `askConductorProviderChoice` (shared/ask-conductor-provider.ts), which
-   *  reads anything but 'codex' as Claude Code. */
+   *  on its own account). Claude Code by default; turning a provider off never
+   *  rewrites it. Read it only through `askConductorProviderChoice`
+   *  (shared/ask-conductor-provider.ts), which reads anything but 'codex' as
+   *  Claude Code. */
   askConductorProvider?: AskConductorProvider
   /** #362: how the sidebar's Saved Configs panel lays configs out. 'list' is
    *  the sections-and-groups list that shipped first; 'cards' and 'find' are

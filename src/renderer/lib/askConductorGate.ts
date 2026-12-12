@@ -12,8 +12,9 @@ import { askConductorProviderFor, type AskConductorProvider } from '../../shared
  * the one Settings, General, "Ask Conductor runs on" names, Claude Code by
  * default (owner decision 2026-09-27, OD27 M4, option B; WP2 PR 4, P4.3).
  * That is the one reading of the saved choice (shared/ask-conductor-provider.ts;
- * Sentinel does not follow it), and turning a provider off never rewrites it. Ask cannot open only while neither is on. Deliberately free of
- * the launch hooks, so the launcher never imports the resume picker.
+ * Sentinel does not follow it), and turning a provider off never rewrites it.
+ * Ask cannot open only while neither is on. Deliberately free of the launch
+ * hooks, so the launcher never imports the resume picker.
  */
 
 /** The saved settings Ask's provider is read from. */

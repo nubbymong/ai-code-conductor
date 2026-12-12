@@ -614,8 +614,9 @@ describe("the analysis of a Codex update, on Codex (row 42; 2.1.3-beta.36)", () 
     expect(s.getSentinelState()!.snapshot().lastAnalysisError).toBe('Codex is off. Turn it on in Settings, Accounts.')
   })
 
-  // [host] WP2 PR 4, P4.3: Sentinel follows the Settings row "Ask Conductor
-  // runs on", and a provider switched off never rewrites the saved choice.
+  // [host] WP2 PR 4, P4.3: the Settings row "Ask Conductor runs on" says
+  // Codex but Codex is off: Sentinel checks Claude Code on Claude Code (it
+  // no longer follows the row), and the saved choice is left as it was.
   it('P4.3: the row says Codex but Codex is switched off: Claude Code\'s update is analysed on Claude Code, no Codex run, and the setting is left as it was', async () => {
     settings.value = { askConductorProvider: 'codex' }
     svc.pref.codex = 'off'

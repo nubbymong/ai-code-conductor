@@ -4,10 +4,9 @@
 // Claude Code by default; turning a provider off never rewrites the saved
 // choice. Only Ask Conductor reads it: Sentinel checks each assistant on its
 // own account (2.1.3-beta.36, lane SVS) and no longer follows it. The Settings
-// row and Ask on Codex are built with
-// row 53 (PR 4, P4.3); until the row writes the key it reads as Claude Code
-// (DEFAULT_SETTINGS holds 'claude'), the decided default. The one reading
-// of the saved key, for both.
+// row and Ask on Codex are built with row 53 (PR 4, P4.3); until the row
+// writes the key it reads as Claude Code (DEFAULT_SETTINGS holds 'claude'),
+// the decided default. The one reading of the saved key, for Ask Conductor.
 export type AskConductorProvider = 'claude' | 'codex'
 
 /** The saved key, as PR 4's Settings row writes it. */
