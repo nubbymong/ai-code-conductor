@@ -27,7 +27,6 @@ import { registerCodexCanvasRoots, codexDesignatedWorktree } from '../../canvas/
 import { noteCodexSessionGuidance, forgetCodexSessionGuidance } from '../../canvas/codex-guidance'
 import { onCodexSandboxScreen, type CodexSandboxSink } from './session-screen'
 import { noteCodexElevatedFailed, noteCodexMxcReading } from './discovery'
-import { takeKey } from '../../sessions/session-directory'
 import type { CodexWindowsSandbox } from './session-flags'
 
 /** A Codex launch's hook file: the file that hands its gateway token to the
@@ -277,8 +276,7 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
   // hooks were on the Hooks gateway, or 2.1.3-beta.17 or earlier kept it) the
   // file is written again with this run's port and a new token, as before.
   const throughHolder = kept.hooks === 'holder'
-  // S2.6 H1: its token is this run's key (claimed first), so an older run's exit leaves it; served, it is never one.
-  const hookFile = throughHolder ? null : takeKey(sessionId, 'gatewayToken', () => rewriteKeptCodexHooks(sessionId, kept.hookFolder, provider, core), () => core.dropGatewayToken(sessionId))
+  const hookFile = throughHolder ? null : rewriteKeptCodexHooks(sessionId, kept.hookFolder, provider, core)
   // B1e: its token is now written over the one it was served with, if any; not written, that one goes.
   settleServedToken(sessionId, hookFile !== null)
   if (hookFile) {

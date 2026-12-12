@@ -608,6 +608,27 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
     expect(h.journal.slice(end), 'the session\'s end runs its rows by id').toContain('fx clearClaudeAccount')
   })
 
+  it('each key\'s release lets go of what the session\'s end lets go of for it, bar the capture\'s one named difference (a drift guard)', async () => {
+    // A session's own end: its keyed rows, by id.
+    const ended = sid('h1-drift-end')
+    const run = await start(ended)
+    let from = h.journal.length
+    run.exit(0)
+    const atEnd = keyed(from)
+    // A run's stale exit after a Restart to a terminal: the releases its claims gave.
+    const restarted = sid('h1-drift-key')
+    const old = await start(restarted)
+    killPty(restarted, { reason: 'restart' })
+    await start(restarted, 'terminal')
+    from = h.journal.length
+    old.exit(0)
+    const atKey = keyed(from).map((l) => l.replace(`profile-${restarted}`, `profile-${ended}`))
+    // By design the capture's release leaves the account mark a newer run on another machine noted (the session's end
+    // clears it too). The doors (a served token, files kept for an update) are asked by both and shut here.
+    expect(atKey, 'the same calls, in the same order').toEqual(atEnd.map((l) => (l === 'fx clearClaudeAccount' ? 'fx forgetClaudeAccountCapture' : l)))
+    expect(atEnd, 'and every key is let go of').toHaveLength(9)
+  })
+
   it('a Restart to another kind keeps what is not a key: a pinned vision target, a pending name, a review used, a canvas link', async () => {
     const id = sid('h1-four')
     const old = await start(id)

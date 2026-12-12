@@ -6642,7 +6642,7 @@ function spawnPtyResolved(
       // FIX 4: register with the effective launch cwd so the 20s heuristic
       // fallback scans the folder Claude ran in (the resume override when active).
       const binder = getTranscriptBinder()
-      takeKey(sessionId, 'binderRun', () => binder?.registerRun(sessionId, effectiveLaunchCwd, Date.now()), () => getTranscriptBinder()?.endRun(sessionId))
+      takeKey(sessionId, 'binderRun', () => binder?.registerRun(sessionId, effectiveLaunchCwd, Date.now()), () => endBinderRun(sessionId))
       // Part A: DETERMINISTIC RESUME-BIND. When an exact-resume applied we already
       // know the conversation's uuid + the real launch cwd, so we can bind that
       // exact transcript IMMEDIATELY — no waiting for the hooks/statusline exact
@@ -6878,6 +6878,10 @@ const CLEANUP_ROWS: CleanupCalls = {
   watchdog: (id) => { try { getWatchdogManager()?.stopWatchdog(id) } catch { /* best-effort teardown */ } },
 }
 
+/** The transcript binder's run for the session goes: its session-end row's call, and the release its key's claim gives
+ *  (S2.6 H1), one function. */
+function endBinderRun(sessionId: string): void { getTranscriptBinder()?.endRun(sessionId) }
+
 /** What the session's end reads first, handed to each of its rows. The watched profile is read by the account-capture row,
  *  before the watch's stop clears it, for the profile backup after it. */
 interface SessionEnd {
@@ -6899,7 +6903,7 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   liveMark: ({ id }) => markPtySessionGone(id),
   loggingRun: ({ id, run, exitCode, exitCodeKnown }) => { run.logSup?.runEnd(id, Date.now(), !exitCodeKnown || exitCode === 0 ? 'exited' : 'crashed') },
   indexedRun: ({ id }) => { indexedRuns.delete(id) },
-  transcriptBinder: ({ id, run }) => { if (!keyHeldByNewer(run, 'binderRun')) getTranscriptBinder()?.endRun(id) },
+  transcriptBinder: ({ id, run }) => { if (!keyHeldByNewer(run, 'binderRun')) endBinderRun(id) },
   logBinder: ({ id }) => { getCodexLogBinder()?.endRun(id) },
   sessionName: ({ id }) => forgetSessionName(id),
   // P3.16a round 2 (Q5): a Restart's mark (its next process not started yet) restarts the count quietly.

@@ -495,10 +495,12 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
     noteLaunchProvider(b.sessionId, b.launch.id)
     recordHeldToolSession(b.sessionId, b.launch.id)
     ports().noteAgentRunFolder(proc, b.sessionId, launchCwd)
-    // S2.6 H1: the files its launch left, kept for the update (the settings, the tool config and the status address,
-    // each carrying a token), are this run's from the take-over on: a key, claimed before its lifecycle writes the
-    // address file again, so a Restart of the tab as another kind lets go of them when this run's process is gone.
-    profileId = takeKey(b.sessionId, 'launchFiles', () => lifecycle.takeOver(b, proc, kept, launchCwd, lifecycleCore()), () => releaseRunFiles(b.sessionId))
+    // S2.6 H1: what its launch left, kept for the update, is this run's from the take-over on: the session's gateway
+    // token (its lifecycle may write a new one) and the three files (the settings, the tool config and the status
+    // address, each carrying a token; its lifecycle may write the address again). Each a key, claimed here, before the
+    // take-over acquires anything, with the release that asks its door first (one function each, above), so a Restart
+    // of the tab as another kind lets go of them when this run's process is gone.
+    profileId = takeKey(b.sessionId, 'gatewayToken', () => takeKey(b.sessionId, 'launchFiles', () => lifecycle.takeOver(b, proc, kept, launchCwd, lifecycleCore()), () => releaseRunFiles(b.sessionId)), () => releaseRunToken(b.sessionId))
   } catch (err) {
     // As a launch that failed after its process started: its CLI is ended
     // (the holder's end), what was bound goes, and the throw goes on to the
@@ -637,17 +639,11 @@ export function holdsCodexGatewayToken(sessionId: string): boolean {
  *  (planning #579 review round 3: here and at a failed launch, not at a kept
  *  session's cleanup). */
 export function unbindLaunchFiles(sessionId: string, heldByNewer: (key: 'gatewayToken' | 'launchFiles') => boolean = () => false): void {
-  const { dropGatewayToken } = ports()
   // (P3.10 round 1, B1: with the record that a Codex launch minted it.) S2.6 H1: each part left when a newer run of
-  // the tab holds its key (the session's end of an older run).
-  if (!heldByNewer('gatewayToken')) dropGatewayToken(sessionId)
-  if (launchKeptForUpdate(sessionId) || heldByNewer('launchFiles')) return
-  forgetSessionTokenFiles(sessionId)
-  removeLocalSessionSettings(sessionId)
-  removeLocalSessionMcpConfig(sessionId)
-  // ADR-009 token custody: the status-URL sidecar carries this session's MCP
-  // token, so it is swept on the SAME teardown as the other two.
-  removeLocalSessionStatusUrl(sessionId)
+  // the tab holds its key (the session's end of an older run). The files are the release a run's claim of them gives
+  // (one function, below); the token is the port that release lets go through, with no door here, as before.
+  if (!heldByNewer('gatewayToken')) ports().dropGatewayToken(sessionId)
+  if (!heldByNewer('launchFiles')) releaseRunFiles(sessionId)
 }
 
 /** S2.6 H1: a run's gateway token, let go of when its process is gone, its session goes on and the key is still its
@@ -657,13 +653,16 @@ export function releaseRunToken(sessionId: string): void {
   ports().dropGatewayToken(sessionId)
 }
 
-/** S2.6 H1: a run's three per-session files (and the token files its start set aside), likewise. The door first,
- *  unchanged: files kept for an update stay. */
+/** The three per-session files (and the token files its start set aside and did not use): the session's end's
+ *  (unbindLaunchFiles), and S2.6 H1 the release a run's claim of them gives. The door first, unchanged: files kept for
+ *  an update stay. */
 export function releaseRunFiles(sessionId: string): void {
   if (launchKeptForUpdate(sessionId)) return
   forgetSessionTokenFiles(sessionId)
   removeLocalSessionSettings(sessionId)
   removeLocalSessionMcpConfig(sessionId)
+  // ADR-009 token custody: the status-URL sidecar carries this session's MCP
+  // token, so it is swept on the SAME teardown as the other two.
   removeLocalSessionStatusUrl(sessionId)
 }
 
