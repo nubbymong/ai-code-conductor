@@ -26,14 +26,14 @@ it drew the new size.
   FONT_APPLY_SETTLE_MS (80 ms, the resize observer's debounce).
 - TerminalView.tsx:699 selects terminalFontKey from the settings store, so the view renders
   again only when the family, size, weight or line height changes; its effect calls the live
-  terminal's handler (applyFontRef), set by initTerminal (:2294) and cleared on teardown
-  (:2469).
+  terminal's handler (applyFontRef), set by initTerminal (:2295) and cleared on teardown
+  (:2470).
 - TerminalView.tsx:2219 refitToPane is the resize observer's fit and size, moved into one
   function unchanged (no size for a pane with none, none while a replay's fit is owed, a size
   to main only when the fit changed it); the observer calls it (:2261).
-- TerminalView.tsx:2284 applyFontNow: after the settle wait and, for a face not loaded yet, the
+- TerminalView.tsx:2285 applyFontNow: after the settle wait and, for a face not loaded yet, the
   capped font wait the new terminal uses (#313), it sets the changed options, re-hides the
-  caret of an agent tab, and refits once (:2292). A terminal before its first fit only takes
+  caret of an agent tab, and refits once (:2293). A terminal before its first fit only takes
   the options (its first fit measures the new cell, and the PTY starts at that size). A hidden
   tab takes them and its resize observer sends the size when it is shown.
 - A new terminal is built from terminalLiveFontOptions (:924, :949): the same values as before.
@@ -58,16 +58,33 @@ a hidden one takes its atlas when it is shown and its renderer attaches.
 
 tests/unit/renderer/terminalview-font-live.test.tsx mounts the real view with a real zustand
 settings store and a headless xterm screen per terminal (it refuses a line height under 1, as
-xterm does). 14 tests: Font Size, Line Height, family and weight each reach the open terminal
+xterm does). 15 tests: Font Size, Line Height, family and weight each reach the open terminal
 with one fit (and one size when it changed); a local, an SSH and a helper tab each fit once and
 send one size per commit; three commits within the settle wait give one fit, one size and one
-option set; 300 lines of scrollback and the cursor's line and column survive, on the same
-terminal, never reset; no atlas clear; a hidden tab sends its size only when shown; a terminal
-before its first fit starts at the new size; a face still loading is waited for. At the base 10
-fail (the option never reaches the terminal); the 4 guards pass by design (a new terminal
+option set; a commit and its revert inside the wait give no fit and no size; 300 lines of
+scrollback and the cursor's line and column survive, on the same terminal, never reset; no atlas
+clear; a hidden tab sends its size only when shown; a terminal before its first fit starts at
+the new size; a face still loading is waited for. At the base 10
+fail (the option never reaches the terminal); the 5 guards pass by design (a new terminal
 starts with the settings, another setting does nothing, no atlas clear, a torn-down view does
-nothing). Mutants: no settle wait reds 3 (one fit per burst, the face wait, teardown); a refit
-before the first fit reds 1; an atlas clear on apply reds 1.
+nothing, a commit and its revert does nothing). tests/unit/renderer/live-terminal-font.test.ts
+(3 tests) pins the line height default to the store's, the font key (a change of each of the four
+settings changes it, another setting does not) and that setTerminalFontOptions sets only the
+options that differ and says so. Mutants: no settle wait reds 3 (one fit per burst, the face
+wait, teardown); a refit before the first fit reds 1; an atlas clear on apply reds 1;
+setTerminalFontOptions always reporting a change reds 2 (the revert test and the helper test); a
+line height default of 1.3 reds 1 (the parity test).
+
+### Merge order: the one-resize-per-drag guarantee is the slider's
+
+The settle wait (FONT_APPLY_SETTLE_MS, 80 ms) applies commits closer together than 80 ms once, at
+the last value. Commits further apart each get their own fit and one PTY resize per open terminal
+(a console reflow plus a redraw of a TUI). At this lane's base (b080d92d3) the Font Size and Line
+Height sliders in SettingsPage.tsx (:1532-1554) still save on every onChange step, so a SLOW drag
+costs one resize per step per open terminal. The beta.37 UX lane's slider rework commits on
+release, which gives exactly one commit per drag and so one fit and one size per terminal. So
+merge TFONT into the beta.37 aggregate with or after that rework, not without it. Nothing in this
+lane changes the sliders.
 
 ### Release surfaces
 

@@ -690,12 +690,12 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   }, [shellOnly, terminalReady])
 
   // 2.1.3-beta.37 lane TFONT: a committed terminal font change (family, size,
-  // weight, line height) reaches this terminal while it is open. The four as
-  // one string (terminal/liveTerminalFont.ts), so this view renders again only
-  // when one of them changes, never for another setting. The live terminal's
-  // handler (applyFontRef) is set by the mount effect once it is built; until
-  // then there is nothing to change, and the terminal is built from the
-  // settings as they are then.
+  // weight, line height) reaches this terminal while it is open. The font
+  // options as one string (terminal/liveTerminalFont.ts), so this view renders
+  // again only when one of them changes, never for another setting. The live
+  // terminal's handler (applyFontRef) is set by the mount effect once it is
+  // built; until then there is nothing to change, and the terminal is built
+  // from the settings as they are then.
   const fontKey = useSettingsStore((s) => terminalFontKey(s.settings.terminal))
   const applyFontRef = useRef<(() => void) | null>(null)
   useEffect(() => { applyFontRef.current?.() }, [fontKey])
@@ -2272,8 +2272,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // set itself, and its WebGL renderer takes the new font's glyph atlas
       // from its cache then; nothing clears the shared atlas
       // (terminal/liveTerminalFont.ts says why).
-      // - Commits closer together than FONT_APPLY_SETTLE_MS (a slider that
-      //   commits each step) are applied once, at the last value.
+      // - Commits closer together than FONT_APPLY_SETTLE_MS (a quick drag
+      //   that commits each step) are applied once, at the last value;
+      //   commits further apart each get their own fit.
       // - A face not loaded yet is waited for first, capped, as a new
       //   terminal waits for its face (#313), so the cell measure and the
       //   glyph atlas see the real font.

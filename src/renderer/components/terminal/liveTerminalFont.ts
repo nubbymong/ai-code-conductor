@@ -25,15 +25,23 @@
  */
 import { terminalFontOptions, type TerminalFontOptions } from './terminalFont'
 
-/** The terminal's line height when none is set. */
+/** The terminal's line height when none is set. Mirrors
+ *  DEFAULT_TERMINAL_SETTINGS.lineHeight (stores/settingsStore.ts), as
+ *  TERMINAL_FONT_SIZE_DEFAULT mirrors the font size; live-terminal-font.test.ts
+ *  pins it. */
 export const TERMINAL_LINE_HEIGHT_DEFAULT = 1.2
 
 /**
  * How long a committed change waits for the next one before it is applied,
- * the resize observer's 80 ms. A slider that commits on release sends one
- * commit, applied once; one that commits each step (or keys held on it) sends
- * a run of them, applied once, at the last value: one fit and one size to
- * main per terminal, never one per step (a PTY resize is a console reflow).
+ * the resize observer's 80 ms.
+ * - A slider that commits on release sends one commit, applied once: one fit
+ *   and one size to main per terminal.
+ * - Commits closer together than this (keys held on a slider, a quick drag
+ *   that commits each step) are applied once, at the last value.
+ * - Commits further apart each get their own fit and their own size to main (a
+ *   PTY resize is a console reflow). So a slow drag of a slider that commits
+ *   on every step sends one per step: that guarantee, one size per drag, is
+ *   the slider's (it commits on release), not this wait's.
  */
 export const FONT_APPLY_SETTLE_MS = 80
 
