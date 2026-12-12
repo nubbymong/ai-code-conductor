@@ -412,6 +412,162 @@ describe('SessionHeader', () => {
   })
 })
 
+describe('the order of the groups in every tab (2.1.3-beta.37, UXS1)', () => {
+  // The owner, 2026-12-12, quoted: "inside a session lets always have the aicc
+  // statues followed by harness folowed by connection followed by fithub)
+  // obvosly for local thats same order minus the connection. We could keep a
+  // local pill as well now for consistency especially since they are held by
+  // helper." So: [AICC], the harness group, the connection group (SSH's, or
+  // Local on this computer), then [GitHub]. Ask Conductor's is unchanged.
+  // Mutation to prove these can fail: the old order (the connection first).
+  const groups = () => Array.from(container.querySelectorAll('[data-testid="session-header-groups"] > .cap, [data-testid="session-header-groups"] > .contents > .cap')) as HTMLElement[]
+  const names = () => groups().map((g) => g.getAttribute('aria-label'))
+  const sshCfg = { host: 'box', port: 22, username: 'u', remotePath: '~' } as any
+  const armed = { status: 'monitoring', waitUntil: null, gaveUp: false } as Session['watchdog']
+  beforeEach(() => {
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any] })
+    useAccountAuthStore.setState({ byProfile: { p1: { cliAuthed: true, web: 'active', loading: false, fetchedAt: 1 } } })
+  })
+  afterEach(() => { useAccountProfilesStore.setState({ profiles: [] }) })
+
+  it('a local Claude Code tab: AICC, Claude, Local, GitHub', () => {
+    render(makeSession({ profileId: 'p1', provider: 'claude', watchdog: armed }))
+    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'Local', 'GitHub'])
+  })
+
+  it('an SSH tab, plain: AICC, Claude, SSH, GitHub; no Local group', () => {
+    render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: sshCfg, accountEmail: 'me@work.co', watchdog: armed }))
+    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'SSH', 'GitHub'])
+    expect(container.querySelector('[data-testid="local-connection-pill"]')).toBeNull()
+  })
+
+  it('an SSH tab, Persistent: AICC, Claude, SSH-Persistent, GitHub', () => {
+    render(makeSession({ provider: 'claude', sessionType: 'ssh', sshTmuxPersistent: true, sshConfig: sshCfg, accountEmail: 'me@work.co' }))
+    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'SSH-Persistent', 'GitHub'])
+    expect(container.querySelector('[data-testid="ssh-persistent-pill"]')).not.toBeNull()
+  })
+
+  it('an SSH tab in a container: AICC, Claude, Container over SSH, GitHub', () => {
+    render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: { ...sshCfg, dockerContainer: 'dev' }, accountEmail: 'me@work.co' }))
+    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'Container over SSH', 'GitHub'])
+    expect(container.querySelector('[data-testid="ssh-docker-pill"]')).not.toBeNull()
+  })
+
+  it('an SSH tab whose account is still loading: the loading groups, then SSH, then GitHub', () => {
+    useAccountProfilesStore.setState({ profiles: [] })
+    render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: sshCfg, accountEmail: undefined, profileId: undefined }))
+    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'SSH', 'GitHub'])
+  })
+
+  it('Ask Conductor: unchanged, the app\'s group alone, no connection group', () => {
+    ;(globalThis as any).__APP_VERSION__ = '0.0.0-test'
+    render(makeSession({ id: 'ask', kind: 'ask', label: 'Ask Conductor', configId: undefined, profileId: 'p1', provider: 'claude' }))
+    expect(names()).toEqual(['AI Code Conductor'])
+    expect(container.querySelector('[data-testid="local-connection-pill"]')).toBeNull()
+  })
+})
+
+describe('the Local group (2.1.3-beta.37, UXS1)', () => {
+  // A local tab's connection group, built of the same parts as SSH's: its
+  // logo (this computer's mark and Local), and one part, This computer, with
+  // its state dot (its tab's link, as the SSH machine's). Kept by the session
+  // helper on this computer (main's word on pty:heldLink, utils/heldLink.ts):
+  // Local-Persistent, the kept logo (green, the link mark), the reason on its
+  // hover, as SSH-Persistent is drawn.
+  // Mutations to prove these can fail: no Local group; kept never read; the
+  // part's dot not following the link.
+  const pill = () => container.querySelector('[data-testid="local-connection-pill"]') as HTMLElement | null
+  const kind = () => container.querySelector('[data-testid="local-connection-kind"]') as HTMLElement | null
+  const machine = () => container.querySelector('[data-testid="local-machine"]') as HTMLElement | null
+  let held: typeof import('../../../src/renderer/utils/heldLink')
+  let links: typeof import('../../../src/renderer/stores/tabLinkStore')
+  beforeEach(async () => {
+    held = await import('../../../src/renderer/utils/heldLink')
+    links = await import('../../../src/renderer/stores/tabLinkStore')
+    held._resetHeldLinksForTest()
+  })
+  afterEach(() => {
+    held._resetHeldLinksForTest()
+    act(() => { links.useTabLinkStore.getState().set('s1', null) })
+  })
+
+  it('not kept: Local, this computer\'s mark, one part This computer with a green dot; no link mark', () => {
+    render(makeSession())
+    expect(pill()?.getAttribute('aria-label')).toBe('Local')
+    expect(pill()?.getAttribute('title')).toBe('Local session on this computer; quitting the app ends it.')
+    expect(kind()?.getAttribute('data-conn')).toBe('local')
+    expect(kind()?.textContent).toBe('Local')
+    expect(kind()?.querySelectorAll('svg')).toHaveLength(1)
+    expect(machine()?.querySelector('.cap-name')?.textContent).toBe('This computer')
+    expect(machine()?.getAttribute('data-s')).toBe('ok')
+    expect(machine()?.getAttribute('title')).toBe('This computer')
+  })
+
+  it('kept by the session helper: Local-Persistent, the kept logo with the link mark, the reason on its hover; let go: Local again', () => {
+    render(makeSession())
+    act(() => { held.heldLinkWord({ sessionId: 's1', link: 'up', terminal: 1 }) })
+    expect(pill()?.getAttribute('aria-label')).toBe('Local-Persistent')
+    expect(pill()?.getAttribute('title')).toBe('Local-Persistent: held by the session helper on this computer, so it runs outside the app; a dropped link waits for Reconnect.')
+    expect(kind()?.getAttribute('data-conn')).toBe('plocal')
+    expect(kind()?.textContent).toBe('Local')
+    expect(kind()?.querySelectorAll('svg')).toHaveLength(2)
+    expect(machine()?.getAttribute('data-s')).toBe('ok')
+    // Its link off: still kept (its holder runs on), the part's dot red.
+    act(() => { held.heldLinkWord({ sessionId: 's1', link: 'off', terminal: 1 }) })
+    expect(pill()?.getAttribute('aria-label')).toBe('Local-Persistent')
+    expect(machine()?.getAttribute('data-s')).toBe('down')
+    // Over: no holder any more.
+    act(() => { held.heldLinkWord({ sessionId: 's1', link: 'none', terminal: 1 }) })
+    expect(pill()?.getAttribute('aria-label')).toBe('Local')
+    expect(kind()?.getAttribute('data-conn')).toBe('local')
+  })
+
+  it('another tab kept does not make this one kept', () => {
+    render(makeSession())
+    act(() => { held.heldLinkWord({ sessionId: 's2', link: 'up', terminal: 1 }) })
+    expect(pill()?.getAttribute('aria-label')).toBe('Local')
+  })
+
+  it('the part\'s dot is its tab\'s link: grey while it re-attaches or restarts, red when it is off', () => {
+    render(makeSession())
+    const s = () => machine()?.getAttribute('data-s')
+    act(() => { links.useTabLinkStore.getState().set('s1', 'attaching') })
+    expect(s()).toBe('wait')
+    act(() => { links.useTabLinkStore.getState().set('s1', 'restarting') })
+    expect(s()).toBe('wait')
+    act(() => { links.useTabLinkStore.getState().set('s1', 'off') })
+    expect(s()).toBe('down')
+    act(() => { links.useTabLinkStore.getState().set('s1', null) })
+    expect(s()).toBe('ok')
+  })
+
+  it('this computer\'s name, when Settings gives it one, is on the part\'s hover', async () => {
+    const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
+    const was = useSettingsStore.getState().settings
+    try {
+      act(() => { useSettingsStore.setState({ settings: { ...was, localMachineName: 'Desk' } }) })
+      render(makeSession())
+      expect(machine()?.getAttribute('title')).toBe('This computer, Desk')
+      expect(machine()?.querySelector('.cap-name')?.textContent).toBe('This computer')
+    } finally {
+      act(() => { useSettingsStore.setState({ settings: was }) })
+    }
+  })
+
+  it('a Terminal only tab shows it too, and is Local-Persistent when the session helper holds it', () => {
+    render(makeSession({ shellOnly: true }))
+    expect(pill()?.getAttribute('aria-label')).toBe('Local')
+    act(() => { held.heldLinkWord({ sessionId: 's1', link: 'up', terminal: 1 }) })
+    expect(pill()?.getAttribute('aria-label')).toBe('Local-Persistent')
+  })
+
+  it('the cap logo of each Local kind has its own colour in styles.css', () => {
+    const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    expect(css).toMatch(/\.cap-logo\[data-conn="local"\] \{ --h: [^}]+\}/)
+    expect(css).toMatch(/\.cap-logo\[data-conn="plocal"\] \{ --h: var\(--color-green\); \}/)
+  })
+})
+
 describe('the slim Ask header (#465)', () => {
   // AskHeaderLead renders the running app version; vitest has no vite define.
   beforeEach(() => { (globalThis as any).__APP_VERSION__ = '0.0.0-test' })
@@ -595,12 +751,14 @@ describe('the joined groups (lane V3, mockup v8)', () => {
   const armed = { status: 'monitoring', waitUntil: null, gaveUp: false } as Session['watchdog']
   afterEach(() => { useAccountProfilesStore.setState({ profiles: [] }) })
 
-  it('Claude local: [AICC | account | Watchdog], [Claude | claude.ai | Claude Code], [GitHub | GitHub], each a capsule led by its logo', () => {
+  it('Claude local: [AICC | account | Watchdog], [Claude | claude.ai | Claude Code], [Local | This computer], [GitHub | GitHub], each a capsule led by its logo', () => {
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any] })
     useAccountAuthStore.setState({ byProfile: { p1: { cliAuthed: true, web: 'active', loading: false, fetchedAt: 1 } } })
     render(makeSession({ profileId: 'p1', provider: 'claude', watchdog: armed }))
-    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'GitHub'])
-    const [aicc, claude, github] = groups()
+    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'Local', 'GitHub'])
+    const [aicc, claude, local, github] = groups()
+    expect(partsOf(local)).toEqual(['logo', 'This computer'])
+    expect(local.querySelector('.cap-logo')?.getAttribute('data-conn')).toBe('local')
     expect(partsOf(aicc)).toEqual(['logo', 'Work', 'Watchdog'])
     expect(aicc.querySelector('.cap-logo')?.getAttribute('data-brand')).toBe('aicc')
     expect(partsOf(claude)).toEqual(['logo', 'claude.ai', 'Claude Code'])
@@ -681,18 +839,22 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     expect(code.querySelector('.cap-act')).toBeNull()
   })
 
-  it('Claude over SSH, mapped: [SSH | machine] first, then the same groups as local', () => {
+  // 2.1.3-beta.37 (UXS1; the owner, 2026-12-12: "inside a session lets always
+  // have the aicc statues followed by harness folowed by connection followed by
+  // fithub"): the SSH group follows the harness group, its parts unchanged.
+  it('Claude over SSH, mapped: the same groups as local, then [SSH | machine], then GitHub', () => {
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'remote@x.com' } as any] })
     useAccountAuthStore.setState({ byProfile: { p1: { cliAuthed: true, web: 'active', loading: false, fetchedAt: 1 } } })
     render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: sshCfg, accountEmail: 'remote@x.com' }))
-    expect(names()).toEqual(['SSH', 'AI Code Conductor', 'Claude', 'GitHub'])
-    expect(partsOf(groups()[0])).toEqual(['logo', 'box'])
+    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'SSH', 'GitHub'])
+    expect(partsOf(groups()[2])).toEqual(['logo', 'box'])
+    expect(groups()[2].getAttribute('data-testid')).toBe('ssh-connection-pill')
   })
 
-  it('SSH, unmapped: SSH, the app\'s group with its account, and GitHub; no sign-in parts', () => {
+  it('SSH, unmapped: the app\'s group with its account, SSH, and GitHub; no sign-in parts', () => {
     useAccountProfilesStore.setState({ profiles: [{ id: 'p9', name: 'Other', accountEmail: 'other@work.example' } as any] })
     render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: sshCfg, accountEmail: 'remote@x.com' }))
-    expect(names()).toEqual(['SSH', 'AI Code Conductor', 'GitHub'])
+    expect(names()).toEqual(['AI Code Conductor', 'SSH', 'GitHub'])
   })
 
   it('the machine\'s dot is its tab\'s link: grey while it re-attaches, red when it is off, green when live', async () => {
@@ -708,9 +870,9 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     expect(s()).toBe('ok')
   })
 
-  it('a terminal tab: GitHub alone; the Ask tab: the app\'s group with its account alone', () => {
+  it('a terminal tab: Local, then GitHub; the Ask tab: the app\'s group with its account alone', () => {
     render(makeSession({ shellOnly: true, provider: 'claude' }))
-    expect(names()).toEqual(['GitHub'])
+    expect(names()).toEqual(['Local', 'GitHub'])
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any] })
     ;(globalThis as any).__APP_VERSION__ = '0.0.0-test'
     render(makeSession({ id: 'ask', kind: 'ask', label: 'Ask Conductor', configId: undefined, profileId: 'p1', provider: 'claude' }))
@@ -814,7 +976,7 @@ describe('the joined groups (lane V3, mockup v8)', () => {
       provider: 'claude', sessionType: 'ssh', sshTmuxPersistent: true, sshConfig: { ...sshCfg, host: long }, accountEmail: 'remote@x.com',
       githubIntegration: { enabled: false, repoSlug: 'octocat/web', autoDetected: true } as any,
     }))
-    expect(names()).toEqual(['SSH-Persistent', 'AI Code Conductor', 'Claude', 'GitHub'])
+    expect(names()).toEqual(['AI Code Conductor', 'Claude', 'SSH-Persistent', 'GitHub'])
     const parts = Array.from(container.querySelectorAll('[data-testid="session-header-groups"] .cap-part')) as HTMLElement[]
     expect(parts.length).toBeGreaterThanOrEqual(5)
     for (const p of parts) {

@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.3-beta.37] - 2026-12-12
 
+### Changed
+- A tab's header shows its groups in one order in every tab: the app's (the account and the Watchdog), the assistant's, where the session runs, then GitHub. A tab on this computer now has a Local group with This computer, as an SSH tab has its machine; it turns green with a link mark, Local-Persistent on its hover, while the session helper on this computer holds the session.
+
 ### Fixed
 - In Settings, Font & Size, the size sliders (Size, each region's Size, the terminal's Font Size and Line Height) no longer jerk the window while you drag them. The value and the sample line follow the slider, and the app takes the new size once, when you let go; each arrow or Page key step takes effect at once.
 

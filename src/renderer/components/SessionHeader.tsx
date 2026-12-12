@@ -36,6 +36,7 @@ import { canSwitchAccountForSession } from '../utils/sessionLaunch'
 import { sessionProviderAccount } from '../utils/accountChip'
 import { codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
+import { useHeldLinkStore } from '../utils/heldLink'
 
 interface Props {
   session: Session
@@ -198,15 +199,23 @@ function SessionNameField({ session }: { session: Session }) {
 // account/watchdog can be in an aicc seciotn there too?"; built as the
 // approved "Sidebar and title bar" mockup v8 draws it, canvas
 // 5b62f2d2c19a90a247b94b0e): the same joined groups as the title bar, one
-// capsule each, led by a logo (ui/Cap.tsx, styles.css .cap):
-//   [SSH | machine]                      an SSH tab, by how it is kept
+// capsule each, led by a logo (ui/Cap.tsx, styles.css .cap). In this order
+// in every tab (2.1.3-beta.37, UXS1; the owner, 2026-12-12, quoted: "inside a
+// session lets always have the aicc statues followed by harness folowed by
+// connection followed by fithub) obvosly for local thats same order minus the
+// connection. We could keep a local pill as well now for consistency
+// especially since they are held by helper."):
 //   [AICC | account | Watchdog]          the account it runs as, its Watchdog
 //   [Claude | claude.ai | Claude Code]   a Claude tab's sign-ins (refresh kept)
 //   [Codex | chatgpt.com | Codex CLI]    a Codex session's, its Restart menu kept
+//   [SSH | machine]                      an SSH tab's connection, by how it is kept
+//   [Local | This computer]              a local tab's, Local-Persistent while
+//                                        the session helper here holds it
 //   [GitHub | GitHub]                    every tab but Ask Conductor's
-// Every part keeps its state dot; a part that needs the user shows it by its
-// dot and its one action, with no sentence (a reason is its hover). One row:
-// the groups never wrap and never move the terminal.
+// Ask Conductor's header has the app's group alone. Every part keeps its
+// state dot; a part that needs the user shows it by its dot and its one
+// action, with no sentence (a reason is its hover). One row: the groups never
+// wrap and never move the terminal.
 
 const REFRESH_GLYPH = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6" /></svg>
@@ -370,6 +379,38 @@ function SshGroup({ session }: { session: Session }) {
   // the group itself in ALL THREE states.
   const legacyHook = kind === 'container' ? 'ssh-docker-pill' : persistent ? 'ssh-persistent-pill' : undefined
   return legacyHook ? <span className="contents" data-testid={legacyHook}>{group}</span> : group
+}
+
+/** A local tab's group while the session helper on this computer holds it. */
+const LOCAL_PERSISTENT_TITLE = 'Local-Persistent: held by the session helper on this computer, so it runs outside the app; a dropped link waits for Reconnect.'
+/** A local tab's group otherwise. */
+const LOCAL_TITLE = 'Local session on this computer; quitting the app ends it.'
+
+/**
+ * 2.1.3-beta.37 (UXS1): the Local group, a local tab's connection group,
+ * built as the SSH group is: this computer's mark (the one the sidebar's
+ * cards and the command bar draw, CardGlyph 'here') and Local, then one
+ * part, This computer, its name from Settings (Local Machine Name) on its
+ * hover, its dot its tab's link. While the session helper on this computer
+ * holds the tab's terminal (main says so on pty:heldLink, utils/heldLink.ts,
+ * from its attach until it is over), the group is Local-Persistent, as an
+ * SSH tab the helper keeps is SSH-Persistent: the link mark, in green, and
+ * the reason on its hover. A Terminal only tab has it too.
+ */
+function LocalGroup({ session }: { session: Session }) {
+  const kept = useHeldLinkStore((s) => !!s.tabs[session.id])
+  const link = useTabLinkStore((s) => s.links[session.id])
+  const name = useSettingsStore((s) => s.settings.localMachineName?.trim())
+  return (
+    <Cap label={kept ? 'Local-Persistent' : 'Local'} title={kept ? LOCAL_PERSISTENT_TITLE : LOCAL_TITLE} testId="local-connection-pill">
+      <CapLogo conn={kept ? 'plocal' : 'local'} testId="local-connection-kind">
+        {kept && <CardGlyph name="link" />}
+        <CardGlyph name="here" />
+        <span>Local</span>
+      </CapLogo>
+      <CapPart name="This computer" s={link === 'off' ? 'down' : link ? 'wait' : 'ok'} title={name ? `This computer, ${name}` : 'This computer'} testId="local-machine" />
+    </Cap>
+  )
 }
 
 /**
@@ -825,14 +866,18 @@ function AccountGroups({ session }: { session: Session }) {
   )
 }
 
-/** The header's right side: the SSH group, the account and sign-in groups,
- *  then GitHub. */
+/** The header's right side, in this order in every tab (2.1.3-beta.37,
+ *  UXS1): the app's group and the harness group (AccountGroups), the
+ *  connection group (SSH's, or Local on this computer), then GitHub. Ask
+ *  Conductor's has the app's group alone. */
 function HeaderGroups({ session }: { session: Session }) {
   const isAsk = session.kind === 'ask'
   return (
     <span className="head-groups" data-testid="session-header-groups">
-      {session.sessionType === 'ssh' && session.sshConfig && <SshGroup session={session} />}
       <AccountGroups session={session} />
+      {session.sessionType === 'ssh'
+        ? session.sshConfig && <SshGroup session={session} />
+        : !isAsk && <LocalGroup session={session} />}
       {/* Never a GitHub group on the Ask session (#465) — structural, so even
           a stray githubIntegration on the record could not paint it. Keyed by
           the session: one header serves every tab, so a Configure dialog
@@ -920,8 +965,9 @@ export default function SessionHeader({ session }: Props) {
       )}
 
       {/* The right side: the session's joined groups (lane V3; the approved
-          mockup v8): SSH, the app's (account, Watchdog), Claude's or Codex's
-          sign-ins, then GitHub. */}
+          mockup v8; their order 2.1.3-beta.37, UXS1): the app's (account,
+          Watchdog), Claude's or Codex's sign-ins, the connection (SSH, or
+          Local), then GitHub. */}
       <HeaderGroups session={session} />
       {/* The encrypted notes left this header for the command bar's Core band
           (ADR-018 D10): one lock with a count, the notes in its popover. */}

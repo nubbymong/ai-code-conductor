@@ -26,13 +26,15 @@ export function Cap({ label, testId, title, uxId, children }: { label: string; t
 }
 
 /** The group's logo segment. `brand`: the app's own (aicc) or GitHub's;
- *  `harness`: a CLI's, in its harness colour; `conn`: SSH's, by how it is kept;
- *  `partner`: the partner terminal's (Command buttons v1), in green, its shell
- *  mark and its name. */
+ *  `harness`: a CLI's, in its harness colour; `conn`: SSH's, by how it is kept,
+ *  or this computer's (2.1.3-beta.37, UXS1): `local`, and `plocal` while the
+ *  session helper on this computer holds the session, in green as SSH's kept
+ *  one is; `partner`: the partner terminal's (Command buttons v1), in green,
+ *  its shell mark and its name. */
 export function CapLogo({ brand, harness, conn, partner, testId, children }: {
   brand?: 'aicc' | 'github'
   harness?: string
-  conn?: 'ssh' | 'pssh' | 'box'
+  conn?: 'ssh' | 'pssh' | 'box' | 'local' | 'plocal'
   partner?: boolean
   testId?: string
   children: React.ReactNode

@@ -196,7 +196,8 @@ describe('the Codex group (lane V3, mockup v8)', () => {
 
   it('with no account known: Codex CLI grey, no chatgpt.com, the Restart caret inside Codex CLI; never a Claude group', () => {
     renderWith(makeSession())
-    expect(names()).toEqual(['Codex', 'GitHub'])
+    // 2.1.3-beta.37 (UXS1): a local tab's connection group, Local, after the harness group.
+    expect(names()).toEqual(['Codex', 'Local', 'GitHub'])
     const cli = part('session-pill-codexcli')!
     expect(cli.getAttribute('data-s')).toBe('wait')
     expect(cli.querySelector('[data-testid="codex-restart"]')).not.toBeNull()
@@ -211,7 +212,8 @@ describe('the Codex group (lane V3, mockup v8)', () => {
     const signIn = vi.fn(async () => {})
     act(() => { web.useCodexWebStore.setState({ signIn, refresh: vi.fn(async () => {}) } as never) })
     renderWith(makeSession({ watchdog: { status: 'monitoring', waitUntil: null, gaveUp: false, unavailable: ['safeguard'] } as Session['watchdog'] }))
-    expect(names()).toEqual(['AI Code Conductor', 'Codex', 'GitHub'])
+    // 2.1.3-beta.37 (UXS1): [AICC], the harness group, the connection group, then [GitHub].
+    expect(names()).toEqual(['AI Code Conductor', 'Codex', 'Local', 'GitHub'])
     expect(part('session-pill-account')).not.toBeNull()
     expect(part('session-pill-watchdog')).not.toBeNull()
     const chat = part('session-pill-chatgpt')!
