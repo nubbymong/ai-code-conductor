@@ -493,7 +493,7 @@ function building(sessionId: string, core: LifecycleCore): OwnRunPart | undefine
 /** Every current run's part, then every spawn under way's, with its tab's id. */
 const allParts = (core: LifecycleCore): Array<[string, OwnRunPart]> => core.partsOf(OWN_ID) as Array<[string, OwnRunPart]>
 
-// P3.5 (rows 34, 35): the conversation each Codex tab is on -- the one its
+// P3.5 (rows 34, 35): the conversation each Codex session is on -- the one its
 // status line claimed, or the one an exact resume started -- as the transcript
 // binder knows each Claude tab's. A tab fact (S2.7, the tab's slot): NOT let go
 // of by the kill; a Restart kills first and resumes it after, a launch that
@@ -510,7 +510,7 @@ const allParts = (core: LifecycleCore): Array<[string, OwnRunPart]> => core.part
 // tab of the same account chose).
 const KEPT = 'keptConversation'
 interface KeptConversation { uuid: string; cwd: string; accountId?: string; inferred?: boolean; hooksHeard?: boolean }
-// P3.12 (row 65): the rollout each Codex tab's watcher holds (claimed, or
+// P3.12 (row 65): the rollout each Codex session's watcher holds (claimed, or
 // read beside another tab), for its GitHub Session Context, as Claude's reads
 // the newest transcript of its project folder. The watcher checked it is a
 // plain rollout file of the session's own realm (the loader checks again).
@@ -535,7 +535,7 @@ const keptOf = (sessionId: string, core: LifecycleCore): KeptConversation | unde
  */
 const gatewayTokens = new Set<string>()
 
-/** The conversation a Codex tab is on (keptCodexConversations' write). */
+/** The conversation a Codex session is on (keptCodexConversations' write). */
 export function keepConversation(sessionId: string, conversation: { uuid: string; cwd: string }, accountId: string | undefined, how: { inferred: boolean } | undefined, core: LifecycleCore): void {
   if (typeof conversation.uuid !== 'string' || !UUID_RE.test(conversation.uuid) || typeof conversation.cwd !== 'string') return
   core.setTabFact(sessionId, OWN_ID, KEPT, {
@@ -563,7 +563,7 @@ function noteContextRollout(sessionId: string, rollout: { path: string; sessions
   core.setTabFact(sessionId, OWN_ID, ROLLOUT, { path: rollout.path, sessionsDir: rollout.sessionsDir }, CODEX_CONTEXT_ROLLOUTS_MAX)
 }
 
-/** P3.12 (row 65): the rollout a Codex tab's watcher holds (and its realm's
+/** P3.12 (row 65): the rollout a Codex session's watcher holds (and its realm's
  *  sessions folder), for the GitHub Session Context; null when none. */
 function contextRolloutOf(sessionId: string, core: LifecycleCore): { path: string; sessionsDir: string } | null {
   const r = core.tabFact(sessionId, OWN_ID, ROLLOUT) as { path: string; sessionsDir: string } | undefined
@@ -682,7 +682,7 @@ function conversationHeldElsewhere(sessionId: string, uuid: string, core: Lifecy
   return false
 }
 
-/** P3.6 (row 22): the conversation a Codex tab is on and the account it ran
+/** P3.6 (row 22): the conversation a Codex session is on and the account it ran
  *  under, for a Switch account to carry it; none unless both are known.
  *  `uncertain`: its claim could have been another session's (the core's
  *  record), so it is never carried. P3.10 `unconfirmed`: it is only

@@ -408,7 +408,7 @@ function guardSessionPty(win: BrowserWindow, sessionId: string, run: Run): void 
 // are dropped and logged, never queued: a queued line would replay into a shell
 // the user never saw start.
 
-// S2.7: a Codex session's telemetry, the conversation each Codex tab is on (P3.5, P3.6, P3.10) and the rollout its
+// S2.7: a Codex session's telemetry, the conversation each Codex session is on (P3.5, P3.6, P3.10) and the rollout its
 // watcher holds (P3.12) are its run part's and its tab's facts (providers/codex/lifecycle.ts, sessions/session-directory.ts):
 // the two tab facts are bounded, the oldest tab's first, by these two (providers/types.ts).
 export { KEPT_CODEX_CONVERSATIONS_MAX, CODEX_CONTEXT_ROLLOUTS_MAX }
