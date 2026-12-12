@@ -74,10 +74,11 @@ export function makeRunPart(sessionId: string, core: LifecycleCore): void {
  *  folder it is launched in (as the transcript binder binds it). Round 2
  *  (Q1): the folder Claude Code names for it (its real path, on Windows too
  *  since fixer 3, F6; past 200 characters, the name cut with the folder's
- *  hash). */
-export function noteRunFolder(sessionId: string, launchCwd: string, core: LifecycleCore): void {
+ *  hash). `reached`: this provider's run part, when the door that called
+ *  already found it by the tab's id (looked up here when omitted). */
+export function noteRunFolder(sessionId: string, launchCwd: string, core: LifecycleCore, reached?: unknown): void {
   if (typeof launchCwd !== 'string' || !launchCwd) return
-  const part = reachedPart(sessionId, core)
+  const part = (reached as OwnRunPart | undefined) ?? reachedPart(sessionId, core)
   if (!part) return
   part.folder = path.join(os.homedir(), '.claude', 'projects', claudeProjectDirName(launchCwd))
   holdNewest(folderOrder, part, (oldest) => { oldest.folder = null })
@@ -96,10 +97,11 @@ export function noteRunFolder(sessionId: string, launchCwd: string, core: Lifecy
  *  from that same moment until the session ends instead: by its own folder's
  *  window, opened again, or for another project's folder by one on the
  *  projects root, so no name the session gives is in no window. Only the name
- *  and folder are used; nothing is read. */
-export function noteTranscript(sessionId: string, transcriptPath: string, core: LifecycleCore): void {
+ *  and folder are used; nothing is read. `reached`: as for noteRunFolder
+ *  (every hook event of a session comes here: the part is found once). */
+export function noteTranscript(sessionId: string, transcriptPath: string, core: LifecycleCore, reached?: unknown): void {
   if (typeof sessionId !== 'string' || !sessionId || typeof transcriptPath !== 'string') return
-  const part = reachedPart(sessionId, core)
+  const part = (reached as OwnRunPart | undefined) ?? reachedPart(sessionId, core)
   const folder = part?.folder
   if (!part || !folder) return
   const canonical = canonicalizeTranscriptPath(transcriptPath)

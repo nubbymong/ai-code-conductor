@@ -236,8 +236,8 @@ export const CLAUDE_LIFECYCLE: ProviderLifecycle<ClaudeLaunchBinding> = Object.f
   },
   // S2.7, second part: its run part (session-part.ts): the folder it was launched in, the transcript it is on, its
   // first windows when it runs not indexed, their release at the teardown's second part, and the ledger's reader.
-  noteRunFolder: (sessionId, launchCwd, core) => noteRunFolder(sessionId, launchCwd, core),
-  noteTranscript: (sessionId, transcriptPath, core) => noteTranscript(sessionId, transcriptPath, core),
+  noteRunFolder: (sessionId, launchCwd, core, reached) => noteRunFolder(sessionId, launchCwd, core, reached),
+  noteTranscript: (sessionId, transcriptPath, core, reached) => noteTranscript(sessionId, transcriptPath, core, reached),
   openNotIndexedWindows: (sessionId, since, now, core) => openNotIndexedWindows(sessionId, since, now, core),
   unbindTelemetry: (sessionId, _keptForUpdate, core) => unbindRunPart(sessionId, core),
   // Its tab slot: the conversation a respawn captured, for the launch that follows.

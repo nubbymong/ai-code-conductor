@@ -907,10 +907,13 @@ export interface ProviderLifecycle<Bind = unknown> {
   notIndexedKeys?(sessionId: string, core: LifecycleCore): { folders: readonly string[]; rollout: string | undefined }
   // S2.7, second part: what the launch bindings and pty-manager.ts's hook route hand the run part of a provider that
   // keeps its transcript by the folder its run was launched in.
-  /** The folder the session's run was launched in (after its adoption, at its logging run's binding). */
-  noteRunFolder?(sessionId: string, launchCwd: string, core: LifecycleCore): void
-  /** A hook, the status line or the exact resume named the transcript the session's run is on. */
-  noteTranscript?(sessionId: string, transcriptPath: string, core: LifecycleCore): void
+  /** The folder the session's run was launched in (after its adoption, at its logging run's binding). `reached`: this
+   *  provider's own run part, when the door that called already found it by the tab's id (read by the member itself
+   *  when omitted). */
+  noteRunFolder?(sessionId: string, launchCwd: string, core: LifecycleCore, reached?: unknown): void
+  /** A hook, the status line or the exact resume named the transcript the session's run is on. `reached`: as for
+   *  noteRunFolder (every hook event of a session comes here: one lookup of the part, not two). */
+  noteTranscript?(sessionId: string, transcriptPath: string, core: LifecycleCore, reached?: unknown): void
   /** The session runs not indexed, as this provider, from `since`: the first windows it marks, written at once. */
   openNotIndexedWindows?(sessionId: string, since: number, now: number, core: LifecycleCore): void
   // S2.7, second part: the conversation a respawn of the tab captured before its own kill, kept in the tab's slot of a

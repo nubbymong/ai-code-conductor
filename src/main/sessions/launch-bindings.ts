@@ -786,12 +786,14 @@ export function conversationHeldByAnother(sessionId: string, uuid: string): bool
 }
 /** S2.7, second part: the folder the session's run was launched in, for the provider whose part the tab's id reaches. */
 export function runFolderNoted(sessionId: string, launchCwd: string): void {
-  reachedLifecycle(sessionId)?.noteRunFolder?.(sessionId, launchCwd, lifecycleCore())
+  const reached = partOf(sessionId)
+  if (reached) tryGetProvider(reached.id)?.lifecycle?.noteRunFolder?.(sessionId, launchCwd, lifecycleCore(), reached.part)
 }
 /** A hook, the status line or the exact resume named the transcript the session's run is on (pty-manager.ts's hook
  *  route; every hook event of a session comes here: no array and no closure per call). */
 export function transcriptNamed(sessionId: string, transcriptPath: string): void {
-  reachedLifecycle(sessionId)?.noteTranscript?.(sessionId, transcriptPath, lifecycleCore())
+  const reached = partOf(sessionId)
+  if (reached) tryGetProvider(reached.id)?.lifecycle?.noteTranscript?.(sessionId, transcriptPath, lifecycleCore(), reached.part)
 }
 /** The session runs not indexed, as `provider` (its mark's), from `since`: the first windows that provider marks. */
 export function notIndexedWindowsOpened(sessionId: string, provider: ProviderId, since: number, now: number): void {

@@ -314,6 +314,22 @@ describe('the take-over: its output guard asks the core\'s current-process door'
     }
   }
 
+  it('given the part the calling door already found, the two notes ask the core for no part again', () => {
+    const sid = fresh()
+    part.makeRunPart(sid, c)
+    const reached = dir.partOf(sid)!.part
+    const askedAgain: string[] = []
+    const noPartOf = { ...core, partOf: (id: string) => { askedAgain.push(id); return dir.partOf(id) } } as never
+    part.noteRunFolder(sid, os.tmpdir(), noPartOf, reached)
+    part.noteTranscript(sid, inFolder(1), noPartOf, reached)
+    expect(askedAgain).toEqual([])
+    expect(part.namedTranscript(sid, c)).toBe(inFolder(1))
+    // Called without it (the part is looked up by the tab's id), the notes reach the same part.
+    part.noteTranscript(sid, inFolder(2), noPartOf)
+    expect(askedAgain).toEqual([sid])
+    expect(part.namedTranscript(sid, c)).toBe(inFolder(2))
+  })
+
   it('its bind makes the part in the spawn\'s slot; output reaches the window only while the core says its process is the tab\'s', () => {
     readers = recordOutputReaders()
     const sid = fresh()
