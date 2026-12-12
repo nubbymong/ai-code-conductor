@@ -62,7 +62,7 @@ vi.mock('electron', () => ({
   safeStorage: { isEncryptionAvailable: () => false },
 }))
 // [host] The real logger keeps its log inside the test's own folder (tests/helpers/test-data-dir.ts).
-const TEST_DATA = await vi.hoisted(async () => (await import('../../helpers/test-data-dir')).useTestDataDirectory())
+await vi.hoisted(async () => (await import('../../helpers/test-data-dir')).useTestDataDirectory())
 vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => (h.supOn ? {
     runStart: (meta: { sessionId: string }) => { h.sup.push(['runStart', meta.sessionId]) },
@@ -469,6 +469,5 @@ describe('the bound of the transcript and the folder (512 tabs each)', () => {
     expect(held(ids[0]), 'the folders have their own order: the oldest folder went').not.toContain('claudeFolders')
     expect(held(ids[1])).toContain('claudeFolders')
     for (const sid of [...ids, late]) killPty(sid)
-    expect(TEST_DATA).toBeTruthy()
   })
 })
