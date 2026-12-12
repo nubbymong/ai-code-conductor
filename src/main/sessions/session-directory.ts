@@ -695,10 +695,11 @@ export function spawnPartOf(id: string, provider: ProviderId, make: () => unknow
 }
 
 /** Every current run's part of `provider`, then every spawn under way's, with
- *  its tab's id, in the order each was first held. */
+ *  its tab's id, each in the order its tab's record was made (no sort: a
+ *  run's end walks them). */
 export function partsOf(provider: ProviderId): Array<[string, unknown]> {
   const out: Array<[string, unknown]> = []
-  for (const run of currentRuns()) if (run.provider?.id === provider) out.push([run.session.id, run.provider.part])
+  for (const r of records.values()) if (r.run?.provider?.id === provider) out.push([r.id, r.run.provider.part])
   for (const r of records.values()) if (r.spawnPart?.id === provider) out.push([r.id, r.spawnPart.part])
   return out
 }

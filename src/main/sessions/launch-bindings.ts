@@ -612,7 +612,8 @@ export function unserveKeptLaunchUnseen(sessionId: string): void {
  *  served while its tab is not shown too, B1d): its hook events are Codex's,
  *  for the attention source, whether or not a PTY of it runs here. */
 export function holdsCodexGatewayToken(sessionId: string): boolean {
-  return everyLifecycle().some((lifecycle) => lifecycle.holdsGatewayToken?.(sessionId) === true)
+  for (const each of PROVIDER_IDS) if (tryGetProvider(each)?.lifecycle?.holdsGatewayToken?.(sessionId) === true) return true
+  return false
 }
 
 /** The session's own end (its exit, when no newer process has taken the
@@ -681,18 +682,17 @@ function lifecyclesFor(sessionId: string): ProviderLifecycle[] {
   const id = launchProviderOf(sessionId)
   const own = id ? tryGetProvider(id)?.lifecycle : undefined
   if (own) return [own]
-  return PROVIDER_IDS.flatMap((each) => {
-    const lifecycle = tryGetProvider(each)?.lifecycle
-    return lifecycle ? [lifecycle] : []
-  })
+  return everyLifecycle()
 }
 
 /** Every registered provider's lifecycle object, in PROVIDER_IDS' order. */
 function everyLifecycle(): ProviderLifecycle[] {
-  return PROVIDER_IDS.flatMap((each) => {
+  const out: ProviderLifecycle[] = []
+  for (const each of PROVIDER_IDS) {
     const lifecycle = tryGetProvider(each)?.lifecycle
-    return lifecycle ? [lifecycle] : []
-  })
+    if (lifecycle) out.push(lifecycle)
+  }
+  return out
 }
 
 /** S2.7: the lifecycle object of the provider whose part a read or a release by the tab's id reaches. */
@@ -742,7 +742,9 @@ export function noteTokenDropped(sessionId: string): void {
 }
 /** A hook named the transcript the session is on: true when a provider took the session as its own. */
 export function hookTranscriptTaken(sessionId: string, transcriptPath: string): boolean {
-  return everyLifecycle().some((lifecycle) => lifecycle.hookTranscript?.(sessionId, transcriptPath, lifecycleCore()) === true)
+  // Every hook event of a session comes here: no array and no closure per call.
+  for (const each of PROVIDER_IDS) if (tryGetProvider(each)?.lifecycle?.hookTranscript?.(sessionId, transcriptPath, lifecycleCore()) === true) return true
+  return false
 }
 /** A hook's event, after its transcript path. */
 export function hookEventHeard(e: { sessionId?: unknown; event?: unknown; payload?: unknown }): void {
