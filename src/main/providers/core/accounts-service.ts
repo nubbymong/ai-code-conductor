@@ -244,11 +244,15 @@ function observedCredential(credential: AuthCredentialKind | undefined): Credent
 
 /** The subject and authority a provider's status reported, as given: the
  *  registry judges whether they are reliable (design 5.3). Neither when it
- *  reported none, which is every provider today. */
-function subjectOf(r: AuthOperationResult): { providerSubject?: string; providerAuthorityId?: string } {
+ *  reported none (Claude's today; Codex's for an API key sign-in, or one whose
+ *  ID token did not read). CODEXID (2.1.3-beta.37): and the label it
+ *  reported with them (Codex: the sign-in's email), which the registry
+ *  records only where it blocks nothing. */
+function subjectOf(r: AuthOperationResult): { providerSubject?: string; providerAuthorityId?: string; providerLabel?: string } {
   return {
     ...(typeof r.providerSubject === 'string' ? { providerSubject: r.providerSubject } : {}),
     ...(typeof r.providerAuthorityId === 'string' ? { providerAuthorityId: r.providerAuthorityId } : {}),
+    ...(typeof r.providerLabel === 'string' ? { providerLabel: r.providerLabel } : {}),
   }
 }
 
@@ -1993,10 +1997,10 @@ export class AccountsService {
   }
 
   /** What a status reported, as the registry records and compares it: the
-  *  state, the kind of credential, and any subject and authority the
-  *  provider reported (the registry judges whether they are reliable; no
-  *  provider reports one today). */
-  private checkInput(status: AuthOperationResult & { state: KnownAuthState }): { state: KnownAuthState; observedCredential?: CredentialClass; providerSubject?: string; providerAuthorityId?: string } {
+  *  state, the kind of credential, and any subject, authority and label the
+  *  provider reported (the registry judges whether they are reliable; Codex
+  *  reports them for a ChatGPT sign-in, CODEXID). */
+  private checkInput(status: AuthOperationResult & { state: KnownAuthState }): { state: KnownAuthState; observedCredential?: CredentialClass; providerSubject?: string; providerAuthorityId?: string; providerLabel?: string } {
     const c = status.state === 'signed-in' ? observedCredential(status.credential) : undefined
     return { state: status.state, ...(c ? { observedCredential: c } : {}), ...subjectOf(status) }
   }

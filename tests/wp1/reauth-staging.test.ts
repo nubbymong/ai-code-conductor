@@ -1769,7 +1769,7 @@ describe('an account from an earlier build: its first reading is never a mismatc
     }
   })
 
-  it.fails('through the service: an account set up while its sign-in named nobody records it at its next check, with its email, and is not held', async () => {
+  it('through the service: an account set up while its sign-in named nobody records it at its next check, with its email, and is not held', async () => {
     const { f, h } = await withFiles()
     f.next.readable = false
     const a = await addCodexAccount(h, 'A')
@@ -1783,7 +1783,7 @@ describe('an account from an earlier build: its first reading is never a mismatc
     expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toMatchObject({ ok: true, separateAccountId: expect.stringMatching(/^acct-/) })
   })
 
-  it.fails('a new account records its email as its label, and a Sign in again as the same account keeps it', async () => {
+  it('a new account records its email as its label, and a Sign in again as the same account keeps it', async () => {
     const { h } = await withFiles()
     const a = await addCodexAccount(h, 'A')
     expect(findAccount(h.doc(), a)).toMatchObject({ providerLabel: P1.email })
@@ -1791,7 +1791,7 @@ describe('an account from an earlier build: its first reading is never a mismatc
     expect(findAccount(h.doc(), a)).toMatchObject({ providerLabel: P1.email })
   })
 
-  it.fails('a held check keeps the account\'s own label; "This is still my account" records the new one', () => {
+  it('a held check keeps the account\'s own label; "This is still my account" records the new one', () => {
     const doc = ok(recordAuthCheck(oneAccount(), acct(1), readIn(P1), 50))
     const held = ok(recordAuthCheck(doc, acct(1), readIn(P2), 60))
     expect(findAccount(held, acct(1))).toMatchObject({ ...recorded(P1), providerLabel: P1.email, operationalState: 'blocked' })
