@@ -13,6 +13,11 @@ import type { CommandBand } from '../../lib/command-bands'
 export const CHIP_CLASS = 'flex items-center gap-1.5 px-2 h-7 text-xs rounded-md border whitespace-nowrap shrink-0 transition-colors duration-150 focus-ring'
 export const CHIP_STYLE: React.CSSProperties = { background: 'var(--surface-raised)', color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }
 
+/** The bar's Compact view (2.1.3-beta.37, lane CBC): Announce and every
+ *  command button one square, 28 by 28, the symbol centred; `relative` for
+ *  the corner marks, which take no room. Off, both keep CHIP_CLASS. */
+export const SQUARE_CHIP_CLASS = 'relative flex items-center justify-center w-7 h-7 text-xs rounded-md border shrink-0 transition-colors duration-150 focus-ring'
+
 /** #464 → #569: a toggle label whose button must not JUMP size on click.
  *  The first cut reserved the width of the widest state, which fixed the jump
  *  but left permanent dead space beside the narrower label (owner, rc.10).
@@ -82,13 +87,21 @@ function Mark({ d, size = 11, className, style }: { d: string; size?: number; cl
   )
 }
 
+/** A Compact chip's This computer mark: its bottom right corner, out of flow. */
+const CORNER_HERE: React.CSSProperties = { position: 'absolute', right: 1, bottom: 1, width: 8, height: 8, marginLeft: 0 }
+
 /** Command buttons v1 (approved 2026-12-11; ADR-040, PR 2): the one new mark
  *  on the row. A button that runs on this computer, on a tab whose session
  *  runs on another machine, ends in the sidebar's own this-computer mark,
  *  10 px and muted (styles.css .cb-here). Its name is This computer. */
-export function HereMark({ uxId, gone = false }: { uxId?: string; gone?: boolean }) {
+export function HereMark({ uxId, gone = false, corner = false }: {
+  uxId?: string; gone?: boolean
+  /** Compact (2.1.3-beta.37): the mark sits in the square's bottom right
+   *  corner, 8 px, and takes no room. */
+  corner?: boolean
+}) {
   return (
-    <span className="cb-here" role={gone ? undefined : 'img'} aria-label={gone ? undefined : PLACE_WORDS.thisComputer} aria-hidden={gone || undefined} data-gone={gone ? '' : undefined} data-ux-id={uxId} data-testid="command-here-mark">
+    <span className="cb-here" role={gone ? undefined : 'img'} aria-label={gone ? undefined : PLACE_WORDS.thisComputer} aria-hidden={gone || undefined} data-gone={gone ? '' : undefined} data-ux-id={uxId} data-testid="command-here-mark" style={corner ? CORNER_HERE : undefined} data-corner={corner ? 'bottom-right' : undefined}>
       <CardGlyph name="here" />
     </span>
   )
@@ -164,7 +177,7 @@ export function announceTitle(typeOnly: boolean): string {
  * the band's one tab stop, and the first stop of its arrow keys (the bar
  * hands `onKeyDown`).
  */
-export function AnnounceButton({ open, typeOnly, onPress, onKeyDown }: {
+export function AnnounceButton({ open, typeOnly, onPress, onKeyDown, compact = false }: {
   /** Its compose box is open. */
   open: boolean
   /** Prompt buttons are set to "Type it only". */
@@ -172,13 +185,16 @@ export function AnnounceButton({ open, typeOnly, onPress, onKeyDown }: {
   onPress: (anchor: DOMRect) => void
   /** The band's arrow keys (ArrowRight and End to its buttons). */
   onKeyDown?: (e: React.KeyboardEvent) => void
+  /** The bar's Compact view (2.1.3-beta.37): the square every button is
+   *  then, in the same accent. */
+  compact?: boolean
 }) {
   return (
     <button
       type="button"
       tabIndex={0}
       onKeyDown={onKeyDown}
-      className={CHIP_CLASS}
+      className={compact ? SQUARE_CHIP_CLASS : CHIP_CLASS}
       style={{
         color: 'var(--brand)',
         borderColor: 'var(--brand)',
@@ -254,6 +270,10 @@ export interface CommandChipProps {
    *  dragged or hovered, drawn with `className`; `emptyLabel`: the label is
    *  the muted stand-in (Button) while none is typed. */
   preview?: { className?: string; uxId?: string; emptyLabel?: boolean }
+  /** The bar's Compact view (2.1.3-beta.37, lane CBC): the symbol alone in
+   *  the square Announce is, the name its aria-label and its hover, and the
+   *  corner marks (CornerMarks). Not for the preview. */
+  compact?: boolean
 }
 
 /** A chip's ux id in the approved design: cb-chip-<label>. */
@@ -286,6 +306,39 @@ function ChipMarks({ cmd }: { cmd: CustomCommand }) {
 }
 
 /**
+ * Compact's marks (2.1.3-beta.37, lane CBC): the three a button must not
+ * lose with its name, each 8 px in a corner of its square and out of flow,
+ * so every square stays the size of Announce: it sends to every open
+ * session (top left, named as the "all" pill is), it carries a secret (top
+ * right, the lock in its yellow), it runs on This computer on a tab whose
+ * session runs on another machine (bottom right, the here mark). The rest
+ * (browser, arguments, pin, review) are in its menu and its dialog.
+ */
+function CornerMarks({ cmd, here, hereUxId }: { cmd: CustomCommand; here: boolean; hereUxId: string }) {
+  return (
+    <>
+      {isBroadcastButton(cmd) && (
+        <span role="img" aria-label={BROADCAST_PILL_LABEL} className="absolute top-px left-px flex" style={{ color: 'var(--text-muted)' }} data-corner="top-left" data-testid="command-corner-all">
+          <Mark d={Paths.broadcast} size={8} />
+        </span>
+      )}
+      {cmd.hasSecretArg && (
+        <span aria-hidden className="absolute top-px right-px flex" style={{ color: 'var(--color-yellow)' }} data-corner="top-right" data-testid="command-corner-secret">
+          <Mark d={Paths.lock} size={8} />
+        </span>
+      )}
+      {here && <HereMark corner uxId={hereUxId} />}
+    </>
+  )
+}
+
+/** A Compact chip's hover: its name, then its place where the chip shows
+ *  one (a far tab, chipHover). */
+function compactHover(cmd: CustomCommand, caps: SessionCapabilities): string {
+  return [cmd.label, chipHover(cmd, caps)].filter(Boolean).join(' · ')
+}
+
+/**
  * A user button: icon + label like the Core tools, the colour in the ICON
  * (glyph or monogram tile) never on the surface, and right-edge marks only
  * -- the "all" pill (a broadcast button, #399, #413), lock (carries a
@@ -293,7 +346,9 @@ function ChipMarks({ cmd }: { cmd: CustomCommand }) {
  * amber dot when the upgrade review wants a look (D13), and last (Command
  * buttons v1) the this-computer mark on a button that runs on this computer
  * while its tab's session runs on another machine. Its hover is its place on
- * such a tab and nothing else; no hover on a tab on this computer.
+ * such a tab and nothing else; no hover on a tab on this computer. In the
+ * bar's Compact view (2.1.3-beta.37) it is its symbol alone in a square, its
+ * name its aria-label and its hover, its marks in the corners (CornerMarks).
  */
 export function CommandChip(p: CommandChipProps) {
   const { cmd, caps } = p
@@ -301,6 +356,7 @@ export function CommandChip(p: CommandChipProps) {
   const kind = effectiveKind(cmd, caps)
   const here = chipShowsHere(cmd, caps)
   const preview = p.preview
+  const compact = !!p.compact
   if (preview) {
     return (
       <span
@@ -332,7 +388,7 @@ export function CommandChip(p: CommandChipProps) {
       onContextMenu={p.onContextMenu}
       onKeyDown={p.onKeyDown}
       tabIndex={p.tabIndex}
-      className={CHIP_CLASS}
+      className={compact ? SQUARE_CHIP_CLASS : CHIP_CLASS}
       style={{
         ...CHIP_STYLE,
         opacity: p.isDragging ? 0.4 : 1,
@@ -343,10 +399,12 @@ export function CommandChip(p: CommandChipProps) {
       }}
       onMouseEnter={(e) => { if (!p.isDragging) { e.currentTarget.style.background = 'var(--surface-overlay)'; e.currentTarget.style.color = 'var(--text-primary)' } }}
       onMouseLeave={(e) => { if (!p.isDropTarget) { e.currentTarget.style.background = 'var(--surface-raised)'; e.currentTarget.style.color = 'var(--text-secondary)' } }}
-      title={chipHover(cmd, caps)}
+      title={compact ? compactHover(cmd, caps) : chipHover(cmd, caps)}
+      aria-label={compact ? cmd.label : undefined}
       data-testid="command-chip"
       data-command-id={cmd.id}
       data-kind={kind}
+      data-compact={compact ? '' : undefined}
       data-ux-id={`cb-chip-${uxSlug(cmd.label)}`}
     >
       {kind === 'page' ? (
@@ -354,9 +412,13 @@ export function CommandChip(p: CommandChipProps) {
       ) : (
         <CommandIcon icon={cmd.icon} color={color} label={cmd.label} size={13} />
       )}
-      <span className="truncate max-w-[160px]" data-testid="command-chip-label">{cmd.label}</span>
-      <ChipMarks cmd={cmd} />
-      {here && <HereMark uxId={`cb-mark-this-computer-${uxSlug(cmd.label)}`} />}
+      {compact ? (
+        <CornerMarks cmd={cmd} here={here} hereUxId={`cb-mark-this-computer-${uxSlug(cmd.label)}`} />
+      ) : (<>
+        <span className="truncate max-w-[160px]" data-testid="command-chip-label">{cmd.label}</span>
+        <ChipMarks cmd={cmd} />
+        {here && <HereMark uxId={`cb-mark-this-computer-${uxSlug(cmd.label)}`} />}
+      </>)}
     </button>
   )
 }

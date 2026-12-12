@@ -1218,6 +1218,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
               typeOnly={typeOnly}
               onPress={(rect) => { announceAnchor.current = rect; setAnnounceAt((at) => (at ? null : rect)) }}
               onKeyDown={announceKeyDown}
+              compact={compact}
             />
           )}
           {/* Scope labels are gone (owner: the two command types don't need
@@ -1291,6 +1292,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
                           onDragOver={(e) => onChipDragOver(e, cmd)}
                           onDrop={(e) => onChipDrop(e, cmd, band)}
                           onDragEnd={endDrag}
+                          compact={compact}
                         />
                       )
                     })}
@@ -1371,6 +1373,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         style={{ background: 'var(--surface-chrome)', borderColor: 'var(--border-subtle)' }}
         data-testid="command-row"
         data-overflow={overflowMode}
+        data-compact={compact ? '' : undefined}
       >
         {/* Add — far left, prominent (owner). Click adds a command; the caret
             offers the rest. Not on the Ask session (#465): its bar carries no
