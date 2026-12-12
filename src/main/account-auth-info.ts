@@ -144,6 +144,22 @@ function authInfoOf(profiles: readonly AccountProfile[], quiet: boolean): Profil
 }
 
 /**
+ * PURE (the sign-in guard, owner 12 Dec 2026): has a sign-in on this
+ * computer ended as another account than the one it was meant for? The
+ * intended account is the profile's label (`label`, its accountEmail as it
+ * stood before the sign-in); `signedInAs` is what the profile's own home now
+ * says. A profile with no label yet (a new account being set up) has no
+ * intended account, so nothing differs; and with no identity read there is
+ * nothing to compare. Compared as canonical addresses (case and the
+ * provider's own spelling rules), as the duplicate check compares them.
+ */
+export function signedInAsOther(label: string | null | undefined, signedInAs: string | null | undefined): boolean {
+  if (typeof label !== 'string' || !label.trim()) return false
+  if (typeof signedInAs !== 'string' || !signedInAs.trim()) return false
+  return canonicaliseEmail(label) !== canonicaliseEmail(signedInAs)
+}
+
+/**
  * Why a profile must be signed in again although it holds a sign-in, from the
  * cross-check above (nubbymong/aicc_planning#444). It stops the Account usage
  * page reading the account, so it is narrower than the panel's duplicate

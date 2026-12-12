@@ -58,7 +58,11 @@ vi.mock('../../../src/main/claude-account-identity', () => ({
   detectedNewAccountEmail: vi.fn(),
 }))
 vi.mock('../../../src/main/usage/account-usage', () => ({ allAccountsUsageNow: vi.fn(), streamAccountsUsageNow: vi.fn(), accountUsageNow: vi.fn(), forgetAccountUsage: (id: string) => { h.removal.push(`usage:${id}`) } }))
-vi.mock('../../../src/main/account-auth-info', () => ({ readAllProfileAuthInfo: vi.fn(() => []) }))
+vi.mock('../../../src/main/account-auth-info', async () => {
+  // The real identity rule (the sign-in guard), so a change to it is seen here.
+  const real = await vi.importActual<typeof import('../../../src/main/account-auth-info')>('../../../src/main/account-auth-info')
+  return { readAllProfileAuthInfo: vi.fn(() => []), signedInAsOther: real.signedInAsOther }
+})
 vi.mock('../../../src/main/account-web/artifacts', () => ({ closeArtifacts: (id: string) => { h.removal.push(`artifacts:${id}`) } }))
 vi.mock('../../../src/main/account-web/account-pane', () => ({ closeAccountPanesForProfile: (id: string) => { h.removal.push(`panes:${id}`) } }))
 vi.mock('../../../src/main/account-web/sign-in', () => ({ clearWebSession: async (id: string) => { h.removal.push(`clear:${id}`) } }))
@@ -120,6 +124,29 @@ describe('the identity refresh (asked by a poll) with a list that cannot be read
     h.refuse = Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' })
     expect(() => invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })).toThrow(/ENOSPC/)
     expect(h.warn).toEqual([])
+  })
+})
+
+// The sign-in guard (owner, 12 Dec 2026): a sign-in on this computer that
+// ends as another account than the account's label keeps the label (the
+// account it is for), backs nothing up over the account's own copy, and says
+// so; the card then reads Other account (wrong-account). An account with no
+// label yet (a new one) is named by its sign-in, as before.
+describe('the identity refresh after a sign-in as another account', () => {
+  it('keeps the label, backs nothing up, answers otherAccount, and logs the id only', () => {
+    h.store = [{ id: 'work', name: 'Work', accountEmail: 'work@example.com', createdAt: 1 }]
+    expect(invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })).toEqual({ ok: true, email: 'me@example.com', otherAccount: true, configDir: '/profiles/work' })
+    expect(h.upserts).toEqual([])
+    expect(h.backups).toEqual([])
+    expect(h.warn).toHaveLength(1)
+    expect(h.warn[0]).toContain('work')
+    expect(h.warn[0]).not.toContain('@')
+  })
+
+  it('the same account (any case): saved and backed up as before', () => {
+    h.store = [{ id: 'work', name: 'Work', accountEmail: 'ME@Example.com', createdAt: 1 }]
+    expect(invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })).toEqual({ ok: true, email: 'me@example.com', configDir: '/profiles/work' })
+    expect(h.backups).toEqual(['work'])
   })
 })
 

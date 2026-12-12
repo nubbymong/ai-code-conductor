@@ -126,6 +126,56 @@ describe('useReauthAccount completion', () => {
   })
 })
 
+// The sign-in guard (owner, 12 Dec 2026): a sign-in on this computer that
+// ends as another account is caught at once. Main keeps the account's label
+// and answers otherAccount; the poll then asks for the account's card again
+// at once (onDone: the card reads Other account with Sign in), says so in the
+// tab in one word, keeps the tab a sign-in tab, and keeps watching from that
+// sign-in, so a /login as the right account still completes it.
+describe('a sign-in that ends as another account', () => {
+  let unmount: (() => void) | undefined
+  beforeEach(() => {
+    vi.useFakeTimers()
+    useSessionStore.setState({ sessions: [], activeSessionId: null, isRestoring: false } as never)
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-aaa111', name: 'Work', accountEmail: 'work@corp.com', createdAt: 1 }] } as never)
+    refreshIdentityMock.mockReset()
+    credentialStampMock.mockReset()
+    api.accountProfiles.credentialStamp = credentialStampMock
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.com', configDir: '/p/work' })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '100:50', signedIn: true })
+  })
+  afterEach(() => { unmount?.(); unmount = undefined; vi.useRealTimers() })
+
+  it('reads the card again at once, says Other account in the tab, and keeps the tab a sign-in tab', async () => {
+    const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    // /login rewrote the credentials, as another account.
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'other@corp.com', configDir: '/p/work', otherAccount: true })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true })
+    await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(session()?.needsLogin).toBe(true)
+    expect(session()?.label).not.toBe('other@corp.com')
+    expect(usePasteHintStore.getState().notices['reauth-session']?.text).toBe('Other account')
+
+    // Nothing new: no second read of the card.
+    await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
+
+    // A /login as the right account completes it as usual.
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.com', configDir: '/p/work' })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '300:70', signedIn: true })
+    await tick()
+    expect(session()?.needsLogin).toBe(false)
+    expect(session()?.label).toBe('work@corp.com')
+    expect(onDone).toHaveBeenCalledTimes(2)
+  })
+})
+
 // nubbymong/aicc_planning#444: the tab is a re-auth of an existing account, so
 // its banner says so (signInAgain), not "Setting up a new account".
 describe('a re-auth tab is marked as one', () => {

@@ -13,7 +13,7 @@ import { getAccountIdentity, getDefaultAccountEmail, getWatchedProfileId, isProf
 import { profileConsumerCount } from '../profile-consumers'
 import { appWindowSender } from './trusted-sender'
 import { allAccountsUsageNow, streamAccountsUsageNow, accountUsageNow, knownUsageLabels, lastKnownUsage, claudeAccountDataAllowed, forgetAccountUsage } from '../usage/account-usage'
-import { readAllProfileAuthInfo } from '../account-auth-info'
+import { readAllProfileAuthInfo, signedInAsOther } from '../account-auth-info'
 import { logError, logWarn } from '../debug-logger'
 import { clearWebSession } from '../account-web/sign-in'
 import { removeWebSession } from '../account-web/session-store'
@@ -324,6 +324,21 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
     if (!p || !isValidProfileId(p.id)) return { ok: false, email: null }
     const email = readProfileAccountEmail(p.id)
     let saved = true
+    // The sign-in guard (owner, 12 Dec 2026): a sign-in on this computer is
+    // checked against the account it was meant for as soon as it ends. An
+    // account that already has a label and is now signed in as someone else
+    // keeps its label (the account it is for), and its home is not backed up
+    // over its own good copy: the label and the home then differ, so the
+    // card reads Other account with Sign in (signInProblemOf, wrong-account)
+    // and no reading is filed for it. The answer says so, by id only.
+    if (email) {
+      let label: string | undefined
+      try { label = profilesForEdit().find((x) => x.id === p.id)?.accountEmail } catch { label = undefined }
+      if (signedInAsOther(label, email)) {
+        logWarn(`[account-profiles] refreshIdentity for ${p.id}: signed in as another account than its label; the label is kept`)
+        return { ok: true, email, otherAccount: true as const, configDir: getProfileConfigDir(p.id) }
+      }
+    }
     if (email) {
       // A poll asks this every few seconds while a sign-in is open, and it
       // stops at the first email it is given. So when the accounts list cannot

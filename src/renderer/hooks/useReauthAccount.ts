@@ -6,6 +6,9 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { resolveAccountName } from '../../shared/account-chip-color'
 import type { AccountProfile } from '../../shared/account-types'
 import type { UsageSignInProblem } from '../../shared/usage-types'
+import { usePasteHintStore } from '../stores/pasteHintStore'
+import { TOAST_MS } from '../lib/tab-toast-words'
+import { OTHER_ACCOUNT_WORD } from '../components/accounts/words'
 
 // Re-auth of an EXISTING account (its stored token expired). Same mechanism as
 // useAddAccount — open a shell-only login session pinned to the profile and
@@ -46,7 +49,20 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
         const now = await stampApi(profileId)
         pending = !now || !now.signedIn || baseline === undefined || now.stamp === baseline
       }
-      if (res && res.email && !pending) {
+      // The sign-in guard (owner, 12 Dec 2026): the sign-in ended as another
+      // account than this one. Main kept the account's label, so its card
+      // reads Other account with Sign in once it is read again, which is
+      // done now (onDone), not at the next background read; the tab says so
+      // in one word. The tab stays a sign-in tab and the watch goes on from
+      // this sign-in: a /login as the right account completes it as usual.
+      if (res && res.email && !pending && res.otherAccount === true) {
+        usePasteHintStore.getState().notify(sessionId, { text: OTHER_ACCOUNT_WORD, tone: 'needs', ms: TOAST_MS.paste })
+        try { onDone() } catch { /* callback must not break the poll */ }
+        // An older preload with no stamp cannot tell the next sign-in from
+        // this one: the watch ends here, as it would have.
+        if (!stampApi) { clearInterval(timer); return }
+        try { const again = await stampApi(profileId); baseline = again ? again.stamp : baseline } catch { /* keep the old baseline */ }
+      } else if (res && res.email && !pending) {
         clearInterval(timer)
         await useAccountProfilesStore.getState().hydrate()
         useSessionStore.getState().updateSession(sessionId, { needsLogin: false, label: res.email })
