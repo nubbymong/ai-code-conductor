@@ -10,7 +10,7 @@
 // last showed, and main's last known figures (accountUsage.lastKnown: kept
 // in main, no network, no credential read), read once as the overlay opens.
 // Nothing is read while it is closed.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SentinelHarnessRecord, SentinelProvider } from '../../../shared/sentinel-types'
 import { sentinelAccountUsable, sentinelPickOrder } from '../../../shared/sentinel-account-pick'
 import { isAccountFailure } from '../../../shared/sentinel-result'
@@ -93,7 +93,9 @@ async function readKnown(): Promise<Record<string, AccountUsage> | null> {
 }
 
 /** The page's lines, while `enabled` (the overlay open): main's last known
- *  figures are read once each time it turns on. */
+ *  figures are read once each time it turns on. Once it shuts, the lines last
+ *  drawn are held until the overlay is gone, so the Account line and an offer
+ *  stay through the closing fade and no row changes height. */
 export function useSentinelLedger(enabled: boolean): LedgerItem[] {
   const claudeOff = useClaudeOff()
   const profiles = useAccountProfilesStore((s) => s.profiles)
@@ -106,8 +108,9 @@ export function useSentinelLedger(enabled: boolean): LedgerItem[] {
     void readKnown().then((k) => { if (alive && k) setKnown(k) })
     return () => { alive = false }
   }, [enabled])
-  return useMemo(() => {
-    if (!enabled) return []
+  const held = useRef<LedgerItem[]>([])
+  const live = useMemo(() => {
+    if (!enabled) return null
     const shown = accountsPageShown()
     const data: AccountsPageData = {
       now: Date.now(),
@@ -119,4 +122,6 @@ export function useSentinelLedger(enabled: boolean): LedgerItem[] {
     }
     return ledgerItems(data)
   }, [enabled, claudeOff, profiles, colourOverrides, snapshot, known])
+  if (live) held.current = live
+  return live ?? held.current
 }
