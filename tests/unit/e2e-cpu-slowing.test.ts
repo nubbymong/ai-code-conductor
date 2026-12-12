@@ -20,20 +20,49 @@
  *  - the spec's source: it asks the helper, no longer holds its own half-rate
  *    check, and runs a part's presses at the rate the search found.
  *
+ * Lane SNAPD12B (the same beta): run 48962568028 (windows-2025, 08bc61b3e) read
+ * 4.46 times at rate 4 and 27.02 at rate 20, and the fifth press at the 20 got
+ * no overlay page within the fixed 10 s (the four before it took 0.69 to 1.15 s),
+ * the parents passing. So:
+ *
+ *  - a wait a slowed page must meet is the base wait times the slowing that part
+ *    reached over 10 (never under 1, at most 6): scaledWaitMs, with the factors
+ *    on record (4.41, 4.46, 26.73, 27.02) and the cap;
+ *  - the search does not keep an overshoot: an accepted rate whose factor is above
+ *    2 times the target is stepped back once (divided by 1.5) and the lower rate
+ *    is kept only if it still reaches 0.8 of the target.
+ *
+ * Its review round: that run's red said only "Expected 1, Received 0", and three
+ * causes give it (an overlay late, a press main gave to the previous Snap, a press
+ * main never saw). So a red overlay wait now says which, from main's own lines
+ * since the press and a look after the wait (overlayWaitOutcome, overlayWaitLine),
+ * with main's lines in the shapes src/main/snap/engine.ts, overlay.ts and
+ * screenshot-capture.ts write them; and the spec's source: pressNew's two waits
+ * are wrapped, their bounds unchanged, the evidence goes to the readings under
+ * the press's label and into D12's log line.
+ *
  * Touches no file but the spec it reads: every reading here is made in memory.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import {
-  SLOWING_CEILING, SLOWING_RAISE, SLOWING_REACH, medianMs, nextSlowing, slowingCeiling, slowingFactor, slowingNeeded, unreachedLine,
-  type SlowingDecision, type SlowingTry,
+  RED_WAIT_LOOK_ON_MS, SLOWING_CEILING, SLOWING_OVERSHOOT, SLOWING_RAISE, SLOWING_REACH, SLOWING_STEP_BACK, WAIT_SCALE_CAP, WAIT_SCALE_FROM,
+  isFallbackLine, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, scaledWaitMs, slowingCeiling, slowingFactor, slowingNeeded,
+  slowingOvershoot, slowingStepBack, unreachedLine,
+  type RedOverlayWait, type SlowingDecision, type SlowingTry,
 } from '../e2e/helpers/cpu-slowing'
 
 /** Run 48932433404's D12 line: the loop's time at rate 1 and at each rate asked. */
 const RUN_48932433404 = { atOneMs: 89, atRateMs: { 4: 409, 20: 810 } }
 /** The 2026-11 readings (run 45349991502): the slowing read at rates 4 and 20. */
 const RUN_45349991502 = { 4: 4.4, 20: 25 }
+/** Run 48962568028's D12 line (the run whose fifth press at the 20 got no overlay page in 10 s): the slowing read at rates 4 and 20. */
+const RUN_48962568028 = { 4: 4.46, 20: 27.02 }
+/** The slowing read in the runs of the parent tips, which passed: at rates 4 and 20. */
+const PARENT_RUNS = { 4: 4.41, 20: 26.73 }
+/** The wait the spec's overlay waits start from (OVERLAY_MS). */
+const BASE_MS = 10_000
 
 /** The check D12 held before this lane (at least half the rate), as the spec had it. */
 const oldCheckRefuses = (s: { rate: number; atOneMs: number; atRateMs: number }) => s.atRateMs * 2 < s.atOneMs * s.rate
@@ -65,6 +94,74 @@ describe('the numbers', () => {
     expect(slowingNeeded(20)).toBeCloseTo(16)
     expect(slowingCeiling(4)).toBe(12)
     expect(slowingCeiling(20)).toBe(60)
+  })
+  it('call a factor above 2 times the target an overshoot, step it back by 1.5, and scale a wait from 10 times, to at most 6 times', () => {
+    expect(SLOWING_OVERSHOOT).toBe(2)
+    expect(SLOWING_STEP_BACK).toBe(1.5)
+    expect(slowingOvershoot(4)).toBe(8)
+    expect(slowingOvershoot(20)).toBe(40)
+    expect(slowingStepBack(20)).toBe(13)
+    expect(slowingStepBack(30)).toBe(20)
+    expect(slowingStepBack(4)).toBe(3)
+    expect(slowingStepBack(1)).toBe(1)
+    expect(WAIT_SCALE_FROM).toBe(10)
+    expect(WAIT_SCALE_CAP).toBe(6)
+  })
+})
+
+describe('scaledWaitMs: a wait the slowed page must meet', () => {
+  it('keeps the base wait for a page that is not slowed, or slowed no more than 10 times', () => {
+    expect(scaledWaitMs(BASE_MS, 1)).toBe(BASE_MS)
+    expect(scaledWaitMs(BASE_MS, 0.5)).toBe(BASE_MS)
+    expect(scaledWaitMs(BASE_MS, 4.41)).toBe(BASE_MS)
+    expect(scaledWaitMs(BASE_MS, RUN_48962568028[4])).toBe(BASE_MS)
+    expect(scaledWaitMs(BASE_MS, 10)).toBe(BASE_MS)
+  })
+
+  it('grows with the factor that part reached: 26.73 and 27.02 times give 26.73 s and 27.02 s', () => {
+    expect(scaledWaitMs(BASE_MS, PARENT_RUNS[20])).toBe(26_730)
+    expect(scaledWaitMs(BASE_MS, RUN_48962568028[20])).toBe(27_020)
+    expect(scaledWaitMs(BASE_MS, 25)).toBe(25_000)
+  })
+
+  it('is over the 10 s that run 48962568028\'s fifth press at the 20 ran out, by the factor it read', () => {
+    expect(scaledWaitMs(BASE_MS, RUN_48962568028[20])).toBeGreaterThan(2.7 * BASE_MS)
+  })
+
+  it('stops at 6 times the base wait, from 60 times on', () => {
+    expect(scaledWaitMs(BASE_MS, 59.99)).toBe(59_990)
+    expect(scaledWaitMs(BASE_MS, 60)).toBe(60_000)
+    expect(scaledWaitMs(BASE_MS, 61)).toBe(60_000)
+    expect(scaledWaitMs(BASE_MS, 1000)).toBe(60_000)
+    expect(scaledWaitMs(BASE_MS, slowingCeiling(20))).toBe(WAIT_SCALE_CAP * BASE_MS)
+  })
+
+  it('scales whatever base it is given', () => {
+    expect(scaledWaitMs(5_000, RUN_48962568028[20])).toBe(13_510)
+    expect(scaledWaitMs(5_000, 1000)).toBe(30_000)
+    expect(scaledWaitMs(5_000, 4.41)).toBe(5_000)
+  })
+
+  it('keeps the base wait when the factor is not a number (that part fails the run by name)', () => {
+    expect(scaledWaitMs(BASE_MS, Number.NaN)).toBe(BASE_MS)
+    expect(scaledWaitMs(BASE_MS, Number.POSITIVE_INFINITY)).toBe(BASE_MS)
+  })
+
+  it('is never under the base wait nor over 6 times it, and never falls as the factor rises', () => {
+    let last = 0
+    for (let factor = 0; factor <= 200; factor += 0.25) {
+      const ms = scaledWaitMs(BASE_MS, factor)
+      expect(ms).toBeGreaterThanOrEqual(BASE_MS)
+      expect(ms).toBeLessThanOrEqual(WAIT_SCALE_CAP * BASE_MS)
+      expect(ms).toBeGreaterThanOrEqual(last)
+      last = ms
+    }
+  })
+
+  it('is a whole number of ms', () => {
+    for (const factor of [4.41, 4.46, 11.111, 26.73, 27.02, 33.333]) {
+      expect(Number.isInteger(scaledWaitMs(BASE_MS, factor))).toBe(true)
+    }
   })
 })
 
@@ -140,6 +237,97 @@ describe('run 48932433404 (89 ms at rate 1; 409 ms at 4, 810 ms at 20), the read
 describe('the 2026-11 readings (4.4 times at rate 4, 25 at rate 20): accepted at the first rate', () => {
   it.each([[4, RUN_45349991502[4]], [20, RUN_45349991502[20]]])('target %i read %f times', (target, factor) => {
     expect(search(target, () => factor)).toEqual({ rates: [target], end: { kind: 'reached', rate: target, factor } })
+  })
+})
+
+describe('run 48962568028 (4.46 times at rate 4, 27.02 at rate 20) and the parents\' runs (4.41 and 26.73): accepted at the first rate, not stepped back', () => {
+  it.each([
+    [4, RUN_48962568028[4]], [20, RUN_48962568028[20]], [4, PARENT_RUNS[4]], [20, PARENT_RUNS[20]],
+  ])('target %i read %f times', (target, factor) => {
+    expect(factor).toBeLessThanOrEqual(slowingOvershoot(target))
+    expect(search(target, () => factor)).toEqual({ rates: [target], end: { kind: 'reached', rate: target, factor } })
+  })
+})
+
+describe('the overshoot: an accepted rate above 2 times the target is stepped back once', () => {
+  it('leaves exactly 2 times the target as it is, and steps back from just over it', () => {
+    expect(nextSlowing(20, [{ rate: 20, factor: 40 }])).toEqual({ kind: 'reached', rate: 20, factor: 40 })
+    expect(nextSlowing(20, [{ rate: 20, factor: 40.01 }])).toEqual({ kind: 'try', rate: 13 })
+    expect(nextSlowing(4, [{ rate: 4, factor: 8 }])).toEqual({ kind: 'reached', rate: 4, factor: 8 })
+    expect(nextSlowing(4, [{ rate: 4, factor: 8.01 }])).toEqual({ kind: 'try', rate: 3 })
+  })
+
+  it('keeps the lower rate when it still reaches 0.8 of the target', () => {
+    // A page that slows 2.25 times the rate: 45 times at 20, 29.25 at 13.
+    const { rates, end } = search(20, (rate) => rate * 2.25)
+    expect(rates).toEqual([20, 13])
+    expect(end).toEqual({ kind: 'reached', rate: 13, factor: 29.25 })
+  })
+
+  it('keeps the lower rate at exactly 0.8 of the target', () => {
+    const { end } = search(20, (rate) => (rate >= 20 ? 45 : 16))
+    expect(end).toEqual({ kind: 'reached', rate: 13, factor: 16 })
+  })
+
+  it('keeps the rate that overshot when the lower rate no longer reaches 0.8 of the target', () => {
+    const { rates, end } = search(20, (rate) => (rate >= 20 ? 45 : 15.99))
+    expect(rates).toEqual([20, 13])
+    expect(end).toEqual({ kind: 'reached', rate: 20, factor: 45 })
+  })
+
+  it('keeps the rate that overshot when the lower reading is not a number', () => {
+    const { end } = search(20, (rate) => (rate >= 20 ? 45 : Number.NaN))
+    expect(end).toEqual({ kind: 'reached', rate: 20, factor: 45 })
+  })
+
+  it('steps back once, not again, though the lower rate still overshoots', () => {
+    const { rates, end } = search(20, () => 100)
+    expect(rates).toEqual([20, 13])
+    expect(end).toEqual({ kind: 'reached', rate: 13, factor: 100 })
+  })
+
+  it('applies to the 4 as to the 20 (9 times at rate 4 steps back to 3)', () => {
+    expect(search(4, (rate) => rate * 2.25).rates).toEqual([4, 3])
+    expect(search(4, (rate) => rate * 2.25).end).toEqual({ kind: 'reached', rate: 3, factor: 6.75 })
+  })
+
+  it('applies to a rate that was raised to, and keeps the one that reached when the step back falls short', () => {
+    // 20 -> 30 -> 45 -> 60 (the ceiling): 50 times at 60, over the 40; 40 is read next and falls short.
+    const { rates, end } = search(20, (rate) => (rate >= 60 ? 50 : 5))
+    expect(rates).toEqual([20, 30, 45, 60, 40])
+    expect(end).toEqual({ kind: 'reached', rate: 60, factor: 50 })
+  })
+
+  it('does not read again a rate it has already read short (30 stepped back is 20, read at 9)', () => {
+    const { rates, end } = search(20, (rate) => (rate >= 30 ? 45 : 9))
+    expect(rates).toEqual([20, 30])
+    expect(end).toEqual({ kind: 'reached', rate: 30, factor: 45 })
+  })
+
+  it('does not step back from a rate that has no lower rate (rate 1)', () => {
+    expect(nextSlowing(0.5, [{ rate: 1, factor: 1.5 }])).toEqual({ kind: 'reached', rate: 1, factor: 1.5 })
+  })
+
+  it('never asks for a rate above 3 times the target, ends within 6 readings, and never keeps a rate above the first that reached', () => {
+    for (const target of [4, 20]) {
+      for (let k = 0.2; k <= 4; k += 0.2) {
+        const { rates, end } = search(target, (rate) => rate * k)
+        expect(Math.max(...rates)).toBeLessThanOrEqual(slowingCeiling(target))
+        expect(rates.length).toBeLessThanOrEqual(6)
+        if (end.kind === 'reached') {
+          expect(end.factor).toBeGreaterThanOrEqual(slowingNeeded(target))
+          const first = rates.find((rate) => rate * k >= slowingNeeded(target))!
+          expect(end.rate).toBeLessThanOrEqual(first)
+        }
+      }
+    }
+  })
+
+  it('does not change the readings it is given', () => {
+    const tried: SlowingTry[] = [{ rate: 20, factor: 45 }]
+    const before = JSON.stringify(tried)
+    nextSlowing(20, tried)
+    expect(JSON.stringify(tried)).toBe(before)
   })
 })
 
@@ -238,12 +426,252 @@ describe('the spec uses it', () => {
     expect(spec).not.toContain('at least half of each rate')
   })
   it('reads each slowed part through the search and fails the unreached ones by name', () => {
-    expect(d12).toContain('await readSlowing(target, cpu.set)')
+    expect(d12).toContain('await readSlowing(target, cpu.set, OVERLAY_MS)')
     expect(d12).toMatch(/slowing\.filter\(\(s\) => !s\.reached\)\.map\(unreachedLine\)/)
   })
   it('presses at the rate the search found, labelled by the target', () => {
     expect(d12).toContain('rate = slowed.rate')
     expect(d12).toContain("`x${target}`")
     expect(d12).toContain('answerWith, rate, copy, cpu.set')
+  })
+})
+
+describe('the spec scales the waits of a slowed page, and only those', () => {
+  const spec = fs.readFileSync(path.resolve(__dirname, '../e2e/snap-windows.spec.ts'), 'utf8').replace(/\r\n/g, '\n')
+  const between = (from: string, to: string): string => {
+    const a = spec.indexOf(from)
+    const b = spec.indexOf(to, a + 1)
+    expect(a, from).toBeGreaterThanOrEqual(0)
+    expect(b, to).toBeGreaterThan(a)
+    return spec.slice(a, b)
+  }
+  const d12 = spec.slice(spec.indexOf("test('D12 MENU OUT OF THE PICTURE"))
+  const pressNew = between('async function pressNew(', '/** An action that answers the overlay.')
+  const readSlowing = between('async function readSlowing(', '/** A saved picture\'s box')
+  const pressReading = between('async function pressReadingMenu(', '/** E2E_HEADLESS')
+
+  it('imports the rule from the helper', () => {
+    expect(spec).toMatch(/import \{[^}]*\bscaledWaitMs\b[^}]*\} from '\.\/helpers\/cpu-slowing'/)
+  })
+
+  it('gives the overlay waits of pressNew a wait of the press\'s own, OVERLAY_MS when none is given', () => {
+    expect(pressNew).toContain('waitMs?: number')
+    expect(pressNew).toContain('const waitMs = opts.waitMs ?? OVERLAY_MS')
+    expect(pressNew.match(/timeout: waitMs/g)).toHaveLength(2)
+    expect(pressNew).not.toContain('timeout: OVERLAY_MS')
+  })
+
+  it('keeps pressNew\'s other waits as they were', () => {
+    expect(pressNew).toContain('toBeEnabled({ timeout: CANCEL_MS })')
+  })
+
+  it('has the search record the scaled wait of its part, from the factor it reached', () => {
+    expect(readSlowing).toContain('baseWaitMs: number')
+    expect(readSlowing).toMatch(/waitMs: scaledWaitMs\(baseWaitMs, factor\)/)
+  })
+
+  it('keeps the rate and factor the search reached (the step back, when it held), not the last one tried', () => {
+    expect(readSlowing).toMatch(/const kept = step\.kind === 'reached' \? step : last/)
+    expect(readSlowing).toMatch(/rate: kept\.rate/)
+    expect(readSlowing).toMatch(/atRateMs: Math\.round\(atRate\.get\(kept\.rate\) \?\? atOneMs\)/)
+  })
+
+  it('hands a part\'s scaled wait to its presses, and the control (not slowed) the base wait', () => {
+    expect(d12).toContain('let waitMs = OVERLAY_MS')
+    expect(d12).toContain('waitMs = slowed.waitMs')
+    expect(d12).toContain('answerWith, rate, copy, cpu.set, waitMs')
+    expect(pressReading).toContain('copy: boolean, cpu: (rate: number) => Promise<void>, waitMs: number')
+    expect(pressReading).toMatch(/pressNew\(\{\s*prefix: 'menu',\s*waitMs,/)
+  })
+
+  it('passes a wait to pressNew from D12\'s press only', () => {
+    expect(spec.match(/pressNew\(\{[^}]*\bwaitMs\b/g)).toHaveLength(1)
+  })
+
+  it('leaves every other wait in the spec as it was (OVERLAY_MS, CANCEL_MS, TAB_MS, LAUNCH_MS and PRESS_TEST_MS are still the same numbers)', () => {
+    for (const [name, ms] of [['LAUNCH_MS', '30_000'], ['TAB_MS', '30_000'], ['OVERLAY_MS', '10_000'], ['CANCEL_MS', '5_000'], ['PRESS_TEST_MS', '30_000']] as const) {
+      expect(spec).toContain(`const ${name} = ${ms}`)
+    }
+  })
+})
+
+/** Main's lines about a press, in the shapes src/main/snap/engine.ts, overlay.ts and screenshot-capture.ts write them. */
+const MAIN = {
+  ready: '[snap] overlay pages ready on 1 display(s) in 145 ms',
+  readyLate: '[snap] overlay pages ready on 1 display(s) in 13050 ms',
+  helperLate: '[snap] new engine: no answer from the helper in time; it was ended; the helper took 2004 ms; the previous Snap takes this press',
+  helperNoStart: '[snap] new engine: the helper could not start (spawn EPERM); the helper took 3 ms; the previous Snap takes this press',
+  overlayFailed: '[snap] new engine: the overlay failed (no-ready); the helper took 61 ms; display 1 1024x768 at 100% (primary); the previous Snap takes this press',
+  thrown: '[snap] new engine: an error (TypeError); the previous Snap takes this press',
+  previousLoaded: '[snap] previous engine: loaded; it takes this press',
+  previousNotLoaded: '[snap] previous engine: its package could not be loaded (Error MODULE_NOT_FOUND); nothing captured',
+  noDesktop: '[snap] new engine: no desktop to capture (exit 3); the helper took 50 ms; nothing captured',
+  captureFailed: '[screenshot] capture failed (TypeError); nothing captured',
+  answered: '[snap] new engine: a rectangle of display 1, 161x66; the helper took 61 ms; display 1 1024x768 at 100% (primary)',
+}
+/** Lines from main that say nothing about a press of Snap. */
+const NOT_SNAP = ['[pty] Spawning PTY for session s1', '[paste] s1: Snap: typed the key', '[snap-e2e] not main\'s', '[snapshot] something else']
+
+describe('overlayWaitOutcome: what a red overlay wait came to, from main\'s lines since the press and the look after the wait', () => {
+  it('looks on 5 s after the wait', () => {
+    expect(RED_WAIT_LOOK_ON_MS).toBe(5_000)
+  })
+
+  it.each([
+    ['the helper ran out its 2 s bound', MAIN.helperLate],
+    ['the helper could not start', MAIN.helperNoStart],
+    ['the overlay failed (its pages not ready in their own bound)', MAIN.overlayFailed],
+    ['the new engine threw', MAIN.thrown],
+    ['the previous engine took it', MAIN.previousLoaded],
+    ['the previous engine could not load', MAIN.previousNotLoaded],
+  ])('fallback: %s', (_why, line) => {
+    expect(isFallbackLine(line)).toBe(true)
+    expect(overlayWaitOutcome([line], null)).toBe('fallback')
+  })
+
+  it('fallback over everything else: no longer wait can help a press main gave the previous Snap', () => {
+    expect(overlayWaitOutcome([MAIN.ready, MAIN.helperLate], null)).toBe('fallback')
+    expect(overlayWaitOutcome([MAIN.helperLate], 1200)).toBe('fallback')
+    expect(overlayWaitOutcome([MAIN.captureFailed, MAIN.thrown], null)).toBe('fallback')
+  })
+
+  it('no other line is a fallback line', () => {
+    for (const line of [MAIN.ready, MAIN.readyLate, MAIN.noDesktop, MAIN.captureFailed, MAIN.answered, ...NOT_SNAP]) expect(isFallbackLine(line), line).toBe(false)
+  })
+
+  it('late: the overlay was up in the look after the wait, with or without main\'s ready line read', () => {
+    expect(overlayWaitOutcome([MAIN.readyLate], 3120)).toBe('late')
+    expect(overlayWaitOutcome([], 0)).toBe('late')
+    expect(overlayWaitOutcome(NOT_SNAP, 40)).toBe('late')
+  })
+
+  it('unseen: main says its pages were ready, and the test did not see them up', () => {
+    expect(overlayWaitOutcome([MAIN.ready], null)).toBe('unseen')
+    expect(overlayWaitOutcome([...NOT_SNAP, MAIN.ready], null)).toBe('unseen')
+  })
+
+  it('other: main said something else about the press', () => {
+    expect(overlayWaitOutcome([MAIN.noDesktop], null)).toBe('other')
+    expect(overlayWaitOutcome([MAIN.captureFailed], null)).toBe('other')
+    expect(overlayWaitOutcome([MAIN.answered], null)).toBe('other')
+  })
+
+  it('lost: main wrote no [snap] or [screenshot] line since the press (run 48962568028\'s red cannot be told from this, nor from late or fallback, by its message alone)', () => {
+    expect(overlayWaitOutcome([], null)).toBe('lost')
+    expect(overlayWaitOutcome(NOT_SNAP, null)).toBe('lost')
+  })
+})
+
+describe('overlayWaitLine: the first line of a red overlay wait\'s error', () => {
+  const red = (over: Partial<RedOverlayWait>): RedOverlayWait => ({
+    label: 'x20-rectangle-3', stage: 'pages', waitMs: 27_020, waitedMs: 27_034, lookOnMs: RED_WAIT_LOOK_ON_MS, seenAfterMs: null, lines: [], ...over,
+  })
+
+  it('lost: names the press, the wait it had and the time it waited, and that main said nothing in the look either', () => {
+    expect(overlayWaitLine(red({}))).toBe(
+      'x20-rectangle-3: no overlay page for each display within 27020 ms (waited 27034 ms): lost, main wrote no [snap] or [screenshot] line since the press, nor in the 5000 ms after the wait',
+    )
+    expect(overlayWaitLine(red({ lines: NOT_SNAP }))).toMatch(/: lost, /)
+  })
+
+  it('fallback: quotes main\'s line, which says why and how long the helper took', () => {
+    expect(overlayWaitLine(red({ lines: [MAIN.helperLate] }))).toBe(
+      `x20-rectangle-3: no overlay page for each display within 27020 ms (waited 27034 ms): fallback, main gave the press to the previous Snap (no longer wait helps): ${MAIN.helperLate}`,
+    )
+  })
+
+  it('late: says how long after the wait the overlay was up, and main\'s own time when it was read', () => {
+    expect(overlayWaitLine(red({ waitMs: 10_000, waitedMs: 10_012, seenAfterMs: 3120, lines: [MAIN.readyLate] }))).toBe(
+      `x20-rectangle-3: no overlay page for each display within 10000 ms (waited 10012 ms): late, the overlay was up 3120 ms after the wait; main: ${MAIN.readyLate}`,
+    )
+    expect(overlayWaitLine(red({ seenAfterMs: 0 }))).toMatch(/: late, the overlay was up 0 ms after the wait$/)
+  })
+
+  it('unseen: quotes main\'s ready line', () => {
+    expect(overlayWaitLine(red({ lines: [MAIN.ready] }))).toBe(
+      `x20-rectangle-3: no overlay page for each display within 27020 ms (waited 27034 ms): unseen, main says its pages were ready and the test did not see them up in the 5000 ms after the wait: ${MAIN.ready}`,
+    )
+  })
+
+  it('other: quotes what main said about the press, and only that', () => {
+    expect(overlayWaitLine(red({ lines: [NOT_SNAP[0], MAIN.noDesktop, MAIN.captureFailed] }))).toBe(
+      `x20-rectangle-3: no overlay page for each display within 27020 ms (waited 27034 ms): other, main: ${MAIN.noDesktop} | ${MAIN.captureFailed}`,
+    )
+  })
+
+  it('names the picture wait when the pages came and a picture did not', () => {
+    expect(overlayWaitLine(red({ stage: 'pictures' }))).toMatch(/^x20-rectangle-3: an overlay page without its picture within 27020 ms \(waited 27034 ms\): lost, /)
+  })
+})
+
+describe('the spec says what a red overlay wait came to, and its waits keep their bounds', () => {
+  const spec = fs.readFileSync(path.resolve(__dirname, '../e2e/snap-windows.spec.ts'), 'utf8').replace(/\r\n/g, '\n')
+  // Read inside each case, so a part the spec lacks fails that case, not the file.
+  const between = (from: string, to: string): string => {
+    const a = spec.indexOf(from)
+    const b = spec.indexOf(to, a + 1)
+    expect(a, from).toBeGreaterThanOrEqual(0)
+    expect(b, to).toBeGreaterThan(a)
+    return spec.slice(a, b)
+  }
+  const d12 = spec.slice(spec.indexOf("test('D12 MENU OUT OF THE PICTURE"))
+  const pressNewOf = () => between('async function pressNew(', '/** An action that answers the overlay.')
+  const failedOf = () => between('async function overlayWaitFailed(', 'async function pressNew(')
+  const pressReadingOf = () => between('async function pressReadingMenu(', '/** E2E_HEADLESS')
+
+  it('imports the rule from the helper', () => {
+    expect(spec).toMatch(/import \{[^}]*\boverlayWaitLine\b[^}]*\} from '\.\/helpers\/cpu-slowing'/)
+    expect(spec).toMatch(/import \{[^}]*\bRED_WAIT_LOOK_ON_MS\b[^}]*\} from '\.\/helpers\/cpu-slowing'/)
+  })
+
+  it('wraps pressNew\'s two overlay waits, and throws what overlayWaitFailed found', () => {
+    const pressNew = pressNewOf()
+    const at = pressNew.indexOf('try {')
+    const poll = pressNew.indexOf('await expect.poll(() => overlayPages(app).length, { timeout: waitMs, intervals: [50] }).toBe(displays.length)')
+    const pictured = pressNew.indexOf("await expect(p.locator('body.pictured')).toBeAttached({ timeout: waitMs })")
+    const caught = pressNew.indexOf('} catch (err) {')
+    expect(at).toBeGreaterThan(0)
+    expect(poll).toBeGreaterThan(at)
+    expect(pictured).toBeGreaterThan(poll)
+    expect(caught).toBeGreaterThan(pictured)
+    expect(pressNew.slice(caught)).toMatch(/throw await overlayWaitFailed\(err, \{/)
+  })
+
+  it('keeps the two waits\' bounds as they were: the press\'s own wait, OVERLAY_MS when none is given', () => {
+    const pressNew = pressNewOf()
+    expect(pressNew).toContain('const waitMs = opts.waitMs ?? OVERLAY_MS')
+    expect(pressNew.match(/timeout: waitMs/g)).toHaveLength(2)
+    expect(pressNew).not.toContain('timeout: OVERLAY_MS')
+    expect(failedOf()).not.toMatch(/timeout: /)
+  })
+
+  it('reads main\'s [snap] and [screenshot] lines since the press, after a look of RED_WAIT_LOOK_ON_MS', () => {
+    const failed = failedOf()
+    expect(failed).toContain("linesSince(a.from, '[snap]')")
+    expect(failed).toContain("linesSince(a.from, '[screenshot]')")
+    expect(failed).toContain('RED_WAIT_LOOK_ON_MS')
+    expect(failed.indexOf('RED_WAIT_LOOK_ON_MS')).toBeLessThan(failed.indexOf("linesSince(a.from, '[snap]')"))
+  })
+
+  it('reads the windows Playwright knows (a previous Snap\'s window would show) and every page main holds', () => {
+    const failed = failedOf()
+    expect(failed).toContain('app.windows()')
+    expect(failed).toContain('webContents.getAllWebContents()')
+  })
+
+  it('records the evidence in the readings under the press\'s label, and throws overlayWaitLine with it and the wait\'s own error', () => {
+    const failed = failedOf()
+    expect(failed).toMatch(/readings\[named\(a\.prefix, 'overlayWaitFailure'\)\]/)
+    expect(failed).toContain('[a.label] = record')
+    expect(failed).toMatch(/new Error\(`\$\{overlayWaitLine\(/)
+  })
+
+  it('never hides the wait\'s own error: a look that fails still throws it', () => {
+    expect(failedOf()).toMatch(/catch \(look\) \{/)
+  })
+
+  it('has D12\'s press name itself, and D12\'s log line carry a red wait\'s evidence', () => {
+    expect(pressReadingOf()).toMatch(/pressNew\(\{\s*prefix: 'menu',\s*waitMs,\s*label,/)
+    expect(d12).toContain('overlayWaitFailure: readings.menuOverlayWaitFailure')
   })
 })
