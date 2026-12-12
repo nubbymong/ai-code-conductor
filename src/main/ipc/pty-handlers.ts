@@ -649,6 +649,12 @@ export const spawnOptionsSchema = z.object({
   // This launch's acknowledgement that it may use an unverified sign-in
   // (design 5.5). Per launch; Codex only.
   acknowledgeRealmOnly: z.boolean().optional(),
+  // 2.1.3-beta.37 (ADR-041 decision 8): `providerAccountId` is the provider
+  // default, named only to carry this launch's acknowledgement (the renderer's
+  // resolveLaunchAccount). A strict boolean; only `true` counts. Its one
+  // effect: the config accounts record leaves that account out. It changes
+  // nothing of the launch.
+  accountFromDefault: z.boolean().optional(),
 }).superRefine((opts, ctx) => {
   if (opts?.provider === 'codex' && !opts.codexOptions) {
     ctx.addIssue({
@@ -1206,6 +1212,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     }
     providerAccountId?: string
     acknowledgeRealmOnly?: boolean
+    /** The account named is the provider default's, for its acknowledgement
+     *  only (spawnOptionsSchema.accountFromDefault). */
+    accountFromDefault?: boolean
     /** Main-process only (see MAIN_INTERNAL_SPAWN_FIELDS): deleted from what
      *  the renderer sent and built below from the accounts service. */
     codexLaunch?: CodexLaunch
@@ -1927,10 +1936,14 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // another account than its saved tab did (picked at the restore). Read
       // only: the launch itself is not changed, and the record never stops
       // it. A terminal only tab, Ask Conductor and an SSH start note nothing
-      // here (a start through the session helper notes its own there).
+      // here (a start through the session helper notes its own there). A
+      // registry account named only as the provider default, to carry its
+      // acknowledgement (accountFromDefault), is no choice: it is left out, so
+      // the config goes on following the default (ADR-041 decision 8).
       if (!options?.ssh && options?.shellOnly !== true && options?.isAsk !== true && options?.configId && !isPartnerPtyId(sessionId)) {
         try {
-          noteConfigLaunch({ configId: options.configId, providerId: launchProvider, profileId: options.profileId, providerAccountId: options.providerAccountId, seedOnly: restoredStart, sessionId })
+          const chosenAccount = options.accountFromDefault === true ? undefined : options.providerAccountId
+          noteConfigLaunch({ configId: options.configId, providerId: launchProvider, profileId: options.profileId, providerAccountId: chosenAccount, seedOnly: restoredStart, sessionId })
         } catch { /* a launch is never stopped by the record */ }
       }
       // P3.8 round 3 (PB1): the permissions preset this run launched with,
