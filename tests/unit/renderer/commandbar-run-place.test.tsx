@@ -19,6 +19,10 @@
  *   first press, never opened-> nothing until the shell is up, then the line
  *                               once; a shell that never starts gets nothing,
  *                               and the tab's toast says so
+ *   in view, still starting  -> (review fix round) a partner on this computer
+ *                               in view but not up yet waits for its shell too
+ *   a toast on a far tab     -> (review fix round) names the partner it was
+ *                               for: the machine by its name, or This computer
  *   an unknown place         -> nothing typed anywhere
  */
 import React from 'react'
@@ -119,6 +123,8 @@ const output = (id: string, data = '$ ') => { act(() => { dataListeners.get(id)?
 const pushFlow = (id: string, state: string) => { act(() => { flowListeners.get(id)?.forEach((cb) => cb({ state })) }) }
 const writesTo = (id: string) => ptyWrite.mock.calls.filter((c) => c[0] === id).map((c) => c[1])
 const toastText = () => usePasteHintStore.getState().hints['s-1'] ?? ''
+/** The toast's where chip: the partner a Not typed was for, on a far tab. */
+const toastWhere = () => usePasteHintStore.getState().notices['s-1']?.where
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -202,6 +208,9 @@ describe('a far tab: a button set to the session\'s machine', () => {
     expect(onShowPartner).toHaveBeenCalledWith('session')
     expect(ptyWrite).not.toHaveBeenCalled()
     expect(toastText()).toBe('Not typed: partner connecting')
+    // Two partners on this tab: the toast names the one it was for, the
+    // machine by its name.
+    expect(toastWhere()).toBe('box')
     pushFlow(MACHINE, 'shell-only')
     render('session', ['session'])
     press()
@@ -246,10 +255,45 @@ describe('a tab on this computer: one partner', () => {
     press()
     wait(10_500)
     expect(ptyWrite).not.toHaveBeenCalled()
-    expect(toastText()).toBe('Not typed: partner not started')
+    // Its own words: a partner on this computer has no connection to wait
+    // for (not the session helper's "not started, see partner view").
+    expect(toastText()).toBe('Not typed: partner not up')
+    // One partner on this tab: no where chip.
+    expect(toastWhere()).toBeUndefined()
     // The listener is gone: late output types nothing.
     output(MACHINE)
     expect(ptyWrite).not.toHaveBeenCalled()
+  })
+
+  it('a partner in view that is still starting (pressed just after Partner opened it) gets the line at its first output, once', async () => {
+    COMMANDS = [cmd()]
+    // In view, its start not answered yet: no markSpawned.
+    render('session', ['session'])
+    await settle()
+    press()
+    expect(onShowPartner).not.toHaveBeenCalled()
+    wait(500)
+    expect(ptyWrite).not.toHaveBeenCalled()
+    markSpawned(MACHINE)
+    output(MACHINE, 'PS C:\\work> ')
+    expect(writesTo(MACHINE)).toEqual(['make dist\r'])
+    output(MACHINE)
+    wait(20_000)
+    expect(ptyWrite).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a far tab: this computer\'s partner that never starts', () => {
+  it('gets nothing, and the toast says so with This computer as its place', async () => {
+    SESSION = { ...FAR, createdAt: ++GEN }
+    COMMANDS = [cmd({ place: 'here' })]
+    render()
+    await settle()
+    press()
+    wait(10_500)
+    expect(ptyWrite).not.toHaveBeenCalled()
+    expect(toastText()).toBe('Not typed: partner not up')
+    expect(toastWhere()).toBe('This computer')
   })
 })
 

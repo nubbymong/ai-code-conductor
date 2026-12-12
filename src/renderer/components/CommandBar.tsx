@@ -50,8 +50,8 @@ import { usePasteHintStore } from '../stores/pasteHintStore'
 import type { PromptButtonResult, SubmitNotDeliveredReason } from '../../shared/types'
 import { claudeNotReadyWhyOf, type ClaudeNotReadyWhy } from '../../shared/claude-screen'
 import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, oneOffBroadcastBlocker, isBroadcastButton, liveBroadcastPick, tallyBroadcast, announcementText, leftOutOf, missedCount, resendIdsOf, type BroadcastTally } from '../lib/commandBroadcast'
-import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, sentTo, sentWithout } from '../lib/tab-toast-words'
-import { partnerFor, placeApplies, tabIsFar } from '../lib/command-place'
+import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentTo, sentWithout } from '../lib/tab-toast-words'
+import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
 import { homeFolder } from '../utils/homeFolder'
 import { hasSpawned } from '../ptyTracker'
 import { isStartAwaited } from '../stores/tabLinkStore'
@@ -605,7 +605,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       const hereId = partnerPtyIdOf(webviewKey, 'here')
       const switching = partnerShown !== 'here'
       if (switching) onShowPartner?.('here')
-      writeWhenUp(hereId, () => writeTo(hereId), switching)
+      writeWhenUp(hereId, () => writeTo(hereId), switching, PLACE_WORDS.thisComputer)
       return
     }
     if (target === 'partner' && partnerRemote && partnerSessionId && partnersAtShell.get(partnerSessionId) !== partnerConnection) {
@@ -617,15 +617,16 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       // in states a plain-shell partner never enters); if it happens, main
       // moves it to 'shell-only' at its next prompt, and a Restart also works.
       if (partnerShown !== 'session') showSessionPartner()
-      // planning #553: a state and a few words, in the tab's toast. No
-      // machine is named: the partner view the press opened shows it.
+      // A state and a few words, in the tab's toast. Command buttons v1: the
+      // tab has two partners, so the toast names the one it was for, the
+      // machine by its given name.
       const state = partnerFlowState.current
       const words = state === 'failed' ? PARTNER_NOT_TYPED.failed
         : state === 'skipped' ? PARTNER_NOT_TYPED.skipped
           : state === 'claude-running' ? PARTNER_NOT_TYPED.notAtPrompt
             : state === PARTNER_NOTHING_STARTED ? PARTNER_NOT_TYPED.nothingStarted
               : PARTNER_NOT_TYPED.connecting
-      usePasteHintStore.getState().notify(sessionId, { text: words.text, hint: [words.hint], tone: 'info', ms: TOAST_MS.paste, origin: 'partner' })
+      usePasteHintStore.getState().notify(sessionId, { ...partnerNotTyped(words, machineName), tone: 'info', ms: TOAST_MS.paste, origin: 'partner' })
       return
     }
     if (target === 'partner' && partnerShown !== 'session' && (onShowPartner || onTogglePartner) && partnerSessionId) {
@@ -635,6 +636,14 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       // waits for its shell (writeWhenUp), so no keystroke is lost.
       if (partnerRemote) setTimeout(() => writeTo(partnerSessionId), PANE_SWITCH_MS)
       else writeWhenUp(partnerSessionId, () => writeTo(partnerSessionId), true)
+      return
+    }
+    if (target === 'partner' && partnerSessionId && !partnerRemote) {
+      // A partner on this computer already in view may still be starting
+      // (pressed just after Partner opened it): its line waits for its shell
+      // too, so no keystroke goes to a PTY that is not there yet. One that
+      // runs takes it at once.
+      writeWhenUp(partnerSessionId, () => writeTo(partnerSessionId), false)
       return
     }
     if (target === 'claude' && isPartnerActive && onTogglePartner) {
@@ -653,10 +662,11 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    * first time takes it at its first output, so no keystroke goes to a PTY
    * that is not there yet. One listener and one timer per press, gone at the
    * first output or the cap; a partner that has not started by the cap gets
-   * nothing, and the toast says so. A preload without the output channel (an
+   * nothing, and the toast says so (`where`: the partner's place, This
+   * computer, on a tab with two). A preload without the output channel (an
    * older one, a test harness) keeps the old fixed delay.
    */
-  const writeWhenUp = (ptyId: string, write: () => void, switching: boolean) => {
+  const writeWhenUp = (ptyId: string, write: () => void, switching: boolean, where?: string) => {
     const up = () => hasSpawned(ptyId) && !isStartAwaited(ptyId)
     const onData = window.electronAPI?.pty?.onData
     if (up() || typeof onData !== 'function') {
@@ -673,8 +683,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       stop?.()
       if (cap !== undefined) clearTimeout(cap)
       if (ok) { write(); return }
-      const words = PARTNER_NOT_TYPED.nothingStarted
-      usePasteHintStore.getState().notify(sessionId, { text: words.text, hint: [words.hint], tone: 'info', ms: TOAST_MS.paste, origin: 'partner' })
+      usePasteHintStore.getState().notify(sessionId, { ...partnerNotTyped(PARTNER_NOT_TYPED.notUp, where), tone: 'info', ms: TOAST_MS.paste, origin: 'partner' })
     }
     cap = setTimeout(() => finish(up()), SHELL_UP_CAP_MS)
     stop = onData(ptyId, () => finish(true))
