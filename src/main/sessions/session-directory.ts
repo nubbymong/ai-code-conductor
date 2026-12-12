@@ -100,10 +100,14 @@ export interface ProcessEnd {
   gone: boolean
   /** Its one exit listener is on the process. */
   listening: boolean
-  /** The session's own exit point, once armed (pty-manager.ts, after the live
-   *  mark): only then does an exit reach the session's end, and the window
-   *  closer at an exit. */
+  /** The session's own exit point, once armed (pty-manager.ts, right after
+   *  the adoption since S2.6 H3): only then does an exit reach the session's
+   *  end, and the window closer at an exit. */
   sessionExit: ((exitCode: number) => void) | null
+  /** The session's end was walked for its run before its exit was (S2.6: a
+   *  launch that failed after its adoption, H3; a grace that found its process
+   *  gone, H2): its exit then walks the process-gone rows only. */
+  sessionEnded: boolean
   /** The folder an agent run was started in, until its exit is reported (the
    *  help folder's rebuild waits for that exit). Written by setRunFolder. */
   readonly folder: string | null
@@ -478,7 +482,7 @@ export function processEnd(proc: IPty): ProcessEnd {
   if (!end) {
     let exitedNow!: () => void
     const exited = new Promise<void>((resolve) => { exitedNow = resolve })
-    end = { proc, sessionId: null, run: null, gone: false, listening: false, sessionExit: null, folder: null, exited, exitedNow, early: null, closer: null, leases: [], carry: null, quitWaits: [], grace: null }
+    end = { proc, sessionId: null, run: null, gone: false, listening: false, sessionExit: null, sessionEnded: false, folder: null, exited, exitedNow, early: null, closer: null, leases: [], carry: null, quitWaits: [], grace: null }
     ends.set(proc, end)
   }
   return end

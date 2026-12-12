@@ -78,7 +78,7 @@ function exited(end: ProcessEnd, exitCode: number): void {
   if (end.gone) return
   end.gone = true
   try {
-    walkProcessGone(GONE_ROWS, (g) => { end.sessionExit?.(g.exitCode as number) }, { end, exitCode })
+    walkProcessGone(GONE_ROWS, (g) => { if (!end.sessionEnded) end.sessionExit?.(g.exitCode as number) }, { end, exitCode })
     if (end.grace && !gracedWaiting(end)) { clearTimeout(end.grace); end.grace = null }
   } finally {
     // Directory state only: each row is its own try in the walk (R1); the run leaves `ending` whatever happens.
@@ -99,11 +99,19 @@ function armGrace(end: ProcessEnd): void {
   end.grace = timer
 }
 
-/** The session's own exit point (pty-manager.ts, after the live mark): its exit reaches `exited` between the head and the
- *  tail rows. A listener that cannot be added throws to the caller, as the session's own onExit did. */
+/** The session's own exit point (pty-manager.ts, right after the adoption: S2.6 H3): its exit reaches `exited` between
+ *  the head and the tail rows. A listener that cannot be added throws to the caller, as the session's own onExit did. */
 export function armSessionExit(run: Run, onExit: (exitCode: number) => void): void {
   listen(run.end)
   run.end.sessionExit = onExit
+}
+
+/** The session's end was walked for this run before its exit was (S2.6: a launch that failed after its adoption, H3; a
+ *  grace that found its process gone, H2). Its exit, if it comes, walks the process-gone rows only; a process whose exit
+ *  can never be heard (no listener) leaves its record's `ending` now. */
+export function sessionEndedBeforeExit(run: Run): void {
+  run.end.sessionEnded = true
+  if (!run.end.listening) { settleRunEnded(run, false); runGone(run) }
 }
 
 /** The bundled console host's early-exit check, run once at the exit. False when no listener could be added. */

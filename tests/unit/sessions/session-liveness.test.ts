@@ -68,7 +68,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('node-pty', () => ({ spawn: () => { const p = new FakePty(); ptys.push(p); return p } }))
 // The registry is real; its metadata write can be made to throw for one id, to open H3's window (it runs after the
-// process is registered and before the exit handler is armed).
+// process is registered and before the live mark; S2.6 ends the run and the session there).
 vi.mock('../../../src/main/session-registry', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/session-registry')>()
   return {
@@ -288,12 +288,48 @@ describe('isPtySessionLive: the session has not ended (a stored fact, not "a pro
     expectAt('its exit', false, false, false, 1)
   })
 
-  it('H3\'s window, as today: a throw after the registration and before the exit handler leaves a registered process that is not live', () => {
+  it('H3 (S2.6): a throw after the registration ends the run (killed) and the session: nothing live or held, the tab told once', () => {
     h.throwMetaFor = id
     expect(() => spawnPty(win, id, TERMINAL)).toThrow(/between the registration and the exit handler/)
-    expectAt('in H3\'s window', false, true, true, 0)
+    const proc = ptys[ptys.length - 1]
+    expectAt('after the throw', false, false, false, 1)
+    expect(proc.kills, 'its process is killed (before S2.6 it was left for a later kill)').toBe(1)
     killPty(id, { reason: 'close' })
-    expectAt('a close of it', false, false, false, 0)
+    expectAt('a close finds nothing', false, false, false, 1)
+    proc.exit(0)
+    expectAt('its exit ends nothing again', false, false, false, 1)
+  })
+
+  // S2.6 H3, the callers that end a parked or a fresh session on a failed spawn: the throw after the adoption ended the
+  // session already, so each writes its reason only (mutant: `!failed.sessionEnded` dropped, a second end and exit).
+  it('H3 on a Restart through a prepared spawn: the session the old exit parked ends once, the tab told once', () => {
+    const old = startTerminal()
+    killPty(id, { reason: 'restart' })
+    const prep = beginSpawnPreparation(win, id, null)
+    old.exit(0)
+    h.throwMetaFor = id
+    expect(() => prep.spawn(TERMINAL)).toThrow(/between the registration and the exit handler/)
+    expectAt('after the throw', false, false, false, 1)
+    expect(exits(id), 'one exit, the failed start\'s').toEqual([-1])
+    ptys[ptys.length - 1].exit(0)
+    expectAt('its exit', false, false, false, 1)
+  })
+
+  it('H3 on a spawn after a wait (the project check): a fresh session ends once, its reason written, the tab told once', async () => {
+    const profileId = `live-acct-${seq}`
+    mkdirSync(getProfileConfigDir(profileId), { recursive: true })
+    let answer!: (verdict: ProjectGateResult) => void
+    h.gate = new Promise<ProjectGateResult>((resolve) => { answer = resolve })
+    spawnPty(win, id, { shellOnly: true, profileId, cwd: sandbox })
+    expectAt('the wait', false, false, true, 0)
+    h.throwMetaFor = id
+    answer({ status: 'clean' } as ProjectGateResult)
+    await settled()
+    expect(ptys, 'the process started after the wait').toHaveLength(1)
+    expect(ptys[0].kills, 'and was killed').toBe(1)
+    expectAt('after the throw', false, false, false, 1)
+    expect(exits(id), 'one exit').toEqual([-1])
+    expect(sent.some(([, d]) => JSON.stringify(d ?? null).includes('between the registration and the exit handler')), 'its reason is written').toBe(true)
   })
 })
 

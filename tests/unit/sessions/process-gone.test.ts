@@ -576,19 +576,20 @@ describe('what waits on a run\'s end stays until its exit (the review of S2.5.2)
     expect(session(id)).toBeUndefined()
   })
 
-  it('a run adopted whose exit point was never armed (plan 1.5 H3), closed: its window still closes at the grace when its exit came first', async () => {
+  it('a launch that throws after its adoption (plan 1.5 H3, closed by S2.6): its run ends as failed, and its window closes at its exit, once', async () => {
     vi.useFakeTimers()
     const id = sid('h3-closer')
     h.throwMetaFor = id
     expect(() => spawnPty(win, id, OPTIONS['Claude Code']() as never)).toThrow(/between the adoption and the exit point/)
     const stand = lastRun()
-    expect(stand.listeners(), 'its folder\'s wait is on it').toBe(1)
-    ipcKill(id)
+    expect(stand.listeners(), 'one exit listener: its exit point is armed first').toBe(1)
+    expect(currentRun(id), 'the run ended with the throw').toBeNull()
     expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'not before its end').toEqual([])
+    ipcKill(id)
     stand.exit(0)
-    expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'its exit runs no session\'s end, so not its closer').toEqual([])
+    expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'its exit closes it').toHaveLength(1)
     await vi.advanceTimersByTimeAsync(GRACE)
-    expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'the grace closes it, as the base did').toHaveLength(1)
+    expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'the grace closes nothing again').toHaveLength(1)
   })
 
   it('a folder wait whose folder another wait\'s bound let go of still ends at the process\'s exit', async () => {

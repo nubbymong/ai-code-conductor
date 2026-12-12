@@ -5,6 +5,9 @@
 //    ended mid-turn kept it. It is a session-end row now.
 //  - H9: the capture time (canvas/canvas-evidence.ts) was never let go of in production.
 //    It is a session-end row now.
+//  - H3: a launch that threw after its process was adopted left that process running with no
+//    exit handler and its session live. The run ends as `failed` (killed, its rows let go), then
+//    the session's end, then the throw goes on to the caller.
 //  - H4: a write or resize error (EPIPE, EIO) dropped the run's entry and nothing else: a
 //    live process no kill could reach. It ends the run through the release table now
 //    (endRun with `io`: killed, its rows let go), and its exit is the session's end.
@@ -32,7 +35,10 @@ const h = vi.hoisted(() => {
     settings: {} as Record<string, unknown>,
     watched: new Map<string, string>(),
     nextPid: 7_100_001,
+    /** H3: the statement after the adoption that throws (by name), or null. */
+    throwAt: null as string | null,
     fx(name: string): void { state.journal.push(`fx ${name}`) },
+    maybeThrow(at: string): void { if (state.throwAt === at) throw new Error(`injected at ${at}`) },
     make: (file: string): StandIn => {
       const exitCbs: Array<(e: { exitCode: number }) => void> = []
       const dataCbs: Array<(d: string) => void> = []
@@ -44,8 +50,9 @@ const h = vi.hoisted(() => {
       const io = (): void => { if (rec.failWith) throw Object.assign(new Error('broken pipe'), { code: rec.failWith }) }
       rec.handle = {
         pid: state.nextPid++, cols: 80, rows: 24, process: file,
-        onData: (cb: (d: string) => void) => { dataCbs.push(cb); return { dispose() {} } },
-        onExit: (cb: (e: { exitCode: number }) => void) => { exitCbs.push(cb); return { dispose() {} } },
+        // H3: the debug capture's listener is the one added after the adoption (the output route's came before it).
+        onData: (cb: (d: string) => void) => { if (dataCbs.length > 0) state.maybeThrow('debug onData'); dataCbs.push(cb); return { dispose() {} } },
+        onExit: (cb: (e: { exitCode: number }) => void) => { state.maybeThrow('onExit'); exitCbs.push(cb); return { dispose() {} } },
         write: io, resize: io, pause() {}, resume() {}, clear() {}, on() {}, kill() { state.fx(`kill ${file}`) },
         _agent: { inSocket: { on() {} } },
       }
@@ -88,8 +95,39 @@ vi.mock('child_process', async (importOriginal) => {
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => new Proxy({}, { get: (_t, k) => (k === 'then' ? undefined : k === 'runEnd' ? () => h.fx('runEnd') : () => undefined) }),
-  getTranscriptBinder: () => ({ registerRun() {}, notifyTranscriptPath() {}, endRun: () => h.fx('binderEndRun') }),
+  getTranscriptBinder: () => ({ registerRun: () => h.maybeThrow('registerRun'), notifyTranscriptPath() {}, endRun: () => h.fx('binderEndRun') }),
 }))
+// Each row a run's end and the session's end are handed, recorded as it starts.
+vi.mock('../../../src/main/sessions/release-table', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/sessions/release-table')>()
+  const tap = <T extends object>(calls: T): T =>
+    Object.fromEntries(Object.entries(calls).map(([row, fn]) => [row, (...x: unknown[]) => { h.journal.push(`row ${row}`); return (fn as (...y: unknown[]) => unknown)(...x) }])) as T
+  return {
+    ...real,
+    walkRunEnd: ((rows, cleanup, end) => real.walkRunEnd(tap(rows), tap(cleanup), end)) as typeof real.walkRunEnd,
+    walkSessionEnd: ((rows, cleanup, end) => real.walkSessionEnd(tap(rows), tap(cleanup), end)) as typeof real.walkSessionEnd,
+  }
+})
+vi.mock('../../../src/main/session-registry', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/session-registry')>()
+  return {
+    ...real,
+    updateSessionMeta: (...a: Parameters<typeof real.updateSessionMeta>) => { h.maybeThrow('updateSessionMeta'); return real.updateSessionMeta(...a) },
+    markPtySessionAlive: (id: string) => { h.maybeThrow('markPtySessionAlive'); return real.markPtySessionAlive(id) },
+  }
+})
+vi.mock('../../../src/main/pty-input-guard', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/pty-input-guard')>()
+  return { ...real, guardPtyIo: (...a: Parameters<typeof real.guardPtyIo>) => { h.maybeThrow('guardSessionPty'); return real.guardPtyIo(...a) } }
+})
+vi.mock('../../../src/main/sessions/launch-bindings', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/sessions/launch-bindings')>()
+  return {
+    ...real,
+    noteLaunchProvider: (...a: Parameters<typeof real.noteLaunchProvider>) => { h.maybeThrow('noteLaunchProvider'); return real.noteLaunchProvider(...a) },
+    bindLoggingRun: (...a: Parameters<typeof real.bindLoggingRun>) => { h.maybeThrow('bindLoggingRun'); return real.bindLoggingRun(...a) },
+  }
+})
 vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()), getConductorMcpPort: () => 0 }))
 vi.mock('../../../src/main/claude-cli-version', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/claude-cli-version')>()),
@@ -118,7 +156,7 @@ vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({
 }))
 vi.mock('../../../src/main/watchdog/watchdog-manager', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/watchdog/watchdog-manager')>()),
-  getWatchdogManager: () => ({ startWatchdog: () => {}, stopWatchdog: () => {}, feedData: () => {}, noteRedrawTrigger: () => {}, noteResize: () => {} }),
+  getWatchdogManager: () => ({ startWatchdog: () => h.maybeThrow('startWatchdog'), stopWatchdog: () => {}, feedData: () => {}, noteRedrawTrigger: () => {}, noteResize: () => {} }),
 }))
 vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/config-manager')>()),
@@ -146,7 +184,10 @@ vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled:
 vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
 
 const { spawnPty, killPty, killAllPty, isSessionWritable, writePty, resizePty } = await import('../../../src/main/pty-manager')
-const { currentRun, endingRuns } = await import('../../../src/main/sessions/session-directory')
+const { currentRun, endingRuns, session } = await import('../../../src/main/sessions/session-directory')
+const { RELEASE_ROWS } = await import('../../../src/main/sessions/release-table')
+const { isPtySessionLive } = await import('../../../src/main/session-registry')
+const { isSessionLiveOrStarting } = await import('../../../src/main/pty-manager')
 const { ptyDataChannel } = await import('../../../src/shared/ipc-channels')
 const { composeProviders } = await import('../../../src/main/providers/compose')
 const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
@@ -178,6 +219,7 @@ afterAll(() => {
   if (path.basename(h.root).startsWith('holes-') && path.dirname(h.root) === fs.realpathSync.native(os.tmpdir())) fs.rmSync(h.root, { recursive: true, force: true })
 })
 afterEach(() => {
+  h.throwAt = null
   vi.useRealTimers()
   killAllPty()
   for (const r of h.runs) r.exit(0)
@@ -322,4 +364,46 @@ describe('H4: a write or resize error ends the run through the release table', (
     expect(kills(from)).toEqual([])
     expect(currentRun(id)).not.toBeNull()
   })
+})
+
+describe('H3: a launch that throws after its process was adopted ends that process and the session', () => {
+  /** The statements between the adoption and the exit point that can throw, by the tab kinds that reach each. */
+  const AT: Record<Kind, string[]> = {
+    agent: ['onExit', 'noteLaunchProvider', 'guardSessionPty', 'updateSessionMeta', 'startWatchdog', 'bindLoggingRun', 'registerRun', 'debug onData', 'markPtySessionAlive'],
+    terminal: ['onExit', 'guardSessionPty', 'updateSessionMeta', 'bindLoggingRun', 'debug onData', 'markPtySessionAlive'],
+  }
+  const RUN_END = RELEASE_ROWS.filter((r) => ['kill-head', 'kill', 'cleanup', 'kill-tail'].includes(r.block)).map((r) => `row ${r.row}`)
+  const SESSION_END = RELEASE_ROWS.filter((r) => ['session-end', 'session-end-tail'].includes(r.block)).map((r) => `row ${r.row}`)
+  const rowsOf = (block: string): string[] => RELEASE_ROWS.filter((r) => r.block === block).map((r) => `row ${r.row}`)
+  /** The session's end as walked: its rows, the cleanup rows again at T3's place, its tail rows. */
+  const T5 = [...rowsOf('session-end'), ...rowsOf('cleanup'), ...rowsOf('session-end-tail')]
+
+  for (const kind of Object.keys(KINDS) as Kind[]) {
+    for (const at of AT[kind]) {
+      it(`${kind}, a throw at ${at}: killed, its run's end and the session's end walked once, nothing live, the error to the caller`, () => {
+        const id = sid(`h3-${kind}-${at.replace(/\s/g, '-')}`)
+        h.settings = { loggingEnabled: true }
+        h.throwAt = at
+        const from = h.journal.length
+        expect(() => spawnPty(win, id, KINDS[kind]() as never), 'the error reaches the caller').toThrow(`injected at ${at}`)
+        h.throwAt = null
+        const seen = h.journal.slice(from)
+        const run = h.runs[h.runs.length - 1]
+        expect(seen.filter((l) => l.startsWith('fx kill ')), 'the process is killed, once').toHaveLength(1)
+        // The spawn's own kill of the process it replaces (none here) walks the run's end first; the failed run's comes after it.
+        const failed = seen.slice(seen.lastIndexOf('row windDown'))
+        expect(failed.filter((l) => l.startsWith('row ')), 'every row of the failed run\'s end, then of the session\'s end, once, in order').toEqual([...RUN_END, ...T5])
+        expect(isPtySessionLive(id), 'the session is not live').toBe(false)
+        expect(isSessionLiveOrStarting(id), 'main holds no run and no start of it').toBe(false)
+        expect(currentRun(id)).toBeNull()
+        expect(h.sent.filter(([ch]) => ch === `pty:exit:${id}`), 'the tab is told once').toEqual([[`pty:exit:${id}`, -1]])
+        // Its exit, when it comes, ends nothing again.
+        const later = h.journal.length
+        run.exit(0)
+        expect(h.journal.slice(later).filter((l) => SESSION_END.includes(l)), 'no second session end').toEqual([])
+        expect(h.sent.filter(([ch]) => ch === `pty:exit:${id}`), 'still told once').toHaveLength(1)
+        if (at !== 'onExit') expect(session(id), 'nothing of it is kept after its exit').toBeUndefined()
+      })
+    }
+  }
 })

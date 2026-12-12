@@ -99,7 +99,7 @@ import type { HookEvent } from '../shared/hook-types'
 import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, awaitedEndOf, isCurrent, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
-import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, EXIT_GRACE_MS, holdRunFolder, onQuitGone, releaseLeaseWhenGone } from './sessions/process-gone'
+import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, EXIT_GRACE_MS, holdRunFolder, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, type KeptSessionTakenOver } from './sessions/launch-bindings'
 
 import * as path from 'path'
@@ -2295,11 +2295,8 @@ function deferSpawnUntil<T>(
   logInfo(`[profiles] session ${sessionId}: ${why}`)
   // A failed re-entry, or a wait that itself failed, with no PTY registered:
   // end the session the replaced PTY's exit was told to leave alone, or tell
-  // a fresh session's renderer that the start ended. Only when the failed
-  // spawn registered no PTY (quality round 3, M2): a throw AFTER registration
-  // leaves a live PTY that killPty ends later, exactly as a synchronous spawn
-  // that throws there does, and the teardown would delete that PTY's entry and
-  // report an exit the renderer would act on.
+  // a fresh session's renderer that the start ended. A throw AFTER the
+  // adoption ended its run and the session itself (S2.6 H3): its reason only.
   //
   // Every way out says WHY in the terminal before the exit, and the window is
   // told of ONE exit, whichever of three states the session is in:
@@ -2312,8 +2309,10 @@ function deferSpawnUntil<T>(
   //    and sends the exit when it arrives;
   //  - the session had no process (a first launch): the reason and the
   //    start's own `pty:exit -1`.
+  const failed: { sessionEnded?: true } = {}
   const failWithoutPty = (wait: { parkedEnd?: ParkedEnd } | undefined, err: unknown): void => {
     if (currentRun(sessionId)) return
+    if (failed.sessionEnded) { writeDeferredSpawnFailureReason(win, sessionId, err); return }
     if (wait?.parkedEnd) {
       writeDeferredSpawnFailureReason(win, sessionId, err)
       finishSession(wait.parkedEnd.run, wait.parkedEnd.exitCode)
@@ -2377,7 +2376,7 @@ function deferSpawnUntil<T>(
       // the test rework of 2026-09-22).
       const nextOptions = next(settled)
       const reentry = carriedResume && !nextOptions.resume ? { ...nextOptions, resume: carriedResume } : nextOptions
-      spawnPtyResolved(win, sessionId, reentry, wait?.parkedEnd, localLaunchForSpawn(sessionId, reentry))
+      spawnPtyResolved(win, sessionId, reentry, wait?.parkedEnd, localLaunchForSpawn(sessionId, reentry), failed)
     } catch (err) {
       logError(`[profiles] session ${sessionId}: the spawn after the wait failed: ${(err as Error)?.message ?? err}`)
       failWithoutPty(wait, err)
@@ -2456,10 +2455,11 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
       if (!isNewest()) throw new Error('this spawn was cancelled or superseded while it was prepared')
       clearPendingStart(sessionId)
       const parked = entry.parkedEnd
+      const failed: { sessionEnded?: true } = {}
       try {
-        spawnPtyResolved(win, sessionId, options, parked, localLaunchForSpawn(sessionId, options))
+        spawnPtyResolved(win, sessionId, options, parked, localLaunchForSpawn(sessionId, options), failed)
       } catch (err) {
-        if (parked && !currentRun(sessionId)) {
+        if (parked && !currentRun(sessionId) && !failed.sessionEnded) {
           logInfo(`[pty] Session ${sessionId}: the prepared spawn failed before it had a PTY -- ending the session its predecessor's exit was told to leave alone`)
           finishSession(parked.run, parked.exitCode)
         }
@@ -2487,10 +2487,11 @@ export function spawnPty(win: BrowserWindow, sessionId: string, options?: SpawnP
     logInfo(`[pty] Session ${sessionId} was still waiting to spawn (a profile refresh or a preparation); this spawn supersedes that wait`)
     supersededWait.cancel()
   }
+  const failed: { sessionEnded?: true } = {}
   try {
-    spawnPtyResolved(win, sessionId, options, parkedEnd, localLaunch)
+    spawnPtyResolved(win, sessionId, options, parkedEnd, localLaunch, failed)
   } catch (err) {
-    if (parkedEnd && !currentRun(sessionId)) {
+    if (parkedEnd && !currentRun(sessionId) && !failed.sessionEnded) { // a throw after the adoption ended it itself (H3)
       logInfo(`[pty] Session ${sessionId}: the superseding spawn failed before it had a PTY -- ending the session its predecessor's exit was told to leave alone`)
       finishSession(parkedEnd.run, parkedEnd.exitCode)
     }
@@ -2607,6 +2608,8 @@ function spawnPtyResolved(
    *  not asked and takes its own branch below unchanged, and for a terminal
    *  tab, which starts no provider. */
   localLaunch: LocalLaunch | null,
+  /** S2.6 H3: set when a throw after the adoption ended the run and the session; a caller then writes only its reason. */
+  failed: { sessionEnded?: true } = {},
 ): void {
   // P3.16a round 2 (Q5): a Restart's mark is for the exit of the process it
   // ended before this spawn; this spawn's own process ends as any other does.
@@ -6581,105 +6584,96 @@ function spawnPtyResolved(
   // makes it count as the provider it starts in use while it is open
   // (Run.signInProvider).
   run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : (options?.provider ?? 'claude'), appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
-  // Plan S2.5.2: the session's and the tab's scopes (nothing is held in them yet).
-  openScopes(sessionId, createScope)
-  // 2.1.3-beta.19 section 2: whose lifecycle object its teardown's first part asks.
-  if (localLaunch) noteLaunchProvider(sessionId, localLaunch.id)
-  // P3.15 rounds 3 and 4 (K1, P4): every session's PTY, of every kind: an
-  // error on its input or its output never quits the app.
-  guardSessionPty(win, sessionId, run)
-  updateSessionMeta({ id: sessionId, label: options?.configLabel ?? sessionId, cwd: options?.cwd, provider: options?.provider ?? 'claude' })
-  // Watchdog (#235): any interactive Claude session — LOCAL or SSH (owner
-  // 2026-08-31: it observes the PTY, which an SSH session has too; the headless
-  // xterm renders the escapes and the retry send() reaches the remote claude).
-  // LOCAL arms here at spawn (the PTY runs claude directly). SSH arms LATER, at
-  // the claude-running latch inside the SSH flow (see setFlowState) — at spawn
-  // its PTY carries the handshake (auth prompts, remote-controlled MOTD), which
-  // the watchdog must never be in a position to type into.
-  // Never a bare shell (shellOnly), or an Ask Conductor one-shot (#266
-  // MAJOR-5: an ephemeral ask surface must not grow a retry badge). No-op when
-  // the feature is off (default). feedData already flows for every session.
-  // P3.10 (row 43): a LOCAL Codex session too, with Codex's own patterns
-  // (watchdog/codex-patterns.ts); a Codex session on another machine is the
-  // session helper's (remote-helper/index.ts), and is not watched yet.
-  const watchdogProvider = options?.provider ?? 'claude'
-  if (!options?.shellOnly && !options?.ssh && (watchdogProvider === 'claude' || watchdogProvider === 'codex')) {
-    getWatchdogManager()?.startWatchdog(sessionId, {
-      provider: watchdogProvider,
-      ssh: false,
-      shellOnly: false,
-      // Explicit kind flag (#266 MAJOR-5), never the askPrompt heuristic: that
-      // was false for a question-less Ask launch and after every restart.
-      ask: options?.isAsk === true,
-      cols: options?.cols,
-      rows: options?.rows,
-    })
-  }
+  // S2.6 H3: its exit point is armed first, so its end is heard whatever follows; a throw before the live mark ends the
+  // run as `failed`, then the session.
+  const exiting = run
+  try {
+    armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))
+    // Plan S2.5.2: the session's and the tab's scopes (nothing is held in them yet).
+    openScopes(sessionId, createScope)
+    // 2.1.3-beta.19 section 2: whose lifecycle object its teardown's first part asks.
+    if (localLaunch) noteLaunchProvider(sessionId, localLaunch.id)
+    // P3.15 rounds 3 and 4 (K1, P4): every session's PTY, of every kind: an
+    // error on its input or its output never quits the app.
+    guardSessionPty(win, sessionId, run)
+    updateSessionMeta({ id: sessionId, label: options?.configLabel ?? sessionId, cwd: options?.cwd, provider: options?.provider ?? 'claude' })
+    // Watchdog (#235): any interactive Claude session — LOCAL or SSH (owner
+    // 2026-08-31: it observes the PTY, which an SSH session has too; the headless
+    // xterm renders the escapes and the retry send() reaches the remote claude).
+    // LOCAL arms here at spawn (the PTY runs claude directly). SSH arms LATER, at
+    // the claude-running latch inside the SSH flow (see setFlowState) — at spawn
+    // its PTY carries the handshake (auth prompts, remote-controlled MOTD), which
+    // the watchdog must never be in a position to type into.
+    // Never a bare shell (shellOnly), or an Ask Conductor one-shot (#266
+    // MAJOR-5: an ephemeral ask surface must not grow a retry badge). No-op when
+    // the feature is off (default). feedData already flows for every session.
+    // P3.10 (row 43): a LOCAL Codex session too, with Codex's own patterns
+    // (watchdog/codex-patterns.ts); a Codex session on another machine is the
+    // session helper's (remote-helper/index.ts), and is not watched yet.
+    const watchdogProvider = options?.provider ?? 'claude'
+    if (!options?.shellOnly && !options?.ssh && (watchdogProvider === 'claude' || watchdogProvider === 'codex')) {
+      getWatchdogManager()?.startWatchdog(sessionId, {
+        provider: watchdogProvider,
+        ssh: false,
+        shellOnly: false,
+        // Explicit kind flag (#266 MAJOR-5), never the askPrompt heuristic: that
+        // was false for a question-less Ask launch and after every restart.
+        ask: options?.isAsk === true,
+        cols: options?.cols,
+        rows: options?.rows,
+      })
+    }
 
-  const { logSup, codexLocalRun } = bindLoggingRun({
-    sessionId, options, localLaunch, effectiveLaunchCwd, resumeUuidForBind, resolvedProfileId, codexLaunchedAt, claudeLaunchedAt,
-    runProvider: (options?.provider ?? 'claude') === 'codex' ? 'codex' : 'claude',
-    codexRunProvider: !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'codex',
-    claudeRunProvider: !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude',
-    provider: options?.provider ?? 'claude',
-  })
-  // The session's end ends its logging run (finishSession's loggingRun row).
-  run.logSup = logSup
-  // Logs v2 (Task 8): arm the heuristic transcript-discovery fallback for this run.
-  // The exact sources (hooks + statusline) bind first; if neither has bound ~20s
-  // later, the binder scans ~/.claude/projects for the newest matching JSONL.
-  // Gated on logSup (the consolidated shouldRegisterRun decision) + a known cwd,
-  // and on a Claude run (P3.12: a Codex run is registered too, and has its own).
-  if (logSup && effectiveLaunchCwd && !codexLocalRun) {
-    // FIX 4: register with the effective launch cwd so the 20s heuristic
-    // fallback scans the folder Claude ran in (the resume override when active).
-    const binder = getTranscriptBinder()
-    binder?.registerRun(sessionId, effectiveLaunchCwd, Date.now())
-    // Part A: DETERMINISTIC RESUME-BIND. When an exact-resume applied we already
-    // know the conversation's uuid + the real launch cwd, so we can bind that
-    // exact transcript IMMEDIATELY — no waiting for the hooks/statusline exact
-    // sources or the 20s heuristic. This fixes the observed first-/resumed-session
-    // `nt=0` race at boot (the exact sources lose to boot wiring; the heuristic's
-    // one-shot didn't recover it). Routed through notifyTranscriptPath so the
-    // existing debounce + idempotent canonicalize apply; a stale path just no-ops.
-    if (binder && resumeUuidForBind) {
-      const resumePath = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
-      if (resumePath) {
-        logInfo(`[binder] resume-bind sid=${sessionId} path=${resumePath}`)
-        binder.notifyTranscriptPath(sessionId, resumePath)
+    const { logSup, codexLocalRun } = bindLoggingRun({
+      sessionId, options, localLaunch, effectiveLaunchCwd, resumeUuidForBind, resolvedProfileId, codexLaunchedAt, claudeLaunchedAt,
+      runProvider: (options?.provider ?? 'claude') === 'codex' ? 'codex' : 'claude',
+      codexRunProvider: !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'codex',
+      claudeRunProvider: !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude',
+      provider: options?.provider ?? 'claude',
+    })
+    // The session's end ends its logging run (finishSession's loggingRun row).
+    run.logSup = logSup
+    // Logs v2 (Task 8): arm the heuristic transcript-discovery fallback for this run.
+    // The exact sources (hooks + statusline) bind first; if neither has bound ~20s
+    // later, the binder scans ~/.claude/projects for the newest matching JSONL.
+    // Gated on logSup (the consolidated shouldRegisterRun decision) + a known cwd,
+    // and on a Claude run (P3.12: a Codex run is registered too, and has its own).
+    if (logSup && effectiveLaunchCwd && !codexLocalRun) {
+      // FIX 4: register with the effective launch cwd so the 20s heuristic
+      // fallback scans the folder Claude ran in (the resume override when active).
+      const binder = getTranscriptBinder()
+      binder?.registerRun(sessionId, effectiveLaunchCwd, Date.now())
+      // Part A: DETERMINISTIC RESUME-BIND. When an exact-resume applied we already
+      // know the conversation's uuid + the real launch cwd, so we can bind that
+      // exact transcript IMMEDIATELY — no waiting for the hooks/statusline exact
+      // sources or the 20s heuristic. This fixes the observed first-/resumed-session
+      // `nt=0` race at boot (the exact sources lose to boot wiring; the heuristic's
+      // one-shot didn't recover it). Routed through notifyTranscriptPath so the
+      // existing debounce + idempotent canonicalize apply; a stale path just no-ops.
+      if (binder && resumeUuidForBind) {
+        const resumePath = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
+        if (resumePath) {
+          logInfo(`[binder] resume-bind sid=${sessionId} path=${resumePath}`)
+          binder.notifyTranscriptPath(sessionId, resumePath)
+        }
       }
     }
+
+    // Debug capture only — the transcripts worker tails Claude's own transcript
+    // files, so PTY bytes are no longer recorded for logging.
+    ptyProcess.onData((data) => {
+      if (isDebugModeEnabled()) {
+        logPtyOutput(sessionId, data)
+      }
+    })
+
+    // A PTY IS RUNNING FOR THIS ID, marked last (the canvas ownership lease reads this fact, not the metadata map).
+    markPtySessionAlive(sessionId)
+  } catch (err) {
+    failAdoptedRun(exiting, err)
+    failed.sessionEnded = true
+    throw err
   }
-
-  // Debug capture only — the transcripts worker tails Claude's own transcript
-  // files, so PTY bytes are no longer recorded for logging.
-  ptyProcess.onData((data) => {
-    if (isDebugModeEnabled()) {
-      logPtyOutput(sessionId, data)
-    }
-  })
-
-  // A PTY IS RUNNING FOR THIS ID — armed HERE, immediately beside the exit
-  // handler that clears it, and deliberately NOT beside `updateSessionMeta`
-  // above.
-  //
-  // Recorded separately from the metadata map because that map is also written
-  // by github-handlers for sessions that never spawn, and the canvas ownership
-  // lease needs the lifecycle fact rather than "somebody described this id".
-  //
-  // Recorded LATE because of what sits between: `spawnPty` runs from an
-  // uncaught `ipcMain.on('pty:spawn')`, and the ninety-odd lines after the
-  // metadata write (config reads, run registration, the data hook) can throw.
-  // A throw there used to leave the id marked live with no exit handler ever
-  // armed to unmark it — stranding that session's canvas as un-resumable,
-  // un-dismissable and invisible for the rest of the run, which is the exact
-  // failure this signal exists to end. The mark and its only eraser are now
-  // adjacent, so the window is one statement wide.
-  markPtySessionAlive(sessionId)
-  // The session's own exit point (plan S2.5.2): the process's one exit listener reaches it after the process-gone head
-  // rows (a killed run's not-indexed window closes there first), before the tail rows.
-  const exiting = run
-  armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))
 }
 
 /**
@@ -6719,6 +6713,15 @@ function runExited(run: Run, exitCode: number): void {
     return
   }
   logInfo(`[pty] Stale exit for ${sessionId} — newer PTY has taken over, skipping cleanup and exit notification`)
+}
+
+/** S2.6 H3: a launch that threw after its adoption. The run ends as `failed` (killed), then the session's end, once (its
+ *  exit walks the process-gone rows only); the caller rethrows. Before, the process ran on with no exit handler. */
+function failAdoptedRun(run: Run, err: unknown): void {
+  logWarn(`[pty] Spawn for ${run.session.id} failed after its process was adopted; the process is ended (${(err as Error)?.message ?? err})`)
+  endRun(run.session.id, 'failed')
+  sessionEndedBeforeExit(run)
+  finishSession(run, -1)
 }
 
 // Large writes to WinPTY/ConPTY can overflow the console input buffer,
@@ -7002,8 +7005,9 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
 
 /** Why a run ends (plan 2.4). Only `close` and `restart` change what happens; `replaced` covers every kill with no reason (a
  *  spawn's own kill of the process it replaces, and the failed-launch kill in ipc/pty-handlers.ts), and `folder`
- *  (endAgentRunsInFolder), `quit` (the sweeps) and `io` (a write or resize error, the I/O guard: S2.6 H4) do what it does. */
-type EndWhy = 'close' | 'restart' | 'replaced' | 'folder' | 'quit' | 'io'
+ *  (endAgentRunsInFolder), `quit` (the sweeps), `io` (a write or resize error, the I/O guard: S2.6 H4) and `failed` (a
+ *  launch that threw after its adoption: S2.6 H3) do what it does. */
+type EndWhy = 'close' | 'restart' | 'replaced' | 'folder' | 'quit' | 'io' | 'failed'
 /** What endRun reads before the kill head, handed to each of its rows. `tmuxPersistent` is read there once: the tail's keep
  *  rule uses the head's answer, as before. */
 interface RunEnd { readonly id: string; readonly why: EndWhy; readonly run: Run | null; readonly tmuxPersistent: boolean }
