@@ -625,7 +625,7 @@ export function noteCodexHookEvent(e: { sessionId?: unknown; event?: unknown; pa
 }
 
 /** P3.10 (round 1, B5): where a hook's (or a status's) transcript path goes: nowhere while an update's kept session waits for its tab's take-over
- *  (B1e, aicc_planning#423: the take-over binds first), else the watch of a provider that takes the session as its own (hookTranscriptTaken:
+ *  (B1e: the take-over binds first, as the update's kept session needs), else the watch of a provider that takes the session as its own (hookTranscriptTaken:
  *  the second provider's, noteCodexHookTranscript), else the run part the tab's id reaches is told, then the caller's sinks, the account
  *  attribution and the transcript binder, as before P3.10. S2.7, second part: the route names no provider. */
 export function routeHookTranscriptPath(sessionId: string, transcriptPath: string, sinks: { attribute: (sessionId: string, transcriptPath: string) => void; bind: (sessionId: string, transcriptPath: string) => void }): void {
@@ -861,7 +861,7 @@ function getLastResumeTarget(sessionId: string): { uuid: string; cwd: string } |
 
 function takeLastResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined { return resumeTargetTaken(sessionId) }
 function dropLastResumeTarget(sessionId: string): void { resumeTargetDropped(sessionId) }
-onFreshStart(dropLastResumeTarget) // planning #533: a new conversation lets go of the captured target, even when its start is refused
+onFreshStart(dropLastResumeTarget) // a new conversation lets go of the captured target, even when its start is refused
 
 // SSH tmux enhancement (item 4): the connection target for each live SSH
 // session, captured at spawn so endSshRemote can open a SEPARATE ssh exec to
