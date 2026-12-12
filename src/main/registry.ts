@@ -145,20 +145,65 @@ export function migrateRegistryKeys(): void {
 
 // --- Internal helpers ---
 
+/** How long one reg.exe call may take before it is stopped, in ms. reg.exe
+ *  answers in tens of milliseconds (38 to 40 ms a query, of a value that is
+ *  there and of one that is not, measured on a Windows 11 PC); 5 s is over a
+ *  hundred times that, and the time after which Windows itself takes a
+ *  window that has not answered to be not responding. With no limit, a
+ *  reg.exe that never answers (an antivirus scan, a locked hive) held the
+ *  app's start for good: the start-up migration runs at module scope, before
+ *  app ready and before any window. */
+const REG_LIMIT_MS = 5_000
+
+/** reg.exe did not answer within its limit and was stopped. Never "not
+ *  there": what the key or value holds is not known, so a caller that would
+ *  write, delete or start first-run setup on "not there" does none of them
+ *  on this. `call` names the call (its verb, key and value name), never a
+ *  value it was writing. */
+export class RegistryTimeoutError extends Error {
+  readonly call: string
+  readonly limitMs: number
+  constructor(call: string, limitMs: number) {
+    super(`The Windows registry did not answer in ${limitMs} ms (reg.exe ${call})`)
+    this.name = 'RegistryTimeoutError'
+    this.call = call
+    this.limitMs = limitMs
+  }
+}
+
+/** A reg.exe call as it may be named in a log line or an error: its verb,
+ *  its key and the value's name, never a value it writes (`/d` and what
+ *  follows are left out). */
+function regCall(args: string[]): string {
+  const at = args.indexOf('/v')
+  return [args[0], args[1], ...(at >= 0 ? ['/v', args[at + 1]] : [])].join(' ')
+}
+
 /** Run reg.exe by its full path in the system folder, with its arguments as
  *  an argument list (no shell), and answer what it printed. Its error output
- *  is captured and dropped. Throws when reg.exe fails or the system folder
- *  cannot be named (systemTool), which every caller reads as "not there".
- *  With no shell in between, each key, name and value reaches reg.exe as one
- *  argument exactly as given: a drive root (D:\) or a folder name holding %,
- *  !, a quote or a backtick is saved as it is, and nothing is taken out of
- *  it first (S6). */
-function runReg(args: string[]): string {
-  return execFileSync(systemTool('reg.exe'), args, {
-    encoding: 'utf-8',
-    windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  })
+ *  is captured and dropped. reg.exe is stopped once it has run `limitMs`
+ *  (REG_LIMIT_MS unless the caller gives a longer one), and that throws a
+ *  RegistryTimeoutError, which no caller reads as "not there". Any other
+ *  failure throws as it is: reg.exe failed (the key or value is not there)
+ *  or the system folder cannot be named (systemTool), which the callers read
+ *  as "not there". With no shell in between, each key, name and value
+ *  reaches reg.exe as one argument exactly as given: a drive root (D:\) or a
+ *  folder name holding %, !, a quote or a backtick is saved as it is, and
+ *  nothing is taken out of it first (S6). */
+function runReg(args: string[], limitMs: number = REG_LIMIT_MS): string {
+  try {
+    return execFileSync(systemTool('reg.exe'), args, {
+      encoding: 'utf-8',
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: limitMs,
+    })
+  } catch (err) {
+    // At the limit execFileSync stops reg.exe and throws spawnSync's error,
+    // whose code is ETIMEDOUT; reg.exe's own failures have none.
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ETIMEDOUT') throw new RegistryTimeoutError(regCall(args), limitMs)
+    throw err
+  }
 }
 
 /** A value's text in reg.exe's answer: everything after REG_SZ up to the end
@@ -167,14 +212,21 @@ function runReg(args: string[]): string {
  *  would be read back cut short. */
 const REG_SZ_VALUE = '([^\\r\\n]+)'
 
-function readRegValue(key: string, valueName: string): string | null {
+/** A value's text, or null when the key or value is not there. A reg.exe
+ *  that did not answer throws its RegistryTimeoutError: it is not "not
+ *  there". */
+function readRegValue(key: string, valueName: string, limitMs: number = REG_LIMIT_MS): string | null {
+  let result: string
   try {
-    const result = runReg(['query', `HKCU\\${key}`, '/v', valueName])
-    const match = result.match(new RegExp(`${valueName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+REG_SZ\\s+${REG_SZ_VALUE}`))
-    if (match && match[1].trim()) {
-      return match[1].trim()
-    }
-  } catch { /* key/value doesn't exist */ }
+    result = runReg(['query', `HKCU\\${key}`, '/v', valueName], limitMs)
+  } catch (err) {
+    if (err instanceof RegistryTimeoutError) throw err
+    return null // key/value doesn't exist
+  }
+  const match = result.match(new RegExp(`${valueName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+REG_SZ\\s+${REG_SZ_VALUE}`))
+  if (match && match[1].trim()) {
+    return match[1].trim()
+  }
   return null
 }
 
@@ -193,8 +245,10 @@ const REG_VALUE_UNSAFE_RE = /[\p{Cc}\u2028\u2029]/u
  *  its own options wherever it stands (`/?` shows its help and saves
  *  nothing), is not saved (false), and the log says which value and why,
  *  never the value itself. A share is saved by its backslash spelling
- *  (\\server\share). */
-function writeRegValue(key: string, valueName: string, value: string): boolean {
+ *  (\\server\share). A reg.exe that did not answer throws its
+ *  RegistryTimeoutError, for the caller to read: whether the value was
+ *  saved is not known. */
+function writeRegValue(key: string, valueName: string, value: string, limitMs: number = REG_LIMIT_MS): boolean {
   if (REG_VALUE_UNSAFE_RE.test(value)) {
     logWarn(`[registry] Not saving ${valueName}: the value holds a control character or a line or paragraph separator, which the registry would not give back whole`)
     return false
@@ -204,26 +258,31 @@ function writeRegValue(key: string, valueName: string, value: string): boolean {
     return false
   }
   try {
-    runReg(['add', `HKCU\\${key}`, '/v', valueName, '/t', 'REG_SZ', '/d', value, '/f'])
+    runReg(['add', `HKCU\\${key}`, '/v', valueName, '/t', 'REG_SZ', '/d', value, '/f'], limitMs)
     return true
-  } catch {
+  } catch (err) {
+    if (err instanceof RegistryTimeoutError) throw err
     return false
   }
 }
 
+/** Every REG_SZ value of a key, or null when the key is not there or holds
+ *  none. A reg.exe that did not answer throws its RegistryTimeoutError. */
 function readAllRegValues(key: string): Record<string, string> | null {
+  let result: string
   try {
-    const result = runReg(['query', `HKCU\\${key}`])
-    const values: Record<string, string> = {}
-    const lines = result.split('\n')
-    for (const line of lines) {
-      const match = line.match(new RegExp(`^\\s+(\\S+)\\s+REG_SZ\\s+${REG_SZ_VALUE}`))
-      if (match) {
-        values[match[1].trim()] = match[2].trim()
-      }
-    }
-    return Object.keys(values).length > 0 ? values : null
-  } catch {
+    result = runReg(['query', `HKCU\\${key}`])
+  } catch (err) {
+    if (err instanceof RegistryTimeoutError) throw err
     return null // Key doesn't exist
   }
+  const values: Record<string, string> = {}
+  const lines = result.split('\n')
+  for (const line of lines) {
+    const match = line.match(new RegExp(`^\\s+(\\S+)\\s+REG_SZ\\s+${REG_SZ_VALUE}`))
+    if (match) {
+      values[match[1].trim()] = match[2].trim()
+    }
+  }
+  return Object.keys(values).length > 0 ? values : null
 }
