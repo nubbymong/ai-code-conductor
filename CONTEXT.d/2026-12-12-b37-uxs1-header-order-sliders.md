@@ -72,7 +72,7 @@ line, item 1) and CHANGELOG.md regenerated; the Feature Guide's sentence on a ta
 (src/shared/app-knowledge.ts, the sessions entry) names the Local group and the order. No tip
 describes the header's order, so none changed; README unchanged.
 
-### Security-sensitive surfaces (ADR-009, for #320's pre-stable round)
+### Security-sensitive surfaces (ADR-009, for the pre-stable round)
 
 None new. No IPC channel, preload field or main-process code was added or changed: the Local group
 reads the existing pty:heldLink word through the existing useHeldLinkStore. Listed here so the

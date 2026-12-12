@@ -122,11 +122,16 @@ Decision record: ADR-043.
   click that opens it; the re-auth fixtures use reserved .example addresses.
 - TerminalView.tsx's comment above its link door now says a sign-in tab's links go to the
   account's window or the private window (recheck NIT, fixed by the orchestrating session, with
-  the guide's Other account sentence narrowed to a Claude sign-in on this computer). The beta.37
-  merge check then gave the Codex cases: Sign in again as another account is added as a separate
-  account (still signed in), refused (that account already here), or held for confirmation in
-  Accounts (lapsed); a Codex sign-in tab on another machine is taken by its folder with no
-  identity check (a known issue in the guide; an identity check there is open work).
+  the guide's Other account sentence narrowed to a Claude sign-in on this computer). A Codex
+  sign-in is not checked against its account anywhere: the Codex adapter reports no subject
+  (no provider sets providerSubject), so decideReauth answers with the user's own choice
+  (rebind: the account keeps its name on the new sign-in) and recordAuthCheck finds no subject
+  to compare after a lapsed sign-in; a Codex sign-in tab on another machine is taken by its
+  folder. The guide says so as a known issue (corrected at the beta.37 UXS1 merge check: an
+  earlier wording claimed a separate account, a refusal or a hold, none of which Codex can reach;
+  tests/wp1/reauth-staging.test.ts pins the no-subject answer). OPEN WORK: a Codex identity
+  check, for example reading the signed-in email from the new sign-in's auth file as the remote
+  launch already does.
 - Files this lane edited beyond the plan's PR 2 list, each for the item named:
   account-profiles-handlers.ts (refreshIdentity keeps the label and answers otherAccount, the
   credential stamp's identityBehind; P2.5), hooks/useReauthAccount.ts (the check when a sign-in
