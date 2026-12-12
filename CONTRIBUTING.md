@@ -71,7 +71,7 @@ npx tsc --noEmit       # Type-check only
 ### For contributors
 
 1. Fork the repo (or create a feature branch in-repo) from `beta`
-2. Make your changes and ensure tests pass
+2. Make your change with tests: a new feature or a bug fix comes with a test that fails without the change, in `tests/unit` (or `tests/e2e` for a whole flow). Run `npx vitest run` before you open the pull request.
 3. Submit a PR targeting `beta`
 
 That's the whole contributor surface — everything below this line is maintainer/release-manager process, documented for transparency.
