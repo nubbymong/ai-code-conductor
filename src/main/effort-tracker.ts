@@ -110,6 +110,13 @@ export function _emitForTest(e: HookEvent): void { track(e) }
 /** Test seam. */
 export function _resetEffort(): void { lastBySession.clear() }
 
+/** Plan S2.6, H7: the session's end lets go of its last effort level (a
+ *  session that ends mid-turn sends no Stop). A session-end row of the
+ *  release table (pty-manager.ts). */
+export function forgetSessionEffort(sessionId: string): void {
+  lastBySession.delete(sessionId)
+}
+
 export function startEffortTracker(): void {
   if (started) return
   started = true

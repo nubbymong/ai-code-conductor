@@ -20,7 +20,7 @@ import { join } from 'path'
 import type { IPty } from 'node-pty'
 import type { RemoteAccounts, SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
-import { forgetRemoteHelperTab, readRemoteAccounts, remoteAccountsState, remoteHelperPty, setRemoteHelperDeps, signOutForRemove, signOutRemoteAccount, tabAccountId } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, readRemoteAccounts, remoteAccountsState, remoteHelperPty as remoteHelperDoor, setRemoteHelperDeps, signOutForRemove, signOutRemoteAccount, tabAccountId } from '../../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { CODEX_REMOTE_ACCOUNTS, codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
 import { CLAUDE_RUN_SCREEN } from '../../../src/main/providers/claude/run-screen'
@@ -33,6 +33,14 @@ import type { HostAccountNotice } from '../../../src/shared/host-accounts'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { _resetRemoteSignInDoneForTest, onRemoteSignInDone } from '../../../src/main/account-web/remote-sign-in-done'
+import { adoptRun } from '../../../src/main/sessions/session-directory'
+/** pty-manager.ts's door: the terminal remoteHelperPty returns is adopted at once as its session's run, as the spawn
+ *  does (S2.6 H4: a helper tab's output reaches its tab while that run is current, the one answer every output site gives). */
+const remoteHelperPty = (...a: Parameters<typeof remoteHelperDoor>): ReturnType<typeof remoteHelperDoor> => {
+  const pty = remoteHelperDoor(...a)
+  if (pty) adoptRun(a[1], { ptyProcess: pty, window: a[0], agent: null, appStartedCli: false })
+  return pty
+}
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {

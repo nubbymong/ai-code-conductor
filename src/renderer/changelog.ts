@@ -71,6 +71,12 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'The button dialog is short: New button or Edit button with the button itself beside it, one switch for Prompt, Command or Page (a new button opens on Command, and its icon and colour follow until you pick one), its label and its prompt, command or page, then Where it runs. Icon, colour, section, where it shows, arguments, secret, Send to all and page watch are under More. Ask Conductor is no longer in the dialog.' },
       { type: 'improvement', description: 'The upgrade review in the button dialog is one line: each reason in a few words, the whole sentence when you point at it, its one-click fix, and Keep. Settings, Custom Commands lists each button\'s kind, where it runs and where it shows in a few words.' },
       { type: 'improvement', description: 'The marks on the command bar say less: one Partner terminal mark opens the shell buttons, a button that runs on this computer from a session on another machine ends in the This computer mark, and the badge that named the machine is gone.' },
+      { type: 'fix', description: 'A tab restarted as a different kind (for example Claude Code to a terminal) now lets go of the old session\'s account watch, gateway token and per-session files as soon as the old process ends, instead of keeping them until the tab is closed.' },
+      { type: 'fix', description: 'Closing or quitting a session whose process ends without reporting it now finishes the session\'s clean-up a few seconds later, once the process is confirmed gone, instead of never.' },
+      { type: 'fix', description: 'A session that fails to start after its process has launched is now stopped and cleaned up, and its tab is told it ended, instead of leaving the process running unseen.' },
+      { type: 'fix', description: 'A session whose input or output breaks (a broken pipe or an I/O error) is now ended and cleaned up, instead of left running with nothing able to reach it.' },
+      { type: 'fix', description: 'A session\'s effort level is now forgotten when the session ends mid-turn, so it can no longer carry over to the next session in the same tab.' },
+      { type: 'fix', description: 'A session\'s canvas capture timing is now released when the session ends.' },
     ],
   },
   {

@@ -42,6 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Services overlay stands 8 px under the title bar, and a long note in its head ends in an ellipsis.
 - Security: the dependency updates of the 2.1.3 releases since 2.1.2 fix these publicly known vulnerabilities, by package, each by its CVE id or, where it has none, its GHSA id: @hono/node-server (CVE-2026-126210, CVE-2026-126343); @modelcontextprotocol/sdk (CVE-2026-104850, CVE-2026-111767, CVE-2026-111768, CVE-2026-111769, CVE-2026-111771, GHSA-f897-62hf-6gxq); body-parser (CVE-2026-111181); cross-spawn (CVE-2026-137198); dompurify (CVE-2026-140391, CVE-2026-144292, GHSA-c6gr-qvv4-5v3f, GHSA-mrv2-3pqr-j5jr); electron (CVE-2026-115570); fast-uri (CVE-2026-110095, CVE-2026-110180, CVE-2026-110306, CVE-2026-110725); hono (CVE-2026-111757, CVE-2026-126355, CVE-2026-126356, CVE-2026-126357, CVE-2026-126358, CVE-2026-126359); ip-address (CVE-2026-111997); katex (CVE-2026-103923); proxy-addr (CVE-2026-90711); source-map-js (CVE-2026-93749); ws (CVE-2026-140009). The Electron update (Electron 45) carries Chromium's and Node's security fixes, as listed in Electron's own release notes.
 - Check for Updates now says Couldn't check, with the reason, when it could not ask GitHub, instead of Up to date, and links to the Releases page.
+- A tab restarted as a different kind (for example Claude Code to a terminal) now lets go of the old session's account watch, gateway token and per-session files as soon as the old process ends, instead of keeping them until the tab is closed.
+- Closing or quitting a session whose process ends without reporting it now finishes the session's clean-up a few seconds later, once the process is confirmed gone, instead of never.
+- A session that fails to start after its process has launched is now stopped and cleaned up, and its tab is told it ended, instead of leaving the process running unseen.
+- A session whose input or output breaks (a broken pipe or an I/O error) is now ended and cleaned up, instead of left running with nothing able to reach it.
+- A session's effort level is now forgotten when the session ends mid-turn, so it can no longer carry over to the next session in the same tab.
+- A session's canvas capture timing is now released when the session ends.
 
 ## [2.1.3-beta.35] - 2026-12-11
 

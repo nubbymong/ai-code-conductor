@@ -47,6 +47,8 @@ const h = vi.hoisted(() => {
     otherChildren: [] as string[],
     nextPid: 6_000_001,
     byPid: new Map<number, StandIn>(),
+    /** S2.6 H2: killed stand-ins the process table still has (any other killed one is gone by it). */
+    stillThere: new Set<StandIn>(),
     /** An id whose metadata write throws after its run was adopted, before its exit point is armed (plan 1.5 H3). */
     throwMetaFor: '',
     push(name: string): void { state.probe?.(); state.journal.push(name) },
@@ -76,7 +78,7 @@ const h = vi.hoisted(() => {
   return state
 })
 
-vi.mock('../../../src/main/process-alive', () => ({ processGone: (pid: unknown) => { const rec = typeof pid === 'number' ? h.byPid.get(pid) : undefined; return rec ? rec.kills > 0 : false } }))
+vi.mock('../../../src/main/process-alive', () => ({ processGone: (pid: unknown) => { const rec = typeof pid === 'number' ? h.byPid.get(pid) : undefined; return rec ? rec.kills > 0 && !h.stillThere.has(rec) : false } }))
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 vi.mock('electron', () => ({
   BrowserWindow: Object.assign(class {}, { getAllWindows: () => [], fromWebContents: () => null }),
@@ -330,6 +332,7 @@ afterEach(() => {
   h.probe = null
   h.throwMetaFor = ''
   h.closed.length = 0
+  h.stillThere.clear()
   killAllPty()
   for (const r of h.runs) r.exit(0)
   h.runs.length = 0
@@ -352,7 +355,9 @@ const ENDED = (services: 'endSession' | 'resetSession', o: { lease?: boolean } =
 ]
 /** A kill's cleanup rows, as the pinned names show them (a close of a tab with no run: then the Services record ends). */
 const KILL_CLEANUP = ['unbindLaunchProvider', 'resetSession', 'unbindLaunchTelemetry', 'unbindLaunchRegistrations', 'stopWatchdog']
-/** Recorded on the S2.5.1 tip (2fe2c4b14), before S2.5.2 changed a source line. A change here needs the reviewer's sign-off. */
+/** Recorded on the S2.5.1 tip (2fe2c4b14), before S2.5.2 changed a source line. A change here needs the reviewer's sign-off.
+ *  S2.6 changed one kind of entry, by design (H2): a close whose exit is never reported ends the session at its grace when
+ *  its process is gone by the process table (a killed stand-in is), after the graced rows. */
 const PIN: Record<string, string[]> = {
   'terminal: natural exit': [...ENDED('endSession')],
   'terminal: close, then its exit': ['windowClose', ...ENDED('endSession')],
@@ -361,7 +366,7 @@ const PIN: Record<string, string[]> = {
   'terminal: Restart, its exit while the next start waits': ['windowClose'],
   'terminal: Restart, the waiting start cancelled': [...ENDED('endSession'), ...KILL_CLEANUP, 'endSession'],
   'terminal: a quit, then its exit': [...ENDED('endSession'), 'quitWait'],
-  'terminal: close, its grace': ['windowClose'],
+  'terminal: close, its grace': ['windowClose', ...ENDED('endSession')],
   'Claude Code: natural exit': ['runFolder', ...ENDED('endSession')],
   'Claude Code: close, then its exit': ['runFolder', 'windowClose', ...ENDED('endSession')],
   'Claude Code: Restart, its exit before the next spawn': ['runFolder', 'windowClose', ...ENDED('resetSession')],
@@ -369,7 +374,7 @@ const PIN: Record<string, string[]> = {
   'Claude Code: Restart, its exit while the next start waits': ['runFolder', 'windowClose'],
   'Claude Code: Restart, the waiting start cancelled': [...ENDED('endSession'), ...KILL_CLEANUP, 'endSession'],
   'Claude Code: a quit, then its exit': ['runFolder', ...ENDED('endSession'), 'quitWait'],
-  'Claude Code: close, its grace': ['windowClose'],
+  'Claude Code: close, its grace': ['windowClose', ...ENDED('endSession')],
   'second provider: natural exit': ['earlyExit', 'runFolder', ...ENDED('endSession', { lease: true })],
   'second provider: close, then its exit': ['runFolder', ...ENDED('endSession'), 'lease', 'windowClose'],
   'second provider: Restart, its exit before the next spawn': ['runFolder', ...ENDED('resetSession'), 'lease', 'windowClose'],
@@ -377,7 +382,7 @@ const PIN: Record<string, string[]> = {
   'second provider: Restart, its exit while the next start waits': ['runFolder', 'lease', 'windowClose'],
   'second provider: Restart, the waiting start cancelled': [...ENDED('endSession'), ...KILL_CLEANUP, 'endSession'],
   'second provider: a quit, then its exit': ['earlyExit', 'runFolder', ...ENDED('endSession', { lease: true }), 'quitWait'],
-  'second provider: close, its grace': ['lease', 'windowClose'],
+  'second provider: close, its grace': ['lease', 'windowClose', ...ENDED('endSession')],
   'second provider: a launch that failed after its process started, then its exit': ['runFolder', 'lease'],
 }
 const record: Record<string, string[]> = {}
@@ -488,16 +493,16 @@ describe('one exit listener per process, one grace timer per ended run', () => {
     }
   })
 
-  it('a kill with no exit: the graced rows run at the grace, once, and the late exit runs none of them again', async () => {
+  it('a kill with no exit: the graced rows run at the grace, once (then the session\'s end: S2.6 H2), and the late exit runs none of them again', async () => {
     vi.useFakeTimers()
     const id = sid('late')
     const tab = await start('second provider', id)
     ipcKill(id)
     expect(await during(id, tab.stand, () => vi.advanceTimersByTimeAsync(GRACE - 1)), 'nothing before the grace').toEqual([])
-    expect(await during(id, tab.stand, () => vi.advanceTimersByTimeAsync(1))).toEqual(['lease', 'windowClose'])
+    expect(await during(id, tab.stand, () => vi.advanceTimersByTimeAsync(1)), 'the killed process is gone by its pid: the session ends at the grace').toEqual(['lease', 'windowClose', ...ENDED('endSession')])
     expect(tab.lease!.releases).toBe(1)
     const late = await during(id, tab.stand, () => tab.stand.exit(0))
-    expect(late, 'the late exit: the folder and the session\'s end, and no graced row again').toEqual(['runFolder', ...ENDED('endSession')])
+    expect(late, 'the late exit: the folder, and no graced row or session\'s end again').toEqual(['runFolder'])
     expect(tab.lease!.releases).toBe(1)
     expect(h.closed.filter((t) => t.startsWith(`${id}#`))).toHaveLength(1)
   })
@@ -561,11 +566,12 @@ describe('what waits on a run\'s end stays until its exit (the review of S2.5.2)
     }
   })
 
-  it('a killed run whose exit is never reported: its ended is false at its grace, and it stays ending until its exit', async () => {
+  it('a killed run whose exit is never reported and whose process is still there: its ended is false at its grace, and it stays ending until its exit', async () => {
     vi.useFakeTimers()
     const id = sid('ending-grace')
     const tab = await start('Claude Code', id)
     const run = currentRun(id)!
+    h.stillThere.add(tab.stand)
     ipcKill(id)
     await vi.advanceTimersByTimeAsync(GRACE)
     expect(await settledWith(run.ended)).toBe(false)
@@ -576,19 +582,36 @@ describe('what waits on a run\'s end stays until its exit (the review of S2.5.2)
     expect(session(id)).toBeUndefined()
   })
 
-  it('a run adopted whose exit point was never armed (plan 1.5 H3), closed: its window still closes at the grace when its exit came first', async () => {
+  it('a killed run whose exit is never reported, gone by the process table at its grace (S2.6 H2): it leaves ending then, and the record goes', async () => {
+    vi.useFakeTimers()
+    const id = sid('gone-grace')
+    const tab = await start('Claude Code', id)
+    const run = currentRun(id)!
+    ipcKill(id)
+    await vi.advanceTimersByTimeAsync(GRACE)
+    expect(await settledWith(run.ended), 'its exit was not reported').toBe(false)
+    expect(run.phase).toBe('ended')
+    expect(endingRuns(id), 'its process is gone').toEqual([])
+    expect(session(id), 'the session ended and nothing of it is ending: the record went').toBeUndefined()
+    // An exit reported later walks the process-gone rows only, and changes nothing here.
+    tab.stand.exit(0)
+    expect(session(id)).toBeUndefined()
+  })
+
+  it('a launch that throws after its adoption (plan 1.5 H3, closed by S2.6): its run ends as failed, and its window closes at its exit, once', async () => {
     vi.useFakeTimers()
     const id = sid('h3-closer')
     h.throwMetaFor = id
     expect(() => spawnPty(win, id, OPTIONS['Claude Code']() as never)).toThrow(/between the adoption and the exit point/)
     const stand = lastRun()
-    expect(stand.listeners(), 'its folder\'s wait is on it').toBe(1)
-    ipcKill(id)
+    expect(stand.listeners(), 'one exit listener: its exit point is armed first').toBe(1)
+    expect(currentRun(id), 'the run ended with the throw').toBeNull()
     expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'not before its end').toEqual([])
+    ipcKill(id)
     stand.exit(0)
-    expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'its exit runs no session\'s end, so not its closer').toEqual([])
+    expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'its exit closes it').toHaveLength(1)
     await vi.advanceTimersByTimeAsync(GRACE)
-    expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'the grace closes it, as the base did').toHaveLength(1)
+    expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'the grace closes nothing again').toHaveLength(1)
   })
 
   it('a folder wait whose folder another wait\'s bound let go of still ends at the process\'s exit', async () => {

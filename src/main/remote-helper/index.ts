@@ -99,8 +99,13 @@ import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversat
 import { launchSessionName } from '../session-name-launch'
 import { RemoteJournalCarries, carryOnMachine } from './journals'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
+import { isCurrent, processEndOf } from '../sessions/session-directory'
 
 export type { RemoteSignalDeps } from './signals'
+
+/** S2.6 H4 (plan 2.6): a helper tab's output reaches its tab while its terminal is its session's current run, the one
+ *  answer every output site gives (isCurrent); before, each route asked its own `over`, which a write error never set. */
+const currentTerminal = (terminal: Parameters<typeof processEndOf>[0]): boolean => isCurrent(processEndOf(terminal)?.run)
 
 export interface RemoteHelperDeps {
   platform: NodeJS.Platform
@@ -1159,8 +1164,9 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // Through the one output pipeline (session-output.ts), as every other
   // tab's output: counted, so the Services page's byte gap holds for this tab
   // too; fed to its Watchdog; and fed to its provider's run screen, opened
-  // above as its holder's screen there, which parses no byte of it.
-  const output: SessionOutputRoute = { current: () => !over, screen: provider.runScreen }
+  // above as its holder's screen there, which parses no byte of it. Sent while
+  // it is its session's current run (S2.6 H4: the one answer, isCurrent).
+  const output: SessionOutputRoute = { current: () => currentTerminal(pty), screen: provider.runScreen }
   pty.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
   // 2.1.3-beta.19 fix round: the Watchdog arms once the CLI runs in the
   // holder (the tab's first attach), as an SSH tab's: the pane is drawn by
@@ -1309,21 +1315,19 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
   noteHeldAs(sessionId, { anchored })
   // Its SSH flow overlay hides now, also over a card the usual path left on it.
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
-  let over = false
   // Through the one output pipeline (session-output.ts), as every other
   // tab's output: counted, for the Services page's byte gap, and fed to the
   // Watchdog as a local terminal tab's is (a no-op: a terminal's is never
-  // armed). No run screen: it runs no provider's CLI.
-  const output: SessionOutputRoute = { current: () => !over }
+  // armed). No run screen: it runs no provider's CLI. Sent while it is its
+  // session's current run (S2.6 H4: the one answer, isCurrent).
+  const output: SessionOutputRoute = { current: () => currentTerminal(pty) }
   pty.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
   pty.onExit(() => {
-    over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
   })
   // A Restart or a close: its late output never reaches the tab's next terminal.
   const kill = pty.kill.bind(pty)
   pty.kill = (signal?: string) => {
-    over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
     if (startedThroughHelper.get(sessionId) === pty) startedThroughHelper.delete(sessionId)
     kill(signal)
@@ -1718,16 +1722,14 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   else signInTabs.set(sessionId, profileId)
   noteHeldAs(sessionId, { anchored: route.anchored })
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
-  let over = false
   // Through the one output pipeline (session-output.ts), as every other
   // tab's output: counted, and fed to the Watchdog as a local sign-in tab's
   // is (a no-op: a sign-in tab's is never armed). No run screen: a sign-in
-  // runs no session.
-  const output: SessionOutputRoute = { current: () => !over }
+  // runs no session. Sent while it is its session's current run (S2.6 H4).
+  const output: SessionOutputRoute = { current: () => currentTerminal(pty) }
   pty.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
   let readAfter = false
   pty.onExit((e) => {
-    over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
     if (readAfter) return
     readAfter = true
@@ -1752,7 +1754,6 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   })
   const kill = pty.kill.bind(pty)
   pty.kill = (signal?: string) => {
-    over = true
     if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
     if (startedThroughHelper.get(sessionId) === pty) startedThroughHelper.delete(sessionId)
     kill(signal)

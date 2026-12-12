@@ -97,7 +97,7 @@ import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
 import { getSessionMeta } from '../session-registry'
-import { awaitedEndOf, currentRun, isLive, launchProviderOf, pendingStart, processEndOf, restartPending, runFolders, setLaunchProvider } from './session-directory'
+import { awaitedEndOf, currentRun, isLive, launchProviderOf, pendingStart, processEndOf, restartPending, runFolders, setLaunchProvider, takeKey } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -243,7 +243,7 @@ export function mintCodexHooks(sessionId: string, provider: SessionProvider): Co
   const gwStatus = gw?.status()
   if (gw && gwStatus?.listening && gwStatus.port && provider.prepareSessionHooks) {
     try {
-      const secret = gw.registerSession(sessionId)
+      const secret = takeKey(sessionId, 'gatewayToken', () => gw.registerSession(sessionId), () => releaseRunToken(sessionId))
       tokenMinted = true
       noteGatewayToken(sessionId, true)
       // Round 1 (A5): in the app's own data folder; round 4 (P1): in the
@@ -495,7 +495,12 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
     noteLaunchProvider(b.sessionId, b.launch.id)
     recordHeldToolSession(b.sessionId, b.launch.id)
     ports().noteAgentRunFolder(proc, b.sessionId, launchCwd)
-    profileId = lifecycle.takeOver(b, proc, kept, launchCwd, lifecycleCore())
+    // S2.6 H1: what its launch left, kept for the update, is this run's from the take-over on: the session's gateway
+    // token (its lifecycle may write a new one) and the three files (the settings, the tool config and the status
+    // address, each carrying a token; its lifecycle may write the address again). Each a key, claimed here, before the
+    // take-over acquires anything, with the release that asks its door first (one function each, above), so a Restart
+    // of the tab as another kind lets go of them when this run's process is gone.
+    profileId = takeKey(b.sessionId, 'gatewayToken', () => takeKey(b.sessionId, 'launchFiles', () => lifecycle.takeOver(b, proc, kept, launchCwd, lifecycleCore()), () => releaseRunFiles(b.sessionId)), () => releaseRunToken(b.sessionId))
   } catch (err) {
     // As a launch that failed after its process started: its CLI is ended
     // (the holder's end), what was bound goes, and the throw goes on to the
@@ -633,10 +638,25 @@ export function holdsCodexGatewayToken(sessionId: string): boolean {
  *  its start set aside and did not use go back to the store with them
  *  (planning #579 review round 3: here and at a failed launch, not at a kept
  *  session's cleanup). */
-export function unbindLaunchFiles(sessionId: string): void {
-  const { dropGatewayToken } = ports()
-  // (P3.10 round 1, B1: with the record that a Codex launch minted it.)
-  dropGatewayToken(sessionId)
+export function unbindLaunchFiles(sessionId: string, heldByNewer: (key: 'gatewayToken' | 'launchFiles') => boolean = () => false): void {
+  // (P3.10 round 1, B1: with the record that a Codex launch minted it.) S2.6 H1: each part left when a newer run of
+  // the tab holds its key (the session's end of an older run). The files are the release a run's claim of them gives
+  // (one function, below); the token is the port that release lets go through, with no door here, as before.
+  if (!heldByNewer('gatewayToken')) ports().dropGatewayToken(sessionId)
+  if (!heldByNewer('launchFiles')) releaseRunFiles(sessionId)
+}
+
+/** S2.6 H1: a run's gateway token, let go of when its process is gone, its session goes on and the key is still its
+ *  own (process-gone.ts letGoOfRunKeys). The door first, unchanged: a token a served session holds is not a run's. */
+export function releaseRunToken(sessionId: string): void {
+  if (unseenServed.has(sessionId) || servedTokens.has(sessionId)) return
+  ports().dropGatewayToken(sessionId)
+}
+
+/** The three per-session files (and the token files its start set aside and did not use): the session's end's
+ *  (unbindLaunchFiles), and S2.6 H1 the release a run's claim of them gives. The door first, unchanged: files kept for
+ *  an update stay. */
+export function releaseRunFiles(sessionId: string): void {
   if (launchKeptForUpdate(sessionId)) return
   forgetSessionTokenFiles(sessionId)
   removeLocalSessionSettings(sessionId)

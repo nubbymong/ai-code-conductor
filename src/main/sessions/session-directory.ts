@@ -46,18 +46,18 @@
 import type { IPty } from 'node-pty'
 import type { BrowserWindow } from 'electron'
 import type { ProviderId } from '../../shared/types'
-import type { Scope } from './release-table'
+import type { KeyClaims, RunKey, Scope } from './release-table'
 
-/** Where a run is: `live` while it is its session's process; `detached` once
- *  a write or resize to it failed (not the session's process any more, not
- *  killed, and its exit is still the session's end: P8); `ending` once it was
- *  killed, or replaced by a newer run of its tab with no kill (adoptRun; no
- *  spawn does that today, each opens with killPty); `ended` once its session
- *  ended with it, or once its process's exit was walked (process-gone.ts,
- *  runGone; a run dropped after that is `ended` at once). A detached or an
- *  ending run is in its record's `ending` until its exit is walked. A label
- *  for logs and for the steps that release by it; nothing decides on it yet. */
-export type RunPhase = 'live' | 'detached' | 'ending' | 'ended'
+/** Where a run is: `live` while it is its session's process; `ending` once
+ *  it was killed (a write or resize error kills it too since S2.6, H4: before,
+ *  it was `detached`, dropped and left running), or replaced by a newer run of
+ *  its tab with no kill (adoptRun; no spawn does that today, each opens with
+ *  killPty); `ended` once its session ended with it, or once its process's
+ *  exit was walked (process-gone.ts, runGone; a run dropped after that is
+ *  `ended` at once). An ending run is in its record's `ending` until its exit
+ *  is walked. A label for logs and for the steps that release by it; nothing
+ *  decides on it yet. */
+export type RunPhase = 'live' | 'ending' | 'ended'
 
 /** A run's input (plan S2.4), written by pty-manager.ts's writePty and its
  *  launch timer only. */
@@ -100,10 +100,17 @@ export interface ProcessEnd {
   gone: boolean
   /** Its one exit listener is on the process. */
   listening: boolean
-  /** The session's own exit point, once armed (pty-manager.ts, after the live
-   *  mark): only then does an exit reach the session's end, and the window
-   *  closer at an exit. */
+  /** The session's own exit point, once armed (pty-manager.ts, right after
+   *  the adoption since S2.6 H3): only then does an exit reach the session's
+   *  end, and the window closer at an exit. */
   sessionExit: ((exitCode: number) => void) | null
+  /** The session's exit point was reached for its run before its exit was
+   *  walked (S2.6: a launch that failed after its adoption, H3; a grace that
+   *  found its process gone, H2): its exit then walks the process-gone rows
+   *  only. */
+  sessionEnded: boolean
+  /** S2.6 H2: the next ask, after the grace, whether the process is gone. */
+  recheck: ReturnType<typeof setTimeout> | null
   /** The folder an agent run was started in, until its exit is reported (the
    *  help folder's rebuild waits for that exit). Written by setRunFolder. */
   readonly folder: string | null
@@ -130,6 +137,9 @@ export interface ProcessEnd {
 /** One process that was its tab's (today's PtySession). */
 export interface Run {
   readonly session: SessionRecord
+  /** Its identity in its tab, 1, 2, 3... (S2.6 H1): the spawn's, given before
+   *  it acquired anything (spawnSeq), so its keys are claimed for it. */
+  readonly seq: number
   readonly ptyProcess: IPty
   /** What waits on its process's end (made at the adoption when nothing made
    *  it before). */
@@ -139,9 +149,8 @@ export interface Run {
   logSup: RunLog | null
   /** Its process's end, made at the adoption: true once its exit was
    *  reported and walked (process-gone.ts, runGone), false once its grace
-   *  passed first (a killed run something waits on with a grace: its lease,
-   *  its not-indexed window, a carry). A run with no grace whose exit is
-   *  never reported never settles (plan 1.5 H2: S2.6). */
+   *  passed first (every killed run has a grace since S2.6 H2). A run never
+   *  killed whose exit is never reported never settles. */
   readonly ended: Promise<boolean>
   /** The window of the spawn that started it: its output and its exit go there. */
   readonly window: BrowserWindow
@@ -174,6 +183,12 @@ export interface Run {
 export interface ParkedEnd {
   readonly run: Run
   readonly exitCode: number
+  /** S2.6 H1: the other runs of the tab whose exits arrived while the start was still pending (the first one is the
+   *  parked end; a later one only had its code dropped before S2.6). They go with it, whichever of the two ways it
+   *  goes: the keys they still hold are let go of when the start lands, or before the session's end when it does not,
+   *  never while the start is pending (that start has not claimed anything to replace them yet, so an older run's
+   *  release of a key by the tab's id would reach what the start reserved). */
+  later?: Run[]
 }
 
 /** A spawn accepted with no process yet: a profile refresh wait, the project
@@ -182,6 +197,9 @@ export interface ParkedEnd {
  *  it and inherits its parked session end. It holds no writes: a write to a
  *  tab with no process is dropped (pty-manager.ts writePty, plan 1.5 H6). */
 export interface PendingStart {
+  /** The identity its run will have (spawnSeq; S2.6 H1): it exists before
+   *  the first acquisition. */
+  readonly seq: number
   readonly cancel: () => void
   /** The session end of the process this spawn replaced, whose exit arrived
    *  while the start was pending and was handed to it (the first one is
@@ -231,11 +249,12 @@ export interface SessionRecord {
    *  first part of its teardown (the launch bindings' unbindLaunchProvider). */
   readonly launchProvider: ProviderId | null
   /** The runs that are no longer the session's process and have not
-   *  reported their exit: killed or replaced (`ending`) and dropped after a
-   *  write or resize error (`detached`), put here by dropRun and adoptRun.
+   *  reported their exit: killed (a write or resize error's end too) or
+   *  replaced (`ending`), put here by dropRun and adoptRun.
    *  Each goes when its process's exit is walked (process-gone.ts, runGone),
-   *  not at its grace: a process still there is still ending (S2.6 decides
-   *  what its grace does). The record is kept while one is here. */
+   *  not at its grace: a process still there is still ending (S2.6 H2: the
+   *  grace asks whether it is gone, and if so reaches its exit point and the
+   *  run goes from here then). The record is kept while one is here. */
   readonly ending: ReadonlySet<Run>
   /** The killed run whose end a Switch account's carry waits for, the newest
    *  such kill's (a kill that held an account lease), with that wait's own
@@ -253,7 +272,12 @@ export interface SessionRecord {
  *  start were first held in: the runs and the pending starts are listed in
  *  that order, as the two maps they replace iterated (a map keeps a key's
  *  place when it is set again, and puts it last when it was deleted first). */
-type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionRecord[K] } & { readonly ending: Set<Run>; runOrder: number; startOrder: number }
+type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionRecord[K] } & {
+  readonly ending: Set<Run>; runOrder: number; startOrder: number
+  /** S2.6 H1: the identities given (`seq`), the one the spawn under way holds (null once adopted), and the key table:
+   *  which identity holds each key, with the release its claim gave. */
+  seqs: number; spawnSeq: number | null; readonly keys: Map<RunKey, { readonly seq: number; readonly release: () => void }>
+}
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
 const records = new Map<string, Slots>()
@@ -262,7 +286,7 @@ let clock = 0
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0 }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map() }
     records.set(id, r)
   }
   return r
@@ -349,10 +373,10 @@ const endedSettlers = new WeakMap<Run, (reported: boolean) => void>()
 /** A run that is no longer its session's process is `phase` and goes into its
  *  record's `ending` until its exit is walked; one whose exit was walked
  *  already (no session's end armed for it: plan 1.5 H3) is `ended`. */
-function leave(r: Slots, run: RunSlots, phase: 'ending' | 'detached'): void {
+function leave(r: Slots, run: RunSlots): void {
   letGoOfInput(run)
   if (run.end.gone) { run.phase = 'ended'; return }
-  run.phase = phase
+  run.phase = 'ending'
   r.ending.add(run)
 }
 
@@ -365,26 +389,27 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
   const end = processEnd(fields.ptyProcess)
   let settleEnded!: (reported: boolean) => void
   const ended = new Promise<boolean>((resolve) => { settleEnded = resolve })
-  const run: RunSlots = { ...fields, session: r, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null } }
+  const run: RunSlots = { ...fields, session: r, seq: r.spawnSeq ?? ++r.seqs, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null } }
+  r.spawnSeq = null
   endedSettlers.set(run, settleEnded)
   end.sessionId = id
   end.run = run
-  if (r.run) leave(r, r.run as RunSlots, 'ending')
+  if (r.run) leave(r, r.run as RunSlots)
   else r.runOrder = ++clock
   r.run = run
   return run
 }
 
 /** The session's current run, if any, is its process no more (today's
- *  `ptySessions.delete(id)`): `ending` at a kill, `detached` after a write or
- *  resize error (both into `ending` until its exit is walked), `ended` at the
- *  session's end (its exit is the one being walked). It lets go of its input. */
+ *  `ptySessions.delete(id)`): `ending` at a kill (into `ending` until its exit
+ *  is walked), `ended` at the session's end (its exit is the one being
+ *  walked). It lets go of its input. */
 export function dropRun(id: string, phase: Exclude<RunPhase, 'live'>): void {
   const r = records.get(id)
   if (!r?.run) return
   const run = r.run as RunSlots
   if (phase === 'ended') { run.phase = phase; letGoOfInput(run) }
-  else leave(r, run, phase)
+  else leave(r, run)
   r.run = null
   settle(r)
 }
@@ -478,7 +503,7 @@ export function processEnd(proc: IPty): ProcessEnd {
   if (!end) {
     let exitedNow!: () => void
     const exited = new Promise<void>((resolve) => { exitedNow = resolve })
-    end = { proc, sessionId: null, run: null, gone: false, listening: false, sessionExit: null, folder: null, exited, exitedNow, early: null, closer: null, leases: [], carry: null, quitWaits: [], grace: null }
+    end = { proc, sessionId: null, run: null, gone: false, listening: false, sessionExit: null, sessionEnded: false, recheck: null, folder: null, exited, exitedNow, early: null, closer: null, leases: [], carry: null, quitWaits: [], grace: null }
     ends.set(proc, end)
   }
   return end
@@ -528,24 +553,74 @@ export function settleRunEnded(run: Run, reported: boolean): void {
   settleEnded(reported)
 }
 
-/** The session's and the tab's scopes open with a run (pty-manager.ts, after
- *  the adoption; `create` is release-table.ts's createScope, which the
- *  directory does not import at run time). A scope still open is kept. */
-export function openScopes(id: string, create: () => Scope): void {
-  const r = records.get(id)
-  if (!r) return
-  r.sessionScope ??= create()
+/** The session's and the tab's scopes open with a spawn (pty-manager.ts,
+ *  from its first lines, before it acquires anything, and again after the
+ *  adoption; `create` is release-table.ts's createScope, which the directory
+ *  does not import at run time). The session's claims its keys through this
+ *  record's key table (S2.6 H1). A scope still open is kept. */
+export function openScopes(id: string, create: (keys?: KeyClaims) => Scope): void {
+  const r = slots(id)
+  r.sessionScope ??= create({ claim: (key, release) => { r.keys.set(key, { seq: r.spawnSeq ?? r.run?.seq ?? (r.spawnSeq = ++r.seqs), release }) } })
   r.tabScope ??= create()
 }
 /** The session's end lets go of what the session's scope holds; a new one
- *  opens with the next run. */
+ *  opens with the next run. Its keys go from the table (their rows ran), bar a
+ *  spawn's under way (S2.6 H1). */
 export function releaseSessionScope(id: string): void {
   const r = records.get(id)
   const scope = r?.sessionScope
   if (!r || !scope) return
   r.sessionScope = null
+  for (const [key, held] of r.keys) if (held.seq !== r.spawnSeq) r.keys.delete(key)
   scope.release()
   settle(r)
+}
+
+/** S2.6 H1: the identity of the spawn under way, given once, before it acquires anything (its pending start's too). */
+export function spawnSeq(id: string): number {
+  const r = slots(id)
+  return (r.spawnSeq ??= ++r.seqs)
+}
+/** S2.6 H1: claim `key` through the session's scope for the spawn under way (or the run, once adopted), then acquire;
+ *  the acquisition's value. With no scope open, acquired unclaimed: its release is the session's end's, as before. */
+export function takeKey<T>(id: string, key: RunKey, acquire: () => T, release: () => void): T {
+  let value!: T
+  const scope = records.get(id)?.sessionScope
+  if (scope) scope.take(key, () => { value = acquire() }, release)
+  else value = acquire()
+  return value
+}
+/** S2.6 H1: the spawn under way failed before its adoption: its claims leave the key table (what it acquired is the
+ *  failure's to undo, by id, as before the table) and its identity goes, so the end of an older run never reads them as
+ *  a newer holder's, and the next spawn takes an identity of its own. Nothing once adopted (the run's identity is no
+ *  spawn's any more), nor while a pending start holds the identity (a spawn that deferred itself). */
+export function dropSpawnClaims(id: string): void {
+  const r = records.get(id)
+  if (!r || r.spawnSeq === null || r.starting?.seq === r.spawnSeq) return
+  for (const [key, held] of r.keys) if (held.seq === r.spawnSeq) r.keys.delete(key)
+  r.spawnSeq = null
+}
+/** S2.6 H1: a newer run of the tab (or the spawn under way) holds `key`: the session's end of `run` leaves it. */
+export function keyHeldByNewer(run: Run, key: RunKey): boolean {
+  const held = (run.session as Slots).keys.get(key)
+  return held !== undefined && held.seq > run.seq
+}
+/** S2.6 H1: the keys the tab's runs still hold in its key table (a test's reader of the table). */
+export function heldKeys(id: string): RunKey[] { return [...(records.get(id)?.keys.keys() ?? [])] }
+/** S2.6 H2: the keys `run` itself still holds (its identity's), for the line a process that never ends writes: a newer
+ *  run of the tab holds its own, and they are not held by this process's end. */
+export function keysHeldBy(run: Run): RunKey[] {
+  const own: RunKey[] = []
+  for (const [key, held] of (run.session as Slots).keys) if (held.seq === run.seq) own.push(key)
+  return own
+}
+/** S2.6 H1: the keys `run` still holds, taken out of the table, with the release each claim gave (process-gone.ts lets
+ *  go of them when the run's process is gone and its session goes on). */
+export function takeRunKeys(run: Run): Array<[RunKey, () => void]> {
+  const keys = (run.session as Slots).keys
+  const own: Array<[RunKey, () => void]> = []
+  for (const [key, held] of keys) if (held.seq === run.seq) { keys.delete(key); own.push([key, held.release]) }
+  return own
 }
 /** The tab's close lets go of what the tab's scope holds. */
 export function releaseTabScope(id: string): void {

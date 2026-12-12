@@ -116,7 +116,7 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
 }))
 // The watched profile is cleared by the watch's stop: the capture row must read it first.
 vi.mock('../../../src/main/claude-account-identity', () => ({
-  captureClaudeAccount: () => {}, clearClaudeAccount: () => h.fx('clearClaudeAccount'), getAccountIdentity: () => null, pushAccountIdentity: () => {},
+  captureClaudeAccount: () => {}, clearClaudeAccount: () => h.fx('clearClaudeAccount'), forgetClaudeAccountCapture: () => h.fx('forgetClaudeAccountCapture'), getAccountIdentity: () => null, pushAccountIdentity: () => {},
   startWatchingAccountIdentity: () => {}, stopWatchingAccountIdentity: (id: string) => { h.watched.delete(id); h.fx('stopWatchingAccountIdentity') },
   getWatchedProfileId: (id: string) => h.watched.get(id),
 }))
@@ -325,7 +325,7 @@ describe('the rule that decides it is unchanged', () => {
     expect(exits(end)).toEqual(['fx pty:exit 0'])
   })
 
-  it('the first parked end is kept: a second stale exit while the start waits does not replace it', async () => {
+  it('the first parked end is kept: a second stale exit while the start waits does not replace it (S2.6 H1: its run\'s keys wait for the end, not for the pending start)', async () => {
     const id = sid('parked-first')
     const first = await start(id)
     killPty(id, { reason: 'restart' })
@@ -333,8 +333,11 @@ describe('the rule that decides it is unchanged', () => {
     killPty(id, { reason: 'restart' })
     beginSpawnPreparation(win, id, DEFAULT_PROVIDER_ID as never)
     expect(during(() => first.exit(11))).toEqual([])
+    // No row of a run's end or the session's end, no release of a key, and the tab is not told: the pending start has not
+    // claimed anything yet, so what the second run took (it took each again from the first) is let go of with the end.
     expect(during(() => second.exit(22))).toEqual([])
     const seen = during(() => killPty(id, { reason: 'close' }))
+    expect(seen.slice(0, 5), 'the second run\'s keys, first, then the end').toEqual(['fx binderEndRun', 'fx forgetClaudeAccountCapture', 'fx stopWatchingAccountIdentity', `fx backupProfileHomeToCanonical profile-${id}`, 'fx syncPrimaryCredentialsWithGlobal'])
     expect(exits(seen), 'the first exit\'s code, once').toEqual(['fx pty:exit 11'])
     expect(seen.filter((l) => l === 'row exitNotice')).toHaveLength(1)
   })

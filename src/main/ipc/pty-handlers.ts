@@ -1958,10 +1958,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // P3.13 (round 3): a ticket still pending now belongs to a spawn that
       // pty-manager did not take (it threw, or returned early). Forget it. A
       // ticket settled on the way is already gone, so this does nothing then.
-      // Round 4: except a spawn that reached pty-manager and threw after the
-      // PTY was registered: that session is running, so it counts as a copy
-      // (settled). A spawn that never reached it is forgotten even when the
-      // same session id is live (a forged same-id spawn must not re-point it).
+      // Round 4: except a spawn that reached pty-manager and left its session
+      // live or starting (it returned early on a wait): that counts as a copy
+      // (settled). A throw after the PTY was registered ends that run and its
+      // session first (S2.6 H3), so its ticket is forgotten here too. A spawn
+      // that never reached it is forgotten even when the same session id is
+      // live (a forged same-id spawn must not re-point it).
       if (claim.ticket) {
         if (claim.spawnCalled && isSessionLiveOrStarting(sessionId)) settleConfigLaunch(claim.ticket)
         else discardConfigLaunch(claim.ticket)
