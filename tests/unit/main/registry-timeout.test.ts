@@ -243,8 +243,25 @@ describe('the start-up key migration, on a timeout, writes nothing more, deletes
     expect(deletes()).toEqual([])
     expect(h.keys.get(ORIGINAL)).toEqual(new Map([['DataDirectory', full('original')], ['ResourcesDirectory', REG_RES]]))
     expect(h.keys.get(BRAND)?.get('DataDirectory')).toBe(REG_DATA)
-    expect(logged().filter((l) => /migration skipped/i.test(l))).toHaveLength(1)
+    const skipped = logged().filter((l) => /migration skipped/i.test(l))
+    expect(skipped).toHaveLength(1)
+    expect(skipped[0]).toMatch(/the original key is kept/)
     expect(logged().filter((l) => /Deleted the original/.test(l))).toEqual([])
+  })
+
+  it('the delete itself: reg.exe may have finished it before it was stopped, so the line does not say the key is kept', async () => {
+    seed(BRAND, { DataDirectory: REG_DATA })
+    seed(ORIGINAL, { ResourcesDirectory: REG_RES })
+    h.stall = (args) => args[0] === 'delete'
+    const { registry, logged } = await load()
+    expect(() => registry.migrateRegistryKeys()).not.toThrow()
+    // Every value was copied before the delete was asked.
+    expect(h.keys.get(BRAND)).toEqual(new Map([['DataDirectory', REG_DATA], ['ResourcesDirectory', REG_RES]]))
+    expect(deletes()).toHaveLength(1)
+    const skipped = logged().filter((l) => /migration skipped/i.test(l))
+    expect(skipped).toHaveLength(1)
+    expect(skipped[0]).toMatch(/whether the original key was deleted is not known/)
+    expect(skipped[0]).not.toMatch(/the original key is kept/)
   })
 })
 
@@ -288,6 +305,39 @@ describe('the data and resources folders: a registry that does not answer is nev
     expect(paths.getDataDirectory()).toBe(REG_DATA)
     expect(paths.isDataDirFromRegistry()).toBe(true)
     expect(paths.getResourcesDirectory()).toBe(REG_RES)
+  })
+
+  // The app log finds its own folder through getDataDirectory (debug-logger.ts
+  // getStream: a throw there is console-only for that line), and registry.ts
+  // writes a line when a call does not answer: so a log line can be asked for
+  // from inside the very folder read that is waiting on reg.exe.
+  const logAsksForFolder = (logger: typeof import('../../../src/main/debug-logger'), paths: typeof import('../../../src/main/data-paths')) => {
+    const line = () => { try { paths.getDataDirectory() } catch { /* console only, as the logger does */ } }
+    vi.mocked(logger.logWarn).mockImplementation(line)
+    vi.mocked(logger.logInfo).mockImplementation(line)
+  }
+
+  it('a log line asked for while the folder read waits does not read the folder again: 5 s and 15 s, once', async () => {
+    seed(BRAND, { DataDirectory: REG_DATA, ResourcesDirectory: REG_RES })
+    h.stall = (args) => args[0] === 'query'
+    const { paths, logger } = await load()
+    logAsksForFolder(logger, paths)
+    expect(thrown(() => paths.getDataDirectory())?.name).toBe('RegistryTimeoutError')
+    // Not 5 + 20 + 15 s: the line's own read of the folder is not made.
+    expect(queried()).toEqual([[BRAND, FIRST], [BRAND, SECOND]])
+    expect(paths.dataFoldersUnreadable()).toMatch(/registry/i)
+    expect(h.calls).toHaveLength(2)
+  })
+
+  it('a first try that does not answer, a log line, and a second that does: the folders resolve, none left unreadable', async () => {
+    seed(BRAND, { DataDirectory: REG_DATA, ResourcesDirectory: REG_RES })
+    h.stall = (_args, n) => n === 1
+    const { paths, logger } = await load()
+    logAsksForFolder(logger, paths)
+    expect(paths.getDataDirectory()).toBe(REG_DATA)
+    expect(queried()).toEqual([[BRAND, FIRST], [BRAND, SECOND]])
+    expect(paths.getResourcesDirectory()).toBe(REG_RES)
+    expect(paths.dataFoldersUnreadable()).toBeNull()
   })
 
   it('a registry that answers "not there" still gives first-run setup, as on a new install', async () => {
