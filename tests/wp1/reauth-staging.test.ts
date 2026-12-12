@@ -19,6 +19,8 @@ import type { ProviderRegistryDoc } from '../../src/shared/providers'
 import type { ProviderPackage } from '../../src/main/providers/core'
 import { harness, addCodexAccount, managedHome, EXT_HOME, KEY, MemoryPort, USER } from './accounts-harness'
 import { codexCapabilities, codexWiredCapabilities, CODEX_REMOVE_MAX_ENTRIES } from '../../src/main/providers/codex'
+import { readCodexSignInIdentity } from '../../src/main/providers/codex'
+import type { CliScript } from './accounts-harness'
 import { claudeCapabilities } from '../../src/main/providers/claude'
 
 const hex = (n: number) => n.toString(16).padStart(24, '0')
@@ -1592,5 +1594,209 @@ describe('a provider that reports a subject (WP1.52, WP1.53)', () => {
     expect(JSON.stringify(h.doc().accounts)).toBe(before)
     expect(h.doc().realms).toHaveLength(realms)
     expect(h.doc().journals).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// CODEXID (2.1.3-beta.37): Codex names who signed in. The real Codex package
+// on the fake CLI, whose login writes a made-up sign-in file in the realm it
+// signs in (whoever signs in is `next.as`), read through the package's own
+// identity read (realm-folders.ts readCodexSignInIdentity), never a disk. The
+// person and the ChatGPT account are the subject and authority the registry
+// compares (no new decision code: decideReauth and recordAuthCheck as they
+// are); the email is the account's label.
+// ---------------------------------------------------------------------------
+
+const b64u = (s: string) => Buffer.from(s, 'utf8').toString('base64url')
+type Person = { sub: string; workspace: string; email: string }
+const P1: Person = { sub: 'auth0|made-up-person-1', workspace: 'made-up-workspace-1', email: 'person1@mail.example' }
+const P2: Person = { sub: 'auth0|made-up-person-2', workspace: 'made-up-workspace-2', email: 'person2@mail.example' }
+/** The same person in another ChatGPT account (a workspace of their own). */
+const P1_TEAM: Person = { ...P1, workspace: 'made-up-workspace-9' }
+const madeUpSignIn = (p: Person) => JSON.stringify({
+  OPENAI_API_KEY: null,
+  tokens: {
+    id_token: `${b64u('{"alg":"none"}')}.${b64u(JSON.stringify({ sub: p.sub, email: p.email, 'https://api.openai.com/auth': { chatgpt_account_id: p.workspace } }))}.made-up-signature`,
+    access_token: 'made-up-access-token', refresh_token: 'made-up-refresh-token', account_id: p.workspace,
+  },
+})
+const recorded = (p: Person) => ({ providerSubject: p.sub, providerAuthorityId: p.workspace })
+
+function signInFiles() {
+  /** Each realm home's sign-in file (caseless), as the fake login wrote it. */
+  const files = new Map<string, string>()
+  const next = { as: P1, readable: true }
+  let h: H | null = null
+  const script: CliScript = {
+    'login': (r) => {
+      const home = r.home.toLowerCase()
+      files.set(home, madeUpSignIn(next.as))
+      h!.signedIn.set(home, 'chatgpt')
+      return { exitCode: 0, stdout: 'Successfully logged in\n' }
+    },
+  }
+  const signInIdentity = (home: string) => readCodexSignInIdentity(home, 'win32', async (file) => {
+    const k = home.toLowerCase()
+    if (!next.readable || !h!.signedIn.has(k) || file.toLowerCase() !== `${k}\\auth.json`) return null
+    return files.get(k) ?? null
+  })
+  return { files, next, script, signInIdentity, bind: (x: H) => { h = x; return x } }
+}
+
+async function withFiles() {
+  const f = signInFiles()
+  const h = f.bind(await harness({ script: f.script, signInIdentity: f.signInIdentity }))
+  return { f, h }
+}
+
+describe('a Codex sign-in names its account (CODEXID)', () => {
+  it.fails('a new account records who signed in: the person, the ChatGPT account and the email', async () => {
+    const { h } = await withFiles()
+    const a = await addCodexAccount(h, 'A')
+    expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), operationalState: 'ready' })
+    expect(checkRegistryInvariants(h.doc())).toEqual([])
+  })
+
+  it.fails('Sign in again as the same ChatGPT account keeps the account on its new sign-in', async () => {
+    const { h } = await withFiles()
+    const a = await addCodexAccount(h, 'A')
+    const oldRealm = realmIdOf(h, a)
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toEqual({ ok: true, state: 'signed-in' })
+    expect(realmIdOf(h, a)).not.toBe(oldRealm)
+    expect(findAccount(h.doc(), a)).toMatchObject(recorded(P1))
+  })
+
+  it.fails('Sign in again as another ChatGPT account (another person, or the same person in another ChatGPT account) is a separate account: this one keeps its own sign-in', async () => {
+    for (const other of [P2, P1_TEAM]) {
+      const { f, h } = await withFiles()
+      const a = await addCodexAccount(h, 'A')
+      const oldRealm = realmIdOf(h, a)
+      const before = JSON.stringify(findAccount(h.doc(), a))
+      f.next.as = other
+      const r = await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)
+      expect(r, other.workspace).toMatchObject({ ok: true, state: 'signed-in', separateAccountId: expect.stringMatching(/^acct-/) })
+      expect(JSON.stringify(findAccount(h.doc(), a))).toBe(before)
+      expect(realmIdOf(h, a)).toBe(oldRealm)
+      const sep = (r as { separateAccountId: string }).separateAccountId
+      expect(await h.service.completeSetup({ accountId: sep, identity: { mode: 'new', friendlyName: 'Other', colourKey: 'rose' } })).toEqual({ ok: true, accountId: sep })
+      expect(findAccount(h.doc(), sep)).toMatchObject(recorded(other))
+    }
+  })
+
+  it.fails('Sign in again as a ChatGPT account another account here already is: refused, removed, nothing changed', async () => {
+    const { f, h } = await withFiles()
+    const a = await addCodexAccount(h, 'A')
+    f.next.as = P2
+    const b = await addCodexAccount(h, 'B')
+    expect(findAccount(h.doc(), b)).toMatchObject(recorded(P2))
+    const before = JSON.stringify(h.doc().accounts)
+    const realms = h.doc().realms.length
+    const r = await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)
+    expect(r).toMatchObject({ ok: false, code: 'subject-conflict', message: expect.stringMatching(/already another account/) })
+    expect(JSON.stringify(h.doc().accounts)).toBe(before)
+    expect(h.doc().realms).toHaveLength(realms)
+    expect(h.doc().journals).toEqual([])
+    // Adding it again as a new account is refused too.
+    await expect(addCodexAccount(h, 'C')).rejects.toThrow(/complete: subject-conflict/)
+  })
+
+  it.fails('a lapsed sign-in signed in again in its own folder as another ChatGPT account is held until it is confirmed', async () => {
+    const { f, h } = await withFiles()
+    const a = await addCodexAccount(h, 'A')
+    expect(await h.service.logout({ accountId: a })).toEqual({ ok: true, state: 'signed-out' })
+    f.next.as = P2
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toMatchObject({ ok: false, code: 'sign-in-changed' })
+    expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), operationalState: 'blocked' })
+    expect(h.service.snapshot().accounts.find((x) => x.id === a)).toMatchObject({ operationalState: 'blocked' })
+    // Nothing launches on it until "This is still my account".
+    expect(await h.service.reconcileSignIn({ accountId: a })).toEqual({ ok: true, state: 'signed-in' })
+    expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P2), operationalState: 'ready' })
+  })
+
+  it.fails('the same lapsed sign-in signed in again as the same ChatGPT account is not held', async () => {
+    const { h } = await withFiles()
+    const a = await addCodexAccount(h, 'A')
+    expect(await h.service.logout({ accountId: a })).toEqual({ ok: true, state: 'signed-out' })
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toEqual({ ok: true, state: 'signed-in' })
+    expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), operationalState: 'ready' })
+  })
+
+  it.fails('two accounts an earlier build set up on one ChatGPT sign-in: the first checked records it, the second is held (WP1.45: one sign-in is never two accounts)', async () => {
+    const { f, h } = await withFiles()
+    f.next.readable = false
+    const a = await addCodexAccount(h, 'A')
+    const b = await addCodexAccount(h, 'B')
+    f.next.readable = true
+    expect(await h.service.refreshStatus({ accountId: a })).toEqual({ ok: true, state: 'signed-in' })
+    expect(await h.service.refreshStatus({ accountId: b })).toEqual({ ok: true, state: 'signed-in' })
+    expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), operationalState: 'ready' })
+    expect(findAccount(h.doc(), b)).toMatchObject({ operationalState: 'blocked' })
+    expect(findAccount(h.doc(), b)!.providerSubject).toBeUndefined()
+  })
+})
+
+/** A registry an earlier build wrote: one managed Codex account with no
+ *  subject, no authority and no label (no build before 2.1.3-beta.37 recorded
+ *  one for Codex), at schema `v`. */
+const earlierRegistry = (v: number) => ({
+  schemaVersion: v,
+  identities: [{ id: idn(1), friendlyName: 'Work', colourKey: 'indigo', createdAt: 10, updatedAt: 10 }],
+  groups: [],
+  accounts: [{
+    id: acct(1), providerId: 'codex', identityId: idn(1), authRealmId: realm(1), authMethod: 'browser', lifecycle: 'active', isProviderDefault: true,
+    createdAt: 12, updatedAt: 40, lastAuthenticatedAt: 40, lastValidatedAt: 40, lastKnownAuthState: 'signed-in', operationalState: 'ready', identityAssurance: 'user-asserted',
+  }],
+  realms: [{ id: realm(1), providerId: 'codex', ownerProviderAccountId: acct(1), kind: 'codex-home', ownership: 'conductor-managed', pathRef: `managed:${realm(1)}`, lifecycle: 'active', createdAt: 11, lastValidatedAt: 40 }],
+  journals: [], legacyLinks: [], conflicts: [], migrations: [],
+})
+const readIn = (p: Person) => ({ state: 'signed-in' as const, observedCredential: 'account' as const, ...recorded(p), providerLabel: p.email })
+
+describe('an account from an earlier build: its first reading is never a mismatch (CODEXID)', () => {
+  it('a registry an earlier build wrote records the first reliable sign-in, with its email, and holds nothing (the registry already did: the service now gives it one to record)', () => {
+    for (const v of [3, 4]) {
+      const parsed = parseRegistryDoc(JSON.parse(JSON.stringify(earlierRegistry(v))))
+      expect(parsed.ok, String(v)).toBe(true)
+      if (!parsed.ok) continue
+      const doc = ok(recordAuthCheck(parsed.doc, acct(1), readIn(P1), 50))
+      expect(findAccount(doc, acct(1)), String(v)).toMatchObject({ ...recorded(P1), providerLabel: P1.email, operationalState: 'ready', identityAssurance: 'user-asserted', lastKnownAuthState: 'signed-in' })
+      expect(checkRegistryInvariants(doc)).toEqual([])
+      // Whoever it is: an earlier build never knew, so the first reading is it.
+      const other = ok(recordAuthCheck(parsed.doc, acct(1), readIn(P2), 50))
+      expect(findAccount(other, acct(1))).toMatchObject({ ...recorded(P2), providerLabel: P2.email, operationalState: 'ready' })
+      // From then on it is compared.
+      const held = ok(recordAuthCheck(doc, acct(1), readIn(P2), 60))
+      expect(findAccount(held, acct(1))).toMatchObject({ ...recorded(P1), operationalState: 'blocked' })
+    }
+  })
+
+  it.fails('through the service: an account set up while its sign-in named nobody records it at its next check, with its email, and is not held', async () => {
+    const { f, h } = await withFiles()
+    f.next.readable = false
+    const a = await addCodexAccount(h, 'A')
+    expect(findAccount(h.doc(), a)!.providerSubject).toBeUndefined()
+    f.next.readable = true
+    expect(await h.service.refreshStatus({ accountId: a })).toEqual({ ok: true, state: 'signed-in' })
+    expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), providerLabel: P1.email, operationalState: 'ready' })
+    expect(h.service.snapshot().accounts.find((x) => x.id === a)).toMatchObject({ providerLabel: P1.email, operationalState: 'ready' })
+    // From then on, Sign in again as someone else is a separate account.
+    f.next.as = P2
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toMatchObject({ ok: true, separateAccountId: expect.stringMatching(/^acct-/) })
+  })
+
+  it.fails('a new account records its email as its label, and a Sign in again as the same account keeps it', async () => {
+    const { h } = await withFiles()
+    const a = await addCodexAccount(h, 'A')
+    expect(findAccount(h.doc(), a)).toMatchObject({ providerLabel: P1.email })
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toEqual({ ok: true, state: 'signed-in' })
+    expect(findAccount(h.doc(), a)).toMatchObject({ providerLabel: P1.email })
+  })
+
+  it.fails('a held check keeps the account\'s own label; "This is still my account" records the new one', () => {
+    const doc = ok(recordAuthCheck(oneAccount(), acct(1), readIn(P1), 50))
+    const held = ok(recordAuthCheck(doc, acct(1), readIn(P2), 60))
+    expect(findAccount(held, acct(1))).toMatchObject({ ...recorded(P1), providerLabel: P1.email, operationalState: 'blocked' })
+    const mine = ok(reconcileAccountSignIn(held, acct(1), readIn(P2), 70))
+    expect(findAccount(mine, acct(1))).toMatchObject({ ...recorded(P2), providerLabel: P2.email, operationalState: 'ready' })
+    expect(checkRegistryInvariants(mine)).toEqual([])
   })
 })

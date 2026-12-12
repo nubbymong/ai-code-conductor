@@ -19,6 +19,7 @@
 // (the real non-TTY pipe is proven in fake-cli.test.ts).
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { parseCodexLoginStatus, createCodexAuthOperations, createCodexOutputRedactor, createCodexPackage, createCodexRealmLocks } from '../../src/main/providers/codex'
+import { parseCodexSignInIdentity, readCodexSignInIdentity, readCodexSignInFile, CODEX_SIGN_IN_FILE_MAX, CODEX_ID_TOKEN_MAX } from '../../src/main/providers/codex'
 import type { CodexAuthDeps, CodexDiscovery, CodexDiscoveryDeps, CodexCommand, CodexRunOptions, CodexRunResult, CodexRealmFsPort } from '../../src/main/providers/codex'
 import type { RealmUse } from '../../src/shared/providers'
 import type { FolderCheckFs } from '../../src/main/utils/path-validator'
@@ -1269,5 +1270,260 @@ describe('the realm is held until a stopped run\'s kill has finished (round 2, A
     const again = locks.holdRemoval('id:9:11')
     expect(again).not.toBeNull()
     again!()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// CODEXID (2.1.3-beta.37): who a Codex sign-in names. The CLI keeps a
+// file-stored ChatGPT sign-in in auth.json in its home; the ID token there
+// names the person (`sub`), the ChatGPT account the sign-in acts in
+// (`chatgpt_account_id`, the account id the CLI keeps beside its tokens) and
+// an email. Only those come back, never a token. Every fixture is made up:
+// made-up tokens and reserved .example addresses, never a real sign-in file.
+// ---------------------------------------------------------------------------
+
+const b64u = (s: string) => Buffer.from(s, 'utf8').toString('base64url')
+const HEAD = b64u('{"alg":"none","typ":"JWT"}')
+/** A made-up ID token: its claims (an object, or a middle part as given). */
+const madeUpToken = (claims: unknown) => `${HEAD}.${typeof claims === 'string' ? claims : b64u(JSON.stringify(claims))}.made-up-signature`
+/** A made-up sign-in file in the CLI's shape. */
+const signInFile = (idToken: unknown) => JSON.stringify({
+  OPENAI_API_KEY: null,
+  tokens: { id_token: idToken, access_token: 'made-up-access-token', refresh_token: 'made-up-refresh-token', account_id: 'made-up-workspace-1' },
+  last_refresh: '2026-12-01T00:00:00Z',
+})
+const claimsOf = (over: Record<string, unknown> = {}) => ({
+  iss: 'https://auth.example', sub: 'auth0|made-up-person-1', email: 'person1@mail.example', exp: 1767225600,
+  'https://api.openai.com/auth': { chatgpt_account_id: 'made-up-workspace-1', chatgpt_plan_type: 'plus' }, ...over,
+})
+const PERSON_1 = { subject: 'auth0|made-up-person-1', authority: 'made-up-workspace-1', email: 'person1@mail.example' }
+const fileOf = (over: Record<string, unknown> = {}) => signInFile(madeUpToken(claimsOf(over)))
+
+describe('who a Codex sign-in names (CODEXID)', () => {
+  it.fails('reads the person, the ChatGPT account and the email from the ID token, and nothing else', () => {
+    const who = parseCodexSignInIdentity(fileOf())
+    expect(who).toEqual(PERSON_1)
+    expect(JSON.stringify(who)).not.toMatch(/made-up-(access|refresh|signature)|plus|auth\.example|1767225600/)
+    // No email (or a null one): the person and the account alone.
+    expect(parseCodexSignInIdentity(fileOf({ email: undefined }))).toEqual({ subject: PERSON_1.subject, authority: PERSON_1.authority })
+    expect(parseCodexSignInIdentity(fileOf({ email: null }))).toEqual({ subject: PERSON_1.subject, authority: PERSON_1.authority })
+    // A middle part padded with = (as some token writers end one) and a file
+    // that starts with a byte order mark are still read.
+    const mids = ['', 'x', 'xx', 'xxx'].map((pad) => b64u(JSON.stringify(claimsOf({ pad }))))
+    const mid = mids.find((m) => m.length % 4 !== 0)!
+    expect(parseCodexSignInIdentity(signInFile(`${HEAD}.${mid}${'='.repeat(4 - (mid.length % 4))}.made-up-signature`))).toEqual(PERSON_1)
+    expect(parseCodexSignInIdentity(`\ufeff${fileOf()}`)).toEqual(PERSON_1)
+  })
+
+  it.fails('names nobody for a file with no ID token: an API key sign-in, no tokens, a token that is not text', () => {
+    for (const text of [
+      JSON.stringify({ OPENAI_API_KEY: 'sk-made-up-key-0000000000', tokens: null }),
+      JSON.stringify({ OPENAI_API_KEY: null }),
+      JSON.stringify({ tokens: { access_token: 'made-up-access-token' } }),
+      signInFile(42), signInFile({ sub: 'x' }), signInFile(null),
+      JSON.stringify([fileOf()]), 'null', '42', '"text"', '{', '',
+    ]) expect(parseCodexSignInIdentity(text), text.slice(0, 40)).toBeNull()
+  })
+
+  it.fails('names nobody for a token that is not three parts of base64url JSON (bad base64 included)', () => {
+    const middle = b64u(JSON.stringify(claimsOf()))
+    for (const token of [
+      `${HEAD}.${middle}`, `${HEAD}.${middle}.sig.extra`, `${HEAD}..made-up-signature`, middle,
+      `${HEAD}.${middle.slice(0, 10)}!${middle.slice(11)}.made-up-signature`,
+      `${HEAD}.${middle.slice(0, 10)}+${middle.slice(11)}.made-up-signature`,
+      `${HEAD}.${middle.slice(0, 10)} ${middle.slice(11)}.made-up-signature`,
+      `${HEAD}.${b64u('not json')}.made-up-signature`,
+      `${HEAD}.${b64u('[1,2]')}.made-up-signature`,
+      `${HEAD}.${Buffer.from([0xff, 0xfe, 0x7b, 0x7d]).toString('base64url')}.made-up-signature`,
+    ]) expect(parseCodexSignInIdentity(signInFile(token)), token.slice(-40)).toBeNull()
+    // A middle part whose length no base64 text has (one past a multiple of four).
+    const odd = b64u(JSON.stringify(claimsOf()))
+    const cut = odd.length % 4 === 1 ? odd : odd.slice(0, odd.length - (odd.length % 4) + 1)
+    expect(cut.length % 4).toBe(1)
+    expect(parseCodexSignInIdentity(signInFile(`${HEAD}.${cut}.made-up-signature`))).toBeNull()
+  })
+
+  it.fails('names nobody without the person or the ChatGPT account', () => {
+    expect(parseCodexSignInIdentity(fileOf({ sub: undefined }))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf({ 'https://api.openai.com/auth': undefined }))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf({ 'https://api.openai.com/auth': { chatgpt_plan_type: 'plus' } }))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf({ 'https://api.openai.com/auth': 'made-up-workspace-1' }))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf({ sub: 42 }))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf({ sub: '' }))).toBeNull()
+  })
+
+  it.fails('refuses a claim with a control, format or spoofing character, one padded with space, an overlong one, and an email that is not one address', () => {
+    const C = String.fromCharCode
+    for (const over of [
+      { sub: `auth0|made-up${C(7)}` }, { sub: `auth0|made-up${C(0)}` }, { sub: `auth0|made-up${C(0x202e)}` }, { sub: `auth0|made${C(0x200b)}-up` },
+      { sub: ' auth0|made-up' }, { sub: 'auth0|made-up ' }, { sub: 'x'.repeat(257) },
+      { 'https://api.openai.com/auth': { chatgpt_account_id: `made-up${C(27)}[2J` } },
+      { 'https://api.openai.com/auth': { chatgpt_account_id: 'x'.repeat(257) } },
+      { email: `person1@mail.example${C(10)}` }, { email: `person1${C(0x202e)}@mail.example` },
+      { email: 'not an address' }, { email: 'person1@@mail.example' }, { email: 'person1 @mail.example' }, { email: 42 }, { email: '' },
+      { email: `${'p'.repeat(129)}@mail.example` },
+    ]) expect(parseCodexSignInIdentity(fileOf(over)), JSON.stringify(over).slice(0, 60)).toBeNull()
+    // At the bound, still read.
+    expect(parseCodexSignInIdentity(fileOf({ sub: 's'.repeat(256) }))).toMatchObject({ subject: 's'.repeat(256) })
+  })
+
+  it.fails('refuses an oversize file and an oversize token, and anything that is not text', () => {
+    expect(CODEX_SIGN_IN_FILE_MAX).toBe(64 * 1024)
+    expect(CODEX_ID_TOKEN_MAX).toBe(16 * 1024)
+    const big = JSON.stringify({ tokens: { id_token: madeUpToken(claimsOf()) }, pad: 'x'.repeat(CODEX_SIGN_IN_FILE_MAX) })
+    expect(parseCodexSignInIdentity(big)).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf({ pad: 'x'.repeat(CODEX_ID_TOKEN_MAX) }))).toBeNull()
+    for (const v of [null, undefined, 42, {}, Buffer.from(fileOf())]) expect(parseCodexSignInIdentity(v as never)).toBeNull()
+  })
+})
+
+/** A file system with one sign-in file, as the real read sees it (lstat, then
+ *  open, stat and read on one handle). `opened`: what the handle reads as. */
+function signInFs(o: { text?: string; kind?: 'file' | 'link' | 'dir'; size?: number; openedIno?: bigint; lstatThrows?: boolean } = {}) {
+  const bytes = Buffer.from(o.text ?? fileOf(), 'utf8')
+  const size = BigInt(o.size ?? bytes.length)
+  const kind = o.kind ?? 'file'
+  const flags: number[] = []
+  const fs = {
+    lstat: async () => {
+      if (o.lstatThrows) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+      return { dev: 9n, ino: 21n, size, isFile: () => kind === 'file', isSymbolicLink: () => kind === 'link', isDirectory: () => kind === 'dir' }
+    },
+    realpath: async (p: string) => p,
+    readdir: async () => [],
+    unlink: async () => {},
+    open: async (_p: string, f: number) => {
+      flags.push(f)
+      return {
+        stat: async () => ({ dev: 9n, ino: o.openedIno ?? 21n, size }),
+        read: async (buf: Buffer, off: number, len: number, pos: number) => ({ bytesRead: bytes.copy(buf, off, pos, pos + len) }),
+        close: async () => {},
+      }
+    },
+    constants: { O_RDONLY: 0, O_NOFOLLOW: 0x100, O_NONBLOCK: 0x800 },
+  }
+  return { fs: fs as never, flags }
+}
+
+describe('the bounded read of the sign-in file (CODEXID)', () => {
+  it.fails('reads auth.json in the home it is given, bounded, and gives back only who it names', async () => {
+    const asked: Array<[string, number]> = []
+    const who = await readCodexSignInIdentity(HOME_A, 'win32', async (file, max) => { asked.push([file, max]); return fileOf() })
+    expect(who).toEqual(PERSON_1)
+    expect(asked).toEqual([[`${HOME_A}\\auth.json`, CODEX_SIGN_IN_FILE_MAX]])
+    const posix: string[] = []
+    await readCodexSignInIdentity('/home/u/.aicc/r', 'linux', async (file) => { posix.push(file); return null })
+    expect(posix).toEqual(['/home/u/.aicc/r/auth.json'])
+  })
+
+  it.fails('a read that fails, throws, or gives no text names nobody', async () => {
+    for (const read of [async () => null, async () => { throw new Error('EACCES') }, () => { throw new Error('sync') }, async () => 42 as never, async () => 'garbage']) {
+      expect(await readCodexSignInIdentity(HOME_A, 'win32', read as never)).toBeNull()
+    }
+  })
+
+  it.fails('the real read: a plain file within the bound, opened without following a link, and only the file the check saw', async () => {
+    const ok = signInFs()
+    expect(await readCodexSignInFile(`${HOME_A}\\auth.json`, CODEX_SIGN_IN_FILE_MAX, ok.fs)).toBe(fileOf())
+    expect(ok.flags).toEqual([0x100 | 0x800])
+    // A link, a folder, a file over the bound (an oversize file), one that
+    // changed between the check and the open, one that is not there: nothing.
+    for (const o of [{ kind: 'link' as const }, { kind: 'dir' as const }, { size: CODEX_SIGN_IN_FILE_MAX + 1 }, { openedIno: 22n }, { lstatThrows: true }]) {
+      const f = signInFs(o)
+      expect(await readCodexSignInFile(`${HOME_A}\\auth.json`, CODEX_SIGN_IN_FILE_MAX, f.fs), JSON.stringify(o, (_k, v) => (typeof v === 'bigint' ? String(v) : v))).toBeNull()
+    }
+    // The bound is the caller's: a file over it is never read in part.
+    const small = signInFs()
+    expect(await readCodexSignInFile(`${HOME_A}\\auth.json`, 10, small.fs)).toBeNull()
+    expect(small.flags).toEqual([])
+  })
+})
+
+describe('status and sign-in say who signed in (CODEXID)', () => {
+  const reader = (who: unknown = PERSON_1) => {
+    const homes: string[] = []
+    return { homes, signInIdentity: async (home: string) => { homes.push(home); return who as never } }
+  }
+
+  it.fails('a ChatGPT sign-in\'s status carries the person, the ChatGPT account and the email as its label', async () => {
+    const r = reader()
+    const w = world({ signInIdentity: r.signInIdentity })
+    w.signedIn.set(HOME_A, 'chatgpt')
+    expect(await w.ops.status(MANAGED)).toEqual({ ...SIGNED_IN_ACCOUNT, providerSubject: PERSON_1.subject, providerAuthorityId: PERSON_1.authority, providerLabel: PERSON_1.email })
+    expect(r.homes).toEqual([HOME_A])
+    // Read after the CLI said signed in, and never for a realm signed out.
+    w.signedIn.delete(HOME_A)
+    expect(await w.ops.status(MANAGED)).toEqual({ ok: true, state: 'signed-out' })
+    expect(r.homes).toEqual([HOME_A])
+  })
+
+  it.fails('a sign-in that ends signed in carries them too, read in its own realm', async () => {
+    const r = reader()
+    const w = world({ signInIdentity: r.signInIdentity })
+    expect(await w.ops.login(MANAGED_B, 'browser')).toEqual({ ...SIGNED_IN_ACCOUNT, providerSubject: PERSON_1.subject, providerAuthorityId: PERSON_1.authority, providerLabel: PERSON_1.email })
+    expect(r.homes).toEqual([HOME_B])
+    const d = world({ signInIdentity: r.signInIdentity })
+    expect(await d.ops.login(MANAGED, 'device')).toMatchObject({ ok: true, providerSubject: PERSON_1.subject })
+    // A realm already signed in, and a sign-in that failed but left the realm
+    // signed in, say who, too (the caller records what the realm holds).
+    const already = world({ signInIdentity: reader().signInIdentity })
+    already.signedIn.set(HOME_A, 'chatgpt')
+    expect(await already.ops.login(MANAGED, 'browser')).toMatchObject({ ok: false, code: 'already-signed-in', state: 'signed-in', providerSubject: PERSON_1.subject, providerAuthorityId: PERSON_1.authority })
+    const left: { signedIn?: Map<string, string> } = {}
+    const anyway = world({ signInIdentity: reader().signInIdentity }, { 'login': (x) => { left.signedIn!.set(x.env.CODEX_HOME, 'chatgpt'); return { exitCode: 1 } } })
+    left.signedIn = anyway.signedIn
+    expect(await anyway.ops.login(MANAGED, 'browser')).toMatchObject({ ok: false, code: 'provider-refused', state: 'signed-in', providerSubject: PERSON_1.subject, providerAuthorityId: PERSON_1.authority })
+  })
+
+  it.fails('names nobody, and still reads the state, for an API key, the external home, no reader, a reader that throws, or one with no identity', async () => {
+    const keyReader = reader()
+    const key = world({ signInIdentity: keyReader.signInIdentity })
+    key.signedIn.set(HOME_A, 'api-key')
+    expect(await key.ops.status(MANAGED)).toEqual({ ok: true, state: 'signed-in', credential: 'api-key' })
+    expect(await key.ops.login(MANAGED_B, 'apiKey', { secretHandle: 'h1' })).toEqual({ ok: true, state: 'signed-in', credential: 'api-key' })
+    expect(keyReader.homes).toEqual([])
+    const ext = reader()
+    const x = world({ signInIdentity: ext.signInIdentity })
+    x.signedIn.set(HOME_X, 'chatgpt')
+    expect(await x.ops.status(EXTERNAL)).toEqual(SIGNED_IN_ACCOUNT)
+    expect(ext.homes).toEqual([])
+    expect(await world({}).ops.status(MANAGED)).toEqual({ ok: true, state: 'signed-out' })
+    const none = world({})
+    none.signedIn.set(HOME_A, 'chatgpt')
+    expect(await none.ops.status(MANAGED)).toEqual(SIGNED_IN_ACCOUNT)
+    let asked = 0
+    const odd: Array<CodexAuthDeps['signInIdentity']> = [
+      async () => { asked++; throw new Error('EACCES') }, () => { asked++; throw new Error('sync') },
+      async () => { asked++; return null }, async () => { asked++; return { subject: 42, authority: 'x' } as never },
+      async () => { asked++; return { subject: 'x' } as never }, async () => { asked++; return 'x' as never },
+    ]
+    for (const signInIdentity of odd) {
+      const w = world({ signInIdentity })
+      w.signedIn.set(HOME_A, 'chatgpt')
+      expect(await w.ops.status(MANAGED)).toEqual(SIGNED_IN_ACCOUNT)
+    }
+    expect(asked).toBe(odd.length)
+  })
+
+  it.fails('an email longer than a label holds is not a label (it would be cut), and the person and account are still said', async () => {
+    const long = `${'p'.repeat(110)}@mail.example`
+    const w = world({ signInIdentity: reader({ ...PERSON_1, email: long }).signInIdentity })
+    w.signedIn.set(HOME_A, 'chatgpt')
+    expect(await w.ops.status(MANAGED)).toEqual({ ...SIGNED_IN_ACCOUNT, providerSubject: PERSON_1.subject, providerAuthorityId: PERSON_1.authority })
+  })
+
+  it.fails('a reader that does not answer is bounded: the status answers without it', async () => {
+    vi.useFakeTimers()
+    try {
+      let asked = 0
+      const w = world({ signInIdentity: () => { asked++; return new Promise(() => {}) } })
+      w.signedIn.set(HOME_A, 'chatgpt')
+      const done = w.ops.status(MANAGED)
+      await vi.advanceTimersByTimeAsync(3_100)
+      expect(await done).toEqual(SIGNED_IN_ACCOUNT)
+      expect(asked).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

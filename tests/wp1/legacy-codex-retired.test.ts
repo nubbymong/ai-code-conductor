@@ -358,6 +358,33 @@ const appFiles = [...walk(resolve(ROOT, 'src')), ...walk(resolve(ROOT, 'scripts'
 const facts = appFiles.map((abs) => extractRetiredFacts(rel(abs), readFileSync(abs, 'utf8')))
 const byPath = new Map(facts.map((f) => [f.path, f]))
 
+describe('CODEXID (2.1.3-beta.37): the one read of the sign-in file is the identity read', () => {
+  const home = (body: string) => extractRetiredFacts(AUTH_FILE_HOME, `const CODEX_AUTH_FILE = 'auth.json'\nasync function f(h, readSignInFile) {\n${body}\n}`)
+
+  it.fails('the identity read may name the file, joined to a home or not, when its text goes straight to parseCodexSignInIdentity', () => {
+    expect(ruleAuthJson([home('return parseCodexSignInIdentity(await readSignInFile(pathApi.join(h, CODEX_AUTH_FILE), MAX))')])).toEqual([])
+    expect(ruleAuthJson([home('return parseCodexSignInIdentity(await readSignInFile(join(h, CODEX_AUTH_FILE), MAX))')])).toEqual([])
+    expect(ruleAuthJson([home('return parseCodexSignInIdentity(await readSignInFile(CODEX_AUTH_FILE, MAX))')])).toEqual([])
+    // The app's own home of the read really has it (the rule would pass vacuously without it).
+    const f = byPath.get(AUTH_FILE_HOME)!
+    expect(f.identifiers).toContain('readSignInFile')
+    expect(f.identifiers).toContain('parseCodexSignInIdentity')
+  })
+
+  it('any other read of the file is still flagged: its text kept, handed elsewhere, or a read of another name', () => {
+    for (const body of [
+      'const t = await readSignInFile(pathApi.join(h, CODEX_AUTH_FILE), MAX)',
+      'return other(await readSignInFile(pathApi.join(h, CODEX_AUTH_FILE), MAX))',
+      'return parseCodexSignInIdentity(await readFileSync(pathApi.join(h, CODEX_AUTH_FILE)))',
+      'return parseCodexSignInIdentity(readSignInFile(pathApi.join(h, CODEX_AUTH_FILE), MAX))',
+      'return parseCodexSignInIdentity(await readSignInFile(MAX, pathApi.join(h, CODEX_AUTH_FILE)))',
+      'return parseCodexSignInIdentity(await readSignInFile(String(readFileSync(CODEX_AUTH_FILE)), MAX))',
+      'return parseCodexSignInIdentity(await readSignInFile(pathApi.join(h, String(readFileSync(CODEX_AUTH_FILE))), MAX))',
+      'return parseCodexSignInIdentity(await isAbsent(pathApi.join(h, CODEX_AUTH_FILE)), await readFileSync(CODEX_AUTH_FILE))',
+    ]) expect(ruleAuthJson([home(body)]).length, body).toBeGreaterThanOrEqual(1)
+  })
+})
+
 describe('WP1.57 the singleton Codex sign-in path is retired end to end (WP2 commit 6g)', () => {
   it('analysed the app source cleanly, bridge and channel files included', () => {
     expect(facts.length).toBeGreaterThan(300)

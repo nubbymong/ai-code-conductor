@@ -546,6 +546,39 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
     }
   })
 
+  // CODEXID (2.1.3-beta.37): a Codex account's sign-in here records its
+  // email as its label (only that record writes a Codex account's label), so
+  // a sign-in on a machine is compared with it; one with no address recorded
+  // is taken by its folder, as before.
+  it.fails('an account whose sign-in here named its email carries it for the machines to compare; one with none recorded carries none', async () => {
+    const snapshot = {
+      registry: { mode: 'ready' },
+      identities: [{ id: 'idn-1', friendlyName: 'Work', colourKey: 'c' }, { id: 'idn-2', colourKey: 'c' }],
+      accounts: [
+        { id: 'acct-00000000000000a1', providerId: 'codex', identityId: 'idn-1', lifecycle: 'active', external: false, providerLabel: 'person1@mail.example' },
+        { id: 'acct-00000000000000a2', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', external: false, providerLabel: 'person2@mail.example' },
+        { id: 'acct-00000000000000a3', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', external: false, providerLabel: 'Second' },
+        { id: 'acct-00000000000000a4', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', external: false },
+        { id: 'acct-00000000000000a5', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', external: false, providerLabel: `person5${String.fromCharCode(0x202e)}@mail.example` },
+        { id: 'acct-00000000000000a6', providerId: 'codex', identityId: 'idn-2', lifecycle: 'active', operationalState: 'blocked', external: false, providerLabel: 'person6@mail.example' },
+      ],
+    }
+    const pa = await import('../../../../src/main/provider-accounts')
+    const spy = vi.spyOn(pa, 'getAccountsService').mockReturnValue({ snapshot: () => snapshot } as never)
+    try {
+      expect(await CODEX_REMOTE_ACCOUNTS.profiles()).toEqual([
+        { id: 'acct-00000000000000a1', name: 'Work', accountEmail: 'person1@mail.example' },
+        { id: 'acct-00000000000000a2', name: 'person2@mail.example', accountEmail: 'person2@mail.example' },
+        { id: 'acct-00000000000000a3', name: 'Second' },
+        { id: 'acct-00000000000000a4' },
+        { id: 'acct-00000000000000a5', name: `person5${String.fromCharCode(0x202e)}@mail.example` },
+        { id: 'acct-00000000000000a6', name: 'person6@mail.example', accountEmail: 'person6@mail.example', stopped: true },
+      ])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   // 2.1.3-beta.25 plan phase 5: the archived ones are off the machine lists
   // but still on this computer, so a tab on one says it needs attention.
   it('this computer\'s archived Codex accounts are listed apart, each named as the app names it; none of its own ~/.codex and none of Claude Code\'s', async () => {
