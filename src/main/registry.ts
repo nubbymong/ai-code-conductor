@@ -72,15 +72,15 @@ export function readRegistry(valueName: string, onTimeout: 'throw' | 'absent' = 
   } catch (err) {
     if (!(err instanceof RegistryTimeoutError)) throw err
     if (onTimeout === 'absent') {
-      logWarn(`[registry] ${valueName} reads as not set for now: reg.exe ${err.call} did not answer in ${err.limitMs} ms`)
+      note('warn', `[registry] ${valueName} reads as not set for now: reg.exe ${err.call} did not answer in ${err.limitMs} ms`)
       return null
     }
-    logWarn(`[registry] reg.exe ${err.call} did not answer in ${err.limitMs} ms; reading ${valueName} once more, with ${REG_RETRY_LIMIT_MS} ms`)
+    note('warn', `[registry] reg.exe ${err.call} did not answer in ${err.limitMs} ms; reading ${valueName} once more, with ${REG_RETRY_LIMIT_MS} ms`)
   }
   try {
     return readRegistryOnce(valueName, REG_RETRY_LIMIT_MS)
   } catch (err) {
-    if (err instanceof RegistryTimeoutError) logWarn(`[registry] ${valueName} could not be read: reg.exe ${err.call} did not answer in ${err.limitMs} ms either`)
+    if (err instanceof RegistryTimeoutError) note('warn', `[registry] ${valueName} could not be read: reg.exe ${err.call} did not answer in ${err.limitMs} ms either`)
     throw err
   }
 }
@@ -105,8 +105,8 @@ function readRegistryOnce(valueName: string, limitMs: number): string | null {
       } catch (err) {
         if (!(err instanceof RegistryTimeoutError)) throw err
       }
-      if (saved) logInfo(`[registry] Adopted ${valueName} from "${legacy}" into the current key`)
-      else logWarn(`[registry] ${valueName} was read from "${legacy}" but not copied into the current key; it is read from there`)
+      if (saved) note('info', `[registry] Adopted ${valueName} from "${legacy}" into the current key`)
+      else note('warn', `[registry] ${valueName} was read from "${legacy}" but not copied into the current key; it is read from there`)
       return oldVal
     }
   }
@@ -136,7 +136,7 @@ export function writeRegistry(valueName: string, value: string): boolean {
     return writeRegValue(NEW_KEY, valueName, value)
   } catch (err) {
     if (!(err instanceof RegistryTimeoutError)) throw err
-    logWarn(`[registry] ${valueName} was not saved: reg.exe ${err.call} did not answer in ${err.limitMs} ms`)
+    note('warn', `[registry] ${valueName} was not saved: reg.exe ${err.call} did not answer in ${err.limitMs} ms`)
     return false
   }
 }
@@ -160,7 +160,7 @@ export function migrateRegistryKeys(): void {
     migrateRegistryKeysOnce()
   } catch (err) {
     if (!(err instanceof RegistryTimeoutError)) throw err
-    logWarn(`[registry] Key migration skipped for this start: reg.exe ${err.call} did not answer in ${err.limitMs} ms; nothing more was copied, and the original key is kept`)
+    note('warn', `[registry] Key migration skipped for this start: reg.exe ${err.call} did not answer in ${err.limitMs} ms; nothing more was copied, and the original key is kept`)
   }
 }
 
@@ -183,11 +183,11 @@ function migrateRegistryKeysOnce(): void {
       if (refused.has(name)) continue
       if (readRegValue(BRAND_KEY, name) === null) {
         if (writeRegValue(BRAND_KEY, name, value)) {
-          logInfo(`[registry] Adopted from "${legacy}": ${name} = ${value}`)
+          note('info', `[registry] Adopted from "${legacy}": ${name} = ${value}`)
         } else {
           notCopied = true
           refused.add(name)
-          logWarn(`[registry] Could not copy ${name} forward from "${legacy}"; it is left where it is and the original key is kept`)
+          note('warn', `[registry] Could not copy ${name} forward from "${legacy}"; it is left where it is and the original key is kept`)
         }
       }
     }
@@ -206,7 +206,7 @@ function migrateRegistryKeysOnce(): void {
   if (readAllRegValues(OLD_KEY) !== null) {
     try {
       runReg(['delete', `HKCU\\${OLD_KEY}`, '/f'])
-      logInfo('[registry] Deleted the original (pre-rename) registry key')
+      note('info', '[registry] Deleted the original (pre-rename) registry key')
     } catch (err) {
       // May fail if key is already gone. A delete that did not answer is
       // thrown on: migrateRegistryKeys logs it.
@@ -229,9 +229,13 @@ const REG_LIMIT_MS = 5_000
 
 /** The limit of a read's second try, once its first did not answer
  *  (readRegistry): three times the first, for a registry that is slow
- *  rather than stalled. A start whose data folder read meets both waits
- *  20 s, then stops with a short error. */
+ *  rather than stalled. A data folder read that meets both has waited 20 s,
+ *  and the start then stops with a short error (data-paths.ts). */
 const REG_RETRY_LIMIT_MS = 15_000
+
+/** A reg.exe call that answers after more than this, in ms, is logged with
+ *  its time (runReg): 25 times a normal answer. */
+const REG_SLOW_MS = 1_000
 
 /** reg.exe did not answer within its limit and was stopped. Never "not
  *  there": what the key or value holds is not known, so a caller that would
@@ -269,6 +273,8 @@ function regCall(args: string[]): string {
  *  folder name holding %, !, a quote or a backtick is saved as it is, and
  *  nothing is taken out of it first (S6). */
 function runReg(args: string[], limitMs: number = REG_LIMIT_MS): string {
+  const started = performance.now()
+  let timedOut = false
   try {
     return execFileSync(systemTool('reg.exe'), args, {
       encoding: 'utf-8',
@@ -279,8 +285,41 @@ function runReg(args: string[], limitMs: number = REG_LIMIT_MS): string {
   } catch (err) {
     // At the limit execFileSync stops reg.exe and throws spawnSync's error,
     // whose code is ETIMEDOUT; reg.exe's own failures have none.
-    if ((err as NodeJS.ErrnoException | null)?.code === 'ETIMEDOUT') throw new RegistryTimeoutError(regCall(args), limitMs)
+    if ((err as NodeJS.ErrnoException | null)?.code === 'ETIMEDOUT') {
+      timedOut = true
+      throw new RegistryTimeoutError(regCall(args), limitMs)
+    }
     throw err
+  } finally {
+    // A call that answered, value or "not there", after more than REG_SLOW_MS
+    // is logged with its time, so a slow registry shows in the app log. A
+    // call that did not answer is logged by its caller, with the limit.
+    const took = Math.round(performance.now() - started)
+    if (!timedOut && took > REG_SLOW_MS) note('warn', `[registry] reg.exe ${regCall(args)} took ${took} ms`)
+  }
+}
+
+/** Set while note() writes a line. The app log finds its own folder through
+ *  this module (debug-logger.ts asks data-paths.ts getDataDirectory, which
+ *  reads DataDirectory here) until that folder is known, so a line written
+ *  from here can start another registry read. That read writes no line of
+ *  its own: with a registry slow on every call, each line would start
+ *  another read and another line, with no end. */
+let noting = false
+
+/** Every log line of this module. A line asked for while another is being
+ *  written is left out (`noting`), and a log that fails never stops a
+ *  registry call. */
+function note(level: 'info' | 'warn', line: string): void {
+  if (noting) return
+  noting = true
+  try {
+    if (level === 'warn') logWarn(line)
+    else logInfo(line)
+  } catch {
+    // The log is not this module's to fail on.
+  } finally {
+    noting = false
   }
 }
 
@@ -328,11 +367,11 @@ const REG_VALUE_UNSAFE_RE = /[\p{Cc}\u2028\u2029]/u
  *  saved is not known. */
 function writeRegValue(key: string, valueName: string, value: string, limitMs: number = REG_LIMIT_MS): boolean {
   if (REG_VALUE_UNSAFE_RE.test(value)) {
-    logWarn(`[registry] Not saving ${valueName}: the value holds a control character or a line or paragraph separator, which the registry would not give back whole`)
+    note('warn', `[registry] Not saving ${valueName}: the value holds a control character or a line or paragraph separator, which the registry would not give back whole`)
     return false
   }
   if (value.startsWith('/')) {
-    logWarn(`[registry] Not saving ${valueName}: the value starts with /, which reg.exe would read as one of its own options`)
+    note('warn', `[registry] Not saving ${valueName}: the value starts with /, which reg.exe would read as one of its own options`)
     return false
   }
   try {
