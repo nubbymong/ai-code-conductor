@@ -40,8 +40,9 @@ const configSave = vi.fn((key: string, data: SavedUpdateChannel) => {
   return Promise.resolve(true)
 })
 // Default: answer at once from the saved settings, read the way main reads
-// them (a beta is waiting, no stable).
-const answerFromDisk = () => Promise.resolve(effectiveUpdateChannel(savedSettings, RUNNING_VERSION) === 'beta')
+// them (a beta is waiting, no stable), as update:check answers since
+// 2.1.3-beta.36 (shared/update-check).
+const answerFromDisk = () => Promise.resolve(effectiveUpdateChannel(savedSettings, RUNNING_VERSION) === 'beta' ? { state: 'available' } : { state: 'none' })
 const check = vi.fn(answerFromDisk)
 ;(globalThis as any).window.electronAPI = {
   cli: { check: () => Promise.resolve(true) },
@@ -142,8 +143,8 @@ describe('BottomBar Update pill after the update channel changes (aicc_planning#
 
   it('ignores a late answer from the old channel, so it cannot hide the new offer', async () => {
     // The stable check is still out when the user picks beta.
-    let answerStable: (v: boolean) => void = () => {}
-    check.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answerStable = resolve }))
+    let answerStable: (v: { state: string }) => void = () => {}
+    check.mockImplementationOnce(() => new Promise<{ state: string }>((resolve) => { answerStable = resolve }))
     await render()
     expect(check).toHaveBeenCalledTimes(1)
 
@@ -152,7 +153,7 @@ describe('BottomBar Update pill after the update channel changes (aicc_planning#
     expect(updatePill()).toBeDefined()
 
     // The stable answer (nothing on stable) arrives last.
-    await act(async () => { answerStable(false); await flush() })
+    await act(async () => { answerStable({ state: 'none' }); await flush() })
     expect(updatePill()).toBeDefined()
   })
 })

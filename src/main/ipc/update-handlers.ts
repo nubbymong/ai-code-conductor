@@ -18,6 +18,7 @@ import { expandArtifactName } from '../artifact-name'
 import { logInfo, logError } from '../debug-logger'
 import { hardenDirsAheadOfExit } from '../account-profiles'
 import { getConfigDir, readConfig } from '../config-manager'
+import { updateCheckFailureOf, type UpdateCheckResult } from '../../shared/update-check'
 
 /** How long an update's install waits for CONFIG's hardening ahead (2.1.3-beta.34). */
 const UPDATE_HARDEN_AHEAD_MS = 4_000
@@ -38,7 +39,8 @@ let newestCheck: Promise<Release | null> = Promise.resolve(null)
 function startCheck(): Promise<Release | null> {
   const mine: Promise<Release | null> = checkGitHubRelease().then((release) => {
     // Only the newest check started writes the cache, and a check that finds
-    // nothing clears it. A check that throws leaves it: nothing installs from it.
+    // nothing clears it. A check that throws (it could not ask GitHub,
+    // UpdateCheckFailedError) leaves it: nothing installs from it.
     if (mine === newestCheck) cachedRelease = release
     return release
   })
@@ -71,29 +73,32 @@ let updateInProgress = false
 const releasesHeldSessions = (): boolean => process.platform === 'win32'
 
 export function registerUpdateHandlers(): void {
-  ipcMain.handle('update:check', async () => {
+  // 2.1.3-beta.36 (lane RNU): answers an UpdateCheckResult
+  // (shared/update-check), not a boolean. A check that could not ask GitHub
+  // (checkGitHubRelease rejects) is `failed` with its reason, never `none`, so
+  // Settings no longer shows Up to date when nothing was checked.
+  ipcMain.handle('update:check', async (): Promise<UpdateCheckResult> => {
     // Store builds are updated by the Store. Report "no update" so the UI never
     // offers one — the download path could not run the installer from inside the
     // package container, and a self-updating Store app fails certification.
     if (isStoreBuild()) {
       logInfo('[update] Store build — updates are handled by the Microsoft Store')
-      return false
+      return { state: 'none' }
     }
 
     // In dev mode, check the local source watcher first (live-reload workflow).
     // In production, always go straight to GitHub.
     if (!isPackagedApp()) {
       const localUpdate = await checkForUpdatesOnDemand()
-      if (localUpdate) return true
+      if (localUpdate) return { state: 'available' }
     }
 
     try {
-      if (await checkInOrder()) return true
+      return (await checkInOrder()) ? { state: 'available' } : { state: 'none' }
     } catch (err) {
       logError('[update] GitHub check failed:', err)
+      return { state: 'failed', reason: updateCheckFailureOf(err) }
     }
-
-    return false
   })
 
   // The offered version as the user reads it, prerelease part kept
