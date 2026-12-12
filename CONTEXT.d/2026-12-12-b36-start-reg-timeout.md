@@ -19,6 +19,12 @@ records each start step's time, the call log, the app log and the start's proces
 tests/e2e/remote-app-machine.spec.ts). It is reviewed in this lane with the lane's own commits. If
 the stall comes back, those readings say where it was.
 
+That base commit moved `env: isolatedLaunchEnv(...)` out of the electron.launch call, which broke
+the P3.16 (M7) guard (tests/unit/e2e-isolated-env.test.ts reads the call's own argument). CI run
+48998685792 went red on it, in Test part 2 on both Windows legs, and was not re-run;
+a67dd2158 puts the argument back in the call (test-only, the app starts with the same
+environment).
+
 The limit: reg.exe answered a query in 38 to 40 ms (a value that is there and one that is not,
 measured on a Windows 11 PC, 8 calls). 5 s is over a hundred times that, and the time after which
 Windows itself takes a window that has not answered to be not responding. A read's second try
@@ -55,7 +61,7 @@ The exported functions' callers:
 | src/main/data-paths.ts:198 getResourcesDirectory | ResourcesDirectory | the data folder's resources: CONFIG read from, and written to, the wrong folder | as DataDirectory |
 | src/main/data-paths.ts:262, :308 setDataDirectory / setResourcesDirectory | writeRegistry | false: "not set", the setup screen stays on the folder step | the same false |
 | src/main/github-update.ts:134 getRepo (activeRepo) | GitHubRepo | the current repository name | an error: activeRepo is asked inside the release fetches' try blocks, so this check fails as a failed check; nothing cached, the next check asks again |
-| src/main/github-update.ts:189 adoptRenamedRepoIfLive readOverride | GitHubRepo | probe the renamed repository and, when it is live, save it | an error: the probe and the save do not run (the call's promise rejects; index.ts:846 starts it with void, and the process's unhandledRejection handler logs it). Nothing written. No change to github-update.ts |
+| src/main/github-update.ts:189 adoptRenamedRepoIfLive readOverride | GitHubRepo | probe the renamed repository and, when it is live, save it | an error: the probe and the save do not run (the call's promise rejects; index.ts:862 starts it with void and, since review round 2, a catch that logs "renamed-repo check skipped" with the reason, where it was a generic "Unhandled rejection" line). Nothing written. No change to github-update.ts |
 | src/main/github-update.ts:190 writeOverride | writeRegistry | "persist failed; this session only" | the same |
 | src/main/update-watcher.ts:13 getSourcePathFromRegistry | SourcePath | the userData source-path.txt, else no source folder | read as not set (one try, no wait again): its absence starts no setup and writes nothing, and an error would end index.ts's start-up code at :1413 part way |
 | src/main/update-watcher.ts:18 getDataDirectoryFromRegistry | DataDirectory | no caller in src/ | left strict (the default), as its value is the data folder |
@@ -76,9 +82,15 @@ The exported functions' callers:
   stops it where it is (no further copy, no delete, the original key kept), one log line, and the
   start goes on; the next start runs it again.
 - src/main/data-paths.ts: the DataDirectory and ResourcesDirectory reads go through
-  readFolderSetting (:74), which keeps a timeout for the run and throws it again at every later
-  ask, so neither folder ever falls back on a timeout. dataFoldersUnreadable (:93) is the start's
-  check of both.
+  readFolderSetting (:81), which keeps a timeout for the run and throws it again at every later
+  ask, so neither folder ever falls back on a timeout. dataFoldersUnreadable (:104) is the start's
+  check of both. Review round 2: a read that starts while another folder read waits on reg.exe
+  (folderReadBusy :79) throws a plain error. The app log finds its folder through getDataDirectory,
+  and registry.ts writes a line for a call that did not answer, so that line used to start a second
+  read of the same registry inside the first (5 s and 15 s more, then the outer read's own second
+  try: up to 40 s, and a failure left set even when the outer second try answered). Now the logger
+  writes that one line to the console only (debug-logger.ts getStream catches the throw; logWarn
+  also writes to the console), and the wait is 5 s and 15 s, once.
 - src/main/index.ts:519: that check runs first once the app is ready, before anything reads or
   writes the folders. On a timeout the start shows "AI Code Conductor cannot start" with
   DATA_FOLDERS_NO_ANSWER and exits; no window has been made, so no first-run setup.
@@ -87,6 +99,16 @@ The exported functions' callers:
   time. Every registry log line goes through note() (:313), which leaves out a line asked for
   while another is being written: the app log finds its folder through this module until the
   folder is known, and with every call slow each line would start another read and another line.
+- src/main/registry.ts migrateRegistryKeys (:160): when the call that did not answer is the delete
+  of the original key, the line says whether the key was deleted is not known (reg.exe may have
+  finished it before it was stopped; every value was copied by then, so no data is lost); for every
+  other call it still says the original key is kept.
+- src/main/index.ts:862: the start-up check of a renamed repository has a catch that logs why it
+  was skipped.
+- tests/e2e/helpers/electron-app.ts: a start that fails after electron.launch returned now closes
+  the app and removes its data dir before it rethrows (it left the app running until the job
+  ended), after a new `beforeClose` probe hook (40 s at most) lets the RC1 row read its processes
+  and app log first. The JSDoc of processes() is back on that function, and names processesAsync.
 - github-update.ts is unchanged (its two reads stay strict).
 - Changelog: one fix line in 2.1.3-beta.36. App-knowledge: no known-issues entry, as nothing
   ships with a workaround.
@@ -99,10 +121,19 @@ reg.exe again for each line; the user starts the app again.
 
 ### Tests
 
-tests/unit/main/registry-timeout.test.ts (19 cases) fakes reg.exe in memory, never started. Red at
+tests/unit/main/registry-timeout.test.ts (22 cases) fakes reg.exe in memory, never started. Red at
 its own commit: 17 of 19 (the threshold case and the re-entry case pass with no slow-call log).
 Green after step 5. The re-entry case was run against a mutant without the guard: 2597 reg.exe
 calls, against 6 with it.
+
+Review round 2 added 3 cases there (a log line asked for during the folder read: 5 s and 15 s,
+once, and a second try that answers after one; the delete that did not answer) and
+tests/unit/main/start-wiring-guard.test.ts (5 cases, source guards: the data folder check is the
+first statement once the app is ready, its branch shows the error and exits before CONFIG is
+read, the renamed-repo check has a catch that logs, and the e2e helper closes a launched app
+whose start failed). 6 of the 8 new cases were red at their own commit (the two index.ts
+cases about the check pin what already held and were shown red by mutation: no `app.exit(1)` in
+its branch, and a CONFIG read ahead of it).
 
 ### ADR-009
 
@@ -116,7 +147,12 @@ arguments) and changes what its callers do when it is reached. No SSH statusline
 - The RC1 stall's cause is not proven; this bounds one candidate. The base commit's readings will
   name the step if it comes back.
 - A start whose data folder read meets both tries now waits up to 20 s (plus 5 s for the
-  migration's first call) before its error, where before it waited for good.
+  migration's first call: 25 s) before its error, where before it waited for good. That holds
+  with the re-entry guard (folderReadBusy); without it the logger's own read of the folder made it
+  up to 40 s.
+- The log line a timed-out call writes during the very FIRST data folder read goes to the console
+  only (it cannot find the app log's folder yet); the lines of the migration, which runs first,
+  and every line after the folder is known reach the app log.
 - execFileSync enforces the limit from the loop it runs once reg.exe has been started, and its
   stop waits for Windows to end the process: a stall inside starting the process itself (an
   antivirus hold on process creation) is not cut short by it.
