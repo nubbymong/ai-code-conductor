@@ -1,0 +1,80 @@
+## 2026-12-12 -- beta.36 lane HOSTKILL: the Windows host live file's tree kill walks by creation time
+
+Lane HOSTKILL (branch fix/b36-host-live-tree-walk, base 0bb580717, into loop/beta/beta35-aggregate).
+Tests and CI only: no product code, no changelog line, no app-knowledge change.
+
+### The losses
+
+Four hosted-runner losses since 9 Dec, all in the step "Run the Windows host live file"
+(tests/live/remote-windows-host.live.ts), each ending 54 to 56 min into the job with "The hosted
+runner lost communication with the server" and no job log; each time the other leg passed the same
+step:
+
+- run 48586475762, job 149294253805 (windows-x64), 10 Dec
+- run 48984675852, job 150665308108 (windows-arm64), 12 Dec
+- run 48985535213, job 150668018824 (windows-arm64), 12 Dec; its windows-x64 job passed the step
+  on the same commit
+- run 49006259139, job 150734454745 (windows-x64), 12 Dec; its windows-arm64 job passed the step
+  on the same commit
+
+The investigator's table (188 jobs since 9 Dec in which the step started, 94 per leg): 4 lost, 2 per
+leg; by day 0 of 26 (9 Dec), 1 of 60 (10 Dec), 0 of 38 (11 Dec), 3 of 64 (12 Dec). Against the
+beta.36 merges in each job's commit: RNU 3 of 34 with it, 1 of 154 without; CBB2 3 of 34 and 1 of
+148; SNAPD1 3 of 32 and 1 of 156; SNAPD12B and SNAPD12C 2 of 22 and 2 of 166; S2.6 2 of 20 and 2 of
+160. The loss of 10 Dec predates all of them, identical step code both passed and was lost, and the
+app code those merges change is not in the live file's process (its import closure).
+
+### The mechanism found
+
+The live file ends a process and everything under it as the runner's own account, the
+administrator of tests/live/windows-host-setup.ps1. tests/live/host-tools.ts walked Win32_Process
+by parent id alone (killTreeOf, used by killTree in every round's E12 and by controlWith in every
+round's E5 control; the read-only tree too). A process whose parent ended keeps that parent's id;
+when a test process takes the id, the walk adopts the unrelated process and everything under it
+and ends them. Measured: run 48991976750, job 150688401158 (windows-x64), the std-cmd round's kept
+tree read aicc-helper.exe 7288 with vctip.exe 2092 under it (left by the job's own cargo build),
+and the kill reading was "killed [7288, 2092]"; the next round read id 2092 as an OpenConsole.exe.
+If an adopted tree holds a process of the runner's own chain, the runner ends with no log.
+
+This is the LIKELY cause, not a proven one: no lost run left a record of what was killed. The lane
+removes the one mechanism found, and makes a next loss readable.
+
+### What changed
+
+- tests/live/host-tools.ts treeOf: a child counts only when it was made at or after its parent, a
+  tie counting, as helper/src/start.rs made_under; CreationDate is read as an instant with its UTC
+  offset. A process with no readable creation time is left out with all under it; a root not
+  listed, or with no creation time, answers nothing.
+- The walk left the host's scripts: tree and controlWith print the process list and end nothing;
+  readTree walks it with treeOf. killTree takes that walk (1 to 16 processes) and for each opens
+  its handle, reads its CreationDate again, and kills through that handle only when the two match
+  (the id cannot pass on while the handle is open); a skip prints its reason (gone, not opened, id
+  reused, not ended).
+- The live file: E12's kill reads the tree again just before; the control is ended from the list
+  it read; E11's holder family walks the same way. reg.exe's three calls end at 30 s and fail by
+  name (spawnSync held the process with no limit); a tab's end, or its End, is awaited within 60 s.
+- .github/workflows/ci.yml, that step only: the base commit 0bb580717 (the investigator's, reviewed
+  with this lane) ends it at 20 min and starts a watcher printing a block each 60 s; this lane adds
+  one [ancestry] line at the step's start: from the step's PowerShell up, each process's name, id
+  and whether it is alive, ending at a gone or reused parent id.
+- tests/unit/scripts/live-host-tools-tree.test.ts (new) and the pins in live-host-tools.test.ts
+  and remote-helper-e2e-job.test.ts (the base commit had left the latter red, 2 of 161).
+
+### Proof
+
+- Red first: against the parent-id rule (step 1 moved it to TS as the PowerShell ran it), 5 of 9
+  tree cases failed, the vctip.exe case "expected [ 7288, 2092, 8124, 6260 ] to deeply equal
+  [ 7288, 8124, 6260 ]"; green after step 2. The wait pins were red on the step-2 live file.
+- The generated scripts parse under Windows PowerShell 5.1 and PowerShell 7; the 16-process kill is
+  6768 characters, under cmd.exe's 8191.
+- Run on the build PC against two throwaway pings only, never the live file: the one sent with its
+  true creation time was killed; the one sent 1 microsecond off was skipped as "id reused" and kept
+  running; an id that had ended read "gone".
+
+### ADR-009 note (#320)
+
+.github/workflows/ci.yml is touched, CI only: one step of the remote-helper-e2e-windows test job
+(its time limit, the watcher, the ancestry line). The watcher and the ancestry line read process
+names, ids, counts, CPU and memory only; no secret, token or input reaches them, and neither
+changes the step's command or result. No IPC, preload, MCP server, PTY argv, credential, updater or
+webPreferences code, and no dependency, is touched.
