@@ -48,7 +48,7 @@ export const changelog: ChangelogEntry[] = [
     highlights: 'In the Services overlay\'s Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine\'s helper and sessions. Nothing reads usage in the background. Sentinel opens beside Services, one row for each assistant you use, and its result shows on that assistant\'s group in the title bar; it never opens by itself.',
     warnings: [
       'A session on a machine whose session helper is older than this version shows a line of dashes in that machine\'s Usage, and Sessions adds up only the sessions that answered. Restart that tab to start it on this version\'s helper.',
-      'Going back to 2.1.3-beta.35 runs a command button set to This computer in the partner on the session\'s machine, as every partner button ran there before: that version does not know where a button runs. A button with a secret set to This computer is greyed there.',
+      'Going back to 2.1.3-beta.35 runs a command button set to This computer in the partner on the session\'s machine, as every partner button ran there before: that version does not know where a button runs. On a session on another machine, a button with a secret set to This computer is greyed there.',
       'A Sentinel account you never chose now means Auto: each assistant is checked on its usable account with the most weekly allowance left, where before Sentinel used the primary account for Claude Code and the review account for Codex. Choose an Account for each in Settings, General, under Sentinel, to keep one.',
     ],
     changes: [

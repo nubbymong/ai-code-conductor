@@ -117,5 +117,20 @@ Decided with the build of point 8:
 - **Downgrade.** Going back to 2.1.3-beta.35 runs a This computer button in
   the machine's partner; the changelog says so.
 
+Decided in the review's fix round (2026-12-12):
+
+- **Any shell on this computer is waited for.** A press into a partner on
+  this computer waits for its shell's first output whether the press opened
+  it or it was already in view and still starting, so nothing is typed into
+  a PTY that is not there yet; the machine's partner keeps its connection
+  gate. A partner that has not started by the cap gets nothing, and the
+  toast says Not typed: partner not up.
+- **A Not typed names its partner.** On a tab with two partners the toast's
+  where chip names the one the press was for: the machine by its given name,
+  or This computer.
+- **A This terminal button stays one.** A line for a terminal-only tab's own
+  shell, edited from Settings or an agent tab, keeps its This terminal row,
+  so a save never moves it to a partner.
+
 The surfaces PR 2 adds are listed for the pre-stable ADR-009 round in its
 CONTEXT.d fragment (2026-12-12-b36-command-buttons-pr2.md).

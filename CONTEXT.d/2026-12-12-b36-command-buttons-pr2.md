@@ -90,3 +90,50 @@ Each was applied, the named tests ran red, and the file was put back
   commandbar-run-place.test.tsx.
 - A here press takes the machine's path: red in
   commandbar-run-place.test.tsx.
+
+### Review fix round
+
+An independent review of the six commits found one MAJOR, six MINOR and eight
+NIT findings; all were fixed in new commits on top.
+
+- **The far tab's shots** (MAJOR): E18 shoots the far row at rest at 1600 by
+  1000 and 1280 by 720 (the Partner tool's motion over first: the first
+  command-row-far.png caught it half green), then the dialog Add opens there,
+  with More closed and open, at both sizes. Before each shot it asserts the
+  machine's row by its name ending in its connection mark, This computer
+  ending in this computer's mark, the session's machine note on a Global
+  button, and Secret unavailable, this computer only, with the machine
+  chosen.
+- **The first press, on real machines**: E19, after E4's quit and start
+  again, saves the This computer button's secret in that start (it keeps the
+  app's own storage choice, so Linux saves it too), then presses the button
+  before this computer's partner was ever opened in that start: the partner
+  opens, the line runs once, and the secret is there.
+- **The dialog**: This computer's row ends in the sidebar card's own mark
+  (PlaceMark), as the machine's row and the Partner menu do; the approved
+  ids for the title, Cancel, Save and the machine's note; the Section pick
+  has its caret; the preview draws the bar chip's marks (one ChipMarks for
+  both); Send to all's refusal is keyed on broadcastBlocker's reason, not its
+  wording; the More tray's shadow is tokens. Where it runs keeps a tab stop
+  when no row is picked (a place the app does not know), and its first arrow
+  picks a row. A This terminal button edited from Settings or an agent tab
+  keeps This terminal.
+- **The press**: a partner on this computer already in view but still
+  starting waits for its shell too. A Not typed toast on a tab with two
+  partners names the one it was for (the machine by its given name, or This
+  computer), and a partner on this computer that did not start by the cap
+  has its own words (Not typed: partner not up, press again).
+- **Dead code**: describeTarget and describeAgent (no caller left) and
+  TargetMark's unused parameter are gone.
+- **Changelog**: the downgrade warning says a This computer button with a
+  secret is greyed on a session on another machine.
+
+Fix round mutants, each red under its named test (the file put back after):
+a partner in view writes at once while starting; the gate toast names no
+machine; the cap says the session helper's words; no tab stop with no row
+picked; a This terminal button moves on an edit; This computer's row ends in
+another mark; the title loses its id; the preview loses the chip's marks; the
+Section pick loses its caret; the arguments refusal word is wrong; the tray's
+shadow in raw rgba(). And one that must hold: the arguments reason reworded
+without the word argument keeps its refusal word, No arguments (only the
+hover, which is the sentence itself, changes).
