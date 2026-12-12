@@ -61,6 +61,8 @@ export const HERE_PARTNER_PTY_SUFFIX = '-partner-here'
  *  this computer for a session that runs here), or on this computer beside a
  *  session that runs elsewhere (`-partner-here`). */
 export type PartnerPlace = 'session' | 'here'
+/** Both places, in the order the partner switch shows them. */
+export const PARTNER_PLACES: readonly PartnerPlace[] = Object.freeze(['session', 'here'] as const)
 
 /** The partner terminal's place by its id, the longer suffix first, or null
  *  for an id that is not a partner's (a session's own, or one whose parent

@@ -25,9 +25,11 @@ interface Props {
  *   - indexing off    — global master switch OR per-config opt-out
  *   - no transcript   — nothing detected yet; shows the watched cwd (diagnosable)
  *
- * NOTE (partner fold): the partner terminal is a SEPARATE session keyed
- * `<sessionId>-partner` (shellOnly), so this pane shows only the base session's
- * conversation. A partner shell renders the shell-only empty state.
+ * NOTE (partner fold): a partner terminal is a SEPARATE session (shellOnly)
+ * keyed by multi-spawn-rule partnerPtyIdOf (the session's machine's, and on a
+ * session on another machine this computer's too), so this pane shows only
+ * the base session's conversation. A partner shell renders the shell-only
+ * empty state.
  */
 export default function LogsPane({ sessionId }: Props) {
   const togglePane = useLogsStore((s) => s.togglePane)

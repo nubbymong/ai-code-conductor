@@ -25,16 +25,19 @@ export function Cap({ label, testId, title, children }: { label: string; testId?
 }
 
 /** The group's logo segment. `brand`: the app's own (aicc) or GitHub's;
- *  `harness`: a CLI's, in its harness colour; `conn`: SSH's, by how it is kept. */
-export function CapLogo({ brand, harness, conn, testId, children }: {
+ *  `harness`: a CLI's, in its harness colour; `conn`: SSH's, by how it is kept;
+ *  `partner`: the partner terminal's (Command buttons v1), in green, its shell
+ *  mark and its name. */
+export function CapLogo({ brand, harness, conn, partner, testId, children }: {
   brand?: 'aicc' | 'github'
   harness?: string
   conn?: 'ssh' | 'pssh' | 'box'
+  partner?: boolean
   testId?: string
   children: React.ReactNode
 }) {
   return (
-    <span className="cap-logo" data-brand={brand} data-harness={harness} data-conn={conn} aria-hidden data-testid={testId}>
+    <span className="cap-logo" data-brand={brand} data-harness={harness} data-conn={conn} data-partner={partner ? '' : undefined} aria-hidden data-testid={testId}>
       {children}
     </span>
   )

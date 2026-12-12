@@ -22,6 +22,7 @@ import { isPartnerPtyId, isHerePartnerOverSsh, PARTNER_HERE_ONLY_MESSAGE } from 
 import type { AccountLease, AccountsService } from '../providers/core'
 import { providerCapability, tryGetProvider, tryGetProviderPackage } from '../providers/core'
 import type { ConversationCarryNotice } from '../../shared/providers'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { forgetCanvasMarkers } from '../canvas/canvas-marker-delivery'
 import { logUserInput, isDebugModeEnabled } from '../debug-capture'
 import { logInfo } from '../debug-logger'
@@ -1214,7 +1215,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // launch gate below refuses the same shape (launch-one-at-a-time.ts).
     if (isHerePartnerOverSsh(sessionId, options)) {
       logWarn("[pty] a spawn of this computer's partner carried an ssh block; refused")
-      return { started: false as const, refused: { code: 'partner-needs-session' as const, providerId: options?.provider ?? 'claude', message: PARTNER_HERE_ONLY_MESSAGE } }
+      return { started: false as const, refused: { code: 'partner-needs-session' as const, providerId: options?.provider ?? DEFAULT_PROVIDER_ID, message: PARTNER_HERE_ONLY_MESSAGE } }
     }
     // 2.1.3-beta.31 (plan step L10.2, planning #543; decision D11): the
     // remote OS of an SSH spawn is its config's own Windows, else Windows

@@ -77,15 +77,23 @@ describe('the partner terminal id', () => {
     expect(isPartnerPtyId('')).toBe(false)
   })
 
-  it('is the suffix every renderer site that names a partner terminal uses', () => {
-    // main recognises the shell of a session by this shape; a renderer that
-    // named it another way would make the shell count as a copy of its config.
+  it('no renderer site spells a partner id itself: each asks partnerPtyIdOf', () => {
+    // main recognises the shells of a session by this shape; a renderer that
+    // named one another way would make the shell count as a copy of its
+    // config. Command buttons v1: a far session has two, so the one rule
+    // builds both ids (partnerPtyIdOf) and no site keeps a literal suffix.
     expect(PARTNER_PTY_SUFFIX).toBe('-partner')
-    for (const file of ['src/renderer/App.tsx', 'src/renderer/hooks/useRestartSession.ts', 'src/renderer/ptyTracker.ts']) {
+    const files = [
+      'src/renderer/App.tsx', 'src/renderer/hooks/useRestartSession.ts', 'src/renderer/ptyTracker.ts',
+      'src/renderer/components/TabToast.tsx', 'src/renderer/hooks/useKeyboardShortcuts.ts', 'src/renderer/utils/imagePaste.ts',
+      'src/renderer/utils/heldTerminalLost.ts', 'src/renderer/components/CommandBar.tsx', 'src/renderer/components/ConductorServicesPanel.tsx',
+      'src/renderer/components/PartnerTerminalPane.tsx', 'src/renderer/components/services/servicesModel.ts', 'src/renderer/utils/helperUpdate.ts',
+    ]
+    for (const file of files) {
       const text = readFileSync(resolve(ROOT, file), 'utf8')
-      const named = [...text.matchAll(/\+\s*'(-[a-z]+)'/g)].map((m) => m[1]).filter((s) => /partner/.test(s))
-      expect(named.length, file).toBeGreaterThan(0)
-      for (const s of named) expect(s, file).toBe(PARTNER_PTY_SUFFIX)
+      expect(text, file).not.toMatch(/'-partner(-here)?'/)
+      expect(text, file).not.toMatch(/\+\s*PARTNER_PTY_SUFFIX/)
+      expect(text, file).not.toMatch(/endsWith\(PARTNER_PTY_SUFFIX\)/)
     }
   })
 })

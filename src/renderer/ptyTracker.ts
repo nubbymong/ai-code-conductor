@@ -1,6 +1,7 @@
 // Isolated module for PTY lifecycle tracking.
 // Separated from TerminalView so that HMR of components doesn't reset the Set.
 import { forgetSpawnEnd } from './utils/spawnEndNotice'
+import { partnerPtyIdOf, PARTNER_PLACES } from '../shared/multi-spawn-rule'
 
 /** Session id -> the token of the spawn that started its current PTY. */
 const spawnedPtys = new Map<string, number>()
@@ -62,13 +63,16 @@ export function killSessionPty(sessionId: string, opts: { restart?: boolean; kee
   forgetSpawnEnd(sessionId)
   const kill = (id: string) => (opts.restart ? window.electronAPI.pty.kill(id, 'restart') : window.electronAPI.pty.kill(id))
   kill(sessionId)
-  // Also kill the partner PTY: a Restart only one that was spawned; a close
-  // always, so main ends the partner's record too when a Restart ended its
-  // process and its view was not shown again (fixer 3, F1).
-  const partnerId = sessionId + '-partner'
+  // Also kill the partner PTYs (both, on a session on another machine:
+  // Command buttons v1, ADR-040): a Restart only one that was spawned; a
+  // close always, so main ends a partner's record too when a Restart ended
+  // its process and its view was not shown again (fixer 3, F1).
   if (opts.restart && opts.keepPartner) return
-  if (spawnedPtys.has(partnerId) || !opts.restart) {
-    spawnedPtys.delete(partnerId)
-    kill(partnerId)
+  for (const place of PARTNER_PLACES) {
+    const partnerId = partnerPtyIdOf(sessionId, place)
+    if (spawnedPtys.has(partnerId) || !opts.restart) {
+      spawnedPtys.delete(partnerId)
+      kill(partnerId)
+    }
   }
 }

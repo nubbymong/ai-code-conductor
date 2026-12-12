@@ -2684,6 +2684,29 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
   .nd-rows { border-color: var(--border-strong); }
 }
 
+/* 2.1.3-beta.36 (Command buttons v1, approved 2026-12-11; ADR-040): the
+   partner terminal's header (components/PartnerTerminalPane.tsx), the Partner
+   menu's place mark (command-bar/menus.tsx PartnerMenu) and the tool's lit
+   state. The header is one joined group (.cap, as the tab header's), the
+   PARTNER logo then where the terminal runs; on a session on another machine
+   the group is the switch between its two partners: a dot for an open one, a
+   ring for one that is not, the one in view pressed. Then the folder, and the
+   way back. */
+.cap-logo[data-partner] { --h: var(--color-green); gap: 4px; font-size: 8.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.cb-phead { position: relative; flex: none; display: flex; align-items: center; gap: 12px; height: 30px; padding: 0 12px 0 16px; background: color-mix(in srgb, var(--color-green) 6%, var(--hd-surface)); border-bottom: 1px solid color-mix(in srgb, var(--color-green) 22%, var(--border-subtle)); }
+.cb-pcwd { flex: 1 1 0; min-width: 0; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; line-height: 16px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: cb-fade-in var(--m) var(--m-ease); }
+.cb-back { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 9px 0 7px; border-radius: 6px; border: 1px solid var(--border-strong); background: color-mix(in srgb, var(--text-primary) 8%, var(--surface-raised)); font-size: 11px; line-height: 14px; font-weight: 600; color: var(--text-primary); white-space: nowrap; box-shadow: var(--highlight-inset); cursor: pointer; transition: background-color var(--m) var(--m-ease); }
+.cb-back:hover { background: color-mix(in srgb, var(--text-primary) 15%, var(--surface-raised)); }
+.cb-back svg { flex: none; display: block; width: 11px; height: 11px; }
+.cb-back:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+.cb-pterm[data-on] { animation: cb-fade-in var(--m) var(--m-ease); }
+@keyframes cb-fade-in { from { opacity: 0; } to { opacity: 1; } }
+.cb-mi-mark { flex: none; display: inline-flex; --quiet: 1; }
+.cb-mi-mark .st-pill { --tone: var(--idle-ink); }
+@media (prefers-reduced-motion: reduce) {
+  .cb-pcwd, .cb-pterm[data-on] { animation: none; }
+}
+
 /* 2.1.3-beta.33 (the VM review of the candidate, finding 7; the approved
    Accounts page v2, its .dot): the sign-in dot on an account's card and in
    its bar (accounts/AccountCard.tsx SignInDot) says its state by its shape as

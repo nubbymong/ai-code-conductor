@@ -404,7 +404,9 @@ export function CardGlyph({ name, className }: { name: GlyphName; className?: st
 }
 export type { GlyphName as CardGlyphName }
 
-const CONN_GLYPH: Readonly<Record<CardConn, GlyphName>> = { local: 'here', ssh: 'ssh', helper: 'link', tmux: 'tmux', unkept: 'unkept', box: 'box' }
+/** Each connection's mark, as the card's state pill wears it (and the Partner
+ *  menu beside a place, Command buttons v1). */
+export const CONN_GLYPH: Readonly<Record<CardConn, GlyphName>> = { local: 'here', ssh: 'ssh', helper: 'link', tmux: 'tmux', unkept: 'unkept', box: 'box' }
 const STATE_GLYPH: Readonly<Record<CardState, GlyphName>> = {
   working: 'play', sleeping: 'moon', waiting: 'need', idle: 'idle', ended: 'ended',
   error: 'alert', disconnected: 'off', retry: 'hg', gaveup: 'gaveup',

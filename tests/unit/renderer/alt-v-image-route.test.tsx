@@ -187,7 +187,7 @@ describe('Alt+V in the partner view: the partner shell gets the key, the CLI get
       if (onScreen) el.setAttribute('data-terminal-active', '')
       document.body.appendChild(el)
       paneEls.push(el)
-      if (id.endsWith('-partner') && opts.partnerRunning !== false) markSpawned(id)
+      if ((id.endsWith('-partner') || id.endsWith('-partner-here')) && opts.partnerRunning !== false) markSpawned(id)
     }
   }
   afterEach(() => {
@@ -222,6 +222,15 @@ describe('Alt+V in the partner view: the partner shell gets the key, the CLI get
     await altV([session('px3')], 'px3')
     expect(imageKey).toHaveBeenCalledWith({ sessionId: 'px3', chord: 'image', focused: false })
     expect(h.writes).toEqual([])
+  })
+
+  // Command buttons v1 (ADR-040): a tab on another machine has a second
+  // partner, on this computer; the key goes to the partner in view.
+  it('this computer\'s partner of a far tab on screen: ESC v into it, never into its machine\'s partner', async () => {
+    mountPanes([['px5', false], ['px5-partner', false], ['px5-partner-here', true]])
+    await altV([session('px5', { sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u' } } as Partial<Session>)], 'px5')
+    expect(h.writes).toEqual([['px5-partner-here', ESC_V]])
+    expect(imageKey).not.toHaveBeenCalled()
   })
 
   it('only this tab\'s own partner counts: another tab\'s partner marked on screen leaves this tab\'s route as it is', async () => {

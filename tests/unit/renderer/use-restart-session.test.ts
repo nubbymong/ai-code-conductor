@@ -73,7 +73,7 @@ function HookHarness({
   onMount,
 }: {
   session: Session | null
-  isShowingPartner?: boolean
+  isShowingPartner?: boolean | 'session' | 'here'
   onMount: (actions: { restart: () => void; recover: () => void }) => void
 }) {
   const actions = useRestartSession(session, isShowingPartner)
@@ -107,7 +107,7 @@ describe('useRestartSession (P4 Task A)', () => {
     container.remove()
   })
 
-  function renderHarness(session: Session | null, isShowingPartner = false) {
+  function renderHarness(session: Session | null, isShowingPartner: boolean | 'session' | 'here' = false) {
     act(() => {
       root.render(
         React.createElement(HookHarness, {
@@ -231,6 +231,26 @@ describe('useRestartSession (P4 Task A)', () => {
     expect(markSessionForResumePickerMock).not.toHaveBeenCalled()
   })
 
+  // Command buttons v1 (ADR-040): Restart with this computer's partner of a far
+  // tab in view restarts that partner, by its own count: the session's view
+  // and its machine's partner are not mounted again.
+  it('restart with this computer\'s partner in view restarts only it, by its own count', () => {
+    const session = makeSession({ partnerGeneration: 3 })
+    useSessionStore.getState().addSession(session)
+    const before = useSessionStore.getState().getSession(session.id)!.createdAt
+    renderHarness(session, 'here')
+    act(() => { capturedActions!.restart() })
+    expect(ptyKillMock.mock.calls).toEqual([[session.id + '-partner-here', 'restart']])
+    expect(clearSpawnedMock.mock.calls).toEqual([[session.id + '-partner-here']])
+    expect(killSessionPtyMock).not.toHaveBeenCalled()
+    const live = useSessionStore.getState().getSession(session.id)!
+    expect(live.herePartnerGeneration).toBe(1)
+    expect(live.partnerGeneration).toBe(3)
+    expect(live.createdAt).toBe(before)
+    act(() => { capturedActions!.restart() })
+    expect(useSessionStore.getState().getSession(session.id)!.herePartnerGeneration).toBe(2)
+  })
+
   // #86: an SSH partner pane's Retry hands the hook a snapshot of its session
   // taken at the pane's last render, which can be minutes old (the pane does
   // not re-render per statusline tick). Mutation to prove this can fail: the
@@ -279,7 +299,9 @@ describe('useRestartSession (P4 Task A)', () => {
     act(() => { capturedActions!.restart() })
     expect(killSessionPtyMock).toHaveBeenCalledWith(session.id, { restart: true })
     act(() => { capturedActions!.recover() })
-    expect(ptyKillMock.mock.calls).toEqual([[session.id, 'restart'], [session.id + '-partner', 'restart']])
+    // Both partners (Command buttons v1: a session on another machine has a
+    // second, on this computer), each as a Restart's.
+    expect(ptyKillMock.mock.calls).toEqual([[session.id, 'restart'], [session.id + '-partner', 'restart'], [session.id + '-partner-here', 'restart']])
   })
 
   // 2c. Walk fix W4: a Restart of a tab whose launch started nothing is a launch

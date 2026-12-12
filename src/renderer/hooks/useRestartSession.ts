@@ -11,6 +11,7 @@ import { reportSpawnEnd } from '../utils/spawnEndNotice'
 import { sshAuthGiveUpMemory } from '../stores/sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
 import { forgetFreshConversation, markFreshConversation } from '../utils/freshConversation'
+import { partnerPtyIdOf, PARTNER_PLACES, type PartnerPlace } from '../../shared/multi-spawn-rule'
 
 // Shared restart/recover logic for SessionHeader and the v2 bottom bar.
 // Behaviour is identical to the inline functions that previously lived in
@@ -174,24 +175,31 @@ function newRunFields(merged: Session, status: 'idle' | 'working'): Partial<Sess
  *  `alone` (2.1.3-beta.24, aicc_planning#473; a partner terminal whose held
  *  terminal was lost, utils/heldTerminalLost.ts): only the partner's own
  *  view is mounted again (its own key, partnerGeneration), so the session's
- *  view and its scrollback stay as they are, shown or not. */
-export function restartPartnerNow(session: Session, overrides?: Partial<Session>, options?: { alone?: boolean }): boolean {
+ *  view and its scrollback stay as they are, shown or not.
+ *  `place` (Command buttons v1, ADR-040): which partner. This computer's
+ *  partner of a session on another machine always starts again alone, by its
+ *  own generation (herePartnerGeneration), so the session's view and its
+ *  machine's partner stay as they are. */
+export function restartPartnerNow(session: Session, overrides?: Partial<Session>, options?: { alone?: boolean; place?: PartnerPlace }): boolean {
   // The remount below re-keys the main view too. A main tab whose launch
   // started nothing keeps that flag through it, and the remounted view
   // checks the Multi Spawn rule before it starts it (TerminalView), so the
   // partner always restarts and the main tab never becomes a second copy.
   // Partner terminal: just kill partner PTY, leave main Claude untouched
-  const partnerPtyId = session.id + '-partner'
+  const place: PartnerPlace = options?.place ?? 'session'
+  const partnerPtyId = partnerPtyIdOf(session.id, place)
   // Only kill the partner -- don't use killSessionPty which also kills main+partner.
   // A Restart's kill (P3.16a round 2, Q5): its exit is not the session's end.
   window.electronAPI.pty.kill(partnerPtyId, 'restart')
   // Clear partner from spawn tracker so it respawns on remount
   clearSpawned(partnerPtyId)
-  if (options?.alone) {
+  if (options?.alone || place === 'here') {
     const store = useSessionStore.getState()
     const live = store.getSession(session.id)
     if (!live) return false
-    store.updateSession(session.id, { ...overrides, partnerGeneration: (live.partnerGeneration ?? 0) + 1 })
+    store.updateSession(session.id, place === 'here'
+      ? { ...overrides, herePartnerGeneration: (live.herePartnerGeneration ?? 0) + 1 }
+      : { ...overrides, partnerGeneration: (live.partnerGeneration ?? 0) + 1 })
     return true
   }
   // Force re-mount by bumping createdAt. Merge the live store record +
@@ -249,9 +257,12 @@ export function restartSessionNow(session: Session, overrides?: Partial<Session>
   return true
 }
 
+/** `partnerInView`: the partner in view, whose Restart this is (true: the
+ *  session's own partner, as before Command buttons v1); false or null: the
+ *  session's. */
 export function useRestartSession(
   session: Session | null | undefined,
-  isShowingPartner = false,
+  partnerInView: boolean | PartnerPlace | null = false,
 ): { restart: (overrides?: Partial<Session>, options?: RestartOptions) => boolean; recover: () => void } {
   const forceRemount = useCallback(
     (status: 'idle' | 'working', overrides?: Partial<Session>) => {
@@ -265,21 +276,24 @@ export function useRestartSession(
    *  the restart was refused (refuseRestart). */
   const restart = useCallback((overrides?: Partial<Session>, options?: RestartOptions): boolean => {
     if (!session) return false
-    return isShowingPartner ? restartPartnerNow(session, overrides) : restartSessionNow(session, overrides, options)
-  }, [session, isShowingPartner])
+    if (!partnerInView) return restartSessionNow(session, overrides, options)
+    return restartPartnerNow(session, overrides, partnerInView === 'here' ? { place: 'here' } : undefined)
+  }, [session, partnerInView])
 
   const recover = useCallback(() => {
     if (!session) return
     if (refuseRestart(session.id)) return
     // planning #533: a Recover carries on as it always has.
     forgetFreshConversation(session.id)
-    const partnerPtyId = session.id + '-partner'
-    // Kill both main and partner PTYs (ignore errors -- process may already be
+    // Kill main and both partner PTYs (ignore errors -- process may already be
     // dead), as a Restart's kills (P3.16a round 2, Q5).
     window.electronAPI.pty.kill(session.id, 'restart')
-    window.electronAPI.pty.kill(partnerPtyId, 'restart')
     clearSpawned(session.id)
-    clearSpawned(partnerPtyId)
+    for (const place of PARTNER_PLACES) {
+      const partnerPtyId = partnerPtyIdOf(session.id, place)
+      window.electronAPI.pty.kill(partnerPtyId, 'restart')
+      clearSpawned(partnerPtyId)
+    }
     // Show resume picker for Claude sessions
     if (session.sessionType === 'local' && !session.shellOnly) {
       markSessionForResumePicker(session.id)

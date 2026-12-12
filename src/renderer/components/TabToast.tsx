@@ -7,7 +7,7 @@ import { useCanvasDecisionNoticeStore, useCanvasDecisionNotices } from '../store
 import { injectAttentionStyles } from '../utils/injectAttentionStyles'
 import { DECISION_WORDS, TOAST_MS, TOAST_WORDS, decisionSent, decisionToastWords, hintText, wordsOfNote, type ToastHintPart, type ToastWords } from '../lib/tab-toast-words'
 import type { CanvasDecisionNotice } from '../../shared/canvas-decision-notice'
-import { PARTNER_PTY_SUFFIX } from '../../shared/multi-spawn-rule'
+import { partnerPtyIdOf, PARTNER_PLACES } from '../../shared/multi-spawn-rule'
 
 /**
  * planning #553 (2.1.3-beta.32, lane L19): a tab's toast. The owner, 8 Dec
@@ -44,12 +44,16 @@ const PRESS_MS = 320
 const INSTANT_MS = 34
 
 /** The tab's run: a Restart of the tab (createdAt), of its session's view
- *  alone (sessionGeneration) or of its partner alone (partnerGeneration)
- *  changes it. A notice raised with the run it was raised in (Disconnected)
- *  is resolved when it changes. */
-export function tabRunStamp(s: Pick<Session, 'createdAt' | 'sessionGeneration' | 'partnerGeneration'> | undefined): string {
+ *  alone (sessionGeneration) or of either partner alone (partnerGeneration;
+ *  herePartnerGeneration, this computer's partner of a session on another
+ *  machine, Command buttons v1) changes it. A notice raised with the run it
+ *  was raised in (Disconnected) is resolved when it changes. The second
+ *  partner's count is added only once it has one, so a stamp of a tab with
+ *  none reads as it always did. */
+export function tabRunStamp(s: Pick<Session, 'createdAt' | 'sessionGeneration' | 'partnerGeneration' | 'herePartnerGeneration'> | undefined): string {
   if (!s) return ''
-  return `${s.createdAt}/${s.sessionGeneration ?? 0}/${s.partnerGeneration ?? 0}`
+  const base = `${s.createdAt}/${s.sessionGeneration ?? 0}/${s.partnerGeneration ?? 0}`
+  return s.herePartnerGeneration ? `${base}/${s.herePartnerGeneration}` : base
 }
 
 function motionOff(): boolean {
@@ -317,16 +321,18 @@ export function useTabToastUp(sessionId: string): boolean {
 
 /**
  * Lane L19 recheck NIT 4: the terminal pane the tab shows now, which takes
- * the keyboard back. Its partner shell when that is on show (the same rule
- * as the command bar's keyboardTo), else its own terminal. Only the pane on
- * show listens for ccc:focus-terminal (TerminalView, isActive), and marks
- * itself data-terminal-active, so the partner is read from that mark: a
- * request to the hidden main pane would leave the focus on the page.
+ * the keyboard back. The partner shell in view when one is on show (either
+ * one, Command buttons v1; the same rule as the command bar's keyboardTo),
+ * else its own terminal. Only the pane on show listens for
+ * ccc:focus-terminal (TerminalView, isActive), and marks itself
+ * data-terminal-active, so the partner is read from that mark: a request to
+ * the hidden main pane would leave the focus on the page.
  */
 export function shownTerminalOf(sessionId: string): string {
-  const partner = sessionId + PARTNER_PTY_SUFFIX
+  const partners = PARTNER_PLACES.map((place) => partnerPtyIdOf(sessionId, place))
   for (const el of document.querySelectorAll<HTMLElement>('[data-terminal-active]')) {
-    if (el.dataset.terminalSession === partner) return partner
+    const shown = el.dataset.terminalSession
+    if (shown !== undefined && partners.includes(shown)) return shown
   }
   return sessionId
 }

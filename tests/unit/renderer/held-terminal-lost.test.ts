@@ -348,6 +348,50 @@ describe('a tab is one thing: its session terminal and its partner terminal (the
   })
 })
 
+/**
+ * Command buttons v1 (ADR-040): a tab on another machine has a second partner,
+ * on this computer (`<id>-partner-here`). A lost terminal starts the right one
+ * again: that partner by its own place, never its machine's.
+ */
+describe('this computer\'s partner of a tab on another machine', () => {
+  const depsWith = (restartSession = vi.fn((_s: unknown, _o: unknown, _p: unknown) => true)) => {
+    const restartPartner = vi.fn((_s: { id: string }, _place: unknown) => true)
+    return { getSession: session, resumeTarget: (id: string) => getResumeTarget(id), restartSession, restartPartner, clearSpawned: vi.fn(), now: () => 1 }
+  }
+
+  it('lost alone: it starts again by its own place, and the session and its machine\'s partner are left alone', async () => {
+    const deps = depsWith()
+    heldTerminalLost('tab-a-partner-here', deps)
+    await settle()
+    expect(deps.restartPartner.mock.calls.map((c) => [c[0].id, c[1]])).toEqual([['tab-a', 'here']])
+    expect(deps.restartSession).not.toHaveBeenCalled()
+    expect(takeLostExit('tab-a-partner-here')).toEqual({ restarting: true })
+  })
+
+  it('lost while its session starts again: the session keeps its machine\'s partner running, and this one starts after it, alone', async () => {
+    const read = heldTargets()
+    const deps = depsWith()
+    heldTerminalLost('tab-a', deps)
+    heldTerminalLost('tab-a-partner-here', deps)
+    expect(deps.restartPartner).not.toHaveBeenCalled()
+    read.answer()
+    await settle()
+    expect(deps.restartSession.mock.calls.map((c) => c[2])).toEqual([{ pickConversation: false, keepPartner: true }])
+    expect(deps.restartPartner.mock.calls.map((c) => [c[0].id, c[1]])).toEqual([['tab-a', 'here']])
+  })
+
+  it('a refused session Restart while both partners were lost with it: each starts by its own view instead', async () => {
+    const read = heldTargets()
+    const deps = depsWith(vi.fn(() => false))
+    heldTerminalLost('tab-a', deps)
+    heldTerminalLost('tab-a-partner', deps)
+    heldTerminalLost('tab-a-partner-here', deps)
+    read.answer()
+    await settle()
+    expect(deps.restartPartner.mock.calls.map((c) => [c[0].id, c[1]])).toEqual([['tab-a', 'session'], ['tab-a', 'here']])
+  })
+})
+
 describe('a terminal that started again says nothing (lane L15, second review round; the owner\'s rule of planning #565)', () => {
   it('no sentence of a start that worked is kept for the new view: the module gives only the words of a second loss', () => {
     // The app's words for a terminal started again on its own were sentences

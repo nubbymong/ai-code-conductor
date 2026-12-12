@@ -18,7 +18,7 @@ import { useRemoteHeldIds, useUsageReads } from './services/useUsageRead'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { sessionMachine } from '../utils/hostAccounts'
-import { PARTNER_PTY_SUFFIX } from '../../shared/multi-spawn-rule'
+import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
 import { hasSpawned } from '../ptyTracker'
 
 // The Services overlay, under the title bar's Conductor pill.
@@ -246,7 +246,9 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     }
   }, [cards, usageReads, closeRead])
   // A remote tab's own terminal and its partner's: the helper holds each.
-  const sshIds = useMemo(() => sessions.filter((s) => s.sessionType === 'ssh').flatMap((s) => [s.id, s.id + PARTNER_PTY_SUFFIX]), [sessions])
+  // This computer's partner of a remote tab (Command buttons v1) runs here, so
+  // no helper holds it: only the partner on the tab's machine is asked.
+  const sshIds = useMemo(() => sessions.filter((s) => s.sessionType === 'ssh').flatMap((s) => [s.id, partnerPtyIdOf(s.id, 'session')]), [sessions])
   const heldIds = useRemoteHeldIds(sshIds)
   /** The sidebar's name and colour for each session a machine's read names,
    *  the sessions the app has there that no holder answered for, and every
@@ -276,7 +278,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         // The tab, then its partner terminal when that runs: a partner is started when the user first opens it
         // (App mounts it lazily), so a tab may have none. The renderer's record of the terminals it has started
         // (ptyTracker: set at the spawn, cleared at an exit or a close) says which; it is read at each render.
-        const partnerId = s.id + PARTNER_PTY_SUFFIX
+        const partnerId = partnerPtyIdOf(s.id, 'session')
         const pn = named(partnerId)
         known.push(n)
         if (pn && hasSpawned(partnerId)) known.push(pn)

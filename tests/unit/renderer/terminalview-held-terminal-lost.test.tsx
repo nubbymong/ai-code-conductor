@@ -396,7 +396,7 @@ describe('a terminal view and a held terminal that could not be attached again (
     expect(usePasteHintStore.getState().notices['s-1-partner']).toBeUndefined()
     act(() => { toast()!.action!.run() })
     expect(H.restartPartnerNow).toHaveBeenCalledTimes(2)
-    expect(H.restartPartnerNow.mock.calls[1][2]).toEqual({ alone: true })
+    expect(H.restartPartnerNow.mock.calls[1][2]).toEqual({ alone: true, place: 'session' })
     expect(H.restartSessionNow).not.toHaveBeenCalled()
   })
 

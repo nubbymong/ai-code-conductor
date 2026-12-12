@@ -690,6 +690,10 @@ describe('the model and the code', () => {
     expect(terminalName('tab-1-partner', tabs)?.tab).toBe(tabs[0])
     expect(terminalName('tab-9', tabs)).toBeNull()
     expect(terminalName('tab-9-partner', tabs)).toBeNull()
+    // Command buttons v1: this computer's partner of a tab on another machine says where it runs.
+    expect(terminalName('tab-1-partner-here', tabs)?.name).toBe('Tab one terminal · This computer')
+    expect(terminalName('tab-1-partner-here', tabs)?.tab).toBe(tabs[0])
+    expect(terminalName('tab-9-partner-here', tabs)).toBeNull()
     expect(terminalName('tab-3', tabs)).toBeNull()
   })
 
