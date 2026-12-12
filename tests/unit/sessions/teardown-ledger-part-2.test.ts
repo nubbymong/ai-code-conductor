@@ -37,7 +37,7 @@
  *    and the Restart's kept resume target (keptByRestart).
  *
  * Expectations are written by lifetime class, never recorded. A hole is an
- * exception row carrying its id (H1, H2, H7, H9, H10); an exception with no id
+ * exception row carrying its id (H1, H2, H9, H10; S2.6 flipped H7); an exception with no id
  * fails. A fact the reader cannot answer fails. A row asserted through a
  * stand-in (a spy, a fake's count, the stand-in per-session file writer) is
  * counted as proved by a call; the file prints both counts and claims neither
@@ -480,8 +480,6 @@ const HOLES: Hole[] = [
   // H2 (part 1's): at the grace the killed process is gone, and nothing ends the session there.
   ...END_FACTS.map((fact): Hole => ({ id: 'H2', fact, kinds: /./, endings: /^P7\.[23]$/, point: /^graced$/, why: 'the exit was never reported, and nothing ends the session at the grace (plan 1.5 H2)' })),
   { id: 'H10', fact: 'agentRunFolders', kinds: /./, endings: /^P7\.[23]$/, point: /^graced$/, why: 'a killed agent run\'s folder entry has no grace (part 1)' },
-  // H7: the effort entry goes only at a Stop event; S2.6 makes it a session-end row.
-  { id: 'H7', fact: 'effort lastBySession', kinds: /./, endings: /./, point: /./, why: 'effort-tracker.ts clears lastBySession only on a Stop event (plan 1.5 H7)' },
   // H9: the capture slot is never cleared in production; S2.6 makes it a session-end row.
   { id: 'H9', fact: 'canvas lastCaptureAt', kinds: /./, endings: /./, point: /./, why: 'canvas-evidence.ts lastCaptureAt is cleared only by the test reset (plan 1.5 H9)' },
   // H1: a Switch to another kind; the old run's exit is stale, so what the old kind took and the new one does not take again

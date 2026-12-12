@@ -188,6 +188,8 @@ export const RELEASE_ROWS = [
   /** The canvas link state: HERE, not in the cleanup rows, because the pty:spawn handler writes it before the spawn
    *  and every spawn opens with its own kill, so the cleanup would wipe each Restart's stamps. */
   { row: 'canvasLink', block: 'session-end-tail' },
+  /** The session's last effort level (S2.6, H7): a session that ends mid-turn never sends the Stop that cleared it. */
+  { row: 'effort', block: 'session-end-tail' },
   /** What the session scope holds (nothing yet: S2.9's acquire sites add to it); a new one opens with the next run. */
   { row: 'sessionScope', block: 'session-end-tail' },
   /** The tab is told, last and once, through the window of the spawn that started the run (skipped when it is gone). */

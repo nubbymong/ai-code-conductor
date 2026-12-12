@@ -68,6 +68,7 @@ import { isShFamilyShell, localSessionShell } from './login-shell'
 import { claudeDirectStart, claudeShellLine, claudeStartWay } from './claude-direct-launch'
 import { dispatchSSHStatuslineUpdate, cleanupStatusFile } from './statusline-watcher'
 import { forgetSession } from './background-context'
+import { forgetSessionEffort } from './effort-tracker'
 import { getGateway } from './hooks'
 import { injectHooks } from './hooks/session-hooks-writer'
 import { writeLocalSessionSettings, writeLocalSessionMcpConfig } from './hooks/per-session-settings'
@@ -6910,6 +6911,7 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   credentialSync: () => { try { syncPrimaryCredentialsWithGlobal() } catch { /* best-effort */ } },
   vision: ({ id }) => { try { teardownVisionSession(id) } catch { /* best-effort */ } },
   canvasLink: ({ id }) => forgetSessionForCanvas(id),
+  effort: ({ id }) => forgetSessionEffort(id),
   sessionScope: ({ id }) => releaseSessionScope(id),
   exitNotice: ({ id, run, exitCode }) => {
     if (run.window.isDestroyed()) {

@@ -35,7 +35,7 @@ const GONE_ORDER: Array<[string, string]> = [
   ['sessionName', 'session-end'], ['servicesRecord', 'session-end'], ['launchFiles', 'session-end'], ['reviewSession', 'session-end'],
   ['reviewUsage', 'session-end'],
   ['accountCapture', 'session-end-tail'], ['accountWatch', 'session-end-tail'], ['profileBackup', 'session-end-tail'],
-  ['credentialSync', 'session-end-tail'], ['vision', 'session-end-tail'], ['canvasLink', 'session-end-tail'],
+  ['credentialSync', 'session-end-tail'], ['vision', 'session-end-tail'], ['canvasLink', 'session-end-tail'], ['effort', 'session-end-tail'],
   ['sessionScope', 'session-end-tail'], ['exitNotice', 'session-end-tail'],
   ['lease', 'gone-tail'], ['runEnded', 'gone-tail'], ['quitWait', 'gone-tail'],
   ['closeRun', 'tab-close'], ['tabScope', 'tab-close'],
