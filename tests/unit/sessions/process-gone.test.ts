@@ -352,7 +352,9 @@ const ENDED = (services: 'endSession' | 'resetSession', o: { lease?: boolean } =
 ]
 /** A kill's cleanup rows, as the pinned names show them (a close of a tab with no run: then the Services record ends). */
 const KILL_CLEANUP = ['unbindLaunchProvider', 'resetSession', 'unbindLaunchTelemetry', 'unbindLaunchRegistrations', 'stopWatchdog']
-/** Recorded on the S2.5.1 tip (2fe2c4b14), before S2.5.2 changed a source line. A change here needs the reviewer's sign-off. */
+/** Recorded on the S2.5.1 tip (2fe2c4b14), before S2.5.2 changed a source line. A change here needs the reviewer's sign-off.
+ *  S2.6 changed one kind of entry, by design (H2): a close whose exit is never reported ends the session at its grace when
+ *  its process is gone by the process table (a killed stand-in is), after the graced rows. */
 const PIN: Record<string, string[]> = {
   'terminal: natural exit': [...ENDED('endSession')],
   'terminal: close, then its exit': ['windowClose', ...ENDED('endSession')],
@@ -361,7 +363,7 @@ const PIN: Record<string, string[]> = {
   'terminal: Restart, its exit while the next start waits': ['windowClose'],
   'terminal: Restart, the waiting start cancelled': [...ENDED('endSession'), ...KILL_CLEANUP, 'endSession'],
   'terminal: a quit, then its exit': [...ENDED('endSession'), 'quitWait'],
-  'terminal: close, its grace': ['windowClose'],
+  'terminal: close, its grace': ['windowClose', ...ENDED('endSession')],
   'Claude Code: natural exit': ['runFolder', ...ENDED('endSession')],
   'Claude Code: close, then its exit': ['runFolder', 'windowClose', ...ENDED('endSession')],
   'Claude Code: Restart, its exit before the next spawn': ['runFolder', 'windowClose', ...ENDED('resetSession')],
@@ -369,7 +371,7 @@ const PIN: Record<string, string[]> = {
   'Claude Code: Restart, its exit while the next start waits': ['runFolder', 'windowClose'],
   'Claude Code: Restart, the waiting start cancelled': [...ENDED('endSession'), ...KILL_CLEANUP, 'endSession'],
   'Claude Code: a quit, then its exit': ['runFolder', ...ENDED('endSession'), 'quitWait'],
-  'Claude Code: close, its grace': ['windowClose'],
+  'Claude Code: close, its grace': ['windowClose', ...ENDED('endSession')],
   'second provider: natural exit': ['earlyExit', 'runFolder', ...ENDED('endSession', { lease: true })],
   'second provider: close, then its exit': ['runFolder', ...ENDED('endSession'), 'lease', 'windowClose'],
   'second provider: Restart, its exit before the next spawn': ['runFolder', ...ENDED('resetSession'), 'lease', 'windowClose'],
@@ -377,7 +379,7 @@ const PIN: Record<string, string[]> = {
   'second provider: Restart, its exit while the next start waits': ['runFolder', 'lease', 'windowClose'],
   'second provider: Restart, the waiting start cancelled': [...ENDED('endSession'), ...KILL_CLEANUP, 'endSession'],
   'second provider: a quit, then its exit': ['earlyExit', 'runFolder', ...ENDED('endSession', { lease: true }), 'quitWait'],
-  'second provider: close, its grace': ['lease', 'windowClose'],
+  'second provider: close, its grace': ['lease', 'windowClose', ...ENDED('endSession')],
   'second provider: a launch that failed after its process started, then its exit': ['runFolder', 'lease'],
 }
 const record: Record<string, string[]> = {}
@@ -488,16 +490,16 @@ describe('one exit listener per process, one grace timer per ended run', () => {
     }
   })
 
-  it('a kill with no exit: the graced rows run at the grace, once, and the late exit runs none of them again', async () => {
+  it('a kill with no exit: the graced rows run at the grace, once (then the session\'s end: S2.6 H2), and the late exit runs none of them again', async () => {
     vi.useFakeTimers()
     const id = sid('late')
     const tab = await start('second provider', id)
     ipcKill(id)
     expect(await during(id, tab.stand, () => vi.advanceTimersByTimeAsync(GRACE - 1)), 'nothing before the grace').toEqual([])
-    expect(await during(id, tab.stand, () => vi.advanceTimersByTimeAsync(1))).toEqual(['lease', 'windowClose'])
+    expect(await during(id, tab.stand, () => vi.advanceTimersByTimeAsync(1)), 'the killed process is gone by its pid: the session ends at the grace').toEqual(['lease', 'windowClose', ...ENDED('endSession')])
     expect(tab.lease!.releases).toBe(1)
     const late = await during(id, tab.stand, () => tab.stand.exit(0))
-    expect(late, 'the late exit: the folder and the session\'s end, and no graced row again').toEqual(['runFolder', ...ENDED('endSession')])
+    expect(late, 'the late exit: the folder, and no graced row or session\'s end again').toEqual(['runFolder'])
     expect(tab.lease!.releases).toBe(1)
     expect(h.closed.filter((t) => t.startsWith(`${id}#`))).toHaveLength(1)
   })

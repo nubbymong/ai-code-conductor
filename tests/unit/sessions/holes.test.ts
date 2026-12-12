@@ -8,6 +8,10 @@
 //  - H3: a launch that threw after its process was adopted left that process running with no
 //    exit handler and its session live. The run ends as `failed` (killed, its rows let go), then
 //    the session's end, then the throw goes on to the caller.
+//  - H2: a killed process whose exit was never reported never reached the session's end. At its
+//    grace the process table is asked: gone, the session ends (the tab told, the account backed
+//    up); still there, it is asked again, slowly and a bounded number of times, then one line
+//    names what stays held. A helper tab (pid 0) is left to its own end.
 //  - H4: a write or resize error (EPIPE, EIO) dropped the run's entry and nothing else: a
 //    live process no kill could reach. It ends the run through the release table now
 //    (endRun with `io`: killed, its rows let go), and its exit is the session's end.
@@ -35,6 +39,9 @@ const h = vi.hoisted(() => {
     settings: {} as Record<string, unknown>,
     watched: new Map<string, string>(),
     nextPid: 7_100_001,
+    /** H2: the pids the process table still has (every other is gone), and each pid asked about, in order. */
+    alive: new Set<number>(),
+    asked: [] as number[],
     /** H3: the statement after the adoption that throws (by name), or null. */
     throwAt: null as string | null,
     fx(name: string): void { state.journal.push(`fx ${name}`) },
@@ -63,6 +70,12 @@ const h = vi.hoisted(() => {
   return state
 })
 
+// H2: whether a process is gone, as the test says (a stand-in's pid is never a real process's).
+vi.mock('../../../src/main/process-alive', () => ({ processGone: (pid: unknown) => { h.asked.push(pid as number); return !h.alive.has(pid as number) } }))
+vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/debug-logger')>()
+  return { ...real, logWarn: (...a: unknown[]) => { h.journal.push(`warn ${a.map(String).join(' ')}`); real.logWarn(...a) } }
+})
 vi.mock('electron', () => ({
   BrowserWindow: Object.assign(class {}, { getAllWindows: () => [], fromWebContents: () => null }),
   nativeTheme: { shouldUseDarkColors: false, on() {} },
@@ -194,6 +207,7 @@ const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryFo
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
 const { effortHeldForTest, _emitForTest: emitEffort } = await import('../../../src/main/effort-tracker')
 const { captureSlotHeldForTest, claimCaptureSlot } = await import('../../../src/main/canvas/canvas-evidence')
+const processGoneModule = await import('../../../src/main/sessions/process-gone')
 
 const win = { webContents: { send: (ch: string, d: unknown) => { h.sent.push([ch, d]); if (ch.startsWith('pty:exit:')) h.journal.push(`fx pty:exit ${String(d)}`) } }, isDestroyed: () => false } as never
 let project = ''
@@ -220,6 +234,7 @@ afterAll(() => {
 })
 afterEach(() => {
   h.throwAt = null
+  h.alive.clear()
   vi.useRealTimers()
   killAllPty()
   for (const r of h.runs) r.exit(0)
@@ -406,4 +421,116 @@ describe('H3: a launch that throws after its process was adopted ends that proce
       })
     }
   }
+})
+
+describe('H2: a killed process whose exit is never reported: the session ends at the grace only when it is gone', () => {
+  const { EXIT_GRACE_MS: GRACE, GONE_RECHECK_MS: RECHECK, GONE_RECHECKS: RECHECKS } = processGoneModule
+  const exitsOf = (id: string): unknown[] => h.sent.filter(([ch]) => ch === `pty:exit:${id}`).map(([, d]) => d)
+  const pidOf = (run: StandIn): number => run.handle.pid as number
+  const backups = (id: string): number => h.journal.filter((l) => l === `fx backupProfileHomeToCanonical profile-${id}`).length
+  const ended = (id: string, run: StandIn, kind: Kind, n: number): void => {
+    expect(exitsOf(id), 'the tab told').toHaveLength(n)
+    expect(isPtySessionLive(id), 'the session live').toBe(n === 0)
+    if (kind === 'agent') expect(backups(id), 'the account backed up, after a confirmed end only').toBe(n)
+    void run
+  }
+
+  for (const kind of Object.keys(KINDS) as Kind[]) {
+    for (const reason of ['close', 'quit'] as const) {
+      it(`${kind}, a ${reason}: gone at the grace, the session ends there, once; its exit later ends nothing again`, async () => {
+        const id = sid(`h2-gone-${kind}-${reason}`)
+        const run = await start(id, kind)
+        vi.useFakeTimers()
+        killPty(id, { reason })
+        await vi.advanceTimersByTimeAsync(GRACE - 1)
+        ended(id, run, kind, 0)
+        await vi.advanceTimersByTimeAsync(1)
+        ended(id, run, kind, 1)
+        expect(h.asked, 'the process table asked about its process').toContain(pidOf(run))
+        run.exit(0)
+        ended(id, run, kind, 1)
+      })
+    }
+
+    it(`${kind}: still there at the grace, nothing ends; asked again slowly, and the session ends when it is gone`, async () => {
+      const id = sid(`h2-later-${kind}`)
+      const run = await start(id, kind)
+      h.alive.add(pidOf(run))
+      vi.useFakeTimers()
+      killPty(id, { reason: 'close' })
+      await vi.advanceTimersByTimeAsync(GRACE)
+      ended(id, run, kind, 0)
+      await vi.advanceTimersByTimeAsync(RECHECK * 2)
+      ended(id, run, kind, 0)
+      expect(h.asked.filter((p) => p === pidOf(run)), 'at the grace, then once a re-ask').toHaveLength(3)
+      h.alive.delete(pidOf(run))
+      await vi.advanceTimersByTimeAsync(RECHECK)
+      ended(id, run, kind, 1)
+      await vi.advanceTimersByTimeAsync(RECHECK * (RECHECKS + 2))
+      expect(h.asked.filter((p) => p === pidOf(run)), 'not asked after its end').toHaveLength(4)
+    })
+  }
+
+  it('never gone: asked a bounded number of times, then one line names what stays held; the tab is never told', async () => {
+    const id = sid('h2-never')
+    const run = await start(id)
+    h.alive.add(pidOf(run))
+    vi.useFakeTimers()
+    const from = h.journal.length
+    killPty(id, { reason: 'close' })
+    await vi.advanceTimersByTimeAsync(GRACE + RECHECK * (RECHECKS + 5))
+    expect(h.asked.filter((p) => p === pidOf(run)), 'the grace, then each re-ask').toHaveLength(RECHECKS + 1)
+    const lines = h.journal.slice(from).filter((l) => l.startsWith('warn ') && l.includes(id))
+    expect(lines, 'one line').toHaveLength(1)
+    expect(lines[0], 'it names its process and what stays held').toMatch(new RegExp(`${pidOf(run)}.*held`))
+    ended(id, run, 'agent', 0)
+    expect(vi.getTimerCount(), 'no timer of it is left').toBe(0)
+    // Its exit, if it ever comes, is the session's end.
+    run.exit(0)
+    ended(id, run, 'agent', 1)
+  })
+
+  it('its exit during the re-asks: the session ends once, and the re-ask stops', async () => {
+    const id = sid('h2-exit-between')
+    const run = await start(id, 'terminal')
+    h.alive.add(pidOf(run))
+    vi.useFakeTimers()
+    killPty(id, { reason: 'close' })
+    await vi.advanceTimersByTimeAsync(GRACE + RECHECK)
+    run.exit(0)
+    ended(id, run, 'terminal', 1)
+    const asked = h.asked.length
+    await vi.advanceTimersByTimeAsync(RECHECK * (RECHECKS + 2))
+    expect(h.asked.length, 'not asked again').toBe(asked)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a Restart\'s old process gone at the grace: its exit is stale, the new run and the session go on', async () => {
+    const id = sid('h2-restart')
+    const old = await start(id, 'terminal')
+    vi.useFakeTimers()
+    killPty(id, { reason: 'restart' })
+    await start(id, 'terminal')
+    await vi.advanceTimersByTimeAsync(GRACE)
+    expect(h.asked, 'asked about the old process').toContain(pidOf(old))
+    expect(exitsOf(id), 'the tab is not told').toEqual([])
+    expect(isPtySessionLive(id)).toBe(true)
+    expect(currentRun(id), 'the new run is current').not.toBeNull()
+  })
+
+  it('a pid of 0 (a helper tab\'s terminal): not asked, left to its own end', async () => {
+    const id = sid('h2-pid0')
+    const saved = h.nextPid
+    h.nextPid = 0
+    const run = await start(id, 'terminal')
+    h.nextPid = saved
+    vi.useFakeTimers()
+    const asked = h.asked.length
+    killPty(id, { reason: 'close' })
+    await vi.advanceTimersByTimeAsync(GRACE + RECHECK * (RECHECKS + 2))
+    expect(h.asked.length, 'never asked').toBe(asked)
+    ended(id, run, 'terminal', 0)
+    run.exit(0)
+    ended(id, run, 'terminal', 1)
+  })
 })

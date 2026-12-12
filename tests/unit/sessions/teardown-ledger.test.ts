@@ -291,8 +291,8 @@ const CLAUDE_RESUMED = '1b2c3d4e-0000-4000-8000-00000000a003'
  *    a close, no tmux, no End sent: pty-manager.ts endLiveRun's keepSetupMark);
  *    never at a natural exit;
  *  - gone: when that process's exit is reported, or its grace passes;
- *  - end: at the session's end (T5); a grace with no exit should run it when the
- *    process is gone, and today does not (H2, the rows below);
+ *  - end: at the session's end (T5), which a grace with no exit runs when the
+ *    process is gone by the process table (S2.6 flipped H2);
  *  - start: when the pending start lands or is cancelled;
  *  - restart: when the next spawn of the id starts, or the session's end takes it;
  *  - bounded: never at an ending (a bounded or weak record, kept for the tab). */
@@ -336,12 +336,8 @@ function releases(k: Klass, at: At, before: Snap): boolean {
  *  still held, and is asserted so. A fix flips the row. */
 interface Hole { id: string; fact: Fact; kinds: RegExp; endings: RegExp; point: string; why: string }
 const HOLES: Hole[] = [
-  // H2 (T5 has no fallback when the exit is never reported): at the grace the killed process is gone by the process table
-  // (process-alive is answered above; drive() asserts it), and the session's end still does not run, so the four end facts
-  // stay. S2.6 makes the grace run it when the process is gone; that flips these rows.
-  ...(['livePtySessions', 'sessionMeta', 'indexedRuns', 'gatewayTokens'] as Fact[]).map((fact): Hole => ({
-    id: 'H2', fact, kinds: /./, endings: /^P7\.[23]$/, point: 'graced', why: 'the exit was never reported, and nothing ends the session at the grace (plan 1.5 H2)',
-  })),
+  // (H2 flipped by S2.6: at the grace the killed process is gone by the process table, drive() asserts it, and the
+  // session's end runs there, so the four end facts go.)
   { id: 'H10', fact: 'agentRunFolders', kinds: /./, endings: /^P7\.[23]$/, point: 'graced', why: 'a killed agent run\'s folder entry has no grace: it waits for a reported exit (endAgentRunsInFolder asks processGone at its own bound)' },
 ]
 const holeAt = (kind: string, ending: string, point: string, fact: Fact): Hole | undefined =>
@@ -760,7 +756,7 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       // The grace with no exit (the stand-in's timers; a helper tab's exit comes from its holder).
       if (fake) {
         await tick(GRACE)
-        // H2's premise: the process table says the killed process is gone, and its exit was never reported.
+        // H2's premise (flipped by S2.6): the process table says the killed process is gone, its exit never reported.
         expect(keys.runs.every((r) => processGone((r as { pid: number }).pid)), `${kind.name} ${ending}: at the grace the killed process is gone by the process table`).toBe(true)
         expectLedger(kind.name, ending, 'graced', before, snap(id, keys), at(['kill', 'grace']))
       }

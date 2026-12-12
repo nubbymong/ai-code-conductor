@@ -104,10 +104,13 @@ export interface ProcessEnd {
    *  the adoption since S2.6 H3): only then does an exit reach the session's
    *  end, and the window closer at an exit. */
   sessionExit: ((exitCode: number) => void) | null
-  /** The session's end was walked for its run before its exit was (S2.6: a
-   *  launch that failed after its adoption, H3; a grace that found its process
-   *  gone, H2): its exit then walks the process-gone rows only. */
+  /** The session's exit point was reached for its run before its exit was
+   *  walked (S2.6: a launch that failed after its adoption, H3; a grace that
+   *  found its process gone, H2): its exit then walks the process-gone rows
+   *  only. */
   sessionEnded: boolean
+  /** S2.6 H2: the next ask, after the grace, whether the process is gone. */
+  recheck: ReturnType<typeof setTimeout> | null
   /** The folder an agent run was started in, until its exit is reported (the
    *  help folder's rebuild waits for that exit). Written by setRunFolder. */
   readonly folder: string | null
@@ -143,9 +146,8 @@ export interface Run {
   logSup: RunLog | null
   /** Its process's end, made at the adoption: true once its exit was
    *  reported and walked (process-gone.ts, runGone), false once its grace
-   *  passed first (a killed run something waits on with a grace: its lease,
-   *  its not-indexed window, a carry). A run with no grace whose exit is
-   *  never reported never settles (plan 1.5 H2: S2.6). */
+   *  passed first (every killed run has a grace since S2.6 H2). A run never
+   *  killed whose exit is never reported never settles. */
   readonly ended: Promise<boolean>
   /** The window of the spawn that started it: its output and its exit go there. */
   readonly window: BrowserWindow
@@ -238,8 +240,9 @@ export interface SessionRecord {
    *  reported their exit: killed (a write or resize error's end too) or
    *  replaced (`ending`), put here by dropRun and adoptRun.
    *  Each goes when its process's exit is walked (process-gone.ts, runGone),
-   *  not at its grace: a process still there is still ending (S2.6 decides
-   *  what its grace does). The record is kept while one is here. */
+   *  not at its grace: a process still there is still ending (S2.6 H2: the
+   *  grace asks whether it is gone, and reaches its exit point if so). The
+   *  record is kept while one is here. */
   readonly ending: ReadonlySet<Run>
   /** The killed run whose end a Switch account's carry waits for, the newest
    *  such kill's (a kill that held an account lease), with that wait's own
@@ -482,7 +485,7 @@ export function processEnd(proc: IPty): ProcessEnd {
   if (!end) {
     let exitedNow!: () => void
     const exited = new Promise<void>((resolve) => { exitedNow = resolve })
-    end = { proc, sessionId: null, run: null, gone: false, listening: false, sessionExit: null, sessionEnded: false, folder: null, exited, exitedNow, early: null, closer: null, leases: [], carry: null, quitWaits: [], grace: null }
+    end = { proc, sessionId: null, run: null, gone: false, listening: false, sessionExit: null, sessionEnded: false, recheck: null, folder: null, exited, exitedNow, early: null, closer: null, leases: [], carry: null, quitWaits: [], grace: null }
     ends.set(proc, end)
   }
   return end

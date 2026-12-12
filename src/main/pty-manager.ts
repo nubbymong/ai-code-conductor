@@ -99,7 +99,7 @@ import type { HookEvent } from '../shared/hook-types'
 import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, awaitedEndOf, isCurrent, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
-import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, EXIT_GRACE_MS, holdRunFolder, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
+import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, type KeptSessionTakenOver } from './sessions/launch-bindings'
 
 import * as path from 'path'
@@ -7044,6 +7044,7 @@ const RUN_END_ROWS: RunEndCalls<RunEnd> = {
     if (!run) return
     try { run.ptyProcess.kill() } catch (err) { logError(`[pty] Error killing PTY ${id}:`, err) }
     dropRun(id, 'ending')
+    confirmEndAtGrace(run) // S2.6 H2: its session ends at the grace when its exit is never reported and it is gone
   },
   // P3.16a round 2 (Q5): a close with no process left to report its end ends the Services record now.
   integrityEnd: ({ id, why, run }) => { if (!run && why === 'close') getPtyIntegrityMonitor()?.endSession(id) },

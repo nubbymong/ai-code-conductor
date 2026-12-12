@@ -37,7 +37,7 @@
  *    and the Restart's kept resume target (keptByRestart).
  *
  * Expectations are written by lifetime class, never recorded. A hole is an
- * exception row carrying its id (H1, H2, H10; S2.6 flipped H7 and H9); an exception with no id
+ * exception row carrying its id (H1, H10; S2.6 flipped H7, H9 and H2); an exception with no id
  * fails. A fact the reader cannot answer fails. A row asserted through a
  * stand-in (a spy, a fake's count, the stand-in per-session file writer) is
  * counted as proved by a call; the file prints both counts and claims neither
@@ -471,11 +471,10 @@ const NOT_HELD: Partial<Record<Fact, string>> = {
 }
 
 interface Hole { id: string; fact: string; kinds: RegExp; endings: RegExp; point: RegExp; why: string }
-/** The facts only the session's end lets go (H2's): the token and the three files are not among them in P7.2 and P7.3, whose sweep lets them go itself. */
+/** The facts only the session's end lets go: the token and the three files are not among them in P7.2 and P7.3, whose sweep lets them go itself. */
 const END_FACTS = [...CORE_FACTS.filter((f) => CORE[f] === 'end' && NOT_HELD[f] === undefined), ...N_FACTS.filter((f) => ['end', 'endLoud', 'endOrFailedStart'].includes(NEIGHBOURS[f].klass))]
 const HOLES: Hole[] = [
-  // H2 (part 1's): at the grace the killed process is gone, and nothing ends the session there.
-  ...END_FACTS.map((fact): Hole => ({ id: 'H2', fact, kinds: /./, endings: /^P7\.[23]$/, point: /^graced$/, why: 'the exit was never reported, and nothing ends the session at the grace (plan 1.5 H2)' })),
+  // (H2 flipped by S2.6: at the grace the killed process is gone by the process table, and the session ends there.)
   { id: 'H10', fact: 'agentRunFolders', kinds: /./, endings: /^P7\.[23]$/, point: /^graced$/, why: 'a killed agent run\'s folder entry has no grace (part 1)' },
   // H1: a Switch to another kind; the old run's exit is stale, so what the old kind took and the new one does not take again
   // stays until the tab's session ends. S2.6 moves these to "process gone, keyed"; the row flips then.

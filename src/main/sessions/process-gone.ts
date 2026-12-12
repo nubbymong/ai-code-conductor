@@ -19,17 +19,28 @@
  * exit was walked is never reached by it (a listener added to a process that
  * already ended never ran): only the grace reaches what has one. The grace
  * outlives the exit while a waiter with one is still there: a killed run's
- * window closer that the exit did not run (no session's end armed: plan 1.5
- * H3) still closes at the grace, as before.
+ * window closer that the exit did not run (no session's exit point armed)
+ * still closes at the grace, as before.
  *
  * The walked exit also tells the session directory (runGone): the run's
  * `ended` is true, and a run that is not its session's any more leaves its
  * record's `ending`. The grace makes the run's `ended` false; the run stays
  * ending until its exit is walked.
  *
- * Names no provider. Imports the release table and the directory.
+ * S2.6 H2: every killed run has a grace, and at it, when its session's exit
+ * point is armed and its exit was not walked, the process table is asked
+ * (process-alive.ts, signal 0). Gone: the exit point is reached now, with no
+ * exit code (the session's end, or a stale or parked exit, as at an exit).
+ * Still there: asked again every GONE_RECHECK_MS, GONE_RECHECKS times, then
+ * one line names what stays held until its exit. A pid of 0 (a helper tab's
+ * terminal) is not asked: its holder reports its end, with its own limit.
+ *
+ * Names no provider. Imports the release table, the directory, the process
+ * table's one question and the main log.
  */
 import type { IPty } from 'node-pty'
+import { logWarn } from '../debug-logger'
+import { processGone } from '../process-alive'
 import { walkGrace, walkProcessGone, type ProcessGoneCalls } from './release-table'
 import { awaitRunEnd, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, type EndLease, type ProcessEnd, type Run } from './session-directory'
 
@@ -37,6 +48,10 @@ import { awaitRunEnd, processEnd, runEndSettled, runGone, setRunFolder, settleRu
  *  reported (node-pty closes the pseudo-console, then kills its processes; on
  *  Windows that can take seconds). */
 export const EXIT_GRACE_MS = 6_000
+/** S2.6 H2: after the grace, a killed process still in the process table is asked about again this often, this many
+ *  times (five minutes); then one line names what stays held until its exit. */
+export const GONE_RECHECK_MS = 30_000
+export const GONE_RECHECKS = 10
 
 /** What a walk hands each row: the process's record, and its exit code (none at the grace). */
 interface Gone { readonly end: ProcessEnd; readonly exitCode?: number }
@@ -80,6 +95,7 @@ function exited(end: ProcessEnd, exitCode: number): void {
   try {
     walkProcessGone(GONE_ROWS, (g) => { if (!end.sessionEnded) end.sessionExit?.(g.exitCode as number) }, { end, exitCode })
     if (end.grace && !gracedWaiting(end)) { clearTimeout(end.grace); end.grace = null }
+    if (end.recheck) { clearTimeout(end.recheck); end.recheck = null }
   } finally {
     // Directory state only: each row is its own try in the walk (R1); the run leaves `ending` whatever happens.
     if (end.run) runGone(end.run)
@@ -94,9 +110,37 @@ function armGrace(end: ProcessEnd): void {
     end.grace = null
     walkGrace(GONE_ROWS, { end })
     if (end.run) settleRunEnded(end.run, false)
+    confirmGone(end, 0)
   }, EXIT_GRACE_MS)
   ;(timer as unknown as { unref?: () => void }).unref?.()
   end.grace = timer
+}
+
+/** S2.6 H2: whether a killed process whose exit was not walked is gone, asked at its grace and then `GONE_RECHECKS` times
+ *  more. Gone: its session's exit point is reached now, with no exit code, once. */
+function confirmGone(end: ProcessEnd, asked: number): void {
+  end.recheck = null
+  if (end.gone || end.sessionEnded || !end.sessionExit || !end.run) return
+  const pid = end.proc.pid
+  if (!pid) return
+  if (processGone(pid)) {
+    end.sessionEnded = true
+    end.sessionExit(undefined as unknown as number) // an exit code not known, as node-pty can report one
+    return
+  }
+  if (asked >= GONE_RECHECKS) {
+    const held = end.run.session.sessionScope?.held() ?? []
+    logWarn(`[pty] Session ${end.run.session.id}: its process ${pid} is still there ${Math.round((EXIT_GRACE_MS + asked * GONE_RECHECK_MS) / 60_000)} min after its kill, its exit never reported; the session's end waits for it, held until then: ${held.length > 0 ? held.join(', ') : 'nothing in its scope'}`)
+    return
+  }
+  const timer = setTimeout(() => confirmGone(end, asked + 1), GONE_RECHECK_MS)
+  ;(timer as unknown as { unref?: () => void }).unref?.()
+  end.recheck = timer
+}
+
+/** S2.6 H2: a killed run's end, confirmed at its grace (the kill row; one grace per ended run, shared with its waiters). */
+export function confirmEndAtGrace(run: Run): void {
+  if (!run.end.gone && !run.end.sessionEnded) armGrace(run.end)
 }
 
 /** The session's own exit point (pty-manager.ts, right after the adoption: S2.6 H3): its exit reaches `exited` between
