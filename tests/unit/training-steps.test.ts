@@ -26,9 +26,9 @@ describe('training-steps', () => {
       // Agents, without a card since the Agent Hub's left, got one of its own
       // (the owner's 2026-10-04 answer; 23 -> 24). The Machines page
       // (2.1.3-beta.6) got a card of its own (24 -> 25), and so did the
-      // Accounts page (2.1.3-beta.27, aicc_planning#499; 25 -> 26). Cloud
-      // agents was retired in 2.1.3-beta.37 (replaced in 2.2), and its card
-      // left with it (26 -> 25).
+      // Accounts page (2.1.3-beta.27, aicc_planning#499; 25 -> 26).
+      // Cloud agents was retired in 2.1.3-beta.37 (replaced in 2.2), and its
+      // card left with it (26 -> 25).
       expect(trainingSteps).toHaveLength(25)
     })
 
