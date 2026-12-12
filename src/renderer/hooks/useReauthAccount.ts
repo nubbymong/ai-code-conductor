@@ -58,7 +58,7 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
   async function tick(): Promise<void> {
     attempts++
     const exists = useSessionStore.getState().sessions.some((s) => s.id === sessionId)
-    if (!exists) { clearInterval(timer); return } // session closed -> stop
+    if (!exists) { clearInterval(timer); await lastLook(); return } // session closed -> one last look, then stop
     try {
       // The stamp is read BEFORE the identity (the sign-in guard): /login
       // writes the credentials, then the identity, so an identity read after
@@ -102,6 +102,25 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
       }
     } catch { /* transient; keep polling */ }
     if (attempts >= MAX_ATTEMPTS) clearInterval(timer)
+  }
+  // The sign-in guard: a tab closed before the poll judged a new sign-in (its
+  // stamp had moved but not held for a whole poll, or the identity write was
+  // still awaited) gets one last look, so a sign-in as another account still
+  // reads Other account on its card at once, not at the next usage read. Only
+  // when the credentials moved since the tab opened (or since the last Other
+  // account), the account reads as signed in, and the identity is not older
+  // than the credentials: a tab closed with no sign-in asks nothing more, and
+  // a half-written sign-in is left to the next read, as before.
+  async function lastLook(): Promise<void> {
+    if (!stampApi || baseline === undefined) return
+    try {
+      const now = await stampApi(profileId)
+      if (!now || !now.signedIn || now.stamp === null || now.stamp === baseline || now.identityBehind === true) return
+      const res = await window.electronAPI.accountProfiles.refreshIdentity(profileId)
+      if (!res || !res.email) return
+      if (res.otherAccount !== true) await useAccountProfilesStore.getState().hydrate()
+      try { onDone() } catch { /* callback must not break the teardown */ }
+    } catch { /* the next usage read shows it */ }
   }
 }
 

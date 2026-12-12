@@ -272,6 +272,55 @@ describe('the two writes of a /login (the sign-in guard)', () => {
     expect(refreshIdentityMock).toHaveBeenCalledTimes(2)
   })
 
+  // Review finding (the sign-in guard is to act at once): a tab closed after
+  // the new credentials landed but before the poll judged them still gets
+  // the check, so the card reads Other account now, not at the next read.
+  it('a tab closed between the new credentials and the poll\'s judgement still reads the card again at once', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true })
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'other@corp.example', configDir: '/p/work', otherAccount: true })
+    await tick()
+    expect(onDone).not.toHaveBeenCalled()
+    // The user closes the tab before the stamp has held for a whole poll.
+    useSessionStore.setState({ sessions: [] } as never)
+    await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    const asked = refreshIdentityMock.mock.calls.length
+    await tick(); await tick()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(refreshIdentityMock).toHaveBeenCalledTimes(asked)
+  })
+
+  it('a tab closed with no sign-in in it asks nothing more', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    const asked = refreshIdentityMock.mock.calls.length
+    useSessionStore.setState({ sessions: [] } as never)
+    await tick(); await tick()
+    expect(onDone).not.toHaveBeenCalled()
+    expect(refreshIdentityMock).toHaveBeenCalledTimes(asked)
+  })
+
+  it('a tab closed while the identity write is still awaited leaves the account to its next read', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true, identityBehind: true })
+    await tick()
+    useSessionStore.setState({ sessions: [] } as never)
+    await tick()
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
   it('after Other account, a stamp that cannot be read does not say it again', async () => {
     const { result, unmount: u } = renderHook(() => useReauthAccount())
     unmount = u
