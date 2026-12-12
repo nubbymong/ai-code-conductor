@@ -445,7 +445,7 @@ describe('the bar\'s "..." menu and scrolling (2.1.3-beta.37)', () => {
   /** Something else in the window that scrolls, holding neither the trigger nor the menu. */
   const elsewhere = () => document.body.appendChild(document.createElement('div'))
 
-  it.fails('stays open, where it was, when something that does not hold it scrolls with no user behind it (red before lane MENU: it closed)', async () => {
+  it('stays open, where it was, when something that does not hold it scrolls with no user behind it (red before lane MENU: it closed)', async () => {
     const { trigger } = await openMenu()
     const top = menu()!.style.top
     await fire(elsewhere(), new Event('scroll'))
@@ -455,7 +455,7 @@ describe('the bar\'s "..." menu and scrolling (2.1.3-beta.37)', () => {
     expect(menu()!.style.top).toBe(top)
   })
 
-  it.fails('a scroll that moves its trigger (the bar\'s own, a layout clamp) places it again under the trigger (red before lane MENU: it closed)', async () => {
+  it('a scroll that moves its trigger (the bar\'s own, a layout clamp) places it again under the trigger (red before lane MENU: it closed)', async () => {
     const { move } = await openMenu(80)
     expect(menu()!.style.top).toBe('106px')
     move(140)
@@ -464,7 +464,7 @@ describe('the bar\'s "..." menu and scrolling (2.1.3-beta.37)', () => {
     expect(menu()!.style.top).toBe('166px')
   })
 
-  it.fails('a resize places it again from its trigger and keeps it open (red before lane MENU: it closed)', async () => {
+  it('a resize places it again from its trigger and keeps it open (red before lane MENU: it closed)', async () => {
     const { move } = await openMenu(80)
     move(120)
     await fire(window, new Event('resize'))

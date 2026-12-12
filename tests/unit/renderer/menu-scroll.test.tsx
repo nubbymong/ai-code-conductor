@@ -71,7 +71,7 @@ describe('the "..." row menu (ui/RowMenu) and scrolling', () => {
   }
   const menu = () => $('row-menu')
 
-  it.fails('stays open, where it was, when something that does not hold it scrolls with no user behind it (red before lane MENU: it closed)', async () => {
+  it('stays open, where it was, when something that does not hold it scrolls with no user behind it (red before lane MENU: it closed)', async () => {
     const { trigger } = await openMenu()
     const top = menu()!.style.top
     await fire(elsewhere(), new Event('scroll'))
@@ -81,7 +81,7 @@ describe('the "..." row menu (ui/RowMenu) and scrolling', () => {
     expect(menu()!.style.top).toBe(top)
   })
 
-  it.fails('a scroll of its list moves it with its trigger, and keeps the focus on the item it was on (red before lane MENU: it closed)', async () => {
+  it('a scroll of its list moves it with its trigger, and keeps the focus on the item it was on (red before lane MENU: it closed)', async () => {
     const { list, move } = await openMenu(100)
     expect(menu()!.style.top).toBe('128px')
     expect(menu()!.style.right).toBe(`${window.innerWidth - 728}px`)
@@ -94,7 +94,7 @@ describe('the "..." row menu (ui/RowMenu) and scrolling', () => {
     expect(document.activeElement, 'placed again, the focus stays where the user put it').toBe($('row-two'))
   })
 
-  it.fails('a resize places it again from its trigger and keeps it open (red before lane MENU: it closed)', async () => {
+  it('a resize places it again from its trigger and keeps it open (red before lane MENU: it closed)', async () => {
     const { move } = await openMenu(100)
     move(140)
     await fire(window, new Event('resize'))
