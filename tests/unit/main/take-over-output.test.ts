@@ -59,8 +59,9 @@ describe('a Claude Code session taken over by its tab: each chunk reaches the wi
       proc as never,
       kept,
       tmpdir(),
-      // S2.7: the take-over's bind makes its run part through the core's spawn door; this core keeps none.
-      { ptySessions, spawnPartOf: () => undefined } as never,
+      // S2.7: the take-over's bind makes its run part through the core's spawn door; this core keeps none. Whether the
+      // process is the tab's current one is the core's current-process door (S2.7, second part), read from the same map.
+      { ptySessions, spawnPartOf: () => undefined, isCurrentProcess: (sid: string, p: unknown) => ptySessions.get(sid)?.ptyProcess === p } as never,
     )
     proc.emit('the replay')
     proc.emit('more')
