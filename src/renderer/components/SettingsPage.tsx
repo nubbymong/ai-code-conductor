@@ -390,7 +390,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     <div key={h} className="flex items-center justify-between gap-4" data-testid={`sentinel-account-${h}`}>
                       <span className="text-sm text-text shrink-0 inline-flex items-center gap-2">
                         <ProviderMark providerId={h} size={14} />
-                        Account
+                        {`${SENTINEL_HARNESS_NAME[h]} account`}
                       </span>
                       <div className="flex-1 max-w-xs">
                         <select
@@ -1620,7 +1620,7 @@ export function Section({ title, icon, mark, testId, children }: {
             {icon}
           </svg>
         ))}
-        <SectionLabel>{title}</SectionLabel>
+        <SectionLabel flush>{title}</SectionLabel>
       </div>
       <div className="p-4 space-y-3">{children}</div>
     </div>

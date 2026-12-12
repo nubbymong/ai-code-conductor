@@ -80,6 +80,17 @@ describe('Settings, Sentinel: an Account for each assistant in use', () => {
     expect([...selects()[0].options].map((o) => o.textContent)).toEqual(['Auto', 'Home (home@example.com)', 'work@example.com'])
   })
 
+  it('each row says whose account it is, beside its logo, and the select carries the same name', () => {
+    render()
+    for (const h of SENTINEL_PROVIDERS) {
+      const row = section().querySelector(`[data-testid="sentinel-account-${h}"]`) as HTMLElement
+      const label = row.querySelector('span') as HTMLElement
+      expect(label.textContent).toBe(`${SENTINEL_HARNESS_NAME[h]} account`)
+      expect(label.querySelector('svg, img')).not.toBeNull()
+      expect(row.querySelector('select')!.getAttribute('aria-label')).toBe(`${SENTINEL_HARNESS_NAME[h]} account for Sentinel`)
+    }
+  })
+
   it('a choice is saved as that assistant\'s own setting; Auto is saved as unset', () => {
     render()
     act(() => {
@@ -118,7 +129,8 @@ describe('Settings, Sentinel: an Account for each assistant in use', () => {
       const t = n.textContent?.trim()
       if (t) words.push(t)
     }
-    expect(words).toEqual(['Sentinel', 'Enable Sentinel', 'Account', 'Account'])
+    // Each row is named for its assistant (UX review of the shots, 12 Dec): the overlay names every row.
+    expect(words).toEqual(['Sentinel', 'Enable Sentinel', ...SENTINEL_PROVIDERS.map((h) => `${SENTINEL_HARNESS_NAME[h]} account`)])
     for (const t of words) expect(t.split(/\s+/).length).toBeLessThanOrEqual(3)
     expect(section().textContent).not.toContain('Auto-open')
     expect(section().querySelectorAll('input[type="checkbox"]')).toHaveLength(1)
