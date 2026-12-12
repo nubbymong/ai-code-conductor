@@ -12,13 +12,24 @@
  *   with one warning; Checks and the account line.
  * - sentinel-offer.png (1600 by 1000): the first row not checked (Limit
  *   reached) on the account set in Settings, offering Use with the other
- *   profile.
+ *   profile, its Checks saying not checked where the time stands (the record
+ *   as main writes it: the time of the last check that ran stays).
+ * - sentinel-offer-findings.png (1600 by 1000): the same, with that
+ *   assistant's findings kept: its row names them (1 breaking) and the head
+ *   still says not checked (the UX review's wording for the failed check).
+ * - sentinel-in-titlebar.png: the title bar with the overlay open under the
+ *   AICC group beside Services, the Sentinel part pressed.
  * - sentinel-checking.png (1280 by 720): the second row checking, Re-run busy.
  * - sentinel-marks.png (1600 by 1000): the title bar: a red count on the first
  *   assistant's group and an amber one on the second's; a mark takes no width
  *   (the logo measured with and without it).
  * - sentinel-settings.png (1280 by 720): Settings, General, Sentinel: Enable
  *   Sentinel and one Account select for each assistant, Auto first.
+ *
+ * Every shot is at rest: the pointer is moved off everything and the focus
+ * stands on the overlay before the wait, so no hover or focus fill is in it,
+ * and the open row shows its own light (asserted: its lit layer paints, and
+ * its small text is a step up from a closed row's).
  *
  * Sentinel's state and the service status are answered as main answers them
  * (sentinel:getState, sentinel:stateUpdate, serviceStatus:get and
@@ -187,6 +198,20 @@ const FINDINGS: SentinelFinding[] = [
 
 /** The pointer off everything, so a shot shows no hover. */
 const away = (): Promise<void> => page().mouse.move(2, 2)
+/** At rest for a shot: the focus on the overlay itself (off any row, so no row shows its focus fill), the pointer away, then the wait. */
+async function atRest(): Promise<void> {
+  if (await overlay().count()) await overlay().focus()
+  await away()
+  await page().waitForTimeout(500)
+}
+/** What an open row paints: its lit layer's background and opacity, and its version's colour beside a closed row's. */
+function litReading(open: string, closed: string): Promise<{ image: string; opacity: string; small: string; smallClosed: string }> {
+  return row(open).evaluate((el, other) => {
+    const layer = getComputedStyle(el, '::before')
+    const small = (r: Element | null) => (r?.querySelector('.sen-ver') ? getComputedStyle(r.querySelector('.sen-ver')!).color : '')
+    return { image: layer.backgroundImage, opacity: layer.opacity, small: small(el), smallClosed: small(document.querySelector(`[data-testid="sentinel-row-${other}"]`)) }
+  }, closed)
+}
 async function closeAll(): Promise<void> {
   if (await overlay().count()) {
     if ((await overlay().getAttribute('data-open')) === 'true') await part().click()
@@ -229,7 +254,15 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     await expect(row(A).locator(`[data-testid="sentinel-row-${A}-count"]`)).toHaveText('3')
     await expect(row(A).locator('[data-testid="sentinel-finding"][data-muted]')).toHaveCount(1)
     await expect(row(A).locator(`[data-testid="sentinel-row-${A}-account"]`)).toBeVisible()
-    await page().waitForTimeout(400)
+    await expect(row(A)).toHaveAttribute('aria-current', 'true')
+    await atRest()
+    // The open row is lit as the design draws it: a bar at its left edge, a glow, the raised surface and a lit outline
+    // (its ::before layer paints), and its small text is a step up from a closed row's.
+    const lit = await litReading(A, B)
+    record('lit-row', lit)
+    expect(lit.image).not.toBe('none')
+    expect(lit.opacity).toBe('1')
+    expect(lit.small).not.toBe(lit.smallClosed)
     // Where it stands: under the title bar, at the right of the AICC group, as Services does.
     const box = await overlay().boundingBox()
     const group = await page().locator('[data-testid="status-group-aicc"]').boundingBox()
@@ -237,21 +270,41 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     // The Services frame's width (380 px), as drawn.
     expect(Math.abs(box!.width - 380)).toBeLessThanOrEqual(4)
     expect(box!.y).toBeGreaterThanOrEqual(group!.y + group!.height)
-    await away()
     await overlay().screenshot({ path: path.join(OUT, 'sentinel-findings.png') })
+    // The title bar with it open: the overlay under the AICC group beside Services, the Sentinel part pressed.
+    await expect(part()).toHaveAttribute('aria-expanded', 'true')
+    const drawn = await page().evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+    const left = Math.max(0, Math.min(group!.x, box!.x) - 12)
+    const right = Math.min(drawn.width, Math.max(group!.x + group!.width, box!.x + box!.width) + 12)
+    const bottom = Math.min(drawn.height, box!.y + box!.height + 12)
+    await page().screenshot({ path: path.join(OUT, 'sentinel-in-titlebar.png'), clip: { x: left, y: 0, width: right - left, height: bottom } })
   })
 
   test('not checked on the set account: Limit reached, and Use offers the other profile', async () => {
-    await push(snapOf({ [A]: rec({ failed: 'limit', checkedAt: null }), [B]: recB() }, FINDINGS))
-    await expect(row(A).locator(`[data-testid="sentinel-row-${A}-state"]`)).toHaveText('not checked')
-    await expect(row(A).locator(`[data-testid="sentinel-row-${A}-why"] [data-reason]`)).toHaveText('Limit reached')
+    // A check that could not run, as main writes it: its code, and the time of the last check that ran stays.
+    const failed = rec({ failed: 'limit' })
+    const [stateA, voidA] = [`[data-testid="sentinel-row-${A}-state"]`, '[data-testid="sentinel-checks-void"]']
     const use = row(A).locator(`[data-testid="sentinel-row-${A}-use"]`)
+    // Counting nothing, the row says not checked (the design's failed state), and so does the head, where the time stood.
+    await push(snapOf({ [A]: failed, [B]: recB() }, FINDINGS.filter((f) => f.provider === B)))
+    await expect(row(A).locator(stateA)).toHaveText('not checked')
+    await expect(row(A).locator(`[data-testid="sentinel-row-${A}-why"] [data-reason]`)).toHaveText('Limit reached')
+    await expect(row(A).locator(voidA)).toHaveText('not checked')
+    await expect(row(A).locator('.sen-at')).toHaveCount(0)
     await expect(use).toBeVisible()
     await expect(use).toHaveAttribute('aria-label', 'Use Spare')
     record('offer', { label: await use.getAttribute('aria-label'), tip: await use.getAttribute('title') })
-    await page().waitForTimeout(400)
-    await away()
+    await atRest()
     await overlay().screenshot({ path: path.join(OUT, 'sentinel-offer.png') })
+    // Its findings kept (they still reach the setup): the row names them, so the row, its mark and the dot agree.
+    await push(snapOf({ [A]: failed, [B]: recB() }, FINDINGS))
+    await expect(row(A).locator(stateA)).toHaveText('1 breaking')
+    await expect(row(A).locator(voidA)).toHaveText('not checked')
+    await expect(row(A).locator('.sen-at')).toHaveCount(0)
+    await expect(use).toBeVisible()
+    await expect(part()).toHaveAttribute('data-state', 'down')
+    await atRest()
+    await overlay().screenshot({ path: path.join(OUT, 'sentinel-offer-findings.png') })
   })
 
   test('a row checking: its result says so, Re-run is busy', async () => {
@@ -260,14 +313,15 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     await expect(row(B).locator(`[data-testid="sentinel-row-${B}-state"]`)).toHaveText('checking')
     await expect(overlay().locator('[data-testid="sentinel-rerun"]')).toHaveAttribute('aria-busy', 'true')
     await expect(overlay()).toHaveAttribute('data-running', '')
-    await page().waitForTimeout(400)
-    await away()
+    await atRest()
     await overlay().screenshot({ path: path.join(OUT, 'sentinel-checking.png') })
   })
 
   test('the marks: a red count on the first group, an amber one on the second, taking no width', async () => {
     await size(1600, 1000)
     await closeAll()
+    // The pointer off the Sentinel part that closed it, so it is at rest (it speaks with its dot alone).
+    await away()
     // No finding: each mark shut; the logos measured.
     await push(snapOf({ [A]: rec(), [B]: recB() }, []))
     const logo = (h: string) => page().locator(`.cap-logo[data-harness="${h}"]`)
@@ -280,6 +334,7 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     await expect(mark(A)).not.toHaveAttribute('data-tone', 'warn')
     await expect(mark(B)).toHaveText('1')
     await expect(mark(B)).toHaveAttribute('data-tone', 'warn')
+    await away()
     await page().waitForTimeout(400)
     const marked = await widths()
     record('marks', { bare, marked, tipA: await mark(A).getAttribute('title'), tipB: await mark(B).getAttribute('title') })
@@ -298,6 +353,7 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     }
     record('marks-reach', reach)
     await away()
+    await page().waitForTimeout(450)
     // The three groups whole: AICC, then each assistant's.
     const bar = (await page().locator('[data-testid="status-group-aicc"]').boundingBox())!
     const last = (await page().locator(`[data-testid="status-group-${B}"]`).boundingBox())!
@@ -325,7 +381,9 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     await expect(section.locator(`[data-testid="sentinel-account-${A}"] select`)).toHaveValue(HOME)
     await expect(section.locator(`[data-testid="sentinel-account-${B}"] select`)).toHaveValue('')
     await expect(section).not.toContainText('Auto-open')
-    await away()
+    // Each row is named for its assistant, beside its logo.
+    for (const h of [A, B]) await expect(section.locator(`[data-testid="sentinel-account-${h}"] > span`)).toHaveText(`${SENTINEL_HARNESS_NAME[h]} account`)
+    await atRest()
     await section.screenshot({ path: path.join(OUT, 'sentinel-settings.png') })
   })
 })
