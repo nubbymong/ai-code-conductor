@@ -97,7 +97,7 @@ import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
 import { getSessionMeta } from '../session-registry'
-import { awaitedEndOf, currentRun, dropTabFact, isCurrentProcess, isLive, launchProviderOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setLaunchProvider, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, type Run } from './session-directory'
+import { awaitedEndOf, currentRun, dropTabFact, isCurrentProcess, isLive, launchProviderOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setLaunchProvider, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -722,7 +722,7 @@ export function lifecycleCore(): LifecycleCore {
   const { ledgerStores: _ledgerOnly, ...own } = ports()
   core = {
     ...own, bindCodexLease, bindCodexPane, settleServedToken,
-    partOf, spawnPartOf, partsOf, tabPartsOf, tabFact, setTabFact, dropTabFact, tabFacts, isCurrentProcess,
+    partOf, spawnPartOf, partsOf, tabPartsOf, tabFact, setTabFact, dropTabFact, takeTabFact, tabFacts, isCurrentProcess,
     currentAgent: (sessionId) => currentRun(sessionId)?.agent ?? null,
   }
   return core
@@ -799,6 +799,23 @@ export function transcriptNamed(sessionId: string, transcriptPath: string): void
 /** The session runs not indexed, as `provider` (its mark's), from `since`: the first windows that provider marks. */
 export function notIndexedWindowsOpened(sessionId: string, provider: ProviderId, since: number, now: number): void {
   tryGetProvider(provider)?.lifecycle?.openNotIndexedWindows?.(sessionId, since, now, lifecycleCore())
+}
+/** S2.7, second part: the conversation a respawn captured before its own kill (pty-manager.ts's three moments:
+ *  kept after that kill, read and let go of by the launch that follows, let go of at a later kill's cleanup row and
+ *  by a start that asks for a new conversation), in the tab's slot of the provider that keeps one. */
+export function resumeTargetKept(sessionId: string, target: { uuid: string; cwd: string }): void {
+  for (const lifecycle of everyLifecycle()) lifecycle.keepResumeTarget?.(sessionId, target, lifecycleCore())
+}
+export function resumeTargetOf(sessionId: string): { uuid: string; cwd: string } | undefined {
+  return firstAnswer((lifecycle) => lifecycle.resumeTarget?.(sessionId, lifecycleCore()))
+}
+export function resumeTargetDropped(sessionId: string): void {
+  for (const lifecycle of everyLifecycle()) lifecycle.dropResumeTarget?.(sessionId, lifecycleCore())
+}
+export function resumeTargetTaken(sessionId: string): { uuid: string; cwd: string } | undefined {
+  let taken: { uuid: string; cwd: string } | undefined
+  for (const lifecycle of everyLifecycle()) taken = lifecycle.takeResumeTarget?.(sessionId, lifecycleCore()) ?? taken
+  return taken
 }
 /** What a not-indexed session of `provider` marks: its folders' spellings and its held rollout. */
 export function notIndexedKeysOf(sessionId: string, provider: ProviderId): { folders: readonly string[]; rollout: string | undefined } {

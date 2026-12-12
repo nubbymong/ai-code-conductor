@@ -765,6 +765,24 @@ export function dropTabFact(id: string, provider: ProviderId, fact: string): voi
   settle(r)
 }
 
+/** S2.7, second part: the tab's fact of `provider`, read and let go of by the
+ *  spawn under way (a launch that consumes what its respawn kept for it).
+ *  Unlike dropTabFact, the record is not settled here: between its first
+ *  lines and its adoption the spawn holds the record by its open scopes and
+ *  its key table, which settle does not count, as before the fact was the
+ *  tab's; its adoption or its failure settles it. Undefined when none. */
+export function takeTabFact(id: string, provider: ProviderId, fact: string): unknown {
+  const r = records.get(id)
+  const slot = r?.tab?.get(provider)
+  if (!r || !slot || !slot.has(fact)) return undefined
+  const value = slot.get(fact)
+  tabOrders.get(orderKey(provider, fact))?.delete(id)
+  slot.delete(fact)
+  if (slot.size === 0) r.tab!.delete(provider)
+  if (r.tab!.size === 0) r.tab = null
+  return value
+}
+
 /** Every tab holding `provider`'s `fact`, with its value, oldest first. */
 export function tabFacts(provider: ProviderId, fact: string): Array<[string, unknown]> {
   return [...(tabOrders.get(orderKey(provider, fact)) ?? new Map<string, Slots>()).entries()].map(([id, r]) => [id, r.tab?.get(provider)?.get(fact)])

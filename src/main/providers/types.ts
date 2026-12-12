@@ -726,6 +726,8 @@ export interface LifecycleCore {
   tabFact(sessionId: string, provider: ProviderId, fact: string): unknown
   setTabFact(sessionId: string, provider: ProviderId, fact: string, value: unknown, max: number): void
   dropTabFact(sessionId: string, provider: ProviderId, fact: string): void
+  /** S2.7, second part: read and let go of by the spawn under way, which still holds the tab's record. */
+  takeTabFact(sessionId: string, provider: ProviderId, fact: string): unknown
   tabFacts(provider: ProviderId, fact: string): Array<[string, unknown]>
   /** S2.7: whether `proc` is the tab's current run: false before its adoption, once it is ending, and for another tab's. */
   isCurrentProcess(sessionId: string, proc: IPty): boolean
@@ -910,6 +912,16 @@ export interface ProviderLifecycle<Bind = unknown> {
   noteTranscript?(sessionId: string, transcriptPath: string, core: LifecycleCore): void
   /** The session runs not indexed, as this provider, from `since`: the first windows it marks, written at once. */
   openNotIndexedWindows?(sessionId: string, since: number, now: number, core: LifecycleCore): void
+  // S2.7, second part: the conversation a respawn of the tab captured before its own kill, kept in the tab's slot of a
+  // provider that resumes one (only its spawn's capture can read one), for the launch that follows.
+  /** A respawn captured it: kept for the launch that follows. */
+  keepResumeTarget?(sessionId: string, target: { uuid: string; cwd: string }, core: LifecycleCore): void
+  /** The one kept for the tab's next launch, if any. */
+  resumeTarget?(sessionId: string, core: LifecycleCore): { uuid: string; cwd: string } | undefined
+  /** It goes: at the kill's cleanup row, or for a start that asks for a new conversation. */
+  dropResumeTarget?(sessionId: string, core: LifecycleCore): void
+  /** The launch that follows read it and lets go of it, the record its spawn holds kept. */
+  takeResumeTarget?(sessionId: string, core: LifecycleCore): { uuid: string; cwd: string } | undefined
   /** The teardown ledger's reader: each of its facts the provider keeps, by the ledger's name. */
   factsForTest?(sessionId: string, core: LifecycleCore): Record<string, boolean>
 }

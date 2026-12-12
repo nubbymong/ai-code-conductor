@@ -100,7 +100,7 @@ import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
-import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, notIndexedWindowsOpened, noteTokenDropped, noteTokenMinted, runFolderNoted, runLease, sessionLease, takeRunLease, transcriptNamed } from './sessions/launch-bindings'
+import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, notIndexedWindowsOpened, noteTokenDropped, noteTokenMinted, resumeTargetDropped, resumeTargetKept, resumeTargetOf, resumeTargetTaken, runFolderNoted, runLease, sessionLease, takeRunLease, transcriptNamed } from './sessions/launch-bindings'
 
 import * as path from 'path'
 import * as fs from 'fs'
@@ -848,14 +848,19 @@ export async function codexRunEnded(sessionId: string, timeoutMs: number): Promi
 // binder map. Consumed (and deleted) once in the Claude launch builder, and
 // deleted in killPty so a stale target can never leak into an unrelated future
 // spawn. Fail-open: a null/missing entry => unchanged existing resume behaviour.
+// S2.7, second part: the target is the Claude Code tab slot's (providers/claude/session-part.ts), through the launch
+// bindings' doors, at the same three moments: kept after the spawn's own kill, read and let go of by the launch that
+// follows (clearLastResumeTarget: the spawn under way still holds the tab's record), let go of at every later kill
+// (the cleanup's resumeTarget row) and by a start that asks for a new conversation (dropLastResumeTarget).
 const lastResumeTarget = new Map<string, { uuid: string; cwd: string }>()
 
 function getLastResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined {
-  return lastResumeTarget.get(sessionId)
+  return resumeTargetOf(sessionId)
 }
 
-function clearLastResumeTarget(sessionId: string): void { lastResumeTarget.delete(sessionId) }
-onFreshStart(clearLastResumeTarget) // planning #533: a new conversation lets go of the captured target, even when its start is refused
+function clearLastResumeTarget(sessionId: string): void { resumeTargetTaken(sessionId) }
+function dropLastResumeTarget(sessionId: string): void { resumeTargetDropped(sessionId) }
+onFreshStart(dropLastResumeTarget) // planning #533: a new conversation lets go of the captured target, even when its start is refused
 
 // SSH tmux enhancement (item 4): the connection target for each live SSH
 // session, captured at spawn so endSshRemote can open a SEPARATE ssh exec to
@@ -2365,15 +2370,15 @@ function spawnPtyResolved(
   // conversation's resume target is read HERE, before killPty, while the binder
   // still holds it, else the one the Restart's kill read (a held session's exit
   // clears the bind before this spawn): restart-resume-target.ts. Only for
-  // Claude non-shell, non-SSH sessions. Stored into lastResumeTarget AFTER
-  // killPty (which clears the map), so a fresh capture survives its own kill.
+  // Claude non-shell, non-SSH sessions. Kept (the Claude Code tab slot) AFTER
+  // killPty (whose cleanup row lets go of it), so a fresh capture survives its own kill.
   const capturedResumeTarget = captureResumeTarget(sessionId, !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude')
 
   killPty(sessionId)
   openScopes(sessionId, createScope) // S2.6 H1: before this spawn acquires anything; its keys are claimed through it
 
   if (capturedResumeTarget) {
-    lastResumeTarget.set(sessionId, capturedResumeTarget)
+    resumeTargetKept(sessionId, capturedResumeTarget)
     logInfo(`[pty] T8b captured resume target for ${sessionId}: uuid=${capturedResumeTarget.uuid} cwd=${describePathForLog(capturedResumeTarget.cwd)}`)
   }
 
@@ -6610,7 +6615,7 @@ const CLEANUP_ROWS: CleanupCalls = {
   pastes: (id) => cancelPastes(id),
   statusFile: (id) => cleanupStatusFile(id),
   backgroundContext: (id) => forgetSession(id),
-  resumeTarget: (id) => clearLastResumeTarget(id),
+  resumeTarget: (id) => dropLastResumeTarget(id),
   telemetry: (id) => unbindLaunchTelemetry(id),
   idleMarks: (id) => clearCodexIdleAttention(id),
   sshFlow: (id) => { const flow = sshFlows.get(id); if (!flow) return; try { flow.destroy() } catch { /* noop */ } sshFlows.delete(id) },

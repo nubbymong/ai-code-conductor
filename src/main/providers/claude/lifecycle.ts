@@ -19,7 +19,7 @@ import { getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl, removeLocalSe
 import { captureClaudeAccount, forgetClaudeAccountCapture, getClaudeProfileId, getWatchedProfileId, pushAccountIdentity, startWatchingAccountIdentity, stopWatchingAccountIdentity } from '../../claude-account-identity'
 import { backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal } from '../../account-profiles'
 import { takeKey } from '../../sessions/session-directory'
-import { makeRunPart, namedTranscript, noteRunFolder, noteTranscript, openNotIndexedWindows, partFactsForTest, unbindRunPart } from './session-part'
+import { dropResumeTarget, keepResumeTarget, makeRunPart, namedTranscript, noteRunFolder, noteTranscript, openNotIndexedWindows, partFactsForTest, resumeTarget, takeResumeTarget, unbindRunPart } from './session-part'
 import { registerCodexReviewSession, getConductorMcpPort } from '../../conductor-mcp-server'
 import { registerCanvasUatRoot, designateCanvasWorktreeRoot, canvasRootRefusalReason, describeCanvasRootRefusal, setCanvasRootRefusal, isAppHelpFolder } from '../../canvas/canvas-store'
 
@@ -241,5 +241,10 @@ export const CLAUDE_LIFECYCLE: ProviderLifecycle<ClaudeLaunchBinding> = Object.f
   noteTranscript: (sessionId, transcriptPath, core) => noteTranscript(sessionId, transcriptPath, core),
   openNotIndexedWindows: (sessionId, since, now, core) => openNotIndexedWindows(sessionId, since, now, core),
   unbindTelemetry: (sessionId, _keptForUpdate, core) => unbindRunPart(sessionId, core),
+  // Its tab slot: the conversation a respawn captured, for the launch that follows.
+  keepResumeTarget: (sessionId, target, core) => keepResumeTarget(sessionId, target, core),
+  resumeTarget: (sessionId, core) => resumeTarget(sessionId, core),
+  dropResumeTarget: (sessionId, core) => dropResumeTarget(sessionId, core),
+  takeResumeTarget: (sessionId, core) => takeResumeTarget(sessionId, core),
   factsForTest: (sessionId, core) => partFactsForTest(sessionId, core),
 })

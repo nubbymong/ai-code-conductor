@@ -174,11 +174,36 @@ export function namedTranscript(sessionId: string, core: LifecycleCore): string 
 
 /** The teardown ledger's reader (launch-bindings.ts sessionStoresForTest):
  *  each fact under the ledger's name, read from the parts the tab's runs
- *  still carry. */
+ *  still carry and from its slot. */
 export function partFactsForTest(sessionId: string, core: LifecycleCore): Record<string, boolean> {
   const parts = core.tabPartsOf(sessionId, OWN_ID) as OwnRunPart[]
   return {
     claudeTranscripts: parts.some((p) => p.transcript !== null),
     claudeFolders: parts.some((p) => p.folder !== null),
+    lastResumeTarget: resumeTarget(sessionId, core) !== undefined,
   }
+}
+
+// The conversation a respawn of the tab captured before its own kill
+// (restart-resume-target.ts), kept for the launch that follows: before S2.7's
+// second part pty-manager.ts's lastResumeTarget, keyed by the tab. A tab fact
+// (the tab's slot), unbounded as that map was. Kept after the respawn's own
+// kill, so a capture survives it; read and let go of by the Claude Code launch
+// that follows (takeResumeTarget: its spawn holds the tab's record until its
+// adoption); let go of at every later kill (the cleanup's resumeTarget row) and
+// by a start that asks for a new conversation (dropResumeTarget).
+const RESUME = 'resumeTarget'
+type ResumeTarget = { uuid: string; cwd: string }
+
+export function keepResumeTarget(sessionId: string, target: ResumeTarget, core: LifecycleCore): void {
+  core.setTabFact(sessionId, OWN_ID, RESUME, target, Infinity)
+}
+export function resumeTarget(sessionId: string, core: LifecycleCore): ResumeTarget | undefined {
+  return core.tabFact(sessionId, OWN_ID, RESUME) as ResumeTarget | undefined
+}
+export function dropResumeTarget(sessionId: string, core: LifecycleCore): void {
+  core.dropTabFact(sessionId, OWN_ID, RESUME)
+}
+export function takeResumeTarget(sessionId: string, core: LifecycleCore): ResumeTarget | undefined {
+  return core.takeTabFact(sessionId, OWN_ID, RESUME) as ResumeTarget | undefined
 }
