@@ -7,7 +7,8 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { decorateTerminalLinks, createLinkHoverControl, createMarkedLinkHandler, markedLinkShownText, openTerminalLink, type LinkHoverControl } from './terminal/terminalLinks'
 import { openHostTabLink } from '../utils/hostSignIn'
 import { installWebglWithRecovery, createAtlasResync, type WebglHandle } from './terminal/terminalWebgl'
-import { onFontsReady, terminalFontOptions, terminalFontReady, terminalFontSpecs, waitForTerminalFont, type CancelFontWait } from './terminal/terminalFont'
+import { onFontsReady, terminalFontReady, terminalFontSpecs, waitForTerminalFont, type CancelFontWait } from './terminal/terminalFont'
+import { FONT_APPLY_SETTLE_MS, setTerminalFontOptions, terminalFontKey, terminalLiveFontOptions } from './terminal/liveTerminalFont'
 import { atlasCoordinator } from './terminal/atlasCoordinator'
 import { createHiddenOutputQueue, type HiddenOutputQueue } from './terminal/hiddenOutputQueue'
 import { consoleRepaintApplies, createConsoleRepaintAligner, type ConsoleRepaintAligner } from './terminal/consoleRepaint'
@@ -688,6 +689,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     }
   }, [shellOnly, terminalReady])
 
+  // 2.1.3-beta.37 lane TFONT: a committed terminal font change (family, size,
+  // weight, line height) reaches this terminal while it is open. The four as
+  // one string (terminal/liveTerminalFont.ts), so this view renders again only
+  // when one of them changes, never for another setting. The live terminal's
+  // handler (applyFontRef) is set by the mount effect once it is built; until
+  // then there is nothing to change, and the terminal is built from the
+  // settings as they are then.
+  const fontKey = useSettingsStore((s) => terminalFontKey(s.settings.terminal))
+  const applyFontRef = useRef<(() => void) | null>(null)
+  useEffect(() => { applyFontRef.current?.() }, [fontKey])
+
   // Core terminal initialization + PTY wiring
   useEffect(() => {
     const container = xtermContainerRef.current
@@ -747,6 +759,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     /** #313: the pending font wait (before the terminal is built, then before
      *  its first fit). Cancelled on teardown: its cap timer goes with the view. */
     let cancelFontWait: CancelFontWait | null = null
+    /** Lane TFONT: a committed font change waiting to be applied (the settle
+     *  timer, then the wait for a face not loaded yet). Each is cancelled by
+     *  the next commit and on teardown. */
+    let fontSettleTimer: ReturnType<typeof setTimeout> | null = null
+    let cancelLiveFontWait: CancelFontWait | null = null
     let lastWheelAt = Number.NEGATIVE_INFINITY
 
     // PTY-integrity instrumentation (scoped to this session's mount; resets on
@@ -901,8 +918,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       }
 
       const ts = useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS
-      // The same options the font wait loaded its faces from (terminalFont.ts).
-      const font = terminalFontOptions(ts)
+      // The same options the font wait loaded its faces from (terminalFont.ts),
+      // and the ones a committed change sets on the live terminal (lane TFONT,
+      // terminal/liveTerminalFont.ts).
+      const font = terminalLiveFontOptions(ts)
 
       // Claude's TUI draws its own input cursor as a coloured cell at
       // the prompt position, and leaves xterm's real cursor wherever
@@ -927,7 +946,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // Default 450, a variable-font instance (see TERMINAL_FONT_WEIGHT_DEFAULT).
         fontWeight: font.fontWeight as import('@xterm/xterm').FontWeight,
         fontWeightBold: font.fontWeightBold as import('@xterm/xterm').FontWeight,
-        lineHeight: ts.lineHeight || 1.2,
+        lineHeight: font.lineHeight,
         cursorBlink: ts.cursorBlink ?? true,
         cursorStyle: ts.cursorStyle || 'bar',
         // 1px is a HiDPI hairline that reads as "no caret"; 2px is a visible bar.
@@ -2195,6 +2214,43 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         markExited(lost ? lost.line : processExitLine(exitCode))
       })
 
+      // The pane's fit, and its size to main when the fit changed it: the
+      // resize observer's, and a committed font change's (lane TFONT, below).
+      const refitToPane = (): void => {
+        // aicc_planning#398: a hidden pane has nothing to fit, and one still
+        // waiting for its first fit would send xterm.js's 80x24 to main. It
+        // is fitted when it is shown (fitAndSpawn, and this observer again).
+        if (!paneHasSize()) return
+        if (disposed || !fitAddon || !term) return
+        // A replay is being written at its holder's size: its own fit
+        // follows it, at the tab's size then (aicc_planning#392).
+        if (replayFitOwed) return
+        try {
+          fitAddon.fit()
+          const cols = term.cols, rows = term.rows
+          // Guard: only resize on a valid, CHANGED geometry (skip failed/no-op fits).
+          if (cols > 0 && rows > 0 && (cols !== lastSentCols || rows !== lastSentRows)) {
+            lastSentCols = cols
+            lastSentRows = rows
+            if (isActiveRef.current) noteShownSize(sessionId, cols, rows)
+            ptyResizeCount += 1
+            // ConPTY repaints the pane on resize — redraw output, not
+            // activity. Grace the pill so it doesn't flash (RC8); the main
+            // process arms the moon's grace in its own resize handler.
+            // (The resume-nudge and geometryResync resizes deliberately skip
+            // this: they fire in already-streaming flows where the pill is
+            // lit anyway, while the main-side grace still covers the moon.)
+            noteActivityGrace(sessionId)
+            consoleRepaint?.noteResize()
+            window.electronAPI.pty.resize(sessionId, cols, rows)
+            reportIntegrity()
+          }
+          // xterm recreates / resizes the cursor canvas after fit;
+          // re-stamp the inline hide so the caret stays gone.
+          hideClaudeCursorLayer()
+        } catch { /* ignore */ }
+      }
+
       // Handle resize
       resizeObserver = new ResizeObserver(() => {
         // Trailing debounce: coalesce resize storms (a ConPTY-reflow aggravator)
@@ -2202,41 +2258,52 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         if (resizeDebounce) clearTimeout(resizeDebounce)
         resizeDebounce = setTimeout(() => {
           resizeDebounce = null
-          // aicc_planning#398: a hidden pane has nothing to fit, and one still
-          // waiting for its first fit would send xterm.js's 80x24 to main. It
-          // is fitted when it is shown (fitAndSpawn, and this observer again).
-          if (!paneHasSize()) return
-          if (disposed || !fitAddon || !term) return
-          // A replay is being written at its holder's size: its own fit
-          // follows it, at the tab's size then (aicc_planning#392).
-          if (replayFitOwed) return
-          try {
-            fitAddon.fit()
-            const cols = term.cols, rows = term.rows
-            // Guard: only resize on a valid, CHANGED geometry (skip failed/no-op fits).
-            if (cols > 0 && rows > 0 && (cols !== lastSentCols || rows !== lastSentRows)) {
-              lastSentCols = cols
-              lastSentRows = rows
-              if (isActiveRef.current) noteShownSize(sessionId, cols, rows)
-              ptyResizeCount += 1
-              // ConPTY repaints the pane on resize — redraw output, not
-              // activity. Grace the pill so it doesn't flash (RC8); the main
-              // process arms the moon's grace in its own resize handler.
-              // (The resume-nudge and geometryResync resizes deliberately skip
-              // this: they fire in already-streaming flows where the pill is
-              // lit anyway, while the main-side grace still covers the moon.)
-              noteActivityGrace(sessionId)
-              consoleRepaint?.noteResize()
-              window.electronAPI.pty.resize(sessionId, cols, rows)
-              reportIntegrity()
-            }
-            // xterm recreates / resizes the cursor canvas after fit;
-            // re-stamp the inline hide so the caret stays gone.
-            hideClaudeCursorLayer()
-          } catch { /* ignore */ }
+          refitToPane()
         }, 80)
       })
       resizeObserver.observe(container)
+
+      // 2.1.3-beta.37 lane TFONT: a committed terminal font change reaches
+      // this open terminal, a local, SSH or helper tab's alike (main routes
+      // the size, as it does the resize observer's). The options that changed
+      // are set on the live terminal, then ONE fit, and ONE size to main when
+      // the fit changed it. The terminal is kept, so its scrollback and its
+      // cursor are: xterm measures and redraws at the new cell on the option
+      // set itself, and its WebGL renderer takes the new font's glyph atlas
+      // from its cache then; nothing clears the shared atlas
+      // (terminal/liveTerminalFont.ts says why).
+      // - Commits closer together than FONT_APPLY_SETTLE_MS (a slider that
+      //   commits each step) are applied once, at the last value.
+      // - A face not loaded yet is waited for first, capped, as a new
+      //   terminal waits for its face (#313), so the cell measure and the
+      //   glyph atlas see the real font.
+      // - A pane with no size (a hidden tab) takes the options and sends no
+      //   size: its resize observer sends the new size when it is shown. A
+      //   terminal before its first fit only takes the options: that fit
+      //   measures the new cell, and the PTY starts at its size.
+      const applyFontNow = (): void => {
+        cancelLiveFontWait = null
+        if (disposed || !term) return
+        const next = terminalLiveFontOptions(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS)
+        if (!setTerminalFontOptions(term.options as unknown as Record<string, unknown>, next)) return
+        // xterm resized its canvases for the new cell: the caret stays hidden.
+        hideClaudeCursorLayer()
+        if (lastSentCols === null) return
+        refitToPane()
+      }
+      applyFontRef.current = () => {
+        if (disposed) return
+        if (fontSettleTimer) clearTimeout(fontSettleTimer)
+        cancelLiveFontWait?.()
+        cancelLiveFontWait = null
+        fontSettleTimer = setTimeout(() => {
+          fontSettleTimer = null
+          if (disposed) return
+          const specs = terminalFontSpecs(useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS)
+          if (terminalFontReady(document.fonts, specs)) applyFontNow()
+          else cancelLiveFontWait = waitForTerminalFont(document.fonts, specs, applyFontNow)
+        }, FONT_APPLY_SETTLE_MS)
+      }
 
       // Clipboard keybindings (copy + paste). The wiring lives in
       // terminalKeybindings.ts so the event-phase registration is unit-testable —
@@ -2398,6 +2465,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     return () => {
       disposed = true
       cancelFontWait?.()
+      // Lane TFONT: a commit not yet applied goes with the view.
+      applyFontRef.current = null
+      if (fontSettleTimer) clearTimeout(fontSettleTimer)
+      cancelLiveFontWait?.()
       useTerminalSizeWaitStore.getState().set(sessionId, false)
       // A launch confirm this view asked (an unverified sign-in) goes with it:
       // nothing spawns from a torn-down view, and a remount asks afresh.
