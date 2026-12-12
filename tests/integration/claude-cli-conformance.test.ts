@@ -37,12 +37,22 @@
 //      it) is red too. A run on the lane's tip showed it green, 4 pass and
 //      0 fail, on windows-2025, macos-latest and ubuntu-latest, which is what
 //      the gate was held for.
+//   6. the sign-in guard (owner, 12 Dec 2026): whether Claude Code's own
+//      browser launch runs BROWSER in the app's form (a program with one
+//      switch, the sign-in link appended). In a scratch Claude folder,
+//      `claude auth login --claudeai` starts with BROWSER set to a recorder
+//      in that form (browser-recorder-lib.ts: this process's node and a
+//      script that writes its arguments to a file and opens nothing); after
+//      a bounded few seconds the CLI is ended and the record read. The
+//      answer must be the table's (CLAUDE_SIGN_IN_BROWSER_PROVEN in
+//      claude-conformance-lib.mjs). The CLI's link is never logged. Nothing
+//      is signed in: nobody completes the sign-in, and the folder is removed.
 //
 // CCC_CLAUDE_CONFORMANCE_PROVE_RED=1 (the dispatch input conformance_prove_red)
 // adds to each expectation one that no CLI can meet, so the job goes red once,
-// with each check named.
+// with each check named (check 6: the table's answer turned over).
 import { describe, it, expect, beforeAll } from 'vitest'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -54,7 +64,9 @@ import { PERMISSION_MODES } from '../../src/renderer/lib/claude-cli-options'
 import { ASK_MOD_MIN_CLAUDE_CODE, askModAllowed, askModFiles } from '../../src/main/ask-conductor/ask-mod-files'
 import {
   expectedVersion, reviewerFlagProblems, choiceProblems, authProblems, withProveRed, declaredSwitches, linesNaming, flagListed, flagsOfArgs,
+  CLAUDE_SIGN_IN_BROWSER_PROVEN,
 } from './claude-conformance-lib.mjs'
+import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
 
 const BIN = process.env.CCC_CLAUDE_CONFORMANCE_BIN ?? ''
 const LIVE = BIN.length > 0
@@ -114,6 +126,54 @@ function run(args: readonly string[], timeoutMs: number = RUN_MS): { exit: numbe
     for (const fd of [fdOut, fdErr]) { try { fs.closeSync(fd) } catch { /* already closed */ } }
     if (path.dirname(dir) === os.tmpdir() && path.basename(dir).startsWith(OUT_PREFIX)) { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
   }
+}
+
+const BROWSER_PREFIX = 'ccc-claude-conformance-browser-'
+/** How long the sign-in may take to reach its browser launch. */
+const BROWSER_BOUND_MS = 20_000
+/** How long a launch already recorded is given to finish writing. */
+const BROWSER_GRACE_MS = 1_000
+
+/** End a run started detached: its process group outside Windows, its tree
+ *  on Windows. Never throws. */
+function endRun(pid: number | undefined): void {
+  if (!pid) return
+  try {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true, timeout: 15_000 })
+    else process.kill(-pid, 'SIGKILL')
+  } catch { /* already ended */ }
+}
+
+/** Start the sign-in (no shell, output to the run's own files, stdin held
+ *  open), wait until the recorder has written or the bound has passed, then
+ *  end it. Answers the record and whether the CLI printed an https link. */
+async function signInWithRecorder(dir: string, env: Record<string, string>, recordFile: string): Promise<{ record: string | null; printedLink: boolean; exit: number | null }> {
+  const outFile = path.join(dir, 'stdout.txt')
+  const errFile = path.join(dir, 'stderr.txt')
+  const fdOut = fs.openSync(outFile, 'w')
+  const fdErr = fs.openSync(errFile, 'w')
+  let exit: number | null = null
+  try {
+    const child = spawn(BIN, ['auth', 'login', '--claudeai'], { stdio: ['pipe', fdOut, fdErr], env, windowsHide: true, shell: false, detached: process.platform !== 'win32' })
+    const ended = new Promise<void>((resolve) => { child.once('exit', (code) => { exit = code; resolve() }); child.once('error', () => resolve()) })
+    const started = Date.now()
+    let seenAt = 0
+    let done = false
+    void ended.then(() => { done = true })
+    while (!done && Date.now() - started < BROWSER_BOUND_MS) {
+      if (!seenAt && fs.existsSync(recordFile)) seenAt = Date.now()
+      if (seenAt && Date.now() - seenAt >= BROWSER_GRACE_MS) break
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    if (!done) endRun(child.pid)
+    await Promise.race([ended, new Promise((r) => setTimeout(r, 10_000))])
+    try { child.stdin?.destroy() } catch { /* already closed */ }
+  } finally {
+    for (const fd of [fdOut, fdErr]) { try { fs.closeSync(fd) } catch { /* already closed */ } }
+  }
+  const read = (f: string): string => { try { return fs.readFileSync(f, 'utf8') } catch { return '' } }
+  const record = fs.existsSync(recordFile) ? read(recordFile) : null
+  return { record, printedLink: printedHttpsLink(read(outFile) + read(errFile)), exit }
 }
 
 const maybe = LIVE ? describe : describe.skip
@@ -193,4 +253,25 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       if (path.dirname(dir) === os.tmpdir() && path.basename(dir).startsWith(MOD_PREFIX)) { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
     }
   }, CASE_MS + PLUGIN_TEST_MS)
+
+  it("the sign-in guard: Claude Code's own browser launch runs the app's BROWSER form (a program, one switch, the link last) where the table says", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), BROWSER_PREFIX))
+    try {
+      const recordFile = path.join(dir, 'record.json')
+      const script = path.join(dir, 'rec.cjs')
+      fs.writeFileSync(script, recorderSource(recordFile))
+      const browser = recorderBrowserValue(process.execPath, script, process.platform)
+      expect(browser, "the recorder cannot be written in the app's form on this runner").not.toBeNull()
+      const home = path.join(dir, 'claude-home')
+      fs.mkdirSync(home)
+      const env = { ...probeEnv(), CLAUDE_CONFIG_DIR: home, BROWSER: browser as string }
+      const r = await signInWithRecorder(dir, env, recordFile)
+      const v = browserLaunchVerdict(r.record)
+      const expected = browserExpectation(CLAUDE_SIGN_IN_BROWSER_PROVEN, process.platform, PROVE_RED)
+      console.log(`[claude-conformance] sign-in browser (${process.platform}): recorder called ${v.called}, ${v.args} argument(s), an https link ${v.https}; the CLI printed an https link ${r.printedLink}; exit ${r.exit ?? 'ended by the case'}; the table says ${browserExpectation(CLAUDE_SIGN_IN_BROWSER_PROVEN, process.platform, false)}`)
+      expect(v.https, `Claude Code's own browser launch runs the app's BROWSER form on ${process.platform}${PROVE_RED ? ' (prove red)' : ''}`).toBe(expected)
+    } finally {
+      if (path.dirname(dir) === os.tmpdir() && path.basename(dir).startsWith(BROWSER_PREFIX)) { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* a leftover temp folder is harmless */ } }
+    }
+  }, CASE_MS)
 })

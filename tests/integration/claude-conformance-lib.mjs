@@ -174,3 +174,16 @@ export function withProveRed({ flags, modes, commands, methods, version }) {
     version: version === '0.0.0' ? '0.0.1' : '0.0.0',
   }
 }
+
+// ---------------------------------------------------------------------------
+// The sign-in guard (owner, 12 Dec 2026): Claude Code's own browser launch
+// ---------------------------------------------------------------------------
+/** The systems where Claude Code's own browser launch (`claude auth login`,
+ *  and a sign-in tab's /login on this computer) runs BROWSER in the app's
+ *  form: a program with one switch, the sign-in link appended. None: the
+ *  app gives a Claude sign-in tab no BROWSER of its own, and the identity
+ *  check at the end of the sign-in is the guard there. The CI case
+ *  (claude-cli-conformance.test.ts, check 6) asserts this table on every
+ *  system the job runs. */
+/** @type {Readonly<Partial<Record<string, boolean>>>} */
+export const CLAUDE_SIGN_IN_BROWSER_PROVEN = Object.freeze({})
