@@ -46,6 +46,14 @@
  * the oldest let go past each fact's own bound, and a record holding only them
  * is kept and is never live.
  *
+ * A tab's record keeps two logging facts too (S2.7's second part): the run
+ * the logging switches stop (the indexed run) and the mark of a run the
+ * switches and rules leave out (the not-indexed mark), before that
+ * pty-manager.ts's indexedRuns and notIndexedSessions, keyed by the tab. Each
+ * is the tab's, not one run's: the indexed run is kept from its run's kill to
+ * the session's end, and the mark is written between a kill and the next
+ * start, when the tab has no run. A record holding either is kept.
+ *
  * Not here yet (each comes with its own step of the plan): what a run
  * acquired (S2.9's acquire sites fill the session's and the tab's scopes), and
  * the transport parts (S2.8).
@@ -147,6 +155,20 @@ export interface ProcessEnd {
 export interface RunPart {
   readonly id: ProviderId
   readonly part: unknown
+}
+
+/** S2.7, second part: the run the logging switches stop, with the config and
+ *  the provider its launch was indexed under. */
+export interface IndexedRun {
+  readonly configId?: string
+  readonly provider: ProviderId
+}
+
+/** S2.7, second part: the tab runs left out of the logs, since `since`, as
+ *  the provider it runs (its conversation is that provider's). */
+export interface NotIndexedMark {
+  readonly since: number
+  readonly provider: ProviderId
 }
 
 /** One process that was its tab's (today's PtySession). */
@@ -300,6 +322,10 @@ type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionR
   spawnPart: RunPart | null
   /** S2.7: the tab's slot: each provider's bounded tab facts, by the fact's name. */
   tab: Map<ProviderId, Map<string, unknown>> | null
+  /** S2.7, second part: the indexed run, and the order it was first held in (set again it keeps its place, as the
+   *  map it replaces kept a key's; let go of and held again it is the newest); the not-indexed mark. */
+  indexed: IndexedRun | null; indexedOrder: number
+  notIndexed: NotIndexedMark | null
 }
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
@@ -309,7 +335,7 @@ let clock = 0
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null }
     records.set(id, r)
   }
   return r
@@ -322,6 +348,7 @@ function slots(id: string): Slots {
 function settle(r: Slots): void {
   if (r.live || r.starting || r.run || r.restartMark !== 0 || r.launchProvider || r.ending.size > 0 || r.awaitedEnd) return
   if (r.spawnPart || (r.tab?.size ?? 0) > 0) return
+  if (r.indexed || r.notIndexed) return
   if ((r.sessionScope?.held().length ?? 0) > 0 || (r.tabScope?.held().length ?? 0) > 0) return
   if (records.get(r.id) === r) records.delete(r.id)
 }
@@ -359,22 +386,9 @@ export function isLiveOrStarting(id: string): boolean {
   return !!r && (r.run !== null || r.starting !== null)
 }
 
-/** The current run of each tab, by its id, in the shape of the map it
- *  replaces (pty-manager.ts's ptySessions): read-only, for the four
- *  comparisons outside pty-manager.ts (the two providers' take-overs, the
- *  second provider's local launch, and the launch bindings' pane), until
- *  S2.7 hands them isCurrent. */
-export const runsById: ReadonlyMap<string, Run> = {
-  get: (id) => records.get(id)?.run ?? undefined,
-  has: (id) => !!records.get(id)?.run,
-  get size() { return currentRuns().length },
-  forEach: (fn, thisArg) => { byId().forEach(fn, thisArg) },
-  entries: () => byId().entries(),
-  keys: () => byId().keys(),
-  values: () => byId().values(),
-  [Symbol.iterator]: () => byId().entries(),
-}
-function byId(): Map<string, Run> { return new Map(currentRuns().map((run) => [run.session.id, run])) }
+// S2.7, second part: the read-only view of the current runs by id (runsById, in the shape of pty-manager.ts's old
+// ptySessions) is gone: its four comparisons outside pty-manager.ts (the two providers' take-overs, the second
+// provider's local launch and the launch bindings' pane) each ask isCurrentProcess.
 
 // ---------------------------------------------------------------------------
 // Writing: pty-manager.ts (the run, the pending start, the Restart mark).
@@ -754,18 +768,84 @@ export function tabFact(id: string, provider: ProviderId, fact: string): unknown
   return records.get(id)?.tab?.get(provider)?.get(fact)
 }
 
-/** The tab's fact of `provider` goes; the record goes when nothing else holds it. */
-export function dropTabFact(id: string, provider: ProviderId, fact: string): void {
+/** The tab's fact of `provider` goes, with its place in its fact's order; the value it let go of, undefined when the
+ *  tab held none. `settleAfter`: the record goes too when nothing else holds it (the one difference between the two
+ *  doors below). */
+function letGoTabFact(id: string, provider: ProviderId, fact: string, settleAfter: boolean): unknown {
   tabOrders.get(orderKey(provider, fact))?.delete(id)
   const r = records.get(id)
   const slot = r?.tab?.get(provider)
-  if (!r || !slot?.delete(fact)) return
+  if (!r || !slot || !slot.has(fact)) return undefined
+  const value = slot.get(fact)
+  slot.delete(fact)
   if (slot.size === 0) r.tab!.delete(provider)
   if (r.tab!.size === 0) r.tab = null
-  settle(r)
+  if (settleAfter) settle(r)
+  return value
+}
+
+/** The tab's fact of `provider` goes; the record goes when nothing else holds it. */
+export function dropTabFact(id: string, provider: ProviderId, fact: string): void {
+  letGoTabFact(id, provider, fact, true)
+}
+
+/** S2.7, second part: the tab's fact of `provider`, read and let go of by the
+ *  spawn under way (a launch that consumes what its respawn kept for it).
+ *  Unlike dropTabFact, the record is not settled here: between its first
+ *  lines and its adoption the spawn holds the record by its open scopes and
+ *  its key table, which settle does not count, as before the fact was the
+ *  tab's. Once adopted, the run holds the record; a launch that fails before
+ *  its part exists is settled by the failed launch's kill rows (the spawn's
+ *  claims settle only when a spawn part exists). Undefined when none. */
+export function takeTabFact(id: string, provider: ProviderId, fact: string): unknown {
+  return letGoTabFact(id, provider, fact, false)
 }
 
 /** Every tab holding `provider`'s `fact`, with its value, oldest first. */
 export function tabFacts(provider: ProviderId, fact: string): Array<[string, unknown]> {
   return [...(tabOrders.get(orderKey(provider, fact)) ?? new Map<string, Slots>()).entries()].map(([id, r]) => [id, r.tab?.get(provider)?.get(fact)])
 }
+
+// ---------------------------------------------------------------------------
+// S2.7, second part: the two logging facts of the tab (pty-manager.ts and the
+// launch bindings write them, a provider's package reads and lets go of the
+// mark through the doors it is handed).
+// ---------------------------------------------------------------------------
+
+/** The tab's run is indexed under `fact` (kept on its record), or no more (null). */
+export function setIndexed(id: string, fact: IndexedRun | null): void {
+  if (fact === null) {
+    const r = records.get(id)
+    if (!r?.indexed) return
+    r.indexed = null
+    settle(r)
+    return
+  }
+  const r = slots(id)
+  if (!r.indexed) r.indexedOrder = ++clock
+  r.indexed = fact
+}
+
+/** The tab's indexed run, or null. */
+export function indexedOf(id: string): IndexedRun | null { return records.get(id)?.indexed ?? null }
+
+/** Every tab with an indexed run, with it, in the order each was first held. */
+export function indexedSessions(): Array<[string, IndexedRun]> {
+  const held = [...records.values()].filter((r) => r.indexed !== null).sort((a, b) => a.indexedOrder - b.indexedOrder)
+  return held.map((r) => [r.id, r.indexed as IndexedRun])
+}
+
+/** The tab runs left out of the logs (kept on its record), or no more (null). */
+export function setNotIndexed(id: string, mark: NotIndexedMark | null): void {
+  if (mark === null) {
+    const r = records.get(id)
+    if (!r?.notIndexed) return
+    r.notIndexed = null
+    settle(r)
+    return
+  }
+  slots(id).notIndexed = mark
+}
+
+/** The tab's not-indexed mark, or null. */
+export function notIndexedOf(id: string): NotIndexedMark | null { return records.get(id)?.notIndexed ?? null }

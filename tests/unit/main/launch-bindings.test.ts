@@ -189,6 +189,8 @@ beforeEach(() => {
     dir.dropRun(sid, 'ended'); dir.dropSpawnClaims(sid)
     for (const fact of ['keptConversation', 'contextRollout']) dir.dropTabFact(sid, 'codex', fact)
   }
+  // S2.7, second part: the indexed run and the not-indexed mark are facts of the tab's record (the ports held them).
+  for (const sid of [SID, OTHER, CL, 'ssh1']) { dir.setIndexed(sid, null); dir.setNotIndexed(sid, null) }
 })
 
 describe('the ports', () => {
@@ -202,7 +204,7 @@ describe('the ports', () => {
 
 describe('a Codex launch binds each thing once, in the order pty-manager.ts made them', () => {
   it('its hooks, its lease, its pane and its conversation and registrations', () => {
-    ports.notIndexedSessions.set(SID, { since: 1, provider: 'codex' })
+    dir.setNotIndexed(SID, { since: 1, provider: 'codex' })
     dir.setTabFact(SID, 'codex', 'contextRollout', { path: '/other/r.jsonl', sessionsDir: '/other/sessions' }, 512)
     h.probe = (at, sid) => { seen.push([at, part(sid)?.folders]) }
     const hooks = lb.mintCodexHooks(SID, provider as never)
@@ -233,7 +235,7 @@ describe('a Codex launch binds each thing once, in the order pty-manager.ts made
     expect(ports.takenCodexLeases.has(lease)).toBe(true)
     expect(part(SID)?.telemetry).toBe(source)
     // This launch is not yet known as not indexed; the other account's rollout went.
-    expect(ports.notIndexedSessions.has(SID)).toBe(false)
+    expect(dir.notIndexedOf(SID) !== null).toBe(false)
     expect(dir.tabFact(SID, 'codex', 'contextRollout') !== undefined).toBe(false)
     // The pane types through pty-manager.ts's writer, and is current while the session's PTY is this run.
     expect(pane!.write).toBe(writePane)
@@ -287,12 +289,12 @@ describe('a Codex launch binds each thing once, in the order pty-manager.ts made
     expect(dir.tabFact(SID, 'codex', 'keptConversation')).toEqual({ uuid: ID, cwd: '/proj/run', accountId: 'acct-a' })
     expect(h.calls).toEqual([`markCodexConversationUncertain ${ID}`])
     h.calls.length = 0
-    ports.notIndexedSessions.set(SID, { since: 5, provider: 'claude' })
+    dir.setNotIndexed(SID, { since: 5, provider: 'claude' })
     telemetry!.opts.onRollout({ path: '/realm/sessions/r.jsonl', sessionsDir: '/realm/sessions' })
     expect(dir.tabFact(SID, 'codex', 'contextRollout')).toEqual({ path: '/realm/sessions/r.jsonl', sessionsDir: '/realm/sessions' })
     expect(h.calls).toEqual([`binder.noteRollout ${SID} /realm/sessions/r.jsonl`])
     h.calls.length = 0
-    ports.notIndexedSessions.set(SID, { since: 5, provider: 'codex' })
+    dir.setNotIndexed(SID, { since: 5, provider: 'codex' })
     telemetry!.opts.onRollout({ path: '/realm/sessions/r.jsonl', sessionsDir: '/realm/sessions' })
     expect(dir.tabFact(SID, 'codex', 'contextRollout')).toEqual({ path: '/realm/sessions/r.jsonl', sessionsDir: '/realm/sessions' })
     telemetry!.opts.onRollout(null)
@@ -408,22 +410,22 @@ describe('the logging run', () => {
       `noteClaudeFolder ${CL} /proj/a`, `noteClaudeTranscript ${CL} /proj/a/t/${ID}.jsonl`,
       `runStart ${CL} claude /proj/a a@example.invalid prof-1 Work`,
     ])
-    expect(ports.indexedRuns.get(CL)).toEqual({ configId: 'cfg-1', provider: 'claude' })
+    expect(dir.indexedOf(CL)).toEqual({ configId: 'cfg-1', provider: 'claude' })
   })
 
   it('an indexed Codex run: recorded under the launch\'s own provider, started, and its log binder told it is indexed', () => {
     const r = lb.bindLoggingRun({ ...base, sessionId: SID, localLaunch: { id: 'codex' }, runProvider: 'codex', codexRunProvider: true, claudeRunProvider: false, provider: 'codex' })
     expect(r.codexLocalRun).toBe(true)
     expect(h.calls.slice(3)).toEqual([`runStart ${SID} codex /proj/a undefined prof-1 Work`, `binder.startRun ${SID} true`])
-    expect(ports.indexedRuns.get(SID)).toEqual({ configId: 'cfg-1', provider: 'codex' })
+    expect(dir.indexedOf(SID)).toEqual({ configId: 'cfg-1', provider: 'codex' })
   })
 
   it('a run the switches leave out ends the run the id still had and is marked not indexed under its own assistant, from its own launch', () => {
     h.registers = false
-    ports.indexedRuns.set(SID, { provider: 'codex' })
+    dir.setIndexed(SID, { provider: 'codex' })
     const r = lb.bindLoggingRun({ ...base, sessionId: SID, runProvider: 'codex', codexRunProvider: true, claudeRunProvider: false, provider: 'codex' })
     expect(r).toEqual({ logSup: null, codexLocalRun: true })
-    expect(ports.indexedRuns.has(SID)).toBe(false)
+    expect(dir.indexedOf(SID) !== null).toBe(false)
     expect(h.calls.slice(3)).toEqual([`runEnd ${SID} exited`, `markSessionNotIndexed ${SID} codex 111`, `binder.startRun ${SID} false`])
     h.calls.length = 0
     lb.bindLoggingRun({ ...base, sessionId: CL, runProvider: 'claude', codexRunProvider: false, claudeRunProvider: true, provider: 'claude' })
@@ -460,7 +462,10 @@ describe('a session\'s end drops what its launch bound, once each, in order', ()
     part(SID)!.telemetry = source
     const other = { stop: () => h.rec('other.stop')(), recheckShared: () => h.rec('other.recheckShared')() }
     dir.spawnPartOf(OTHER, 'codex', () => ({ telemetry: other }))
-    for (const m of [ports.notIndexedSessions, ports.claudeTranscripts, ports.claudeFolders]) m.set(SID, {} as never)
+    // S2.7, second part: the transcript and the folder a run named are the Claude Code run part's, let go of by its
+    // lifecycle's unbindTelemetry (tests/unit/providers/claude/session-part.test.ts); this tab's part is the second
+    // provider's, so the ports' two maps are not this teardown's any more. The mark is a fact of the tab's record.
+    dir.setNotIndexed(SID, {} as never)
     part(SID)!.folders = ['/proj/run']
     part(SID)!.ask = true
     CODEX_LIFECYCLE.unbind(SID, lb.lifecycleCore())
@@ -470,7 +475,7 @@ describe('a session\'s end drops what its launch bound, once each, in order', ()
     h.calls.length = 0
     lb.unbindLaunchTelemetry(SID)
     expect(h.calls).toEqual([`endSessionNotIndexed ${SID} false`, 'source.stop', 'other.recheckShared', `binder.endRun ${SID}`, `forgetCodexHooks ${SID}`])
-    for (const m of [ports.notIndexedSessions, ports.claudeTranscripts, ports.claudeFolders]) expect(m.has(SID)).toBe(false)
+    expect(dir.notIndexedOf(SID) !== null).toBe(false)
     expect(part(SID)?.folders !== undefined).toBe(false)
     expect(dir.partsOf('codex').filter(([, p]) => (p as Record<string, unknown>).telemetry).map(([sid]) => sid)).toEqual([OTHER])
     h.calls.length = 0

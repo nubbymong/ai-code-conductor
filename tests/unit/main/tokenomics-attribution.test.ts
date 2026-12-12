@@ -637,11 +637,15 @@ describe('main composes the attribution beside the transcript binder (MP10)', ()
     // account switch's carry of workflow journals the path, after the binder
     // and outside its optional call, so it is not gated by logging either and
     // gates nothing before it (behaviour: carried-journals.test.ts).
+    // S2.7, second part: the route names no provider; the provider that takes
+    // the session as its own is asked through hookTranscriptTaken, and the
+    // transcript is noted by the run part the tab's id reaches (transcriptNamed),
+    // then the caller's sinks, in the same order.
     expect(code).toMatch(/import \{[^}]*\brouteHookTranscriptPath\b[^}]*\} from '\.\/pty-manager'/)
     expect(code).toMatch(/import \{[^}]*\bnoteLocalClaudeTranscript\b[^}]*\} from '\.\/sessions\/local-journal-carries'/)
     const route = /const routeTranscriptPath = \(sessionId: string, path: string\) => \{\s*routeHookTranscriptPath\(sessionId, path, \{\s*attribute: attributeTranscript,\s*bind: \(sid, p\) => \{\s*getTranscriptBinder\(\)\?\.notifyTranscriptPath\(sid, p\)\s*noteLocalClaudeTranscript\(sid, p\)\s*\},\s*\}\)\s*\}/
     expect(code).toMatch(route)
-    expect(ptyCode).toMatch(/export function routeHookTranscriptPath\([\s\S]*?\): void \{\s*if \(keptForItsTab\(sessionId\) \|\| noteCodexHookTranscript\(sessionId, transcriptPath\)\) return\s*(?:\/\/[^\n]*\n\s*)*noteClaudeTranscript\(sessionId, transcriptPath\)\s*claude\.attribute\(sessionId, transcriptPath\)\s*claude\.bind\(sessionId, transcriptPath\)\s*\}/)
+    expect(ptyCode).toMatch(/export function routeHookTranscriptPath\([\s\S]*?\): void \{\s*if \(keptForItsTab\(sessionId\) \|\| hookTranscriptTaken\(sessionId, transcriptPath\)\) return\s*(?:\/\/[^\n]*\n\s*)*transcriptNamed\(sessionId, transcriptPath\)\s*sinks\.attribute\(sessionId, transcriptPath\)\s*sinks\.bind\(sessionId, transcriptPath\)\s*\}/)
     // The hooks gateway and the statusline both feed the route.
     expect(code).toMatch(/onTranscriptPath: routeTranscriptPath/)
     expect(code).toMatch(/setTranscriptPathSink\(routeTranscriptPath\)/)

@@ -19,6 +19,7 @@ import { getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl, removeLocalSe
 import { captureClaudeAccount, forgetClaudeAccountCapture, getClaudeProfileId, getWatchedProfileId, pushAccountIdentity, startWatchingAccountIdentity, stopWatchingAccountIdentity } from '../../claude-account-identity'
 import { backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal } from '../../account-profiles'
 import { takeKey } from '../../sessions/session-directory'
+import { dropResumeTarget, keepResumeTarget, makeRunPart, namedTranscript, noteRunFolder, noteTranscript, openNotIndexedWindows, partFactsForTest, resumeTarget, takeResumeTarget, unbindRunPart } from './session-part'
 import { registerCodexReviewSession, getConductorMcpPort } from '../../conductor-mcp-server'
 import { registerCanvasUatRoot, designateCanvasWorktreeRoot, canvasRootRefusalReason, describeCanvasRootRefusal, setCanvasRootRefusal, isAppHelpFolder } from '../../canvas/canvas-store'
 
@@ -37,12 +38,13 @@ export interface ClaudeLaunchBinding {
 
 /**
  * A Claude Code launch's account capture and registrations, right after its
- * process has started: the account the session runs on and the watch on it,
- * the codex_review registration, the Agent Canvas serving root, and the
- * designated worktree.
+ * process has started: its run part (S2.7, second part: session-part.ts), the
+ * account the session runs on and the watch on it, the codex_review
+ * registration, the Agent Canvas serving root, and the designated worktree.
  */
-function bindClaudeLaunch(binding: ClaudeLaunchBinding): void {
+function bindClaudeLaunch(binding: ClaudeLaunchBinding, core: LifecycleCore): void {
   const { sessionId, resolvedProfileId, claudeCwd, resolvedCwd, designatedWorktree } = binding
+  makeRunPart(sessionId, core)
   // B3: capture identity ONLY after the spawn succeeds — if pty.spawn throws,
   // no map entry is created (no leak), and shell-only sessions never reach
   // here. resolvedProfileId is undefined when no explicit or primary profile
@@ -186,7 +188,6 @@ function registerClaudeLaunchTools(binding: Pick<ClaudeLaunchBinding, 'sessionId
  * bindClaudeLaunch's rule); and the data handler, as the Claude Code branch's.
  */
 function claudeTakeOver(b: LifecycleTakeOver, proc: pty.IPty, kept: LifecycleKeptSession, launchCwd: string, core: LifecycleCore): void {
-  const { ptySessions } = core
   const { sessionId, resolvedCwd, win } = b
   // Whether its launch got the app's status line, for the Usage page (read
   // back from the settings file that launch wrote, which the update kept).
@@ -197,13 +198,13 @@ function claudeTakeOver(b: LifecycleTakeOver, proc: pty.IPty, kept: LifecycleKep
     if (url) writeLocalSessionStatusUrl(sessionId, url)
     else removeLocalSessionStatusUrl(sessionId)
   }
-  bindClaudeLaunch({ sessionId, resolvedProfileId: kept.account ?? undefined, claudeCwd: launchCwd, resolvedCwd, designatedWorktree: isHomeOrAncestor(resolvedCwd) ? null : designatedWorktreeDir(resolvedCwd, sessionId) })
+  bindClaudeLaunch({ sessionId, resolvedProfileId: kept.account ?? undefined, claudeCwd: launchCwd, resolvedCwd, designatedWorktree: isHomeOrAncestor(resolvedCwd) ? null : designatedWorktreeDir(resolvedCwd, sessionId) }, core)
   // Its output through the one output pipeline (session-output.ts), as every
   // session's: the generation guard of every session's data (only while this
-  // terminal is the session's), the count, the Watchdog, its provider's run
-  // screen and the send.
+  // terminal is the session's: the core's current-process door, S2.7's second
+  // part), the count, the Watchdog, its provider's run screen and the send.
   const output: SessionOutputRoute = {
-    current: () => ptySessions.get(sessionId)?.ptyProcess === proc,
+    current: () => core.isCurrentProcess(sessionId, proc),
     screen: b.launch.provider.runScreen,
   }
   proc.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
@@ -212,7 +213,7 @@ function claudeTakeOver(b: LifecycleTakeOver, proc: pty.IPty, kept: LifecycleKep
 
 /** Claude Code's lifecycle object. */
 export const CLAUDE_LIFECYCLE: ProviderLifecycle<ClaudeLaunchBinding> = Object.freeze<ProviderLifecycle<ClaudeLaunchBinding>>({
-  bind: (binding: ClaudeLaunchBinding) => bindClaudeLaunch(binding),
+  bind: (binding: ClaudeLaunchBinding, core: LifecycleCore) => bindClaudeLaunch(binding, core),
   // A Claude Code session runs on the account it names or not at all; a
   // launch that names none takes the session on any.
   keptAccount: (b: LifecycleTakeOver) => (b.profileId ? { account: b.profileId } : {}),
@@ -230,7 +231,19 @@ export const CLAUDE_LIFECYCLE: ProviderLifecycle<ClaudeLaunchBinding> = Object.f
   /** The transcript it named (the conversation, by its file name) and the
    *  profile it started under. */
   describe: (sessionId, core) => {
-    const named = core.claudeTranscripts.get(sessionId)
+    const named = namedTranscript(sessionId, core)
     return { conversation: (named ? /([^\\/]+)\.jsonl$/.exec(named)?.[1] : undefined) ?? null, account: getClaudeProfileId(sessionId) ?? null }
   },
+  // S2.7, second part: its run part (session-part.ts): the folder it was launched in, the transcript it is on, its
+  // first windows when it runs not indexed, their release at the teardown's second part, and the ledger's reader.
+  noteRunFolder: (sessionId, launchCwd, core, reached) => noteRunFolder(sessionId, launchCwd, core, reached),
+  noteTranscript: (sessionId, transcriptPath, core, reached) => noteTranscript(sessionId, transcriptPath, core, reached),
+  openNotIndexedWindows: (sessionId, since, now, core) => openNotIndexedWindows(sessionId, since, now, core),
+  unbindTelemetry: (sessionId, _keptForUpdate, core) => unbindRunPart(sessionId, core),
+  // Its tab slot: the conversation a respawn captured, for the launch that follows.
+  keepResumeTarget: (sessionId, target, core) => keepResumeTarget(sessionId, target, core),
+  resumeTarget: (sessionId, core) => resumeTarget(sessionId, core),
+  dropResumeTarget: (sessionId, core) => dropResumeTarget(sessionId, core),
+  takeResumeTarget: (sessionId, core) => takeResumeTarget(sessionId, core),
+  factsForTest: (sessionId, core) => partFactsForTest(sessionId, core),
 })

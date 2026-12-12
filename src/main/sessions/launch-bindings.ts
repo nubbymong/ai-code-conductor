@@ -97,7 +97,7 @@ import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
 import { getSessionMeta } from '../session-registry'
-import { awaitedEndOf, currentRun, dropTabFact, isCurrentProcess, isLive, launchProviderOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setLaunchProvider, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, type Run } from './session-directory'
+import { awaitedEndOf, currentRun, dropTabFact, indexedOf, isCurrentProcess, isLive, launchProviderOf, notIndexedOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setIndexed, setLaunchProvider, setNotIndexed, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -114,12 +114,7 @@ export interface CodexHooks { hookFile: CodexHookFile | null; tokenMinted: boole
  *  bindings read and write, handed over once when it loads. Each is
  *  pty-manager.ts's own; this module keeps no record of its own. */
 export interface LaunchBindingPorts {
-  ptySessions: ReadonlyMap<string, { ptyProcess: pty.IPty }>
   takenCodexLeases: WeakSet<AccountLease>
-  indexedRuns: Map<string, { configId?: string; provider: ProviderId }>
-  notIndexedSessions: Map<string, { since: number; provider: ProviderId }>
-  claudeTranscripts: Pick<Map<string, string>, 'delete' | 'get'>
-  claudeFolders: Pick<Map<string, unknown>, 'delete'>
   noteGatewayToken(sessionId: string, codex: boolean): void
   dropGatewayToken(sessionId: string): void
   markCodexConversationUncertain(uuid: string): void
@@ -150,10 +145,10 @@ export interface LaunchBindingPorts {
 
 /** What the ledger asks of a store: whether it holds a key. A map, a set and a weak map all answer, and none can be written through this. */
 type Held = Pick<ReadonlySet<unknown>, 'has'>
-/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 11 and no other (a misspelt or a missing one does not compile). */
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 10 and no other (a misspelt or a missing one does not compile). */
 export interface LedgerStores {
   sshNonceBySession: Held; sshEntryNonceBySession: Held; sshFlows: Held; shellOnlyProfileHolds: Held
-  uncertainCodexConversations: Held; lastResumeTarget: Held
+  uncertainCodexConversations: Held
   sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held
 }
 
@@ -322,7 +317,7 @@ export function bindCodexPane(binding: CodexPaneBinding): ColorQueryResponder {
  * switches, or marked not indexed, and a local Codex run's log binder started.
  */
 export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
-  const { savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, indexedRuns, markSessionNotIndexed } = ports()
+  const { savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed } = ports()
   const {
     sessionId, options, localLaunch, effectiveLaunchCwd, resumeUuidForBind, resolvedProfileId, codexLaunchedAt, claudeLaunchedAt,
     runProvider, codexRunProvider, claudeRunProvider, provider,
@@ -372,9 +367,10 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
     // A run is registered only for a local launch that starts a provider
     // (shouldRegisterRun leaves out SSH sessions and terminal tabs), so it is
     // indexed under the provider this launch looked up in the registry.
-    indexedRuns.set(sessionId, { ...(options?.configId ? { configId: options.configId } : {}), provider: localLaunch?.id ?? runProvider })
+    // S2.7, second part: a fact of the tab's record in the session directory.
+    setIndexed(sessionId, { ...(options?.configId ? { configId: options.configId } : {}), provider: localLaunch?.id ?? runProvider })
   } else {
-    indexedRuns.delete(sessionId)
+    setIndexed(sessionId, null)
     try { getLogSupervisor()?.runEnd(sessionId, Date.now(), 'exited') } catch { /* best-effort */ }
     // P3.12 (X1, X3): a local session running not indexed marks the
     // conversations it is on (P3.16 M1: a Claude session as a Codex one).
@@ -722,7 +718,8 @@ export function lifecycleCore(): LifecycleCore {
   const { ledgerStores: _ledgerOnly, ...own } = ports()
   core = {
     ...own, bindCodexLease, bindCodexPane, settleServedToken,
-    partOf, spawnPartOf, partsOf, tabPartsOf, tabFact, setTabFact, dropTabFact, tabFacts, isCurrentProcess,
+    partOf, spawnPartOf, partsOf, tabPartsOf, tabFact, setTabFact, dropTabFact, takeTabFact, tabFacts, isCurrentProcess,
+    notIndexedOf, dropNotIndexed: (sessionId) => setNotIndexed(sessionId, null),
     currentAgent: (sessionId) => currentRun(sessionId)?.agent ?? null,
   }
   return core
@@ -787,6 +784,38 @@ export function contextRolloutOf(sessionId: string): { path: string; sessionsDir
 export function conversationHeldByAnother(sessionId: string, uuid: string): boolean {
   return everyLifecycle().some((lifecycle) => lifecycle.conversationHeldElsewhere?.(sessionId, uuid, lifecycleCore()) === true)
 }
+/** S2.7, second part: the folder the session's run was launched in, for the provider whose part the tab's id reaches. */
+export function runFolderNoted(sessionId: string, launchCwd: string): void {
+  const reached = partOf(sessionId)
+  if (reached) tryGetProvider(reached.id)?.lifecycle?.noteRunFolder?.(sessionId, launchCwd, lifecycleCore(), reached.part)
+}
+/** A hook, the status line or the exact resume named the transcript the session's run is on (pty-manager.ts's hook
+ *  route; every hook event of a session comes here: no array and no closure per call). */
+export function transcriptNamed(sessionId: string, transcriptPath: string): void {
+  const reached = partOf(sessionId)
+  if (reached) tryGetProvider(reached.id)?.lifecycle?.noteTranscript?.(sessionId, transcriptPath, lifecycleCore(), reached.part)
+}
+/** The session runs not indexed, as `provider` (its mark's), from `since`: the first windows that provider marks. */
+export function notIndexedWindowsOpened(sessionId: string, provider: ProviderId, since: number, now: number): void {
+  tryGetProvider(provider)?.lifecycle?.openNotIndexedWindows?.(sessionId, since, now, lifecycleCore())
+}
+/** S2.7, second part: the conversation a respawn captured before its own kill (pty-manager.ts's three moments:
+ *  kept after that kill, read and let go of by the launch that follows, let go of at a later kill's cleanup row and
+ *  by a start that asks for a new conversation), in the tab's slot of the provider that keeps one. */
+export function resumeTargetKept(sessionId: string, target: { uuid: string; cwd: string }): void {
+  for (const lifecycle of everyLifecycle()) lifecycle.keepResumeTarget?.(sessionId, target, lifecycleCore())
+}
+export function resumeTargetOf(sessionId: string): { uuid: string; cwd: string } | undefined {
+  return firstAnswer((lifecycle) => lifecycle.resumeTarget?.(sessionId, lifecycleCore()))
+}
+export function resumeTargetDropped(sessionId: string): void {
+  for (const lifecycle of everyLifecycle()) lifecycle.dropResumeTarget?.(sessionId, lifecycleCore())
+}
+export function resumeTargetTaken(sessionId: string): { uuid: string; cwd: string } | undefined {
+  let taken: { uuid: string; cwd: string } | undefined
+  for (const lifecycle of everyLifecycle()) taken = lifecycle.takeResumeTarget?.(sessionId, lifecycleCore()) ?? taken
+  return taken
+}
 /** What a not-indexed session of `provider` marks: its folders' spellings and its held rollout. */
 export function notIndexedKeysOf(sessionId: string, provider: ProviderId): { folders: readonly string[]; rollout: string | undefined } {
   return tryGetProvider(provider)?.lifecycle?.notIndexedKeys?.(sessionId, lifecycleCore()) ?? { folders: [], rollout: undefined }
@@ -806,7 +835,12 @@ export function notIndexedKeysOf(sessionId: string, provider: ProviderId): { fol
  * on a process's end, read from its end record and the tab's record: the run's
  * folder (agentRunFolders), the window closer of a killed run
  * (windowClosersOnExit, by the process) and the killed run's end a carry
- * waits for (endingRuns: the record's awaitedEnd). The ledger names no
+ * waits for (endingRuns: the record's awaitedEnd). Five more since S2.7's
+ * second part: the transcript and the folder a Claude Code run named
+ * (claudeTranscripts, claudeFolders: its run part's, read by its package's
+ * reader), the resume target a respawn kept (lastResumeTarget: its tab slot's,
+ * the same), and the tab record's two logging facts (indexedRuns,
+ * notIndexedSessions: read from the record here). The ledger names no
  * provider, so a store of the second provider's launch is answered under its
  * name with that provider's word dropped (SESSION_STORE_NAMES gives the real
  * one). A store keyed by a process, a lease or a conversation is answered over
@@ -824,8 +858,8 @@ export const SESSION_STORE_NAMES = {
   hookedLaunches: 'session-directory run.provider hooked', hooksHeard: 'session-directory run.provider hooksHeard', gatewayTokens: 'provider package gatewayTokens', resumedById: 'session-directory run.provider resumedId',
   refusedHookLogged: 'session-directory run.provider refusedLogged', lastHookRollout: 'session-directory run.provider lastHookRollout', askSessions: 'session-directory run.provider ask', endingRuns: 'session-directory awaitedEnd',
   folderSpellings: 'session-directory run.provider folders', keptConversations: 'session-directory tab keptConversation', contextRollouts: 'session-directory tab contextRollout',
-  uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'lastResumeTarget', indexedRuns: 'indexedRuns',
-  notIndexedSessions: 'notIndexedSessions', claudeTranscripts: 'claudeTranscripts', claudeFolders: 'claudeFolders',
+  uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'session-directory tab resumeTarget', indexedRuns: 'session-directory indexed',
+  notIndexedSessions: 'session-directory notIndexed', claudeTranscripts: 'session-directory run.provider transcript', claudeFolders: 'session-directory run.provider folder',
   windowClosersOnExit: 'session-directory end.closer', shellOnlyProfileHolds: 'shellOnlyProfileHolds',
   livePtySessions: 'session-directory live', sessionMeta: 'session-registry registry',
 } as const
@@ -853,6 +887,9 @@ export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly 
   facts.restartKills = restartPending(sessionId)
   facts.livePtySessions = isLive(sessionId)
   facts.sessionMeta = getSessionMeta(sessionId) !== undefined
+  // S2.7, second part: the two logging facts of the tab's record in the session directory.
+  facts.indexedRuns = indexedOf(sessionId) !== null
+  facts.notIndexedSessions = notIndexedOf(sessionId) !== null
   // S2.7: the facts a provider's run part, its tab slot and its own records hold, read by its package's own reader.
   for (const lifecycle of everyLifecycle()) {
     for (const [fact, value] of Object.entries(lifecycle.factsForTest?.(sessionId, lifecycleCore()) ?? {})) {
@@ -880,7 +917,7 @@ export function unbindLaunchProvider(sessionId: string): void {
  *  in it at every event, and removeKeptLaunchFiles removes it once it is not
  *  kept. So does its resume list's pick folder (aicc_planning#419). */
 export function unbindLaunchTelemetry(sessionId: string): void {
-  const { notIndexedSessions, claudeTranscripts, claudeFolders, endSessionNotIndexed } = ports()
+  const { endSessionNotIndexed } = ports()
   const kept = launchKeptForUpdate(sessionId)
   // S2.7: the provider's half, from the part the tab's id reaches (the run whose end this is): a hook file kept for an
   // update let go of here, so the forgetting below finds no file to remove; its folders; and its telemetry's stop,
@@ -890,11 +927,10 @@ export function unbindLaunchTelemetry(sessionId: string): void {
   const provider = reachedLifecycle(sessionId)
   const stopTelemetry = provider?.unbindTelemetry?.(sessionId, kept, lifecycleCore()) ?? null
   // P3.12 (Y1): a session ending holds no conversation while not indexed
-  // (P3.16 M1: and the Claude transcript and folder it was on are not the next
-  // launch's).
-  notIndexedSessions.delete(sessionId)
-  claudeTranscripts.delete(sessionId)
-  claudeFolders.delete(sessionId)
+  // (P3.16 M1: and the transcript and folder its run was on are not the next
+  // launch's: S2.7, second part, its run part's, let go of by its provider's
+  // unbindTelemetry above).
+  setNotIndexed(sessionId, null) // S2.7, second part: the mark is a fact of the tab's record in the session directory
   endSessionNotIndexed(sessionId, Date.now())
   stopTelemetry?.()
   // P3.12 round 1 (Q1): the Codex log binder's claim goes with the session's

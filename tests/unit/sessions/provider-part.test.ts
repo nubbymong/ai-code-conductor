@@ -146,6 +146,21 @@ describe('the tab\'s slot: bounded tab facts, one slot per provider', () => {
     expect(dir.session(id)).toBeUndefined()
   })
 
+  it('a take reads and lets go of the fact, its place in the order too, and leaves the record to the spawn that holds it; a drop settles the record', () => {
+    const id = fresh()
+    const fact = `take-${id}`
+    dir.setTabFact(id, SECOND, fact, { v: 2 }, 3)
+    expect(dir.takeTabFact(id, SECOND, fact)).toEqual({ v: 2 })
+    expect(dir.tabFact(id, SECOND, fact)).toBeUndefined()
+    expect(dir.tabFacts(SECOND, fact)).toEqual([])
+    expect(dir.session(id), 'not settled by the take').toBeDefined()
+    expect(dir.takeTabFact(id, SECOND, fact), 'taken once').toBeUndefined()
+    dir.setTabFact(id, SECOND, fact, 'again', 3)
+    dir.dropTabFact(id, SECOND, fact)
+    expect(dir.tabFacts(SECOND, fact)).toEqual([])
+    expect(dir.session(id), 'a drop of the last fact settles the record').toBeUndefined()
+  })
+
   it('past its bound the oldest goes; set again, a tab is the newest; each fact\'s order is its own', () => {
     const fact = `bound-${fresh()}`
     const other = `${fact}-other`

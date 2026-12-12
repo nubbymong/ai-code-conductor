@@ -115,25 +115,23 @@ describe('the run: adopt, current, replaced, dropped', () => {
     dir.dropRun(id, 'ended')
   })
 
-  it('runs, running ids and the read-only view by id agree', () => {
+  // S2.7, second part: the read-only view by id (runsById) is gone with its last readers (each asks isCurrentProcess);
+  // the current run by id is currentRun's, and each process's is isCurrentProcess's.
+  it('runs, running ids and the current run by id agree', () => {
     const ids = [fresh(), fresh()]
     const made = ids.map((id, i) => dir.adoptRun(id, { ptyProcess: proc(40 + i), window: win, agent: null, appStartedCli: false }))
     for (const [i, id] of ids.entries()) {
       expect(dir.currentRuns()).toContain(made[i])
       expect(dir.runningIds()).toContain(id)
-      expect(dir.runsById.get(id)).toBe(made[i])
-      expect(dir.runsById.has(id)).toBe(true)
-      expect(dir.runsById.get(id)?.ptyProcess).toBe(made[i].ptyProcess)
+      expect(dir.currentRun(id)).toBe(made[i])
+      expect(dir.isCurrentProcess(id, made[i].ptyProcess)).toBe(true)
     }
-    expect(dir.runsById.size).toBe(dir.currentRuns().length)
-    expect([...dir.runsById.keys()]).toEqual(dir.runningIds())
-    expect([...dir.runsById.values()]).toEqual(dir.currentRuns())
-    expect([...dir.runsById].map(([id]) => id)).toEqual(dir.runningIds())
-    const seen: string[] = []
-    dir.runsById.forEach((_run, id) => { seen.push(id) })
-    expect(seen).toEqual(dir.runningIds())
+    expect(dir.currentRuns().map((run) => run.session.id)).toEqual(dir.runningIds())
     for (const id of ids) dir.dropRun(id, 'ending')
-    for (const id of ids) expect(dir.runsById.get(id)).toBeUndefined()
+    for (const [i, id] of ids.entries()) {
+      expect(dir.currentRun(id)).toBeNull()
+      expect(dir.isCurrentProcess(id, made[i].ptyProcess)).toBe(false)
+    }
   })
 })
 
@@ -151,7 +149,7 @@ describe('the order runs and pending starts are listed in: the old maps\' own', 
     dir.dropRun(a, 'ending')
     adopt(a)
     expect(only([a, b, c], dir.runningIds()), 'dropped, then adopted').toEqual([b, c, a])
-    expect(only([a, b, c], [...dir.runsById.keys()])).toEqual([b, c, a])
+    expect(only([a, b, c], dir.currentRuns().map((run) => run.session.id))).toEqual([b, c, a])
     for (const id of [a, b, c]) dir.dropRun(id, 'ended')
   })
 

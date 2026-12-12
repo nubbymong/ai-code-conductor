@@ -111,13 +111,19 @@ beforeEach(() => {
   h.folderRemover = true
   ports = makePorts()
   lb.setLaunchBindingPorts(ports as unknown as Ports)
-  for (const sid of [KEPT, ENDED]) { dir.dropSpawnClaims(sid); dir.dropTabFact(sid, 'codex', 'keptConversation') }
+  for (const sid of [KEPT, ENDED, CL]) { dir.dropSpawnClaims(sid); dir.dropTabFact(sid, 'codex', 'keptConversation') }
   // The session helper's answer: only KEPT is kept by an update now.
   seam.setKeptLaunchCheck((sid) => sid === KEPT)
 })
 afterEach(() => {
   seam.setKeptLaunchCheck(null)
 })
+
+/** S2.7, second part: the transcript a Claude Code run named is its run part's (the ports held it before). */
+function claudeNamed(sid: string, transcript: string): void {
+  dir.spawnPartOf(sid, 'claude', () => ({ transcript: null, folder: null }))
+  ;(dir.partOf(sid)!.part as Record<string, unknown>).transcript = transcript
+}
 
 /** A Codex launch's hook file and telemetry, as its bindings hold them. */
 function launched(sid: string): void {
@@ -194,7 +200,7 @@ describe('what the release records of a kept session (describeLaunch)', () => {
   })
 
   it('a Claude Code session: the conversation its transcript\'s name gives, and the profile it started under; none for the default account', () => {
-    ports.claudeTranscripts.set(CL, `/home/u/.claude/projects/p/${ID2}.jsonl`)
+    claudeNamed(CL, `/home/u/.claude/projects/p/${ID2}.jsonl`)
     h.profiles[CL] = 'profile-abcd1234-0a1b2c'
     expect(lb.describeLaunch(CL)).toEqual({ conversation: ID2, account: 'profile-abcd1234-0a1b2c', hookFolder: null })
     delete h.profiles[CL]
@@ -203,7 +209,7 @@ describe('what the release records of a kept session (describeLaunch)', () => {
 
   it('a session that has not started a conversation yet, or names a file that is not one: none', () => {
     expect(lb.describeLaunch(CL)).toEqual({ conversation: null, account: null, hookFolder: null })
-    ports.claudeTranscripts.set(CL, '/home/u/.claude/projects/p/notes.jsonl')
+    claudeNamed(CL, '/home/u/.claude/projects/p/notes.jsonl')
     expect(lb.describeLaunch(CL).conversation).toBeNull()
   })
 

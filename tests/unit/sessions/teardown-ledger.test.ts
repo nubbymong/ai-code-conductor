@@ -345,7 +345,7 @@ const holeAt = (kind: string, ending: string, point: string, fact: Fact): Hole |
 
 /** Facts no kind of part 1 holds at an ending, each with why (the acquisition guard). */
 const NOT_HELD: Partial<Record<Fact, string>> = {
-  lastResumeTarget: 'consumed by the Claude Code launch that follows its capture (pty-manager.ts getLastResumeTarget at the launch); never held at an ending of part 1\'s kinds',
+  lastResumeTarget: 'consumed by the Claude Code launch that follows its capture (pty-manager.ts takeLastResumeTarget at the launch); never held at an ending of part 1\'s kinds',
 }
 
 type Snap = Record<Fact, boolean | null>
@@ -1039,7 +1039,10 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
   // (session-directory.ts ProcessEnd).
   // 16 since S2.7.1: the second provider's ten run facts are its run part's (session-directory.ts Run.provider), its
   // gateway token mark its package's, and its kept conversation and context rollout the tab's slot (Slots.tab).
-  const RATCHET = 16
+  // 11 since S2.7.2: the Claude Code transcript and folder are its run part's, the resume target a respawn kept its tab
+  // slot's, and the indexed run and the not-indexed mark two facts of the tab's record (session-directory.ts Slots).
+  // Left: the eight SSH stores, the uncertain conversations, the taken leases and the shell-only profile holds.
+  const RATCHET = 11
   const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'pty-manager.ts'), 'utf8')
   const stores = moduleStores(source)
 

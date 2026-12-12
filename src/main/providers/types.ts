@@ -682,6 +682,12 @@ export interface LocalLaunchHooks { hookFile: { hookFile: string; dispose(): voi
 export const KEPT_CODEX_CONVERSATIONS_MAX = 512
 export const CODEX_CONTEXT_ROLLOUTS_MAX = 512
 
+/** S2.7, second part: the bound of the transcript and the projects folder
+ *  Claude Code's run part keeps (providers/claude/session-part.ts), each
+ *  field the oldest run's first past it. pty-manager.ts exports it under its
+ *  name. */
+export const CLAUDE_TRANSCRIPTS_MAX = 512
+
 /** S2.7: a run's provider part as the doors hand it (sessions/session-directory.ts RunPart). */
 export interface LifecycleRunPart { readonly id: ProviderId; readonly part: unknown }
 
@@ -692,9 +698,6 @@ export interface LifecycleRunPart { readonly id: ProviderId; readonly part: unkn
  *  move with the local cutover. Handed to the object, never imported by it,
  *  so no package reaches pty-manager.ts or the launch bindings. */
 export interface LifecycleCore {
-  readonly ptySessions: ReadonlyMap<string, { ptyProcess: IPty }>
-  readonly notIndexedSessions: Map<string, { since: number; provider: ProviderId }>
-  readonly claudeTranscripts: Pick<Map<string, string>, 'delete' | 'get'>
   noteGatewayToken(sessionId: string, codex: boolean): void
   dropGatewayToken(sessionId: string): void
   markCodexConversationUncertain(uuid: string): void
@@ -720,6 +723,12 @@ export interface LifecycleCore {
   tabFact(sessionId: string, provider: ProviderId, fact: string): unknown
   setTabFact(sessionId: string, provider: ProviderId, fact: string, value: unknown, max: number): void
   dropTabFact(sessionId: string, provider: ProviderId, fact: string): void
+  /** S2.7, second part: read and let go of by the spawn under way, which still holds the tab's record. */
+  takeTabFact(sessionId: string, provider: ProviderId, fact: string): unknown
+  /** S2.7, second part: the tab runs left out of the logs since `since`, as `provider` (a fact of its record), or null. */
+  notIndexedOf(sessionId: string): { readonly since: number; readonly provider: ProviderId } | null
+  /** S2.7, second part: the tab's launch is not yet known as not indexed (the mark goes). */
+  dropNotIndexed(sessionId: string): void
   tabFacts(provider: ProviderId, fact: string): Array<[string, unknown]>
   /** S2.7: whether `proc` is the tab's current run: false before its adoption, once it is ending, and for another tab's. */
   isCurrentProcess(sessionId: string, proc: IPty): boolean
@@ -768,7 +777,7 @@ export interface LocalLaunchStarted {
  *  moved here unchanged, its spawn included), so it owes what the PTY
  *  manager's own branches do for a session: the terminal started through
  *  `core.spawnAgentPty`; its data sent to the window on `pty:data:<session id>`
- *  only while `core.ptySessions` holds this terminal for the session, counted
+ *  only while this terminal is the session's (`core.isCurrentProcess`), counted
  *  by the PTY integrity monitor and fed to the Watchdog first; what its run
  *  needs bound (its lifecycle object's `bind`); and, for a launch it refuses
  *  or that fails, a throw having started nothing, or having ended what it
@@ -896,6 +905,27 @@ export interface ProviderLifecycle<Bind = unknown> {
   conversationHeldElsewhere?(sessionId: string, uuid: string, core: LifecycleCore): boolean
   /** What a not-indexed session of this provider marks from the moment it is not indexed: its folders' spellings and its held rollout. */
   notIndexedKeys?(sessionId: string, core: LifecycleCore): { folders: readonly string[]; rollout: string | undefined }
+  // S2.7, second part: what the launch bindings and pty-manager.ts's hook route hand the run part of a provider that
+  // keeps its transcript by the folder its run was launched in.
+  /** The folder the session's run was launched in (after its adoption, at its logging run's binding). `reached`: this
+   *  provider's own run part, when the door that called already found it by the tab's id (read by the member itself
+   *  when omitted). */
+  noteRunFolder?(sessionId: string, launchCwd: string, core: LifecycleCore, reached?: unknown): void
+  /** A hook, the status line or the exact resume named the transcript the session's run is on. `reached`: as for
+   *  noteRunFolder (every hook event of a session comes here: one lookup of the part, not two). */
+  noteTranscript?(sessionId: string, transcriptPath: string, core: LifecycleCore, reached?: unknown): void
+  /** The session runs not indexed, as this provider, from `since`: the first windows it marks, written at once. */
+  openNotIndexedWindows?(sessionId: string, since: number, now: number, core: LifecycleCore): void
+  // S2.7, second part: the conversation a respawn of the tab captured before its own kill, kept in the tab's slot of a
+  // provider that resumes one (only its spawn's capture can read one), for the launch that follows.
+  /** A respawn captured it: kept for the launch that follows. */
+  keepResumeTarget?(sessionId: string, target: { uuid: string; cwd: string }, core: LifecycleCore): void
+  /** The one kept for the tab's next launch, if any. */
+  resumeTarget?(sessionId: string, core: LifecycleCore): { uuid: string; cwd: string } | undefined
+  /** It goes: at the kill's cleanup row, or for a start that asks for a new conversation. */
+  dropResumeTarget?(sessionId: string, core: LifecycleCore): void
+  /** The launch that follows read it and lets go of it, the record its spawn holds kept. */
+  takeResumeTarget?(sessionId: string, core: LifecycleCore): { uuid: string; cwd: string } | undefined
   /** The teardown ledger's reader: each of its facts the provider keeps, by the ledger's name. */
   factsForTest?(sessionId: string, core: LifecycleCore): Record<string, boolean>
 }
