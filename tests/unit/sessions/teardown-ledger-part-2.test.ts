@@ -37,7 +37,7 @@
  *    and the Restart's kept resume target (keptByRestart).
  *
  * Expectations are written by lifetime class, never recorded. A hole is an
- * exception row carrying its id (H1, H2, H9, H10; S2.6 flipped H7); an exception with no id
+ * exception row carrying its id (H1, H2, H10; S2.6 flipped H7 and H9); an exception with no id
  * fails. A fact the reader cannot answer fails. A row asserted through a
  * stand-in (a spy, a fake's count, the stand-in per-session file writer) is
  * counted as proved by a call; the file prints both counts and claims neither
@@ -480,8 +480,6 @@ const HOLES: Hole[] = [
   // H2 (part 1's): at the grace the killed process is gone, and nothing ends the session there.
   ...END_FACTS.map((fact): Hole => ({ id: 'H2', fact, kinds: /./, endings: /^P7\.[23]$/, point: /^graced$/, why: 'the exit was never reported, and nothing ends the session at the grace (plan 1.5 H2)' })),
   { id: 'H10', fact: 'agentRunFolders', kinds: /./, endings: /^P7\.[23]$/, point: /^graced$/, why: 'a killed agent run\'s folder entry has no grace (part 1)' },
-  // H9: the capture slot is never cleared in production; S2.6 makes it a session-end row.
-  { id: 'H9', fact: 'canvas lastCaptureAt', kinds: /./, endings: /./, point: /./, why: 'canvas-evidence.ts lastCaptureAt is cleared only by the test reset (plan 1.5 H9)' },
   // H1: a Switch to another kind; the old run's exit is stale, so what the old kind took and the new one does not take again
   // stays until the tab's session ends. S2.6 moves these to "process gone, keyed"; the row flips then.
   ...['identity bySession', 'identity profileBySession', 'identity watched', 'gateway secrets', 'settings file', 'mcp config file', 'status address file'].map((fact): Hole => ({ id: 'H1', fact, kinds: /Claude Code/, endings: /^P4\.1x$/, point: /^stale$/, why: 'a stale exit releases nothing; the next run, another kind, does not take the account capture again (plan 1.5 H1)' })),

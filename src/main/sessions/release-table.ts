@@ -190,6 +190,8 @@ export const RELEASE_ROWS = [
   { row: 'canvasLink', block: 'session-end-tail' },
   /** The session's last effort level (S2.6, H7): a session that ends mid-turn never sends the Stop that cleared it. */
   { row: 'effort', block: 'session-end-tail' },
+  /** The session's last canvas capture time (S2.6, H9): its rate limit, never let go of before. */
+  { row: 'captureTime', block: 'session-end-tail' },
   /** What the session scope holds (nothing yet: S2.9's acquire sites add to it); a new one opens with the next run. */
   { row: 'sessionScope', block: 'session-end-tail' },
   /** The tab is told, last and once, through the window of the spawn that started the run (skipped when it is gone). */

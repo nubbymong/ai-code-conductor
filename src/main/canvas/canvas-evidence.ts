@@ -230,6 +230,12 @@ export const EVIDENCE_CAPTURE_MIN_INTERVAL_MS = 500
 
 const lastCaptureAt = new Map<string, number>()
 
+/** Plan S2.6, H9: the session's end lets go of its last capture time (a
+ *  session-end row of the release table, pty-manager.ts). */
+export function forgetCaptureSlot(sessionId: string): void {
+  lastCaptureAt.delete(sessionId)
+}
+
 /** True when this session may capture NOW; records the attempt when it may. */
 export function claimCaptureSlot(sessionId: string, now = Date.now()): boolean {
   const previous = lastCaptureAt.get(sessionId)

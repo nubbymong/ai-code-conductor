@@ -69,6 +69,7 @@ import { claudeDirectStart, claudeShellLine, claudeStartWay } from './claude-dir
 import { dispatchSSHStatuslineUpdate, cleanupStatusFile } from './statusline-watcher'
 import { forgetSession } from './background-context'
 import { forgetSessionEffort } from './effort-tracker'
+import { forgetCaptureSlot } from './canvas/canvas-evidence'
 import { getGateway } from './hooks'
 import { injectHooks } from './hooks/session-hooks-writer'
 import { writeLocalSessionSettings, writeLocalSessionMcpConfig } from './hooks/per-session-settings'
@@ -6912,6 +6913,7 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   vision: ({ id }) => { try { teardownVisionSession(id) } catch { /* best-effort */ } },
   canvasLink: ({ id }) => forgetSessionForCanvas(id),
   effort: ({ id }) => forgetSessionEffort(id),
+  captureTime: ({ id }) => forgetCaptureSlot(id),
   sessionScope: ({ id }) => releaseSessionScope(id),
   exitNotice: ({ id, run, exitCode }) => {
     if (run.window.isDestroyed()) {

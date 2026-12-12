@@ -222,3 +222,37 @@ describe('H7: the effort entry goes at the session\'s end, not only at a Stop', 
     expect(effortHeldForTest(id), 'a stale exit ends no session').toBe(true)
   })
 })
+
+describe('H9: the capture time goes at the session\'s end', () => {
+  for (const kind of Object.keys(KINDS) as Kind[]) {
+    it(`${kind}: a session that captured lets go of its capture time at its end (its own exit)`, async () => {
+      const id = sid(`h9-exit-${kind}`)
+      const run = await start(id, kind)
+      expect(claimCaptureSlot(id), 'a first capture is allowed').toBe(true)
+      expect(captureSlotHeldForTest(id), 'held while the session runs').toBe(true)
+      run.exit(0)
+      expect(captureSlotHeldForTest(id), 'gone at the session\'s end').toBe(false)
+    })
+
+    it(`${kind}: a close keeps it until the session's end (its exit), then lets go of it`, async () => {
+      const id = sid(`h9-close-${kind}`)
+      const run = await start(id, kind)
+      claimCaptureSlot(id)
+      killPty(id, { reason: 'close' })
+      expect(captureSlotHeldForTest(id), 'a kill is not the session\'s end').toBe(true)
+      run.exit(0)
+      expect(captureSlotHeldForTest(id)).toBe(false)
+    })
+  }
+
+  it('a Restart\'s stale exit keeps the new run\'s capture time (its rate limit still holds)', async () => {
+    const id = sid('h9-stale')
+    const old = await start(id)
+    killPty(id, { reason: 'restart' })
+    await start(id)
+    claimCaptureSlot(id)
+    old.exit(0)
+    expect(captureSlotHeldForTest(id), 'a stale exit ends no session').toBe(true)
+    expect(claimCaptureSlot(id), 'and a second capture at once is still refused').toBe(false)
+  })
+})
