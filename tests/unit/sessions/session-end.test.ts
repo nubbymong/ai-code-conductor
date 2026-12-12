@@ -1,4 +1,4 @@
-// The session's end (T5; planning #307 phase 3, plan S2.5.2): pty-manager.ts's
+// The session's end (T5; plan S2.5.2): pty-manager.ts's
 // finishSession, now the session-end rows of the release table
 // (src/main/sessions/release-table.ts), walked in finishSession's order with the cleanup
 // rows walked again at T3's place, and the tab told last and once.

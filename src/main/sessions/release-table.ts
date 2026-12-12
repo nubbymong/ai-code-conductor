@@ -1,5 +1,5 @@
 /**
- * The release table (planning #307 phase 3; plans S2.5.1 and S2.5.2): what
+ * The release table (plans S2.5.1 and S2.5.2): what
  * ending a run, a process, a session and a tab lets go of, as named rows in
  * ONE ordered table.
  *

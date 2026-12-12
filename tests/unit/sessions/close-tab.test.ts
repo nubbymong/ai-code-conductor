@@ -1,4 +1,4 @@
-// The tab's close (planning #307 phase 3; plan S2.5.2): src/main/sessions/close-tab.ts.
+// The tab's close (plan S2.5.2): src/main/sessions/close-tab.ts.
 //
 // closeTab is today's killPty with `close`, then the tab scope's rows: the same rows, in
 // the same order, for every kind of tab (each row the run's end is handed is recorded

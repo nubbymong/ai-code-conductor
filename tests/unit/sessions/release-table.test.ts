@@ -1,4 +1,4 @@
-// The release table (planning #307 phase 3; plans S2.5.1 and S2.5.2): src/main/sessions/release-table.ts.
+// The release table (plans S2.5.1 and S2.5.2): src/main/sessions/release-table.ts.
 //
 // The table copies the order the teardown made its calls in before it existed
 // (pty-manager.ts at c2aef4ea5: endLiveRun's head, the kill, cleanupSessionResources,

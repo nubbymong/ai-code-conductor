@@ -1,5 +1,5 @@
 /**
- * The tab's close (planning #307 phase 3; plan S2.5.2): the tab-close rows of
+ * The tab's close (plan S2.5.2): the tab-close rows of
  * the release table (release-table.ts), walked once: the end of the tab's run
  * as a close (pty-manager.ts's killPty with `close`: the Restart mark taken, a
  * pending start cancelled with its parked end, then endRun), then what the tab

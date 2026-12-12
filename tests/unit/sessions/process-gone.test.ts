@@ -1,4 +1,4 @@
-// The process-gone point (planning #307 phase 3; plan S2.5.2).
+// The process-gone point (plan S2.5.2).
 //
 // Before S2.5.2 up to six listeners sat on one process's exit, each added by a
 // different function at a different time (the agent run's folder at its spawn, the
