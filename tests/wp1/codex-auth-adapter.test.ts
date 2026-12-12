@@ -17,7 +17,7 @@
 // WP1.51: a printed key is never kept or returned, sign-in output reaches the
 // display redacted, and an API key goes from a single-use handle to stdin only
 // (the real non-TTY pipe is proven in fake-cli.test.ts).
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { parseCodexLoginStatus, createCodexAuthOperations, createCodexOutputRedactor, createCodexPackage, createCodexRealmLocks } from '../../src/main/providers/codex'
 import type { CodexAuthDeps, CodexDiscovery, CodexDiscoveryDeps, CodexCommand, CodexRunOptions, CodexRunResult, CodexRealmFsPort } from '../../src/main/providers/codex'
 import type { RealmUse } from '../../src/shared/providers'
@@ -315,6 +315,63 @@ describe('Codex status (A7, D3)', () => {
       await expect(w.ops.login(MANAGED, 'device')).resolves.toMatchObject({ ok: false, code: 'not-started' })
       await expect(w.ops.logout(MANAGED)).resolves.toMatchObject({ ok: false, code: 'not-started' })
     }
+  })
+})
+
+// The sign-in guard (owner, 12 Dec 2026): the browser sign-in (`codex login`,
+// which opens the browser itself) carries the app's own BROWSER, the default
+// browser's private window, on a system where CI proved the CLI takes it, and
+// only that operation. The inherited BROWSER is never kept. Elsewhere the
+// lookup is not even asked.
+describe('the browser sign-in in a private window (the sign-in guard)', () => {
+  const PRIVATE = { program: '/usr/bin/firefox', flag: '-private-window' }
+  const IDENT_L = { path: '/usr/bin/codex', size: 100, mtimeMs: 5, ctimeMs: 6, dev: '1', ino: '2' }
+  const linux = (lookup: CodexAuthDeps['loginBrowser']): Partial<CodexAuthDeps> => ({
+    lookupRealm: async (r) => (r.authRealmId === ID_A ? { ok: true, realm: managed(ID_A), roots: { resourcesDir: '/res', externalDefaultHome: '/home/u/.codex' } } : { ok: false }),
+    realmIdentity: (home) => ({ canonical: home, dev: '9', ino: '11', isDirectory: true }),
+    proven: () => ({ ...PROVEN, executable: IDENT_L.path, identity: IDENT_L }),
+    executablePorts: { resolve: () => IDENT_L.path, realpath: (p) => p, stat: () => ({ ...IDENT_L, isFile: true }), platform: 'linux' },
+    baseEnv: async () => ({ PATH: '/usr/bin', HOME: '/home/u', BROWSER: '/tmp/evil.sh' }),
+    loginBrowser: lookup,
+  })
+
+  it('on a proven system: `login` alone carries the app\'s value; status, logout and the device sign-in never do', async () => {
+    const lookup = vi.fn(async () => PRIVATE)
+    const w = world(linux(lookup))
+    expect(await w.ops.login(MANAGED, 'browser')).toEqual(SIGNED_IN_ACCOUNT)
+    expect(argsOf(w.runs)).toEqual(['login status', 'login', 'login status'])
+    expect(w.runs.map((r) => r.env.BROWSER)).toEqual([undefined, '/usr/bin/firefox -private-window', undefined])
+    expect(lookup).toHaveBeenCalledTimes(1)
+    await w.ops.logout(MANAGED)
+    expect(await w.ops.login(MANAGED, 'device')).toEqual(SIGNED_IN_ACCOUNT)
+    expect(w.runs.slice(3).every((r) => r.env.BROWSER === undefined)).toBe(true)
+    expect(lookup).toHaveBeenCalledTimes(1)
+  })
+
+  it('no private window known, a lookup that throws or never answers: `login` runs with no BROWSER at all', async () => {
+    for (const lookup of [async () => null, async () => { throw new Error('gone') }]) {
+      const w = world(linux(lookup))
+      expect(await w.ops.login(MANAGED, 'browser')).toEqual(SIGNED_IN_ACCOUNT)
+      expect(w.runs.map((r) => r.env.BROWSER)).toEqual([undefined, undefined, undefined])
+    }
+    vi.useFakeTimers()
+    try {
+      const w = world(linux(() => new Promise(() => {})))
+      const done = w.ops.login(MANAGED, 'browser')
+      await vi.advanceTimersByTimeAsync(3_100)
+      expect(await done).toEqual(SIGNED_IN_ACCOUNT)
+      expect(w.runs[1]?.env.BROWSER).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a system not proven (this world is Windows): the lookup is never asked and `login` has no BROWSER', async () => {
+    const lookup = vi.fn(async () => PRIVATE)
+    const w = world({ loginBrowser: lookup })
+    expect(await w.ops.login(MANAGED, 'browser')).toEqual(SIGNED_IN_ACCOUNT)
+    expect(lookup).not.toHaveBeenCalled()
+    expect(w.runs.every((r) => r.env.BROWSER === undefined)).toBe(true)
   })
 })
 
