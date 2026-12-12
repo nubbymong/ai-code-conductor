@@ -55,8 +55,8 @@ change, no adoption or migration surface.
    session's end each runs by id as before, skipped only for a key a newer run holds
    (session-directory.ts:588 `keyHeldByNewer`). When an older run's process is gone and its
    session goes on, the keys still its own are let go of by the release its claim gave
-   (process-gone.ts:143 `letGoOfRunKeys`): at a stale exit (pty-manager.ts:6714) and when the
-   start its exit was parked on lands (:6669). The third owner is never in the key table and
+   (process-gone.ts:160 `letGoOfRunKeys`): at a stale exit (pty-manager.ts:6721) and when the
+   start its exit was parked on lands (:6672, with the later parked exits' runs). The third owner is never in the key table and
    its doors go first, unchanged: a served session's token (launch-bindings.ts:652
    `releaseRunToken`) and files kept for an update (:659 `releaseRunFiles`). Vision, the
    canvas link, a pending name, the Services record and review usage stay at the session's
@@ -65,7 +65,7 @@ change, no adoption or migration surface.
    Ledger part 2: the H1 exception rows at P4.1x removed (seven facts and the binder's run);
    a Switch to a terminal now asserts each keyed fact let go of at the stale exit.
 
-`pty-manager.ts`: 7180 lines at 2124da521, 7190 now (review round 1 below). The module-store ratchet
+`pty-manager.ts`: 7180 lines at 2124da521, 7207 now (review rounds 1 and 2 below). The module-store ratchet
 (teardown-ledger.test.ts `RATCHET`): 29 before, 29 after (no store added or moved).
 
 ### H3 is a behaviour change
@@ -123,9 +123,9 @@ process-gone.test.ts changed for H2 and H3 only (named above).
    on this computer Restarted as a terminal letting go of its keys, H3 for all six). A helper
    tab on this computer holds the keys a launch here holds; one on another machine holds none.
    The part 2 comment and NOT_DRIVEN reason no longer call H1 open. 0c372ab81. A second stale
-   exit a pending start does not keep now lets go of its keys too (pty-manager.ts:6716,
-   d7f2fa1e6; it leaked them before; session-end.test.ts's pin of that exit reads the releases,
-   4e91e3cab).
+   exit a pending start does not keep lets go of its keys too (it leaked them before:
+   d7f2fa1e6; session-end.test.ts's pin of that exit reads the releases, 4e91e3cab); round 2
+   below moved that release from the exit to the landing or the parked end.
 5. MINOR, H1: a spawn that failed before its adoption left its claims and its spawn identity
    in the key table. `dropSpawnClaims` (session-directory.ts:591) runs first in the three
    catches around the spawn (pty-manager.ts:2382, :2463, :2496). da5f371a3. Test: holes.test.ts,
@@ -163,6 +163,48 @@ and P4.1 cells and the guard); no release at a stale exit (7, second-as-terminal
 2, both helper H1 tests); no H3 catch (29, all ssh and second cases among them; 6, every
 helper H3 case); no `runGone` before an exit is heard (4, the exit-listener record checks);
 the sync dropped from the watch's release (4, the drift guard among them).
+
+### Review round 2 (recheck, verdict FINDINGS: three NITs; each fixed in a commit on top of 12749df5a)
+
+1. NIT, H1: round 1's release of a second parked exit's keys (d7f2fa1e6) ran while the newer
+   start was still pending, before it had claimed anything. The launch files' release ends in
+   `forgetSessionTokenFiles(id)`, which works by the tab's id: a pending local Claude Code
+   start that had set aside its token blanks in `pty:spawn` had them given back and its
+   "started without" mark cleared by the older run's exit. Benign (the start sets aside again
+   or takes a blank at its write, and with none it throws not-ready as before), but the one
+   place in the lane where an older run's release came before the newer run's claims. The
+   later exits now ride on the parked end (`ParkedEnd.later`, session-directory.ts:191;
+   pty-manager.ts:6717): nothing is let go of while the start is pending. When it lands, the
+   later runs' keys go with the first's (`letGoOfParkedKeys`, :6944, called at :6672, after the
+   new run's claims). When it does not (a cancel, an abandon, a failed spawn, a destroyed
+   window), they go just before that end's rows (`finishParkedEnd`, :6951: all seven callers
+   that ended a parked session go through it), so a key the later run took again is not read
+   as a newer holder's by the end's rows. The comment that called the first parked run the
+   older one is corrected: either may be. c39d7b410. Tests: holes.test.ts H1 (a later exit
+   gives nothing back by the tab's id and releases nothing while pending; the landing; the
+   abandon, later keys then the end's rows; the newer run parked first and the older one the
+   later exit) and session-end.test.ts's pin; 3 red without the fix.
+2. NIT, H2: the never-ending line named every key in the tab's key table; for a stale run
+   (a Restart's old process with a newer run current) those are the newer run's, and it said
+   the session's end waited on it. It now names the keys of the run's own identity
+   (`keysHeldBy`, session-directory.ts:612), names the scope only when this run's exit would be
+   the session's end (no newer run, no pending start: process-gone.ts:147), and otherwise says
+   the tab goes on and the exit is a stale one. Diagnostics only. 90d0222e3. Tests: holes.test.ts
+   H2, an agent and a terminal Restart; 2 red without the fix, and a mutant that reads the
+   tab's whole table again fails the agent case alone.
+3. NIT, H2: `exited()`'s try/finally (the run leaves `ending` even when the walk throws) was
+   pinned by nothing. R1 makes a throw from a real row unreachable (each row has its own try),
+   so process-gone-walk.test.ts pins it with the walk stubbed to throw: the error reaches the
+   caller, the run has left `ending`, its `ended` is true, its record is gone. Red with the
+   finally removed. A second case drives the real walk with a session's end that throws and
+   pins R1's reach. 567c70e70.
+
+No source of a changelog line changed: the three NITs change what is let go of only between a
+later exit and its parked end (invisible to a user) and a log line. The changelog lines below
+stand as written.
+
+Proof of this round: the sessions suite and the WP1 gate are in the lane's report with the CI
+run on the final tip.
 
 ### Changelog lines for the cut
 
