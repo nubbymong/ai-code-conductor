@@ -37,11 +37,14 @@ const h = vi.hoisted(() => ({
   warns: [] as string[],
   claudeSinks: [] as string[],
   removedFolders: [] as string[],
+  /** Called inside the PTY's spawn: after the launch made its part, before the adoption. */
+  midStart: null as null | (() => void),
 }))
 
 vi.mock('node-pty', () => ({
   spawn: (cmd: string) => {
     if (h.failSpawn) throw new Error('File not found: ' + cmd)
+    h.midStart?.()
     const p: FakePty = { cmd, exit: [], kill: vi.fn() }
     h.ptys.push(p)
     return {
@@ -149,7 +152,7 @@ vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => nul
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => null }))
 
 const pm = await import('../../../src/main/pty-manager')
-const { spawnPty, killPty, routeHookTranscriptPath } = pm
+const { spawnPty, killPty, routeHookTranscriptPath, beginSpawnPreparation } = pm
 const dir = await import('../../../src/main/sessions/session-directory')
 const { setKeptTakeOver } = await import('../../../src/main/sessions/kept-launches')
 const lb = await import('../../../src/main/sessions/launch-bindings')
@@ -188,7 +191,7 @@ function keptPty() {
 
 beforeEach(() => {
   h.ptys = []; h.built = []; h.sources = []; h.registered = []; h.unregistered = []; h.disposed = []
-  h.hooksInstalled = true; h.exactResult = null; h.failBuild = false; h.failSpawn = false; h.failReview = false; h.warns = []; h.claudeSinks = []; h.removedFolders = []
+  h.hooksInstalled = true; h.exactResult = null; h.failBuild = false; h.failSpawn = false; h.failReview = false; h.warns = []; h.claudeSinks = []; h.removedFolders = []; h.midStart = null
   setKeptTakeOver(null)
 })
 
@@ -294,5 +297,96 @@ describe('a take-over on a spawn whose part is another provider\'s', () => {
     expect(h.unregistered, 'its token given back').toContain(sid)
     expect(holdsToken(sid), 'no token mark left').toBe(false)
     expect(h.removedFolders, 'its folder goes, as a file not written again').toContain('/kept/second-hooks')
+  })
+})
+
+// Review round 1 (MINOR, plan Q7): the part rides in the record's spawn slot from its making to the adoption (no holder
+// exists at every spawn's identity: S2.6 gives one lazily). In that stretch the launch's own unwinds reach it by the
+// tab's id, as the maps by the tab's id were reached before S2.7. Pinned: the making and the adoption are one
+// synchronous stretch (nothing that runs after the launch's own code sees a spawn's part), and no spawn part outlives
+// its spawn, whichever way out of it the spawn takes.
+describe('the part before the run', () => {
+  /** The tab's entries among the provider's parts: its run's, then a spawn's under way. */
+  const entries = (sid: string): unknown[] => dir.partsOf(W.id).filter(([id]) => id === sid).map(([, part]) => part)
+  /** No spawn part: at most the current run's own. */
+  const noSpawnPart = (sid: string): void => {
+    const own = dir.currentRun(sid)?.provider?.part
+    expect(entries(sid), 'no part of a spawn left').toEqual(own === undefined ? [] : [own])
+  }
+  const options = (l = launch('p')) => ({ cwd: os.tmpdir(), provider: W.id, [`${W.id}Options`]: { permissionsPreset: 'read-only' }, [`${W.id}Launch`]: l }) as never
+
+  it('made and adopted in one synchronous stretch: what runs after the launch\'s own code sees the run\'s part', async () => {
+    const sid = fresh()
+    let inside: { run: unknown; part: unknown } | null = null
+    let after: { run: unknown; part: unknown; entries: unknown[] } | null = null
+    h.midStart = () => {
+      inside = { run: dir.currentRun(sid), part: dir.partOf(sid)?.part }
+      queueMicrotask(() => { after = { run: dir.currentRun(sid), part: dir.partOf(sid)?.part, entries: entries(sid) } })
+    }
+    start(sid)
+    await Promise.resolve()
+    const run = dir.currentRun(sid)!
+    expect(inside!.run, 'no run while its process starts').toBeNull()
+    expect(inside!.part, 'the spawn\'s part, made before its process').toBe(run.provider!.part)
+    expect(after!.run, 'the next turn: the run is adopted').toBe(run)
+    expect(after!.part).toBe(run.provider!.part)
+    expect(after!.entries, 'and no spawn part beside it').toEqual([run.provider!.part])
+  })
+
+  it('a start that lands: only the run\'s own part', () => {
+    const sid = fresh()
+    start(sid)
+    noSpawnPart(sid)
+    expect(entries(sid)).toHaveLength(1)
+  })
+
+  it('a start that fails before its process, as its process starts, or after it started: none', () => {
+    for (const fail of ['failBuild', 'failSpawn', 'failReview'] as const) {
+      const sid = fresh()
+      h[fail] = true
+      expect(() => start(sid), fail).toThrow()
+      h[fail] = false
+      noSpawnPart(sid)
+      expect(entries(sid), fail).toEqual([])
+    }
+  })
+
+  it('a take-over that fails after it attached: none', () => {
+    const sid = fresh()
+    const kept = keptPty()
+    setKeptTakeOver((s) => (s === sid ? { pty: kept as never, kept: { folder: os.tmpdir(), at: Date.now() - 1000, conversation: null, account: 'acct-a', hookFolder: null } as never } : null))
+    h.failReview = true
+    expect(() => start(sid)).toThrow(/review failed/)
+    expect(entries(sid)).toEqual([])
+    expect(dir.partOf(sid)).toBeNull()
+  })
+
+  it('a deferred start: none while it waits, nor once it is abandoned, cancelled or superseded; its own when it lands', () => {
+    const waits = (sid: string) => beginSpawnPreparation(fakeWin, sid, W.id as never)
+    const abandoned = fresh()
+    const a = waits(abandoned)
+    expect(entries(abandoned), 'while it waits').toEqual([])
+    a.abandon()
+    expect(entries(abandoned)).toEqual([])
+    const cancelled = fresh()
+    waits(cancelled)
+    killPty(cancelled, { reason: 'close' })
+    expect(entries(cancelled)).toEqual([])
+    const superseded = fresh()
+    waits(superseded)
+    h.failBuild = true
+    expect(() => start(superseded)).toThrow(/build failed/)
+    h.failBuild = false
+    expect(entries(superseded), 'superseded by a start that failed').toEqual([])
+    const failed = fresh()
+    const f = waits(failed)
+    h.failBuild = true
+    expect(() => f.spawn(options())).toThrow(/build failed/)
+    h.failBuild = false
+    expect(entries(failed), 'its own start failed').toEqual([])
+    const landed = fresh()
+    waits(landed).spawn(options())
+    noSpawnPart(landed)
+    expect(entries(landed)).toHaveLength(1)
   })
 })
