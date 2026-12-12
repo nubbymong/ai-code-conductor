@@ -65,6 +65,8 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'Where no private window can open (another default browser, or one the app cannot find), the link opens in your normal browser and the tab or dialog says Normal window, with the reason on hover.' },
       { type: 'feature', description: 'On Linux, a Codex browser sign-in on this computer opens in that private window too. Elsewhere it opens your normal browser, as before.' },
       { type: 'fix', description: 'A sign-in on this computer that ends as another account than the one it was for is caught at once: the account keeps its name, its card shows Other account with Sign in instead of a reading, and its tab says Other account and stays open for a sign-in as the right account.' },
+      { type: 'improvement', description: 'A tab\'s header shows its groups in one order in every tab: the app\'s (the account and the Watchdog), the assistant\'s, where the session runs, then GitHub. A tab on this computer now has a Local group with This computer, as an SSH tab has its machine; it turns green with a link mark, Local-Persistent on its hover, while the session helper on this computer holds the session.' },
+      { type: 'fix', description: 'In Settings, Font & Size, the size sliders (Size, each region\'s Size, the terminal\'s Font Size and Line Height) no longer jerk the window while you drag them. The value and the sample line follow the slider, and the new size is saved and applied once, when you let go; each arrow or Page key step takes effect at once.' },
     ],
   },
   {

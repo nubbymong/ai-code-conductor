@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Editing a Codex config shows the account it last ran on. Pick another account there and the config starts on that one next time.
 - Deleting an account, or archiving a Codex account, takes it off every config, so nothing starts on it again. An account only made inactive is kept: a config goes back to it once it is active again.
 - Where no private window can open (another default browser, or one the app cannot find), the link opens in your normal browser and the tab or dialog says Normal window, with the reason on hover.
+- A tab's header shows its groups in one order in every tab: the app's (the account and the Watchdog), the assistant's, where the session runs, then GitHub. A tab on this computer now has a Local group with This computer, as an SSH tab has its machine; it turns green with a link mark, Local-Persistent on its hover, while the session helper on this computer holds the session.
 
 ### Fixed
 - A change to the terminal font, Font Size or Line Height in Settings now reaches the terminals already open, not only the ones opened after it. Each keeps its scrollback and its cursor, and a terminal on a tab not on screen takes the new size when it is shown.
@@ -36,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - What earlier betas filed under the wrong account is repaired once. An account's first full reading clears the other account's points and the false reset from its weekly history, and the readings of removed accounts are dropped at start. Removing an account now drops its readings too.
 - Menus that open from a button or a line, such as the three-dot menus on the Machines and Accounts pages and the Accounts page's right-click menu, no longer close by themselves when something else in the window scrolls (the tab strip bringing a tab into view, for one). They move with the button or line they opened from, and still close when you scroll with the wheel or a touch drag, click elsewhere or press Escape.
 - A sign-in on this computer that ends as another account than the one it was for is caught at once: the account keeps its name, its card shows Other account with Sign in instead of a reading, and its tab says Other account and stays open for a sign-in as the right account.
+- In Settings, Font & Size, the size sliders (Size, each region's Size, the terminal's Font Size and Line Height) no longer jerk the window while you drag them. The value and the sample line follow the slider, and the new size is saved and applied once, when you let go; each arrow or Page key step takes effect at once.
 
 ## [2.1.3-beta.36] - 2026-12-11
 
