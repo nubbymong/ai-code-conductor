@@ -38,6 +38,23 @@ The security surfaces this lane adds, each to be attacked in that round:
 4. The Re-attach result's place (a closed set).
 5. (PR 2) The GUI probe's home folder.
 
+### Review round 2 (fixer)
+
+- **The bar's connection.** The command bar's key for the machine's partner
+  connection is now the session's createdAt and that partner's own restart
+  count (`partnerConnectionKey`), so a Retry or a restart of that partner
+  alone is a new connection to the bar: a press says "partner connecting"
+  until main reports the new shell, and a latch from the old connection is
+  not carried over (before this, a restart that moved only the count left the
+  old latch in place and a press would have typed into a connecting ssh
+  process). This computer's partner has its own count and is no part of it.
+  Pinned by three cases in commandbar-ssh-partner-connecting.test.tsx.
+- **A name.** The one part of a This computer tab's header carries the
+  mockup's `cb-partner-switch-local`, as the far tab's button does.
+- **A file outside the list.** `PaneFade.tsx` takes an optional `uxId` (round
+  1's answer to the mockup's `cb-partner` on the pane); the file is not on the
+  lane's list and the change is that one prop.
+
 ### Review round 1 (fixer)
 
 An independent review of the build found no blocker; every finding was fixed
@@ -83,4 +100,6 @@ Carried to PR 2 (named, not dropped):
    one for every This computer button (brief 3.2), and writes once the shell
    is up.
 3. The shots of the buttons' own surfaces (row, dialog) at 1600 by 1000 and
-   1280 by 720: PR 2's command-buttons.spec.ts.
+   1280 by 720: PR 2's command-buttons.spec.ts. Two more from PR 1's own
+   surfaces, which E17 does not take: the Partner tool at rest (no partner in
+   view) and the header of a This computer tab's partner.
