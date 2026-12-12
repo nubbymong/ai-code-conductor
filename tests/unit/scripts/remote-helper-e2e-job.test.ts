@@ -2068,6 +2068,18 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     expect(String(live.run)).toContain("\"`\"$watchStop`\"\", 1230)")
     expect(String(live.run)).toContain("} catch { Write-Host \"::warning::the step's watcher did not start: $($_.Exception.Message)\" }")
     expect(String(live.run)).toContain("if ($watcher -and -not $watcher.WaitForExit(30000)) { Stop-Process -Id $watcher.Id -Force -ErrorAction SilentlyContinue }")
+    // Lane HOSTKILL: the runner's ancestry, printed once before anything
+    // else: a bounded read (20 s, at most 24 processes up), each process's
+    // name, id and alive, ending at a gone or reused parent id; its failure
+    // is a warning only.
+    expect(liveLines.slice(0, 2)).toEqual(['try {', '$ancRows = @{}'])
+    expect(liveLines.indexOf("Write-Host ('[ancestry] ' + ($ancLine -join ' < '))")).toBeLessThan(liveLines.indexOf("$watchDir = Join-Path $env:RUNNER_TEMP 'host-live-watch'"))
+    expect(liveLines).toContain("foreach ($w in (Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate -OperationTimeoutSec 20)) { $ancRows[[int]$w.ProcessId] = $w }")
+    expect(liveLines).toContain('for ($i = 0; $i -lt 24; $i++) {')
+    expect(liveLines).toContain('if ($null -eq $w) { $ancLine.Add("$ancId gone"); break }')
+    expect(liveLines).toContain('if ($null -ne $ancChild -and $w.CreationDate -gt $ancChild.CreationDate) { $ancLine.Add("$ancId reused: now $($w.Name), made after its child"); break }')
+    expect(liveLines).toContain('$ancLine.Add("$($w.Name) $ancId alive")')
+    expect(liveLines).toContain("} catch { Write-Host \"::warning::the runner's ancestry was not read: $($_.Exception.Message)\" }")
     const ran = winStep('Fail the Windows host live file')
     expect(win.steps.indexOf(ran)).toBe(win.steps.indexOf(live) + 1)
     expect(ran.if).toBe('${{ !cancelled() }}')

@@ -5086,6 +5086,12 @@ jobs:
       # the file starts are running. It ends with the step (a stop file, the
       # step's PowerShell gone, or 1230 s at most). Its own failure never
       # changes the step's result, which is the live file's exit code as before.
+      # First, once (lane HOSTKILL), the runner's own ancestry: from the step's
+      # PowerShell up, each process's name, id and whether it is alive, the
+      # line ending at a parent id that names no process ("gone") or names one
+      # made after its child ("reused": the id passed on). The live file's tree
+      # walk once took a process by such an id (run 48991976750), so a next
+      # loss can be read against what the runner's own chain was.
       - name: Run the Windows host live file
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -5096,6 +5102,21 @@ jobs:
           REMOTE_HELPER_BIN: helper/target/debug/aicc-helper.exe
           REMOTE_HELPER_FAKE_CLI_DIR: C:\aicc-e2e\bin
         run: |
+          try {
+            $ancRows = @{}
+            foreach ($w in (Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate -OperationTimeoutSec 20)) { $ancRows[[int]$w.ProcessId] = $w }
+            $ancLine = [System.Collections.Generic.List[string]]::new()
+            $ancId = $PID; $ancChild = $null
+            for ($i = 0; $i -lt 24; $i++) {
+              $w = $ancRows[$ancId]
+              if ($null -eq $w) { $ancLine.Add("$ancId gone"); break }
+              if ($null -ne $ancChild -and $w.CreationDate -gt $ancChild.CreationDate) { $ancLine.Add("$ancId reused: now $($w.Name), made after its child"); break }
+              $ancLine.Add("$($w.Name) $ancId alive")
+              if ($w.ParentProcessId -eq 0 -or $w.ParentProcessId -eq $ancId) { break }
+              $ancChild = $w; $ancId = [int]$w.ParentProcessId
+            }
+            Write-Host ('[ancestry] ' + ($ancLine -join ' < '))
+          } catch { Write-Host "::warning::the runner's ancestry was not read: $($_.Exception.Message)" }
           $watchDir = Join-Path $env:RUNNER_TEMP 'host-live-watch'
           $watchScript = Join-Path $watchDir 'watch.ps1'
           $watchStop = Join-Path $watchDir 'stop'
