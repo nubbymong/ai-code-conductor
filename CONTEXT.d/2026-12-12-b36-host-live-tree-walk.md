@@ -120,7 +120,7 @@ removes the one mechanism found, and makes a next loss readable.
   attempt 1), against a brief that asked for one dispatch; nothing was re-run. This round has one
   more dispatch, for the live file and ci.yml changes above.
 
-### ADR-009 note (#320)
+### ADR-009 note (for the pre-stable round)
 
 .github/workflows/ci.yml is touched, CI only: one step of the remote-helper-e2e-windows test job
 (its time limit, the watcher, the ancestry line, and, in the review round, the watcher's end block's
