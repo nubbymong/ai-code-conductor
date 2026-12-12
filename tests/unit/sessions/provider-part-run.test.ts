@@ -234,9 +234,11 @@ describe('the second provider\'s run part', () => {
     expect(dir.partOf(sid)).toBeNull()
   })
 
-  // Review round 1 (MINOR): a named deviation (the base kept it by the tab's id until the tab's next teardown). Its
-  // part goes with the spawn's claims, so it is stopped at the failure, as that teardown stopped it: once, and the
-  // sessions reading beside it told to re-check.
+  // Review round 1 (MINOR), signed off as a named deviation (the base kept it by the tab's id until the tab's next
+  // teardown). Its part goes with the spawn's claims, so it is stopped at the failure, as that teardown stopped it:
+  // once, and the sessions reading beside it told to re-check. The failure is the bind's own last step (the review's
+  // registration), so the telemetry the bind started is running when the launch fails. Red when the failure's unwind
+  // does not stop it (no stop, no re-check by the session beside it).
   it('a start that fails after its bind started its telemetry: stopped once, the others told, no part left', () => {
     const other = fresh()
     start(other)
@@ -245,11 +247,17 @@ describe('the second provider\'s run part', () => {
     h.failReview = true
     expect(() => start(sid)).toThrow(/review failed/)
     const source = h.sources.at(-1)!
-    expect(source.sid).toBe(sid)
+    expect(source.sid, 'the bind of the failed launch started it').toBe(sid)
+    expect(h.sources.filter((s) => s.sid === sid), 'one source for the failed launch').toHaveLength(1)
     expect(source.stop, 'stopped at the failure').toHaveBeenCalledTimes(1)
     expect(beside.recheckShared, 'the session reading beside it re-checks').toHaveBeenCalledTimes(1)
     expect(beside.stop).not.toHaveBeenCalled()
     expect(dir.partOf(sid)).toBeNull()
+    expect(dir.partsOf(W.id).some(([id]) => id === sid), 'no part of the session, a run\'s or a spawn\'s').toBe(false)
+    // Once: nothing later reaches a telemetry the failure already stopped (its process's end, the tab's teardown).
+    exitOf(h.ptys.at(-1)!)
+    killPty(sid)
+    expect(source.stop, 'stopped once, whatever follows').toHaveBeenCalledTimes(1)
     expect(dir.partsOf(W.id).some(([id]) => id === sid)).toBe(false)
   })
 
