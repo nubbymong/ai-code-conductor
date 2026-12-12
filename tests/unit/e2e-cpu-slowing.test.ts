@@ -32,15 +32,23 @@
  *    2 times the target is stepped back once (divided by 1.5) and the lower rate
  *    is kept only if it still reaches 0.8 of the target.
  *
+ * Its review round: that run's red said only "Expected 1, Received 0", and three
+ * causes give it (an overlay late, a press main gave to the previous Snap, a press
+ * main never saw). So a red overlay wait now says which, from main's own lines
+ * since the press and a look after the wait (overlayWaitOutcome, overlayWaitLine),
+ * with main's lines in the shapes src/main/snap/engine.ts, overlay.ts and
+ * screenshot-capture.ts write them.
+ *
  * Touches no file but the spec it reads: every reading here is made in memory.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import {
-  SLOWING_CEILING, SLOWING_OVERSHOOT, SLOWING_RAISE, SLOWING_REACH, SLOWING_STEP_BACK, WAIT_SCALE_CAP, WAIT_SCALE_FROM,
-  medianMs, nextSlowing, scaledWaitMs, slowingCeiling, slowingFactor, slowingNeeded, slowingOvershoot, slowingStepBack, unreachedLine,
-  type SlowingDecision, type SlowingTry,
+  RED_WAIT_LOOK_ON_MS, SLOWING_CEILING, SLOWING_OVERSHOOT, SLOWING_RAISE, SLOWING_REACH, SLOWING_STEP_BACK, WAIT_SCALE_CAP, WAIT_SCALE_FROM,
+  isFallbackLine, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, scaledWaitMs, slowingCeiling, slowingFactor, slowingNeeded,
+  slowingOvershoot, slowingStepBack, unreachedLine,
+  type RedOverlayWait, type SlowingDecision, type SlowingTry,
 } from '../e2e/helpers/cpu-slowing'
 
 /** Run 48932433404's D12 line: the loop's time at rate 1 and at each rate asked. */
@@ -482,5 +490,114 @@ describe('the spec scales the waits of a slowed page, and only those', () => {
     for (const [name, ms] of [['LAUNCH_MS', '30_000'], ['TAB_MS', '30_000'], ['OVERLAY_MS', '10_000'], ['CANCEL_MS', '5_000'], ['PRESS_TEST_MS', '30_000']] as const) {
       expect(spec).toContain(`const ${name} = ${ms}`)
     }
+  })
+})
+
+/** Main's lines about a press, in the shapes src/main/snap/engine.ts, overlay.ts and screenshot-capture.ts write them. */
+const MAIN = {
+  ready: '[snap] overlay pages ready on 1 display(s) in 145 ms',
+  readyLate: '[snap] overlay pages ready on 1 display(s) in 13050 ms',
+  helperLate: '[snap] new engine: no answer from the helper in time; it was ended; the helper took 2004 ms; the previous Snap takes this press',
+  helperNoStart: '[snap] new engine: the helper could not start (spawn EPERM); the helper took 3 ms; the previous Snap takes this press',
+  overlayFailed: '[snap] new engine: the overlay failed (no-ready); the helper took 61 ms; display 1 1024x768 at 100% (primary); the previous Snap takes this press',
+  thrown: '[snap] new engine: an error (TypeError); the previous Snap takes this press',
+  previousLoaded: '[snap] previous engine: loaded; it takes this press',
+  previousNotLoaded: '[snap] previous engine: its package could not be loaded (Error MODULE_NOT_FOUND); nothing captured',
+  noDesktop: '[snap] new engine: no desktop to capture (exit 3); the helper took 50 ms; nothing captured',
+  captureFailed: '[screenshot] capture failed (TypeError); nothing captured',
+  answered: '[snap] new engine: a rectangle of display 1, 161x66; the helper took 61 ms; display 1 1024x768 at 100% (primary)',
+}
+/** Lines from main that say nothing about a press of Snap. */
+const NOT_SNAP = ['[pty] Spawning PTY for session s1', '[paste] s1: Snap: typed the key', '[snap-e2e] not main\'s', '[snapshot] something else']
+
+describe('overlayWaitOutcome: what a red overlay wait came to, from main\'s lines since the press and the look after the wait', () => {
+  it('looks on 5 s after the wait', () => {
+    expect(RED_WAIT_LOOK_ON_MS).toBe(5_000)
+  })
+
+  it.each([
+    ['the helper ran out its 2 s bound', MAIN.helperLate],
+    ['the helper could not start', MAIN.helperNoStart],
+    ['the overlay failed (its pages not ready in their own bound)', MAIN.overlayFailed],
+    ['the new engine threw', MAIN.thrown],
+    ['the previous engine took it', MAIN.previousLoaded],
+    ['the previous engine could not load', MAIN.previousNotLoaded],
+  ])('fallback: %s', (_why, line) => {
+    expect(isFallbackLine(line)).toBe(true)
+    expect(overlayWaitOutcome([line], null)).toBe('fallback')
+  })
+
+  it('fallback over everything else: no longer wait can help a press main gave the previous Snap', () => {
+    expect(overlayWaitOutcome([MAIN.ready, MAIN.helperLate], null)).toBe('fallback')
+    expect(overlayWaitOutcome([MAIN.helperLate], 1200)).toBe('fallback')
+    expect(overlayWaitOutcome([MAIN.captureFailed, MAIN.thrown], null)).toBe('fallback')
+  })
+
+  it('no other line is a fallback line', () => {
+    for (const line of [MAIN.ready, MAIN.readyLate, MAIN.noDesktop, MAIN.captureFailed, MAIN.answered, ...NOT_SNAP]) expect(isFallbackLine(line), line).toBe(false)
+  })
+
+  it('late: the overlay was up in the look after the wait, with or without main\'s ready line read', () => {
+    expect(overlayWaitOutcome([MAIN.readyLate], 3120)).toBe('late')
+    expect(overlayWaitOutcome([], 0)).toBe('late')
+    expect(overlayWaitOutcome(NOT_SNAP, 40)).toBe('late')
+  })
+
+  it('unseen: main says its pages were ready, and the test did not see them up', () => {
+    expect(overlayWaitOutcome([MAIN.ready], null)).toBe('unseen')
+    expect(overlayWaitOutcome([...NOT_SNAP, MAIN.ready], null)).toBe('unseen')
+  })
+
+  it('other: main said something else about the press', () => {
+    expect(overlayWaitOutcome([MAIN.noDesktop], null)).toBe('other')
+    expect(overlayWaitOutcome([MAIN.captureFailed], null)).toBe('other')
+    expect(overlayWaitOutcome([MAIN.answered], null)).toBe('other')
+  })
+
+  it('lost: main wrote no [snap] or [screenshot] line since the press (run 48962568028\'s red cannot be told from this, nor from late or fallback, by its message alone)', () => {
+    expect(overlayWaitOutcome([], null)).toBe('lost')
+    expect(overlayWaitOutcome(NOT_SNAP, null)).toBe('lost')
+  })
+})
+
+describe('overlayWaitLine: the first line of a red overlay wait\'s error', () => {
+  const red = (over: Partial<RedOverlayWait>): RedOverlayWait => ({
+    label: 'x20-rectangle-3', stage: 'pages', waitMs: 27_020, waitedMs: 27_034, lookOnMs: RED_WAIT_LOOK_ON_MS, seenAfterMs: null, lines: [], ...over,
+  })
+
+  it('lost: names the press, the wait it had and the time it waited, and that main said nothing in the look either', () => {
+    expect(overlayWaitLine(red({}))).toBe(
+      'x20-rectangle-3: no overlay page for each display within 27020 ms (waited 27034 ms): lost, main wrote no [snap] or [screenshot] line since the press, nor in the 5000 ms after the wait',
+    )
+    expect(overlayWaitLine(red({ lines: NOT_SNAP }))).toMatch(/: lost, /)
+  })
+
+  it('fallback: quotes main\'s line, which says why and how long the helper took', () => {
+    expect(overlayWaitLine(red({ lines: [MAIN.helperLate] }))).toBe(
+      `x20-rectangle-3: no overlay page for each display within 27020 ms (waited 27034 ms): fallback, main gave the press to the previous Snap (no longer wait helps): ${MAIN.helperLate}`,
+    )
+  })
+
+  it('late: says how long after the wait the overlay was up, and main\'s own time when it was read', () => {
+    expect(overlayWaitLine(red({ waitMs: 10_000, waitedMs: 10_012, seenAfterMs: 3120, lines: [MAIN.readyLate] }))).toBe(
+      `x20-rectangle-3: no overlay page for each display within 10000 ms (waited 10012 ms): late, the overlay was up 3120 ms after the wait; main: ${MAIN.readyLate}`,
+    )
+    expect(overlayWaitLine(red({ seenAfterMs: 0 }))).toMatch(/: late, the overlay was up 0 ms after the wait$/)
+  })
+
+  it('unseen: quotes main\'s ready line', () => {
+    expect(overlayWaitLine(red({ lines: [MAIN.ready] }))).toBe(
+      `x20-rectangle-3: no overlay page for each display within 27020 ms (waited 27034 ms): unseen, main says its pages were ready and the test did not see them up in the 5000 ms after the wait: ${MAIN.ready}`,
+    )
+  })
+
+  it('other: quotes what main said about the press, and only that', () => {
+    expect(overlayWaitLine(red({ lines: [NOT_SNAP[0], MAIN.noDesktop, MAIN.captureFailed] }))).toBe(
+      `x20-rectangle-3: no overlay page for each display within 27020 ms (waited 27034 ms): other, main: ${MAIN.noDesktop} | ${MAIN.captureFailed}`,
+    )
+  })
+
+  it('names the picture wait when the pages came and a picture did not', () => {
+    expect(overlayWaitLine(red({ stage: 'pictures' }))).toMatch(/^x20-rectangle-3: an overlay page without its picture within 27020 ms \(waited 27034 ms\): lost, /)
   })
 })

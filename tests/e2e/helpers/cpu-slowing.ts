@@ -35,6 +35,14 @@
  *   the base wait and at most WAIT_SCALE_CAP times it (scaledWaitMs). A page
  *   not slowed (a part at rate 1, or one slowed 10 times or less) keeps its
  *   base wait.
+ *
+ * And a red overlay wait says what main did with the press (the lane's review
+ * round). Run 48962568028's red said only "Expected 1, Received 0", and three
+ * causes give that: an overlay that came late, a press main gave to the
+ * previous Snap (whose window is not an overlay page, so no longer wait can
+ * help), and a press main never saw. overlayWaitOutcome tells them apart from
+ * main's '[snap]' and '[screenshot]' lines since the press and a look of
+ * RED_WAIT_LOOK_ON_MS after the wait; overlayWaitLine is the error's first line.
  */
 
 /** A part reaches its target when the page runs at least this share of the target slower. */
@@ -138,6 +146,81 @@ export function nextSlowing(target: number, tried: readonly SlowingTry[]): Slowi
   const top = Math.max(...tried.map((t) => t.rate))
   if (top >= ceiling) return { kind: 'unreached', tried: [...tried] }
   return { kind: 'try', rate: Math.min(ceiling, Math.max(top + 1, Math.round(top * SLOWING_RAISE))) }
+}
+
+/** How long a red overlay wait looks on for the overlay, after the wait ran out, before it reads main's lines. */
+export const RED_WAIT_LOOK_ON_MS = 5_000
+
+/**
+ * What a press whose overlay wait ran out came to:
+ * - fallback: main gave the press to the previous Snap ('[snap] new engine:
+ *   ...; the previous Snap takes this press', src/main/snap/engine.ts and
+ *   screenshot-capture.ts, or a '[snap] previous engine:' line);
+ * - late: the overlay was up in the look after the wait (on a green press,
+ *   the same shows as a long overlayMs);
+ * - unseen: main says its overlay pages were ready ('[snap] overlay pages
+ *   ready', overlay.ts), and the test did not see them up, even in the look;
+ * - other: main said something else about the press (no desktop, a capture
+ *   that failed, a cancel);
+ * - lost: main wrote no '[snap]' or '[screenshot]' line since the press, nor
+ *   in the look.
+ */
+export type OverlayWaitOutcome = 'fallback' | 'late' | 'unseen' | 'other' | 'lost'
+
+/** A red overlay wait, as pressNew read it. */
+export type RedOverlayWait = {
+  /** The press's name in the readings (D12's: x20-rectangle-3). */
+  label: string
+  /** pages: the wait for an overlay page per display; pictures: the wait for each page's picture. */
+  stage: 'pages' | 'pictures'
+  /** The wait's bound. */
+  waitMs: number
+  /** From the Rectangle click to the wait's end. */
+  waitedMs: number
+  /** How long the look after the wait could run. */
+  lookOnMs: number
+  /** When, after the wait, the look saw the overlay up (every page with its picture); null when it did not. */
+  seenAfterMs: number | null
+  /** Main's lines since the press (pressNew reads its '[snap]' and '[screenshot]' ones). */
+  lines: readonly string[]
+}
+
+const READY_LINE = '[snap] overlay pages ready'
+
+/** A line of main's about a press of Snap. */
+const aboutPress = (line: string): boolean => line.startsWith('[snap]') || line.startsWith('[screenshot]')
+
+/** Main's line that gives a press to the previous Snap, or the previous Snap's own. */
+export const isFallbackLine = (line: string): boolean =>
+  (line.startsWith('[snap] new engine:') && line.includes('; the previous Snap takes this press')) || line.startsWith('[snap] previous engine:')
+
+/** What a red overlay wait came to (OverlayWaitOutcome), from main's lines and the look after the wait. */
+export function overlayWaitOutcome(lines: readonly string[], seenAfterMs: number | null): OverlayWaitOutcome {
+  const said = lines.filter(aboutPress)
+  if (said.some(isFallbackLine)) return 'fallback'
+  if (seenAfterMs !== null) return 'late'
+  if (said.some((l) => l.startsWith(READY_LINE))) return 'unseen'
+  return said.length > 0 ? 'other' : 'lost'
+}
+
+/** A red overlay wait's first line: the press, what it waited for, its bound and the time it waited, what it came to, and main's own words. */
+export function overlayWaitLine(r: RedOverlayWait): string {
+  const what = r.stage === 'pages' ? 'no overlay page for each display' : 'an overlay page without its picture'
+  const head = `${r.label}: ${what} within ${r.waitMs} ms (waited ${r.waitedMs} ms)`
+  const said = r.lines.filter(aboutPress)
+  const ready = said.find((l) => l.startsWith(READY_LINE))
+  switch (overlayWaitOutcome(r.lines, r.seenAfterMs)) {
+    case 'fallback':
+      return `${head}: fallback, main gave the press to the previous Snap (no longer wait helps): ${said.find(isFallbackLine)}`
+    case 'late':
+      return `${head}: late, the overlay was up ${r.seenAfterMs} ms after the wait${ready ? `; main: ${ready}` : ''}`
+    case 'unseen':
+      return `${head}: unseen, main says its pages were ready and the test did not see them up in the ${r.lookOnMs} ms after the wait: ${ready}`
+    case 'other':
+      return `${head}: other, main: ${said.join(' | ')}`
+    case 'lost':
+      return `${head}: lost, main wrote no [snap] or [screenshot] line since the press, nor in the ${r.lookOnMs} ms after the wait`
+  }
 }
 
 const times = (n: number): string => (Number.isFinite(n) ? `${Math.round(n * 10) / 10}x` : 'n/a')
