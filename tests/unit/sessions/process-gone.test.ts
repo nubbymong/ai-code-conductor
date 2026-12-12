@@ -37,6 +37,9 @@ const h = vi.hoisted(() => {
     runs: [] as StandIn[],
     /** What an exit (or a grace, a kill, a cancel) made happen, in order. */
     journal: [] as string[],
+    /** Which killed run's window closer ran, by the tab id and the kill's number. */
+    closed: [] as string[],
+    closers: 0,
     /** Asked before each journal line: a fact that changed with no call of its own (the run's folder) is written first. */
     probe: null as null | (() => void),
     sent: [] as Array<[string, unknown]>,
@@ -111,7 +114,7 @@ vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: 
 // Every killed run has a not-indexed window to close when its process has ended: its closer is recorded.
 vi.mock('../../../src/main/logging/indexing-gaps', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/logging/indexing-gaps')>()),
-  releaseNotIndexedWindow: () => () => { h.push('windowClose') },
+  releaseNotIndexedWindow: (id: string) => { const tag = `${id}#${++h.closers}`; return () => { h.push('windowClose'); h.closed.push(tag) } },
 }))
 // The second provider starts under the bundled console host, so its early-exit check is armed; its verdict is recorded.
 vi.mock('../../../src/main/bundled-conpty', async (importOriginal) => {
@@ -122,6 +125,12 @@ vi.mock('../../../src/main/bundled-conpty', async (importOriginal) => {
     bundledConptyFailed: () => { h.push('earlyExit'); return { kind: 'system', reason: 'test', options: real.SYSTEM_CONPTY_OPTIONS } },
   }
 })
+// The console host's own end (console-host-end.ts, Windows only) keeps its own listener on each process: not one of the
+// listeners S2.5.2 folds into the process-gone rows, so the stand-in is spawned without it and the count is of those.
+vi.mock('../../../src/main/console-host-end', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/console-host-end')>()),
+  spawnEndingConsoleHost: (_opts: unknown, start: () => unknown) => start(),
+}))
 vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()), getConductorMcpPort: () => 0 }))
 vi.mock('../../../src/main/claude-cli-version', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/claude-cli-version')>()),
@@ -312,6 +321,7 @@ afterAll(() => {
 })
 afterEach(() => {
   h.probe = null
+  h.closed.length = 0
   killAllPty()
   for (const r of h.runs) r.exit(0)
   h.runs.length = 0
@@ -431,5 +441,86 @@ describe('the exit order pin: what each exit makes happen, in order, as on the b
       record['second provider: a launch that failed after its process started, then its exit'] = await during(id, stand, () => stand.exit(0))
     }
     expect(record).toEqual(PIN)
+  })
+})
+
+/** The 6 s timers set while `go` runs: the graces a kill starts. */
+function graceTimers(go: () => void): number {
+  const spy = vi.spyOn(globalThis, 'setTimeout')
+  try {
+    go()
+    return spy.mock.calls.filter(([, ms]) => ms === GRACE).length
+  } finally {
+    spy.mockRestore()
+  }
+}
+
+describe('one exit listener per process, one grace timer per ended run', () => {
+  it('exactly one exit listener on each process at every moment: launched, killed, waited for by a quit', async () => {
+    for (const kind of ['terminal', 'Claude Code', 'second provider'] as KindName[]) {
+      const id = sid('one-listener')
+      const tab = await start(kind, id)
+      expect(tab.stand.listeners(), `${kind}: launched`).toBe(1)
+      ipcKill(id, 'restart')
+      expect(tab.stand.listeners(), `${kind}: killed`).toBe(1)
+      const quitId = sid('one-listener-quit')
+      const quit = await start(kind, quitId)
+      void gracefulExitPty(quitId, 60_000)
+      expect(quit.stand.listeners(), `${kind}: a quit waits for it`).toBe(1)
+      quit.stand.exit(0)
+      tab.stand.exit(0)
+    }
+  })
+
+  it('a kill starts one grace timer, whatever waits on the process', async () => {
+    for (const kind of ['Claude Code', 'second provider'] as KindName[]) {
+      const id = sid('one-timer')
+      await start(kind, id)
+      expect(graceTimers(() => ipcKill(id)), kind).toBe(1)
+    }
+  })
+
+  it('a kill with no exit: the graced rows run at the grace, once, and the late exit runs none of them again', async () => {
+    vi.useFakeTimers()
+    const id = sid('late')
+    const tab = await start('second provider', id)
+    ipcKill(id)
+    expect(await during(id, tab.stand, () => vi.advanceTimersByTimeAsync(GRACE - 1)), 'nothing before the grace').toEqual([])
+    expect(await during(id, tab.stand, () => vi.advanceTimersByTimeAsync(1))).toEqual(['lease', 'windowClose'])
+    expect(tab.lease!.releases).toBe(1)
+    const late = await during(id, tab.stand, () => tab.stand.exit(0))
+    expect(late, 'the late exit: the folder and the session\'s end, and no graced row again').toEqual(['runFolder', ...ENDED('endSession')])
+    expect(tab.lease!.releases).toBe(1)
+    expect(h.closed.filter((t) => t.startsWith(`${id}#`))).toHaveLength(1)
+  })
+
+  it('a launch that failed after its process started still runs its rows: its lease goes at the grace when no exit comes', async () => {
+    vi.useFakeTimers()
+    const id = sid('failed-grace')
+    failAfterStart.add(id)
+    const l = lease(id)
+    expect(() => spawnPty(win, id, OPTIONS['second provider'](l) as never)).toThrow('after its process started')
+    const stand = lastRun()
+    expect(stand.listeners()).toBe(1)
+    await vi.advanceTimersByTimeAsync(GRACE)
+    expect(l.releases).toBe(1)
+    stand.exit(0)
+    expect(l.releases, 'once').toBe(1)
+  })
+
+  it('an old run\'s exit never closes the new run\'s window nor lets go of its lease', async () => {
+    const id = sid('old-new')
+    const old = await start('second provider', id)
+    ipcKill(id, 'restart')
+    const next = await start('second provider', id)
+    ipcKill(id, 'restart')
+    const [oldTag, newTag] = h.closed.length === 0 ? [`${id}#${h.closers - 1}`, `${id}#${h.closers}`] : ['', '']
+    old.stand.exit(0)
+    expect(old.lease!.releases).toBe(1)
+    expect(next.lease!.releases, 'the new run\'s lease is still held').toBe(0)
+    expect(h.closed).toEqual([oldTag])
+    next.stand.exit(0)
+    expect(next.lease!.releases).toBe(1)
+    expect(h.closed).toEqual([oldTag, newTag])
   })
 })

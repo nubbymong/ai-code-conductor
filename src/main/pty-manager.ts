@@ -94,9 +94,10 @@ import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, 
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, isCurrent, isLiveOrStarting, markRestart, openScopes, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, endingRun, isCurrent, isLiveOrStarting, markRestart, openScopes, processEndOf, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
+import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, EXIT_GRACE_MS, holdRunFolder, onQuitGone, releaseLeaseWhenGone } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, type KeptSessionTakenOver } from './sessions/launch-bindings'
 
 import * as path from 'path'
@@ -323,23 +324,11 @@ export function codexLaunchLeaseTaken(lease: AccountLease): boolean {
   return takenCodexLeases.has(lease)
 }
 
-/** A killed PTY's process is ended asynchronously (node-pty closes the
- *  pseudo-console, then kills its processes; on Windows that can take
- *  seconds). The account stays leased until it has actually gone -- no
- *  sign-out or folder removal beside a Codex still winding down -- or, if no
- *  exit is ever reported, for a bounded grace. */
-export const CODEX_LEASE_EXIT_GRACE_MS = 6_000
-function releaseCodexLeaseOnExit(proc: pty.IPty, lease: AccountLease): void {
-  let done = false
-  const release = (): void => {
-    if (done) return
-    done = true
-    try { lease.release() } catch { /* idempotent; never breaks a teardown */ }
-  }
-  try { proc.onExit(() => release()) } catch { release(); return }
-  const timer = setTimeout(release, CODEX_LEASE_EXIT_GRACE_MS)
-  ;(timer as unknown as { unref?: () => void }).unref?.()
-}
+/** A killed PTY's process is ended asynchronously. The account stays leased
+ *  until it has actually gone -- no sign-out or folder removal beside a Codex
+ *  still winding down -- or, if no exit is ever reported, for a bounded grace:
+ *  the process-gone point's (sessions/process-gone.ts, releaseLeaseWhenGone). */
+export const CODEX_LEASE_EXIT_GRACE_MS = EXIT_GRACE_MS
 
 /** Something drawn on the screen: a character that is neither a space nor a
  *  control (once escape sequences are stripped). */
@@ -359,14 +348,14 @@ function watchBundledConptyEarlyExit(sessionId: string, proc: pty.IPty): void {
   let drew = false
   let data: { dispose(): void } | null = null
   try { data = proc.onData((d) => { if (!drew && DRAWN_ON_SCREEN_RE.test(stripAnsiForSentinel(d))) drew = true }) } catch { return }
-  try {
-    proc.onExit(() => {
-      try { data?.dispose() } catch { /* already gone */ }
-      if (drew || Date.now() - startedAt > BUNDLED_EARLY_EXIT_MS) return
-      if (currentRun(sessionId)?.ptyProcess !== proc) return
-      bundledConptyFailed(`a Codex session under it ended within ${BUNDLED_EARLY_EXIT_MS / 1000} s with nothing on screen`)
-    })
-  } catch { try { data?.dispose() } catch { /* already gone */ } }
+  // The process-gone point's earlyExit row: asked at the exit, before the session's end drops the run.
+  const armed = checkWhenGone(proc, sessionId, () => {
+    try { data?.dispose() } catch { /* already gone */ }
+    if (drew || Date.now() - startedAt > BUNDLED_EARLY_EXIT_MS) return
+    if (currentRun(sessionId)?.ptyProcess !== proc) return
+    bundledConptyFailed(`a Codex session under it ended within ${BUNDLED_EARLY_EXIT_MS / 1000} s with nothing on screen`)
+  })
+  if (!armed) { try { data?.dispose() } catch { /* already gone */ } }
 }
 
 /** A PTY input or output error as a log line names it: its code, or its message. */
@@ -703,29 +692,8 @@ function noteClaudeFolder(sessionId: string, launchCwd: string): void {
   }
 }
 
-/** P3.16 (M1): the window closer waiting on each killed process, run by the
- *  process's exit handler (spawnPty registers one for every PTY; no second
- *  listener is added). */
+/** Moved to the process's end record (closeWhenGone); this store is dead and goes with the ledger's reader. */
 const windowClosersOnExit = new WeakMap<pty.IPty, () => void>()
-
-/** P3.12 (K1), P3.16 (M1): a killed session's windows stay open while its
- *  process winds down, and close, only those windows, when its exit is
- *  reported (its exit handler) or the grace the account lease uses passes. */
-function closeWindowWhenEnded(proc: pty.IPty, close: (ts: number) => void): void {
-  let done = false
-  const settle = (): void => {
-    if (done) return
-    done = true
-    clearTimeout(timer)
-    if (windowClosersOnExit.get(proc) === settle) windowClosersOnExit.delete(proc)
-    try { close(Date.now()) } catch { /* best-effort */ }
-  }
-  const timer = setTimeout(settle, CODEX_LEASE_EXIT_GRACE_MS)
-  ;(timer as unknown as { unref?: () => void }).unref?.()
-  // A closer already waiting on this process (a second kill) settles now.
-  try { windowClosersOnExit.get(proc)?.() } catch { /* best-effort */ }
-  windowClosersOnExit.set(proc, settle)
-}
 
 /** P3.12 (row 65): the rollout a Codex session's watcher holds (and its
  *  realm's sessions folder), for the GitHub Session Context; null when none. */
@@ -945,22 +913,8 @@ function askLaunchFolderHolds(folder: string | undefined, launchFolder: string):
   return folderSpelling(ran) === folderSpelling(launch)
 }
 
-/** ADR-009 round 1 (PR 4): the folder each local agent process was started
- *  in, by process, until its exit is reported (a killed process stays here
- *  while it winds down), and that exit. */
+/** Moved to the process's end record (holdRunFolder); this store is dead and goes with the ledger's reader. */
 const agentRunFolders = new Map<pty.IPty, { sessionId: string; folder: string; ended: Promise<void> }>()
-
-function noteAgentRunFolder(proc: pty.IPty, sessionId: string, folder: string): void {
-  let ended!: () => void
-  const done = new Promise<void>((resolve) => { ended = resolve })
-  agentRunFolders.set(proc, { sessionId, folder, ended: done })
-  try {
-    proc.onExit(() => { agentRunFolders.delete(proc); ended() })
-  } catch {
-    agentRunFolders.delete(proc)
-    ended()
-  }
-}
 
 /** For ending runs, the same folder however it is spelled: by the real path
  *  when it exists, case-folded where names are (Windows, macOS). Ending one
@@ -989,27 +943,26 @@ function sameFolderForEnding(folder: string, target: string): boolean {
  * running, and then the caller starts nothing.
  */
 export async function endAgentRunsInFolder(folder: string, timeoutMs: number): Promise<boolean> {
-  const runs: Array<[pty.IPty, { ended: Promise<void> }]> = []
-  for (const [proc, run] of [...agentRunFolders]) {
-    if (!sameFolderForEnding(run.folder, folder)) continue
-    if (currentRun(run.sessionId)?.ptyProcess === proc) {
-      logInfo(`[pty] Session ${run.sessionId} runs in the help folder; it is ended before the folder is rebuilt`)
-      endRun(run.sessionId, 'folder')
+  // The runs' folders are on their processes' end records in the session directory (plan S2.5.2), each until its exit.
+  const runs = runFolders().filter((end) => end.folder !== null && sameFolderForEnding(end.folder, folder))
+  for (const end of runs) {
+    if (end.sessionId !== null && currentRun(end.sessionId)?.ptyProcess === end.proc) {
+      logInfo(`[pty] Session ${end.sessionId} runs in the help folder; it is ended before the folder is rebuilt`)
+      endRun(end.sessionId, 'folder')
     }
-    runs.push([proc, run])
   }
   if (runs.length === 0) return true
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), Math.max(0, timeoutMs)) })
   let allEnded: boolean
   try {
-    allEnded = await Promise.race([Promise.all(runs.map(([, run]) => run.ended)).then(() => true), late])
+    allEnded = await Promise.race([Promise.all(runs.map((end) => end.exited)).then(() => true), late])
   } finally {
     if (timer) clearTimeout(timer)
   }
   if (allEnded) return true
-  const running = runs.filter(([proc]) => agentRunFolders.has(proc) && !processGone(proc.pid))
-  for (const [proc] of runs) if (!running.some(([p]) => p === proc)) agentRunFolders.delete(proc)
+  const running = runs.filter((end) => end.folder !== null && !processGone(end.proc.pid))
+  for (const end of runs) if (!running.includes(end)) setRunFolder(end, null)
   if (running.length > 0) logWarn(`[pty] ${running.length} run(s) in the help folder did not end within ${timeoutMs} ms`)
   return running.length === 0
 }
@@ -1125,31 +1078,14 @@ export function codexConversationHeldElsewhere(sessionId: string, uuid: string):
 
 // P3.6 (row 22; quality round 1): a Switch account carries the conversation
 // only once the session's previous Codex process has ended, so nothing it
-// writes after the copy is lost. killPty records the end of each Codex run it
-// kills; the respawn waits for it, bounded. An entry settles true when its
-// process reports its end, and false once the grace its account lease is
-// released after (releaseCodexLeaseOnExit) has passed with no end reported;
-// either way it then goes, and from then on the run counts as over, as its
-// lease does (lines such a run writes later can be missed). A later kill of
-// the session replaces it.
+// writes after the copy is lost. A kill of a leased run arms the run-ended
+// settle (sessions/process-gone.ts, awaitRunEnded): the run's `ended` settles
+// true when its process reports its end, and false once the grace passed with
+// no end reported; from then on the run counts as over, as its lease does
+// (lines such a run writes later can be missed). A later kill of the session
+// is the one waited for. Moved to the run (plan S2.5.2); this store is dead and
+// goes with the ledger's reader.
 const endingCodexRuns = new Map<string, Promise<boolean>>()
-
-function noteCodexRunEnding(sessionId: string, proc: pty.IPty, onEnded?: () => void): void {
-  let settleWith!: (reported: boolean) => void
-  const done = new Promise<boolean>((resolve) => { settleWith = resolve })
-  endingCodexRuns.set(sessionId, done)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const settle = (reported: boolean): void => {
-    if (timer) clearTimeout(timer)
-    settleWith(reported)
-    if (endingCodexRuns.get(sessionId) === done) endingCodexRuns.delete(sessionId)
-    // P3.12 (K1): whatever waited for the process to end (a not-indexed window).
-    try { onEnded?.() } catch { /* best-effort */ }
-  }
-  timer = setTimeout(() => settle(false), CODEX_LEASE_EXIT_GRACE_MS)
-  ;(timer as unknown as { unref?: () => void }).unref?.()
-  try { proc.onExit(() => settle(true)) } catch { settle(true) }
-}
 
 /** P3.6: true when this session has no Codex run still going: none live,
  *  and none killed whose end is awaited (the last one killed reported its
@@ -1159,7 +1095,7 @@ function noteCodexRunEnding(sessionId: string, proc: pty.IPty, onEnded?: () => v
  *  first with no end reported. */
 export async function codexRunEnded(sessionId: string, timeoutMs: number): Promise<boolean> {
   if (codexLaunchLeases.has(sessionId)) return false
-  const ending = endingCodexRuns.get(sessionId)
+  const ending = endingRun(sessionId)?.ended
   if (!ending) return true
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs) })
@@ -6418,7 +6354,7 @@ function spawnPtyResolved(
         })
         localStarted = started
         // ADR-009 round 1 (PR 4): where this run works, until it has ended.
-        noteAgentRunFolder(started, sessionId, claudeCwd)
+        holdRunFolder(started, sessionId, claudeCwd)
         // 2.1.3-beta.19 section 2: its bindings, by Claude Code's lifecycle object.
         provider.lifecycle?.bind({ sessionId, resolvedProfileId, claudeCwd, resolvedCwd, designatedWorktree }, lifecycleCore())
         return started
@@ -6746,14 +6682,10 @@ function spawnPtyResolved(
   // failure this signal exists to end. The mark and its only eraser are now
   // adjacent, so the window is one statement wide.
   markPtySessionAlive(sessionId)
+  // The session's own exit point (plan S2.5.2): the process's one exit listener reaches it after the process-gone head
+  // rows (a killed run's not-indexed window closes there first), before the tail rows.
   const exiting = run
-  ptyProcess.onExit(({ exitCode }) => {
-    // P3.16 (M1): a killed Claude session's not-indexed windows close now that
-    // its process has ended (closeWindowWhenEnded), whichever session the id
-    // belongs to by now.
-    try { windowClosersOnExit.get(ptyProcess)?.() } catch { /* best-effort */ }
-    runExited(exiting, exitCode)
-  })
+  armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))
 }
 
 /**
@@ -6825,20 +6757,25 @@ setSessionInputPorts({
 })
 // beta.33 lane S1: the Watchdog's feed of every tab's output (session-output.ts loads no Watchdog).
 setSessionOutputWatchdog((sessionId, data) => { getWatchdogManager()?.feedData(sessionId, data) })
+// Plan S2.5.2: the three stores moved to the processes' end records, answered from the directory under their old names
+// until the ledger's reader names them (its own commit).
+const directoryClosers = { has: (proc: unknown) => processEndOf(proc as pty.IPty)?.closer != null }
+const directoryFolders = { values: () => runFolders().map((end) => ({ sessionId: end.sessionId ?? '' })).values() }
+const directoryEnding = { has: (sessionId: unknown) => typeof sessionId === 'string' && endingRun(sessionId) !== null }
 setLaunchBindingPorts({
   ptySessions: runsById, codexHookFiles, codexHookedLaunches, codexLaunchLeases, takenCodexLeases, codexAskSessions, codexTelemetrySources, indexedRuns, codexGatewayTokens,
   notIndexedSessions, codexContextRollouts, keptCodexConversations, lastCodexHookRollout, claudeTranscripts, claudeFolders, codexFolders,
   noteGatewayToken, dropGatewayToken, forgetCodexHooks, keepCodexConversation, markCodexConversationUncertain, clearCodexDoubtFromHook,
-  noteCodexContextRollout, endSessionNotIndexed, noteCodexFolder, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder, codexRunWriters,
-  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, windowClosersOnExit, codexHooksHeard, codexResumedById, codexRefusedHookLogged, agentRunFolders, uncertainCodexConversations, endingCodexRuns, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
+  noteCodexContextRollout, endSessionNotIndexed, noteCodexFolder, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
+  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, windowClosersOnExit: directoryClosers, codexHooksHeard, codexResumedById, codexRefusedHookLogged, agentRunFolders: directoryFolders, uncertainCodexConversations, endingCodexRuns: directoryEnding, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
 /** 2.1.3-beta.19 section 2: what a provider's local launch group is handed
  *  (SessionProvider.localLaunch): its lifecycle core (the launch bindings'),
  *  and this module's records and doors a launch uses, so no package imports
  *  this module. */
 const localLaunchCore: LocalLaunchCore = {
-  ...lifecycleCore(), bindCodexLease, bindCodexPane, mintCodexHooks, keepCodexHooks, keptCodexConversations, codexResumedById, takenCodexLeases, releaseCodexLeaseOnExit,
-  closeRunScreens, forgetCodexHooks, codexConversationsOpenElsewhere, typeAskQuestion, askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder, watchBundledConptyEarlyExit,
+  ...lifecycleCore(), bindCodexLease, bindCodexPane, mintCodexHooks, keepCodexHooks, keptCodexConversations, codexResumedById, takenCodexLeases, releaseCodexLeaseOnExit: releaseLeaseWhenGone,
+  closeRunScreens, forgetCodexHooks, codexConversationsOpenElsewhere, typeAskQuestion, askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder: holdRunFolder, watchBundledConptyEarlyExit,
 }
 
 export function writePty(sessionId: string, data: string): void {
@@ -7089,15 +7026,17 @@ interface RunEnd { readonly id: string; readonly why: EndWhy; readonly run: Run 
 const RUN_END_ROWS: RunEndCalls<RunEnd> = {
   windDown: ({ id, run }) => {
     if (!run) return
-    // WP2: a killed Codex PTY keeps its account lease until its process has ended (releaseCodexLeaseOnExit), so the cleanup finds none.
+    // WP2: a killed Codex PTY keeps its account lease until its process has ended (the process-gone point's lease row),
+    // so the cleanup finds none.
     const lease = codexLaunchLeases.get(id)
-    if (lease) { codexLaunchLeases.delete(id); releaseCodexLeaseOnExit(run.ptyProcess, lease) }
+    if (lease) { codexLaunchLeases.delete(id); releaseLeaseWhenGone(run.ptyProcess, lease) }
     // P3.12 (K1), P3.16 (M1): its not-indexed window stays open until its exit is reported or the grace passes, then closes
     // (only that window). P3.6: a leased run's end is what a Switch account's carry waits for. (None opened for a shell or SSH.)
     let closeWindow: ((ts: number) => void) | null = null
     try { closeWindow = releaseNotIndexedWindow(id) } catch { /* best-effort */ }
-    if (lease) noteCodexRunEnding(id, run.ptyProcess, closeWindow ? () => closeWindow?.(Date.now()) : undefined)
-    else if (closeWindow) closeWindowWhenEnded(run.ptyProcess, closeWindow)
+    const close = closeWindow ? (): void => closeWindow?.(Date.now()) : null
+    if (lease) awaitRunEnded(run, close)
+    else if (close) closeWhenGone(run.ptyProcess, close)
   },
   // P3.10 round 2 (R8), B1e: a Codex launch's token now, not one served while its tab was not shown (launch-bindings.ts keepServedToken).
   gatewayToken: ({ id }) => {
@@ -7167,8 +7106,8 @@ export function gracefulExitPty(sessionId: string, timeoutMs = 5000): Promise<vo
       return
     }
 
-    // Attach exit listener BEFORE writing to avoid race condition
-    entry.ptyProcess.onExit(() => {
+    // Attach exit listener BEFORE writing to avoid race condition (the process-gone point's quitWait row)
+    onQuitGone(entry.ptyProcess, () => {
       clearTimeout(timeout)
       dropRun(sessionId, 'ended')
       resolve()

@@ -1,0 +1,166 @@
+/**
+ * The process-gone point (planning #307 phase 3; plan S2.5.2).
+ *
+ * Before it, up to six listeners sat on one process's exit, each added by a
+ * different function at a different time, and a kill started up to three 6 s
+ * timers. Now what waits on a process's end is written to its end record in
+ * the session directory (ProcessEnd), ONE exit listener per process walks the
+ * process-gone rows of the release table (release-table.ts) around the
+ * session's end, and ONE grace timer per ended run walks the rows that have a
+ * grace, once; the exit that comes after the grace finds them done.
+ *
+ * Every row acts on THAT process's record, never by session id: an old run's
+ * exit cannot close the new run's window or let go of its lease.
+ *
+ * As before, a listener that cannot be added makes each waiter do what it did
+ * then (the folder and the run-ended settle settle at once, the lease is let
+ * go of at once, the early-exit check is not armed; the session's own exit
+ * point and a quit's wait throw to their caller), and a waiter armed after the
+ * exit was walked is never reached by it (a listener added to a process that
+ * already ended never ran): only the grace reaches what has one.
+ *
+ * Names no provider. Imports the release table and the directory.
+ */
+import type { IPty } from 'node-pty'
+import { walkGrace, walkProcessGone, type ProcessGoneCalls } from './release-table'
+import { awaitRunEnd, markRunGone, processEnd, runEndSettled, setRunFolder, type EndLease, type ProcessEnd, type Run } from './session-directory'
+
+/** A killed process's end is waited for this long when its exit is never
+ *  reported (node-pty closes the pseudo-console, then kills its processes; on
+ *  Windows that can take seconds). */
+export const EXIT_GRACE_MS = 6_000
+
+/** What a walk hands each row: the process's record, and its exit code (none at the grace). */
+interface Gone { readonly end: ProcessEnd; readonly exitCode?: number }
+
+/** The process-gone rows of the release table (release-table.ts, where each row's why is written). Each one runs what
+ *  it finds and clears it, so a row runs once whichever of the exit and the grace comes first. */
+const GONE_ROWS: ProcessGoneCalls<Gone> = {
+  earlyExit: ({ end }) => { const check = end.early; end.early = null; check?.() },
+  runFolder: ({ end }) => {
+    if (end.folder === null) return
+    setRunFolder(end, null)
+    end.exitedNow()
+  },
+  // At an exit only once the session's own exit point is armed (it ran in the session's handler, first).
+  windowCloser: ({ end }, grace) => {
+    if (!grace && !end.sessionExit) return
+    const close = end.closer
+    end.closer = null
+    if (close) { try { close() } catch { /* best-effort */ } }
+  },
+  lease: ({ end }) => { for (const lease of end.leases.splice(0)) { try { lease.release() } catch { /* idempotent; never breaks a teardown */ } } },
+  runEnded: ({ end }, grace) => { const settle = end.carry; end.carry = null; settle?.(!grace) },
+  quitWait: ({ end }) => { for (const wait of end.quitWaits.splice(0)) wait() },
+}
+
+/** The one exit listener: on the process once, at the first thing that waits on its exit. Throws what onExit throws. */
+function listen(end: ProcessEnd): void {
+  if (end.listening || end.gone) return
+  end.proc.onExit(({ exitCode }) => exited(end, exitCode))
+  end.listening = true
+}
+
+/** The process's exit: the head rows, the session's end point (when armed), the tail rows; then the grace is not needed. */
+function exited(end: ProcessEnd, exitCode: number): void {
+  if (end.gone) return
+  end.gone = true
+  walkProcessGone(GONE_ROWS, (g) => { end.sessionExit?.(g.exitCode as number) }, { end, exitCode })
+  if (end.grace) { clearTimeout(end.grace); end.grace = null }
+  if (end.run) markRunGone(end.run)
+}
+
+/** The one grace timer: started by the first waiter with a grace; it walks the graced rows once. */
+function armGrace(end: ProcessEnd): void {
+  if (end.grace) return
+  const timer = setTimeout(() => { end.grace = null; walkGrace(GONE_ROWS, { end }) }, EXIT_GRACE_MS)
+  ;(timer as unknown as { unref?: () => void }).unref?.()
+  end.grace = timer
+}
+
+/** The session's own exit point (pty-manager.ts, after the live mark): its exit reaches `exited` between the head and the
+ *  tail rows. A listener that cannot be added throws to the caller, as the session's own onExit did. */
+export function armSessionExit(run: Run, onExit: (exitCode: number) => void): void {
+  listen(run.end)
+  run.end.sessionExit = onExit
+}
+
+/** The bundled console host's early-exit check, run once at the exit. False when no listener could be added. */
+export function checkWhenGone(proc: IPty, sessionId: string, check: () => void): boolean {
+  const end = processEnd(proc)
+  end.sessionId ??= sessionId
+  try { listen(end) } catch { return false }
+  end.early = check
+  return true
+}
+
+/** An agent run's folder, held until its exit is reported (the help folder's rebuild waits for it). Let go of at once
+ *  when no listener can be added. */
+export function holdRunFolder(proc: IPty, sessionId: string, folder: string): void {
+  const end = processEnd(proc)
+  end.sessionId ??= sessionId
+  setRunFolder(end, folder)
+  try {
+    listen(end)
+  } catch {
+    setRunFolder(end, null)
+    end.exitedNow()
+  }
+}
+
+/** A killed run's not-indexed window closes when its process has ended, or at the grace. A closer already waiting on
+ *  this process (a second kill) closes now. */
+export function closeWhenGone(proc: IPty, close: () => void): void {
+  const end = processEnd(proc)
+  const waiting = end.closer
+  end.closer = null
+  armGrace(end)
+  if (waiting) { try { waiting() } catch { /* best-effort */ } }
+  end.closer = close
+}
+
+/** An account lease kept until the process has ended, or its grace passed. Let go of at once when no listener can be
+ *  added. */
+export function releaseLeaseWhenGone(proc: IPty, lease: EndLease): void {
+  const end = processEnd(proc)
+  try {
+    listen(end)
+  } catch {
+    try { lease.release() } catch { /* idempotent; never breaks a teardown */ }
+    return
+  }
+  end.leases.push(lease)
+  armGrace(end)
+}
+
+/** A killed run's end, for a carry to wait on (the run's `ended`): true at its exit, false at the grace, closing `close`
+ *  (its not-indexed window) either way. The newest kill's is the one waited for. Settled at once (true) when no listener
+ *  can be added. */
+export function awaitRunEnded(run: Run, close: (() => void) | null): void {
+  const end = run.end
+  let settleWith!: (reported: boolean) => void
+  const ended = new Promise<boolean>((resolve) => { settleWith = resolve })
+  awaitRunEnd(run, ended)
+  const before = end.carry
+  end.carry = (reported) => {
+    before?.(reported)
+    settleWith(reported)
+    runEndSettled(run)
+    if (close) { try { close() } catch { /* best-effort */ } }
+  }
+  armGrace(end)
+  try {
+    listen(end)
+  } catch {
+    const settle = end.carry
+    end.carry = null
+    settle?.(true)
+  }
+}
+
+/** A quit's wait for the process's exit. A listener that cannot be added throws to the caller. */
+export function onQuitGone(proc: IPty, wait: () => void): void {
+  const end = processEnd(proc)
+  listen(end)
+  end.quitWaits.push(wait)
+}

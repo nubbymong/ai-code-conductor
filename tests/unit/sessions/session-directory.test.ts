@@ -299,7 +299,7 @@ describe('what waits on a process\'s end (plan S2.5.2)', () => {
     const p = proc(60)
     const early = dir.processEnd(p)
     expect(dir.processEnd(p)).toBe(early)
-    expect(early).toMatchObject({ sessionId: null, run: null, gone: false, listening: false, sessionArmed: false, folder: null, early: null, closer: null, carry: null, grace: null })
+    expect(early).toMatchObject({ sessionId: null, run: null, gone: false, listening: false, sessionExit: null, folder: null, early: null, closer: null, carry: null, grace: null })
     const run = dir.adoptRun(id, fields(p))
     expect(run.end).toBe(early)
     expect(early.sessionId).toBe(id)
