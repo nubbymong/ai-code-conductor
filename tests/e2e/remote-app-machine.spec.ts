@@ -822,6 +822,37 @@ async function shows(page: Page, ptyId: string, want: string | RegExp, what: str
   throw new Error(`${what}: the terminal did not show ${String(want)} within ${ms} ms; its rows:\n${screen.split('\n').filter((l) => l.trim()).slice(-30).join('\n')}`)
 }
 
+/** The approved Command buttons v1 shots' two sizes, 1600 by 1000 and 1280 by 720 (the viewport emulated: the runner's screen
+ *  may be smaller), `fn` run at each; then the window's own size again, so the checks after it see what they saw before. */
+async function atShotSizes(page: Page, fn: (width: number) => Promise<void>): Promise<void> {
+  const own = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  try {
+    for (const [width, height] of [[1600, 1000], [1280, 720]] as const) {
+      let emulated = true
+      try { await page.setViewportSize({ width, height }) } catch { emulated = false }
+      await sleep(600)
+      const drawn = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+      note(`shot-size-${width}`, { asked: { width, height }, emulated, drawn, own })
+      await fn(width)
+    }
+  } finally {
+    try { await page.setViewportSize(own) } catch { /* never emulated */ }
+    await sleep(600)
+  }
+}
+
+/** At rest for a shot: the pointer off everything, and every motion inside `selector` over (a tool's colour going back once
+ *  its partner left view: the first command-row-far.png caught the Partner tool half green). An endless one is not waited
+ *  for, and nothing waits past 3 s. */
+async function atRest(page: Page, selector: string): Promise<void> {
+  await page.mouse.move(1, 1)
+  await sleep(300)
+  await page.locator(selector).first().evaluate((el) => Promise.race([
+    Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => undefined))),
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]))
+}
+
 /** The main process's line for tab `ptyId`'s start, among its lines from `from` on: through the session helper (its session id), or the reason it was not. */
 async function routeOf(ptyId: string, from = 0, ms = 60_000): Promise<{ line: string; helperSid: string }> {
   const esc = ptyId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -1343,7 +1374,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
   // before the shell started), which the machine's partner has not. A button
   // set to the session's machine types into the machine's partner.
   test('E18: a Global button with a secret set to This computer types into this computer\'s partner, which finds its variable and the machine\'s does not; a session\'s machine button types into the machine\'s partner', async () => {
-    test.setTimeout(120_000)
+    test.setTimeout(240_000)
     const page = pageOf()
     const id = run.keyTab!
     const partner = `${id}-partner`
@@ -1360,7 +1391,52 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     note('E18-hover', { here: 'This computer', machine: machineHover })
     expect(machineHover, 'the machine button\'s hover names no place').toBeTruthy()
     expect(machineHover).not.toBe('This computer')
-    if (OUT) await page.locator('[data-testid="command-row"]').screenshot({ path: path.join(OUT, 'command-row-far.png') })
+    // The far tab's half of the approved shots (review fix round), each asserted before it is taken: the row at rest at
+    // both sizes (no partner in view, so the Partner tool is not green), then the dialog a press of Add opens here.
+    const tool = page.locator('[data-testid="partner-toggle"]')
+    await expect(tool).not.toHaveAttribute('data-on', '')
+    const dialog = page.locator('[data-ux-id="cb-dialog"]')
+    const whereRow = (key: string) => page.locator(`[data-testid="command-where-${key}"]`)
+    await atShotSizes(page, async (w) => {
+      await atRest(page, '[data-testid="command-bar"]:visible')
+      if (OUT) await page.locator('[data-testid="command-row"]').screenshot({ path: path.join(OUT, `command-row-far-${w}.png`) })
+      // New button on this tab (its config saved: Session), on Command: the machine by its name ending in its connection
+      // mark, chosen, then This computer ending in this computer's mark; More closed.
+      await page.locator('[data-testid="command-add-button"]').click()
+      await expect(dialog).toBeVisible({ timeout: 10_000 })
+      await expect(page.locator('[data-testid="command-kind-shell"]')).toHaveAttribute('aria-checked', 'true')
+      await page.locator('[data-testid="command-label"]').fill('Deploy')
+      await page.locator('[data-testid="command-text"]').fill('make deploy')
+      await expect(whereRow('session').locator('.nd-row-n')).toHaveText(machineHover!)
+      await expect(whereRow('session')).toHaveAttribute('aria-checked', 'true')
+      await expect(whereRow('session').locator('[data-testid^="place-mark-"]')).toHaveCount(1)
+      await expect(whereRow('session').locator('[data-testid="place-mark-local"]')).toHaveCount(0)
+      await expect(whereRow('here').locator('.nd-row-n')).toHaveText('This computer')
+      await expect(whereRow('here').locator('[data-testid="place-mark-local"]')).toHaveCount(1)
+      await expect(page.locator('[data-testid="command-more"]')).toHaveAttribute('aria-expanded', 'false')
+      await atRest(page, '[data-ux-id="cb-dialog"]')
+      const box = await dialog.evaluate((el) => ({ width: (el as HTMLElement).offsetWidth, height: (el as HTMLElement).offsetHeight }))
+      note(`E18-dialog-far-${w}`, { box, where: await page.locator('[data-testid="command-field-runs"]').innerText() })
+      expect(box.width).toBe(440)
+      if (OUT) await dialog.screenshot({ path: path.join(OUT, `command-dialog-far-${w}.png`) })
+      // More open, Shows in Global: the machine's row notes it is the session's machine; with the machine chosen, Secret is
+      // off and unavailable, this computer only.
+      await page.locator('[data-testid="command-more"]').click()
+      await page.locator('[data-testid="command-scope-global"]').click()
+      await expect(whereRow('session').locator('[data-ux-id="cb-where-session-machine-note"]')).toHaveText('session\'s machine')
+      await expect(page.locator('[data-testid="command-secret-unavailable"]')).toHaveText('this computer only')
+      await expect(page.locator('[data-testid="command-secret-toggle"]')).toBeDisabled()
+      await atRest(page, '[data-ux-id="cb-dialog"]')
+      if (OUT) await dialog.screenshot({ path: path.join(OUT, `command-dialog-far-more-${w}.png`) })
+      // This computer chosen, the secret can be had.
+      await whereRow('here').click()
+      await expect(page.locator('[data-testid="command-secret-toggle"]')).toBeEnabled()
+      await expect(page.locator('[data-testid="command-secret-unavailable"]')).toHaveCount(0)
+      // Escape closes it, nothing made.
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('[data-testid="command-row"] [data-testid="command-chip"][data-command-id^="cbE2e"]')).toHaveCount(2)
+    })
     // The here button: this computer's partner comes into view and has the
     // secret (where E17 could save it: see there).
     await chip(HERE_BUTTON).click()
@@ -1699,6 +1775,38 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await shows(page, again, 'echo: before-quit', 'E4-replay', 60_000)
     await type(page, again, 'after-quit\r')
     await shows(page, again, 'echo: after-quit', 'E4-after')
+  })
+
+  // Command buttons v1, PR 2 (review fix round): the first press of a button set to This computer, on a partner never
+  // opened in this start (E4's quit ended this computer's partner, and a start opens none). The press opens it and types
+  // its line at the shell's first output, so each system's own shell must take what is typed before its prompt: once, no
+  // keystroke lost. This start keeps the app's own storage choice (keep-store-choice.cjs), so the button's secret is
+  // saved here on Linux too (E17's first start could not), before this computer's partner starts, and that shell has it.
+  test('E19: a button set to This computer, pressed before this computer\'s partner was ever opened in this start, opens it and runs its line once, with its secret', async () => {
+    test.setTimeout(120_000)
+    const page = pageOf()
+    const id = await openSession(page, KEY.label)
+    const here = `${id}-partner-here`
+    const store = await storageOf(live!.app)
+    note('E19-secret-store', { available: store.available, backend: store.backend })
+    const secretAgain = await page.evaluate(([k, v]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(k, v), [commandSecretKey(HERE_BUTTON.id), HERE_SECRET] as const)
+    expect(secretAgain, `the app did not save the button's secret in this start; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
+    // Never opened in this start: no terminal of it yet.
+    await expect(page.locator(`[data-terminal-session="${here}"]`)).toHaveCount(0)
+    const chip = page.locator(`[data-testid="command-row"] [data-testid="command-chip"][data-command-id="${HERE_BUTTON.id}"]`)
+    await expect(chip).toBeVisible({ timeout: 15_000 })
+    await chip.click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    const want = `HSECRET:${HERE_SECRET}:END`
+    await shows(page, here, want, 'E19-first-press', 45_000)
+    // Once: a second write of the line would print it again.
+    await sleep(IS_WIN ? 3000 : 1500)
+    const screen = await screenOf(page, here)
+    const times = screen.split(want).length - 1
+    note('E19', { times, rows: screen.split('\n').filter((l) => l.trim()).slice(-8).map((l) => l.split(HERE_SECRET).join('<secret>')) })
+    expect(times, 'the first press ran its line more than once').toBe(1)
+    await page.locator('[data-testid="partner-header"]:visible [data-testid="partner-back"]').click()
+    await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
   })
 
   test('E7: every tab closed, the kept one ended, Remove takes the machine away: its folder is gone and no helper process of it is left', async () => {
