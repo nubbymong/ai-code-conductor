@@ -306,6 +306,28 @@ describe('a Codex launch binds each thing once, in the order pty-manager.ts made
   })
 })
 
+// S2.7 review round 1 (MINOR): a provider whose lifecycle keeps no lease or hook file of its own, recorded as the
+// launch's provider, borrows the core's lease and hook doors (a take-over records its provider before it binds).
+// Before S2.7 the core's maps by the tab's id held what it handed them; now the provider that keeps them holds them
+// (the part on the spawn is that provider's, named for S2.10), and the kill takes the lease from the run.
+describe('a provider that keeps no lease or hook file of its own borrows the doors', () => {
+  it('what it hands them is held by the provider that keeps them, and the kill takes the lease from the run', () => {
+    h.lifecycles.third = { ...CLAUDE_LIFECYCLE }
+    dir.setLaunchProvider(SID, 'third' as never)
+    try {
+      lb.bindCodexLease(SID, lease as never)
+      expect(lb.keepCodexHooks(SID, { hookFile, tokenMinted: true }, true)).toEqual({ hookFile: null, tokenMinted: true })
+      expect(part(SID)?.lease, 'the lease held').toBe(lease)
+      expect(part(SID)?.hookFile, 'the hook file held').toBe(hookFile)
+      adopt(SID, run)
+      expect(lb.takeRunLease(dir.currentRun(SID)!), 'the kill takes it from the run').toBe(lease)
+    } finally {
+      dir.setLaunchProvider(SID, null)
+      delete h.lifecycles.third
+    }
+  })
+})
+
 describe('a Claude Code launch binds each thing once, in the order pty-manager.ts made them', () => {
   it('the account and its watch, the review, the canvas root and the designated worktree, with the same log line', () => {
     CLAUDE_LIFECYCLE.bind({ sessionId: CL, resolvedProfileId: 'prof-1', claudeCwd: '/proj/resumed', resolvedCwd: '/proj/a', designatedWorktree: '/wt/a' }, lb.lifecycleCore())

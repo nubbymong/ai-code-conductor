@@ -258,7 +258,7 @@ export function keepCodexHooks(sessionId: string, hooks: CodexHooks, hooked: boo
   // launch could not carry) goes too.
   if (hookFile && hooked) {
     const kept = hookFile
-    for (const lifecycle of lifecyclesFor(sessionId)) lifecycle.holdHooks?.(sessionId, kept, lifecycleCore())
+    for (const lifecycle of holdersOf(sessionId, 'holdHooks')) lifecycle.holdHooks?.(sessionId, kept, lifecycleCore())
   } else if (hookFile) {
     try { hookFile.dispose() } catch { /* best-effort */ }
   }
@@ -274,9 +274,9 @@ export function keepCodexHooks(sessionId: string, hooks: CodexHooks, hooked: boo
  *  (WP2, plan A10). The Codex lifecycle's unbind (unbindLaunchProvider) releases it with the session's resources,
  *  and a failed launch through its own path. */
 export function bindCodexLease(sessionId: string, lease: AccountLease): void {
-  // S2.7: held by the spawn's part (its launch's provider's, or every
-  // registered provider's that holds leases when the launch is not known yet).
-  for (const lifecycle of lifecyclesFor(sessionId)) lifecycle.holdLease?.(sessionId, lease, lifecycleCore())
+  // S2.7: held by the spawn's part (holdersOf: its launch's provider's, or
+  // every registered provider's that holds leases).
+  for (const lifecycle of holdersOf(sessionId, 'holdLease')) lifecycle.holdLease?.(sessionId, lease, lifecycleCore())
   ports().takenCodexLeases.add(lease)
 }
 
@@ -683,6 +683,16 @@ function lifecyclesFor(sessionId: string): ProviderLifecycle[] {
   const own = id ? tryGetProvider(id)?.lifecycle : undefined
   if (own) return [own]
   return everyLifecycle()
+}
+
+/** S2.7 (review round 1): who holds what a launch hands the core's lease or hook door (bindCodexLease,
+ *  keepCodexHooks): its launch's provider's lifecycle when it keeps that (`member`), else every registered one that
+ *  does. Before S2.7 the core's map by the tab's id held it, whichever provider's launch borrowed the door; a provider
+ *  that keeps none of its own (a third one's take-over, which records its provider before it binds) borrows the
+ *  keeper's part on its spawn (named for S2.10). */
+function holdersOf(sessionId: string, member: 'holdLease' | 'holdHooks'): ProviderLifecycle[] {
+  const own = lifecyclesFor(sessionId).filter((lifecycle) => lifecycle[member] !== undefined)
+  return own.length > 0 ? own : everyLifecycle().filter((lifecycle) => lifecycle[member] !== undefined)
 }
 
 /** Every registered provider's lifecycle object, in PROVIDER_IDS' order. */
