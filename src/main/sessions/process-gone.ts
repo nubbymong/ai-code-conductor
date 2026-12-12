@@ -140,14 +140,21 @@ function confirmGone(end: ProcessEnd, asked: number): void {
   if (asked >= GONE_RECHECKS) {
     // What its exit will let go of. The keys this run holds, never a newer run's (a Restart's old process, with the new
     // run current, holds only what the new run did not take again). Its exit is the session's end only when no newer run
-    // and no pending start took the tab on; then the session's scope waits on it too.
+    // and no pending start took the tab on; then the session's scope waits on it too. With a start pending and no run yet,
+    // its exit parks on that start: a stale exit if the start lands, the session's end if it does not.
     const run = end.run
     const id = run.session.id
     const keys = keysHeldBy(run)
     const sessionEnds = run.session.run === null && run.session.starting === null
     const scope = sessionEnds ? run.session.sessionScope?.held() ?? [] : []
     const held = `keys ${keys.length > 0 ? keys.join(', ') : 'none'}${sessionEnds ? `; in its scope ${scope.length > 0 ? scope.join(', ') : 'nothing'}` : ''}`
-    logWarn(`[pty] Session ${id}: its process ${pid} is still there ${Math.round((EXIT_GRACE_MS + asked * GONE_RECHECK_MS) / 60_000)} min after its kill, its exit never reported; ${sessionEnds ? 'the session\'s end waits for it' : 'a newer start of the tab goes on, and its exit is a stale one'}, held until then: ${held}`)
+    const pending = run.session.run === null && run.session.starting !== null
+    const what = sessionEnds
+      ? 'the session\'s end waits for it'
+      : pending
+        ? 'a start of the tab is pending, so its exit waits on that start (a stale exit if it lands, the session\'s end if not)'
+        : 'a newer start of the tab goes on, and its exit is a stale one'
+    logWarn(`[pty] Session ${id}: its process ${pid} is still there ${Math.round((EXIT_GRACE_MS + asked * GONE_RECHECK_MS) / 60_000)} min after its kill, its exit never reported; ${what}, held until then: ${held}`)
     return
   }
   const timer = setTimeout(() => confirmGone(end, asked + 1), GONE_RECHECK_MS)

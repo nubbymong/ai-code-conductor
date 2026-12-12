@@ -590,6 +590,23 @@ describe('H2: a killed process whose exit is never reported: the session ends at
     })
   }
 
+  it('never gone while a start of the tab is pending: its line says its exit waits on that start, never that it is stale', async () => {
+    const id = sid('h2-never-pending')
+    const old = await start(id)
+    h.alive.add(pidOf(old))
+    vi.useFakeTimers()
+    const from = h.journal.length
+    killPty(id, { reason: 'restart' })
+    const prep = (await import('../../../src/main/pty-manager')).beginSpawnPreparation(win, id, null)
+    await vi.advanceTimersByTimeAsync(GRACE + RECHECK * (RECHECKS + 5))
+    const lines = h.journal.slice(from).filter((l) => l.startsWith('warn ') && l.includes(`process ${pidOf(old)} `))
+    expect(lines, 'one line').toHaveLength(1)
+    expect(lines[0], 'its exit waits on the pending start').toContain('a start of the tab is pending')
+    expect(lines[0], 'never called stale while the start may not land').not.toContain('its exit is a stale one')
+    expect(lines[0], 'and no scope waits on it yet').not.toContain('in its scope')
+    prep.abandon()
+  })
+
   it('its exit during the re-asks: the session ends once, and the re-ask stops', async () => {
     const id = sid('h2-exit-between')
     const run = await start(id, 'terminal')

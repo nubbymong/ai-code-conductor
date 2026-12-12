@@ -206,6 +206,17 @@ stand as written.
 Proof of this round: the sessions suite and the WP1 gate are in the lane's report with the CI
 run on the final tip.
 
+### Review round 3 (recheck of round 2: two NITs, fixed by the orchestrating session)
+
+- Line numbers in this fragment are given at the commit of the round that wrote them; they are
+  not moved to later tips. (The round 2 commit message says they were brought to the tip; this
+  sentence corrects it.)
+- The never-gone log line had two wordings, so a killed process whose tab has a start pending
+  and no run yet read as "a stale one", though its exit parks on that start and is the session's
+  end if the start does not land. It now has a third wording for that case
+  (src/main/sessions/process-gone.ts confirmGone), pinned in tests/unit/sessions/holes.test.ts
+  ("never gone while a start of the tab is pending"). Diagnostics only; no changelog line.
+
 ### Changelog lines for the cut
 
 - H1: A tab restarted as a different kind (for example Claude Code to a terminal) now lets go
