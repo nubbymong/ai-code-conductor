@@ -71,13 +71,24 @@ let dataDirFromRegistry = false // true if DataDirectory was found in registry
 // folder. The start stops on it with a short error (dataFoldersUnreadable).
 let folderReadFailure: RegistryTimeoutError | null = null
 
+// True while a folder read waits on reg.exe. A log line written then (registry.ts
+// writes one for a call that did not answer, or was slow) makes the logger look
+// for its own folder here, before any is cached: a second read of the same
+// registry, with its own two waits, inside the first. It is refused, and the
+// logger writes that line to the console only (debug-logger.ts getStream).
+let folderReadBusy = false
+
 function readFolderSetting(valueName: 'DataDirectory' | 'ResourcesDirectory'): string | null {
   if (folderReadFailure) throw folderReadFailure
+  if (folderReadBusy) throw new Error('The data and resources folders are being read from the registry')
+  folderReadBusy = true
   try {
     return readRegistry(valueName)
   } catch (err) {
     if (err instanceof RegistryTimeoutError) folderReadFailure = err
     throw err
+  } finally {
+    folderReadBusy = false
   }
 }
 
