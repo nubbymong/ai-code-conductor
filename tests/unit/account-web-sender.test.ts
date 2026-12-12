@@ -268,8 +268,19 @@ describe('openSignInLink takes a registry account too, strictly', () => {
     expect(acted.getAuthMethod).not.toHaveBeenCalled()
   })
 
+  it('a sign-in tab on this computer: its profile with `local`, never its window (known false, kind local, no method read)', async () => {
+    await call({ profileId: PROFILE, url: 'https://claude.ai/oauth/authorize?x', local: true })
+    expect(acted.openSignInLink.mock.calls).toEqual([[PROFILE, 'https://claude.ai/oauth/authorize?x', { known: false, kind: 'local' }]])
+    expect(acted.getAuthMethod).not.toHaveBeenCalled()
+  })
+
   it('both ids, an extra key, a profile id as the registry id or the other way round: refused, nothing done', async () => {
     for (const bad of [
+      { profileId: PROFILE, url: 'https://claude.ai/', local: false },
+      { profileId: PROFILE, url: 'https://claude.ai/', local: 'yes' },
+      { profileId: PROFILE, url: 'https://claude.ai/', local: true, kind: 'registry' },
+      { accountId: REG, url: 'https://claude.ai/', local: true },
+      { profileId: REG, url: 'https://claude.ai/', local: true },
       { profileId: PROFILE, accountId: REG, url: 'https://claude.ai/' },
       { profileId: PROFILE, url: 'https://claude.ai/', kind: 'registry' },
       { accountId: REG, url: 'https://claude.ai/', extra: 1 },

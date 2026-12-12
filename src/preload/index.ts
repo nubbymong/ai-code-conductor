@@ -512,6 +512,10 @@ export interface ElectronAPI {
      *  registry holds (its sign-in tab on another machine, its device sign-in
      *  here), by its registry id: a private window, else the normal browser. */
     openRegistrySignInLink: (accountId: string, url: string) => Promise<{ ok: true; via: 'private' } | { ok: true; via: 'system'; reason: string } | { ok: false; error: string }>
+    /** The sign-in guard: a link a sign-in tab on this computer shows, for the
+     *  Claude account it signs in: a private window, else the normal browser
+     *  (never the account's own window). */
+    openLocalSignInLink: (profileId: string, url: string) => Promise<{ ok: true; via: 'private' } | { ok: true; via: 'system'; reason: string } | { ok: false; error: string }>
     setAuthMethod: (args: { profileId: string; method: 'claudeai' | 'sso' | 'console' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setAuthBrowser: (args: { profileId: string; browser: 'chrome' | 'edge' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setSignInMode: (args: { profileId: string; mode: 'auto' | 'internal-pane' }) => Promise<{ ok: true } | { ok: false; error: string }>
@@ -1408,6 +1412,7 @@ const electronAPI: ElectronAPI = {
     // Only the two fields cross, whatever the caller adds.
     openSignInLink: (profileId, url) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK, { profileId, url }),
     openRegistrySignInLink: (accountId, url) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK, { accountId, url }),
+    openLocalSignInLink: (profileId, url) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK, { profileId, url, local: true }),
     setAuthMethod: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_SET_AUTH_METHOD, args),
     setAuthBrowser: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_SET_AUTH_BROWSER, args),
     setSignInMode: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_SET_SIGN_IN_MODE, args),

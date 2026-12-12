@@ -295,14 +295,16 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
   // opens comes here too, and opens in a private window of the default
   // browser, else the normal browser with one short reason
   // (sign-in-link.ts openSignInLink). The request names a Claude account
-  // profile (`profileId`: a sign-in tab on another machine or on this
-  // computer) or an account the provider registry holds (`accountId`: its
-  // sign-in tab on another machine, or its device sign-in on this computer),
-  // never both and nothing else; a registry account never touches a Claude
-  // partition. Same trust check as every handler here.
+  // profile (`profileId`: a sign-in tab on another machine; with `local`, a
+  // sign-in tab on this computer) or an account the provider registry holds
+  // (`accountId`: its sign-in tab on another machine, or its device sign-in
+  // on this computer), never both and nothing else. A registry account and a
+  // sign-in tab on this computer never touch a Claude partition: their links
+  // go to a private window. Same trust check as every handler here.
   const signInLinkUrl = z.string().min(1).max(8192)
   const signInLinkRequest = z.union([
     z.object({ profileId: profileIdSchema, url: signInLinkUrl }).strict(),
+    z.object({ profileId: profileIdSchema, url: signInLinkUrl, local: z.literal(true) }).strict(),
     z.object({ accountId: z.string().max(80).refine((v) => isWebSessionAccountId(v)), url: signInLinkUrl }).strict(),
   ])
   ipcMain.handle(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK, async (e, args: unknown) => {
@@ -317,6 +319,7 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
     }
     try {
       if ('accountId' in req) return await openSignInLink(req.accountId, req.url, { known: false, kind: 'registry' })
+      if ('local' in req) return await openSignInLink(req.profileId, req.url, { known: false, kind: 'local' })
       const known = isKnownProfile(req.profileId)
       return await openSignInLink(req.profileId, req.url, { known, parent: getWindow() ?? undefined, ...(known ? { method: getAuthMethod(req.profileId) } : {}) })
     } catch {

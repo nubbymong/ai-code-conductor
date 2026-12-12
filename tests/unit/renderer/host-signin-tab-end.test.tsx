@@ -70,6 +70,7 @@ let kill: ReturnType<typeof vi.fn>
 let openExternal: ReturnType<typeof vi.fn>
 let openSignInLink: ReturnType<typeof vi.fn>
 let openRegistrySignInLink: ReturnType<typeof vi.fn>
+let openLocalSignInLink: ReturnType<typeof vi.fn>
 let container: HTMLDivElement
 let root: Root
 
@@ -115,6 +116,7 @@ beforeEach(() => {
   openExternal = vi.fn(async () => {})
   openSignInLink = vi.fn(async () => ({ ok: true, via: 'account' }))
   openRegistrySignInLink = vi.fn(async () => ({ ok: true, via: 'private' }))
+  openLocalSignInLink = vi.fn(async () => ({ ok: true, via: 'private' }))
   ;(window as any).electronAPI = {
     machines: { remote: {
       state: vi.fn(async () => STATE),
@@ -125,7 +127,7 @@ beforeEach(() => {
     } },
     pty: { kill },
     shell: { openExternal },
-    accountWeb: { openSignInLink, openRegistrySignInLink },
+    accountWeb: { openSignInLink, openRegistrySignInLink, openLocalSignInLink },
   }
   useAccountProfilesStore.setState({ profiles: [
     { id: 'p1', name: 'Work', accountEmail: 'w@x.io', active: true } as never,
@@ -407,7 +409,8 @@ describe('L9.3: where a tab\'s link opens', () => {
 // The sign-in guard (owner, 12 Dec 2026): every sign-in link the app opens
 // goes through main's door, which opens it in a Claude account's own window
 // or a private window of the default browser: a registry account's sign-in
-// tab (by its registry id) and a sign-in tab on this computer as well.
+// tab (by its registry id) and a sign-in tab on this computer as well, whose
+// links go to a private window, never the account's own window.
 describe('the sign-in guard: more sign-in tabs reach main\'s door', () => {
   const REG = 'acct-0123456789abcdef'
   const localSignInTab = (over: Partial<Session> = {}): Session => ({
@@ -425,11 +428,12 @@ describe('the sign-in guard: more sign-in tabs reach main\'s door', () => {
     expect(openExternal).not.toHaveBeenCalled()
   })
 
-  it('a sign-in tab on this computer: its profile to the door', async () => {
+  it('a sign-in tab on this computer: its profile to the door as a tab on this computer, so even its sign-in address takes a private window, not the account\'s own', async () => {
     useSessionStore.setState({ sessions: [localSignInTab()] })
     openHostTabLink('local-1', SIGN_IN_HREF)
     await settle()
-    expect(openSignInLink).toHaveBeenCalledExactlyOnceWith('profile-loc1', SIGN_IN_HREF)
+    expect(openLocalSignInLink).toHaveBeenCalledExactlyOnceWith('profile-loc1', SIGN_IN_HREF)
+    expect(openSignInLink).not.toHaveBeenCalled()
     expect(openExternal).not.toHaveBeenCalled()
   })
 
@@ -439,6 +443,7 @@ describe('the sign-in guard: more sign-in tabs reach main\'s door', () => {
     openHostTabLink('plain', SIGN_IN_HREF)
     await settle()
     expect(openSignInLink).not.toHaveBeenCalled()
+    expect(openLocalSignInLink).not.toHaveBeenCalled()
     expect(openExternal).toHaveBeenCalledTimes(2)
   })
 
@@ -452,7 +457,7 @@ describe('the sign-in guard: more sign-in tabs reach main\'s door', () => {
   })
 
   it('a link main could open only in the normal browser: the tab says so in one word, with the reason', async () => {
-    openSignInLink.mockResolvedValueOnce({ ok: true, via: 'system', reason: 'Safari has no private window switch' })
+    openLocalSignInLink.mockResolvedValueOnce({ ok: true, via: 'system', reason: 'Safari has no private window switch' })
     useSessionStore.setState({ sessions: [localSignInTab()] })
     openHostTabLink('local-1', 'https://docs.example.org/x')
     await settle()

@@ -232,10 +232,13 @@ export interface SignInLinkOptions {
   /** The account's sign-in method (session-store getAuthMethod; absent: the
    *  default, a Claude subscription). See signInLinkFitsAccountWindow. */
   method?: CliAuthMethod
-  /** Whose link it is: a Claude account profile (the default), or an account
-   *  the provider registry holds, which has no window of its own here, so
-   *  its link goes to a private window or the normal browser. */
-  kind?: 'profile' | 'registry'
+  /** Whose link it is: a Claude account profile's sign-in tab on another
+   *  machine (the default); an account the provider registry holds, which has
+   *  no window of its own here; or a sign-in tab on this computer, whose
+   *  links never take the account's window (its CLI may send the sign-in back
+   *  to this computer over http, which that window refuses). The last two go
+   *  to a private window or the normal browser. */
+  kind?: 'profile' | 'registry' | 'local'
 }
 
 /**
@@ -255,12 +258,14 @@ export function signInLinkFitsAccountWindow(method: CliAuthMethod | undefined): 
  * A sign-in link the app opens (ACCOUNT_WEB_OPEN_SIGN_IN_LINK). https only.
  * In this order:
  *   1. the CLI's sign-in address of a Claude account this computer holds
- *     (`known`) that does not sign in with SSO opens in that account's own
+ *     (`known`) that does not sign in with SSO, from a sign-in tab on another
+ *     machine (kind `profile`, the default), opens in that account's own
  *     window (its partition, never another account's);
  *   2. anything else (any other link, an SSO account's address, an address
- *     that window cannot take now, a registry account's link) opens in a
- *     private window of the default browser (private-window.ts), so the
- *     browser's session for another account does not take the sign-in;
+ *     that window cannot take now, a registry account's link, any link of a
+ *     sign-in tab on this computer) opens in a private window of the default
+ *     browser (private-window.ts), so the browser's session for another
+ *     account does not take the sign-in;
  *   3. where no private window can open, the normal browser, and the answer
  *     carries the one short reason.
  * The link is never logged: its query holds one-time values.
@@ -268,7 +273,7 @@ export function signInLinkFitsAccountWindow(method: CliAuthMethod | undefined): 
 export async function openSignInLink(accountId: string, url: unknown, opts: SignInLinkOptions): Promise<SignInLinkResult> {
   const href = safeExternalHttpsHref(url)
   if (!href) return { ok: false, error: 'not an https address' }
-  if (opts.kind !== 'registry' && opts.known && isClaudeSignInHref(href)) {
+  if ((opts.kind ?? 'profile') === 'profile' && opts.known && isClaudeSignInHref(href)) {
     if (!signInLinkFitsAccountWindow(opts.method)) {
       logInfo(`[account-web] the sign-in address of ${accountId} goes to a private window: its account signs in with SSO`)
     } else {

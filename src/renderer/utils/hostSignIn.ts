@@ -121,16 +121,19 @@ export function signInTabProfile(s: SignInTabFields | null | undefined): string 
 }
 
 /** Where a sign-in tab's links go: main's door, for a Claude account
- *  profile or for an account the provider registry holds. */
-export type SignInLinkDoor = { kind: 'profile'; id: string } | { kind: 'registry'; id: string }
+ *  profile's sign-in tab on another machine, an account the provider
+ *  registry holds, or a sign-in tab on this computer. */
+export type SignInLinkDoor = { kind: 'profile'; id: string } | { kind: 'registry'; id: string } | { kind: 'local'; id: string }
 
 /**
  * The sign-in guard (owner, 12 Dec 2026): the account door a tab's links go
  * to, or null for every other tab. A sign-in tab on another machine of a
  * Claude account (signInTabProfile) or of a registry account (its registry
  * id), and a sign-in tab on this computer (signInTabStartsClaude: its
- * profile id). Main opens the CLI's sign-in address in a Claude account's
- * own window, and any other link in a private window of the default browser.
+ * profile id, as `local`). Main opens the CLI's sign-in address of a Claude
+ * account's tab on another machine in that account's own window, and every
+ * other link, a tab on this computer's included, in a private window of the
+ * default browser.
  */
 export function signInLinkDoor(s: SignInTabFields | null | undefined): SignInLinkDoor | null {
   if (!s) return null
@@ -139,7 +142,7 @@ export function signInLinkDoor(s: SignInTabFields | null | undefined): SignInLin
   if (s.remoteAccountSignIn === true && signsInByRegistry(s.provider)) {
     return isWebSessionAccountId(s.providerAccountId) ? { kind: 'registry', id: s.providerAccountId } : null
   }
-  if (signInTabStartsClaude(s) && typeof s.profileId === 'string' && PROFILE_ID_RE.test(s.profileId)) return { kind: 'profile', id: s.profileId }
+  if (signInTabStartsClaude(s) && typeof s.profileId === 'string' && PROFILE_ID_RE.test(s.profileId)) return { kind: 'local', id: s.profileId }
   return null
 }
 
@@ -147,10 +150,11 @@ export function signInLinkDoor(s: SignInTabFields | null | undefined): SignInLin
  * Open a link a tab's terminal shows, past the terminal's one door
  * (terminalLinks.ts openTerminalLink: https only). A sign-in tab's link goes
  * to main's account door (signInLinkDoor): the CLI's sign-in address of a
- * Claude account opens in that account's own window, on its own partition,
- * and any other link in a private window of the default
- * browser, so the browser's session for another account cannot take the
- * sign-in. Where main could only open the normal browser, the tab's toast
+ * Claude account's tab on another machine opens in that account's own
+ * window, on its own partition, and any other link, every link of a sign-in
+ * tab on this computer included, in a private window of the default browser,
+ * so the browser's session for another account does not take the sign-in.
+ * Where main could only open the normal browser, the tab's toast
  * says so with its one short reason. Every other tab's link opens in the
  * system browser. A door that fails, or answers that it did not open the
  * link (a request it refused), sends it to the system browser instead, so a
@@ -161,7 +165,7 @@ export function openHostTabLink(sessionId: string, href: string): void {
   const tab = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
   const door = signInLinkDoor(tab)
   const web = api?.accountWeb
-  const toDoor = door?.kind === 'registry' ? web?.openRegistrySignInLink : web?.openSignInLink
+  const toDoor = door?.kind === 'registry' ? web?.openRegistrySignInLink : door?.kind === 'local' ? web?.openLocalSignInLink : web?.openSignInLink
   if (door && typeof toDoor === 'function') {
     const toSystem = (): void => { void api.shell.openExternal(href) }
     void Promise.resolve(toDoor(door.id, href)).then((r) => {

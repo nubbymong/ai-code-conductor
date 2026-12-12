@@ -356,6 +356,14 @@ describe('the door: the account\'s own window, then a private window, then the n
     expect(openedExternal).toEqual([])
   })
 
+  it('a sign-in tab on this computer never takes the account\'s own window, even for a held account\'s claude.ai address: a private window', async () => {
+    privateWin.open.mockImplementation(async () => ({ ok: true, family: 'edge' }))
+    expect(await openSignInLink('profile-lc8', SIGN_IN, { known: true, kind: 'local' })).toEqual({ ok: true, via: 'private' })
+    expect(privateWin.open.mock.calls.map((c) => c[0])).toEqual([SIGN_IN])
+    expect(created).toHaveLength(0)
+    expect(openedExternal).toEqual([])
+  })
+
   it('no private window: the normal browser, and the answer says why', async () => {
     privateWin.open.mockImplementation(async () => ({ ok: false, reason: 'Safari has no private window switch' }))
     expect(await openSignInLink('profile-lc6', 'https://docs.example.org/x', { known: true })).toEqual({ ok: true, via: 'system', reason: 'Safari has no private window switch' })
