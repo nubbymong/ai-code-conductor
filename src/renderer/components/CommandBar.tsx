@@ -1177,7 +1177,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // needs no room reserved for it.
     hasPill: p.inapplicable.length > 0,
   })), [plans, collapsedSectionIds])
-  const { folded } = useBandFolding(rowRef, foldBands, overflowMode, !!dragId)
+  const { folded } = useBandFolding(rowRef, foldBands, overflowMode, !!dragId, compact)
 
   const configName = useMemo(() => session?.label, [session])
 
