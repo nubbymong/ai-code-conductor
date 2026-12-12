@@ -29,7 +29,7 @@ change, no adoption or migration surface.
    (remote-helper/index.ts:108 `currentTerminal`), not their own `over` flag; the `detached`
    phase goes (session-directory.ts). holes.test.ts H4 block, 8 red on the base. Helpers
    ledger: the H4 exception row removed (P8 now asserts the output refused there too).
-5. `fix(sessions)` 154524a4e, H3 (a behaviour change, below): the statements after the
+5. `fix(sessions)` 154524a4e, `test(sessions)` 744e56728 and 06da44cda, H3 (a behaviour change, below): the statements after the
    adoption are one try with the session's exit point armed first (pty-manager.ts:6587); a
    throw ends the run as `failed`, then the session once (`failAdoptedRun`, :6718;
    process-gone.ts:162 `sessionEndedBeforeExit`), then rethrows. holes.test.ts H3 block, 15 of
@@ -48,10 +48,10 @@ change, no adoption or migration surface.
    anything (session-directory.ts:574 `spawnSeq`; `Run.seq`, `PendingStart.seq`), its session
    scope opens then (pty-manager.ts:2629), and each acquisition is claimed for it, then made,
    in one call (release-table.ts:356 `Scope.take`; session-directory.ts:580 `takeKey`):
-   pty-manager.ts:6415 (the files), :6433 (the token), :6642 (the binder's run);
-   claude/lifecycle.ts:53 and :57 (the account capture and watch); the second provider's
-   token where its launch mints it (launch-bindings.ts:246) and where its take-over writes it
-   again (its lifecycle, :281: claimed, then the served token settled as replaced). Six session-end rows are keyed and stay where they were; at a
+   pty-manager.ts:6418 (the files), :6436 (the token), :6645 (the binder's run);
+   claude/lifecycle.ts:54 and :58 (the account capture and watch); the second provider's
+   token where its launch mints it (launch-bindings.ts:246); a take-over's token and files
+   (launch-bindings.ts:503, review round 1 below). Six session-end rows are keyed and stay where they were; at a
    session's end each runs by id as before, skipped only for a key a newer run holds
    (session-directory.ts:588 `keyHeldByNewer`). When an older run's process is gone and its
    session goes on, the keys still its own are let go of by the release its claim gave
@@ -65,7 +65,7 @@ change, no adoption or migration surface.
    Ledger part 2: the H1 exception rows at P4.1x removed (seven facts and the binder's run);
    a Switch to a terminal now asserts each keyed fact let go of at the stale exit.
 
-`pty-manager.ts`: 7180 lines at 2124da521, 7180 now. The module-store ratchet
+`pty-manager.ts`: 7180 lines at 2124da521, 7190 now (review round 1 below). The module-store ratchet
 (teardown-ledger.test.ts `RATCHET`): 29 before, 29 after (no store added or moved).
 
 ### H3 is a behaviour change
@@ -78,12 +78,91 @@ end runs once (the tab is told it ended, code -1), and the error still reaches t
 three callers that end a failed spawn see the session already ended and write only its
 reason, so nothing is ended or told twice.
 
+It is the one session end that does not wait for its process to be confirmed gone (H2): the
+tab is told (-1), the account backed up and the credentials synced right after the kill, since
+the start failed and its tab is told now. Its record goes at the process's exit, or at once
+when the throwing statement was the exit listener's own registration (no exit can be heard:
+process-gone.ts:176 `sessionEndedBeforeExit` lets go of the run).
+
+One pin outside the sessions suite changed with it: pty-spawn-waits-for-refresh.test.ts M2 (a
+refresh wait's re-entry that throws after registering its process) pinned the old behaviour,
+the process left running as the session; it now pins H3's (killed once, the tab told once, no
+second end at a later kill) (744e56728, 06da44cda). That file is quarantined on this PC, so CI
+found it: run 48968179196 red on M2 alone, run 48970368173 green after the pin.
+
 ### Ledger and order file
 
 The order file (teardown-ledger.test.ts `CLOSE_ORDER`, `EXIT_ORDER`) is unchanged. The ledger
 rows that changed are the exception rows of the six holes, removed as each fix landed; an
 exception row with no id still fails. Only H10's rows remain. The exit order pin in
 process-gone.test.ts changed for H2 and H3 only (named above).
+
+### Review round 1 (independent review, verdict FINDINGS; each fixed in a commit on top)
+
+1. MAJOR, H1: the account capture's key release was `clearClaudeAccount`, which also clears
+   the account mark a run on another machine notes (`remoteProfileBySession`). A local tab
+   Restarted onto another machine had its new mark wiped by the old run's stale exit. The
+   release is now `forgetClaudeAccountCapture` (claude-account-identity.ts:65: the capture's
+   two maps only); the session's end still clears all three (:67). 6b6ce15ef. Test: holes.test.ts
+   H1, a Restart to legacy SSH, the mark noted, then the old exit: red without the fix
+   ("expected [] to deeply equal [id]").
+2. MINOR, H2: a run confirmed gone at its grace ended the session but stayed `ending`, so its
+   record was kept when no exit ever came. The gone branch now calls `runGone`
+   (process-gone.ts:136). 9731dfb70. Tests: holes.test.ts H2 (the record gone after the grace
+   and after a later re-ask), process-gone.test.ts (gone at the grace, it leaves ending); 7 red
+   without the fix.
+3. MINOR, H1: a take-over's files (and the status address its lifecycle may write again) were
+   not claimed. They are now a `launchFiles` key, claimed in `takeOverKeptLaunch` before the
+   take-over acquires anything (ed51c1b3c), with its token (29a00fbb9, item 6). Test: ledger
+   part 2, a take-over Restarted as a terminal, its stale exit: the three files go; red without
+   the fix.
+4. MINOR, remote and local alike: H1 and H3 were driven on two node-pty kinds only. Now:
+   legacy SSH and the second provider's own tab in holes.test.ts (H1 Restarts, H3 at each
+   statement after the adoption); the six helper kinds in teardown-ledger-helpers.test.ts (the
+   keys each holds pinned at every cell, the respawn's keys kept at P3.1 and P4.1, an agent tab
+   on this computer Restarted as a terminal letting go of its keys, H3 for all six). A helper
+   tab on this computer holds the keys a launch here holds; one on another machine holds none.
+   The part 2 comment and NOT_DRIVEN reason no longer call H1 open. 0c372ab81. A second stale
+   exit a pending start does not keep now lets go of its keys too (pty-manager.ts:6716,
+   d7f2fa1e6; it leaked them before; session-end.test.ts's pin of that exit reads the releases,
+   4e91e3cab).
+5. MINOR, H1: a spawn that failed before its adoption left its claims and its spawn identity
+   in the key table. `dropSpawnClaims` (session-directory.ts:591) runs first in the three
+   catches around the spawn (pty-manager.ts:2382, :2463, :2496). da5f371a3. Test: holes.test.ts,
+   a throw at the output route's listener; red without the fix.
+6. MINOR, H1: the key releases were closures copying the session-end rows. Now one function
+   each: `endBinderRun` (pty-manager.ts:6883) for the binder's row and its key;
+   `unbindLaunchFiles` is built from `releaseRunFiles` (launch-bindings.ts:641, :659); the
+   token goes through the port at the session's end and through `releaseRunToken` (the served
+   door first, :651) at a key release; the capture's release is the narrower step of item 1.
+   The second provider's take-over token claim moved from its lifecycle to
+   `takeOverKeptLaunch` (launch-bindings.ts:503), so it is released through the door: a
+   provider package is handed its doors and never imports the launch bindings
+   (providers/types.ts, LifecycleCore), and that file is not this lane's; the lifecycle file is
+   back to the base. The account watch's release stays the claude lifecycle's composition of
+   the same three calls as the session end's three rows (watch, backup, sync), which stay
+   separate rows of the order file. 29a00fbb9. Test: holes.test.ts, a drift guard: each key's
+   stale-exit release makes the calls the session's end makes for it, in order (the capture's
+   narrower step the one named difference); red under a drift mutant (the sync dropped).
+7. NIT, H2: the never-gone log line named the session scope (always empty: the keys are in
+   the key table). It now names the keys still held, then the scope (process-gone.ts:145).
+   063d7a946. Test: holes.test.ts H2, each key named; red without the fix.
+8. NIT, process: the per-fix commits are to be folded at the squash merge (no amend or rebase
+   on this lane). 3bc6c4d4b's subject fails commitlint's subject-case rule (`H1 to H4`): the
+   squash message replaces it. R1 (4a376b569) is typed `refactor` but changes behaviour (a
+   throwing row no longer stops the walk): read it as a fix. This fragment now names the M2 pin
+   and the two CI runs (above).
+9. NIT, H3: the session ends at the kill, before a confirmed end: noted above and in
+   holes.test.ts's header. The H3 test's skip of the record check at the exit-listener point
+   was stale on this tip: the record goes at once there (above); the check now runs for every
+   point, and at that point right after the throw too.
+
+Mutants this round (each alone; all red; holes.test.ts, then the helpers file): a stale exit
+taking every key, whoever's (3, the SSH and second-again tests among them; 6, the helper P3.1
+and P4.1 cells and the guard); no release at a stale exit (7, second-as-terminal among them;
+2, both helper H1 tests); no H3 catch (29, all ssh and second cases among them; 6, every
+helper H3 case); no `runGone` before an exit is heard (4, the exit-listener record checks);
+the sync dropped from the watch's release (4, the drift guard among them).
 
 ### Changelog lines for the cut
 
@@ -108,7 +187,10 @@ Security-sensitive surfaces this step touches, for the pre-stable round: credent
 the PTY teardown (when an old run's account capture, watch, profile backup and credential
 sync run); the gateway token (registered through a claimed key, dropped at a stale exit);
 the token files (the settings, the tool config and the status address file, each carrying a
-token; removed at a stale exit); the account capture and watch; the backup and the sync (now
+token; removed at a stale exit); the account capture and watch (round 1: a stale exit lets go
+of the capture only, never the account mark a newer run on another machine noted); a
+take-over's token and files (round 1: claimed, released through their doors); a spawn that
+fails before its adoption (round 1: its claims dropped, nothing released); the backup and the sync (now
 only after a confirmed end, H2); the served-token and kept-for-update doors (unchanged, asked
 first by every key release); process liveness by signal 0 at the grace (H2); the SSH status
 line blast radius (pty-manager.ts's run end and session end, which every SSH tab walks; the
@@ -164,6 +246,7 @@ nothing (1).
 - Every non-quarantined test file importing a changed module (519 files, 9 batches): green
   after H1 (11357 passed, 26 skipped).
 - The WP1 provider-word gate: 8 of 8, first and last.
+- Review round 1: see the tests and runs in the lane's report (CI run on the final tip).
 
 ### Open points
 
