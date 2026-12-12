@@ -19,7 +19,7 @@ import { getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl, removeLocalSe
 import { captureClaudeAccount, forgetClaudeAccountCapture, getClaudeProfileId, getWatchedProfileId, pushAccountIdentity, startWatchingAccountIdentity, stopWatchingAccountIdentity } from '../../claude-account-identity'
 import { backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal } from '../../account-profiles'
 import { takeKey } from '../../sessions/session-directory'
-import { makeRunPart } from './session-part'
+import { makeRunPart, namedTranscript, noteRunFolder, noteTranscript, openNotIndexedWindows, partFactsForTest, unbindRunPart } from './session-part'
 import { registerCodexReviewSession, getConductorMcpPort } from '../../conductor-mcp-server'
 import { registerCanvasUatRoot, designateCanvasWorktreeRoot, canvasRootRefusalReason, describeCanvasRootRefusal, setCanvasRootRefusal, isAppHelpFolder } from '../../canvas/canvas-store'
 
@@ -232,7 +232,14 @@ export const CLAUDE_LIFECYCLE: ProviderLifecycle<ClaudeLaunchBinding> = Object.f
   /** The transcript it named (the conversation, by its file name) and the
    *  profile it started under. */
   describe: (sessionId, core) => {
-    const named = core.claudeTranscripts.get(sessionId)
+    const named = namedTranscript(sessionId, core)
     return { conversation: (named ? /([^\\/]+)\.jsonl$/.exec(named)?.[1] : undefined) ?? null, account: getClaudeProfileId(sessionId) ?? null }
   },
+  // S2.7, second part: its run part (session-part.ts): the folder it was launched in, the transcript it is on, its
+  // first windows when it runs not indexed, their release at the teardown's second part, and the ledger's reader.
+  noteRunFolder: (sessionId, launchCwd, core) => noteRunFolder(sessionId, launchCwd, core),
+  noteTranscript: (sessionId, transcriptPath, core) => noteTranscript(sessionId, transcriptPath, core),
+  openNotIndexedWindows: (sessionId, since, now, core) => openNotIndexedWindows(sessionId, since, now, core),
+  unbindTelemetry: (sessionId, _keptForUpdate, core) => unbindRunPart(sessionId, core),
+  factsForTest: (sessionId, core) => partFactsForTest(sessionId, core),
 })

@@ -787,6 +787,19 @@ export function contextRolloutOf(sessionId: string): { path: string; sessionsDir
 export function conversationHeldByAnother(sessionId: string, uuid: string): boolean {
   return everyLifecycle().some((lifecycle) => lifecycle.conversationHeldElsewhere?.(sessionId, uuid, lifecycleCore()) === true)
 }
+/** S2.7, second part: the folder the session's run was launched in, for the provider whose part the tab's id reaches. */
+export function runFolderNoted(sessionId: string, launchCwd: string): void {
+  reachedLifecycle(sessionId)?.noteRunFolder?.(sessionId, launchCwd, lifecycleCore())
+}
+/** A hook, the status line or the exact resume named the transcript the session's run is on (pty-manager.ts's hook
+ *  route; every hook event of a session comes here: no array and no closure per call). */
+export function transcriptNamed(sessionId: string, transcriptPath: string): void {
+  reachedLifecycle(sessionId)?.noteTranscript?.(sessionId, transcriptPath, lifecycleCore())
+}
+/** The session runs not indexed, as `provider` (its mark's), from `since`: the first windows that provider marks. */
+export function notIndexedWindowsOpened(sessionId: string, provider: ProviderId, since: number, now: number): void {
+  tryGetProvider(provider)?.lifecycle?.openNotIndexedWindows?.(sessionId, since, now, lifecycleCore())
+}
 /** What a not-indexed session of `provider` marks: its folders' spellings and its held rollout. */
 export function notIndexedKeysOf(sessionId: string, provider: ProviderId): { folders: readonly string[]; rollout: string | undefined } {
   return tryGetProvider(provider)?.lifecycle?.notIndexedKeys?.(sessionId, lifecycleCore()) ?? { folders: [], rollout: undefined }
@@ -880,7 +893,7 @@ export function unbindLaunchProvider(sessionId: string): void {
  *  in it at every event, and removeKeptLaunchFiles removes it once it is not
  *  kept. So does its resume list's pick folder (aicc_planning#419). */
 export function unbindLaunchTelemetry(sessionId: string): void {
-  const { notIndexedSessions, claudeTranscripts, claudeFolders, endSessionNotIndexed } = ports()
+  const { notIndexedSessions, endSessionNotIndexed } = ports()
   const kept = launchKeptForUpdate(sessionId)
   // S2.7: the provider's half, from the part the tab's id reaches (the run whose end this is): a hook file kept for an
   // update let go of here, so the forgetting below finds no file to remove; its folders; and its telemetry's stop,
@@ -890,11 +903,10 @@ export function unbindLaunchTelemetry(sessionId: string): void {
   const provider = reachedLifecycle(sessionId)
   const stopTelemetry = provider?.unbindTelemetry?.(sessionId, kept, lifecycleCore()) ?? null
   // P3.12 (Y1): a session ending holds no conversation while not indexed
-  // (P3.16 M1: and the Claude transcript and folder it was on are not the next
-  // launch's).
+  // (P3.16 M1: and the transcript and folder its run was on are not the next
+  // launch's: S2.7, second part, its run part's, let go of by its provider's
+  // unbindTelemetry above).
   notIndexedSessions.delete(sessionId)
-  claudeTranscripts.delete(sessionId)
-  claudeFolders.delete(sessionId)
   endSessionNotIndexed(sessionId, Date.now())
   stopTelemetry?.()
   // P3.12 round 1 (Q1): the Codex log binder's claim goes with the session's

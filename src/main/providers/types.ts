@@ -682,6 +682,12 @@ export interface LocalLaunchHooks { hookFile: { hookFile: string; dispose(): voi
 export const KEPT_CODEX_CONVERSATIONS_MAX = 512
 export const CODEX_CONTEXT_ROLLOUTS_MAX = 512
 
+/** S2.7, second part: the bound of the transcript and the projects folder
+ *  Claude Code's run part keeps (providers/claude/session-part.ts), each
+ *  field the oldest run's first past it. pty-manager.ts exports it under its
+ *  name. */
+export const CLAUDE_TRANSCRIPTS_MAX = 512
+
 /** S2.7: a run's provider part as the doors hand it (sessions/session-directory.ts RunPart). */
 export interface LifecycleRunPart { readonly id: ProviderId; readonly part: unknown }
 
@@ -896,6 +902,14 @@ export interface ProviderLifecycle<Bind = unknown> {
   conversationHeldElsewhere?(sessionId: string, uuid: string, core: LifecycleCore): boolean
   /** What a not-indexed session of this provider marks from the moment it is not indexed: its folders' spellings and its held rollout. */
   notIndexedKeys?(sessionId: string, core: LifecycleCore): { folders: readonly string[]; rollout: string | undefined }
+  // S2.7, second part: what the launch bindings and pty-manager.ts's hook route hand the run part of a provider that
+  // keeps its transcript by the folder its run was launched in.
+  /** The folder the session's run was launched in (after its adoption, at its logging run's binding). */
+  noteRunFolder?(sessionId: string, launchCwd: string, core: LifecycleCore): void
+  /** A hook, the status line or the exact resume named the transcript the session's run is on. */
+  noteTranscript?(sessionId: string, transcriptPath: string, core: LifecycleCore): void
+  /** The session runs not indexed, as this provider, from `since`: the first windows it marks, written at once. */
+  openNotIndexedWindows?(sessionId: string, since: number, now: number, core: LifecycleCore): void
   /** The teardown ledger's reader: each of its facts the provider keeps, by the ledger's name. */
   factsForTest?(sessionId: string, core: LifecycleCore): Record<string, boolean>
 }

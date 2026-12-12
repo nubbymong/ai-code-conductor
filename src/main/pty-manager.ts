@@ -30,12 +30,11 @@ import { buildTmuxPushCommand, buildArchProbeCommandBracketed, parseArchProbeSen
 import * as os from 'os'
 import { execFile } from 'child_process'
 import { logPtyOutput, isDebugModeEnabled } from './debug-capture'
-import { openNotIndexedWindow, closeNotIndexedWindow, releaseNotIndexedWindow, keepNotIndexedWindow, closeHeldNotIndexedWindow, conversationKey } from './logging/indexing-gaps'
-import { claudeFolderKey, claudeProjectsRootKey, normaliseClaudeFolder } from './logging/claude-folder-key'
+import { openNotIndexedWindow, closeNotIndexedWindow, releaseNotIndexedWindow, keepNotIndexedWindow } from './logging/indexing-gaps'
 import { codexFolderKey } from './logging/codex-folder-key'
 import { getLogSupervisor, getTranscriptBinder } from './logging/logging-service'
 import { getCodexLogBinder } from './logging/codex-log-binder'
-import { claudeProjectDirName, UUID_RE, canonicalizeTranscriptPath } from './logging/transcript-discovery'
+import { claudeProjectDirName, UUID_RE } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume, resumableTarget } from './restart-resume-target'
 import { resumeUnlessFresh, onFreshStart } from './fresh-conversation'
 import { claudeAgentsObject, claudeLaunchProgram, resolveResumeLaunch, recoverOrphanResumeLaunch, buildResumeTranscriptPath, quoteArgForShell, modelFlag, expandResumeTargetCwd } from './spawn-claude-command'
@@ -55,7 +54,7 @@ import { getRemoteMcpPort } from './ssh-remote-port'
 import { partnerFolderLine, partnerPromptTail, isPartnerShellPrompt, partnerRecentOutput, partnerRecentText, PARTNER_BARE_PROMPT_RE, PARTNER_SIGN_IN_RE, isPartnerUserInput } from './ssh-partner-folder'
 import { resolveHostColorScheme, colorFgBgEnvToken } from './providers/host-color-scheme'
 import { getProvider, providerCapability } from './providers'
-import { isSshCapable, KEPT_CODEX_CONVERSATIONS_MAX, CODEX_CONTEXT_ROLLOUTS_MAX } from './providers/types'
+import { isSshCapable, KEPT_CODEX_CONVERSATIONS_MAX, CODEX_CONTEXT_ROLLOUTS_MAX, CLAUDE_TRANSCRIPTS_MAX } from './providers/types'
 import type { SshCapableProvider, SessionProvider, ProviderLocalLaunch, LocalLaunchCore } from './providers/types'
 import { resolveCwd, isHomeOrAncestor } from './path-utils'
 import { AGENTS_ENV, PS_SET_LOCATION, agentsEnvValue, agentsRef, buildTerminalLaunchLine } from './terminal-launch-line'
@@ -101,7 +100,7 @@ import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
-import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, noteTokenDropped, noteTokenMinted, runLease, sessionLease, takeRunLease } from './sessions/launch-bindings'
+import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, notIndexedWindowsOpened, noteTokenDropped, noteTokenMinted, runFolderNoted, runLease, sessionLease, takeRunLease, transcriptNamed } from './sessions/launch-bindings'
 
 import * as path from 'path'
 import * as fs from 'fs'
@@ -499,7 +498,9 @@ const notIndexedSessions = new Map<string, { since: number; provider: 'claude' |
  *  hooks or status line named (or its exact resume at launch), canonical, for
  *  the windows above. Gone at the session's teardown; bounded. */
 const claudeTranscripts = new Map<string, string>()
-export const CLAUDE_TRANSCRIPTS_MAX = 512
+// S2.7, second part: the transcript and the folder are Claude Code's run part's (providers/claude/session-part.ts),
+// each bounded, the oldest run's first, by this (providers/types.ts).
+export { CLAUDE_TRANSCRIPTS_MAX }
 
 /** P3.16 round 1 (N1, N4): each local Claude session's projects folder, the
  *  canonical one its transcripts are bound under (from its launch folder);
@@ -532,26 +533,9 @@ function markSessionNotIndexed(sessionId: string, provider: 'claude' | 'codex', 
     return
   }
   // A Claude session's first window is written at once: the transcript it is
-  // on, or while it has named none, its projects folder.
-  const named = claudeTranscripts.get(sessionId)
-  const folder = claudeFolders.get(sessionId)
-  const key = named ? conversationKey(named) : folder ? claudeFolderKey(folder) : null
-  let kept: ReturnType<typeof keepNotIndexedWindow> = 'invalid'
-  if (key) { try { kept = keepNotIndexedWindow(sessionId, key, since, now, { writeNow: true }) } catch { /* best-effort */ } }
-  // PR-level ADR-009 round 1 (C2): past the record's cap with every
-  // conversation open, it is covered as past its own cap (noteClaudeTranscript).
-  if (kept === 'full' && folder) {
-    const cover = named ? claudeCoverKey(folder, named) : claudeFolderKey(folder)
-    try { keepNotIndexedWindow(sessionId, cover, since, now, { writeNow: true, cover: true }) } catch { /* best-effort */ }
-  }
-}
-
-/** P3.16a round 2 (Q2, Q3): the window that covers a transcript a Claude
- *  session named when it can have none of its own: its own folder's, or for a
- *  transcript of another project's folder the projects folders' root's. */
-function claudeCoverKey(folder: string, canonical: string): string {
-  const ownFolder = normaliseClaudeFolder(path.dirname(canonical)) === normaliseClaudeFolder(folder)
-  return ownFolder ? claudeFolderKey(folder) : claudeProjectsRootKey(path.join(os.homedir(), '.claude', 'projects'))
+  // on, or while it has named none, its projects folder (S2.7, second part:
+  // its run part's, by the provider it runs: providers/claude/session-part.ts).
+  notIndexedWindowsOpened(sessionId, provider, since, now)
 }
 
 /** P3.12 (Y1): the session no longer holds a conversation while not indexed
@@ -562,67 +546,19 @@ function endSessionNotIndexed(sessionId: string, now: number, opts: { coversStay
   try { closeNotIndexedWindow(sessionId, now, opts) } catch { /* best-effort */ }
 }
 
-/** P3.16 (M1), round 1 (N2, N4): a Claude session is on the transcript at
- *  `transcriptPath` (its hook or status line said so, or its exact resume).
- *  Taken only as a `<uuid>.jsonl` directly in the session's own projects
- *  folder, or (round 2, Q3) directly in another project's folder under the
- *  Claude projects root (a /resume across projects); a subagent's transcript,
- *  or a path anywhere else, is not its conversation. Kept for the windows;
- *  while the session runs not indexed, that conversation's window opens from
- *  the moment it became not indexed and stays open beside the others it named
- *  until the session ends, and its folder's window, if it held one, closes
- *  now. Round 2 (Q2): past the most windows a session holds, a name is covered
- *  from that same moment until the session ends instead: by its own folder's
- *  window, opened again, or for another project's folder by one on the
- *  projects root, so no name the session gives is in no window. Only the name
- *  and folder are used; nothing is read. */
+/** P3.16 (M1): a Claude session is on the transcript at `transcriptPath`
+ *  (its exact resume, at its logging run's binding: the launch bindings'
+ *  port). S2.7, second part: its run part's, by its provider's package
+ *  (providers/claude/session-part.ts noteTranscript, where its rules are). */
 function noteClaudeTranscript(sessionId: string, transcriptPath: string): void {
-  if (typeof sessionId !== 'string' || !sessionId || typeof transcriptPath !== 'string') return
-  const folder = claudeFolders.get(sessionId)
-  if (!folder) return
-  const canonical = canonicalizeTranscriptPath(transcriptPath)
-  if (!canonical) return
-  const name = path.basename(canonical)
-  if (!/\.jsonl$/.test(name) || !UUID_RE.test(name.slice(0, -'.jsonl'.length))) return
-  const projectsRoot = path.join(os.homedir(), '.claude', 'projects')
-  const ownFolder = normaliseClaudeFolder(path.dirname(canonical)) === normaliseClaudeFolder(folder)
-  if (!ownFolder && normaliseClaudeFolder(path.dirname(path.dirname(canonical))) !== normaliseClaudeFolder(projectsRoot)) return
-  claudeTranscripts.delete(sessionId)
-  claudeTranscripts.set(sessionId, canonical)
-  while (claudeTranscripts.size > CLAUDE_TRANSCRIPTS_MAX) {
-    const oldest = claudeTranscripts.keys().next().value
-    if (oldest === undefined) break
-    claudeTranscripts.delete(oldest)
-  }
-  const notIndexed = notIndexedSessions.get(sessionId)
-  if (notIndexed?.provider === 'claude') {
-    const now = Date.now()
-    let kept: ReturnType<typeof keepNotIndexedWindow> = 'invalid'
-    try { kept = keepNotIndexedWindow(sessionId, conversationKey(canonical), notIndexed.since, now) } catch { /* best-effort */ }
-    if (kept === 'full') {
-      const cover = claudeCoverKey(folder, canonical)
-      try { keepNotIndexedWindow(sessionId, cover, notIndexed.since, now, { cover: true }) } catch { /* best-effort */ }
-    } else {
-      // A cover window is left open (indexing-gaps closes only the folder's first one).
-      try { closeHeldNotIndexedWindow(sessionId, claudeFolderKey(folder), now) } catch { /* best-effort */ }
-    }
-  }
+  transcriptNamed(sessionId, transcriptPath)
 }
 
 /** P3.16 round 1 (N1): a local Claude session's projects folder, from the
- *  folder it is launched in (as the transcript binder binds it). Round 2
- *  (Q1): the folder Claude Code names for it (its real path, on Windows too
- *  since fixer 3, F6; past 200 characters, the name cut with the folder's
- *  hash). */
+ *  folder it is launched in (the launch bindings' port). S2.7, second part:
+ *  its run part's (providers/claude/session-part.ts noteRunFolder). */
 function noteClaudeFolder(sessionId: string, launchCwd: string): void {
-  if (typeof launchCwd !== 'string' || !launchCwd) return
-  claudeFolders.delete(sessionId)
-  claudeFolders.set(sessionId, path.join(os.homedir(), '.claude', 'projects', claudeProjectDirName(launchCwd)))
-  while (claudeFolders.size > CLAUDE_TRANSCRIPTS_MAX) {
-    const oldest = claudeFolders.keys().next().value
-    if (oldest === undefined) break
-    claudeFolders.delete(oldest)
-  }
+  runFolderNoted(sessionId, launchCwd)
 }
 
 /** P3.12 (row 65): the rollout a Codex session's watcher holds (and its
@@ -687,15 +623,16 @@ export function noteCodexHookEvent(e: { sessionId?: unknown; event?: unknown; pa
 }
 
 /** P3.10 (round 1, B5): where a hook's (or a status's) transcript path goes: nowhere while an update's kept session waits for its tab's take-over
- *  (B1e, aicc_planning#423: the take-over binds first), else a Codex session's own watch (noteCodexHookTranscript), else Claude's sinks, the
- *  account attribution and the transcript binder, as before P3.10. */
-export function routeHookTranscriptPath(sessionId: string, transcriptPath: string, claude: { attribute: (sessionId: string, transcriptPath: string) => void; bind: (sessionId: string, transcriptPath: string) => void }): void {
-  if (keptForItsTab(sessionId) || noteCodexHookTranscript(sessionId, transcriptPath)) return
-  // P3.16 (M1): the conversation a Claude session is on, for the windows
+ *  (B1e, aicc_planning#423: the take-over binds first), else the watch of a provider that takes the session as its own (hookTranscriptTaken:
+ *  the second provider's, noteCodexHookTranscript), else the run part the tab's id reaches is told, then the caller's sinks, the account
+ *  attribution and the transcript binder, as before P3.10. S2.7, second part: the route names no provider. */
+export function routeHookTranscriptPath(sessionId: string, transcriptPath: string, sinks: { attribute: (sessionId: string, transcriptPath: string) => void; bind: (sessionId: string, transcriptPath: string) => void }): void {
+  if (keptForItsTab(sessionId) || hookTranscriptTaken(sessionId, transcriptPath)) return
+  // P3.16 (M1): the conversation the session's run is on, for the windows
   // written while not indexed (whether or not the binder indexes it).
-  noteClaudeTranscript(sessionId, transcriptPath)
-  claude.attribute(sessionId, transcriptPath)
-  claude.bind(sessionId, transcriptPath)
+  transcriptNamed(sessionId, transcriptPath)
+  sinks.attribute(sessionId, transcriptPath)
+  sinks.bind(sessionId, transcriptPath)
 }
 
 /** P3.10: whether `sessionId` runs Codex now (a live PTY started as a Codex
