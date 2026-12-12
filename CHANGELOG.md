@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.37] - 2026-12-12
+
+### Changed
+- Editing a Codex config shows the account it last ran on. Pick another account there and the config starts on that one next time.
+- Deleting an account, or archiving a Codex account, takes it off every config, so nothing starts on it again. An account only made inactive is kept: a config goes back to it once it is active again.
+
+### Fixed
+- A saved config starts on the account it last ran on, on This computer and on each machine, so a start after Don't open or after a crash, and after Switch account, no longer goes back to the config's first account or the primary. Each config keeps its own, and a restored tab keeps the account it was saved on.
+
 ## [2.1.3-beta.36] - 2026-12-11
 
 ### Warnings
@@ -2886,6 +2895,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.37]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.37
 [2.1.3-beta.36]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.36
 [2.1.3-beta.35]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.35
 [2.1.3-beta.34]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.34

@@ -43,6 +43,15 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.37',
+    date: '2026-12-12',
+    changes: [
+      { type: 'fix', description: 'A saved config starts on the account it last ran on, on This computer and on each machine, so a start after Don\'t open or after a crash, and after Switch account, no longer goes back to the config\'s first account or the primary. Each config keeps its own, and a restored tab keeps the account it was saved on.' },
+      { type: 'improvement', description: 'Editing a Codex config shows the account it last ran on. Pick another account there and the config starts on that one next time.' },
+      { type: 'improvement', description: 'Deleting an account, or archiving a Codex account, takes it off every config, so nothing starts on it again. An account only made inactive is kept: a config goes back to it once it is active again.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.36',
     date: '2026-12-11',
     highlights: 'In the Services overlay\'s Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine\'s helper and sessions. Nothing reads usage in the background. Sentinel opens beside Services, one row for each assistant you use, and its result shows on that assistant\'s group in the title bar; it never opens by itself.',
