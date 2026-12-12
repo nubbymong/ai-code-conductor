@@ -20,13 +20,26 @@
  *  - the spec's source: it asks the helper, no longer holds its own half-rate
  *    check, and runs a part's presses at the rate the search found.
  *
+ * Lane SNAPD12B (the same beta): run 48962568028 (windows-2025, 08bc61b3e) read
+ * 4.46 times at rate 4 and 27.02 at rate 20, and the fifth press at the 20 got
+ * no overlay page within the fixed 10 s (the four before it took 0.69 to 1.15 s),
+ * the parents passing. So:
+ *
+ *  - a wait a slowed page must meet is the base wait times the slowing that part
+ *    reached over 10 (never under 1, at most 6): scaledWaitMs, with the factors
+ *    on record (4.41, 4.46, 26.73, 27.02) and the cap;
+ *  - the search does not keep an overshoot: an accepted rate whose factor is above
+ *    2 times the target is stepped back once (divided by 1.5) and the lower rate
+ *    is kept only if it still reaches 0.8 of the target.
+ *
  * Touches no file but the spec it reads: every reading here is made in memory.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import {
-  SLOWING_CEILING, SLOWING_RAISE, SLOWING_REACH, medianMs, nextSlowing, slowingCeiling, slowingFactor, slowingNeeded, unreachedLine,
+  SLOWING_CEILING, SLOWING_OVERSHOOT, SLOWING_RAISE, SLOWING_REACH, SLOWING_STEP_BACK, WAIT_SCALE_CAP, WAIT_SCALE_FROM,
+  medianMs, nextSlowing, scaledWaitMs, slowingCeiling, slowingFactor, slowingNeeded, slowingOvershoot, slowingStepBack, unreachedLine,
   type SlowingDecision, type SlowingTry,
 } from '../e2e/helpers/cpu-slowing'
 
@@ -34,6 +47,12 @@ import {
 const RUN_48932433404 = { atOneMs: 89, atRateMs: { 4: 409, 20: 810 } }
 /** The 2026-11 readings (run 45349991502): the slowing read at rates 4 and 20. */
 const RUN_45349991502 = { 4: 4.4, 20: 25 }
+/** Run 48962568028's D12 line (the run whose fifth press at the 20 got no overlay page in 10 s): the slowing read at rates 4 and 20. */
+const RUN_48962568028 = { 4: 4.46, 20: 27.02 }
+/** The slowing read in the runs of the parent tips, which passed: at rates 4 and 20. */
+const PARENT_RUNS = { 4: 4.41, 20: 26.73 }
+/** The wait the spec's overlay waits start from (OVERLAY_MS). */
+const BASE_MS = 10_000
 
 /** The check D12 held before this lane (at least half the rate), as the spec had it. */
 const oldCheckRefuses = (s: { rate: number; atOneMs: number; atRateMs: number }) => s.atRateMs * 2 < s.atOneMs * s.rate
@@ -65,6 +84,74 @@ describe('the numbers', () => {
     expect(slowingNeeded(20)).toBeCloseTo(16)
     expect(slowingCeiling(4)).toBe(12)
     expect(slowingCeiling(20)).toBe(60)
+  })
+  it('call a factor above 2 times the target an overshoot, step it back by 1.5, and scale a wait from 10 times, to at most 6 times', () => {
+    expect(SLOWING_OVERSHOOT).toBe(2)
+    expect(SLOWING_STEP_BACK).toBe(1.5)
+    expect(slowingOvershoot(4)).toBe(8)
+    expect(slowingOvershoot(20)).toBe(40)
+    expect(slowingStepBack(20)).toBe(13)
+    expect(slowingStepBack(30)).toBe(20)
+    expect(slowingStepBack(4)).toBe(3)
+    expect(slowingStepBack(1)).toBe(1)
+    expect(WAIT_SCALE_FROM).toBe(10)
+    expect(WAIT_SCALE_CAP).toBe(6)
+  })
+})
+
+describe('scaledWaitMs: a wait the slowed page must meet', () => {
+  it('keeps the base wait for a page that is not slowed, or slowed no more than 10 times', () => {
+    expect(scaledWaitMs(BASE_MS, 1)).toBe(BASE_MS)
+    expect(scaledWaitMs(BASE_MS, 0.5)).toBe(BASE_MS)
+    expect(scaledWaitMs(BASE_MS, 4.41)).toBe(BASE_MS)
+    expect(scaledWaitMs(BASE_MS, RUN_48962568028[4])).toBe(BASE_MS)
+    expect(scaledWaitMs(BASE_MS, 10)).toBe(BASE_MS)
+  })
+
+  it('grows with the factor that part reached: 26.73 and 27.02 times give 26.73 s and 27.02 s', () => {
+    expect(scaledWaitMs(BASE_MS, PARENT_RUNS[20])).toBe(26_730)
+    expect(scaledWaitMs(BASE_MS, RUN_48962568028[20])).toBe(27_020)
+    expect(scaledWaitMs(BASE_MS, 25)).toBe(25_000)
+  })
+
+  it('is over the 10 s that run 48962568028\'s fifth press at the 20 ran out, by the factor it read', () => {
+    expect(scaledWaitMs(BASE_MS, RUN_48962568028[20])).toBeGreaterThan(2.7 * BASE_MS)
+  })
+
+  it('stops at 6 times the base wait, from 60 times on', () => {
+    expect(scaledWaitMs(BASE_MS, 59.99)).toBe(59_990)
+    expect(scaledWaitMs(BASE_MS, 60)).toBe(60_000)
+    expect(scaledWaitMs(BASE_MS, 61)).toBe(60_000)
+    expect(scaledWaitMs(BASE_MS, 1000)).toBe(60_000)
+    expect(scaledWaitMs(BASE_MS, slowingCeiling(20))).toBe(WAIT_SCALE_CAP * BASE_MS)
+  })
+
+  it('scales whatever base it is given', () => {
+    expect(scaledWaitMs(5_000, RUN_48962568028[20])).toBe(13_510)
+    expect(scaledWaitMs(5_000, 1000)).toBe(30_000)
+    expect(scaledWaitMs(5_000, 4.41)).toBe(5_000)
+  })
+
+  it('keeps the base wait when the factor is not a number (that part fails the run by name)', () => {
+    expect(scaledWaitMs(BASE_MS, Number.NaN)).toBe(BASE_MS)
+    expect(scaledWaitMs(BASE_MS, Number.POSITIVE_INFINITY)).toBe(BASE_MS)
+  })
+
+  it('is never under the base wait nor over 6 times it, and never falls as the factor rises', () => {
+    let last = 0
+    for (let factor = 0; factor <= 200; factor += 0.25) {
+      const ms = scaledWaitMs(BASE_MS, factor)
+      expect(ms).toBeGreaterThanOrEqual(BASE_MS)
+      expect(ms).toBeLessThanOrEqual(WAIT_SCALE_CAP * BASE_MS)
+      expect(ms).toBeGreaterThanOrEqual(last)
+      last = ms
+    }
+  })
+
+  it('is a whole number of ms', () => {
+    for (const factor of [4.41, 4.46, 11.111, 26.73, 27.02, 33.333]) {
+      expect(Number.isInteger(scaledWaitMs(BASE_MS, factor))).toBe(true)
+    }
   })
 })
 
@@ -140,6 +227,97 @@ describe('run 48932433404 (89 ms at rate 1; 409 ms at 4, 810 ms at 20), the read
 describe('the 2026-11 readings (4.4 times at rate 4, 25 at rate 20): accepted at the first rate', () => {
   it.each([[4, RUN_45349991502[4]], [20, RUN_45349991502[20]]])('target %i read %f times', (target, factor) => {
     expect(search(target, () => factor)).toEqual({ rates: [target], end: { kind: 'reached', rate: target, factor } })
+  })
+})
+
+describe('run 48962568028 (4.46 times at rate 4, 27.02 at rate 20) and the parents\' runs (4.41 and 26.73): accepted at the first rate, not stepped back', () => {
+  it.each([
+    [4, RUN_48962568028[4]], [20, RUN_48962568028[20]], [4, PARENT_RUNS[4]], [20, PARENT_RUNS[20]],
+  ])('target %i read %f times', (target, factor) => {
+    expect(factor).toBeLessThanOrEqual(slowingOvershoot(target))
+    expect(search(target, () => factor)).toEqual({ rates: [target], end: { kind: 'reached', rate: target, factor } })
+  })
+})
+
+describe('the overshoot: an accepted rate above 2 times the target is stepped back once', () => {
+  it('leaves exactly 2 times the target as it is, and steps back from just over it', () => {
+    expect(nextSlowing(20, [{ rate: 20, factor: 40 }])).toEqual({ kind: 'reached', rate: 20, factor: 40 })
+    expect(nextSlowing(20, [{ rate: 20, factor: 40.01 }])).toEqual({ kind: 'try', rate: 13 })
+    expect(nextSlowing(4, [{ rate: 4, factor: 8 }])).toEqual({ kind: 'reached', rate: 4, factor: 8 })
+    expect(nextSlowing(4, [{ rate: 4, factor: 8.01 }])).toEqual({ kind: 'try', rate: 3 })
+  })
+
+  it('keeps the lower rate when it still reaches 0.8 of the target', () => {
+    // A page that slows 2.25 times the rate: 45 times at 20, 29.25 at 13.
+    const { rates, end } = search(20, (rate) => rate * 2.25)
+    expect(rates).toEqual([20, 13])
+    expect(end).toEqual({ kind: 'reached', rate: 13, factor: 29.25 })
+  })
+
+  it('keeps the lower rate at exactly 0.8 of the target', () => {
+    const { end } = search(20, (rate) => (rate >= 20 ? 45 : 16))
+    expect(end).toEqual({ kind: 'reached', rate: 13, factor: 16 })
+  })
+
+  it('keeps the rate that overshot when the lower rate no longer reaches 0.8 of the target', () => {
+    const { rates, end } = search(20, (rate) => (rate >= 20 ? 45 : 15.99))
+    expect(rates).toEqual([20, 13])
+    expect(end).toEqual({ kind: 'reached', rate: 20, factor: 45 })
+  })
+
+  it('keeps the rate that overshot when the lower reading is not a number', () => {
+    const { end } = search(20, (rate) => (rate >= 20 ? 45 : Number.NaN))
+    expect(end).toEqual({ kind: 'reached', rate: 20, factor: 45 })
+  })
+
+  it('steps back once, not again, though the lower rate still overshoots', () => {
+    const { rates, end } = search(20, () => 100)
+    expect(rates).toEqual([20, 13])
+    expect(end).toEqual({ kind: 'reached', rate: 13, factor: 100 })
+  })
+
+  it('applies to the 4 as to the 20 (9 times at rate 4 steps back to 3)', () => {
+    expect(search(4, (rate) => rate * 2.25).rates).toEqual([4, 3])
+    expect(search(4, (rate) => rate * 2.25).end).toEqual({ kind: 'reached', rate: 3, factor: 6.75 })
+  })
+
+  it('applies to a rate that was raised to, and keeps the one that reached when the step back falls short', () => {
+    // 20 -> 30 -> 45 -> 60 (the ceiling): 50 times at 60, over the 40; 40 is read next and falls short.
+    const { rates, end } = search(20, (rate) => (rate >= 60 ? 50 : 5))
+    expect(rates).toEqual([20, 30, 45, 60, 40])
+    expect(end).toEqual({ kind: 'reached', rate: 60, factor: 50 })
+  })
+
+  it('does not read again a rate it has already read short (30 stepped back is 20, read at 9)', () => {
+    const { rates, end } = search(20, (rate) => (rate >= 30 ? 45 : 9))
+    expect(rates).toEqual([20, 30])
+    expect(end).toEqual({ kind: 'reached', rate: 30, factor: 45 })
+  })
+
+  it('does not step back from a rate that has no lower rate (rate 1)', () => {
+    expect(nextSlowing(0.5, [{ rate: 1, factor: 1.5 }])).toEqual({ kind: 'reached', rate: 1, factor: 1.5 })
+  })
+
+  it('never asks for a rate above 3 times the target, ends within 6 readings, and never keeps a rate above the first that reached', () => {
+    for (const target of [4, 20]) {
+      for (let k = 0.2; k <= 4; k += 0.2) {
+        const { rates, end } = search(target, (rate) => rate * k)
+        expect(Math.max(...rates)).toBeLessThanOrEqual(slowingCeiling(target))
+        expect(rates.length).toBeLessThanOrEqual(6)
+        if (end.kind === 'reached') {
+          expect(end.factor).toBeGreaterThanOrEqual(slowingNeeded(target))
+          const first = rates.find((rate) => rate * k >= slowingNeeded(target))!
+          expect(end.rate).toBeLessThanOrEqual(first)
+        }
+      }
+    }
+  })
+
+  it('does not change the readings it is given', () => {
+    const tried: SlowingTry[] = [{ rate: 20, factor: 45 }]
+    const before = JSON.stringify(tried)
+    nextSlowing(20, tried)
+    expect(JSON.stringify(tried)).toBe(before)
   })
 })
 
