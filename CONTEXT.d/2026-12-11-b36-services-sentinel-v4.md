@@ -457,3 +457,83 @@ status are answered by the spec in main; nothing runs a real check.
 - Red then green for each fix: the new tests failed against the code before
   it (3, then 3, then 2 failures; two mutants of a32e72677 and two of the
   turn fix, each killed) and pass after.
+
+### Fix round after the independent review (2026-12-12)
+
+Every finding of the review was taken in one round, new commits on top (no
+amend, no rebase), each regression test shown red without its fix.
+
+- MINOR, a not checked row beside a red mark: the deviation from v4 stays
+  (a finding that reaches the setup keeps its colour after a check that could
+  not run; owner answers review E-S3), and now says so everywhere it should:
+  sentinel-result.ts's header no longer claims the row, the dot and the mark
+  "never disagree" (they read one rule; the row says not checked while the
+  mark keeps its count, and the dot says N breaking before it says not
+  checked), the Sentinel entry of app-knowledge says a not checked row can
+  still carry a count and a mark, and sentinel-result.test.ts pins the
+  difference. STILL FOR THE OWNER: v4 as drawn (hide a failed assistant's
+  findings) or this rule.
+- MINOR, Ask Conductor's entry still said Sentinel's analysis follows its
+  choice: dropped from app-knowledge, and the stale comments with it
+  (SettingsPage, askConductorGate, settingsStore, ask-conductor-provider).
+  The helper that served both is now askConductorProviderFor (it serves Ask
+  Conductor alone); sentinel-codex.test.ts follows the name. app-knowledge.test
+  checks that no knowledge entry, tip or tour step says Sentinel follows it.
+  The historic changelog line of the release that introduced it is left.
+- MINOR, Models "N new" was always amber: the tone is now the worst of the
+  `models:` findings listed for that assistant (sentinel-result.ts
+  modelsTone; the new .sen-check-s[data-state="high"] rule). Note for the
+  owner: today every model finding is a warning (sentinel-models.ts keeps
+  them off high on purpose), so it still reads amber; the tone follows the
+  finding if that ever changes.
+- NIT, the mark's clip: titlebar-harness-mark.test.tsx now pins that every
+  rule styling .cap and .cap-logo in styles.css carries no position and that
+  no title-bar group or logo carries a positioning utility class, and the
+  e2e spec asserts that each mark stands above its group's top edge and that
+  the point between them hits the mark itself (a clipped mark would hit the
+  bar). The e2e line runs on the next dispatch.
+- NIT, SENTINEL_OFFERED is no longer exported (a test pins the panel module
+  to its default export alone).
+- NIT, TitleBar reads the assistants in use through useSentinelInUse, now in
+  a module of its own (sentinel/useSentinelInUse.ts), so the dot, the rows,
+  the title bar and Settings share one rule and a surface that needs only
+  the list does not load the dot.
+- NIT, the Account line vanished during the closing fade: useSentinelLedger
+  holds the lines it last drew once the overlay shuts (sentinel-ledger-hold
+  test; nothing is read or made while shut).
+- NIT, the Account line's hours were styled through ResetHours' Tailwind
+  classes: now by place (SEN_HOURS_NUMBER and SEN_HOURS_UNIT in sentinelCss,
+  the rule built from them), and the overlay test checks them against the
+  real ResetHours (a swapped number and unit fail it).
+- NIT, a Claude record for a Codex-only user: the model check's figures are
+  recorded only while the assistant is in use. MODEL_CHECKS is per assistant
+  and told whether it is in use (the start-up check knows; a Re-run asks the
+  launch rule once and shares the answer with its version checks), so no new
+  provider-name comparison was made (the ratchet counts one). A Codex-only
+  user gets no Claude record at start or after a Re-run; turned on, the next
+  Re-run gives its figures.
+- NIT, tip.sentinel's focusHint now names the title bar as well as Settings.
+- NIT, titlebar-surface.test.tsx (brief-listed, not extended before): a
+  breaking mark keeps the bar's panel fill and sits inside its assistant's
+  logo.
+- NIT, history and integration, not fixable by a new commit: b487023df's
+  header fails commitlint's subject-case (only the PR title is linted in CI;
+  use a lower-case PR title) and 42e5a36dc's tree does not pass its own
+  tests alone (the squash into the aggregate is one tree). The lane is on
+  5ef6b0d14 while the aggregate has moved (HF and CXSB merged): a merge-tree
+  of the two was clean, but CI has not run on the merged tree, so the
+  aggregate PR needs its own dispatch.
+- Files this lane changed that the brief's list does not name (complete,
+  from the diff against 5ef6b0d14): .github/workflows/ci.yml (the Sentinel
+  shots step, the job timeouts); src/main/sentinel/sentinel-account.ts (the
+  account words); src/renderer/components/services/useOverlayFrame.ts,
+  sentinel/sentinelAccounts.ts, sentinel/sentinelCss.ts and
+  sentinel/useSentinelInUse.ts (the shared frame and the overlay's own
+  parts); src/shared/ask-conductor-provider.ts and
+  src/renderer/lib/askConductorGate.ts (the renamed helper, comments);
+  tests/wp1/provider-name-ceilings.json; and these tests: provider-name-ratchet,
+  menus-register-over-native-panes, motion-census,
+  onboarding-transparency-recap, app-knowledge, settings-select-focus,
+  sentinel-model-findings-retire, sentinel-runs-folder-checked,
+  sentinel-account-message, sentinel-analysis, titlebar-provider-status,
+  snap-e2e-job, sentinel-codex, plus the new sentinel-ledger-hold.
