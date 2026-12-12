@@ -172,7 +172,12 @@ base's rows read the maps before their own deletes. Held by
   by any way out (a start that lands, a build failure, a spawn failure, a
   failure after the start, a take-over failing after its attach, a deferred
   start abandoned, cancelled by a close, superseded by a failing start, whose
-  own spawn fails, or that lands).
+  own spawn fails, or that lands). The deferred-start pins hold because no
+  part exists before a deferral today (the pin "a deferred start: none while
+  it waits" holds it: a pending start holds none), and a cancel of it (`killPty` ->
+  `waiting.cancel()` -> `clearPendingStart`, which never reaches
+  `dropSpawnClaims`) has nothing to drop. They prove that, not that a cancel
+  would let go of a part (see the open points).
 - Q9: the runs-by-id view stays. Q10: the line cap stays. Q11: the PR 2
   branch name is the default.
 
@@ -188,9 +193,20 @@ base's rows read the maps before their own deletes. Held by
   lease are pass-throughs to the package's `holdHooks` / `holdLease`; the
   mint and the pane touch no moved store.
 - A failed launch's telemetry (note 3 above): a new release point, stopped
-  as the teardown stops it (one stop, the others re-check). Sign-off asked:
-  keeping the failed spawn's part to the next teardown would keep its record
-  past a close.
+  as the teardown stops it (one stop, the others re-check), in
+  `unwindFailedLaunch`. It breaks the lane rule "no new release, no hole
+  fixed", and the design forces it: the failed spawn's part goes with its
+  claims, so without the stop the poller is orphaned for good (keeping the
+  part to the next teardown would keep its record past a close). SIGNED OFF
+  by the orchestrator under the owner's scope grant (owner, 12 Dec 11:55Z,
+  quoted exactly: "you can decide scope you knwo the score."): ACCEPTED as a
+  named deviation. Pinned in `provider-part-run.test.ts` ("a start that fails
+  after its bind started its telemetry"): a failure after the bind (the
+  review's registration, the bind's last step) leaves the source its bind
+  started stopped exactly once (not again by the process's end or the tab's
+  teardown), the session beside it told to re-check, and no part of the
+  session, a run's or a spawn's. Red with the stop removed (expected 1 stop,
+  got 0), green on the source (review round 2).
 - Two orders become the directory's: the telemetry walks (a refuted claim,
   a re-check after a stop) go current runs first, then spawns under way; only
   the order of log lines can differ.
@@ -198,8 +214,10 @@ base's rows read the maps before their own deletes. Held by
 - A provider whose lifecycle keeps no lease or hook file of its own (a third
   provider's take-over records its provider before it binds) has what it
   hands the core's doors held by the provider that keeps them, on its spawn,
-  so the kill takes the lease again (review round 1; before, it was held
-  nowhere). Whose part it is: S2.10.
+  so the kill takes the lease again. On the base (21aa102a7) the core's map
+  by the tab's id held it, whichever provider's launch borrowed the door; it
+  was held nowhere only on this lane's tip before review round 1 (at
+  a37b5d1b6), which `holdersOf` (4e72195fe) fixed. Whose part it is: S2.10.
 - Commit a1f6b78cc's subject fails commitlint's subject-case; not amended
   (the squash title replaces it).
 
@@ -224,6 +242,31 @@ base's rows read the maps before their own deletes. Held by
 - ab1429ce0: the package's part test on its own.
 - Every new regression test was red on the tip before its fix; twelve
   mutants of the round's fixes and pins each turned a test red.
+
+### Review round 2 (tests and docs only; no source change, no CI dispatched)
+
+- The telemetry stop of a failed launch (MINOR): accepted as a named
+  deviation, sign-off quoted under "Named deviations". Its pin
+  (`provider-part-run.test.ts`) was strengthened and shown red under a
+  mutant that removes the stop from `unwindFailedLaunch` (expected 1 stop,
+  got 0), green on the restored source.
+- The deferred-start pins (NIT): they hold because no part exists before a
+  deferral today (Q7 above); the precondition for S2.7.2 is in the open points.
+- The borrowed door's wording (NIT): reworded under "Named deviations".
+
+### Open points (hand-off to S2.7.2, the Claude part)
+
+- PRECONDITION: no part may be made before a deferral, or the cancel of a
+  pending start must drop the spawn part. Today `killPty` ->
+  `waiting.cancel()` -> `clearPendingStart` never reaches `dropSpawnClaims`,
+  and since 392237b8f a deferred spawn keeps its part with its claims, so a
+  part made before a deferral would keep its record alive past a close. PR 1
+  makes none (the deferred pins hold for that reason), so it is unreachable
+  here; a Claude part that is made at the first claim must meet one of the two
+  before it lands.
+- The runs-by-id view and the port's `ptySessions` field stay for S2.7.2 (Q9);
+  the indexed and not-indexed records, the Claude transcript and folder
+  stores and the last resume target are PR 2's (Q4, Q6).
 
 ### Remote (S2.8)
 
@@ -255,7 +298,8 @@ provider's" through the run's agent; nothing of the part is held for it.
 - Changed: `tests/helpers/provider-package-parts.ts` (+9),
   `launch-bindings.test.ts` (+92 -43: the fake ports, the order reads, the
   borrowed doors), `launch-bindings-kept.test.ts` (+19 -31),
-  `launch-bindings-kept-pick.test.ts` (+24 -20); ratchets:
+  `launch-bindings-kept-pick.test.ts` (+24 -20); the telemetry-stop pin in
+  `provider-part-run.test.ts` (review round 2); ratchets:
   `teardown-ledger.test.ts` (+6 -3), `provider-name-ratchet.test.ts` (+1 -1),
   `tests/wp1/provider-name-ceilings.json` (+2 -2).
 
