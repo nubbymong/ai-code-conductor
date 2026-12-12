@@ -91,8 +91,8 @@ describe('the run: adopt, current, replaced, dropped', () => {
     dir.dropRun(id, 'ended')
   })
 
-  it('a dropped run is current no more and says why: detached (a write error), ending (a kill), ended (the session ended)', () => {
-    for (const phase of ['detached', 'ending', 'ended'] as const) {
+  it('a dropped run is current no more and says why: ending (a kill, a write error\'s too since S2.6 H4), ended (the session ended)', () => {
+    for (const phase of ['ending', 'ended'] as const) {
       const id = fresh()
       const run = dir.adoptRun(id, { ptyProcess: proc(20), window: win, agent: null, appStartedCli: false })
       dir.dropRun(id, phase)
@@ -233,7 +233,7 @@ describe('the run\'s input (plan S2.4)', () => {
   })
 
   it('a dropped run takes its input along and lets it go: the tab has none until its next run, which starts fresh', () => {
-    for (const phase of ['detached', 'ending', 'ended'] as const) {
+    for (const phase of ['ending', 'ended'] as const) {
       const id = fresh()
       const a = dir.adoptRun(id, fields(34), true)
       a.input.pending.push('held\r')
@@ -362,8 +362,8 @@ describe('what waits on a process\'s end (plan S2.5.2)', () => {
     dir.dropRun(id, 'ended')
   })
 
-  it('ending (plan 2.1): a killed, a detached and a replaced run wait in their record until their exit is walked; a run that ended with its session never does', () => {
-    for (const how of ['ending', 'detached', 'replaced'] as const) {
+  it('ending (plan 2.1): a killed and a replaced run wait in their record until their exit is walked; a run that ended with its session never does', () => {
+    for (const how of ['ending', 'replaced'] as const) {
       const id = fresh()
       const run = dir.adoptRun(id, fields(proc(70)))
       dir.setSessionLive(id, true)
@@ -371,7 +371,7 @@ describe('what waits on a process\'s end (plan S2.5.2)', () => {
       else dir.dropRun(id, how)
       expect(dir.endingRuns(id), how).toEqual([run])
       expect(dir.session(id)?.ending.has(run), how).toBe(true)
-      expect(run.phase, how).toBe(how === 'detached' ? 'detached' : 'ending')
+      expect(run.phase, how).toBe('ending')
       if (how === 'replaced') dir.dropRun(id, 'ended')
       dir.setSessionLive(id, false)
       expect(dir.session(id), `${how}: its exit not reported, the record is kept`).toBeDefined()

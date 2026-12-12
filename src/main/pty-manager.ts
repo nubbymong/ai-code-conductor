@@ -391,9 +391,9 @@ function guardSessionPty(win: BrowserWindow, sessionId: string, run: Run): void 
     const timer = setTimeout(() => {
       if (!isCurrent(run)) return // it ended, or was replaced, by itself
       logWarn(`[pty] session ${sessionId} did not end within ${PTY_IO_FAILED_GRACE_MS} ms of its ${side} failing: ending it`)
-      // Main's own line (session-output.ts MAIN_LINE): sent, never counted or fed.
+      // Main's own line (session-output.ts MAIN_LINE): sent, never counted or fed. Then the run ends as a write error's (S2.6 H4).
       emitSessionOutput(win, sessionId, PTY_IO_FAILED_TEXT, MAIN_LINE)
-      try { proc.kill() } catch { /* already gone */ }
+      endRun(sessionId, 'io')
     }, PTY_IO_FAILED_GRACE_MS)
     ;(timer as unknown as { unref?: () => void }).unref?.()
   })
@@ -6827,11 +6827,9 @@ export function writePty(sessionId: string, data: string): void {
     }
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code
-    if (code === 'EPIPE' || code === 'EIO') {
-      dropRun(sessionId, 'detached')
-    } else {
-      throw err
-    }
+    // S2.6 H4: a broken pipe ends the run (killed, its rows let go; its exit is the session's end), never left running.
+    if (code === 'EPIPE' || code === 'EIO') endRun(sessionId, 'io')
+    else throw err
   }
 }
 
@@ -6845,10 +6843,7 @@ export function resizePty(sessionId: string, cols: number, rows: number): void {
     resizeRunScreens(sessionId, cols, rows)
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code
-    if (code === 'EPIPE' || code === 'EIO') {
-      dropRun(sessionId, 'detached')
-    }
-    // ignore all resize errors
+    if (code === 'EPIPE' || code === 'EIO') endRun(sessionId, 'io') // S2.6 H4, as a write's; any other resize error is ignored
   }
 }
 
@@ -7006,9 +7001,9 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
 }
 
 /** Why a run ends (plan 2.4). Only `close` and `restart` change what happens; `replaced` covers every kill with no reason (a
- *  spawn's own kill of the process it replaces, and the failed-launch kill in ipc/pty-handlers.ts, until S2.6 adds `failed`),
- *  and `folder` (endAgentRunsInFolder) and `quit` (the sweeps) do what it does. */
-type EndWhy = 'close' | 'restart' | 'replaced' | 'folder' | 'quit'
+ *  spawn's own kill of the process it replaces, and the failed-launch kill in ipc/pty-handlers.ts), and `folder`
+ *  (endAgentRunsInFolder), `quit` (the sweeps) and `io` (a write or resize error, the I/O guard: S2.6 H4) do what it does. */
+type EndWhy = 'close' | 'restart' | 'replaced' | 'folder' | 'quit' | 'io'
 /** What endRun reads before the kill head, handed to each of its rows. `tmuxPersistent` is read there once: the tail's keep
  *  rule uses the head's answer, as before. */
 interface RunEnd { readonly id: string; readonly why: EndWhy; readonly run: Run | null; readonly tmuxPersistent: boolean }

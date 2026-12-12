@@ -415,7 +415,7 @@ const N_FACTS = Object.keys(NEIGHBOURS)
 /** Neighbour stores read here that no kind of this file holds at an ending, each with why (the acquisition guard). */
 const N_NOT_HELD: Record<string, string> = {}
 
-type Point = 'kill' | 'gone' | 'grace' | 'end' | 'land' | 'cancel' | 'io' | 'sweep' | 'startFailed' | 'mintUndone'
+type Point = 'kill' | 'gone' | 'grace' | 'end' | 'land' | 'cancel' | 'sweep' | 'startFailed' | 'mintUndone'
 interface At {
   fired: ReadonlySet<Point>
   /** The kill was a close (pty:kill), or the renderer's kill of any reason (T1). */
@@ -434,9 +434,8 @@ function releases(k: Klass, at: At, before: Snap): boolean {
   const keepSetupMark = !at.close && before.sshSetupTargetBySession === true && before.sshTmuxWrappedBySession !== true && before.endDispatchedBySession !== true
   switch (k) {
     case 'run': return kill || f.has('end')
-    // The run's own input (plan S2.4): it goes with the run, so a write error (P8), which ends the run as the session's
-    // process without a kill, lets it go too.
-    case 'input': return kill || f.has('end') || f.has('io')
+    // The run's own input (plan S2.4): it goes with the run (a write error, P8, ends the run with a kill: S2.6 H4).
+    case 'input': return kill || f.has('end')
     case 'killTail': return kill
     case 'kept': return kill && !keepSetupMark
     case 'gone': return f.has('gone') || f.has('grace')
@@ -462,8 +461,6 @@ function releases(k: Klass, at: At, before: Snap): boolean {
     case 'files': return !at.keptForUpdate && (f.has('end') || f.has('grace') || f.has('sweep'))
   }
 }
-/** P8: a write error drops the run entry (its input goes with it: class input), and nothing else. */
-const DETACHED: Fact[] = ['ptySessions']
 /** P6: a launch that fails after minting its gateway token drops the token's record with it (the second provider's
  *  local launch, providers/<second>/local-launch.ts:255): the session's one token record is that launch's by then. */
 const MINT_UNDONE: Fact[] = ['gatewayTokens']
@@ -498,7 +495,7 @@ const checked = { byState: new Set<string>(), cells: 0, declared: new Set<string
 const rowsMet = new Set<string>()
 const ROWS = [
   'P4.2: the parked start lands and ends no session', 'P5: the cancelled start\'s parked end runs once', 'P5 fresh: a cancelled fresh start tells the tab',
-  'P6: the failed respawn leaves the old run to its exit', 'P8: the detached run\'s exit is the session\'s end', 'P9: a tab with no agent run in the folder is not ended',
+  'P6: the failed respawn leaves the old run to its exit', 'P8: the run a write error ended: its exit is the session\'s end', 'P9: a tab with no agent run in the folder is not ended',
   'partner: its main is untouched', 'take-over: a kept session taken over is a run', 'served: a served session holds no run',
   'served: a take-over keeps the served token\'s events', 'served: a close unserves it', 'kept for an update: a sweep leaves its files',
   'late latch: an old flow\'s arm after a Restart arms nothing',
@@ -544,7 +541,7 @@ function expectLedger(kind: string, ending: string, point: string, before: Snap,
     const klass = (CORE as Record<string, Klass>)[f] ?? NEIGHBOURS[f].klass
     const label = `${kind} ${ending} ${point}: ${f} (${klass})`
     const hole = holeAt(kind, ending, point, f)
-    const released = releases(klass, at, before) || (at.fired.has('io') && (DETACHED as string[]).includes(f)) || (at.fired.has('mintUndone') && (MINT_UNDONE as string[]).includes(f))
+    const released = releases(klass, at, before) || (at.fired.has('mintUndone') && (MINT_UNDONE as string[]).includes(f))
     if (released) {
       if (hole) {
         if (before[f]) { expect(now[f], `${label} is hole ${hole.id}: still held`).toBe(true); holesSeen.add(hole) }
@@ -969,21 +966,21 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
       break
     }
     case 'P8': {
-      // A write error (a pipe that broke): the run entry is dropped with its input, the process is not killed, and nothing
-      // else goes.
+      // A write error (a pipe that broke): the run ends as a kill with no reason does (S2.6 H4: endRun with `io`; before it,
+      // the run entry was dropped and the process left running).
       // The launch line's hold ends first (300 ms), so the write reaches the process; what the hold kept is let go
       // by its own rule, and the ledger is read from there.
       await vi.advanceTimersByTimeAsync(301)
       before = snap(id, keys)
       run.stand.failWith = 'EPIPE'
       writePty(id, 'after the break\r')
-      expectLedger(kind.name, ending, 'detached', before, snap(id, keys), at(['io']))
-      expect(run.stand.kills, 'a write error kills nothing').toBe(0)
+      expectLedger(kind.name, ending, 'io-ended', before, snap(id, keys), at(['kill']))
+      expect(run.stand.kills, 'a write error kills the process, once').toBe(1)
       await exited()
-      expectLedger(kind.name, ending, 'exited', before, snap(id, keys), at(['io', 'gone', 'end']))
-      expect(exitSent(), `${kind.name} P8: the detached run's exit is the session's end`).toHaveLength(1)
-      rowsMet.add('P8: the detached run\'s exit is the session\'s end')
-      viaCall('P8: the detached run\'s exit tells the tab')
+      expectLedger(kind.name, ending, 'exited', before, snap(id, keys), at(['kill', 'gone', 'end']))
+      expect(exitSent(), `${kind.name} P8: the run a write error ended: its exit is the session's end`).toHaveLength(1)
+      rowsMet.add('P8: the run a write error ended: its exit is the session\'s end')
+      viaCall('P8: the run a write error ended: its exit tells the tab')
       break
     }
     case 'P9': {

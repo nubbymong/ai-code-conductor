@@ -48,16 +48,16 @@ import type { BrowserWindow } from 'electron'
 import type { ProviderId } from '../../shared/types'
 import type { Scope } from './release-table'
 
-/** Where a run is: `live` while it is its session's process; `detached` once
- *  a write or resize to it failed (not the session's process any more, not
- *  killed, and its exit is still the session's end: P8); `ending` once it was
- *  killed, or replaced by a newer run of its tab with no kill (adoptRun; no
- *  spawn does that today, each opens with killPty); `ended` once its session
- *  ended with it, or once its process's exit was walked (process-gone.ts,
- *  runGone; a run dropped after that is `ended` at once). A detached or an
- *  ending run is in its record's `ending` until its exit is walked. A label
- *  for logs and for the steps that release by it; nothing decides on it yet. */
-export type RunPhase = 'live' | 'detached' | 'ending' | 'ended'
+/** Where a run is: `live` while it is its session's process; `ending` once
+ *  it was killed (a write or resize error kills it too since S2.6, H4: before,
+ *  it was `detached`, dropped and left running), or replaced by a newer run of
+ *  its tab with no kill (adoptRun; no spawn does that today, each opens with
+ *  killPty); `ended` once its session ended with it, or once its process's
+ *  exit was walked (process-gone.ts, runGone; a run dropped after that is
+ *  `ended` at once). An ending run is in its record's `ending` until its exit
+ *  is walked. A label for logs and for the steps that release by it; nothing
+ *  decides on it yet. */
+export type RunPhase = 'live' | 'ending' | 'ended'
 
 /** A run's input (plan S2.4), written by pty-manager.ts's writePty and its
  *  launch timer only. */
@@ -231,8 +231,8 @@ export interface SessionRecord {
    *  first part of its teardown (the launch bindings' unbindLaunchProvider). */
   readonly launchProvider: ProviderId | null
   /** The runs that are no longer the session's process and have not
-   *  reported their exit: killed or replaced (`ending`) and dropped after a
-   *  write or resize error (`detached`), put here by dropRun and adoptRun.
+   *  reported their exit: killed (a write or resize error's end too) or
+   *  replaced (`ending`), put here by dropRun and adoptRun.
    *  Each goes when its process's exit is walked (process-gone.ts, runGone),
    *  not at its grace: a process still there is still ending (S2.6 decides
    *  what its grace does). The record is kept while one is here. */
@@ -349,10 +349,10 @@ const endedSettlers = new WeakMap<Run, (reported: boolean) => void>()
 /** A run that is no longer its session's process is `phase` and goes into its
  *  record's `ending` until its exit is walked; one whose exit was walked
  *  already (no session's end armed for it: plan 1.5 H3) is `ended`. */
-function leave(r: Slots, run: RunSlots, phase: 'ending' | 'detached'): void {
+function leave(r: Slots, run: RunSlots): void {
   letGoOfInput(run)
   if (run.end.gone) { run.phase = 'ended'; return }
-  run.phase = phase
+  run.phase = 'ending'
   r.ending.add(run)
 }
 
@@ -369,22 +369,22 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
   endedSettlers.set(run, settleEnded)
   end.sessionId = id
   end.run = run
-  if (r.run) leave(r, r.run as RunSlots, 'ending')
+  if (r.run) leave(r, r.run as RunSlots)
   else r.runOrder = ++clock
   r.run = run
   return run
 }
 
 /** The session's current run, if any, is its process no more (today's
- *  `ptySessions.delete(id)`): `ending` at a kill, `detached` after a write or
- *  resize error (both into `ending` until its exit is walked), `ended` at the
- *  session's end (its exit is the one being walked). It lets go of its input. */
+ *  `ptySessions.delete(id)`): `ending` at a kill (into `ending` until its exit
+ *  is walked), `ended` at the session's end (its exit is the one being
+ *  walked). It lets go of its input. */
 export function dropRun(id: string, phase: Exclude<RunPhase, 'live'>): void {
   const r = records.get(id)
   if (!r?.run) return
   const run = r.run as RunSlots
   if (phase === 'ended') { run.phase = phase; letGoOfInput(run) }
-  else leave(r, run, phase)
+  else leave(r, run)
   r.run = null
   settle(r)
 }

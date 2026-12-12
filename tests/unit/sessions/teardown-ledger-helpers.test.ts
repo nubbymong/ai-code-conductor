@@ -35,9 +35,9 @@
  * P8 (a write error): a terminal through the helper never throws on a write
  * (helper-pty.ts write queues or sends on its connection), so the error is
  * injected on the registered terminal, as part 2's node-pty stand-in injects
- * it. That drives pty-manager's own P8 path for this transport, and shows
- * plan 1.5 H4 as an exception row: on another machine the output site tests
- * its own `over`, so the detached run's output still reaches the tab.
+ * it. That drives pty-manager's own P8 path for this transport: since S2.6
+ * (H4) the error ends the run (killed, its rows let go), and the helper's
+ * output sites ask isCurrent, so its later output reaches no tab.
  *
  * Expectations are by lifetime class; a row asserted through a stand-in counts
  * as a call. This file names no provider by its word (the WP1 gate).
@@ -319,14 +319,14 @@ function prefixed(p: string, r: Readonly<Record<string, boolean>>): Record<strin
  *  `ownKill`: a quit closed a terminal the app started no CLI in by its own kill (pty-manager.ts gracefulExitPty, no
  *  endLiveRun), which for a tab on another machine is the remote wrapper's kill; `usual`: a start on another machine took
  *  the usual SSH path, which lets go of the conversation kept for the tab (remote-helper/index.ts usualPath). */
-type Point = 'kill' | 'gone' | 'end' | 'land' | 'cancel' | 'io' | 'mintUndone' | 'ownKill' | 'usual'
+type Point = 'kill' | 'gone' | 'end' | 'land' | 'cancel' | 'mintUndone' | 'ownKill' | 'usual'
 interface At { fired: ReadonlySet<Point>; close: boolean; t1: boolean }
 function releases(k: Klass, at: At): boolean {
   const f = at.fired
   switch (k) {
     case 'run': return f.has('kill') || f.has('end')
     // The run's own input (plan S2.4): it goes with the run, so a write error (P8) lets it go too.
-    case 'input': return f.has('kill') || f.has('end') || f.has('io')
+    case 'input': return f.has('kill') || f.has('end')
     case 'killTail': return f.has('kill')
     case 'kept': return f.has('kill')
     case 'gone': return f.has('gone')
@@ -341,7 +341,6 @@ function releases(k: Klass, at: At): boolean {
 }
 /** P8: a write error drops the run entry (its input goes with it: class input), and nothing else. P6: a launch that
  *  fails after minting its token drops it. */
-const DETACHED = new Set<string>(['ptySessions'])
 const MINT_UNDONE = new Set<string>(['gatewayTokens'])
 /** The remote wrapper's own kill (remote-helper/index.ts, its kill wrapper). */
 const OWN_KILL = new Set<string>(['remote openTabs', 'remote startedThroughHelper'])
@@ -387,7 +386,7 @@ function expectLedger(kind: string, ending: string, point: string, before: Snap,
   const all: Array<[string, Klass]> = [...CORE_FACTS.map((f): [string, Klass] => [f, CORE[f]]), ...Object.entries(fam.klass).map(([k, c]): [string, Klass] => [`${fam.name} ${k}`, c])]
   for (const [f, klass] of all) {
     const label = `${kind} ${ending} ${point}: ${f} (${klass})`
-    const released = releases(klass, at) || (at.fired.has('io') && DETACHED.has(f)) || (at.fired.has('mintUndone') && MINT_UNDONE.has(f))
+    const released = releases(klass, at) || (at.fired.has('mintUndone') && MINT_UNDONE.has(f))
       || (at.fired.has('ownKill') && OWN_KILL.has(f)) || (at.fired.has('usual') && USUAL.has(f))
     if (released) {
       expect(now[f], `${label} must be let go`).toBe(false)
@@ -704,9 +703,9 @@ const notDriven = (kind: string, ending: Ending): string | undefined => NOT_DRIV
 const driven = new Set<string>()
 /** The holes this file meets, each an exception row with its id. */
 interface Hole { id: string; row: string; why: string }
-const HOLES: Hole[] = [
-  { id: 'H4', row: 'remote: the detached run\'s output still reaches the tab', why: 'the helper output site tests its own `over`, which a write error does not set (remote-helper/index.ts; plan 1.5 H4, 2.6)' },
-]
+// S2.6 flipped H4 (remote: the output after a write error reached the tab): a write error ends the run, and every helper
+// output site asks isCurrent, as this computer's does.
+const HOLES: Hole[] = []
 const holesSeen = new Set<string>()
 
 async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
@@ -897,25 +896,20 @@ async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
       run.proc.onData((d) => { arrived.push(d) })
       run.proc.write = () => { throw Object.assign(new Error('broken pipe'), { code: 'EPIPE' }) }
       writePty(id, 'after the break\r')
-      ledger('detached', read(), at(['io']))
-      expect(run.holder.endsAsked, 'a write error ends nothing').toBe(0)
+      ledger('io-ended', read(), at(['kill']))
+      expect(read().ptySessions, 'a write error ends the run (S2.6 H4)').toBe(false)
       // Its output after the error: through pty-manager's own output site on this computer, which asks whether the run is
       // still the session's; on another machine the helper's own site, which asks its `over`.
       run.holder.output('late output after the break\r\n')
       await until(() => arrived.join('').includes('late output after the break'), `${id}'s late output to arrive`)
       const sentLate = h.sent.some(([ch, d]) => ch === ptyDataChannel(id) && String(d).includes('late output after the break'))
-      if (kind.family === 'remote') {
-        expect(sentLate, `${kind.name} P8: hole H4, the detached run's output still reaches the tab`).toBe(true)
-        holesSeen.add('H4')
-      } else {
-        expect(sentLate, `${kind.name} P8: the detached run's output is not sent`).toBe(false)
-        rowsMet.add('P8: the detached run\'s output is not sent on this computer')
-      }
-      byCall.add('P8: the detached run\'s output, as the window was sent it')
+      expect(sentLate, `${kind.name} P8: the output of the run a write error ended is not sent`).toBe(false)
+      rowsMet.add(kind.family === 'remote' ? 'P8: the ended run\'s output is not sent on another machine' : 'P8: the ended run\'s output is not sent on this computer')
+      byCall.add('P8: the ended run\'s output, as the window was sent it')
       await exited(); await settled()
-      ledger('exited', read(), at(['io', 'gone', 'end']))
-      expect(exitSent(), `${kind.name} P8: the detached run's exit is the session's end`).toHaveLength(1)
-      rowsMet.add('P8: the detached run\'s exit is the session\'s end')
+      ledger('exited', read(), at(['kill', 'gone', 'end']))
+      expect(exitSent(), `${kind.name} P8: the run a write error ended: its exit is the session's end`).toHaveLength(1)
+      rowsMet.add('P8: the run a write error ended: its exit is the session\'s end')
       break
     }
     case 'P9': {
@@ -1162,7 +1156,8 @@ const ROWS = [
   're-attach: a kept session attached to is a run', 're-attach: a close lets go of the kept session, its exit within the close',
   'P3.1, P4.1 (helper here): an agent respawn\'s clear of the earlier holder, held until it has ended',
   'P4.2: the parked start lands and ends no session', 'P5: the cancelled start\'s parked end runs once', 'P6: the failed respawn leaves the old run to its exit',
-  'P8: the detached run\'s exit is the session\'s end', 'P8: the detached run\'s output is not sent on this computer',
+  'P8: the run a write error ended: its exit is the session\'s end', 'P8: the ended run\'s output is not sent on this computer',
+  'P8: the ended run\'s output is not sent on another machine',
   'P9: a tab with no agent run in the folder is not ended', 'P9: an agent run in the folder is ended and waited for',
   'late latch (remote) control: a first attach arms the Watchdog', 'late latch (remote): an old start\'s first attach after a Restart arms nothing',
 ]

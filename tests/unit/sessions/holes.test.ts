@@ -5,6 +5,9 @@
 //    ended mid-turn kept it. It is a session-end row now.
 //  - H9: the capture time (canvas/canvas-evidence.ts) was never let go of in production.
 //    It is a session-end row now.
+//  - H4: a write or resize error (EPIPE, EIO) dropped the run's entry and nothing else: a
+//    live process no kill could reach. It ends the run through the release table now
+//    (endRun with `io`: killed, its rows let go), and its exit is the session's end.
 //
 // The real spawnPty, killPty and the release table on the teardown ledger's mock stack
 // (session-end.test.ts's): node-pty records, nothing is started; the neighbour stores
@@ -15,7 +18,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-interface StandIn { exit(code?: number): void; handle: Record<string, unknown> }
+interface StandIn {
+  exit(code?: number): void; feed(d: string): void; handle: Record<string, unknown>
+  /** Set: the next write or resize throws this code, as a pipe that broke. */
+  failWith: string | null
+}
 const h = vi.hoisted(() => {
   const state = {
     root: '',
@@ -28,12 +35,18 @@ const h = vi.hoisted(() => {
     fx(name: string): void { state.journal.push(`fx ${name}`) },
     make: (file: string): StandIn => {
       const exitCbs: Array<(e: { exitCode: number }) => void> = []
-      const rec: StandIn = { exit: (code = 0) => { for (const cb of [...exitCbs]) cb({ exitCode: code }) }, handle: {} }
+      const dataCbs: Array<(d: string) => void> = []
+      const rec: StandIn = {
+        exit: (code = 0) => { for (const cb of [...exitCbs]) cb({ exitCode: code }) },
+        feed: (d) => { for (const cb of [...dataCbs]) cb(d) },
+        handle: {}, failWith: null,
+      }
+      const io = (): void => { if (rec.failWith) throw Object.assign(new Error('broken pipe'), { code: rec.failWith }) }
       rec.handle = {
         pid: state.nextPid++, cols: 80, rows: 24, process: file,
-        onData: () => ({ dispose() {} }),
+        onData: (cb: (d: string) => void) => { dataCbs.push(cb); return { dispose() {} } },
         onExit: (cb: (e: { exitCode: number }) => void) => { exitCbs.push(cb); return { dispose() {} } },
-        write() {}, resize() {}, pause() {}, resume() {}, clear() {}, on() {}, kill() { state.fx(`kill ${file}`) },
+        write: io, resize: io, pause() {}, resume() {}, clear() {}, on() {}, kill() { state.fx(`kill ${file}`) },
         _agent: { inSocket: { on() {} } },
       }
       state.runs.push(rec)
@@ -132,7 +145,9 @@ vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () =
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: async () => ({ ok: true }) }))
 vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
 
-const { spawnPty, killPty, killAllPty, isSessionWritable } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty, killAllPty, isSessionWritable, writePty, resizePty } = await import('../../../src/main/pty-manager')
+const { currentRun, endingRuns } = await import('../../../src/main/sessions/session-directory')
+const { ptyDataChannel } = await import('../../../src/shared/ipc-channels')
 const { composeProviders } = await import('../../../src/main/providers/compose')
 const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
@@ -254,5 +269,57 @@ describe('H9: the capture time goes at the session\'s end', () => {
     old.exit(0)
     expect(captureSlotHeldForTest(id), 'a stale exit ends no session').toBe(true)
     expect(claimCaptureSlot(id), 'and a second capture at once is still refused').toBe(false)
+  })
+})
+
+describe('H4: a write or resize error ends the run through the release table', () => {
+  const kills = (from: number): string[] => h.journal.slice(from).filter((l) => l.startsWith('fx kill '))
+  const outputSent = (id: string, text: string): boolean => h.sent.some(([ch, d]) => ch === ptyDataChannel(id) && String(d).includes(text))
+  const exitsOf = (id: string): Array<[string, unknown]> => h.sent.filter(([ch]) => ch === `pty:exit:${id}`)
+
+  for (const kind of Object.keys(KINDS) as Kind[]) {
+    for (const code of ['EPIPE', 'EIO']) {
+      for (const how of ['write', 'resize'] as const) {
+        it(`${kind}: ${code} on a ${how}: the process is killed, its later output refused, a later kill finds nothing, its exit ends the session once`, async () => {
+          vi.useFakeTimers()
+          const id = sid(`h4-${kind}-${code}-${how}`)
+          spawnPty(win, id, KINDS[kind]() as never)
+          const run = h.runs[h.runs.length - 1]
+          // The launch line's hold ends first (300 ms), so a write reaches the process.
+          await vi.advanceTimersByTimeAsync(301)
+          const live = currentRun(id)
+          expect(live, 'the run is its session\'s').not.toBeNull()
+          const from = h.journal.length
+          run.failWith = code
+          if (how === 'write') writePty(id, 'after the break\r')
+          else resizePty(id, 100, 30)
+          run.failWith = null
+          expect(kills(from), 'killed once, through the end of its run').toHaveLength(1)
+          expect(currentRun(id), 'the run is its session\'s no more').toBeNull()
+          expect(endingRuns(id), 'and it is ending until its exit').toEqual([live])
+          run.feed('late output after the break\r\n')
+          expect(outputSent(id, 'late output after the break'), 'its later output is refused').toBe(false)
+          killPty(id, { reason: 'close' })
+          expect(kills(from), 'a later kill finds nothing to kill').toHaveLength(1)
+          run.exit(0)
+          expect(exitsOf(id), 'its exit is the session\'s end, told once').toHaveLength(1)
+          expect(endingRuns(id)).toEqual([])
+        })
+      }
+    }
+  }
+
+  it('another error on a write is thrown to the caller, as before, and ends nothing', async () => {
+    vi.useFakeTimers()
+    const id = sid('h4-other')
+    spawnPty(win, id, KINDS.agent() as never)
+    const run = h.runs[h.runs.length - 1]
+    await vi.advanceTimersByTimeAsync(301)
+    const from = h.journal.length
+    run.failWith = 'EINVAL'
+    expect(() => writePty(id, 'x')).toThrow('broken pipe')
+    run.failWith = null
+    expect(kills(from)).toEqual([])
+    expect(currentRun(id)).not.toBeNull()
   })
 })

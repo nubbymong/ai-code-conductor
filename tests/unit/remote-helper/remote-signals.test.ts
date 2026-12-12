@@ -27,7 +27,7 @@ import * as path from 'path'
 import type { ProviderRemoteLaunch, RemoteStatusLine, SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { remoteHelperPty, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { remoteHelperPty as remoteHelperDoor, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
 import { remoteHelperCommands, remoteSessionId } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { HelperToolLink } from '../../../src/main/session-helper/manager'
@@ -36,6 +36,14 @@ import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
+import { adoptRun } from '../../../src/main/sessions/session-directory'
+/** pty-manager.ts's door: the terminal remoteHelperPty returns is adopted at once as its session's run, as the spawn
+ *  does (S2.6 H4: a helper tab's output reaches its tab while that run is current, the one answer every output site gives). */
+const remoteHelperPty = (...a: Parameters<typeof remoteHelperDoor>): ReturnType<typeof remoteHelperDoor> => {
+  const pty = remoteHelperDoor(...a)
+  if (pty) adoptRun(a[1], { ptyProcess: pty, window: a[0], agent: null, appStartedCli: false })
+  return pty
+}
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
