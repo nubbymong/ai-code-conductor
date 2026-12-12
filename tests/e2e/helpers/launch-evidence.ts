@@ -41,11 +41,16 @@ import os from 'os'
  *  the same off-thread hardening (account-profiles.ts), so foldersAhead's own
  *  '[spawn]' catch never fires for them and these lines are the only record of
  *  what that hold's work met. The last two are console only (index.ts): the
- *  scripts folders' check and deploys a launch waits for (awaitScriptFolders). */
+ *  scripts folders' check and deploys a launch waits for (awaitScriptFolders).
+ *  '[login-env]' is the PowerShell profile read the app starts at its launch
+ *  (login-env.ts): a Windows PowerShell of its own, started with the tab's, that
+ *  hit its ten-second bound in all 3 red D1 runs (48847597876, 48849160117,
+ *  48943198704) and in none of 10 green ones, so a red now shows what that read
+ *  did, or that it was not started (a fixed sentence each, never a value). */
 export const LAUNCH_PATH_PREFIXES: readonly string[] = [
   '[pty]', '[pty-manager]', '[spawn]', '[spawn-claude]', '[scripts]', '[start]', '[profiles]',
   '[session-helper]', '[launch]', '[jank]', '[path]', '[setup]', '[claude-version]', '[claude-provider]',
-  '[managed-launch]', '[canvas-plugin]', '[acl]',
+  '[managed-launch]', '[canvas-plugin]', '[acl]', '[login-env]',
   '[main] Failed to check the scripts folders', '[main] Failed to deploy the scripts',
 ]
 
