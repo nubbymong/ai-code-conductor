@@ -29,6 +29,9 @@ const h = vi.hoisted(() => ({
   refused: null as null | { message: string },
   configs: [] as unknown[],
   prepared: [] as unknown[],
+  // The accounts service's own list (main's source for the provider default).
+  accounts: [] as unknown[],
+  snapshotThrows: false,
 }))
 vi.mock('electron', () => ({
   ipcMain: {
@@ -72,7 +75,7 @@ vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal
 vi.mock('../../../src/main/provider-accounts', () => ({
   getAccountsService: () => ({
     remoteLaunchRefusal: () => null,
-    snapshot: () => ({ accounts: [] }),
+    snapshot: () => { if (h.snapshotThrows) throw new Error('registry gone'); return { accounts: h.accounts } },
     prepareLaunch: async (req: { providerAccountId?: string }) => (h.prepared.push(req), {
       ok: true, lease: { accountId: req.providerAccountId ?? 'acct-0000000000000000', release: () => {} }, executable: 'x', env: {}, sessionsDir: '/s', home: '/h',
     }),
@@ -101,6 +104,8 @@ beforeEach(() => {
   h.refused = null
   h.configs = [{ id: CFG, sessionType: 'local', allowMultiSpawn: true }]
   h.prepared = []
+  h.accounts = []
+  h.snapshotThrows = false
 })
 
 describe('a start on This computer notes its config\'s account', () => {
@@ -198,6 +203,8 @@ describe('a start on the provider default, named only to carry its acknowledgeme
    *  account first, else the config's own (here: none), then the launch's
    *  account and step; the user confirmed it (granted). */
   const freshStart = async (list: ReturnType<typeof snapshot>, own?: string) => {
+    // Main's own registry is the one the renderer's list was read from.
+    h.accounts = list.accounts
     const bound = lastAccountFor(config, { entries: configAccountEntries(), machines: [], profiles: [], snapshot: list }) ?? own
     const plan = resolveLaunchAccount(list, REGISTRY, bound)
     const step = launchStep(list, plan, true)
@@ -266,8 +273,91 @@ describe('a start on the provider default, named only to carry its acknowledgeme
     expect(h.prepared).toHaveLength(2)
     expect(asked(h.prepared[0])).toEqual(asked(h.prepared[1]))
     expect(asked(h.prepared[0])).toMatchObject({ providerAccountId: DEF_A, acknowledgeRealmOnly: true })
+    // A start of the profiles provider, with no marker, still notes its account.
     h.notes = []
-    await spawn(SID(), { configId: CFG, provider: PROFILES, profileId: PROFILE_B, accountFromDefault: true })
+    await spawn(SID(), { configId: CFG, provider: PROFILES, profileId: PROFILE_B })
     expect(h.notes).toMatchObject([{ configId: CFG, providerId: PROFILES, profileId: PROFILE_B }])
+  })
+
+  // Review round 3, NIT 1 (round 4): main honours the marker only when the
+  // account the start named is the provider default as MAIN knows it (the
+  // accounts service's own list), never on the renderer's word alone. A
+  // marked start naming any other account is noted as the choice it is.
+  describe('main checks the marker against its own provider default', () => {
+    const marked = { configId: CFG, provider: REGISTRY, freshConversation: true, acknowledgeRealmOnly: true, accountFromDefault: true }
+
+    it('a marked start naming an account that is not the default still writes its record', async () => {
+      h.accounts = listWithDefault(DEF_B).accounts
+      await spawn(SID(), { ...marked, providerAccountId: DEF_A })
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+      expect(h.notes).toMatchObject([{ configId: CFG, providerId: REGISTRY, providerAccountId: DEF_A }])
+      expect(configAccountEntries()).toEqual([{ configId: CFG, providerId: REGISTRY, accountId: DEF_A }])
+    })
+
+    it('a marked start naming the default main knows is left out', async () => {
+      h.accounts = listWithDefault(DEF_A).accounts
+      await spawn(SID(), { ...marked, providerAccountId: DEF_A })
+      expect(h.notes).toMatchObject([{ configId: CFG, providerId: REGISTRY, providerAccountId: undefined }])
+      expect(configAccountEntries()).toEqual([])
+    })
+
+    it('a default that is not active is no default: the marked start is a choice', async () => {
+      h.accounts = (listWithDefault(DEF_A).accounts).map((a) => (a.id === DEF_A ? { ...a, lifecycle: 'inactive' } : a))
+      await spawn(SID(), { ...marked, providerAccountId: DEF_A })
+      expect(configAccountEntries()).toEqual([{ configId: CFG, providerId: REGISTRY, accountId: DEF_A }])
+    })
+
+    it('a default of another provider is no default of this one', async () => {
+      h.accounts = (listWithDefault(DEF_A).accounts).map((a) => ({ ...a, providerId: PROFILES }))
+      await spawn(SID(), { ...marked, providerAccountId: DEF_A })
+      expect(configAccountEntries()).toEqual([{ configId: CFG, providerId: REGISTRY, accountId: DEF_A }])
+    })
+
+    it('with no account list to check against, or one that cannot be read, the marked start is a choice and still starts', async () => {
+      h.accounts = []
+      await spawn(SID(), { ...marked, providerAccountId: DEF_A })
+      expect(configAccountEntries()).toEqual([{ configId: CFG, providerId: REGISTRY, accountId: DEF_A }])
+      _resetConfigAccountsForTest()
+      initConfigAccounts({ file: () => 'CONFIG/config-accounts.json', profileProviderId: () => PROFILES, read: () => { throw Object.assign(new Error('no file'), { code: 'ENOENT' }) }, write: () => {} })
+      h.snapshotThrows = true
+      spawnPty.mockClear()
+      await spawn(SID(), { ...marked, providerAccountId: DEF_A })
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+      expect(configAccountEntries()).toEqual([{ configId: CFG, providerId: REGISTRY, accountId: DEF_A }])
+    })
+
+    it('an unmarked start never asks the list, and a marked start names its default', async () => {
+      h.accounts = listWithDefault(DEF_A).accounts
+      h.snapshotThrows = true
+      await spawn(SID(), { configId: CFG, provider: REGISTRY, freshConversation: true, providerAccountId: DEF_A })
+      expect(configAccountEntries()).toEqual([{ configId: CFG, providerId: REGISTRY, accountId: DEF_A }])
+    })
+  })
+
+  // Review round 3, NIT 2 (round 4): the marker is for the registry provider
+  // only, refused at the door like the account and the acknowledgement it
+  // travels with, so a start of the profiles provider carrying it is refused.
+  describe('the marker is refused on a start of the profiles provider', () => {
+    it('with an account of its own, with the other two fields, and alone', async () => {
+      for (const extra of [{ profileId: PROFILE_B }, { providerAccountId: DEF_A, acknowledgeRealmOnly: true }, {}]) {
+        await expect(spawn(SID(), { configId: CFG, provider: PROFILES, accountFromDefault: true, ...extra })).rejects.toThrow(/Invalid parameters.*accountFromDefault/s)
+      }
+      // The provider left out is the default provider's.
+      await expect(spawn(SID(), { configId: CFG, accountFromDefault: true })).rejects.toThrow(/Invalid parameters.*accountFromDefault/s)
+      expect(spawnPty).not.toHaveBeenCalled()
+      expect(h.notes).toEqual([])
+      expect(configAccountEntries()).toEqual([])
+    })
+
+    it('a marker of false is refused too: the field has no meaning there at all', async () => {
+      await expect(spawn(SID(), { configId: CFG, provider: PROFILES, profileId: PROFILE_B, accountFromDefault: false })).rejects.toThrow(/accountFromDefault/)
+      expect(spawnPty).not.toHaveBeenCalled()
+    })
+
+    it('the same start without it is taken, and notes its account', async () => {
+      await spawn(SID(), { configId: CFG, provider: PROFILES, profileId: PROFILE_B })
+      expect(spawnPty).toHaveBeenCalledTimes(1)
+      expect(configAccountEntries()).toEqual([{ configId: CFG, providerId: PROFILES, accountId: PROFILE_B }])
+    })
   })
 })

@@ -651,9 +651,12 @@ export const spawnOptionsSchema = z.object({
   acknowledgeRealmOnly: z.boolean().optional(),
   // 2.1.3-beta.37 (ADR-041 decision 8): `providerAccountId` is the provider
   // default, named only to carry this launch's acknowledgement (the renderer's
-  // resolveLaunchAccount). A strict boolean; only `true` counts. Its one
-  // effect: the config accounts record leaves that account out. It changes
-  // nothing of the launch.
+  // resolveLaunchAccount). A strict boolean; only `true` counts, and only
+  // while main's own registry names that account the provider default
+  // (isProviderDefaultAccount). Registry-provider sessions only, refused on any
+  // other as the account and the acknowledgement are. Its one effect: the
+  // config accounts record leaves that account out. It changes nothing of the
+  // launch.
   accountFromDefault: z.boolean().optional(),
 }).superRefine((opts, ctx) => {
   if (opts?.provider === 'codex' && !opts.codexOptions) {
@@ -675,11 +678,14 @@ export const spawnOptionsSchema = z.object({
     const problem = claudeExtraArgsProblem(opts.extraArgs, { host })
     if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `extraArgs are refused: ${problem}`, path: ['extraArgs'] })
   }
-  if (opts && opts.provider !== 'codex' && (opts.providerAccountId !== undefined || opts.acknowledgeRealmOnly !== undefined)) {
+  // Review round 3 (NIT 2, fixed in round 4): the marker rides with the two
+  // fields it qualifies, so it is refused with them.
+  const registryOnly = opts ? (['providerAccountId', 'acknowledgeRealmOnly', 'accountFromDefault'] as const).find((k) => opts[k] !== undefined) : undefined
+  if (opts && opts.provider !== 'codex' && registryOnly) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: 'providerAccountId and acknowledgeRealmOnly are for Codex sessions only',
-      path: ['providerAccountId'],
+      message: 'providerAccountId, acknowledgeRealmOnly and accountFromDefault are for Codex sessions only',
+      path: [registryOnly],
     })
   }
 }).optional()
@@ -900,6 +906,20 @@ function codexAccountOwnership(service: AccountsService, accountId: string): 'co
     return account ? (account.external ? 'external-default' : 'conductor-managed') : undefined
   } catch {
     return undefined
+  }
+}
+
+/** 2.1.3-beta.37 (ADR-041 decision 8, review round 4): whether `accountId` is
+ *  the provider's default account as MAIN's own registry has it: the account
+ *  chooseSessionAccount (shared/providers/registry.ts) names for a start that
+ *  names none, so active and marked default. The renderer's marker
+ *  (accountFromDefault) is honoured only on this answer, never on its own
+ *  word. Never throws: an answer main cannot read is no. */
+function isProviderDefaultAccount(service: AccountsService | null, providerId: string, accountId: string): boolean {
+  try {
+    return service !== null && service.snapshot().accounts.some((a) => a.id === accountId && a.providerId === providerId && a.lifecycle === 'active' && a.isProviderDefault)
+  } catch {
+    return false
   }
 }
 
@@ -1939,10 +1959,15 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // here (a start through the session helper notes its own there). A
       // registry account named only as the provider default, to carry its
       // acknowledgement (accountFromDefault), is no choice: it is left out, so
-      // the config goes on following the default (ADR-041 decision 8).
+      // the config goes on following the default (ADR-041 decision 8). Main
+      // honours that marker only when the account is the provider default as
+      // main's own registry has it; any other marked start is noted as the
+      // choice it is.
       if (!options?.ssh && options?.shellOnly !== true && options?.isAsk !== true && options?.configId && !isPartnerPtyId(sessionId)) {
         try {
-          const chosenAccount = options.accountFromDefault === true ? undefined : options.providerAccountId
+          const fromDefault = options.accountFromDefault === true && options.providerAccountId !== undefined && launchProvider !== null
+            && isProviderDefaultAccount(getAccountsService(), launchProvider, options.providerAccountId)
+          const chosenAccount = fromDefault ? undefined : options.providerAccountId
           noteConfigLaunch({ configId: options.configId, providerId: launchProvider, profileId: options.profileId, providerAccountId: chosenAccount, seedOnly: restoredStart, sessionId })
         } catch { /* a launch is never stopped by the record */ }
       }
