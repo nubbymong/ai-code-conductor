@@ -489,19 +489,23 @@ describe('quality round 3: a superseding spawn carries the handed-over teardown;
     expect(consumers.hasTransientProfileConsumer(q)).toBe(false)
   })
 
-  it('M2: a re-entry that throws AFTER registering its PTY leaves that PTY as the session (no exit reported, still writable, ended by killPty later) instead of tearing it down under itself', async () => {
+  // S2.6 H3 (a behaviour change): a launch that throws after its process was adopted no longer leaves that process
+  // running with no exit handler. Its run ends as `failed` (killed), then the session's end runs once (the tab told
+  // once), and the error reaches the caller, which writes only its reason: nothing is torn down or told twice.
+  it('M2: a re-entry that throws AFTER registering its PTY ends that PTY and the session once (S2.6 H3), never twice and never left running', async () => {
     const q = makeIdleProfile('M2b')
     const { fetching } = await switchedOntoMidRefresh('rc16registered', q)
     sids.push('rc16registered')
     inject.registryThrows = true
     await settle(fetching)
     expect(ptys).toHaveLength(2) // the re-entry spawned and registered before it threw
-    expect(exits('rc16registered')).toHaveLength(0) // f737d411: the catch ran the teardown -> exit reported, entry deleted under a live PTY
-    expect(isSessionWritable('rc16registered')).toBe(true)
-    expect(ptys[1].kill).not.toHaveBeenCalled()
-    killPty('rc16registered')
-    expect(ptys[1].kill).toHaveBeenCalled()
+    expect(ptys[1].kill).toHaveBeenCalledTimes(1) // H3: the failed run's end killed it
+    expect(exits('rc16registered')).toHaveLength(1) // the session's end told the tab once; the caller added no second exit
     expect(isSessionWritable('rc16registered')).toBe(false)
+    expect(isPtySessionLive('rc16registered')).toBe(false)
+    killPty('rc16registered') // nothing left to end
+    expect(ptys[1].kill).toHaveBeenCalledTimes(1)
+    expect(exits('rc16registered')).toHaveLength(1)
   })
 })
 
