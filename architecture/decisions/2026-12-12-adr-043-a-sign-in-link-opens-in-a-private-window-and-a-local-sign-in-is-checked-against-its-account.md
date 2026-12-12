@@ -1,4 +1,4 @@
-# ADR-043: A sign-in link opens in a private window, and a sign-in on this computer is checked against its account
+# ADR-043: A sign-in link opens in a private window, and a Claude sign-in on this computer is checked against its account
 
 - Status: Accepted (owner decisions, 12 Dec 2026). Built ahead for
   2.1.3-beta.37.
@@ -52,15 +52,20 @@ shown.
    system) in `claude-conformance-lib.mjs`. For Codex the inherited BROWSER
    is still dropped; the app's fixed value is added for the browser sign-in
    alone (`codexLoginBrowserEnv`, used by `auth-operations.ts`). A Claude
-   sign-in tab gets no BROWSER of its own. Elsewhere the identity check is
-   the guard.
-4. **A sign-in on this computer is checked against its account when it
-   ends.** If the account already has a label and its home now says another
+   sign-in tab gets no BROWSER of its own. Elsewhere, for a Claude sign-in,
+   the identity check is the guard; a Codex sign-in has none (Decision 4).
+4. **A Claude sign-in on this computer is checked against its account
+   when it ends.** If the account already has a label and its home now says another
    account, the identity refresh keeps the label and backs nothing up over
    the account's own copy, and answers `otherAccount`. The card reads Other
    account with Sign in at once (`signInProblemOf`, wrong-account), with no
    reading; the sign-in tab says Other account and stays open, so a sign-in
-   as the right account completes it as usual.
+   as the right account completes it as usual. A Codex sign-in is not
+   checked: the Codex adapter reports no subject and this computer keeps no
+   email for a Codex account, so a Codex sign-in that ends as another account
+   is taken as the account and keeps its name, here and on another machine.
+   The Feature Guide lists it as a known issue; a Codex identity check is
+   open work.
 
 ## Consequences
 
@@ -70,8 +75,8 @@ shown.
   of one browser share one while any of them is open, and a policy can turn
   private windows off, in which case the browser opens a normal window
   without telling the app. Both are Feature Guide known issues (close the
-  other private windows first); the identity check is the guard behind
-  them.
+  other private windows first); for a Claude sign-in the identity check is
+  the guard behind them, and a Codex sign-in has none (Decision 4).
 - On macOS the private window is built from the table and has not been tried
   on a Mac; the Feature Guide lists it as a known issue with its workaround.
 - A private window carries no work sign-on of the computer, so an SSO

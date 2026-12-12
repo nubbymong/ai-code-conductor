@@ -13,8 +13,9 @@
  * share one session while any of them is open, so two sign-ins at once in
  * private windows of one browser can still meet; and a policy can switch
  * private mode off, in which case the browser opens a normal window. The
- * identity check at the end of a sign-in (account-auth-info.ts
- * signedInAsOther) is the guard behind both.
+ * identity check at the end of a Claude sign-in (account-auth-info.ts
+ * signedInAsOther) is the guard behind both; a Codex sign-in has none
+ * (ADR-043, Decision 4).
  *
  * TWO PARTS.
  *   - Pure (privateWindowCommand, privateWindowArgs, browserFamilyOf): from
