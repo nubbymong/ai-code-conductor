@@ -698,8 +698,6 @@ export interface LifecycleRunPart { readonly id: ProviderId; readonly part: unkn
  *  move with the local cutover. Handed to the object, never imported by it,
  *  so no package reaches pty-manager.ts or the launch bindings. */
 export interface LifecycleCore {
-  readonly notIndexedSessions: Map<string, { since: number; provider: ProviderId }>
-  readonly claudeTranscripts: Pick<Map<string, string>, 'delete' | 'get'>
   noteGatewayToken(sessionId: string, codex: boolean): void
   dropGatewayToken(sessionId: string): void
   markCodexConversationUncertain(uuid: string): void

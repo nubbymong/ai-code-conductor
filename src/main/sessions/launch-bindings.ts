@@ -115,10 +115,6 @@ export interface CodexHooks { hookFile: CodexHookFile | null; tokenMinted: boole
  *  pty-manager.ts's own; this module keeps no record of its own. */
 export interface LaunchBindingPorts {
   takenCodexLeases: WeakSet<AccountLease>
-  indexedRuns: Map<string, { configId?: string; provider: ProviderId }>
-  notIndexedSessions: Map<string, { since: number; provider: ProviderId }>
-  claudeTranscripts: Pick<Map<string, string>, 'delete' | 'get'>
-  claudeFolders: Pick<Map<string, unknown>, 'delete'>
   noteGatewayToken(sessionId: string, codex: boolean): void
   dropGatewayToken(sessionId: string): void
   markCodexConversationUncertain(uuid: string): void
@@ -149,10 +145,10 @@ export interface LaunchBindingPorts {
 
 /** What the ledger asks of a store: whether it holds a key. A map, a set and a weak map all answer, and none can be written through this. */
 type Held = Pick<ReadonlySet<unknown>, 'has'>
-/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 11 and no other (a misspelt or a missing one does not compile). */
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 10 and no other (a misspelt or a missing one does not compile). */
 export interface LedgerStores {
   sshNonceBySession: Held; sshEntryNonceBySession: Held; sshFlows: Held; shellOnlyProfileHolds: Held
-  uncertainCodexConversations: Held; lastResumeTarget: Held
+  uncertainCodexConversations: Held
   sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held
 }
 
@@ -837,7 +833,12 @@ export function notIndexedKeysOf(sessionId: string, provider: ProviderId): { fol
  * on a process's end, read from its end record and the tab's record: the run's
  * folder (agentRunFolders), the window closer of a killed run
  * (windowClosersOnExit, by the process) and the killed run's end a carry
- * waits for (endingRuns: the record's awaitedEnd). The ledger names no
+ * waits for (endingRuns: the record's awaitedEnd). Five more since S2.7's
+ * second part: the transcript and the folder a Claude Code run named
+ * (claudeTranscripts, claudeFolders: its run part's, read by its package's
+ * reader), the resume target a respawn kept (lastResumeTarget: its tab slot's,
+ * the same), and the tab record's two logging facts (indexedRuns,
+ * notIndexedSessions: read from the record here). The ledger names no
  * provider, so a store of the second provider's launch is answered under its
  * name with that provider's word dropped (SESSION_STORE_NAMES gives the real
  * one). A store keyed by a process, a lease or a conversation is answered over
@@ -855,8 +856,8 @@ export const SESSION_STORE_NAMES = {
   hookedLaunches: 'session-directory run.provider hooked', hooksHeard: 'session-directory run.provider hooksHeard', gatewayTokens: 'provider package gatewayTokens', resumedById: 'session-directory run.provider resumedId',
   refusedHookLogged: 'session-directory run.provider refusedLogged', lastHookRollout: 'session-directory run.provider lastHookRollout', askSessions: 'session-directory run.provider ask', endingRuns: 'session-directory awaitedEnd',
   folderSpellings: 'session-directory run.provider folders', keptConversations: 'session-directory tab keptConversation', contextRollouts: 'session-directory tab contextRollout',
-  uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'lastResumeTarget', indexedRuns: 'indexedRuns',
-  notIndexedSessions: 'notIndexedSessions', claudeTranscripts: 'claudeTranscripts', claudeFolders: 'claudeFolders',
+  uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'session-directory tab resumeTarget', indexedRuns: 'session-directory indexed',
+  notIndexedSessions: 'session-directory notIndexed', claudeTranscripts: 'session-directory run.provider transcript', claudeFolders: 'session-directory run.provider folder',
   windowClosersOnExit: 'session-directory end.closer', shellOnlyProfileHolds: 'shellOnlyProfileHolds',
   livePtySessions: 'session-directory live', sessionMeta: 'session-registry registry',
 } as const

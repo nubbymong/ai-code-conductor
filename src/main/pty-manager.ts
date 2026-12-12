@@ -421,7 +421,6 @@ setCanvasCodexConversationLookup((sessionId) => getKeptCodexConversation(session
  * and assistant each launched under, so a logging switch turned off stops
  * indexing them at once (applyLoggingSwitches), for both assistants.
  */
-const indexedRuns = new Map<string, { configId?: string; provider: 'claude' | 'codex' }>()
 // S2.7, second part: the indexed run is a fact of the tab's record in the session directory (setIndexed, indexedOf,
 // indexedSessions there), written and let go of at the same moments.
 
@@ -495,14 +494,12 @@ function savedConfigLoggingOff(configs: unknown, configId: string | undefined, p
  * its own assistant. Only a run the logging switches and rules leave out is
  * not indexed (shouldRegisterRun), not one whose log service is missing.
  */
-const notIndexedSessions = new Map<string, { since: number; provider: 'claude' | 'codex' }>()
 // S2.7, second part: the mark is a fact of the tab's record in the session directory (setNotIndexed, notIndexedOf
 // there), written and let go of at the same moments.
 
 /** P3.16 (M1): the transcript each local Claude session is on, the latest its
  *  hooks or status line named (or its exact resume at launch), canonical, for
  *  the windows above. Gone at the session's teardown; bounded. */
-const claudeTranscripts = new Map<string, string>()
 // S2.7, second part: the transcript and the folder are Claude Code's run part's (providers/claude/session-part.ts),
 // each bounded, the oldest run's first, by this (providers/types.ts).
 export { CLAUDE_TRANSCRIPTS_MAX }
@@ -511,7 +508,7 @@ export { CLAUDE_TRANSCRIPTS_MAX }
  *  canonical one its transcripts are bound under (from its launch folder);
  *  only a `<uuid>.jsonl` directly in it is taken as the session's transcript.
  *  Set at its launch, gone at its teardown; bounded. */
-const claudeFolders = new Map<string, string>()
+// (the run part's folder, beside its transcript: providers/claude/session-part.ts)
 
 /** `since`: the moment the session became not indexed; `now`: this moment. */
 function markSessionNotIndexed(sessionId: string, provider: 'claude' | 'codex', since: number, now: number = since): void {
@@ -857,8 +854,6 @@ export async function codexRunEnded(sessionId: string, timeoutMs: number): Promi
 // bindings' doors, at the same three moments: kept after the spawn's own kill, read and let go of by the launch that
 // follows (clearLastResumeTarget: the spawn under way still holds the tab's record), let go of at every later kill
 // (the cleanup's resumeTarget row) and by a start that asks for a new conversation (dropLastResumeTarget).
-const lastResumeTarget = new Map<string, { uuid: string; cwd: string }>()
-
 function getLastResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined {
   return resumeTargetOf(sessionId)
 }
@@ -6511,10 +6506,10 @@ setSessionInputPorts({
 // beta.33 lane S1: the Watchdog's feed of every tab's output (session-output.ts loads no Watchdog).
 setSessionOutputWatchdog((sessionId, data) => { getWatchdogManager()?.feedData(sessionId, data) })
 setLaunchBindingPorts({
-  takenCodexLeases, indexedRuns, notIndexedSessions, claudeTranscripts, claudeFolders,
+  takenCodexLeases,
   noteGatewayToken, dropGatewayToken, markCodexConversationUncertain, dropConversationDoubt, conversationUncertain: (uuid) => uncertainCodexConversations.has(uuid),
   endSessionNotIndexed, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
-  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, uncertainCodexConversations, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
+  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, uncertainCodexConversations, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
 /** 2.1.3-beta.19 section 2: what a provider's local launch group is handed
  *  (SessionProvider.localLaunch): its lifecycle core (the launch bindings'),
