@@ -18,15 +18,26 @@
 // functions are read when the question is asked, and this process's
 // environment as it is then (the refresh changes its PATH). A "no" leaves the
 // read for the first start that asks (login-env.ts profileForLaunch).
+//
+// Its wait for the look has the look's own bound; when that ends it, the
+// question says so in its own [login-env] line (profileQuestionBoundLine), not
+// in the line of the look for each provider's CLI, which waits beside it and
+// says its own.
 import { claudeStartLookupSettled } from './claude-start-lookup'
 import { claudeOnWindowsKnown, recentClaudeOnWindows } from './claude-cli-probe'
 import { profileReadWantedAtStart } from './claude-direct-launch'
 import { readConfig } from './config-manager'
+import { logInfo } from './debug-logger'
+
+/** What the log says when the start's look for Claude Code has not answered within the question's wait (a fixed sentence: never a path or a value). */
+export function profileQuestionBoundLine(waitMs: number): string {
+  return `[login-env] the look for Claude Code at start still running after ${waitMs / 1000} s; whether the PowerShell profile is read at start is answered on what is known`
+}
 
 /** Whether the profile is worth a Windows PowerShell at the app's start. Asked once, after the start's look for Claude Code. Never rejects. */
 export async function profileReadWantedAfterStartLookup(): Promise<boolean> {
   try {
-    await claudeStartLookupSettled()
+    await claudeStartLookupSettled(undefined, (waitMs) => { logInfo(profileQuestionBoundLine(waitMs)) })
     const env = process.env
     // Known first, as the launch's own check does (pty-handlers.ts claudeStartWouldGoDirect): asking for the answer starts nothing.
     const claudeBin = claudeOnWindowsKnown(env) ? recentClaudeOnWindows(env) : null
