@@ -1129,8 +1129,10 @@ async function removeMachine(page: Page, did: string, what: string): Promise<voi
   const trigger = page.locator('[data-testid="machines-bar-menu"]')
   const remove = page.locator('[data-testid="machines-bar-menu-remove"]')
   await menuWatch(page, 'machines-bar-menu')
-  await trigger.click()
   try {
+    // The click is inside the try: a click that fails (the trigger covered, or never stable after the slide-in) is
+    // another way for the menu not to open, and is written out the same.
+    await trigger.click()
     await expect(trigger, `${what}: the bar's menu did not open or closed itself`).toHaveAttribute('aria-expanded', 'true', { timeout: 10_000 })
     // Remove is refused (greyed, its reason beside it) while a tab on the machine is open or the page is busy.
     await expect(remove, `${what}: Remove in the bar's open menu is missing or still refused (a tab open there, or the page busy)`).toBeEnabled({ timeout: 30_000 })
