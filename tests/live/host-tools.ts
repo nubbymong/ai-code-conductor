@@ -447,6 +447,28 @@ export interface WindowsHostTools {
   readExchange(out: Buffer | string): { readonly lines: readonly string[]; readonly code: number | null; readonly err: string }
 }
 
+/** One process of the host's process list (WMI's Win32_Process), as one read
+ *  gave it: its id, its parent's id as the list keeps it, its CreationDate
+ *  (WMI's DMTF text; null when the list gave none) and its name. A process
+ *  whose parent ended keeps that parent's id, which a later process may take. */
+export interface ProcessRow {
+  readonly pid: number
+  readonly parent: number
+  readonly created: string | null
+  readonly name: string
+}
+
+/** Process `root` and every process under it, from one read of the list
+ *  (`rows`): the root first, then each one's children in turn. Beta.36 lane
+ *  HOSTKILL, step 1: the rule the PowerShell walks below run today (killTreeOf,
+ *  tree), moved here as it is, a process being under the one whose id is its
+ *  parent id; the root is in the answer whether or not the list has it. */
+export function treeOf(rows: readonly ProcessRow[], root: number): ProcessRow[] {
+  const pids = [root]
+  for (let i = 0; i < pids.length; i++) for (const x of rows) if (x.parent === pids[i] && x.pid !== pids[i] && !pids.includes(x.pid)) pids.push(x.pid)
+  return pids.map((p) => rows.find((x) => x.pid === p) ?? Object.freeze({ pid: p, parent: 0, created: null, name: '' }))
+}
+
 /** The lines that end the process whose id the PowerShell expression
  *  `root` gives, and every process under it (killTree's body). */
 const killTreeOf = (root: string): string[] => [
