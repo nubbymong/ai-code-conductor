@@ -37,6 +37,7 @@ import { useProviderAccountsStore, sentinelCodexAccountChoices, accountDisplayNa
 import { FOOTER_BARE_LABEL_PROVIDER, footerHiddenLabelsFor } from '../../shared/usage-labels'
 import type { ProviderId } from '../../shared/providers'
 import { REMOTE_SWITCH_TEXT } from '../../shared/remote-machines'
+import { SettingsRange } from './SettingsRange'
 declare const __BUILD_TIME__: string
 declare const __BUILD_SHA__: string
 declare const __APP_VERSION__: string
@@ -1413,6 +1414,10 @@ function FontSizeTab({ settings, save }: {
   const resetRegion = (key: TypographyRegionKey) => {
     save({ typography: { ...typography, regions: { ...typography.regions, [key]: {} } } })
   }
+  // 2.1.3-beta.37 (UXS1): the global Size's draft while its slider is
+  // dragged, previewed by the sample line alone (SettingsRange.tsx).
+  const [globalDraft, setGlobalDraft] = useState<number | null>(null)
+  const sampleScale = globalDraft ?? typography.globalScale
 
   return (
     <>
@@ -1422,21 +1427,22 @@ function FontSizeTab({ settings, save }: {
         </Field>
         <Field label="Size">
           <div className="flex items-center gap-3">
-            <input
-              type="range"
+            <SettingsRange
               min={0.8}
               max={1.3}
               step={0.05}
               value={typography.globalScale}
-              onChange={(e) => setGlobal({ globalScale: parseFloat(e.target.value) })}
+              onCommit={(v) => setGlobal({ globalScale: v })}
+              onDraft={setGlobalDraft}
+              format={asPercent}
               className="w-32"
+              labelClassName="text-sm text-subtext0 tabular-nums w-10"
             />
-            <span className="text-sm text-subtext0 tabular-nums w-10">{asPercent(typography.globalScale)}</span>
           </div>
         </Field>
         <div
           className="rounded-lg border border-surface0/70 bg-surface0/20 px-3 py-2 text-text"
-          style={{ fontFamily: familyCss(typography.globalFontFamily), fontSize: 13 * typography.globalScale }}
+          style={{ fontFamily: familyCss(typography.globalFontFamily), fontSize: 13 * sampleScale }}
         >
           The quick brown fox jumps over the lazy dog
         </div>
@@ -1468,16 +1474,16 @@ function FontSizeTab({ settings, save }: {
               </div>
               <div className="flex items-center gap-3">
                 <span className="text-[11px] text-overlay1 w-9 shrink-0">Size</span>
-                <input
-                  type="range"
+                <SettingsRange
                   min={0.7}
                   max={1.2}
                   step={0.05}
                   value={scale}
-                  onChange={(e) => setRegion(r.key, { scale: parseFloat(e.target.value) })}
+                  onCommit={(v) => setRegion(r.key, { scale: v })}
+                  format={asPercent}
                   className="w-28"
+                  labelClassName="text-sm text-subtext0 tabular-nums w-10"
                 />
-                <span className="text-sm text-subtext0 tabular-nums w-10">{asPercent(scale)}</span>
               </div>
               <div className="flex items-center gap-3">
                 <span className="text-[11px] text-overlay1 w-9 shrink-0">Font</span>
@@ -1505,31 +1511,31 @@ function FontSizeTab({ settings, save }: {
         </Field>
         <Field label="Font Size">
           <div className="flex items-center gap-3">
-            <input
-              type="range"
+            <SettingsRange
               min={11}
               max={20}
               value={terminal.fontSize}
-              onChange={(e) => {
-                const sz = parseInt(e.target.value)
+              onCommit={(v) => {
+                const sz = Math.round(v)
                 save({ terminal: { ...terminal, fontSize: sz }, terminalFontSize: sz })
               }}
+              format={(v) => `${Math.round(v)}px`}
               className="w-32"
+              labelClassName="text-sm text-subtext0 tabular-nums w-8"
             />
-            <span className="text-sm text-subtext0 tabular-nums w-8">{terminal.fontSize}px</span>
           </div>
         </Field>
         <Field label="Line Height">
           <div className="flex items-center gap-3">
-            <input
-              type="range"
+            <SettingsRange
               min={10}
               max={16}
               value={Math.round(terminal.lineHeight * 10)}
-              onChange={(e) => save({ terminal: { ...terminal, lineHeight: parseInt(e.target.value) / 10 } })}
+              onCommit={(v) => save({ terminal: { ...terminal, lineHeight: Math.round(v) / 10 } })}
+              format={(v) => (Math.round(v) / 10).toFixed(1)}
               className="w-32"
+              labelClassName="text-sm text-subtext0 tabular-nums w-8"
             />
-            <span className="text-sm text-subtext0 tabular-nums w-8">{terminal.lineHeight.toFixed(1)}</span>
           </div>
         </Field>
       </Section>

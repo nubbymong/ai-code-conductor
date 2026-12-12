@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.37] - 2026-12-12
+
+### Fixed
+- In Settings, Font & Size, the size sliders (Size, each region's Size, the terminal's Font Size and Line Height) no longer jerk the window while you drag them. The value and the sample line follow the slider, and the app takes the new size once, when you let go; each arrow or Page key step takes effect at once.
+
 ## [2.1.3-beta.36] - 2026-12-11
 
 ### Warnings
@@ -2879,6 +2884,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.37]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.37
 [2.1.3-beta.36]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.36
 [2.1.3-beta.35]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.35
 [2.1.3-beta.34]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.34

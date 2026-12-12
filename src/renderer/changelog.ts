@@ -43,6 +43,13 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.37',
+    date: '2026-12-12',
+    changes: [
+      { type: 'fix', description: 'In Settings, Font & Size, the size sliders (Size, each region\'s Size, the terminal\'s Font Size and Line Height) no longer jerk the window while you drag them. The value and the sample line follow the slider, and the app takes the new size once, when you let go; each arrow or Page key step takes effect at once.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.36',
     date: '2026-12-11',
     highlights: 'In the Services overlay\'s Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine\'s helper and sessions. Nothing reads usage in the background. Sentinel opens beside Services, one row for each assistant you use, and its result shows on that assistant\'s group in the title bar; it never opens by itself.',
