@@ -4,7 +4,6 @@ import { useMagicButtonStore } from '../stores/magicButtonStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useAppMetaStore } from '../stores/appMetaStore'
 import { useTipsStore, UsageTracking } from '../stores/tipsStore'
-import { useCloudAgentStore } from '../stores/cloudAgentStore'
 import { useCommandBarStore, coerceCommandBarUi } from '../stores/commandBarStore'
 import { assignCommandOrder, dissolveGlobalSections, reviewCommandsForUpgrade, COMMAND_UPGRADE_VERSION } from '../lib/command-upgrade'
 import { useExcalidrawStore } from '../stores/excalidrawStore'
@@ -501,8 +500,10 @@ export function hydrateStores(configData: Record<string, unknown>): void {
   const appMeta = coerceObject(configData.appMeta, 'appMeta', warnings)
   useAppMetaStore.getState().hydrate(appMeta as any)
 
-  const cloudAgents = coerceArray(configData.cloudAgents, 'cloudAgents', warnings)
-  useCloudAgentStore.getState().hydrate(cloudAgents as any)
+  // Cloud agents is retired in 2.1.3 and replaced in 2.2: the saved agent list
+  // (cloud-agents.json) is no longer hydrated, so nothing in the app shows or
+  // counts an agent, one a quit left running included. The file on disk is
+  // left exactly as it is, for 2.2 to take over.
 
   // #443: agentTemplates / agentTeams / agentTeamRuns are no longer hydrated —
   // the Agent Library and Pipelines were deprecated in 2.1. Files on disk are
