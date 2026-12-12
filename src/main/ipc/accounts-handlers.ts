@@ -16,16 +16,27 @@
 //    the account each runs on (session-accounts.ts). Asking for it also lists
 //    This computer (the Machines page's status of the session helper), after
 //    the answer, so a closed tab's entry whose session ended there goes.
+//
+// 2.1.3-beta.37 (crash recovery, phase 2): each saved config's record of the
+// account it last ran on (config-accounts.ts), ids only.
+//  - accounts:config-accounts: the record.
+//  - accounts:config-account-forget: a config's record is let go (the config
+//    dialog's edit of its account). The one write a renderer can ask for: it
+//    can make a config forget its last account, nothing more. No channel sets
+//    an entry; main writes them at a launch it took.
+//  - accounts:config-accounts-changed (main to the window): the record after
+//    a change, only on a change.
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { IPC } from '../../shared/ipc-channels'
-import { isCalendarDay, type AccountUsageHistory, type SessionAccountEntry, type SetThrowawayResult } from '../../shared/account-types'
+import { isCalendarDay, type AccountUsageHistory, type ConfigAccountEntry, type SessionAccountEntry, type SetThrowawayResult } from '../../shared/account-types'
 import { isValidProfileId } from '../../shared/profile-id'
-import { isOpaqueId } from '../../shared/providers/ids'
+import { isOpaqueId, isProviderId, type ProviderId } from '../../shared/providers/ids'
 import type { MachineStatus } from '../../shared/machines'
 import { appWindowSender } from './trusted-sender'
 import { answer, getMachinesSource, MACHINES_STATUS_TIMEOUT_MS } from './machines-handlers'
 import { usageHistory } from '../usage/usage-history'
 import { noteThisComputerListing, sessionAccountEntries } from '../session-accounts'
+import { configAccountEntries, forgetConfigAccounts, onConfigAccountsChanged } from '../config-accounts'
 import { ProfilesUnreadableError, PROFILES_UNREADABLE, setProfileThrowaway, type ThrowawayMark } from '../account-profiles'
 import { setRegistryThrowaway } from '../provider-accounts'
 import { logWarn } from '../debug-logger'
@@ -69,7 +80,25 @@ export function setThrowaway(raw: unknown): SetThrowawayResult {
   }
 }
 
+/** The keys a forget request takes. */
+const FORGET_KEYS = new Set(['configId', 'providerId'])
+/** A config id: letters and digits, at most 64 (pty-handlers' configIdSchema). */
+const CONFIG_ID_RE = /^[A-Za-z0-9]{1,64}$/
+
+/** A forget request as it was sent, checked: a config id and, when named, a
+ *  provider id. Null for anything else (an extra key included). */
+export function forgetConfigAccountRequestOf(raw: unknown): { configId: string; providerId?: ProviderId } | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (Object.keys(r).some((k) => !FORGET_KEYS.has(k))) return null
+  if (typeof r.configId !== 'string' || !CONFIG_ID_RE.test(r.configId)) return null
+  if (r.providerId !== undefined && !isProviderId(r.providerId)) return null
+  return { configId: r.configId, ...(r.providerId !== undefined ? { providerId: r.providerId as ProviderId } : {}) }
+}
+
 let listing: Promise<void> | null = null
+/** The push's subscription, so a second registration replaces the first. */
+let stopConfigAccountsPush: (() => void) | null = null
 
 /** List This computer for the record, one listing at a time; a listing that
  *  fails or does not answer in time removes nothing. */
@@ -95,5 +124,23 @@ export function registerAccountsHandlers(getWindow: () => BrowserWindow | null):
     const entries = sessionAccountEntries()
     void listThisComputerForRecord()
     return entries
+  })
+
+  handle(IPC.ACCOUNTS_CONFIG_ACCOUNTS, (): ConfigAccountEntry[] => configAccountEntries())
+
+  handle(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET, (_e, raw): boolean => {
+    const req = forgetConfigAccountRequestOf(raw)
+    if (!req) return false
+    forgetConfigAccounts(req.configId, req.providerId)
+    return true
+  })
+
+  // The record after a change, to the app's window: ids only, only on a change.
+  stopConfigAccountsPush?.()
+  stopConfigAccountsPush = onConfigAccountsChanged((list) => {
+    try {
+      const win = getWindow()
+      if (win && !win.isDestroyed()) win.webContents.send(IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED, list)
+    } catch { /* a push never stops the record */ }
   })
 }

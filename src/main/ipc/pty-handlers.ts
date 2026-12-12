@@ -79,6 +79,7 @@ import {
 import { startSshProgramLookup } from '../ssh-program'
 import { dropResumeAtFreshStart } from '../fresh-conversation'
 import { forgetLocalClaudeCarry } from '../sessions/local-journal-carries'
+import { noteConfigLaunch } from '../config-accounts'
 
 /** SSH options as received from the renderer (no passwords — only configId) */
 interface RendererSSHOptions {
@@ -1919,6 +1920,18 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // spawn's own ticket is settled; a spawn refused or thrown before here
       // changes nothing the gate holds.
       settleConfigLaunch(configClaim.ticket)
+      // 2.1.3-beta.37 (crash recovery, phase 2): a start on This computer of
+      // a config, on an account it names, is that config's last account here
+      // (config-accounts.ts); a Switch account's restart is one such start. A
+      // restored tab's first start only fills an empty entry. Read only: the
+      // launch itself is not changed, and the record never stops it. A
+      // terminal only tab, Ask Conductor and an SSH start note nothing here
+      // (a start through the session helper notes its own there).
+      if (!options?.ssh && options?.shellOnly !== true && options?.isAsk !== true && options?.configId && !isPartnerPtyId(sessionId)) {
+        try {
+          noteConfigLaunch({ configId: options.configId, providerId: launchProvider, profileId: options.profileId, providerAccountId: options.providerAccountId, seedOnly: restoredStart })
+        } catch { /* a launch is never stopped by the record */ }
+      }
       // P3.8 round 3 (PB1): the permissions preset this run launched with,
       // main's record of what it started, so the renderer's pill compares a
       // choice for the next start with what is running.

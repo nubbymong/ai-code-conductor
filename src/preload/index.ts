@@ -184,6 +184,13 @@ export interface ElectronAPI {
     /** The app's own record of the sessions it started and the account each
      *  runs on, kept after a tab closes. Ids and titles only. */
     sessions: () => Promise<import('../shared/account-types').SessionAccountEntry[]>
+    /** 2.1.3-beta.37: each saved config's record of the account it last ran
+     *  on. Ids only. */
+    configAccounts: () => Promise<import('../shared/account-types').ConfigAccountEntry[]>
+    /** Let a config's record go (the config dialog's edit of its account). */
+    forgetConfigAccount: (req: import('../shared/account-types').ForgetConfigAccountRequest) => Promise<boolean>
+    /** The record after each change. */
+    onConfigAccountsChanged: (cb: (list: import('../shared/account-types').ConfigAccountEntry[]) => void) => () => void
   }
   window: {
     minimize: () => void
@@ -1219,6 +1226,9 @@ const electronAPI: ElectronAPI = {
     usageHistory: () => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_HISTORY),
     setThrowaway: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_SET_THROWAWAY, req),
     sessions: () => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS),
+    configAccounts: () => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNTS),
+    forgetConfigAccount: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET, req),
+    onConfigAccountsChanged: (cb) => onChannel(IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED, cb),
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),

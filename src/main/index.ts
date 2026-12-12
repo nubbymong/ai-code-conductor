@@ -83,6 +83,7 @@ import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
 import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
+import { initConfigAccounts, seedConfigAccounts, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from './config-accounts'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
@@ -351,7 +352,13 @@ function registerMainWindowIpc(): void {
   // loaded state is what the disk holds.
   ipcMain.handle('session:load', async () => {
     await durableSavesSettled(5_000)
-    return sessionDurability.loadNewest()
+    const state = await sessionDurability.loadNewest()
+    // 2.1.3-beta.37 (crash recovery, phase 2): each config that has no entry
+    // in the config accounts record takes the account its saved tab names,
+    // before the user can answer Don't open (config-accounts.ts). Reads
+    // nothing more from the disk; never changes an entry that is there.
+    try { seedConfigAccounts(state) } catch { /* the load goes on */ }
+    return state
   })
 
   // #397 F1: a clear is the user intentionally discarding the saved set (Don't-open /
@@ -624,6 +631,15 @@ if (!gotTheLock) {
       profileProviderId: () => profileProviderId(),
       log: (m) => logInfo(m),
     })
+    // 2.1.3-beta.37 (crash recovery, phase 2): each saved config's record of
+    // the account it last ran on (config-accounts.ts), beside it and on the
+    // same terms. The file read and write are its defaults (session-accounts'
+    // own) until the drive worker is handed in here as `read` and `write`.
+    initConfigAccounts({
+      file: () => join(getConfigDir(), CONFIG_ACCOUNTS_FILE),
+      profileProviderId: () => profileProviderId(),
+      log: (m) => logInfo(m),
+    })
 
     // Probe the Claude CLI version once, in the background. The managed-launch
     // preflight needs it to say which side of the verified floor the user is
@@ -887,8 +903,11 @@ if (!gotTheLock) {
       },
       // P3.12 round 1 (V1): a config's own logging switch turned off stops
       // indexing its running session.
-      onConfigsSaved: () => {
+      onConfigsSaved: (configs) => {
         try { applyLoggingSwitches() } catch (err) { logError('[main] logging switches failed:', err) }
+        // 2.1.3-beta.37 (crash recovery, phase 2): a config no longer in the
+        // saved list lets its last account go (an empty list removes nothing).
+        try { forgetConfigsNotIn(configs) } catch (err) { logError('[main] config accounts record not updated:', err) }
       },
     })
     // 2.1.3-beta.30 (plan step L10.5, planning #530): the one Windows installer

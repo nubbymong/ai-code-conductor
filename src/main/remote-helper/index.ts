@@ -99,6 +99,7 @@ import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversat
 import { launchSessionName } from '../session-name-launch'
 import { RemoteJournalCarries, carryOnMachine } from './journals'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
+import { noteConfigLaunch } from '../config-accounts'
 
 export type { RemoteSignalDeps } from './signals'
 
@@ -1040,6 +1041,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   const remote = provider.remoteLaunch
   let pty: RemoteHelperPty
   let firstCommand: string | undefined
+  /** The account this start named (its provider's spawn option), if any. */
+  let namedAccount: string | undefined
   try {
     // The app's tools go to the tab only while it serves them (asked once, at the start).
     let tools = false
@@ -1069,6 +1072,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     const accounts = remote.accounts?.()
     // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
     const profileId = accounts ? tabAccountId(accounts, options) : undefined
+    namedAccount = profileId
     const plan = accounts && profileId ? launchOn({ configDir: accountFolder(m, profileId) }) : launchOn()
     let account: RemoteTabAccount | undefined
     if (accounts && profileId) {
@@ -1143,6 +1147,14 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     }
   }
   openTabs.set(sessionId, pty)
+  // 2.1.3-beta.37 (crash recovery, phase 2): a start of a config through the
+  // helper, on an account it names, is that config's last account on this
+  // machine (config-accounts.ts, keyed by its device id); a kept tab's
+  // re-attach (a marked tab) only fills an empty entry. A start on the
+  // machine's own sign-in names none and notes nothing. Never stops the start.
+  if (namedAccount && options.configId) {
+    try { noteConfigLaunch({ configId: options.configId, providerId, machineId: m.did, accountId: namedAccount, seedOnly: marked }) } catch { /* the start goes on */ }
+  }
   startedThroughHelper.set(sessionId, pty)
   if (persistent) todayTabs.delete(sessionId)
   lastPath.set(sessionId, kind === 'until-ended' ? 'kept' : 'clock')

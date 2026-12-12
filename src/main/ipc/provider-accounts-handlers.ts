@@ -27,6 +27,7 @@ import type { AccountsFailure, OpaqueIdKind, ProviderId } from '../../shared/pro
 import type { AccountsService } from '../providers/core'
 import { logError } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
+import { forgetAccountEverywhere } from '../config-accounts'
 
 const opaque = (kind: OpaqueIdKind) => z.string().max(80).refine((v) => isOpaqueId(v, kind))
 const accountId = opaque('account')
@@ -184,7 +185,14 @@ export function registerProviderAccountsHandlers(getWindow: () => BrowserWindow 
   handle(IPC.PROVIDER_ACCOUNTS_ABANDON_SETUP, S.account, (i, svc) => svc.abandonSetup(i))
   handle(IPC.PROVIDER_ACCOUNTS_REFRESH_STATUS, S.account, (i, svc) => svc.refreshStatus(i))
   handle(IPC.PROVIDER_ACCOUNTS_LOGOUT, S.logout, (i, svc) => svc.logout(i))
-  handle(IPC.PROVIDER_ACCOUNTS_SET_LIFECYCLE, S.setLifecycle, (i, svc) => svc.setLifecycle(i))
+  handle(IPC.PROVIDER_ACCOUNTS_SET_LIFECYCLE, S.setLifecycle, async (i, svc) => {
+    const r = await svc.setLifecycle(i)
+    // 2.1.3-beta.37 (crash recovery, phase 2): an account archived is gone
+    // from every config's record (config-accounts.ts). Only on that answer;
+    // made inactive, a config keeps it and returns to it once it is active.
+    if (i.lifecycle === 'archived' && r && typeof r === 'object' && (r as { ok?: unknown }).ok === true) forgetAccountEverywhere(i.accountId)
+    return r
+  })
   handle(IPC.PROVIDER_ACCOUNTS_SET_DEFAULT, S.account, (i, svc) => svc.setDefault(i))
   handle(IPC.PROVIDER_ACCOUNTS_UPDATE_IDENTITY, S.updateIdentity, (i, svc) => svc.updateIdentity(i))
   handle(IPC.PROVIDER_ACCOUNTS_CREATE_GROUP, S.createGroup, (i, svc) => svc.createGroup(i))

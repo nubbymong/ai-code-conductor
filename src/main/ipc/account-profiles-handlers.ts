@@ -20,6 +20,7 @@ import { removeWebSession } from '../account-web/session-store'
 import { closeArtifacts } from '../account-web/artifacts'
 import { closeAccountPanesForProfile } from '../account-web/account-pane'
 import { listManagedLaunchReports } from '../managed-launch-diagnostics'
+import { forgetAccountEverywhere } from '../config-accounts'
 
 const UNTRUSTED = { ok: false, code: 'untrusted-sender', error: 'That request was not accepted.' } as const
 /** The answer to a user's account edit while the accounts list cannot be
@@ -313,6 +314,10 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
       }
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
+    // 2.1.3-beta.37 (crash recovery, phase 2): the account is gone, so no
+    // config starts on it again (config-accounts.ts). Only here, once its
+    // removal has succeeded; never when it is only made inactive.
+    forgetAccountEverywhere(p.id)
     return { ok: true }
   })
 
