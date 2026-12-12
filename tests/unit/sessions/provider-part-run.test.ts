@@ -231,8 +231,10 @@ describe('the second provider\'s run part', () => {
     expect(dir.partOf(sid)).toBeNull()
     expect(dir.tabPartsOf(sid, W.id)).toEqual([])
     spawnPty(fakeWin, sid, { cwd: os.tmpdir() } as never)
-    expect(dir.currentRun(sid)?.provider).toBeNull()
-    expect(dir.partOf(sid)).toBeNull()
+    // S2.7, second part: the default provider's run carries its own part now, and none of the second provider's.
+    expect(dir.currentRun(sid)?.provider?.id).toBe(W.other)
+    expect(dir.partOf(sid)?.id).not.toBe(W.id)
+    expect(dir.tabPartsOf(sid, W.id)).toEqual([])
   })
 
   // Review round 1 (MINOR), signed off as a named deviation (the base kept it by the tab's id until the tab's next
