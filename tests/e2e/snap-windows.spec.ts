@@ -107,8 +107,9 @@
  *      (helpers/cpu-slowing.ts). A part that 3 times its target cannot bring to
  *      0.8 of it fails the run, naming the part, the rates tried and the
  *      factors read. A rate that reached the target by more than 2 times it is
- *      stepped back once (divided by 1.5), and the lower rate is kept only if
- *      it still reaches 0.8 of the target.
+ *      stepped back once (divided by 1.5, and only where no rate was read from
+ *      there up to it), and the lower rate is kept only if it still reaches 0.8
+ *      of the target.
  *      The waits a slowed page must meet scale with the slowing that part
  *      reached: pressNew's two overlay waits (for the overlay's pages, and for
  *      each page's picture), the only fixed waits D12 runs while the page is
@@ -126,8 +127,10 @@
  *      and the test's overlay time at the 20 was about 2 times the control's
  *      (0.28 to 0.49 s), not 27 times, so the fixed 10 s left about 9 times
  *      the slowest press. So a red overlay wait, any press's, says what main
- *      did with the press (overlayWaitFailed): it looks on 5 s more for the
- *      overlay, reads main's [snap] and [screenshot] lines since the press,
+ *      did with the press (overlayWaitFailed): it looks on up to 5 s more for the
+ *      overlay (less when the test has less left: redWaitLookOnMs keeps 7 s for
+ *      the three reads of 2 s and a margin, none of the look when less is left),
+ *      reads main's [snap] and [screenshot] lines since the press,
  *      the windows Playwright knows, every page main holds and the app page's
  *      Snap menu and button, records them under the press's label
  *      (readings.menuOverlayWaitFailure for D12, also in the D12 log line)
@@ -390,7 +393,7 @@ import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
 import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, showsPowerShellPrompt, type EvidenceScrub } from './helpers/launch-evidence'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
-import { RED_WAIT_LOOK_ON_MS, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, scaledWaitMs, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
+import { RED_WAIT_READ_MS, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, redWaitLookOnMs, scaledWaitMs, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  onboarding-provider-select.spec.ts's stand-in answers). */
@@ -664,8 +667,10 @@ const overlayPages = (app: ElectronApplication): Page[] => app.windows().filter(
 
 const snapButton = () => ctx!.page.locator('[data-testid="snap-button"]').first()
 
-/** How long each read of a red overlay wait's evidence may take. */
-const RED_WAIT_READ_MS = 2_000
+/** When the running test began (its beforeEach hook runs first in its time),
+ *  for the time it has left: redWaitLookOnMs (lane SNAPD12C). */
+let testStartMs = Date.now()
+test.beforeEach(() => { testStartMs = Date.now() })
 
 /** What `read` answers within `ms`, or what stopped it ('unread: ...'): a red
  *  wait's evidence must not hang on a page, or a main, that does not answer. */
@@ -691,23 +696,28 @@ async function overlayIsUp(app: ElectronApplication, displays: number): Promise<
 
 /** A red overlay wait in pressNew (lane SNAPD12B, review round: run
  *  48962568028's red said only "Expected 1, Received 0"). Looks on for the
- *  overlay RED_WAIT_LOOK_ON_MS more, then reads main's '[snap]' and
+ *  overlay (up to RED_WAIT_LOOK_ON_MS more, cut to the time the test has left,
+ *  redWaitLookOnMs: lane SNAPD12C), then reads main's '[snap]' and
  *  '[screenshot]' lines since the press, the windows Playwright knows (a
  *  previous Snap's window would show there), every page main holds (a
  *  BrowserView's too), and the app page's Snap menu and button; records them
  *  in the readings under the press's label (readings.<prefix>OverlayWaitFailure)
  *  and answers the error to throw: overlayWaitLine (fallback, late, unseen,
  *  other or lost), the record, then the wait's own error. The look and each
- *  read have their own bound; a look that fails still answers the wait's own
- *  error. */
+ *  read have their own bound (the three reads RED_WAIT_READ_MS each, which
+ *  redWaitLookOnMs keeps time for); a look that fails still answers the wait's
+ *  own error. */
 async function overlayWaitFailed(err: unknown, a: { label: string; prefix?: string; stage: 'pages' | 'pictures'; waitMs: number; started: number; from: Mark; displays: number }): Promise<Error> {
   const own = err instanceof Error ? err.message : String(err)
   try {
     const { app, page } = ctx!
     const ended = performance.now()
     const waitedMs = Math.round(ended - a.started)
+    // What the test has left decides the look: a red in the pictures stage of a 30 s press test has used 20 s, and the
+    // look, the read of a check still running and the two reads below would pass the test's own timeout (SNAPD12C).
+    const lookOnMs = redWaitLookOnMs(test.info().timeout, Date.now() - testStartMs)
     let seenAfterMs: number | null = null
-    while (performance.now() - ended < RED_WAIT_LOOK_ON_MS) {
+    while (performance.now() - ended < lookOnMs) {
       if ((await within(overlayIsUp(app, a.displays), RED_WAIT_READ_MS)) === true) {
         seenAfterMs = Math.round(performance.now() - ended)
         break
@@ -729,11 +739,11 @@ async function overlayWaitFailed(err: unknown, a: { label: string; prefix?: stri
       focused: document.hasFocus(),
     })), RED_WAIT_READ_MS)
     const record = {
-      stage: a.stage, waitMs: a.waitMs, waitedMs, lookOnMs: RED_WAIT_LOOK_ON_MS, seenAfterMs, outcome: overlayWaitOutcome(lines, seenAfterMs),
+      stage: a.stage, waitMs: a.waitMs, waitedMs, lookOnMs, seenAfterMs, outcome: overlayWaitOutcome(lines, seenAfterMs),
       lines, windows, inMain, onPage,
     }
     ;((readings[named(a.prefix, 'overlayWaitFailure')] ??= {}) as Record<string, unknown>)[a.label] = record
-    return new Error(`${overlayWaitLine({ label: a.label, stage: a.stage, waitMs: a.waitMs, waitedMs, lookOnMs: RED_WAIT_LOOK_ON_MS, seenAfterMs, lines })}\n${JSON.stringify(record)}\n\n${own}`)
+    return new Error(`${overlayWaitLine({ label: a.label, stage: a.stage, waitMs: a.waitMs, waitedMs, lookOnMs, seenAfterMs, lines })}\n${JSON.stringify(record)}\n\n${own}`)
   } catch (look) {
     return new Error(`${a.label}: the overlay wait ran out, and what main did could not be read (${look instanceof Error ? look.message : String(look)})\n\n${own}`)
   }

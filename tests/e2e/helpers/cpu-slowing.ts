@@ -43,6 +43,21 @@
  * help), and a press main never saw. overlayWaitOutcome tells them apart from
  * main's '[snap]' and '[screenshot]' lines since the press and a look of
  * RED_WAIT_LOOK_ON_MS after the wait; overlayWaitLine is the error's first line.
+ *
+ * Two more rules (lane SNAPD12C, after the independent check of that lane):
+ *
+ * - the look after a red wait is cut to the time the test has left
+ *   (redWaitLookOnMs). The look, the read of a check still running (up to
+ *   RED_WAIT_READ_MS) and the two evidence reads (RED_WAIT_READ_MS each) took
+ *   up to 11 s on top of the wait, and a red in the pictures stage of a 30 s
+ *   press test (two 10 s waits) could pass the test's own timeout, so Playwright
+ *   reported only "Test timeout of 30000ms exceeded" and both the evidence and
+ *   the wait's own error were lost. The reads keep their bound; the look gives
+ *   way, down to none.
+ * - a step back (above) lands only where no rate was read in [the step back, the
+ *   rate that overshot): the ceiling cut makes 60 over 1.5 (40) fall under the 45
+ *   that read short (target 4: 8 under the 9), and a reading there is one more
+ *   slowed reading that noise could keep under a rate that read short.
  */
 
 /** A part reaches its target when the page runs at least this share of the target slower. */
@@ -122,10 +137,11 @@ export const slowingFactor = (atOneMs: number, atRateMs: number): number =>
  * What to do next for one target, given the rates already tried in order and
  * the slowing read at each: try the target first; accept the first rate whose
  * factor reached the target, unless it overshot (above SLOWING_OVERSHOOT times
- * the target): then step it back once (a rate not read yet, and lower) and keep
- * the lower rate only if its factor reached the target too; otherwise raise the
- * last rate (each step at least one higher, so the search ends), cut to the
- * ceiling, until the ceiling itself has been tried and read short.
+ * the target): then step it back once (to a rate lower than the hit, with no
+ * rate read from it up to the hit) and keep the lower rate only if its factor
+ * reached the target too; otherwise raise the last rate (each step at least one
+ * higher, so the search ends), cut to the ceiling, until the ceiling itself has
+ * been tried and read short.
  */
 export function nextSlowing(target: number, tried: readonly SlowingTry[]): SlowingDecision {
   if (tried.length === 0) return { kind: 'try', rate: target }
@@ -139,8 +155,9 @@ export function nextSlowing(target: number, tried: readonly SlowingTry[]): Slowi
     const stepped = tried[at + 1]
     if (stepped) return reaches(stepped) ? { kind: 'reached', rate: stepped.rate, factor: stepped.factor } : kept
     const back = slowingStepBack(hit.rate)
-    // A rate below the hit that was read already was read short (else it would be the hit): nothing to step back to.
-    return back < hit.rate && !tried.some((t) => t.rate === back) ? { kind: 'try', rate: back } : kept
+    // A rate below the hit that was read already was read short (else it would be the hit), and a step back is no use at or under one:
+    // after the ceiling cut the rate over 1.5 can fall between earlier readings (60 over 1.5 is 40, under the 45 that read short).
+    return back < hit.rate && !tried.some((t) => t.rate >= back && t.rate < hit.rate) ? { kind: 'try', rate: back } : kept
   }
   const ceiling = slowingCeiling(target)
   const top = Math.max(...tried.map((t) => t.rate))
@@ -150,6 +167,28 @@ export function nextSlowing(target: number, tried: readonly SlowingTry[]): Slowi
 
 /** How long a red overlay wait looks on for the overlay, after the wait ran out, before it reads main's lines. */
 export const RED_WAIT_LOOK_ON_MS = 5_000
+/** How long each read of a red overlay wait's evidence may take (the check of the look, main's pages, the app page). */
+export const RED_WAIT_READ_MS = 2_000
+/** The reads a red wait makes that the look does not bound: the one of the look still running when it ends, and the two after it. */
+export const RED_WAIT_READS = 3
+/** Time kept back from the test's own bound, for the Playwright work that ends the test. */
+export const RED_WAIT_MARGIN_MS = 1_000
+/** What a red wait keeps for its reads and the margin before it looks at all. */
+export const RED_WAIT_RESERVE_MS = RED_WAIT_READS * RED_WAIT_READ_MS + RED_WAIT_MARGIN_MS
+
+/**
+ * How long a red overlay wait may look on: RED_WAIT_LOOK_ON_MS, cut to what the
+ * test has left once the reads (RED_WAIT_READS of RED_WAIT_READ_MS) and the
+ * margin are paid for, and none when that is not left, in whole ms. The wait's
+ * evidence is read in the test's own time, and a test that runs out of it
+ * reports only its timeout, with the wait's own error and the evidence lost.
+ * `timeoutMs` is the test's bound (0: none) and `elapsedMs` the time it has run
+ * (a test with no bound, or a time that is not a number, keeps the whole look).
+ */
+export function redWaitLookOnMs(timeoutMs: number, elapsedMs: number): number {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || !Number.isFinite(elapsedMs)) return RED_WAIT_LOOK_ON_MS
+  return Math.min(RED_WAIT_LOOK_ON_MS, Math.max(0, Math.floor(timeoutMs - elapsedMs - RED_WAIT_RESERVE_MS)))
+}
 
 /**
  * What a press whose overlay wait ran out came to:
@@ -177,7 +216,7 @@ export type RedOverlayWait = {
   waitMs: number
   /** From the Rectangle click to the wait's end. */
   waitedMs: number
-  /** How long the look after the wait could run. */
+  /** How long the look after the wait could run (redWaitLookOnMs; 0: no look was made). */
   lookOnMs: number
   /** When, after the wait, the look saw the overlay up (every page with its picture); null when it did not. */
   seenAfterMs: number | null
@@ -203,6 +242,9 @@ export function overlayWaitOutcome(lines: readonly string[], seenAfterMs: number
   return said.length > 0 ? 'other' : 'lost'
 }
 
+/** What a red wait says when it made no look after the wait (redWaitLookOnMs gave none): not that the look saw nothing in 0 ms. */
+const NO_LOOK = '(no look after the wait: the test had no time left for it)'
+
 /** A red overlay wait's first line: the press, what it waited for, its bound and the time it waited, what it came to, and main's own words. */
 export function overlayWaitLine(r: RedOverlayWait): string {
   const what = r.stage === 'pages' ? 'no overlay page for each display' : 'an overlay page without its picture'
@@ -215,11 +257,11 @@ export function overlayWaitLine(r: RedOverlayWait): string {
     case 'late':
       return `${head}: late, the overlay was up ${r.seenAfterMs} ms after the wait${ready ? `; main: ${ready}` : ''}`
     case 'unseen':
-      return `${head}: unseen, main says its pages were ready and the test did not see them up in the ${r.lookOnMs} ms after the wait: ${ready}`
+      return `${head}: unseen, main says its pages were ready and the test did not see them up ${r.lookOnMs > 0 ? `in the ${r.lookOnMs} ms after the wait` : NO_LOOK}: ${ready}`
     case 'other':
       return `${head}: other, main: ${said.join(' | ')}`
     case 'lost':
-      return `${head}: lost, main wrote no [snap] or [screenshot] line since the press, nor in the ${r.lookOnMs} ms after the wait`
+      return `${head}: lost, main wrote no [snap] or [screenshot] line since the press${r.lookOnMs > 0 ? `, nor in the ${r.lookOnMs} ms after the wait` : ` ${NO_LOOK}`}`
   }
 }
 
