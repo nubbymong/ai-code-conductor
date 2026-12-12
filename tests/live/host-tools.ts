@@ -486,7 +486,12 @@ export function createdMicros(created: string | null): number | null {
  *  (`rows`): the root first, then each one's children in turn. Beta.36 lane
  *  HOSTKILL: a process counts as under its parent only when it was made at
  *  or after it, a tie counting (helper/src/start.rs made_under,
- *  `parent_made <= child_made`). One made before its parent names a parent id
+ *  `parent_made <= child_made`). made_under's second bound, a child made no
+ *  later than the moment the list was read (`child_made <= listed_at`), is
+ *  not needed here: each row's CreationDate comes from the same Win32_Process
+ *  query as its ids, so no row is a process made after the list, and killTree
+ *  checks each one's CreationDate again through a held handle before it ends
+ *  it. One made before its parent names a parent id
  *  that has since passed to a later process (run 48991976750: vctip.exe,
  *  left by the job's cargo build, read under the helper that took its dead
  *  parent's id, and was ended with it). A process whose creation time the
