@@ -1,6 +1,6 @@
 // src/main/usage/usage-repair.ts
 //
-// The repair of what earlier builds filed (owner, 12 Dec 2026; ADR-041): its
+// The repair of what earlier builds filed (owner, 12 Dec 2026; ADR-042): its
 // pure rule for removed accounts, apart from the stores that apply it, so a
 // later keeper of per-session records can take it as it is. Electron-free:
 // it imports nothing.

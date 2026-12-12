@@ -2,7 +2,7 @@
 
 Branch fix/b37-account-usage, base 21aa102a7 (the beta.36 integration tip). PR 1 of two: the
 usage fixes, Refresh and the throwaway expiry. The sign-in guard is a later PR. Decision record:
-ADR-041.
+ADR-042.
 
 ### What changed
 
@@ -66,4 +66,4 @@ ADR-041.
 - The registry accounts' weekly history is not repaired (the profiles' history is the one the
   earlier builds wrote into).
 - Where the build differs from the plan (Refresh not offered for an account in use, the strip's
-  own no-reading words, the module layout): ADR-041.
+  own no-reading words, the module layout): ADR-042.

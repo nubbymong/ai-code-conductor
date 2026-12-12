@@ -1,4 +1,4 @@
-# ADR-041: An account's reading is filed only where it fits, and an unknown window is never 0%
+# ADR-042: An account's reading is filed only where it fits, and an unknown window is never 0%
 
 - Status: Accepted (owner decisions, 12 Dec 2026, on a report that an account
   showed 0% used in the Accounts view where it was at 100% on switch). Built
