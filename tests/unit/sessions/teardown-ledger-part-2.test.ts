@@ -1415,9 +1415,13 @@ describe('the neighbours this file does not read', () => {
     for (const store of ['ipc/pty-handlers.ts:316 sshShellSessions', 'ipc/pty-handlers.ts:317 sshClaudeLaunches']) {
       expect(OUT[store], `${store}: the reason names T1 in the pty:kill handler`).toMatch(/T1 stays in the pty:kill handler/)
     }
-    // The handler itself: its kill is a Restart's killPty or a close's closeTab since S2.5.2, and T1 follows either.
-    const kill = handlers.indexOf('ipcMain.on(\'pty:kill\'')
-    expect(kill, 'the pty:kill handler was found').toBeGreaterThan(0)
+    // The handler itself: its kill is a Restart's killPty or a close's closeTab since S2.5.2, and T1 follows either:
+    // read from the end of that if/else, so a T1 line moved above the kill is not found.
+    const handler = handlers.indexOf('ipcMain.on(\'pty:kill\'')
+    expect(handler, 'the pty:kill handler was found').toBeGreaterThan(0)
+    const kill = handlers.indexOf('else closeTab(sessionId)', handler)
+    expect(kill, 'the handler\'s close is closeTab').toBeGreaterThan(handler)
+    expect(handlers.slice(handler, kill), 'a Restart\'s kill is killPty with restart, right before it').toMatch(/if \(reason === 'restart'\) killPty\(sessionId, \{ reason: 'restart' \}\)\s*$/)
     const afterKill = handlers.slice(kill, kill + 1500)
     expect(afterKill, 'the kill handler releases sshClaudeLaunches (T1)').toMatch(/sshClaudeLaunches\.delete\(sessionId\)/)
     expect(afterKill, 'the kill handler releases sshShellSessions (T1)').toMatch(/sshShellSessions\.delete\(sessionId\)/)
