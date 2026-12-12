@@ -905,11 +905,13 @@ async function versionFields(h: SentinelProvider, installed: string | null): Pro
 }
 
 /** An assistant's check has ended: its record says what it found. `failed`:
- *  why it could not run (null: it ran). */
+ *  why it could not run (null: it ran). Its time moves only when a check ran
+ *  (the approved design: the time of the last check that ran); one that
+ *  could not run keeps the earlier time, and its row says not checked. */
 async function endCheck(h: SentinelProvider, installed: string | null, failed: SentinelFailCode | null, account: SentinelHarnessRecord['account'] | undefined): Promise<void> {
   if (!state) return
   const fields = await versionFields(h, installed)
-  state.setHarness(h, { ...fields, running: false, failed, checkedAt: Date.now(), ...(account !== undefined ? { account } : {}) })
+  state.setHarness(h, { ...fields, running: false, failed, ...(failed === null ? { checkedAt: Date.now() } : {}), ...(account !== undefined ? { account } : {}) })
 }
 
 /** The account an assistant's check would run on now, for a check that ran
@@ -1086,7 +1088,7 @@ async function assistantsInUse(of: readonly SentinelProvider[] = SENTINEL_PROVID
 /** A check that threw: each of these assistants still checking could not. */
 function failRunning(of: readonly SentinelProvider[]): void {
   if (!state) return
-  for (const h of of) if (state.harness(h)?.running) state.setHarness(h, { running: false, failed: 'failed', checkedAt: Date.now() })
+  for (const h of of) if (state.harness(h)?.running) state.setHarness(h, { running: false, failed: 'failed' })
 }
 
 /**

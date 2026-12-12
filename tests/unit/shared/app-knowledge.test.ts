@@ -4320,8 +4320,8 @@ describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
 })
 
 // 2.1.3-beta.36 (lane SVS), Sentinel beside Services: the account each
-// assistant is checked on is its own, and a row that could not be checked
-// can still carry a count.
+// assistant is checked on is its own, and a row whose check could not run
+// still names the findings it counts (the UX review of the shots, 12 Dec).
 describe('Sentinel: its account and its counts (2.1.3-beta.36)', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
 
@@ -4336,9 +4336,13 @@ describe('Sentinel: its account and its counts (2.1.3-beta.36)', () => {
     expect(surfaces).not.toMatch(/Sentinel follows (the same choice|it)/)
   })
 
-  it('a row that says not checked can still carry a count and a mark, and says why', () => {
-    expect(body('sentinel')).toContain('A row that says not checked can still carry a count and a mark: a finding that reaches your setup')
-    expect(body('sentinel')).toContain('stays listed and counted when a later check could not run, so it keeps its colour.')
+  it('when a check could not run the findings still count: the row names them first, and says not checked alone only with none', () => {
+    const sentinel = body('sentinel')
+    expect(sentinel).toContain('When a check could not run, a finding that reaches your setup')
+    expect(sentinel).toContain('stays listed and counted, so the row names it first (N breaking or N warnings), its mark and the dot keep their colour, and its Checks say not checked where the time stands')
+    expect(sentinel).toContain('The row says not checked alone only when it has none of them.')
+    // The old reading, a not-checked row beside a red mark, is gone.
+    expect(sentinel).not.toContain('A row that says not checked can still carry a count and a mark')
   })
 
   it('the Sentinel tip names the title bar as well as Settings', () => {

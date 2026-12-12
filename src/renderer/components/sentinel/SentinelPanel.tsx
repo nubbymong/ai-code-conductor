@@ -411,8 +411,10 @@ function Finding({ f, h, evOpen, onEvidence, onCopy }: { f: SentinelFinding; h: 
   )
 }
 
-/** The checks: when it last ran, its version against the newest tested, and
- *  the models it offers against the ones the app knows. */
+/** The checks: when it last ran (not checked, where the time stands, after a
+ *  check that could not run: the time returns with the next that does), its
+ *  version against the newest tested, and the models it offers against the
+ *  ones the app knows. */
 function Checks({ r, findings }: { r: SentinelHarnessRecord; findings: readonly SentinelFinding[] }) {
   const models = modelsWord(r.modelsFound, r.modelsKnown)
   const newer = r.versionState === 'newer' || r.versionState === 'untested'
@@ -420,7 +422,9 @@ function Checks({ r, findings }: { r: SentinelHarnessRecord; findings: readonly 
     <div className="svc-use-g sen-g" role="group" aria-label="Checks">
       <div className="sen-g-head">
         <span className="svc-use-l">Checks</span>
-        {r.checkedAt ? <span className="sen-g-n sen-at svc-meta" title="Checked at">{clock(r.checkedAt)}</span> : null}
+        {r.failed ? (
+          <span className="sen-g-n sen-check-s" data-state="void" title="Not checked" data-testid="sentinel-checks-void"><span className="svc-dot" /><span className="sen-check-w">not checked</span></span>
+        ) : r.checkedAt ? <span className="sen-g-n sen-at svc-meta" title="Checked at">{clock(r.checkedAt)}</span> : null}
       </div>
       {r.installed || r.tested ? (
         <div className="sen-check">

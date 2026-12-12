@@ -771,6 +771,41 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
     expect(snap(s).harnesses?.claude?.failed).toBe('unreachable')
   })
 
+  it('a check that could not run keeps the time of the last check that ran: only a check that ran moves it (UX review of the shots, 12 Dec)', async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    const s = await sentinel({ lastSeenCcVersion: '2.1.300' })
+    await s.sentinelStartupCheck()
+    const ranAt = snap(s).harnesses!.claude!.checkedAt!
+    expect(ranAt).toBeGreaterThan(0)
+    // Its service not reached: the Re-run could not check.
+    claude.failWith = 'API Error: Connection error. getaddrinfo ENOTFOUND api.anthropic.com'
+    await new Promise((r) => setTimeout(r, 5))
+    await s.sentinelRerun('claude')
+    expect(snap(s).harnesses?.claude).toMatchObject({ failed: 'unreachable', running: false, checkedAt: ranAt })
+    // A check that threw is the same.
+    claude.failWith = null
+    versionThrows.on = true
+    await s.sentinelRerun('claude')
+    expect(snap(s).harnesses?.claude).toMatchObject({ failed: 'failed', running: false, checkedAt: ranAt })
+    // The next check that runs moves it.
+    versionThrows.on = false
+    await new Promise((r) => setTimeout(r, 5))
+    await s.sentinelRerun('claude')
+    const after = snap(s).harnesses!.claude!
+    expect(after.failed).toBeNull()
+    expect(after.checkedAt!).toBeGreaterThan(ranAt)
+  })
+
+  it('a failed check before any ran has no time at all', async () => {
+    claudeUpdateNotes()
+    svc.pref.codex = 'off'
+    claude.failWith = 'API Error: Connection error. getaddrinfo ENOTFOUND api.anthropic.com'
+    const s = await sentinel(CLAUDE_UPDATE)
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.claude).toMatchObject({ failed: 'unreachable', checkedAt: null })
+  })
+
   it('after a check: what is installed, the newest tested, the Version word, the model figures, when, and not running', async () => {
     claudeUpdateNotes()
     const s = await sentinel({ ...CLAUDE_UPDATE, lastSeenCodexVersion: '0.153.4' })

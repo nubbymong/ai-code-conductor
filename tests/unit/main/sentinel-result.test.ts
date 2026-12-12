@@ -30,8 +30,12 @@ describe('an assistant\'s result (design result())', () => {
   it('reads each rule in its order', () => {
     // checking, only while its check runs, before everything
     expect(harnessResult(snap([finding('high')], { [CC]: rec({ running: true }) }), CC)).toMatchObject({ state: 'busy', word: 'checking' })
-    // not checked: its check could not run, before a breaking finding
-    expect(harnessResult(snap([finding('high')], { [CC]: rec({ failed: 'limit' }) }), CC)).toMatchObject({ state: 'void', word: 'not checked' })
+    // N breaking and N warning(s) come before not checked: a row that counts one says it (UX review, 12 Dec)
+    expect(harnessResult(snap([finding('high')], { [CC]: rec({ failed: 'limit' }) }), CC)).toMatchObject({ state: 'high', word: '1 breaking' })
+    expect(harnessResult(snap([finding('warn')], { [CC]: rec({ failed: 'limit' }) }), CC)).toMatchObject({ state: 'warn', word: '1 warning' })
+    // not checked: its check could not run and it counts neither of those
+    expect(harnessResult(snap([], { [CC]: rec({ failed: 'limit' }) }), CC)).toMatchObject({ state: 'void', word: 'not checked' })
+    expect(harnessResult(snap([finding('info')], { [CC]: rec({ failed: 'limit', versionState: 'untested' }) }), CC)).toMatchObject({ state: 'void', word: 'not checked' })
     // no record yet (a file written before this beta) reads as not checked
     expect(harnessResult(snap([], {}), CC)).toMatchObject({ state: 'void', word: 'not checked' })
     // N breaking
@@ -85,7 +89,10 @@ describe('the Sentinel part\'s dot and tip (design drawPart())', () => {
     expect(sentinelDot(snap([finding('high')], { [CC]: rec(), [OTHER]: rec({ running: true }) }), BOTH)).toEqual({ state: 'wait', tip: 'Sentinel: checking' })
     // breaking outranks a harness that was not checked
     expect(sentinelDot(snap([finding('high')], { [CC]: rec(), [OTHER]: rec({ failed: 'limit', installed: '0.41.0' }) }), BOTH)).toEqual({ state: 'down', tip: 'Sentinel: 1 breaking' })
-    expect(sentinelDot(snap([finding('warn')], { [CC]: rec({ failed: 'signed-out' }), [OTHER]: rec() }), BOTH)).toEqual({ state: 'void', tip: 'Sentinel: Claude Code 2.1.142 not checked' })
+    // one whose row says not checked (it counts no breaking or warning) outranks a warning
+    expect(sentinelDot(snap([finding('warn', { provider: OTHER })], { [CC]: rec({ failed: 'signed-out' }), [OTHER]: rec() }), BOTH)).toEqual({ state: 'void', tip: 'Sentinel: Claude Code 2.1.142 not checked' })
+    // a failed check that counts a warning is that row's warning, not a not checked: the dot never names a state no row shows
+    expect(sentinelDot(snap([finding('warn')], { [CC]: rec({ failed: 'signed-out' }), [OTHER]: rec() }), BOTH)).toEqual({ state: 'warn', tip: 'Sentinel: 1 warning' })
     expect(sentinelDot(snap([finding('warn'), finding('warn')]), BOTH)).toEqual({ state: 'warn', tip: 'Sentinel: 2 warnings' })
     expect(sentinelDot(snap([finding('info')], { [CC]: rec({ versionState: 'untested' }), [OTHER]: rec() }), BOTH)).toEqual({ state: 'warn', tip: 'Sentinel: Claude Code 2.1.142 untested' })
     // info alone: the dot stays green and the tip names what the panel lists
@@ -109,7 +116,7 @@ describe('an assistant\'s mark (design drawMarks())', () => {
     expect(harnessMark(snap([finding('warn')]), CC)).toEqual({ tone: 'warn', count: 1, tip: 'Claude Code 2.1.142 · 1 warning' })
     expect(harnessMark(snap([finding('info'), finding('info')]), CC)).toBeNull()
     expect(harnessMark(snap([]), CC)).toBeNull()
-    // untested and not checked raise no mark either
+    // untested and not checked raise no mark either (nothing counted)
     expect(harnessMark(snap([], { [CC]: rec({ versionState: 'untested' }) }), CC)).toBeNull()
     expect(harnessMark(snap([], { [CC]: rec({ failed: 'limit' }) }), CC)).toBeNull()
   })
@@ -121,20 +128,33 @@ describe('an assistant\'s mark (design drawMarks())', () => {
 describe('an assistant whose check could not run', () => {
   // Kept from before the design (owner answers review): a finding that
   // reaches the setup still raises its colour; the design's shown() hid it.
-  it('keeps its findings listed, counted and marked; its row says not checked', () => {
+  // The UX review of the shots (12 Dec) found a row that said not checked
+  // beside a red mark and a live list of findings: the row, the dot and the
+  // mark are one reading, the failed check said inside the row.
+  it('keeps its findings listed, counted and marked; its row, its mark and the dot all say breaking', () => {
     const high = finding('high')
     const s = snap([high], { [CC]: rec({ failed: 'limit' }), [OTHER]: rec() })
     expect(harnessFindings(s, CC)).toEqual([high])
-    expect(harnessResult(s, CC)).toMatchObject({ state: 'void', word: 'not checked', high: 1 })
+    expect(harnessResult(s, CC)).toMatchObject({ state: 'high', word: '1 breaking', high: 1 })
     expect(harnessMark(s, CC)).toMatchObject({ tone: 'down', count: 1 })
     expect(sentinelDot(s, BOTH)).toEqual({ state: 'down', tip: 'Sentinel: 1 breaking' })
   })
 
-  it('the row and the mark differ by that rule alone: the dot says breaking before it says not checked, and not checked before a warning', () => {
+  it('a warning is the same: the row says it, the mark says it, and the dot never says not checked for a row that does not', () => {
     const warn = snap([finding('warn')], { [CC]: rec({ failed: 'unreachable' }), [OTHER]: rec() })
-    expect(harnessResult(warn, CC)).toMatchObject({ state: 'void', word: 'not checked', warn: 1 })
+    expect(harnessResult(warn, CC)).toMatchObject({ state: 'warn', word: '1 warning', warn: 1 })
     expect(harnessMark(warn, CC)).toMatchObject({ tone: 'warn', count: 1 })
-    expect(sentinelDot(warn, BOTH)).toEqual({ state: 'void', tip: 'Sentinel: Claude Code 2.1.142 not checked' })
+    expect(sentinelDot(warn, BOTH)).toEqual({ state: 'warn', tip: 'Sentinel: 1 warning' })
+  })
+
+  it('the row says not checked only when it counts neither, and so does the dot', () => {
+    const none = snap([], { [CC]: rec({ failed: 'unreachable' }), [OTHER]: rec() })
+    expect(harnessResult(none, CC)).toMatchObject({ state: 'void', word: 'not checked' })
+    expect(harnessMark(none, CC)).toBeNull()
+    expect(sentinelDot(none, BOTH)).toEqual({ state: 'void', tip: 'Sentinel: Claude Code 2.1.142 not checked' })
+    // A muted breaking finding is not counted: the row has nothing to name.
+    const muted = snap([finding('high', { status: 'muted' })], { [CC]: rec({ failed: 'limit' }), [OTHER]: rec() })
+    expect(harnessResult(muted, CC)).toMatchObject({ state: 'void', word: 'not checked' })
   })
 })
 

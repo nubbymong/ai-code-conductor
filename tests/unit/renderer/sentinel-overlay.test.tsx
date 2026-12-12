@@ -306,6 +306,46 @@ describe('the checks and the account line', () => {
   })
 })
 
+describe('a check that could not run is said inside the row (UX review of the shots, 12 Dec)', () => {
+  const head = () => rowEl(A).querySelector('[aria-label="Checks"] .sen-g-head')!
+  const voidWord = () => q(`[data-testid="sentinel-row-${A}"] [data-testid="sentinel-checks-void"]`)
+
+  it('findings kept: the pill names them, so the row and its list agree; the Checks head says not checked where the time stands', async () => {
+    await show(snapOf({ harnesses: { [A]: rec({ failed: 'limit' }) }, findings: [finding('h1', 'high'), finding('w1', 'warn')] }), [A])
+    expect(stateOf(A).textContent).toBe('1 breaking')
+    expect(stateOf(A).getAttribute('data-tone')).toBe('high')
+    press(toggle(A))
+    expect(q(`[data-testid="sentinel-row-${A}-findings"]`)).not.toBeNull()
+    expect(voidWord()!.textContent).toBe('not checked')
+    expect(voidWord()!.getAttribute('data-state')).toBe('void')
+    // The time is that of the last check that ran: it is not shown while the last one could not run.
+    expect(head().querySelector('.sen-at')).toBeNull()
+    // Warnings alone: the same.
+    await show(snapOf({ harnesses: { [A]: rec({ failed: 'limit' }) }, findings: [finding('w1', 'warn'), finding('w2', 'warn')] }), [A])
+    expect(stateOf(A).textContent).toBe('2 warnings')
+  })
+
+  it('nothing counted: the pill says not checked, and so does the head', async () => {
+    await show(snapOf({ harnesses: { [A]: rec({ failed: 'unreachable' }) }, findings: [finding('w1', 'warn', { status: 'muted' })] }), [A])
+    expect(stateOf(A).textContent).toBe('not checked')
+    expect(stateOf(A).getAttribute('data-tone')).toBe('void')
+    press(toggle(A))
+    expect(voidWord()!.textContent).toBe('not checked')
+  })
+
+  it('a check that ran shows its time and never the not checked word', async () => {
+    await show(snapOf(), [A])
+    press(toggle(A))
+    expect(voidWord()).toBeNull()
+    expect(head().querySelector('.sen-at')!.textContent).toBe('14:02')
+  })
+
+  it('the head\'s not checked is drawn as the pill\'s ring, muted', () => {
+    expect(SENTINEL_CSS).toMatch(/\.sen-check-s\[data-state="void"\] \{ --tone: var\(--text-muted\)/)
+    expect(SENTINEL_CSS).toMatch(/\.sen-check-s\[data-state="void"\] \.svc-dot \{ background-color: transparent; box-shadow: inset 0 0 0 1\.5px var\(--tone\)/)
+  })
+})
+
 describe('Use <account>: only for an account reason, on a set account, with another to use', () => {
   const failedOn = (failed: SentinelHarnessRecord['failed'], account: SentinelHarnessRecord['account']) =>
     snapOf({ harnesses: { [A]: rec({ failed, account, checkedAt: null }) } })

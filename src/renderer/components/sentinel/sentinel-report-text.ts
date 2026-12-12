@@ -70,7 +70,7 @@ function harnessSection(snap: SentinelStateSnapshot | null, h: SentinelProvider,
   const out = [`${harnessLabel(snap, h)}: ${harnessResult(snap, h, ctx).word}`]
   const why = failWords(r?.failed)
   if (why) out.push(`Not checked: ${why}`)
-  if (r?.checkedAt) out.push(`Checked ${new Date(r.checkedAt).toISOString()}`)
+  if (r?.checkedAt) out.push(`${r.failed ? 'Last checked' : 'Checked'} ${new Date(r.checkedAt).toISOString()}`)
   if (r?.installed || r?.tested) out.push(`Version ${r.installed ?? '-'}, tested ${r.tested ?? '-'}${r.versionState ? `: ${r.versionState}` : ''}`)
   const models = modelsWord(r?.modelsFound ?? null, r?.modelsKnown ?? null)
   if (models) out.push(`Models ${r!.modelsFound} found, ${r!.modelsKnown} known: ${models.word}`)

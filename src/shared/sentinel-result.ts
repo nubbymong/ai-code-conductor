@@ -4,16 +4,14 @@
  * rules word for word): an assistant's result (its row's one pill), the
  * Sentinel part's dot and tip (the worst of them all), and an assistant's
  * mark on its own title-bar group. Main and the window read the same rules,
- * so the row, the dot and the mark are one reading, with the one difference
- * the last paragraph records: after a check that could not run, the row says
- * not checked while its mark still shows the findings' count, and the dot
- * says N breaking before it says not checked.
+ * so the row, the dot and the mark are one reading.
  *
  * An assistant's result, first that holds:
  *  - checking, only while that assistant's check runs;
- *  - not checked, when its check could not run (or it has none yet);
  *  - N breaking, a finding of severity high;
  *  - N warning(s);
+ *  - not checked, when its check could not run (or it has none yet) and it
+ *    counts neither of those;
  *  - untested, the installed version newer than the newest tested and its
  *    changes not analysed;
  *  - N info;
@@ -26,8 +24,14 @@
  * that reaches the setup still raises its colour after a check that did not
  * complete): an assistant whose check could not run keeps its findings
  * listed, counted and marked. They still reach the setup (a version below
- * the minimum, a model the app cannot run, an earlier update's break);
- * the row says not checked and why. The design's shown() hid them.
+ * the minimum, a model the app cannot run, an earlier update's break). So
+ * its row names them first (N breaking, N warnings) and says not checked
+ * only when it counts neither, the Checks head says not checked where the
+ * time stands (the time is that of the last check that ran), and the dot
+ * says not checked only for a row whose pill does: the row, the dot and the
+ * mark never disagree. The design's shown() hid them instead; the owner's
+ * call between the two stays open (the UX review of the shots, 12 Dec,
+ * proposed this wording).
  */
 import {
   SENTINEL_HARNESS_NAME, SENTINEL_LEGACY_PROVIDER, SENTINEL_ACCOUNT_FAIL_CODES, isSentinelProvider,
@@ -121,9 +125,9 @@ export function harnessUntested(snap: SentinelStateSnapshot | null, h: SentinelP
 export function harnessResult(snap: SentinelStateSnapshot | null, h: SentinelProvider, ctx: ReachabilityContext = {}): SentinelResult {
   const c = harnessCounts(snap, h, ctx)
   if (harnessRunning(snap, h)) return { ...c, state: 'busy', word: 'checking' }
-  if (harnessNotChecked(snap, h)) return { ...c, state: 'void', word: 'not checked' }
   if (c.high) return { ...c, state: 'high', word: `${c.high} breaking` }
   if (c.warn) return { ...c, state: 'warn', word: plural(c.warn, 'warning') }
+  if (harnessNotChecked(snap, h)) return { ...c, state: 'void', word: 'not checked' }
   if (harnessUntested(snap, h)) return { ...c, state: 'warn', word: 'untested' }
   if (c.info) return { ...c, state: 'info', word: `${c.info} info` }
   return { ...c, state: 'ok', word: 'no issues' }
@@ -139,16 +143,16 @@ export function harnessLabel(snap: SentinelStateSnapshot | null, h: SentinelProv
 export type SentinelDotState = 'ok' | 'wait' | 'down' | 'void' | 'warn'
 
 /** The Sentinel part says it with its dot and tip only: the worst result of
- *  the assistants in use, first that holds: checking; N breaking; one not
- *  checked; N warning(s); one untested; N info (the dot stays green); no
- *  issues. */
+ *  the assistants in use, first that holds: checking; N breaking; one whose
+ *  row says not checked (it counts no breaking or warning); N warning(s); one
+ *  untested; N info (the dot stays green); no issues. */
 export function sentinelDot(snap: SentinelStateSnapshot | null, inUse: readonly SentinelProvider[], ctx: ReachabilityContext = {}): { state: SentinelDotState; tip: string } {
   const all = inUse.map((h) => ({ h, c: harnessCounts(snap, h, ctx) }))
   const sum = (k: keyof SentinelCounts) => all.reduce((n, x) => n + x.c[k], 0)
   if (inUse.some((h) => harnessRunning(snap, h))) return { state: 'wait', tip: 'Sentinel: checking' }
   const high = sum('high')
   if (high) return { state: 'down', tip: `Sentinel: ${high} breaking` }
-  const lost = inUse.find((h) => harnessNotChecked(snap, h))
+  const lost = inUse.find((h) => harnessResult(snap, h, ctx).state === 'void')
   if (lost) return { state: 'void', tip: `Sentinel: ${harnessLabel(snap, lost)} not checked` }
   const warn = sum('warn')
   if (warn) return { state: 'warn', tip: `Sentinel: ${plural(warn, 'warning')}` }

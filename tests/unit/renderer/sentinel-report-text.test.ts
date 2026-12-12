@@ -137,6 +137,13 @@ describe('formatSentinelReportText', () => {
       '',
     ])
   })
+
+  it('the time of a check that could not run is the last one that ran, and says so', () => {
+    const lines = formatSentinelReportText(snap({ harnesses: { claude: rec({ failed: 'limit', installed: '2.1.178', tested: '2.1.178' }) } }), CLAUDE).split('\n')
+    expect(lines.slice(0, 3)).toEqual(['Claude Code 2.1.178: not checked', 'Not checked: Limit reached', `Last checked ${new Date(AT).toISOString()}`])
+    // A check that ran says Checked.
+    expect(formatSentinelReportText(snap({ harnesses: { claude: rec() } }), CLAUDE)).toContain(`\nChecked ${new Date(AT).toISOString()}\n`)
+  })
 })
 
 // P3.9 (row 42): Sentinel watches each assistant in use. 2.1.3-beta.36: the

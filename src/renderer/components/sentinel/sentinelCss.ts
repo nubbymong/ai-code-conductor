@@ -59,6 +59,9 @@ export const SENTINEL_CSS = `
 .svc-panel.sen-panel .sen-check-s { --tone: var(--status-success); display: inline-flex; align-items: center; gap: 5px; font-size: 10px; line-height: 1; font-weight: 600; letter-spacing: .01em; color: color-mix(in srgb, var(--tone) 78%, var(--text-primary)); transition: color var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease); }
 .svc-panel.sen-panel .sen-check-s[data-state="warn"] { --tone: var(--status-warning); }
 .svc-panel.sen-panel .sen-check-s[data-state="high"] { --tone: var(--status-danger); }
+/* After a check that could not run, the head says so where the time stands: the pill's ring, muted. */
+.svc-panel.sen-panel .sen-check-s[data-state="void"] { --tone: var(--text-muted); }
+.svc-panel.sen-panel .sen-check-s[data-state="void"] .svc-dot { background-color: transparent; box-shadow: inset 0 0 0 1.5px var(--tone); }
 .svc-panel.sen-panel .sen-check-s .svc-dot { transition: background-color var(--svc-motion) var(--svc-ease); }
 
 .svc-panel.sen-panel .sen-find { --sev: var(--status-info); transition: opacity var(--svc-motion) var(--svc-ease); }
