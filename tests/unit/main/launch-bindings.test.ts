@@ -22,6 +22,8 @@ const h = vi.hoisted(() => {
     account: null as null | { email: string },
     infos: [] as string[], warns: [] as string[], errors: [] as string[],
     lifecycles: {} as Record<string, unknown>,
+    /** S2.7 review round 1: read at a call, what the package wrote before it (the order pins of the ports it took). */
+    probe: null as null | ((at: string, sid: string) => void),
   }
 })
 
@@ -55,7 +57,7 @@ vi.mock('../../../src/main/path-utils', () => ({ isHomeOrAncestor: (p: string) =
 vi.mock('../../../src/main/account-color', () => ({ decorateStatuslineWithColour: (d: unknown) => d }))
 vi.mock('../../../src/main/watchdog/watchdog-manager', () => ({ clampAnsiChunk: (d: string) => d }))
 vi.mock('../../../src/main/logging/should-register-run', () => ({ shouldRegisterRun: () => h.registers }))
-vi.mock('../../../src/main/logging/indexing-gaps', () => ({ openNotIndexedWindow: (sid: string, p: string) => h.rec('openNotIndexedWindow')(sid, p) }))
+vi.mock('../../../src/main/logging/indexing-gaps', () => ({ openNotIndexedWindow: (sid: string, p: string) => { h.rec('openNotIndexedWindow')(sid, p); h.probe?.('openNotIndexedWindow', sid) } }))
 vi.mock('../../../src/main/logging/logging-service', () => ({
   getLogSupervisor: () => ({
     runStart: (m: { sessionId: string; provider: string; projectCwd: string; accountEmail?: string; profileId?: string; configLabel: string }) => h.rec('runStart')(m.sessionId, m.provider, m.projectCwd, m.accountEmail, m.profileId, m.configLabel),
@@ -64,10 +66,10 @@ vi.mock('../../../src/main/logging/logging-service', () => ({
 }))
 vi.mock('../../../src/main/logging/codex-log-binder', () => ({
   getCodexLogBinder: () => ({
-    beginLaunch: (sid: string) => h.rec('binder.beginLaunch')(sid),
+    beginLaunch: (sid: string) => { h.rec('binder.beginLaunch')(sid); h.probe?.('binder.beginLaunch', sid) },
     startRun: (sid: string, indexed: boolean) => h.rec('binder.startRun')(sid, indexed),
     endRun: (sid: string) => h.rec('binder.endRun')(sid),
-    noteRollout: (sid: string, r: { path: string } | null) => h.rec('binder.noteRollout')(sid, r ? r.path : null),
+    noteRollout: (sid: string, r: { path: string } | null) => { h.rec('binder.noteRollout')(sid, r ? r.path : null); h.probe?.('binder.noteRollout', sid) },
   }),
 }))
 vi.mock('../../../src/main/spawn-claude-command', () => ({ buildResumeTranscriptPath: (cwd: string, uuid: string) => `${cwd}/t/${uuid}.jsonl` }))
@@ -111,6 +113,10 @@ const dir = await import('../../../src/main/sessions/session-directory')
 const part = (sid: string): Record<string, unknown> | undefined => dir.partOf(sid)?.part as Record<string, unknown> | undefined
 h.lifecycles['codex'] = { ...CODEX_LIFECYCLE, forgetHooks: (sid: string, core: never) => { CODEX_LIFECYCLE.forgetHooks!(sid, core); h.rec('forgetCodexHooks')(sid) } }
 h.lifecycles.claude = CLAUDE_LIFECYCLE
+// S2.7 review round 1 (MINOR): the folder note, the conversation's keeping and the rollout's note are the package's own
+// now, not ports the journal records; each is read at the call that followed it in the base's journal, so its order
+// against that call is held as the journal held it.
+const seen: Array<[string, unknown]> = []
 const adopt = (sid: string, proc: unknown): void => { dir.adoptRun(sid, { ptyProcess: proc as never, window: null as never, agent: null as never, appStartedCli: false, signInProvider: null as never }) }
 
 const SID = 'cx0000000000000000000001'
@@ -128,10 +134,10 @@ function makePorts() {
     claudeFolders: new Map<string, unknown>(),
     noteGatewayToken: (sid: string, codex: boolean) => h.rec('noteGatewayToken')(sid, codex),
     dropGatewayToken: (sid: string) => h.rec('dropGatewayToken')(sid),
-    markCodexConversationUncertain: (uuid: string) => h.rec('markCodexConversationUncertain')(uuid),
+    markCodexConversationUncertain: (uuid: string) => { h.rec('markCodexConversationUncertain')(uuid); h.probe?.('markCodexConversationUncertain', SID) },
     dropConversationDoubt: (uuid: string) => h.rec('dropConversationDoubt')(uuid),
     conversationUncertain: () => false,
-    endSessionNotIndexed: (sid: string, _now: number, opts?: { coversStay?: boolean }) => h.rec('endSessionNotIndexed')(sid, opts?.coversStay === true),
+    endSessionNotIndexed: (sid: string, _now: number, opts?: { coversStay?: boolean }) => { h.rec('endSessionNotIndexed')(sid, opts?.coversStay === true); h.probe?.('endSessionNotIndexed', sid) },
     savedConfigLoggingOff: (_configs: unknown, configId: string | undefined, provider: string) => { h.rec('savedConfigLoggingOff')(configId, provider); return undefined },
     noteClaudeFolder: (sid: string, cwd: string) => h.rec('noteClaudeFolder')(sid, cwd),
     noteClaudeTranscript: (sid: string, t: string) => h.rec('noteClaudeTranscript')(sid, t),
@@ -151,6 +157,7 @@ const provider = {
     return hookFile
   },
   ingestSessionTelemetry: (sid: string, opts: Record<string, any>, send: (d: unknown) => void) => {
+    h.probe?.('ingestSessionTelemetry', sid)
     h.rec('ingestSessionTelemetry')(sid, opts.cwd, opts.spawnTimestamp, opts.sessionsDir, opts.resumeId)
     telemetry = { opts, send }
     return source
@@ -175,7 +182,7 @@ function codexLaunch(): void {
 beforeEach(() => {
   h.calls.length = 0; h.infos.length = 0; h.warns.length = 0; h.errors.length = 0
   h.listening = true; h.prepareThrows = false; h.registers = true; h.canvasRefuses = false; h.refusalReason = 'resources-dir'; h.account = null
-  telemetry = null; sent.length = 0; destroyed = false
+  telemetry = null; sent.length = 0; destroyed = false; h.probe = null; seen.length = 0
   ports = makePorts()
   lb.setLaunchBindingPorts(ports as unknown as Ports)
   for (const sid of [SID, OTHER]) {
@@ -197,6 +204,7 @@ describe('a Codex launch binds each thing once, in the order pty-manager.ts made
   it('its hooks, its lease, its pane and its conversation and registrations', () => {
     ports.notIndexedSessions.set(SID, { since: 1, provider: 'codex' })
     dir.setTabFact(SID, 'codex', 'contextRollout', { path: '/other/r.jsonl', sessionsDir: '/other/sessions' }, 512)
+    h.probe = (at, sid) => { seen.push([at, part(sid)?.folders]) }
     const hooks = lb.mintCodexHooks(SID, provider as never)
     expect(hooks).toEqual({ hookFile, tokenMinted: true })
     expect(lb.keepCodexHooks(SID, hooks, true)).toEqual({ hookFile: null, tokenMinted: true })
@@ -218,6 +226,7 @@ describe('a Codex launch binds each thing once, in the order pty-manager.ts made
       `noteCodexSessionGuidance ${SID}`,
     ])
     expect(part(SID)?.folders).toEqual(['/proj/run'])
+    expect(seen, 'the folder noted after the binder\'s launch began and before the telemetry started').toEqual([['binder.beginLaunch', undefined], ['ingestSessionTelemetry', ['/proj/run']]])
     expect(part(SID)?.hookFile).toBe(hookFile)
     expect(part(SID)?.hooked).toBe(true)
     expect(part(SID)?.lease).toBe(lease)
@@ -270,6 +279,10 @@ describe('a Codex launch binds each thing once, in the order pty-manager.ts made
   it('its telemetry: a claim keeps the conversation on the launch\'s account, and a rollout opens a not-indexed window only for a record of the run\'s own assistant', () => {
     codexLaunch()
     h.calls.length = 0
+    h.probe = (at, sid) => {
+      if (at === 'markCodexConversationUncertain') seen.push([at, (dir.tabFact(sid, 'codex', 'keptConversation') as { uuid?: string } | undefined)?.uuid])
+      else if (at !== 'ingestSessionTelemetry') seen.push([at, (dir.tabFact(sid, 'codex', 'contextRollout') as { path?: string } | undefined)?.path])
+    }
     telemetry!.opts.onClaim({ id: ID, cwd: '/proj/run', exact: true, certain: false })
     expect(dir.tabFact(SID, 'codex', 'keptConversation')).toEqual({ uuid: ID, cwd: '/proj/run', accountId: 'acct-a' })
     expect(h.calls).toEqual([`markCodexConversationUncertain ${ID}`])
@@ -287,6 +300,12 @@ describe('a Codex launch binds each thing once, in the order pty-manager.ts made
     expect(h.calls).toEqual([
       `openNotIndexedWindow ${SID} /realm/sessions/r.jsonl`, `binder.noteRollout ${SID} /realm/sessions/r.jsonl`,
       `endSessionNotIndexed ${SID} true`, `binder.noteRollout ${SID} null`,
+    ])
+    expect(seen, 'the conversation kept before its doubt is marked; the rollout noted, or let go of, before each call that follows').toEqual([
+      ['markCodexConversationUncertain', ID],
+      ['binder.noteRollout', '/realm/sessions/r.jsonl'],
+      ['openNotIndexedWindow', '/realm/sessions/r.jsonl'], ['binder.noteRollout', '/realm/sessions/r.jsonl'],
+      ['endSessionNotIndexed', undefined], ['binder.noteRollout', undefined],
     ])
     telemetry!.send({ tokens: 1 })
     destroyed = true
