@@ -16,6 +16,11 @@
  * old key to the new key (if the old key still exists) and then deletes it,
  * unless a value could not be copied, in which case the old key is kept.
  * On non-Windows platforms it is a no-op.
+ *
+ * Every reg.exe call has a time limit (REG_LIMIT_MS). One that did not
+ * answer in it throws a RegistryTimeoutError, which is never read as "not
+ * there": no caller starts first-run setup, writes over a value or deletes
+ * on it.
  */
 import { execFileSync } from 'child_process'
 import { logInfo, logWarn } from './debug-logger'
@@ -44,24 +49,64 @@ const NEW_KEY = BRAND_KEY
  * On macOS and Linux a config file that is there but did not read answers
  * the value last read or written in this run, or null when there is none
  * (platform-config-store.ts).
+ *
+ * On Windows, a reg.exe that did not answer in its limit is never "not
+ * set". By default (`onTimeout` 'throw') the read is made once more with a
+ * longer limit (REG_RETRY_LIMIT_MS), and a second timeout throws its
+ * RegistryTimeoutError: for a value whose "not set" would start first-run
+ * setup, move the data to another folder or lead to a write (the data and
+ * resources folders, the updater's repository setting). 'absent' is for a
+ * value whose "not set" does none of these (the update watcher's source and
+ * install folders): one try, and a timeout reads as not set, logged. Either
+ * way a timeout never goes on to the legacy keys, so a legacy value is
+ * never copied over a current one the registry did not answer for.
  */
-export function readRegistry(valueName: string): string | null {
+export function readRegistry(valueName: string, onTimeout: 'throw' | 'absent' = 'throw'): string | null {
   if (process.platform !== 'win32') {
     // macOS and Linux: the config file under the home folder.
     return readPlatformConfigValue(valueName)
   }
 
+  try {
+    return readRegistryOnce(valueName, REG_LIMIT_MS)
+  } catch (err) {
+    if (!(err instanceof RegistryTimeoutError)) throw err
+    if (onTimeout === 'absent') {
+      logWarn(`[registry] ${valueName} reads as not set for now: reg.exe ${err.call} did not answer in ${err.limitMs} ms`)
+      return null
+    }
+    logWarn(`[registry] reg.exe ${err.call} did not answer in ${err.limitMs} ms; reading ${valueName} once more, with ${REG_RETRY_LIMIT_MS} ms`)
+  }
+  try {
+    return readRegistryOnce(valueName, REG_RETRY_LIMIT_MS)
+  } catch (err) {
+    if (err instanceof RegistryTimeoutError) logWarn(`[registry] ${valueName} could not be read: reg.exe ${err.call} did not answer in ${err.limitMs} ms either`)
+    throw err
+  }
+}
+
+/** One try of readRegistry on Windows, each reg.exe call with `limitMs`. A
+ *  timeout throws from whichever call it stops, before anything is written. */
+function readRegistryOnce(valueName: string, limitMs: number): string | null {
   // Current brand key wins.
-  const newVal = readRegValue(BRAND_KEY, valueName)
+  const newVal = readRegValue(BRAND_KEY, valueName, limitMs)
   if (newVal !== null) return newVal
 
   // Then each legacy key, newest first. A hit is copied forward so the brand key
-  // becomes authoritative, but the legacy key itself is left alone.
+  // becomes authoritative, but the legacy key itself is left alone. A copy that
+  // is not saved (refused, failed, or reg.exe did not answer) leaves the value
+  // where it is, and the read still answers it.
   for (const legacy of LEGACY_KEYS) {
-    const oldVal = readRegValue(legacy, valueName)
+    const oldVal = readRegValue(legacy, valueName, limitMs)
     if (oldVal !== null) {
-      writeRegValue(BRAND_KEY, valueName, oldVal)
-      logInfo(`[registry] Adopted ${valueName} from "${legacy}" into the current key`)
+      let saved = false
+      try {
+        saved = writeRegValue(BRAND_KEY, valueName, oldVal, limitMs)
+      } catch (err) {
+        if (!(err instanceof RegistryTimeoutError)) throw err
+      }
+      if (saved) logInfo(`[registry] Adopted ${valueName} from "${legacy}" into the current key`)
+      else logWarn(`[registry] ${valueName} was read from "${legacy}" but not copied into the current key; it is read from there`)
       return oldVal
     }
   }
@@ -75,6 +120,8 @@ export function readRegistry(valueName: string): string | null {
  * could not be written answers false, as a value reg.exe did not save does
  * on Windows. So does a config file that is there but did not read: nothing
  * is saved over it, and it is left as it is (platform-config-store.ts).
+ * A reg.exe that did not answer in its limit answers false too, logged:
+ * every caller then says the value was not saved.
  */
 export function writeRegistry(valueName: string, value: string): boolean {
   if (process.platform !== 'win32') {
@@ -85,7 +132,13 @@ export function writeRegistry(valueName: string, value: string): boolean {
       return false
     }
   }
-  return writeRegValue(NEW_KEY, valueName, value)
+  try {
+    return writeRegValue(NEW_KEY, valueName, value)
+  } catch (err) {
+    if (!(err instanceof RegistryTimeoutError)) throw err
+    logWarn(`[registry] ${valueName} was not saved: reg.exe ${err.call} did not answer in ${err.limitMs} ms`)
+    return false
+  }
 }
 
 /**
@@ -93,10 +146,27 @@ export function writeRegistry(valueName: string, value: string): boolean {
  * The old key is kept while any of the copies was not saved.
  * Safe to call multiple times — no-ops if old key doesn't exist.
  * No-op on non-Windows platforms.
+ *
+ * Runs at module scope, before app ready (index.ts). A reg.exe that did not
+ * answer in its limit stops the migration where it is, for this start: no
+ * further copy, no delete, and the original key is kept, as when a copy is
+ * not saved; one log line says so, and the start goes on. Read as "not
+ * there", the current key's answer would have had the legacy value copied
+ * over it. The next start runs the migration again.
  */
 export function migrateRegistryKeys(): void {
   if (process.platform !== 'win32') return
+  try {
+    migrateRegistryKeysOnce()
+  } catch (err) {
+    if (!(err instanceof RegistryTimeoutError)) throw err
+    logWarn(`[registry] Key migration skipped for this start: reg.exe ${err.call} did not answer in ${err.limitMs} ms; nothing more was copied, and the original key is kept`)
+  }
+}
 
+/** migrateRegistryKeys on Windows; a RegistryTimeoutError from any of its
+ *  reg.exe calls is thrown on at once. */
+function migrateRegistryKeysOnce(): void {
   // Copy anything the brand key is missing forward from the legacy keys, newest
   // first so a newer value is never overwritten by an older one. A copy that
   // was not saved (writeRegValue refused the value before reg.exe started, or
@@ -137,8 +207,10 @@ export function migrateRegistryKeys(): void {
     try {
       runReg(['delete', `HKCU\\${OLD_KEY}`, '/f'])
       logInfo('[registry] Deleted the original (pre-rename) registry key')
-    } catch {
-      // May fail if key is already gone
+    } catch (err) {
+      // May fail if key is already gone. A delete that did not answer is
+      // thrown on: migrateRegistryKeys logs it.
+      if (err instanceof RegistryTimeoutError) throw err
     }
   }
 }
@@ -154,6 +226,12 @@ export function migrateRegistryKeys(): void {
  *  app's start for good: the start-up migration runs at module scope, before
  *  app ready and before any window. */
 const REG_LIMIT_MS = 5_000
+
+/** The limit of a read's second try, once its first did not answer
+ *  (readRegistry): three times the first, for a registry that is slow
+ *  rather than stalled. A start whose data folder read meets both waits
+ *  20 s, then stops with a short error. */
+const REG_RETRY_LIMIT_MS = 15_000
 
 /** reg.exe did not answer within its limit and was stopped. Never "not
  *  there": what the key or value holds is not known, so a caller that would
