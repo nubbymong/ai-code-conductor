@@ -121,6 +121,16 @@ async function rest(): Promise<void> {
   await page().waitForTimeout(250)
 }
 
+/** The dialog once its opening motion has ended: its own size, as laid out
+ *  (a box read during the motion is the scaled one). */
+async function settled(): Promise<{ width: number; height: number }> {
+  return dialog().evaluate(async (el) => {
+    await Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined)))
+    const box = el as HTMLElement
+    return { width: box.offsetWidth, height: box.offsetHeight }
+  })
+}
+
 test.describe('Command buttons v1 on a tab on this computer: the row, the dialog, the partner (beta.36, PR 2)', () => {
   test.describe.configure({ mode: 'serial' })
   test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner (the stand-in is a cmd shim)')
@@ -186,19 +196,19 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
       record(`dialog-where-${w}`, where)
       expect(where).toContain('This computer')
       await expect(page().locator('[data-testid="command-more"]')).toHaveAttribute('aria-expanded', 'false')
-      const box = await dialog().boundingBox()
+      const box = await settled()
       const view = await page().evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
       record(`dialog-box-${w}`, { box, view })
-      expect(Math.round(box!.width)).toBe(440)
-      expect(box!.height).toBeLessThanOrEqual(view.height - 32 + 1)
+      expect(box.width).toBe(440)
+      expect(box.height).toBeLessThanOrEqual(view.height - 32)
       await rest()
       await dialog().screenshot({ path: path.join(OUT, `command-dialog-${w}.png`) })
       if (w === 1280) {
         await page().locator('[data-testid="command-more"]').click()
         await expect(page().locator('[data-testid="command-more"]')).toHaveAttribute('aria-expanded', 'true')
-        const after = await dialog().boundingBox()
+        const after = await settled()
         record('dialog-more-box', after)
-        expect(after!.height).toBeLessThanOrEqual(view.height - 32 + 1)
+        expect(after.height).toBeLessThanOrEqual(view.height - 32)
         await rest()
         await dialog().screenshot({ path: path.join(OUT, 'command-dialog-more.png') })
       }

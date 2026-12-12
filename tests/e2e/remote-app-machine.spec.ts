@@ -1110,7 +1110,7 @@ async function holdersGone(did: string, ms: number): Promise<string[]> {
 
 // --- the run ---
 /** What the steps hand on. */
-const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string; dialogFolderReal?: string; e15Tab?: string; e15Line?: string } = {}
+const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string; dialogFolderReal?: string; e15Tab?: string; e15Line?: string; hereSecret?: boolean } = {}
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9 and planning #543\'s E13 and E14; E9 and E14 on the windows-x64 entry only)', () => {
@@ -1285,9 +1285,21 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     // Photographed beside the approved Command buttons v1 (the window is this suite's own size).
     if (OUT) await menu.screenshot({ path: path.join(OUT, 'partner-menu.png') })
     // E18's secret, saved first: main puts a command button's secret in a
-    // shell's environment when that shell starts.
-    const secretSaved = await page.evaluate(([k, v]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(k, v), [commandSecretKey(HERE_BUTTON.id), HERE_SECRET] as const)
-    expect(secretSaved, `the app did not save the button's secret; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
+    // shell's environment when that shell starts. The save needs this start's
+    // storage to encrypt. Linux's first start cannot (Playwright starts the
+    // app with its basic text store, which Electron's storage does not
+    // encrypt with; the saved password case starts the app again without
+    // it), so there E18 reads the variable empty on both sides and says so;
+    // on macOS and Windows the storage must encrypt.
+    const store = await storageOf(live!.app)
+    note('E17-secret-store', { available: store.available, backend: store.backend })
+    run.hereSecret = store.available
+    if (store.available) {
+      const secretSaved = await page.evaluate(([k, v]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(k, v), [commandSecretKey(HERE_BUTTON.id), HERE_SECRET] as const)
+      expect(secretSaved, `the app did not save the button's secret; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
+    } else {
+      expect(IS_LINUX, `Electron's storage cannot encrypt in this start (back end ${store.backend ?? 'unknown'}); only Linux's first start is expected not to`).toBe(true)
+    }
     await menu.locator('[data-testid="partner-menu-this-computer"]').click()
     await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
     const head = page.locator('[data-testid="partner-header"]:visible')
@@ -1349,24 +1361,34 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     expect(machineHover, 'the machine button\'s hover names no place').toBeTruthy()
     expect(machineHover).not.toBe('This computer')
     if (OUT) await page.locator('[data-testid="command-row"]').screenshot({ path: path.join(OUT, 'command-row-far.png') })
-    // The here button: this computer's partner comes into view and has the secret.
+    // The here button: this computer's partner comes into view and has the
+    // secret (where E17 could save it: see there).
     await chip(HERE_BUTTON).click()
     await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
-    await shows(page, here, `HSECRET:${HERE_SECRET}:END`, 'E18-here-secret')
-    // The machine's partner: the variable is not there.
-    await type(page, partner, `${SAY.secretOnMachine(name)}\r`)
-    const machineScreen = await shows(page, partner, new RegExp(`^MSECRET:(%${escape(name)}%)?:END\\s*$`, 'm'), 'E18-machine-no-secret')
-    expect(machineScreen.includes(HERE_SECRET), 'the secret reached the machine\'s partner').toBe(false)
-    // The session's machine button: the machine's partner comes into view, the line runs in the session's folder.
+    await shows(page, here, run.hereSecret ? `HSECRET:${HERE_SECRET}:END` : 'HSECRET::END', 'E18-here-secret')
+    // The session's machine button: the machine's partner comes into view,
+    // the line runs in the session's folder. (A terminal out of view is not
+    // drawn, so each is read while it is in view.)
     await chip(MACHINE_BUTTON).click()
     await expect(page.locator(`[data-terminal-session="${partner}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
     if (IS_WIN) await shows(page, partner, new RegExp(`MACHINE:(${escape(FOLDER)}|${escape(run.folderReal!)})\\\\?$`, 'mi'), 'E18-machine')
     else await shows(page, partner, `MACHINE:42:${run.folderReal}`, 'E18-machine')
-    expect((await screenOf(page, here)).includes('MACHINE:'), 'the machine button typed into this computer\'s partner').toBe(false)
+    // The machine's partner: the variable is not there.
+    await type(page, partner, `${SAY.secretOnMachine(name)}\r`)
+    const machineScreen = await shows(page, partner, new RegExp(`^MSECRET:(%${escape(name)}%)?:END\\s*$`, 'm'), 'E18-machine-no-secret')
+    expect(machineScreen.includes(HERE_SECRET), 'the secret reached the machine\'s partner').toBe(false)
+    // This computer's partner, in view again: the machine button typed nothing there.
+    const head = page.locator('[data-testid="partner-header"]:visible')
+    await head.locator('[data-testid="partner-switch-this-computer"]').click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+    await sleep(1000)
+    const hereScreen = await screenOf(page, here)
+    expect(hereScreen.includes(run.hereSecret ? `HSECRET:${HERE_SECRET}:END` : 'HSECRET::END'), 'this computer\'s partner is not the one E18 pressed into').toBe(true)
+    expect(hereScreen.includes('MACHINE:'), 'the machine button typed into this computer\'s partner').toBe(false)
     // Back to the agent, both partners left open.
-    await page.locator('[data-testid="partner-header"]:visible [data-testid="partner-back"]').click()
+    await head.locator('[data-testid="partner-back"]').click()
     await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
-    note('E18', { here: 'secret found', machine: 'no secret; typed' })
+    note('E18', { here: run.hereSecret ? 'secret found' : 'typed here; no secret saved in this start', machine: 'no secret; typed' })
   })
 
   // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the Services overlay
