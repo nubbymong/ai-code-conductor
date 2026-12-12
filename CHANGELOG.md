@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.37] - 2026-12-12
+
+### Warnings
+- A throwaway account whose day has already passed becomes inactive the first time this version starts. Make it active again in Accounts if you still want it picked; it then stays active.
+
+> An account whose usage window has passed its reset with no newer reading now says No reading since reset, with the age of its last reading, instead of 0%. Refresh reads that one account now.
+
+### Added
+- Refresh, on the card and in the details bar of an account in that state, reads that one account now, at most once a minute and never while a rate limit pauses its host. If its sign-in has lapsed, it says so and offers Sign in: nothing renews a sign-in.
+- A throwaway account becomes inactive on its day. Making it active again in Accounts sticks, and a later day arms it again. The primary and the last active account are never changed, and a running session is left alone.
+
+### Fixed
+- A usage window past its reset with no newer reading shows No reading since reset and the age of its last reading, never 0%, on the Accounts cards and bar and in Switch account. Such an account sorts after every account with a known figure, there and in Sentinel Auto.
+- A tab through the session helper no longer files another account's usage under its own. A reading whose windows disagree with the account's held reading is refused, a start on another account does not replay the earlier account's figures, and an attach to a kept session files its usage under the account the session was launched on.
+- What earlier betas filed under the wrong account is repaired once. An account's first full reading clears the other account's points and the false reset from its weekly history, and the readings of removed accounts are dropped at start. Removing an account now drops its readings too.
+
 ## [2.1.3-beta.36] - 2026-12-11
 
 ### Warnings
@@ -2892,6 +2908,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.37]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.37
 [2.1.3-beta.36]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.36
 [2.1.3-beta.35]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.35
 [2.1.3-beta.34]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.34

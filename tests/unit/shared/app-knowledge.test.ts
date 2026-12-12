@@ -3610,7 +3610,9 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).not.toContain('about 2 minutes and doubles up to 30')
     expect(a).not.toContain('at most one every few minutes')
     expect(a).not.toContain('refresh is in flight')
-    expect(a).toContain('The page never asks for a reading itself, from Anthropic or through Codex, and has no Refresh button')
+    // Owner, 12 Dec 2026: Refresh reads one account in No reading since reset.
+    expect(a).toContain('The page asks for no reading itself, from Anthropic or through Codex, except Refresh (below)')
+    expect(a).toContain('Refresh, on such an account\'s card and in its details, reads that one account now: at most once a minute, never while a rate limit holds its host, and never renewing a sign-in')
   })
 
   it('the app renews no sign-in, and a lapsed account is shown as an estimate', () => {
@@ -3618,7 +3620,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).toContain('The app never renews a Claude Code sign-in itself, and reading usage never changes the file that holds it: Claude Code renews a sign-in that is still valid when you next open a session on the account')
     // #517: the line marks the figures "~"; since 2.1.3-beta.31 (#534) the
     // account's details say why (the dashboard has no open line).
-    expect(a).toContain('its figures are marked ~, and its details say Last reading, how long ago, and estimate, with each limit past its reset at 0%.')
+    expect(a).toContain('its figures are marked ~, and its details say Last reading, how long ago, and estimate, with each limit past its reset saying No reading since reset; Refresh on it says Sign-in lapsed and offers Sign in.')
     expect(a).not.toContain('claude auth status')
     expect(a).not.toContain('renews it with no window')
     expect(a).not.toContain('A renewal that fails')
@@ -3651,7 +3653,9 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     const helper = issue('Accounts page and the session helper (preview):')
     expect(helper).toBeDefined()
     expect(helper!).toContain('the figures the tab reports carry no email')
-    expect(helper!).toContain('If you sign in as another account inside that tab with /login, its figures go on showing on the first account\'s line until the tab starts again.')
+    // Owner, 12 Dec 2026: a figure that disagrees with the account's reading is not filed.
+    expect(helper!).toContain('A figure whose reset times disagree with that account\'s last reading is not filed, but if you sign in as another account inside that tab with /login, figures that do not yet disagree can go on showing on the first account\'s line until the tab starts again.')
+    expect(helper!).toContain('a tab that attaches to a kept session uses the account kept for its launch')
     expect(helper!).toContain('Workaround: change a tab\'s account with Switch Account rather than /login, or Restart the tab after a /login')
     for (const text of [body('accounts'), body('privacy'), lapsed!, helper!]) expect(text).not.toContain(EM_DASH)
   })
@@ -3690,10 +3694,13 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     // (lane V2's mockup v2): each limit is a pie and its hours as one number.
     expect(a).not.toContain('in place of a reset time')
     expect(a).not.toContain('named over the bar')
-    expect(a).toContain('Its details show each limit the account reports (the 5-hour one only while it is used up and the week is not), each as a pie with how much is used and the hours to its reset as one number, rounded up, for example 14 h; a used-up limit counts the hours until it is back, and a limit whose reset time has passed says reset. Hover over it for the exact day and time.')
+    expect(a).toContain('Its details show each limit the account reports (the 5-hour one only while it is used up and the week is not), each as a pie with how much is used and the hours to its reset as one number, rounded up, for example 14 h; a used-up limit counts the hours until it is back, and a limit whose reset time has passed with no newer reading says No reading since reset, with the age of the last reading. Hover over it for the exact day and time.')
     expect(a).not.toContain('each with its dot, how much is used')
-    expect(a).toContain('a limit whose reset time has passed reads 0% used and says how long ago it reset, because an idle account has used none of its new window')
-    expect(a).toContain('A limit window whose reset time has passed since the last reading reads 0% used and says how long ago it reset, instead of showing an old figure.')
+    // Owner, 12 Dec 2026: a window past its reset with no newer reading is
+    // not known, never 0%.
+    expect(a).toContain('A limit whose reset time has passed with no newer reading is not known, never 0%: it says No reading since reset, with the age of the last reading')
+    expect(a).toContain('A limit window whose reset time has passed since the last reading says No reading since reset, with the age of the last reading, instead of an old figure or 0%.')
+    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('0% used and says how long ago it reset')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('with the time it reset')
     // The sort is gone: the groups order the lines, Available by room.
     expect(a).not.toContain('Sort the lines')
@@ -3703,7 +3710,8 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     // 2.1.3-beta.33 (lane V2's Accounts page v2, its words by lane SB): one card each, a pie of the week.
     expect(usageTip).toContain('The cards are grouped **In use**, **Available** (most room first) and **Not usable now**.')
     expect(usageTip).toContain('Each card is one pie of the week used, with its share beside it (53%, for example): green under 50%, yellow from 50%, red from 90%')
-    expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed reads 0% used and says how long ago it reset."))).toBe(true)
+    expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed says No reading since reset, with the age of the last reading, and Refresh reads that account now."))).toBe(true)
+    expect(usageTip).toContain('a limit whose reset has passed saying **No reading since reset** and the age of that reading, never 0%')
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
     expect(a).toContain("the card shows the account's last reading with its figures marked ~, and its details say it is waiting for its session's first reading")
     // 2.1.3-beta.31 (lane L2f): the page's foot is gone, and with it What
