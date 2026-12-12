@@ -37,3 +37,50 @@ The security surfaces this lane adds, each to be attacked in that round:
 3. The new IPC channel app:homeDir.
 4. The Re-attach result's place (a closed set).
 5. (PR 2) The GUI probe's home folder.
+
+### Review round 1 (fixer)
+
+An independent review of the build found no blocker; every finding was fixed
+in new commits, or carried below with its reason.
+
+- **Surfaces.** The session helper text (app-knowledge, the Plain terminals
+  bullet of the Feature Guide) now says This computer's partner of a session
+  on another machine starts inside the local helper, and that only the
+  machine's partner does not. The sentence that promised a Restart of the
+  partner in view is gone: no control restarts a partner in view except the SSH
+  connection screen's Retry (and a Disconnected toast's Reconnect), so the text says that, and that a session's
+  Restart ends both partners. The second-partner paragraph of USER_GUIDE has
+  its own bullet.
+- **Restart semantics.** Every restart of one partner is that partner's alone
+  (its own count), so restarting the machine's partner no longer mounts the
+  tab, the assistant's view or this computer's partner again; the dead place
+  branch of `useRestartSession` is gone. The review's second point (a session
+  lost together with its machine's partner ending this computer's shell) does
+  not occur: only a tab on this computer waits for its conversation to be read
+  (heldTerminalLost.ts startSessionAgain), so a session on another machine
+  starts at once, keeping both partners. Pinned by tests, with no code change.
+- **Proof of the rule.** The new partner id is now pinned by a test at each
+  site that reads `isPartnerPtyId` and had none: the image key, the helper's
+  hand-the-Reconnect rule, and the two SSH flow refusals.
+- **Parts.** The Partner menu's connection mark is the sidebar card's own
+  (`CardConnMark`, one part for both). The header's switch and its parts, and
+  the partner pane, carry the mockup's data-ux-ids. The tool's right-click menu
+  says Partner terminal and Back to the assistant's name.
+- **Shots.** E17 now photographs the Partner menu, the tool, and the header
+  with each partner in view into the run's readings (`REMOTE_HELPER_OUT`),
+  at the e2e window's own size (1280 by 800).
+
+Carried to PR 2 (named, not dropped):
+
+1. The real-machine proof of this computer's partner's command secrets (the
+   variable present there, absent on the machine's side). It needs a button
+   with a secret, which only the buttons' dialog of PR 2 makes. PR 1 holds it
+   by the unit tests in tests/unit/main/pty-handlers-command-secrets.test.ts
+   (main's rule is unchanged: shell-only, no ssh block, no local sign-in).
+2. A command press that opens a partner not yet shown still writes after a
+   fixed 100 ms (CommandBar.tsx typeIntoPty), as it always did; main drops a
+   write for a terminal whose spawn has not started. PR 2 makes this path the
+   one for every This computer button (brief 3.2), and writes once the shell
+   is up.
+3. The shots of the buttons' own surfaces (row, dialog) at 1600 by 1000 and
+   1280 by 720: PR 2's command-buttons.spec.ts.

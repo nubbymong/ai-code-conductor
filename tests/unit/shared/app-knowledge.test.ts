@@ -2221,8 +2221,9 @@ describe('the 2.1.3-beta.6 sweep', () => {
 
   it('the Machines section says which terminals start inside the helper and which never do', () => {
     const m = body('machines')
-    expect(m).toContain('a Terminal only tab on this computer and the partner terminal beside a session on this computer start inside the session helper')
-    expect(m).toContain('SSH sessions and their partner terminals, a terminal run as administrator')
+    // Command buttons v1 (ADR-040): This computer's partner of a session on another machine is a plain shell here, so it starts inside the helper too.
+    expect(m).toContain('a Terminal only tab on this computer, the partner terminal beside a session on this computer, and This computer\'s partner terminal beside a session on another machine start inside the session helper')
+    expect(m).toContain('SSH sessions and the partner terminal on their machine, a terminal run as administrator')
     expect(m).toContain("Where Windows keeps the session helper inside the app's own job")
   })
 
@@ -4405,5 +4406,30 @@ describe('Sentinel: its account and its counts (2.1.3-beta.36)', () => {
   it('the Sentinel tip names the title bar as well as Settings', () => {
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.sentinel')!.variants.primary
     expect(tip.focusHint).toBe('Title bar -- Sentinel; Settings > General -- under Sentinel')
+  })
+})
+
+// Command buttons v1 (2.1.3-beta.36, ADR-040): a session on another machine has a
+// second partner terminal, on This computer. What the knowledge and the Feature
+// Guide say about it is what the code does (a review of the first build found the
+// session helper text and a Restart sentence saying otherwise).
+describe('the second partner terminal (Command buttons v1)', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+  const guide = () => JSON.stringify(trainingSteps)
+
+  it('the session helper text: This computer\'s partner of an SSH tab starts inside it, the machine\'s partner does not', () => {
+    // main starts it as a plain shell here (no ssh block), so a plain-terminal spawn hands it to the helper.
+    const k = body('machines')
+    expect(k).toContain('and This computer\'s partner terminal beside a session on another machine start inside the session helper')
+    expect(k).toContain('SSH sessions and the partner terminal on their machine, a terminal run as administrator')
+    expect(k).not.toContain('SSH sessions and their partner terminals, a terminal run as administrator')
+    expect(guide()).toContain('SSH tabs and the partner terminal on their machine, a terminal run as administrator')
+    expect(guide()).toContain('or This computer\'s partner terminal of a session on another machine, keeps running if the app crashes on Windows')
+  })
+
+  it('no sentence promises a Restart of the partner in view: the Retry of the connection screen, and the session\'s Restart, are what exist', () => {
+    const k = body('sessions')
+    expect(k).not.toContain('Restart in the partner view restarts the partner in view')
+    expect(k).toContain('Retry on the connection screen over the machine\'s partner starts that partner again, and only it; Restart on the session ends both partners with it, and the ones you had open start again.')
   })
 })

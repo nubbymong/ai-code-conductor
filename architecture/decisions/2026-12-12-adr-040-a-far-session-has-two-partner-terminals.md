@@ -55,10 +55,16 @@ nowhere to run.
    view; the partners opened in this run stay mounted; a closed tab forgets
    both. The Partner tool on a far tab with no partner in view opens a menu of
    the two places; the header above the partners is the switch.
-5. **Every site learns two.** Closing a tab kills both partners; Restart in
-   the partner view restarts the partner in view (this computer's alone, by
-   its own `herePartnerGeneration`); a lost or updated terminal starts the
-   right one again; the toast, the paste shortcut and the image paste read the
+5. **Every site learns two.** Closing a tab kills both partners. A restart
+   of one partner (a lost or updated terminal, the SSH connection screen's
+   Retry, a Disconnected toast's Reconnect) is that partner's alone, by its
+   own count (`partnerGeneration` for the session's machine's,
+   `herePartnerGeneration` for this computer's): it never mounts the tab or
+   the other partner again. A session's Restart or Recover ends both, as it
+   ended the one. A session on another machine that is lost starts again at
+   once (it has no conversation to read first), keeping both partners, and
+   each partner that is lost starts alone, so a shell on this computer that
+   runs is never ended for the sake of the machine's. The toast, the paste shortcut and the image paste read the
    terminal in view; the command bar follows the connection of the session's
    machine's partner only (this computer's has none to follow).
 6. **The Machines page's Re-attach names the place.** Its result's tab gains
@@ -76,10 +82,13 @@ nowhere to run.
 
 - The second partner is one more PTY a far tab can hold, only once the user
   opens it.
-- A Restart of the session's machine's partner still mounts the tab again
-  (its path is unchanged); this computer's partner restarts alone.
-- When a session and its machine's partner are lost together, the session's
-  Restart restarts both partners, as it did the one.
+- Restarting the machine's partner no longer mounts the whole tab again, as it
+  did before this decision; it restarts alone by its own count, as a lost
+  terminal always has. A session on this computer keeps its one partner and
+  its rule: a partner lost while the session's conversation is read starts
+  with the session, in one Restart of the tab.
+- A session's own Restart or Recover still ends and mounts again every partner
+  that was open, this computer's included, as it did the one partner.
 - The security surfaces (the second partner id class, the new channel, the
   Re-attach result's place) are listed for the pre-stable ADR-009 round in
   this lane's CONTEXT.d fragment.
