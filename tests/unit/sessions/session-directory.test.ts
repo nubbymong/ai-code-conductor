@@ -195,13 +195,14 @@ describe('the pending start', () => {
     expect(dir.isLiveOrStarting(id)).toBe(false)
   })
 
-  it('its parked session end can be set on it after it was registered (the first one is kept by its caller)', () => {
+  it('its parked session end can be set on it after it was registered (the first one is kept by its caller): data, the run and its exit code', () => {
     const id = fresh()
-    const s = start() as { abandonedTeardown?: () => void }
-    dir.setPendingStart(id, s as never)
-    const end = (): void => {}
-    dir.pendingStart(id)!.abandonedTeardown = end
-    expect(dir.pendingStart(id)?.abandonedTeardown).toBe(end)
+    dir.setPendingStart(id, start())
+    const run = dir.adoptRun(fresh(), { ptyProcess: proc(59), window: win, agent: null, appStartedCli: false })
+    const end = { run, exitCode: 3 }
+    dir.pendingStart(id)!.parkedEnd = end
+    expect(dir.pendingStart(id)?.parkedEnd).toBe(end)
+    expect(Object.keys(end)).toEqual(['run', 'exitCode'])
     dir.clearPendingStart(id)
   })
 })
@@ -246,7 +247,7 @@ describe('the run\'s input (plan S2.4)', () => {
     const text = readFileSync(resolve(__dirname, '..', '..', '..', 'src', 'main', 'sessions', 'session-directory.ts'), 'utf8').replace(/\r\n/g, '\n')
     const body = /export interface PendingStart \{\n([\s\S]*?)\n\}/.exec(text)?.[1] ?? ''
     const names = [...body.matchAll(/^ {2}(?:readonly )?(\w+)\??:/gm)].map((m) => m[1])
-    expect(names).toEqual(['cancel', 'abandonedTeardown', 'window', 'agent'])
+    expect(names).toEqual(['cancel', 'parkedEnd', 'window', 'agent'])
   })
 })
 

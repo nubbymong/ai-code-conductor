@@ -94,7 +94,7 @@ import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, 
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, isCurrent, isLiveOrStarting, markRestart, openScopes, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, isCurrent, isLiveOrStarting, markRestart, openScopes, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, type KeptSessionTakenOver } from './sessions/launch-bindings'
@@ -2338,7 +2338,7 @@ function deferSpawnUntil<T>(
   win: BrowserWindow,
   sessionId: string,
   profileId: string,
-  inheritedTeardown: (() => void) | undefined,
+  parkedEnd: ParkedEnd | undefined,
   pending: Promise<T>,
   why: string,
   next: (settled: T) => SpawnPtyOptions,
@@ -2358,7 +2358,7 @@ function deferSpawnUntil<T>(
   setPendingStart(sessionId, {
     cancel: () => { cancelled = true; clearPendingStart(sessionId); release() },
     // Carried over from the wait this spawn superseded (see spawnPty).
-    abandonedTeardown: inheritedTeardown,
+    parkedEnd,
     window: win,
     agent,
   })
@@ -2382,11 +2382,11 @@ function deferSpawnUntil<T>(
   //    and sends the exit when it arrives;
   //  - the session had no process (a first launch): the reason and the
   //    start's own `pty:exit -1`.
-  const failWithoutPty = (wait: { abandonedTeardown?: () => void } | undefined, err: unknown): void => {
+  const failWithoutPty = (wait: { parkedEnd?: ParkedEnd } | undefined, err: unknown): void => {
     if (currentRun(sessionId)) return
-    if (wait?.abandonedTeardown) {
+    if (wait?.parkedEnd) {
       writeDeferredSpawnFailureReason(win, sessionId, err)
-      wait.abandonedTeardown()
+      finishSession(wait.parkedEnd.run, wait.parkedEnd.exitCode)
     } else if (!win.isDestroyed()) {
       // ADR-009 round 3 (Codex finding 3): a FRESH deferred spawn has no
       // predecessor teardown. Its pty:spawn IPC already resolved, so without
@@ -2419,7 +2419,7 @@ function deferSpawnUntil<T>(
     // the session its predecessor's exit deferred, release the hold, and stop.
     if (win.isDestroyed()) {
       logInfo(`[profiles] session ${sessionId}: window destroyed during the wait -- not spawning`)
-      wait?.abandonedTeardown?.()
+      if (wait?.parkedEnd) finishSession(wait.parkedEnd.run, wait.parkedEnd.exitCode)
       release()
       return
     }
@@ -2447,7 +2447,7 @@ function deferSpawnUntil<T>(
       // the test rework of 2026-09-22).
       const nextOptions = next(settled)
       const reentry = carriedResume && !nextOptions.resume ? { ...nextOptions, resume: carriedResume } : nextOptions
-      spawnPtyResolved(win, sessionId, reentry, wait?.abandonedTeardown, localLaunchForSpawn(sessionId, reentry))
+      spawnPtyResolved(win, sessionId, reentry, wait?.parkedEnd, localLaunchForSpawn(sessionId, reentry))
     } catch (err) {
       logError(`[profiles] session ${sessionId}: the spawn after the wait failed: ${(err as Error)?.message ?? err}`)
       failWithoutPty(wait, err)
@@ -2467,7 +2467,7 @@ function deferSpawnUntil<T>(
     clearPendingStart(sessionId)
     logError(`[profiles] session ${sessionId}: the wait before the spawn failed: ${(err as Error)?.message ?? err}`)
     try {
-      if (win.isDestroyed()) wait?.abandonedTeardown?.()
+      if (win.isDestroyed()) { if (wait?.parkedEnd) finishSession(wait.parkedEnd.run, wait.parkedEnd.exitCode) }
       else failWithoutPty(wait, err)
     } finally {
       release()
@@ -2503,7 +2503,7 @@ export interface SpawnPreparation {
  *  on WP2 commit 4). */
 export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, agent: 'claude' | 'codex' | null): SpawnPreparation {
   const superseded = pendingStart(sessionId)
-  const inheritedTeardown = superseded?.abandonedTeardown
+  const parkedEnd = superseded?.parkedEnd
   if (superseded) {
     logInfo(`[pty] Session ${sessionId} was still waiting to spawn; this spawn supersedes that wait`)
     superseded.cancel()
@@ -2514,7 +2514,7 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
       cancelled = true
       clearPendingStart(sessionId, entry)
     },
-    abandonedTeardown: inheritedTeardown,
+    parkedEnd,
     window: win,
     agent,
   }
@@ -2525,13 +2525,13 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
     spawn(options) {
       if (!isNewest()) throw new Error('this spawn was cancelled or superseded while it was prepared')
       clearPendingStart(sessionId)
-      const teardown = entry.abandonedTeardown
+      const parked = entry.parkedEnd
       try {
-        spawnPtyResolved(win, sessionId, options, teardown, localLaunchForSpawn(sessionId, options))
+        spawnPtyResolved(win, sessionId, options, parked, localLaunchForSpawn(sessionId, options))
       } catch (err) {
-        if (teardown && !currentRun(sessionId)) {
+        if (parked && !currentRun(sessionId)) {
           logInfo(`[pty] Session ${sessionId}: the prepared spawn failed before it had a PTY -- ending the session its predecessor's exit was told to leave alone`)
-          teardown()
+          finishSession(parked.run, parked.exitCode)
         }
         throw err
       }
@@ -2540,7 +2540,7 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
       if (pendingStart(sessionId) !== entry) return
       clearPendingStart(sessionId)
       cancelled = true
-      entry.abandonedTeardown?.()
+      if (entry.parkedEnd) finishSession(entry.parkedEnd.run, entry.parkedEnd.exitCode)
     },
   }
 }
@@ -2552,17 +2552,17 @@ export function spawnPty(win: BrowserWindow, sessionId: string, options?: SpawnP
   // follow is followed by no process (localLaunchForSpawn).
   const localLaunch = localLaunchForSpawn(sessionId, options)
   const supersededWait = pendingStart(sessionId)
-  const inheritedTeardown = supersededWait?.abandonedTeardown
+  const parkedEnd = supersededWait?.parkedEnd
   if (supersededWait) {
     logInfo(`[pty] Session ${sessionId} was still waiting to spawn (a profile refresh or a preparation); this spawn supersedes that wait`)
     supersededWait.cancel()
   }
   try {
-    spawnPtyResolved(win, sessionId, options, inheritedTeardown, localLaunch)
+    spawnPtyResolved(win, sessionId, options, parkedEnd, localLaunch)
   } catch (err) {
-    if (inheritedTeardown && !currentRun(sessionId)) {
+    if (parkedEnd && !currentRun(sessionId)) {
       logInfo(`[pty] Session ${sessionId}: the superseding spawn failed before it had a PTY -- ending the session its predecessor's exit was told to leave alone`)
-      inheritedTeardown()
+      finishSession(parkedEnd.run, parkedEnd.exitCode)
     }
     throw err
   }
@@ -2666,10 +2666,10 @@ function spawnPtyResolved(
      *  pty:spawn in main; never accepted from the renderer. */
     codexLaunch?: CodexLaunch
   },
-  /** MAIN-INTERNAL: the teardown carried over from a superseded refresh wait
-   *  (see spawnPty). Attached to this spawn's own wait if it parks; dropped
-   *  once its PTY is registered. */
-  inheritedTeardown: (() => void) | undefined,
+  /** MAIN-INTERNAL: the session end parked on a superseded wait (see
+   *  spawnPty): carried to this spawn's own wait if it parks; dropped once its
+   *  PTY is registered. */
+  parkedEnd: ParkedEnd | undefined,
   /** MAIN-INTERNAL: the provider a LOCAL launch starts, looked up in the
    *  registry by the caller before this runs (localLaunchFor: an id that is
    *  not registered, or whose provider declares no session launches, was
@@ -5998,7 +5998,7 @@ function spawnPtyResolved(
     if (resolvedProfileId && !options?.refreshAwaited) {
       const pending = pendingProfileRefresh(resolvedProfileId)
       if (pending) {
-        deferSpawnUntil(win, sessionId, resolvedProfileId, inheritedTeardown, pending,
+        deferSpawnUntil(win, sessionId, resolvedProfileId, parkedEnd, pending,
           `profile ${resolvedProfileId} is mid-refresh -- holding the spawn until it settles`,
           () => ({ ...options, refreshAwaited: true }),
           heldAgent)
@@ -6066,7 +6066,7 @@ function spawnPtyResolved(
           const dirs = [...new Set([...handed.launch, ...handed.clean])]
           return { verdict, dirs }
         })
-      deferSpawnUntil(win, sessionId, resolvedProfileId, inheritedTeardown, pending,
+      deferSpawnUntil(win, sessionId, resolvedProfileId, parkedEnd, pending,
         `checking the project settings in ${gateDirs.map(describePathForLog).join(' and ')}${managedPickerLaunch(options) ? ' and every worktree the resume picker may open' : ''} before the managed launch`,
         ({ verdict, dirs }) => ({ ...options, refreshAwaited: true, projectGate: verdict, projectGateDirs: dirs }),
         heldAgent)
@@ -6789,7 +6789,7 @@ function runExited(run: Run, exitCode: number): void {
   }
   if (pendingWait) {
     logInfo(`[pty] Exit of the replaced PTY for ${sessionId} while its respawn waits for a profile refresh -- teardown handed to the wait`)
-    if (!pendingWait.abandonedTeardown) pendingWait.abandonedTeardown = () => finishSession(run, exitCode)
+    if (!pendingWait.parkedEnd) pendingWait.parkedEnd = { run, exitCode }
     return
   }
   logInfo(`[pty] Stale exit for ${sessionId} — newer PTY has taken over, skipping cleanup and exit notification`)
@@ -7061,8 +7061,8 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
     waiting.cancel()
     // The replaced PTY's exit, if it already arrived, was left to this spawn to
     // supersede; with the spawn cancelled it ends the session now (once).
-    if (waiting.abandonedTeardown) {
-      waiting.abandonedTeardown()
+    if (waiting.parkedEnd) {
+      finishSession(waiting.parkedEnd.run, waiting.parkedEnd.exitCode)
     } else if (!waiting.window.isDestroyed()) {
       // ADR-009 round 2 (Lens C2): a FRESH parked wait (no predecessor PTY) has
       // no teardown to run, so nothing tells the renderer its card is done. On a

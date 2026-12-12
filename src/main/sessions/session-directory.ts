@@ -164,6 +164,13 @@ export interface Run {
   readonly input: RunInput
 }
 
+/** A session's end parked on a pending start: the run whose exit it is, and
+ *  that exit's code. */
+export interface ParkedEnd {
+  readonly run: Run
+  readonly exitCode: number
+}
+
 /** A spawn accepted with no process yet: a profile refresh wait, the project
  *  gate, or a launch pty:spawn is still preparing (today's refreshWaitSpawns
  *  entry). A close or a sweep cancels it; a newer spawn of the id supersedes
@@ -175,8 +182,9 @@ export interface PendingStart {
    *  while the start was pending and was handed to it (the first one is
    *  kept). Run by the cancel and by a start that fails with no process;
    *  carried over, not run, by a spawn that supersedes this one; dropped when
-   *  the start lands. */
-  abandonedTeardown?: () => void
+   *  the start lands. Data, not a closure (plan S2.5.2): the run and its
+   *  exit code, for pty-manager.ts's finishSession. */
+  parkedEnd?: ParkedEnd
   /** The window the spawn was for. ADR-009 round 2 (Lens C2): when killPty
    *  cancels a start that has no parked session end (a fresh spawn that never
    *  had a process, the common case), it sends a synthetic pty:exit through
