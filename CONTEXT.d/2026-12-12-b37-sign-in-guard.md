@@ -120,8 +120,10 @@ Decision record: ADR-043.
 - Fixed: the Feature Guide's link sentence reads as a sentence; main's registered lookup is
   called as a plain function; the clickable sign-in address no longer selects itself on the
   click that opens it; the re-auth fixtures use reserved .example addresses.
-- Left for the aggregate (outside this lane's files): TerminalView.tsx's comment above its link
-  door still says every other link of a sign-in tab opens in the system browser.
+- TerminalView.tsx's comment above its link door now says a sign-in tab's links go to the
+  account's window or the private window (recheck NIT, fixed by the orchestrating session, with
+  the guide's Other account sentence narrowed to a Claude sign-in: a Codex sign-in as another
+  account is added as a separate account).
 - Files this lane edited beyond the plan's PR 2 list, each for the item named:
   account-profiles-handlers.ts (refreshIdentity keeps the label and answers otherAccount, the
   credential stamp's identityBehind; P2.5), hooks/useReauthAccount.ts (the check when a sign-in
