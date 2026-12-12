@@ -38,9 +38,18 @@ function need<T>(part: T | undefined): T {
 
 const localLaunch: ProviderLocalLaunch = Object.freeze({ start: (request, core) => need(loaded.localLaunch).start(request, core) })
 
+/** S2.7: the lifecycle object's optional members (its run part, tab facts and records), each handed on when the package has it. */
+const OPTIONAL_MEMBERS = [
+  'partLease', 'takePartLease', 'holdLease', 'holdHooks', 'forgetHooks', 'gatewayTokenMinted', 'gatewayTokenDropped', 'holdsGatewayToken',
+  'hookTranscript', 'hookEvent', 'unbindTelemetry', 'isAsk', 'dropAsk', 'keptConversation', 'keptConversationSource', 'contextRollout',
+  'conversationsOpenElsewhere', 'conversationHeldElsewhere', 'notIndexedKeys', 'factsForTest',
+] as const satisfies ReadonlyArray<keyof ProviderLifecycle>
+
 function lifecycleOf(id: string): ProviderLifecycle {
   const of = (): ProviderLifecycle => need(loaded.lifecycle[id])
+  const optional = Object.fromEntries(OPTIONAL_MEMBERS.map((name) => [name, (...a: unknown[]) => (of()[name] as ((...b: unknown[]) => unknown) | undefined)?.(...a)]))
   return Object.freeze<ProviderLifecycle>({
+    ...optional,
     bind: (binding, core) => of().bind(binding, core),
     keptAccount: (take) => of().keptAccount(take),
     takeOver: (take, proc, kept, launchCwd, core) => of().takeOver(take, proc, kept, launchCwd, core),
