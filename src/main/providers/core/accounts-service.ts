@@ -1383,7 +1383,11 @@ export class AccountsService {
       else if (!leased.added.ok || leased.added.existing) refusal = failure('busy')
       else {
         lease = leased.added.lease
+        // Who the account is, read first when nothing says so yet (CODEXID
+        // review round, F1): a reading that holds it refuses here.
+        const held = run.controller.signal.aborted ? null : await this.recordFirstSignInReading(ctx.store, p, a.id)
         if (run.controller.signal.aborted) result = { ok: false, code: 'cancelled' }
+        else if (held) refusal = held
         else if (findAccount(ctx.store.current() ?? ctx.doc, a.id)?.lastKnownAuthState === 'signed-in') {
           // Signed in now: staged, so a sign-in that fails or is someone
           // else never costs the account the one it has.
@@ -1446,6 +1450,37 @@ export class AccountsService {
       return { ok: true, state: 'signed-in' }
     }
     return this.fromAuth(result)
+  }
+
+  /** CODEXID review round, F1: an account signed in with no subject on
+   *  record (one an earlier build set up and nothing has checked since) has
+   *  its own sign-in read before a sign in again decides anything, and that
+   *  reading recorded exactly as a status check records it (recordAuthCheck:
+   *  a first reliable reading is adopted, never a mismatch). The decision
+   *  (decideReauth) then compares the new sign-in with who the account is,
+   *  not only with the user's answer. Only a reading that names someone is
+   *  recorded here: one that cannot run, or that names nobody (an API key, a
+   *  sign-in this app cannot read), changes nothing and the user's answer
+   *  decides, as before. A reading that holds the account (its sign-in is
+   *  already another account here, or of another kind than its record)
+   *  refuses the sign in again before any sign-in runs: the account reads
+   *  Needs attention, exactly as after Check sign-in. The account's realm is
+   *  only checked. Run under the caller's sign-in lease. */
+  private async recordFirstSignInReading(store: AccountRegistryStore, p: ProviderPackage, accountId: string): Promise<AccountsFailure | null> {
+    const doc = store.current()
+    const a = doc ? findAccount(doc, accountId) : undefined
+    if (!a || !p.auth || a.lastKnownAuthState !== 'signed-in') return null
+    if (a.providerSubject !== undefined && a.providerAuthorityId !== undefined) return null
+    if (this.cliRefusal(p.id)) return null
+    await this.ensureDiscovered(p)
+    if (this.cliRefusal(p.id)) return null
+    const status = await p.auth.status({ authRealmId: a.authRealmId }).catch(() => null)
+    if (!status?.ok || status.state !== 'signed-in' || status.providerSubject === undefined || status.providerAuthorityId === undefined) return null
+    const recorded = await store.mutate((d, t) => recordAuthCheck(d, accountId, this.checkInput(status), t))
+    // Not saved: nothing is decided on a reading the record does not hold.
+    const bad = this.fromStore(recorded)
+    if (bad) return bad
+    return recorded.ok && findAccount(recorded.doc, accountId)?.operationalState === 'blocked' ? failure('sign-in-changed', undefined, { state: 'signed-in' }) : null
   }
 
   /** The staged half of signInAgain (design 9.2), run while the caller holds

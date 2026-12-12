@@ -468,9 +468,11 @@ describe('signing in again while signed in, through the service (WP1.52)', () =>
     expect(newRealm).not.toBe(oldRealm)
     const where = (home: string) => (home.toLowerCase() === homeOf(oldRealm) ? 'old' : home.toLowerCase() === homeOf(newRealm) ? 'new' : home)
     const runs = h.runs.slice(runsBefore).map((r) => `${r.args} @ ${where(r.home)}`)
-    // Logged in to the new realm only; nothing at all ran in the old one.
+    // Logged in to the new realm only. In the old one only a status check ran:
+    // an account with no subject on record has its own sign-in read first
+    // (CODEXID review round, F1); this harness's sign-in names nobody.
     expect(runs.filter((r) => r.startsWith('login @') || r.startsWith('logout'))).toEqual(['login @ new'])
-    expect(runs.filter((r) => r.endsWith('@ old'))).toEqual([])
+    expect(runs.filter((r) => r.endsWith('@ old'))).toEqual(['login status @ old'])
     expect(h.signedIn.get(homeOf(oldRealm))).toBe('chatgpt')
     expect(h.signedIn.get(homeOf(newRealm))).toBe('chatgpt')
     const d = h.doc()
@@ -1781,6 +1783,81 @@ describe('an account from an earlier build: its first reading is never a mismatc
     // From then on, Sign in again as someone else is a separate account.
     f.next.as = P2
     expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toMatchObject({ ok: true, separateAccountId: expect.stringMatching(/^acct-/) })
+  })
+
+  // Review round F1: an account an earlier build set up has no subject until
+  // something reads its sign-in. Sign in again reads it first, so the new
+  // sign-in is compared with who the account is, not only with the user's
+  // answer ("the same account as before").
+  it('Sign in again on one never checked since: its own sign-in is read first, so another ChatGPT account is a separate account and this one keeps its own', async () => {
+    const { f, h } = await withFiles()
+    f.next.readable = false
+    const a = await addCodexAccount(h, 'A')
+    expect(findAccount(h.doc(), a)!.providerSubject).toBeUndefined()
+    const oldRealm = realmIdOf(h, a)
+    f.next.readable = true
+    f.next.as = P2
+    const r = await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)
+    expect(r).toMatchObject({ ok: true, state: 'signed-in', separateAccountId: expect.stringMatching(/^acct-/) })
+    // This account keeps its own sign-in, now recorded as who it names.
+    expect(realmIdOf(h, a)).toBe(oldRealm)
+    expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), providerLabel: P1.email, operationalState: 'ready' })
+    expect(h.signedIn.get(homeOf(oldRealm))).toBe('chatgpt')
+    expect(h.args().filter((x) => x === 'logout')).toEqual([])
+    const sep = (r as { separateAccountId: string }).separateAccountId
+    expect(await h.service.completeSetup({ accountId: sep, identity: { mode: 'new', friendlyName: 'Other', colourKey: 'rose' } })).toEqual({ ok: true, accountId: sep })
+    expect(findAccount(h.doc(), sep)).toMatchObject(recorded(P2))
+  })
+
+  it('Sign in again on one never checked since, as the same ChatGPT account: it moves to its new sign-in, recorded', async () => {
+    const { f, h } = await withFiles()
+    f.next.readable = false
+    const a = await addCodexAccount(h, 'A')
+    const oldRealm = realmIdOf(h, a)
+    f.next.readable = true
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toEqual({ ok: true, state: 'signed-in' })
+    expect(realmIdOf(h, a)).not.toBe(oldRealm)
+    expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), providerLabel: P1.email })
+  })
+
+  it('Sign in again on one never checked since whose own sign-in is already another account here: held before any sign-in runs, nothing else changed (WP1.45)', async () => {
+    const { f, h } = await withFiles()
+    f.next.readable = false
+    const a = await addCodexAccount(h, 'A')
+    const b = await addCodexAccount(h, 'B')
+    f.next.readable = true
+    expect(await h.service.refreshStatus({ accountId: a })).toEqual({ ok: true, state: 'signed-in' })
+    const oldRealm = realmIdOf(h, b)
+    const logins = h.args().filter((x) => x === 'login').length
+    const realms = h.doc().realms.length
+    f.next.as = P2
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: b, method: 'browser' }, 1)).toMatchObject({ ok: false, code: 'sign-in-changed' })
+    expect(findAccount(h.doc(), b)).toMatchObject({ authRealmId: oldRealm, operationalState: 'blocked' })
+    expect(findAccount(h.doc(), b)!.providerSubject).toBeUndefined()
+    expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), operationalState: 'ready' })
+    expect(h.args().filter((x) => x === 'login').length).toBe(logins)
+    expect(h.doc().realms).toHaveLength(realms)
+    expect(h.doc().journals).toEqual([])
+  })
+
+  it('an account with who it is on record is not read again first: nothing runs in its own folder', async () => {
+    const { h } = await withFiles()
+    const a = await addCodexAccount(h, 'A')
+    const oldRealm = realmIdOf(h, a)
+    const runsBefore = h.runs.length
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toEqual({ ok: true, state: 'signed-in' })
+    expect(h.runs.slice(runsBefore).filter((r) => r.home.toLowerCase() === homeOf(oldRealm))).toEqual([])
+  })
+
+  it('Sign in again on one whose own sign-in names nobody this app can read (a keyring store, say): the user\'s answer decides, as the guide says', async () => {
+    const { f, h } = await withFiles()
+    f.next.readable = false
+    const a = await addCodexAccount(h, 'A')
+    const oldRealm = realmIdOf(h, a)
+    f.next.as = P2
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toEqual({ ok: true, state: 'signed-in' })
+    expect(realmIdOf(h, a)).not.toBe(oldRealm)
+    expect(findAccount(h.doc(), a)!.providerSubject).toBeUndefined()
   })
 
   it('a new account records its email as its label, and a Sign in again as the same account keeps it', async () => {
