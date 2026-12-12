@@ -43,6 +43,13 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.37',
+    date: '2026-12-12',
+    changes: [
+      { type: 'feature', description: 'Compact, in the command bar\'s right-click menu, draws each command button as its symbol alone, in a square the size of Announce, so more buttons fit on the row before N more. Point at a button for its name. A button that sends to every open session, carries a secret or runs on This computer keeps that mark in a corner, and Announce keeps its own colour and its place first. Compact is kept between runs.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.36',
     date: '2026-12-11',
     highlights: 'In the Services overlay\'s Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine\'s helper and sessions. Nothing reads usage in the background. Sentinel opens beside Services, one row for each assistant you use, and its result shows on that assistant\'s group in the title bar; it never opens by itself.',

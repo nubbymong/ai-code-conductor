@@ -2001,6 +2001,23 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    // 2.1.3-beta.37 (lane CBC): the command bar's Compact view.
+    id: 'tip.command-bar-compact',
+    category: 'commands',
+    complexity: 'simple',
+    priority: 30,
+    requires: ['commands.create-command'],
+    variants: {
+      primary: {
+        shortText: 'Compact: more command buttons on one row',
+        title: 'A Compact Command Bar',
+        body: 'Right-click the command bar and tick **Compact**: each command button becomes its symbol alone, in a square the size of **Announce**, so more fit on the row before **N more**. Point at a button for its name.\n\nCompact is kept between runs; untick it for the names again.',
+        focusHint: 'The command bar -- right-click it',
+      },
+    },
+  },
+
+  {
     // 2.1.3-beta.31 (planning #542): drag and Alt+Up / Alt+Down inside a list.
     id: 'tip.sidebar-reorder',
     category: 'sessions',
