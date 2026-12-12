@@ -627,10 +627,32 @@ NITs. A line for each item:
 - Also: the copied report says Last checked (not Checked) for a failed check
   that still holds an earlier time; the Sentinel entry of app-knowledge says
   the new reading and the Setting unread word.
+- Files this round changed that the brief's list does not name (from the
+  diff against 9369dfd1a): src/renderer/components/ui/SectionLabel.tsx,
+  src/renderer/components/services/servicesCss.ts, servicesModel.ts and
+  ServicesParts.tsx (the shared frame's lamp, the Measured cell),
+  src/renderer/components/SettingsPage.tsx (the labels, the flush label),
+  src/main/sentinel/index.ts and shared/sentinel-types.ts (the refused
+  Re-run's code, the time rule); tests: services-lit-row-css and
+  section-label-flush (new), conductor-services-panel, settings-sentinel-codex,
+  settings-sentinel-accounts, app-knowledge, snap-e2e-job, and the Services
+  e2e spec (the lit-row assertion).
+- Local verification of this round: typecheck clean; every test that imports a
+  changed module (123 files) green; the repo-wide guards green but for the one
+  known local red, installer-branding-guard (the shared install predates the
+  dependency lane: expected 26.15.3 to be 26.18.0; CI passes it); the two
+  HOST QUARANTINE files were not run; the legacy assistant gate and the
+  traceability test green on the committed tree, first and last.
 - Commit headers: one of this round's headers (the e2e shots commit) is 104
   characters, over the 100 asked for; it cannot be shortened without an
   amend. Use a lower-case PR title for the aggregate, as before.
 - Mutants of this round: journal F:/CLAUDE_TEMP/aicc-b34/SVS/mutants.log
   (each killed by the test named for it).
+- Checked again on the final tip before the push (journal
+  F:/CLAUDE_TEMP/aicc-b34/SVS/fin/mutants-final.log): the models tone counting
+  a muted finding, the refused Re-run showing nothing (the code before this
+  round) and the Setting unread words missing are each red in their tests and
+  green once restored; typecheck exit 0; the 123 test files that import a
+  changed module, the legacy assistant gate and the traceability test green.
 - Not run here: the shots themselves (CI only, Windows, dark). They are
   re-taken by the dispatch of this round's tip.
