@@ -69,12 +69,20 @@ plan, and nothing acted on that day.
    The refusal's bound: the held reading may itself be the foreign one, and
    then the tab's true frames are refused until a whole reading replaces it
    or its window resets. For an account read only through a helper tab, that
-   is until the held window's own reset (at most 5 hours for the 5-hour
-   window, 7 days for the weekly one), or until the tab closes and the
-   background check reads the account (3 hours after the held reading at
-   most, in turn with the other accounts), or until a session on this
-   computer reports for it. Refresh does not shorten it: a held
-   window whose reset is still ahead is not in the state.
+   is until a session on this computer reports for it, or until the held
+   window's own reset (at most 5 hours for the 5-hour window, 7 days for the
+   weekly one). The background check can end it earlier only when two
+   things hold: the tab is closed, and this computer's stored sign-in for
+   the account is still valid (checkCandidates reads only such an account).
+   An account used only through a helper tab has no local session to renew
+   that sign-in, so it has usually lapsed, and then the check never reads
+   it. When it does, the read comes after the later of the held reading plus
+   3 hours and the tab's close, in turn with the other accounts: within
+   about 3 hours of the close, and at the next turn when the tab stayed
+   open past the reading's due time. Refresh does not shorten it: a held window whose reset is still
+   ahead is not in the state. The workaround that always works is a session
+   on that account on this computer; closing the tab helps only while the
+   stored sign-in is valid.
 4. **Repair once.** At the first start of a build, the readings of profiles
    that no longer exist are dropped (the build is stored in
    usage-history.json). An account's first full reading after the update
