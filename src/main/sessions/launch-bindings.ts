@@ -97,7 +97,7 @@ import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
 import { getSessionMeta } from '../session-registry'
-import { currentRun, endingRun, isLive, launchProviderOf, pendingStart, processEndOf, restartPending, runFolders, setLaunchProvider } from './session-directory'
+import { awaitedEndOf, currentRun, isLive, launchProviderOf, pendingStart, processEndOf, restartPending, runFolders, setLaunchProvider } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -700,8 +700,8 @@ export function lifecycleCore(): LifecycleCore {
  * last submitted write (recentWrites). Three more since S2.5.2 are what waits
  * on a process's end, read from its end record and the tab's record: the run's
  * folder (agentRunFolders), the window closer of a killed run
- * (windowClosersOnExit, by the process) and the ending run a carry waits for
- * (endingRuns). The ledger names no
+ * (windowClosersOnExit, by the process) and the killed run's end a carry
+ * waits for (endingRuns: the record's awaitedEnd). The ledger names no
  * provider, so a store of the second provider's launch is answered under its
  * name with that provider's word dropped (SESSION_STORE_NAMES gives the real
  * one). A store keyed by a process, a lease or a conversation is answered over
@@ -717,7 +717,7 @@ export const SESSION_STORE_NAMES = {
   sshTmuxWrappedBySession: 'sshTmuxWrappedBySession',
   launchLeases: 'codexLaunchLeases', takenLeases: 'takenCodexLeases', telemetrySources: 'codexTelemetrySources', hookFiles: 'codexHookFiles',
   hookedLaunches: 'codexHookedLaunches', hooksHeard: 'codexHooksHeard', gatewayTokens: 'codexGatewayTokens', resumedById: 'codexResumedById',
-  refusedHookLogged: 'codexRefusedHookLogged', lastHookRollout: 'lastCodexHookRollout', askSessions: 'codexAskSessions', endingRuns: 'session-directory ending',
+  refusedHookLogged: 'codexRefusedHookLogged', lastHookRollout: 'lastCodexHookRollout', askSessions: 'codexAskSessions', endingRuns: 'session-directory awaitedEnd',
   folderSpellings: 'codexFolders', keptConversations: 'keptCodexConversations', contextRollouts: 'codexContextRollouts',
   uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'lastResumeTarget', indexedRuns: 'indexedRuns',
   notIndexedSessions: 'notIndexedSessions', claudeTranscripts: 'claudeTranscripts', claudeFolders: 'claudeFolders',
@@ -737,7 +737,7 @@ export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly 
   facts.agentRunFolders = runFolders().some((end) => end.sessionId === sessionId)
   facts.takenLeases = over(keys.leases, stores.takenCodexLeases)
   facts.windowClosersOnExit = keys.runs && keys.runs.length > 0 ? keys.runs.some((proc) => (processEndOf(proc)?.closer ?? null) !== null) : null
-  facts.endingRuns = endingRun(sessionId) !== null
+  facts.endingRuns = awaitedEndOf(sessionId) !== null
   facts.uncertainConversations = over(keys.conversations?.map((c) => c.toLowerCase()), stores.uncertainCodexConversations)
   facts.ptySessions = currentRun(sessionId) !== null
   const input = currentRun(sessionId)?.input

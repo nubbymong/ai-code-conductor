@@ -22,11 +22,16 @@
  * window closer that the exit did not run (no session's end armed: plan 1.5
  * H3) still closes at the grace, as before.
  *
+ * The walked exit also tells the session directory (runGone): the run's
+ * `ended` is true, and a run that is not its session's any more leaves its
+ * record's `ending`. The grace makes the run's `ended` false; the run stays
+ * ending until its exit is walked.
+ *
  * Names no provider. Imports the release table and the directory.
  */
 import type { IPty } from 'node-pty'
 import { walkGrace, walkProcessGone, type ProcessGoneCalls } from './release-table'
-import { awaitRunEnd, markRunGone, processEnd, runEndSettled, setRunFolder, type EndLease, type ProcessEnd, type Run } from './session-directory'
+import { awaitRunEnd, processEnd, runEndSettled, runGone, setRunFolder, settleRunEnded, type EndLease, type ProcessEnd, type Run } from './session-directory'
 
 /** A killed process's end is waited for this long when its exit is never
  *  reported (node-pty closes the pseudo-console, then kills its processes; on
@@ -68,19 +73,24 @@ function listen(end: ProcessEnd): void {
 function gracedWaiting(end: ProcessEnd): boolean { return end.closer !== null || end.leases.length > 0 || end.carry !== null }
 
 /** The process's exit: the head rows, the session's end point (when armed), the tail rows; then the grace is not needed,
- *  unless something with one still waits. */
+ *  unless something with one still waits; then the directory hears the run's exit. */
 function exited(end: ProcessEnd, exitCode: number): void {
   if (end.gone) return
   end.gone = true
   walkProcessGone(GONE_ROWS, (g) => { end.sessionExit?.(g.exitCode as number) }, { end, exitCode })
   if (end.grace && !gracedWaiting(end)) { clearTimeout(end.grace); end.grace = null }
-  if (end.run) markRunGone(end.run)
+  if (end.run) runGone(end.run)
 }
 
-/** The one grace timer: started by the first waiter with a grace; it walks the graced rows once. */
+/** The one grace timer: started by the first waiter with a grace; it walks the graced rows once, then the run's `ended`
+ *  is false when its exit was not walked first. */
 function armGrace(end: ProcessEnd): void {
   if (end.grace) return
-  const timer = setTimeout(() => { end.grace = null; walkGrace(GONE_ROWS, { end }) }, EXIT_GRACE_MS)
+  const timer = setTimeout(() => {
+    end.grace = null
+    walkGrace(GONE_ROWS, { end })
+    if (end.run) settleRunEnded(end.run, false)
+  }, EXIT_GRACE_MS)
   ;(timer as unknown as { unref?: () => void }).unref?.()
   end.grace = timer
 }
@@ -140,9 +150,9 @@ export function releaseLeaseWhenGone(proc: IPty, lease: EndLease): void {
   armGrace(end)
 }
 
-/** A killed run's end, for a carry to wait on (the run's `ended`): true at its exit, false at the grace, closing `close`
- *  (its not-indexed window) either way. The newest kill's is the one waited for. Settled at once (true) when no listener
- *  can be added. */
+/** A killed run's end, for a carry to wait on (its record's `awaitedEnd`, made at the kill): true at its exit, false at
+ *  the grace, closing `close` (its not-indexed window) either way. The newest kill's is the one waited for. Settled at
+ *  once (true) when no listener can be added. */
 export function awaitRunEnded(run: Run, close: (() => void) | null): void {
   const end = run.end
   let settleWith!: (reported: boolean) => void

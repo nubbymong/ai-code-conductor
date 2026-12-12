@@ -94,7 +94,7 @@ import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, 
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, endingRun, isCurrent, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, awaitedEndOf, isCurrent, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, EXIT_GRACE_MS, holdRunFolder, onQuitGone, releaseLeaseWhenGone } from './sessions/process-gone'
@@ -1073,11 +1073,11 @@ export function codexConversationHeldElsewhere(sessionId: string, uuid: string):
 // P3.6 (row 22; quality round 1): a Switch account carries the conversation
 // only once the session's previous Codex process has ended, so nothing it
 // writes after the copy is lost. A kill of a leased run arms the run-ended
-// settle (sessions/process-gone.ts, awaitRunEnded): the run's `ended` settles
-// true when its process reports its end, and false once the grace passed with
-// no end reported; from then on the run counts as over, as its lease does
-// (lines such a run writes later can be missed). A later kill of the session
-// is the one waited for (the session directory's `ending`).
+// settle (sessions/process-gone.ts, awaitRunEnded): the kill's awaited end
+// settles true when its process reports its end, and false once the grace
+// passed with no end reported; from then on the run counts as over, as its
+// lease does (lines such a run writes later can be missed). A later kill of
+// the session is the one waited for (the session directory's `awaitedEnd`).
 
 /** P3.6: true when this session has no Codex run still going: none live,
  *  and none killed whose end is awaited (the last one killed reported its
@@ -1087,7 +1087,7 @@ export function codexConversationHeldElsewhere(sessionId: string, uuid: string):
  *  first with no end reported. */
 export async function codexRunEnded(sessionId: string, timeoutMs: number): Promise<boolean> {
   if (codexLaunchLeases.has(sessionId)) return false
-  const ending = endingRun(sessionId)?.ended
+  const ending = awaitedEndOf(sessionId)?.ended
   if (!ending) return true
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs) })

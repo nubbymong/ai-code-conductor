@@ -224,6 +224,7 @@ vi.mock('../../../src/main/session-registry', async (importOriginal) => {
 const pm = await import('../../../src/main/pty-manager')
 const { spawnPty, killPty, killAllPty, gracefulExitPty, beginSpawnPreparation, isSessionWritable, endAgentRunsInFolder } = pm
 const { sessionStoresForTest } = await import('../../../src/main/sessions/launch-bindings')
+const { currentRun, session, endingRuns } = await import('../../../src/main/sessions/session-directory')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { composeProviders } = await import('../../../src/main/providers/compose')
 const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
@@ -540,7 +541,41 @@ async function settledWith<T>(p: Promise<T>): Promise<T | 'pending'> {
   return out
 }
 
-describe('what waits on a process\'s end with a grace or a bound is still reached (the review of S2.5.2)', () => {
+describe('what waits on a run\'s end stays until its exit (the review of S2.5.2)', () => {
+  it('a run that is no longer its session\'s process waits in its record\'s ending until its exit; the record goes after it', async () => {
+    for (const kind of ['terminal', 'Claude Code', 'second provider'] as KindName[]) {
+      for (const how of ['close', 'restart'] as const) {
+        const id = sid(`ending-${how}`)
+        const tab = await start(kind, id)
+        const run = currentRun(id)!
+        ipcKill(id, how === 'restart' ? 'restart' : undefined)
+        expect(endingRuns(id), `${kind} ${how}: killed, its exit not reported`).toEqual([run])
+        expect(run.phase).toBe('ending')
+        expect(await settledWith(run.ended), `${kind} ${how}`).toBe('pending')
+        tab.stand.exit(0)
+        expect(await settledWith(run.ended), `${kind} ${how}: its exit`).toBe(true)
+        expect(run.phase).toBe('ended')
+        expect(endingRuns(id), `${kind} ${how}`).toEqual([])
+        expect(session(id), `${kind} ${how}: the session ended and nothing of it is ending: the record went`).toBeUndefined()
+      }
+    }
+  })
+
+  it('a killed run whose exit is never reported: its ended is false at its grace, and it stays ending until its exit', async () => {
+    vi.useFakeTimers()
+    const id = sid('ending-grace')
+    const tab = await start('Claude Code', id)
+    const run = currentRun(id)!
+    ipcKill(id)
+    await vi.advanceTimersByTimeAsync(GRACE)
+    expect(await settledWith(run.ended)).toBe(false)
+    expect(endingRuns(id), 'a process still there is still ending').toEqual([run])
+    expect(session(id)).toBeDefined()
+    tab.stand.exit(0)
+    expect(endingRuns(id)).toEqual([])
+    expect(session(id)).toBeUndefined()
+  })
+
   it('a run adopted whose exit point was never armed (plan 1.5 H3), closed: its window still closes at the grace when its exit came first', async () => {
     vi.useFakeTimers()
     const id = sid('h3-closer')

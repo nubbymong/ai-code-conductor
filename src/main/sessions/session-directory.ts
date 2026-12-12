@@ -34,7 +34,9 @@
  * the window closer waiting on a killed run, and the end a carry waits for
  * (before them three stores of pty-manager.ts: the agent runs' folders, the
  * window closers on exit and the ending runs) are its fields, written by
- * sessions/process-gone.ts, which walks them when the process ends.
+ * sessions/process-gone.ts, which walks them when the process ends. A tab's
+ * record keeps the runs that are no longer its process and have not reported
+ * their exit (`ending`), and is kept while one is there.
  *
  * Not here yet (each comes with its own step of the plan): what a run
  * acquired (S2.9's acquire sites fill the session's and the tab's scopes), the
@@ -52,8 +54,9 @@ import type { Scope } from './release-table'
  *  killed, or replaced by a newer run of its tab with no kill (adoptRun; no
  *  spawn does that today, each opens with killPty); `ended` once its session
  *  ended with it, or once its process's exit was walked (process-gone.ts,
- *  markRunGone). A label for logs and for the steps that release by it;
- *  nothing decides on it yet. */
+ *  runGone; a run dropped after that is `ended` at once). A detached or an
+ *  ending run is in its record's `ending` until its exit is walked. A label
+ *  for logs and for the steps that release by it; nothing decides on it yet. */
 export type RunPhase = 'live' | 'detached' | 'ending' | 'ended'
 
 /** A run's input (plan S2.4), written by pty-manager.ts's writePty and its
@@ -134,10 +137,12 @@ export interface Run {
   /** Its logging run: null until bound after the adoption, and when the
    *  session is not logged. The session's end ends it. */
   logSup: RunLog | null
-  /** Set by a kill that leaves a carry something to wait for (the run-ended
-   *  settle): true once its process's exit is reported, false once the grace
-   *  passed first. Null otherwise. */
-  ended: Promise<boolean> | null
+  /** Its process's end, made at the adoption: true once its exit was
+   *  reported and walked (process-gone.ts, runGone), false once its grace
+   *  passed first (a killed run something waits on with a grace: its lease,
+   *  its not-indexed window, a carry). A run with no grace whose exit is
+   *  never reported never settles (plan 1.5 H2: S2.6). */
+  readonly ended: Promise<boolean>
   /** The window of the spawn that started it: its output and its exit go there. */
   readonly window: BrowserWindow
   /** The agent CLI it runs, or null for a plain shell (WP2: a provider
@@ -198,6 +203,13 @@ export interface PendingStart {
   readonly agent?: ProviderId | null
 }
 
+/** The end a carry waits for: the killed run, and its wait's end (made at
+ *  the kill: process-gone.ts awaitRunEnded). */
+export interface AwaitedEnd {
+  readonly run: Run
+  readonly ended: Promise<boolean>
+}
+
 /** One tab's record. */
 export interface SessionRecord {
   readonly id: string
@@ -218,10 +230,18 @@ export interface SessionRecord {
   /** The provider the tab's local launch (or take-over) started, until the
    *  first part of its teardown (the launch bindings' unbindLaunchProvider). */
   readonly launchProvider: ProviderId | null
-  /** The killed run whose end a carry waits for (its `ended`), the newest
-   *  such kill's, until that end settles (before it, the session's entry in
-   *  pty-manager.ts's ending runs). */
-  readonly ending: Run | null
+  /** The runs that are no longer the session's process and have not
+   *  reported their exit: killed or replaced (`ending`) and dropped after a
+   *  write or resize error (`detached`), put here by dropRun and adoptRun.
+   *  Each goes when its process's exit is walked (process-gone.ts, runGone),
+   *  not at its grace: a process still there is still ending (S2.6 decides
+   *  what its grace does). The record is kept while one is here. */
+  readonly ending: ReadonlySet<Run>
+  /** The killed run whose end a Switch account's carry waits for, the newest
+   *  such kill's (a kill that held an account lease), with that wait's own
+   *  end: true at its exit, false at its grace, made at the kill (before it,
+   *  the session's entry in pty-manager.ts's ending runs). Until it settles. */
+  readonly awaitedEnd: AwaitedEnd | null
   /** What the session holds until its end (the session-end rows let go of
    *  it), and what the tab holds until its close (closeTab). Opened with a
    *  run; nothing is held in them yet (S2.9's acquire sites add to them). */
@@ -233,7 +253,7 @@ export interface SessionRecord {
  *  start were first held in: the runs and the pending starts are listed in
  *  that order, as the two maps they replace iterated (a map keeps a key's
  *  place when it is set again, and puts it last when it was deleted first). */
-type Slots = { -readonly [K in keyof SessionRecord]: SessionRecord[K] } & { runOrder: number; startOrder: number }
+type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionRecord[K] } & { readonly ending: Set<Run>; runOrder: number; startOrder: number }
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
 const records = new Map<string, Slots>()
@@ -242,17 +262,18 @@ let clock = 0
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0 }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0 }
     records.set(id, r)
   }
   return r
 }
 
 /** A record that holds nothing goes, so the directory keeps no more than the
- *  stores it replaces did (a scope that holds nothing keeps nothing). A run
- *  of it keeps pointing at it, and is never current again (isCurrent). */
+ *  stores it replaces did (a scope that holds nothing keeps nothing), and a
+ *  run of it that is still ending (plan 2.1). A run of it keeps pointing at
+ *  it, and is never current again (isCurrent). */
 function settle(r: Slots): void {
-  if (r.live || r.starting || r.run || r.restartMark !== 0 || r.launchProvider || r.ending) return
+  if (r.live || r.starting || r.run || r.restartMark !== 0 || r.launchProvider || r.ending.size > 0 || r.awaitedEnd) return
   if ((r.sessionScope?.held().length ?? 0) > 0 || (r.tabScope?.held().length ?? 0) > 0) return
   if (records.get(r.id) === r) records.delete(r.id)
 }
@@ -322,6 +343,19 @@ function letGoOfInput(run: RunSlots): void {
   run.input.lastSubmit = null
 }
 
+/** Each run's `ended` settler, until it settled. */
+const endedSettlers = new WeakMap<Run, (reported: boolean) => void>()
+
+/** A run that is no longer its session's process is `phase` and goes into its
+ *  record's `ending` until its exit is walked; one whose exit was walked
+ *  already (no session's end armed for it: plan 1.5 H3) is `ended`. */
+function leave(r: Slots, run: RunSlots, phase: 'ending' | 'detached'): void {
+  letGoOfInput(run)
+  if (run.end.gone) { run.phase = 'ended'; return }
+  run.phase = phase
+  r.ending.add(run)
+}
+
 /** A spawned process becomes its session's (pty-manager.ts, at its one
  *  registration), with the launch line's hold when one is queued behind it.
  *  A run it replaces in place is `ending`, as a killed one, and lets go of
@@ -329,10 +363,13 @@ function letGoOfInput(run: RunSlots): void {
 export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' | 'agent' | 'appStartedCli' | 'signInProvider'>, launchPending = false): Run {
   const r = slots(id)
   const end = processEnd(fields.ptyProcess)
-  const run: RunSlots = { ...fields, session: r, end, logSup: null, ended: null, phase: 'live', input: { launchPending, pending: [], lastSubmit: null } }
+  let settleEnded!: (reported: boolean) => void
+  const ended = new Promise<boolean>((resolve) => { settleEnded = resolve })
+  const run: RunSlots = { ...fields, session: r, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null } }
+  endedSettlers.set(run, settleEnded)
   end.sessionId = id
   end.run = run
-  if (r.run) { (r.run as RunSlots).phase = 'ending'; letGoOfInput(r.run as RunSlots) }
+  if (r.run) leave(r, r.run as RunSlots, 'ending')
   else r.runOrder = ++clock
   r.run = run
   return run
@@ -340,12 +377,14 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
 
 /** The session's current run, if any, is its process no more (today's
  *  `ptySessions.delete(id)`): `ending` at a kill, `detached` after a write or
- *  resize error, `ended` at the session's end. It lets go of its input. */
+ *  resize error (both into `ending` until its exit is walked), `ended` at the
+ *  session's end (its exit is the one being walked). It lets go of its input. */
 export function dropRun(id: string, phase: Exclude<RunPhase, 'live'>): void {
   const r = records.get(id)
   if (!r?.run) return
-  ;(r.run as RunSlots).phase = phase
-  letGoOfInput(r.run as RunSlots)
+  const run = r.run as RunSlots
+  if (phase === 'ended') { run.phase = phase; letGoOfInput(run) }
+  else leave(r, run, phase)
   r.run = null
   settle(r)
 }
@@ -457,22 +496,36 @@ export function runFolders(): ProcessEnd[] { return [...folders] }
 
 /** A killed run's end is what a carry waits for now (the newest kill's). */
 export function awaitRunEnd(run: Run, ended: Promise<boolean>): void {
-  ;(run as RunSlots).ended = ended
-  ;(run.session as Slots).ending = run
+  ;(run.session as Slots).awaitedEnd = { run, ended }
 }
 /** That end settled: the record waits for it no more. */
 export function runEndSettled(run: Run): void {
   const r = run.session as Slots
-  if (r.ending !== run) return
-  r.ending = null
+  if (r.awaitedEnd?.run !== run) return
+  r.awaitedEnd = null
   settle(r)
 }
-/** The killed run whose end a carry waits for, if any. */
-export function endingRun(id: string): Run | null { return records.get(id)?.ending ?? null }
-/** Its process's exit was walked: a run that is not its session's any more
- *  is `ended`. */
-export function markRunGone(run: Run): void {
-  if (!isCurrent(run)) (run as RunSlots).phase = 'ended'
+/** The end a carry waits for, if any. */
+export function awaitedEndOf(id: string): AwaitedEnd | null { return records.get(id)?.awaitedEnd ?? null }
+/** The runs of the tab that are no longer its process and have not reported their exit. */
+export function endingRuns(id: string): Run[] { return [...(records.get(id)?.ending ?? [])] }
+/** Its process's exit was walked: the run's `ended` is true, a run that is
+ *  not its session's any more is `ended` and leaves `ending`, and the record
+ *  goes when nothing else holds it. */
+export function runGone(run: Run): void {
+  settleRunEnded(run, true)
+  const r = run.session as Slots
+  if (r.run === run) return
+  ;(run as RunSlots).phase = 'ended'
+  if (r.ending.delete(run)) settle(r)
+}
+/** The run's `ended` settles (once): true at its walked exit, false at its
+ *  grace (process-gone.ts). */
+export function settleRunEnded(run: Run, reported: boolean): void {
+  const settleEnded = endedSettlers.get(run)
+  if (!settleEnded) return
+  endedSettlers.delete(run)
+  settleEnded(reported)
 }
 
 /** The session's and the tab's scopes open with a run (pty-manager.ts, after
