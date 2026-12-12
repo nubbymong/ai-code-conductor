@@ -123,30 +123,3 @@ export function sessionCapabilities(session: CapabilitySource | null | undefined
     mainPaneIsShell: shellOnly,
   }
 }
-
-/** Plain words for where a target runs, for a menu or a list. Since
- *  2.1.3-beta.31 the main pane of an agent session is "the agent",
- *  whichever harness runs there. Command buttons v1 (ADR-040, PR 2):
- *  a machine is named by its given name (`machineName`), never by its
- *  address, and this computer is This computer. */
-export function describeTarget(caps: SessionCapabilities, target: CommandTarget, place?: CommandPlace): string {
-  // #86: the partner runs where the session runs; over SSH, on its machine.
-  if (target === 'partner') {
-    if (caps.runsOn('partner', place) === 'local') return caps.mainRunsOn === 'remote' ? 'the partner on This computer' : 'the partner'
-    return `the partner on ${machineOf(caps)}`
-  }
-  if (caps.mainPaneIsShell) return caps.mainRunsOn === 'remote' ? `this shell on ${machineOf(caps)}` : 'this shell'
-  return describeAgent(caps)
-}
-
-/** The agent in the main pane, in words that name no harness (since
- *  2.1.3-beta.31): "the agent", or "the agent on <machine>" on another
- *  machine. */
-export function describeAgent(caps: SessionCapabilities): string {
-  return caps.mainRunsOn === 'remote' ? `the agent on ${machineOf(caps)}` : 'the agent'
-}
-
-/** The session's machine by its given name, else the words for it. */
-function machineOf(caps: SessionCapabilities): string {
-  return caps.machineName ?? "the session's machine"
-}
