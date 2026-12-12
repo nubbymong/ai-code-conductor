@@ -31,7 +31,7 @@ Start picker on A (or the primary), not B.
   (`sessionDurability.loadNewest = seedConfigAccountsOnLoad(...)`), so the state session:load
   answers is handed to `seedConfigAccounts`, which fills each config that has no entry from its
   last saved tab (no SSH tab unless it is a helper tab with a valid device id) and keeps each
-  saved tab's own account in memory for that tab's first start.
+  saved This computer tab's own account in memory for that tab's first start.
 - Removals: a config gone from the saved list (`onConfigsSaved` now gets the list just saved;
   an empty or malformed list removes nothing), a profile whose delete succeeded, a registry
   account whose archive succeeded, and the config dialog's pick (the forget channel). Don't
@@ -57,8 +57,8 @@ Start picker on A (or the primary), not B.
   account a start names, and main's existing launch checks still decide (an inactive, archived
   or blocked account is refused there as before). The two launch calls in
   `src/main/ipc/pty-handlers.ts` and `src/main/remote-helper/index.ts` only note what was
-  launched (the config id, the provider, the account named, the tab's id and whether it is a
-  seed), after the launch is taken, inside a try.
+  launched (the config id, the provider, the account named and whether it is a seed; on This
+  computer also the tab's id), after the launch is taken, inside a try.
 - `src/main/ipc/config-handlers.ts`: the `onConfigsSaved` hook's type changes from
   `() => void` to `(configs: unknown[]) => void`, and it is handed the list just saved (already
   checked by `isValidConfigsPayload`); index.ts passes it to `forgetConfigsNotIn`. The save, its
@@ -97,9 +97,10 @@ Start picker on A (or the primary), not B.
 - MINOR 1 (an unbound registry provider's config whose default needs an acknowledgement is
   recorded on that default): kept as built, written into ADR-041 as decided exception 8;
   separating it needs a new spawn field (ADR-009) in files outside this phase: the owner's call.
-- MINOR 2: with Ask each time, a restored tab started on another account than its saved tab
-  named was taken as a seed. The seed keeps each saved tab's account in memory, both launch
-  calls pass the tab's id, and such a start writes as a choice.
+- MINOR 2: with Ask each time, a restored tab on This computer started on another account than
+  its saved tab named was taken as a seed. The seed keeps each saved This computer tab's account
+  in memory, `spawnSession` passes the tab's id, and such a start writes as a choice. This
+  computer only: see round 2.
 - MINOR 3: this list of ADR-009 surfaces and the seed sentence above, corrected.
 - NIT 1: `lastAccountForNow` (used only by a test) removed; the test reads `lastAccountFieldsNow`.
 - NIT 2: a push main sent before it took the dialog's forget no longer brings the dropped entry
@@ -108,6 +109,19 @@ Start picker on A (or the primary), not B.
   (the switch on, or a provider that runs there through the helper only), so a config on the
   usual SSH path is not labelled with an account it does not run on.
 - NIT 4: ADR-041 says why the record wins over a registry provider config's stored account.
+
+### Review round 2 (independent Opus recheck: 1 MAJOR; handled)
+
+- MAJOR: round 1's MINOR 2 rule also reached machines, because the helper's call passed the
+  tab's id too. A tab on a machine never gets the Start picker (`shouldGateAccountChoice` is
+  false for SSH), so there a first start on another account than its saved tab named is not a
+  choice: it is the Machines page's re-attach of a kept session, which reuses the tab's id and
+  is built with the config's own stored account. After Switch account to B and Don't open, that
+  re-attach wrote the config's old account A over B. Now the helper's call passes no tab id, and
+  the seed keeps a saved tab's account for This computer tabs only, so the rule cannot reach a
+  machine either way. A Switch account on a kept tab still writes (round 1's MAJOR 1 rule). Two
+  regression tests, both red at the round 1 tip: the helper re-attach in
+  `config-accounts-machine.test.ts`, and the record's own rule in `config-accounts.test.ts`.
 
 ### Open
 

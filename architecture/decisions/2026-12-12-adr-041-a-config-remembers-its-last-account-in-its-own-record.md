@@ -45,11 +45,15 @@ cleaned up with the tabs, so it cannot carry the answer either.
    that is a marked tab's first start this run (no path recorded for it yet);
    a later start of the same kept tab, a Restart or the restart of a Switch
    account, is a start like any other, because the tab keeps its path and
-   its mark across a restart. A restored tab's first start that names another
-   account than its saved tab named was chosen at that start (the Start
-   picker of Ask each time): it writes as a choice. A saved tab that named no
-   account (it ran on the primary) has nothing to compare, so its first start
-   stays a seed.
+   its mark across a restart. On This computer, a restored tab's first start
+   that names another account than its saved tab named was chosen at that
+   start (the Start picker of Ask each time): it writes as a choice. A saved
+   tab that named no account (it ran on the primary) has nothing to compare,
+   so its first start stays a seed. On a machine that rule does not apply: a
+   tab there never gets the Start picker, so a first start on another account
+   than its saved tab named is the Machines page's re-attach of a kept
+   session, built with the config's own stored account. It stays a seed, so a
+   re-attach after Don't open never undoes a Switch account.
 4. **Read for fresh starts only.** A restored tab keeps its own saved account,
    and a reattach keeps its session's. A fresh start of a config
    (`buildLaunchSession` with no reused id) takes the recorded account first,
