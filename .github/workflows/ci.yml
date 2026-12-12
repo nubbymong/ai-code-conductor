@@ -5074,15 +5074,106 @@ jobs:
       # rounds each scenario passed, and each scenario no round runs yet.
       # PowerShell 7 rather than bash: a bash step puts Git's own ssh first
       # on PATH, and the legs are about the system's OpenSSH client.
+      #
+      # Watched (beta.36): on 10 and 12 Dec the hosted runner lost contact with
+      # the server four times in this step, two legs each, and each time no job
+      # log was kept. The step takes 5 to 10 min when well, so it ends at 20
+      # min while the runner still lives and its log is kept. A watcher, a
+      # second PowerShell 7 started at the step's start, prints one block each
+      # 60 s: the memory in use, the CPU load, the 10 processes that used the
+      # most CPU since the last block and the 10 with the largest working set
+      # (name, id, parent id, CPU seconds, MB), and how many of each process
+      # the file starts are running. It ends with the step (a stop file, the
+      # step's PowerShell gone, or 1230 s at most). Its own failure never
+      # changes the step's result, which is the live file's exit code as before.
       - name: Run the Windows host live file
         if: ${{ !cancelled() }}
         shell: pwsh
+        timeout-minutes: 20
         env:
           REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/windows-hosts.json
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
           REMOTE_HELPER_BIN: helper/target/debug/aicc-helper.exe
           REMOTE_HELPER_FAKE_CLI_DIR: C:\aicc-e2e\bin
-        run: npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host.json"
+        run: |
+          $watchDir = Join-Path $env:RUNNER_TEMP 'host-live-watch'
+          $watchScript = Join-Path $watchDir 'watch.ps1'
+          $watchStop = Join-Path $watchDir 'stop'
+          $watcher = $null
+          try {
+            New-Item -ItemType Directory -Force -Path $watchDir | Out-Null
+            Remove-Item -LiteralPath $watchStop -Force -ErrorAction SilentlyContinue
+            Set-Content -LiteralPath $watchScript -Encoding utf8 -Value @'
+          param([int]$ParentId, [long]$ParentStart, [string]$StopFile, [int]$CapSeconds)
+          $ErrorActionPreference = 'Continue'
+          $counted = @('powershell', 'pwsh', 'node', 'ssh', 'sshd', 'sshd-session', 'conhost', 'cmd', 'bash', 'aicc-helper', 'claude')
+          $began = Get-Date
+          $script:lastCpu = @{}
+          $script:lastAt = $began
+          function Out-Line([string]$s) { [Console]::Out.WriteLine($s); [Console]::Out.Flush() }
+          function Write-Block([string]$why) {
+            try {
+              $now = Get-Date
+              $interval = [int]($now - $script:lastAt).TotalSeconds
+              $parentOf = @{}
+              try { foreach ($w in (Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId -OperationTimeoutSec 20)) { $parentOf[[int]$w.ProcessId] = [int]$w.ParentProcessId } } catch { }
+              $rows = [System.Collections.Generic.List[object]]::new()
+              $cpuNow = @{}
+              foreach ($p in (Get-Process)) {
+                $cpu = 0.0
+                try { $cpu = [double]$p.TotalProcessorTime.TotalSeconds } catch { }
+                $key = '{0}|{1}' -f $p.Id, $p.ProcessName
+                $cpuNow[$key] = $cpu
+                $d = if ($script:lastCpu.ContainsKey($key)) { $cpu - $script:lastCpu[$key] } else { $cpu }
+                $ppid = if ($parentOf.ContainsKey($p.Id)) { $parentOf[$p.Id] } else { '?' }
+                $rows.Add([pscustomobject]@{ Name = $p.ProcessName; Id = $p.Id; Parent = $ppid; Cpu = $cpu; Delta = $d; Mb = [math]::Round($p.WorkingSet64 / 1MB) })
+              }
+              $mem = 'mem ?'
+              try {
+                $os = Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec 20
+                $tot = $os.TotalVisibleMemorySize / 1MB; $used = $tot - $os.FreePhysicalMemory / 1MB
+                $ctot = $os.TotalVirtualMemorySize / 1MB; $cused = $ctot - $os.FreeVirtualMemory / 1MB
+                $mem = 'mem {0:N1}/{1:N1} GB used ({2:N0}%), commit {3:N1}/{4:N1} GB' -f $used, $tot, (100 * $used / $tot), $cused, $ctot
+              } catch { }
+              $load = '?'
+              try { $load = '{0:N0}%' -f (Get-CimInstance -ClassName Win32_Processor -OperationTimeoutSec 20 | Measure-Object -Property LoadPercentage -Average).Average } catch { }
+              $byName = @{}
+              foreach ($r in $rows) { $byName[$r.Name] = 1 + [int]$byName[$r.Name] }
+              $counts = ($counted | ForEach-Object { '{0}={1}' -f $_, [int]$byName[$_] }) -join ' '
+              $fmt = { '{0}({1}<{2}) {3:F1}s/{4:F0}s {5}MB' -f $_.Name, $_.Id, $_.Parent, $_.Delta, $_.Cpu, $_.Mb }
+              $topCpu = ($rows | Sort-Object -Property Delta -Descending | Select-Object -First 10 | ForEach-Object $fmt) -join ' | '
+              $topMem = ($rows | Sort-Object -Property Mb -Descending | Select-Object -First 10 | ForEach-Object $fmt) -join ' | '
+              Out-Line ('[watch +{0}s {1}] {2}, cpu {3}, {4} processes' -f [int]($now - $began).TotalSeconds, $why, $mem, $load, $rows.Count)
+              Out-Line ('[watch] count {0}' -f $counts)
+              Out-Line ('[watch] top cpu in the last {0}s, name(id<parent) s in it/s in all MB: {1}' -f $interval, $topCpu)
+              Out-Line ('[watch] top working set, name(id<parent) s in the last {0}s/s in all MB: {1}' -f $interval, $topMem)
+              $script:lastCpu = $cpuNow
+              $script:lastAt = $now
+            } catch { Out-Line ('[watch] a block failed: {0}' -f $_.Exception.Message) }
+          }
+          Out-Line ('[watch] every 60 s until the step ends (its PowerShell {0}) or {1} s' -f $ParentId, $CapSeconds)
+          Write-Block 'start'
+          while (((Get-Date) - $began).TotalSeconds -lt $CapSeconds) {
+            Start-Sleep -Seconds 5
+            if (Test-Path -LiteralPath $StopFile) { Write-Block 'end'; return }
+            $parent = Get-Process -Id $ParentId -ErrorAction SilentlyContinue
+            $gone = $null -eq $parent
+            if (-not $gone) { try { $gone = $parent.StartTime.Ticks -ne $ParentStart } catch { } }
+            if ($gone) { Out-Line '[watch] the step has ended; the watcher ends'; return }
+            if (((Get-Date) - $script:lastAt).TotalSeconds -ge 60) { Write-Block 'tick' }
+          }
+          Out-Line ('[watch] {0} s reached; the watcher ends' -f $CapSeconds)
+          '@
+            $me = Get-Process -Id $PID
+            $watcher = Start-Process -FilePath $me.Path -NoNewWindow -PassThru -ArgumentList @('-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "`"$watchScript`"", $PID, $me.StartTime.Ticks, "`"$watchStop`"", 1230)
+          } catch { Write-Host "::warning::the step's watcher did not start: $($_.Exception.Message)" }
+          npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host.json"
+          $code = $LASTEXITCODE
+          try {
+            New-Item -ItemType File -Force -Path $watchStop | Out-Null
+            if ($watcher -and -not $watcher.WaitForExit(30000)) { Stop-Process -Id $watcher.Id -Force -ErrorAction SilentlyContinue }
+          } catch { Write-Host "::warning::the step's watcher did not stop cleanly: $($_.Exception.Message)" }
+          exit $code
 
       - name: Fail the Windows host live file when no test ran, or one did not pass
         if: ${{ !cancelled() }}
