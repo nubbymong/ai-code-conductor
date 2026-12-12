@@ -16,7 +16,7 @@ import { isHomeOrAncestor } from '../../path-utils'
 import { emitSessionOutput, type SessionOutputRoute } from '../../session-output'
 import { designatedWorktreeDir } from '../../canvas/canvas-worktree'
 import { getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl, removeLocalSessionStatusUrl, noteKeptLaunchStatusLine } from '../../hooks/per-session-settings'
-import { captureClaudeAccount, clearClaudeAccount, getClaudeProfileId, getWatchedProfileId, pushAccountIdentity, startWatchingAccountIdentity, stopWatchingAccountIdentity } from '../../claude-account-identity'
+import { captureClaudeAccount, forgetClaudeAccountCapture, getClaudeProfileId, getWatchedProfileId, pushAccountIdentity, startWatchingAccountIdentity, stopWatchingAccountIdentity } from '../../claude-account-identity'
 import { backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal } from '../../account-profiles'
 import { takeKey } from '../../sessions/session-directory'
 import { registerCodexReviewSession, getConductorMcpPort } from '../../conductor-mcp-server'
@@ -49,8 +49,9 @@ function bindClaudeLaunch(binding: ClaudeLaunchBinding): void {
   // resolved, so identity comes from the default account in that case.
   // S2.6 H1: each claimed for this run before it is taken (a key), so an older
   // run's end leaves it, and this run's process gone with the tab going on as
-  // another kind lets go of it.
-  takeKey(sessionId, 'accountCapture', () => captureClaudeAccount(sessionId, resolvedProfileId), () => clearClaudeAccount(sessionId))
+  // another kind lets go of it: of the capture only what it took (the account
+  // mark a newer run of the tab on another machine notes is that run's).
+  takeKey(sessionId, 'accountCapture', () => captureClaudeAccount(sessionId, resolvedProfileId), () => forgetClaudeAccountCapture(sessionId))
   pushAccountIdentity(sessionId)
   // Watch for a mid-session account change (user runs /login in the terminal
   // without a respawn), so the strip/card/statusline follow the new account.

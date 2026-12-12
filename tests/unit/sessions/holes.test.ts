@@ -170,11 +170,19 @@ vi.mock('../../../src/main/hooks/per-session-settings', () => ({
   removeLocalSessionSettings: () => h.fx('removeLocalSessionSettings'), removeLocalSessionMcpConfig: () => h.fx('removeLocalSessionMcpConfig'),
   removeLocalSessionStatusUrl: () => h.fx('removeLocalSessionStatusUrl'),
 }))
-vi.mock('../../../src/main/claude-account-identity', () => ({
-  captureClaudeAccount: () => {}, clearClaudeAccount: () => h.fx('clearClaudeAccount'), getAccountIdentity: () => null, pushAccountIdentity: () => {},
-  startWatchingAccountIdentity: () => {}, stopWatchingAccountIdentity: (id: string) => { h.watched.delete(id); h.fx('stopWatchingAccountIdentity') },
-  getWatchedProfileId: (id: string) => h.watched.get(id),
-}))
+// The account maps are the real module's (the account mark a run on another machine notes is read through its door);
+// what reads a profile's files or starts a watch is a stand-in.
+vi.mock('../../../src/main/claude-account-identity', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/claude-account-identity')>()
+  return {
+    ...real,
+    captureClaudeAccount: () => {}, getAccountIdentity: () => null, pushAccountIdentity: () => {},
+    clearClaudeAccount: (id: string) => { h.fx('clearClaudeAccount'); real.clearClaudeAccount(id) },
+    forgetClaudeAccountCapture: (id: string) => { h.fx('forgetClaudeAccountCapture'); real.forgetClaudeAccountCapture(id) },
+    startWatchingAccountIdentity: () => {}, stopWatchingAccountIdentity: (id: string) => { h.watched.delete(id); h.fx('stopWatchingAccountIdentity') },
+    getWatchedProfileId: (id: string) => h.watched.get(id),
+  }
+})
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({
   getPtyIntegrityMonitor: () => new Proxy({}, { get: (_t, k) => (k === 'then' ? undefined : () => { if (k === 'resetSession' || k === 'endSession') h.fx(String(k)) }) }),
 }))
@@ -224,6 +232,7 @@ const { effortHeldForTest, _emitForTest: emitEffort } = await import('../../../s
 const { captureSlotHeldForTest, claimCaptureSlot } = await import('../../../src/main/canvas/canvas-evidence')
 const processGoneModule = await import('../../../src/main/sessions/process-gone')
 const { rememberSessionName, getRememberedName } = await import('../../../src/main/logging/session-name-sidecar')
+const { noteRemoteSessionProfile, remoteSessionsOnProfile } = await import('../../../src/main/claude-account-identity')
 const { noteSessionSpawnForCanvas, canvasCwdForSession } = await import('../../../src/main/canvas/canvas-session-link')
 const reviewUsage = await import(/* @vite-ignore */ `../../../src/main/${PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)}-review-usage`) as Record<string, (...a: unknown[]) => unknown>
 
@@ -271,6 +280,8 @@ const KINDS = {
   terminal: () => ({ cwd: project, shellOnly: true, plainTerminal: true }),
 } as const
 type Kind = keyof typeof KINDS
+/** A legacy SSH tab (node-pty runs ssh). */
+const SSH = { username: 'dev', host: 'box.example.com', port: 2222, remotePath: '~' }
 async function start(id: string, kind: Kind = 'agent'): Promise<StandIn> {
   h.settings = { loggingEnabled: true }
   spawnPty(win, id, KINDS[kind]() as never)
@@ -558,7 +569,7 @@ describe('H2: a killed process whose exit is never reported: the session ends at
 describe('H1: an older run whose process is gone lets go of the keys still its own; a newer run\'s stay', () => {
   /** What the five keys' releases call, as the journal names them. */
   const KEYED = ['fx binderEndRun', 'fx gatewayUnregister', 'fx removeLocalSessionSettings', 'fx removeLocalSessionMcpConfig', 'fx removeLocalSessionStatusUrl',
-    'fx clearClaudeAccount', 'fx stopWatchingAccountIdentity']
+    'fx clearClaudeAccount', 'fx forgetClaudeAccountCapture', 'fx stopWatchingAccountIdentity']
   const keyed = (from: number): string[] => h.journal.slice(from).filter((l) => KEYED.includes(l) || l.startsWith('fx backupProfileHomeToCanonical') || l === 'fx syncPrimaryCredentialsWithGlobal')
   const exitsOf = (id: string): unknown[] => h.sent.filter(([ch]) => ch === `pty:exit:${id}`)
 
@@ -582,7 +593,7 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
     old.exit(0)
     expect(keyed(from), 'the binder\'s run, the token, the three files, the account capture, the watch (with its backup and sync)').toEqual([
       'fx binderEndRun', 'fx gatewayUnregister', 'fx removeLocalSessionSettings', 'fx removeLocalSessionMcpConfig', 'fx removeLocalSessionStatusUrl',
-      'fx clearClaudeAccount', 'fx stopWatchingAccountIdentity', `fx backupProfileHomeToCanonical profile-${id}`, 'fx syncPrimaryCredentialsWithGlobal',
+      'fx forgetClaudeAccountCapture', 'fx stopWatchingAccountIdentity', `fx backupProfileHomeToCanonical profile-${id}`, 'fx syncPrimaryCredentialsWithGlobal',
     ])
     expect(exitsOf(id), 'still stale: the tab is told nothing').toEqual([])
     expect(isPtySessionLive(id), 'the session goes on').toBe(true)
@@ -608,6 +619,24 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
     expect(canvasCwdForSession(id), 'the canvas link stays').toBeDefined()
   })
 
+  it('a Restart to a tab on another machine (legacy SSH), its old exit stale: the account mark the newer run noted stays', async () => {
+    const id = sid('h1-remote')
+    const old = await start(id)
+    killPty(id, { reason: 'restart' })
+    spawnPty(win, id, { ssh: SSH } as never)
+    await started(id)
+    // Its status line names the account it is signed in as, one this computer holds (account-usage.ts, through the
+    // identity module's own door).
+    noteRemoteSessionProfile(id, 'profile-remote')
+    const from = h.journal.length
+    old.exit(0)
+    expect(remoteSessionsOnProfile('profile-remote'), 'the newer run\'s account mark stays').toEqual([id])
+    expect(keyed(from), 'the old run\'s capture goes, and only what it took').toContain('fx forgetClaudeAccountCapture')
+    // The session's own end, later, lets go of it with the rest.
+    h.runs[h.runs.length - 1].exit(0)
+    expect(remoteSessionsOnProfile('profile-remote'), 'gone at the session\'s end').toEqual([])
+  })
+
   it('a Restart to another kind whose old exit parks on a start that then lands: the old run\'s keys go when it lands', async () => {
     const id = sid('h1-parked')
     const old = await start(id)
@@ -620,7 +649,7 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
     const released = keyed(from)
     expect(released.slice(released.indexOf('fx binderEndRun')), 'let go of as the start lands').toEqual([
       'fx binderEndRun', 'fx gatewayUnregister', 'fx removeLocalSessionSettings', 'fx removeLocalSessionMcpConfig', 'fx removeLocalSessionStatusUrl',
-      'fx clearClaudeAccount', 'fx stopWatchingAccountIdentity', `fx backupProfileHomeToCanonical profile-${id}`, 'fx syncPrimaryCredentialsWithGlobal',
+      'fx forgetClaudeAccountCapture', 'fx stopWatchingAccountIdentity', `fx backupProfileHomeToCanonical profile-${id}`, 'fx syncPrimaryCredentialsWithGlobal',
     ])
     expect(exitsOf(id)).toEqual([])
   })
@@ -635,7 +664,7 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
     expect(from, 'the old exit came inside the new run\'s write').toBeGreaterThanOrEqual(0)
     const during = h.journal.slice(from, h.journal.indexOf('fx writeLocalSessionSettings', from))
     expect(during, 'the old run\'s end ran (no newer run was adopted yet)').toContain('fx pty:exit 0')
-    expect(during.filter((l) => /removeLocalSession|clearClaudeAccount|stopWatchingAccountIdentity/.test(l)), 'the files and the account the new run claimed stay').toEqual([])
+    expect(during.filter((l) => /removeLocalSession|clearClaudeAccount|forgetClaudeAccountCapture|stopWatchingAccountIdentity/.test(l)), 'the files and the account the new run claimed stay').toEqual([])
   })
 
   it('the doors first: files an update keeps are not a run\'s to remove, even when the key is still its own', async () => {
@@ -647,6 +676,6 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
     const from = h.journal.length
     old.exit(0)
     expect(keyed(from).filter((l) => l.includes('removeLocalSession')), 'the update keeps the files').toEqual([])
-    expect(keyed(from), 'the other keys go').toContain('fx clearClaudeAccount')
+    expect(keyed(from), 'the other keys go').toContain('fx forgetClaudeAccountCapture')
   })
 })
