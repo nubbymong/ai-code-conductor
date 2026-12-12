@@ -210,6 +210,39 @@
  * from the file to its path. Each picture test now ends at its own Enter,
  * within OVERLAY_MS: about four and a half times that 2.2 s, not ten, and not
  * raised.
+ * D1's FIRST POWERSHELL (2.1.3-beta.36, lane SNAPD1). D1 failed in 3 of 27
+ * runs on image windows-2025-vs2026 20261207.335.1 (48847597876, 48849160117,
+ * 48943198704): D1's 30 s wait ended before the stand-in started, the tab's
+ * PowerShell showing its banner only (two runs) or its prompt at 29.2 s (one),
+ * spawn to prompt 24.2 s or more where the 24 passes took a median of 1.1 s.
+ * In all 3 the app's own read of the user's PowerShell profile (login-env.ts,
+ * bound 10 s) ran out its bound; in none of 10 sampled passes. D1 is the
+ * job's first app, and nothing before the spec runs Windows PowerShell 5.1,
+ * so the app's own PowerShells (the scripts folders' check, the profile read
+ * and the tab's shell) were the first on a fresh VM, started together, on the
+ * empty module analysis cache coldPowerShellEnv gives them (the runner image
+ * warms that cache for its own account only). The launch is late, not lost:
+ * the app types the line once, 300 ms after the spawn, and PowerShell runs it
+ * when its prompt arrives (the unit test pty-powershell-late-prompt.test.ts
+ * pins one write, no retry, no kill). So the first beforeAll of part one runs
+ * Windows PowerShell 5.1 twice before the app starts, in the runner's own
+ * environment (no coldPowerShellEnv): `exit 0` with no profile, then
+ * `exit 0` with the profile loaded. Each run's time, exit status and signal,
+ * and the error code of a run that timed out (ETIMEDOUT) or could not be
+ * started (ENOENT, say), are kept in readings.psWarmMs and said in the log, so
+ * a warm-up that failed is not read as a slow or a fast one. The app still
+ * starts on its empty module analysis cache, so the bare-cmdlet guard above
+ * is still tested; what the warm-up takes out is the first PowerShell of a
+ * fresh VM, which a user's computer has long passed. No timeout is raised:
+ * LAUNCH_MS and TAB_MS are as they were, and the warm-up has a bound of its
+ * own (two runs, each at powershell()'s bound), in its own hook. Since lane
+ * SNAPD1 the app also skips the profile read at start where no start would
+ * use it, as for the npm claude.cmd stand-in here (profile-read-at-start.ts):
+ * D1's first app starts the scripts folders' check and the tab's shell only,
+ * not the profile read, and its '[login-env]' evidence line is expected to
+ * read "the PowerShell profile is not read at start", not a timeout. The
+ * launch evidence keeps the profile read's '[login-env]' lines
+ * (helpers/launch-evidence.ts), so a red D1 shows what that read did.
  * The readings go to the log and to $SNAP_E2E_OUT/readings.json. Whatever D1
  * answers, part one also keeps main's lines about the first tab's start
  * (aicc_planning#513): $SNAP_E2E_OUT/part1-main-lines.json, its console lines
@@ -317,7 +350,7 @@
  * begins to wait for the turn, once main has logged the paste sent.
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { execFile, spawn, spawnSync } from 'child_process'
+import { execFile, spawn, spawnSync, type SpawnSyncReturns } from 'child_process'
 import fs from 'fs'
 import { createRequire } from 'module'
 import path from 'path'
@@ -351,6 +384,8 @@ const CANCEL_MS = 5_000
 const PRESS_TEST_MS = 30_000
 /** The engine's own bound on the helper (helper-capture.ts HELPER_CAPTURE_BOUND_MS). */
 const HELPER_BOUND_MS = 2_000
+/** One run of powershell() below at the most, and the warm-up's two runs of it (the hook bounds itself at twice this, and a little over). */
+const POWERSHELL_RUN_BOUND_MS = 60_000
 
 const readings: Record<string, unknown> = {
   pressMs: [] as number[], helperMs: [] as number[], overlayMs: [] as number[], overlayReadyMs: [] as number[],
@@ -1104,6 +1139,42 @@ test.describe('Snap on Windows', () => {
   test.describe.configure({ mode: 'serial' })
   test.skip(process.platform !== 'win32', 'Snap on Windows: the runner is Windows')
   test.skip(!HELPER, 'the snap-e2e job only (ci.yml): it needs SNAP_E2E_HELPER, the helper that job built')
+
+  // D1's first PowerShell (see the header): Windows PowerShell 5.1, run twice in
+  // the runner's own environment before the app starts, so the app's own
+  // PowerShells are not the first to run on a fresh VM. Its own hook, with a
+  // bound of its own: the start hook below keeps LAUNCH_MS + 10 s. It records
+  // each run's time with how it ended (exit status and signal, and the error
+  // code of a run that timed out or could not be started: spawnSync throws for
+  // neither), says a timeout or a failure to start as such, and never fails
+  // the group.
+  test.beforeAll(() => {
+    test.setTimeout(2 * POWERSHELL_RUN_BOUND_MS + 10_000)
+    fs.mkdirSync(OUT, { recursive: true })
+    type WarmRun = { ms: number; status: number | null; signal: string | null; error?: string; out?: string }
+    const run = (profile: boolean): WarmRun => {
+      const t0 = performance.now()
+      const r = powershellRun('exit 0', { profile, runnerEnv: true })
+      const ms = Math.round(performance.now() - t0)
+      const error = r.error ? ((r.error as NodeJS.ErrnoException).code ?? r.error.message) : undefined
+      const out = powershellOutput(r).slice(0, 200)
+      return { ms, status: r.status, signal: r.signal, ...(error ? { error } : {}), ...(out ? { out } : {}) }
+    }
+    const said = (w: WarmRun, what: string): string => {
+      if (w.error === 'ETIMEDOUT') return `${what}: TIMED OUT at its ${POWERSHELL_RUN_BOUND_MS / 1000} s bound (${w.ms} ms, signal ${w.signal ?? 'none'})`
+      if (w.error) return `${what}: COULD NOT BE RUN (${w.error}) after ${w.ms} ms`
+      return `${what}: ${w.ms} ms, ${w.status === null ? `ended by signal ${w.signal ?? 'none'}` : `exit ${w.status}`}${w.status === 0 ? '' : ' (NOT a clean exit)'}${w.out ? `, output ${JSON.stringify(w.out)}` : ''}`
+    }
+    try {
+      const noProfile = run(false)
+      const withProfile = run(true)
+      readings.psWarmMs = { noProfile, withProfile }
+      console.log(`[snap-e2e] Windows PowerShell 5.1 warm-up in the runner's own environment: ${said(noProfile, 'no profile')}; ${said(withProfile, 'with the profile')}`)
+    } catch (e) {
+      readings.psWarmMs = { error: e instanceof Error ? e.message : String(e) }
+      console.log(`[snap-e2e] Windows PowerShell 5.1 warm-up failed: ${(readings.psWarmMs as { error: string }).error}`)
+    }
+  })
 
   test.beforeAll(async () => {
     test.setTimeout(LAUNCH_MS + 10_000)
@@ -2003,14 +2074,32 @@ function cpuSampler(name: string): () => void {
 }
 
 /** Run a PowerShell script (Windows PowerShell 5.1, -Sta) with a minimal
- *  environment; answers its output. */
-function powershell(script: string): string {
+ *  environment; answers spawnSync's outcome whole: a run that timed out
+ *  (error ETIMEDOUT) or could not be started (ENOENT, say) does not throw, so
+ *  a caller that must tell those from a slow or a fast run reads its status,
+ *  signal and error here (the warm-up before the app starts). `profile`: with
+ *  the profile files, as the app's own Windows PowerShells run (no
+ *  -NoProfile). `runnerEnv`: in the runner's own environment, whole
+ *  (process.env itself, not a spread of it: e2e-isolated-env.test.ts bans the
+ *  spread, for Electron launches), rather than the minimal one: the warm-up,
+ *  which sets no PSModuleAnalysisCachePath. */
+function powershellRun(script: string, opts: { profile?: boolean; runnerEnv?: boolean } = {}): SpawnSyncReturns<string> {
   const temp = path.join(PASTE_OUT, 'ps-temp')
   fs.mkdirSync(temp, { recursive: true })
-  const r = spawnSync(path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Sta', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
-    encoding: 'utf8', timeout: 60_000, windowsHide: true, env: minimalEnv({ TEMP: temp, TMP: temp, PSModulePath: path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules') }),
+  return spawnSync(path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), [...(opts.profile ? [] : ['-NoProfile']), '-NonInteractive', '-Sta', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+    encoding: 'utf8', timeout: POWERSHELL_RUN_BOUND_MS, windowsHide: true,
+    env: opts.runnerEnv ? process.env : minimalEnv({ TEMP: temp, TMP: temp, PSModulePath: path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules') }),
   })
+}
+
+/** What a run of powershellRun printed: its output, then its errors. */
+function powershellOutput(r: SpawnSyncReturns<string>): string {
   return `${r.stdout ?? ''}${r.stderr ? ` [stderr] ${r.stderr}` : ''}`.trim()
+}
+
+/** Run a PowerShell script as powershellRun does; answers its output. */
+function powershell(script: string, opts: { profile?: boolean; runnerEnv?: boolean } = {}): string {
+  return powershellOutput(powershellRun(script, opts))
 }
 
 /** PW2's Win32 reading of the clipboard: its formats, and what GetImage reads. */

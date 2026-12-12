@@ -93,10 +93,12 @@ describe('which of main\'s lines are kept: the launch path only', () => {
     // The work inside hardenSpawnFoldersAhead's hold writes under these, not
     // under '[spawn]': ensureCanvasPluginOffThread catches its own failure.
     for (const p of ['[canvas-plugin]', '[acl]']) expect(LAUNCH_PATH_PREFIXES).toContain(p)
+    // The PowerShell profile read the app starts at its launch (login-env.ts): its outcome is what a red D1 needs to see.
+    expect(LAUNCH_PATH_PREFIXES).toContain('[login-env]')
   })
 
   it('leaves out every other line, a prefix that only starts like one included', () => {
-    for (const m of ['[snap] new engine: cancelled; the helper took 12 ms', '[canvas] served', '[pty-integrity] x', '[ptyx] x', 'pty] x', ' [pty] indented', '[main] createWindow failed', '', 'Error: boom', '[canvas-plugins] x', '[aclx] x', '[canvas-plug] x']) {
+    for (const m of ['[snap] new engine: cancelled; the helper took 12 ms', '[canvas] served', '[pty-integrity] x', '[ptyx] x', 'pty] x', ' [pty] indented', '[main] createWindow failed', '', 'Error: boom', '[canvas-plugins] x', '[aclx] x', '[canvas-plug] x', '[login-envs] x', '[login-en] x']) {
       expect(isLaunchPathMessage(m), m).toBe(false)
     }
   })
@@ -155,6 +157,16 @@ describe('main\'s console lines: kept with the time the test saw them, scrubbed'
       { at: 2, line: "[canvas-plugin] could not materialize the canvas plugin: Error: EPERM: operation not permitted, mkdir '<home>\\x'" },
       { at: 3, line: "[acl] folders were not narrowed to you alone: whoami.exe did not say which account the app runs as, so no folder's rights were changed" },
     ])
+  })
+
+  it('keeps the PowerShell profile read\'s lines: [login-env], so a red D1 shows whether the read ran, timed out or was not started', () => {
+    const lines = [
+      '[login-env] the PowerShell profile could not be read in 10 seconds; a Claude Code tab starts through PowerShell until it is',
+      '[login-env] the PowerShell profile changes 3 variables',
+      '[login-env] no PowerShell profile file: a Claude Code tab starts with no profile difference',
+    ]
+    const kept = launchPathMainLines([...lines.map((text, i) => ({ at: i + 1, text })), { at: 9, text: '[login-envx] not ours' }], SCRUB)
+    expect(kept).toEqual(lines.map((line, i) => ({ at: i + 1, line })))
   })
 
   it('keeps what a reader needs: prefixes, session ids, the stand-in by name, the times in ms', () => {
