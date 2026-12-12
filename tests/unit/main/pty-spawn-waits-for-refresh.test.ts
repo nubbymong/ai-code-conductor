@@ -389,7 +389,7 @@ async function switchedOntoMidRefresh(sid: string, q: string): Promise<{ fetchin
 }
 const exits = (sid: string) => sent.filter(([ch]) => ch === `pty:exit:${sid}`)
 
-describe('quality round 3: a superseding spawn carries the handed-over teardown; a failed re-entry ends only a PTY-less session', () => {
+describe('quality round 3: a superseding spawn carries the handed-over teardown; a failed re-entry ends its session once, its PTY too (S2.6 H3)', () => {
   it('M1: a second spawn of the id while the first waits (Switch again) neither reports an exit nor wipes the canvas stamps pty:spawn just wrote; a kill of the NEW wait still ends the session exactly once', async () => {
     const q = makeIdleProfile('M1a')
     const { fetching } = await switchedOntoMidRefresh('rc16supersede', q)
