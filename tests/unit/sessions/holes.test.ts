@@ -66,8 +66,9 @@ const h = vi.hoisted(() => {
       const io = (): void => { if (rec.failWith) throw Object.assign(new Error('broken pipe'), { code: rec.failWith }) }
       rec.handle = {
         pid: state.nextPid++, cols: 80, rows: 24, process: file,
-        // H3: the debug capture's listener is the one added after the adoption (the output route's came before it).
-        onData: (cb: (d: string) => void) => { if (dataCbs.length > 0) state.maybeThrow('debug onData'); dataCbs.push(cb); return { dispose() {} } },
+        // H3: the debug capture's listener is the one added after the adoption (the output route's came before it). H1: the
+        // output route's is the last statement of a launch before its adoption, after its claims.
+        onData: (cb: (d: string) => void) => { state.maybeThrow(dataCbs.length > 0 ? 'debug onData' : 'output onData'); dataCbs.push(cb); return { dispose() {} } },
         onExit: (cb: (e: { exitCode: number }) => void) => { state.maybeThrow('onExit'); exitCbs.push(cb); return { dispose() {} } },
         write: io, resize: io, pause() {}, resume() {}, clear() {}, on() {}, kill() { state.fx(`kill ${file}`) },
         _agent: { inSocket: { on() {} } },
@@ -655,6 +656,26 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
       'fx forgetClaudeAccountCapture', 'fx stopWatchingAccountIdentity', `fx backupProfileHomeToCanonical profile-${id}`, 'fx syncPrimaryCredentialsWithGlobal',
     ])
     expect(exitsOf(id)).toEqual([])
+  })
+
+  it('a Restart whose start the old exit parks on, that start failing before its adoption: no claim of it is a newer holder at the parked end', async () => {
+    const id = sid('h1-failed-landing')
+    const old = await start(id)
+    killPty(id, { reason: 'restart' })
+    const prep = (await import('../../../src/main/pty-manager')).beginSpawnPreparation(win, id, null)
+    old.exit(0)
+    const from = h.journal.length
+    // Its process started, its files, token, account capture and watch claimed and taken; then it threw before its adoption.
+    h.throwAt = 'output onData'
+    expect(() => prep.spawn(KINDS.agent() as never)).toThrow('injected at output onData')
+    h.throwAt = null
+    const released = keyed(from)
+    // (Its own unwinding let go of its token, files and account by id first, the watch's profile with them: no backup.)
+    expect(released.slice(released.indexOf('fx binderEndRun')), 'the parked end runs every keyed row, by id, as before the key table').toEqual([
+      'fx binderEndRun', 'fx gatewayUnregister', 'fx removeLocalSessionSettings', 'fx removeLocalSessionMcpConfig', 'fx removeLocalSessionStatusUrl',
+      'fx clearClaudeAccount', 'fx stopWatchingAccountIdentity', 'fx syncPrimaryCredentialsWithGlobal',
+    ])
+    expect(exitsOf(id), 'the tab is told the parked exit, once').toEqual([[`pty:exit:${id}`, 0]])
   })
 
   it('the key is claimed before the write: an older run\'s end that falls between the claim and the write lets go of nothing of the new run\'s', async () => {

@@ -96,7 +96,7 @@ import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, 
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, awaitedEndOf, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
@@ -2379,6 +2379,7 @@ function deferSpawnUntil<T>(
       spawnPtyResolved(win, sessionId, reentry, wait?.parkedEnd, localLaunchForSpawn(sessionId, reentry), failed)
     } catch (err) {
       logError(`[profiles] session ${sessionId}: the spawn after the wait failed: ${(err as Error)?.message ?? err}`)
+      dropSpawnClaims(sessionId) // S2.6 H1: a failure before the adoption leaves no claim (none after it: adopted)
       failWithoutPty(wait, err)
     } finally {
       release()
@@ -2459,6 +2460,7 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
       try {
         spawnPtyResolved(win, sessionId, options, parked, localLaunchForSpawn(sessionId, options), failed)
       } catch (err) {
+        dropSpawnClaims(sessionId) // S2.6 H1: a failure before the adoption leaves no claim (none after it: adopted)
         if (parked && !currentRun(sessionId) && !failed.sessionEnded) {
           logInfo(`[pty] Session ${sessionId}: the prepared spawn failed before it had a PTY -- ending the session its predecessor's exit was told to leave alone`)
           finishSession(parked.run, parked.exitCode)
@@ -2491,6 +2493,7 @@ export function spawnPty(win: BrowserWindow, sessionId: string, options?: SpawnP
   try {
     spawnPtyResolved(win, sessionId, options, parkedEnd, localLaunch, failed)
   } catch (err) {
+    dropSpawnClaims(sessionId) // S2.6 H1: a failure before the adoption leaves no claim (none after it: adopted)
     if (parkedEnd && !currentRun(sessionId) && !failed.sessionEnded) { // a throw after the adoption ended it itself (H3)
       logInfo(`[pty] Session ${sessionId}: the superseding spawn failed before it had a PTY -- ending the session its predecessor's exit was told to leave alone`)
       finishSession(parkedEnd.run, parkedEnd.exitCode)

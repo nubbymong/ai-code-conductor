@@ -584,6 +584,16 @@ export function takeKey<T>(id: string, key: RunKey, acquire: () => T, release: (
   else value = acquire()
   return value
 }
+/** S2.6 H1: the spawn under way failed before its adoption: its claims leave the key table (what it acquired is the
+ *  failure's to undo, by id, as before the table) and its identity goes, so the end of an older run never reads them as
+ *  a newer holder's, and the next spawn takes an identity of its own. Nothing once adopted (the run's identity is no
+ *  spawn's any more), nor while a pending start holds the identity (a spawn that deferred itself). */
+export function dropSpawnClaims(id: string): void {
+  const r = records.get(id)
+  if (!r || r.spawnSeq === null || r.starting?.seq === r.spawnSeq) return
+  for (const [key, held] of r.keys) if (held.seq === r.spawnSeq) r.keys.delete(key)
+  r.spawnSeq = null
+}
 /** S2.6 H1: a newer run of the tab (or the spawn under way) holds `key`: the session's end of `run` leaves it. */
 export function keyHeldByNewer(run: Run, key: RunKey): boolean {
   const held = (run.session as Slots).keys.get(key)
