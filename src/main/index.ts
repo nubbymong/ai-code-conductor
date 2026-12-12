@@ -1025,7 +1025,9 @@ if (!gotTheLock) {
     registerExeHandlers()
     registerChannelHandlers()
     startRulesEngine()
-    registerCloudAgentHandlers(getWindow)
+    // Cloud agents is retired in 2.1.3 (replaced in 2.2): its channels answer
+    // with the retirement words and start nothing.
+    registerCloudAgentHandlers()
     registerLegacyVersionHandlers(getWindow)
     // WP2 PR 4, P4.4 (row 55): each account's own memories beside Claude's
     // store, and every memory channel answering only the app window.

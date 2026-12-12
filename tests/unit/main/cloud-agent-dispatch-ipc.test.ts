@@ -91,9 +91,7 @@ const { registerCloudAgentHandlers } = await import('../../../src/main/ipc/cloud
 const CHANNELS = ['cloudAgent:dispatch', 'cloudAgent:cancel', 'cloudAgent:remove', 'cloudAgent:retry', 'cloudAgent:list', 'cloudAgent:getOutput', 'cloudAgent:clearCompleted']
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 const mainFrame = { id: 'main' }
-const webContents = { mainFrame, send: vi.fn() }
-const win = { isDestroyed: () => false, webContents }
-const APP_WINDOW = { sender: webContents, senderFrame: mainFrame }
+const APP_WINDOW = { sender: { mainFrame }, senderFrame: mainFrame }
 const call = (ch: string, ...args: unknown[]) => handlers.get(ch)!(APP_WINDOW, ...args)
 
 const BASE = { name: 'Tidy', description: 'Tidy the imports', projectPath: 'C:\\dev\\p' }
@@ -110,7 +108,7 @@ let timersAtStart = -1
 beforeAll(() => {
   disk.files.set('cloudAgents', SAVED)
   vi.useFakeTimers()
-  registerCloudAgentHandlers(() => win as never)
+  registerCloudAgentHandlers()
   timersAtStart = vi.getTimerCount()
   vi.useRealTimers()
   for (const [ch, fn] of vi.mocked(ipcMain.handle).mock.calls) handlers.set(ch, fn as (...a: unknown[]) => unknown)

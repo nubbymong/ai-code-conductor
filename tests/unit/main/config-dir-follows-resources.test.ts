@@ -468,7 +468,7 @@ describe('the app wires it up (index.ts)', () => {
     expect(follow).toBeGreaterThan(recover)
     // Mutation to prove this can fail: rename one of these calls in index.ts (or
     // move it out of whenReady); a check that skipped a missing one would pass.
-    for (const later of ['initAccountRegistry(rd)', 'snapshotConfig()', 'registerCloudAgentHandlers(getWindow)', 'registerConfigHandlers(']) {
+    for (const later of ['initAccountRegistry(rd)', 'snapshotConfig()', 'registerCloudAgentHandlers()', 'registerConfigHandlers(']) {
       const at = index.indexOf(later, ready)
       expect(at, `${later} is called in whenReady`).toBeGreaterThan(ready)
       expect(follow, later).toBeLessThan(at)
