@@ -122,6 +122,8 @@ describe('pty:submitPrompt', () => {
 
   it('[host] refuses a partner terminal\'s id: its buttons are shell lines, which keep pty:write', async () => {
     expect(await submit(fromApp, { sessionId: `${SID}-partner`, text: 'make dist' })).toEqual({ outcome: 'not-sent', reason: 'session-gone' })
+    // Command buttons v1 (ADR-040): this computer's partner of a far session too.
+    expect(await submit(fromApp, { sessionId: `${SID}-partner-here`, text: 'make dist' })).toEqual({ outcome: 'not-sent', reason: 'session-gone' })
     expect(h.prompts).toEqual([])
   })
 })

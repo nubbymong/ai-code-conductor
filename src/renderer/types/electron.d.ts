@@ -149,6 +149,10 @@ export interface WatchdogPublicState {
 export interface ElectronAPI {
   /** True for a dev build (npm run dev / ccc); drives DEV window labeling. */
   appIsDev: () => Promise<boolean>
+  /** Command buttons v1 (ADR-040): this computer's home folder, for the
+   *  header of this computer's partner terminal; null when main does not
+   *  answer. Asked once, on demand (utils/homeFolder.ts). */
+  appHomeDir: () => Promise<string | null>
   config: {
     loadAll: () => Promise<{ data: Record<string, unknown>; needsMigration: boolean; readFailed?: boolean; failedKeys?: string[] }>
     save: (key: string, data: unknown) => Promise<boolean>

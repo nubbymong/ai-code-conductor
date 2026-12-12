@@ -18,7 +18,7 @@ import { getGateway } from '../hooks'
 import { providerLaunchRefusal } from '../provider-launch-gate'
 import { localSignInProvider } from '../local-sign-in-tab'
 import { claimConfigLaunch, settleConfigLaunch, discardConfigLaunch, noteConfigLaunchPreparation, type ConfigLaunchTicket } from '../launch-one-at-a-time'
-import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
+import { isPartnerPtyId, isHerePartnerOverSsh, PARTNER_HERE_ONLY_MESSAGE } from '../../shared/multi-spawn-rule'
 import type { AccountLease, AccountsService } from '../providers/core'
 import { providerCapability, tryGetProvider, tryGetProviderPackage } from '../providers/core'
 import type { ConversationCarryNotice } from '../../shared/providers'
@@ -1207,6 +1207,15 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
      *  the renderer sent and built below from the accounts service. */
     codexLaunch?: CodexLaunch
   }) => {
+    // Command buttons v1 (ADR-040): this computer's partner of a session on
+    // another machine (`<id>-partner-here`) is a plain shell HERE. With an
+    // ssh block it is refused at the door, before the request is read,
+    // repaired or parsed and before anything is spawned or loaded; the
+    // launch gate below refuses the same shape (launch-one-at-a-time.ts).
+    if (isHerePartnerOverSsh(sessionId, options)) {
+      logWarn("[pty] a spawn of this computer's partner carried an ssh block; refused")
+      return { started: false as const, refused: { code: 'partner-needs-session' as const, providerId: options?.provider ?? 'claude', message: PARTNER_HERE_ONLY_MESSAGE } }
+    }
     // 2.1.3-beta.31 (plan step L10.2, planning #543; decision D11): the
     // remote OS of an SSH spawn is its config's own Windows, else Windows
     // where its machine was added as a Windows machine, else the config's

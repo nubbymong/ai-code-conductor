@@ -127,6 +127,8 @@ export interface ElectronAPI {
   /** True when this is a dev build (npm run dev / ccc), false for a packaged
    *  prod install. Drives DEV window labeling (title + badge + accent). */
   appIsDev: () => Promise<boolean>
+  /** Command buttons v1 (ADR-040): this computer's home folder, or null. */
+  appHomeDir: () => Promise<string | null>
   config: {
     /** `readFailed` = the CONFIG dir could not be reached (nothing read);
      *  `failedKeys` = files that exist but could not be read or parsed. Either
@@ -1172,6 +1174,7 @@ interface GitHubBridge {
 
 const electronAPI: ElectronAPI = {
   appIsDev: () => ipcRenderer.invoke(IPC.APP_IS_DEV),
+  appHomeDir: () => ipcRenderer.invoke(IPC.APP_HOME_DIR),
   config: {
     loadAll: () => ipcRenderer.invoke(IPC.CONFIG_LOAD_ALL),
     save: (key, data) => ipcRenderer.invoke(IPC.CONFIG_SAVE, key, data),

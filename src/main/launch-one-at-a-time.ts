@@ -103,7 +103,7 @@
 // renderer being the only place the rule lived: a launch surface that forgot to
 // ask, a stale render, a second path.
 import { findSavedConfig } from './spawn-credential-binding'
-import { isOneAtATimeBlocked, alreadyRunningRefusalMessage, isPartnerPtyId, parentOfPartnerPtyId, isPartnerSshOf, PARTNER_NEEDS_SESSION_MESSAGE } from '../shared/multi-spawn-rule'
+import { isOneAtATimeBlocked, alreadyRunningRefusalMessage, isPartnerPtyId, parentOfPartnerPtyId, isPartnerSshOf, PARTNER_NEEDS_SESSION_MESSAGE, isHerePartnerOverSsh, PARTNER_HERE_ONLY_MESSAGE } from '../shared/multi-spawn-rule'
 import { stripSpoofableText } from '../shared/safe-text'
 import type { ProviderId, SpawnRefusal } from '../shared/providers'
 import { logWarn } from './debug-logger'
@@ -295,6 +295,12 @@ function configsOf(sessionId: string): string[] {
  * ahead.
  */
 export function claimConfigLaunch(sessionId: string, request: ConfigLaunchRequest | undefined, deps: ConfigLaunchDeps): ConfigLaunchClaim {
+  // ADR-040: this computer's partner never connects anywhere. Asked first,
+  // config or none, so no shape of the request gets it past.
+  if (isHerePartnerOverSsh(sessionId, request)) {
+    logWarn(`[launch] partner shell ${sessionId} refused: this computer's partner carries an ssh block`)
+    return { refused: { code: 'partner-needs-session', providerId: request?.provider ?? 'claude', message: PARTNER_HERE_ONLY_MESSAGE } }
+  }
   const configId = request?.configId
   if (!request || typeof configId !== 'string' || configId === '') return notACopy(sessionId, deps)
   if (isPartnerShell(sessionId, request)) return notACopy(sessionId, deps)

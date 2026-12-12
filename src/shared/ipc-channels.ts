@@ -6,6 +6,9 @@
 export const IPC = {
   // App info
   APP_IS_DEV: 'app:isDev',
+  // Command buttons v1 (ADR-040): this computer's home folder, for the header
+  // of this computer's partner terminal. No argument; the app's window only.
+  APP_HOME_DIR: 'app:homeDir',
 
   // Config management
   CONFIG_LOAD_ALL: 'config:loadAll',
