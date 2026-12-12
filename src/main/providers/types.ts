@@ -868,8 +868,14 @@ export interface ProviderLifecycle<Bind = unknown> {
   holdHooks?(sessionId: string, hookFile: { hookFile: string; dispose(): void }, core: LifecycleCore): void
   /** What the reached part holds of its launch's hooks goes, its hook file disposed. */
   forgetHooks?(sessionId: string, core: LifecycleCore): void
-  /** The session's gateway token was minted (by this provider's launch, or not), or went. */
-  gatewayTokenMinted?(sessionId: string, own: boolean): void
+  /** The session's gateway token was minted. `throughHookFile` is the core's one flag (pty-manager.ts
+   *  noteGatewayToken's): true for a token minted through the core's hook-file doors (a launch's hook file, a kept
+   *  session's written again), false for any other launch's (a Claude Code launch's settings), which replaces it.
+   *  Every registered lifecycle is told the same flag and the core cannot say whose launch minted it, so ONE provider
+   *  only may keep a mark from it (the one whose hooks take their token from that file) until the minting provider's
+   *  id is passed in its place (owner change 1, the harness contract: S2.7.3). */
+  gatewayTokenMinted?(sessionId: string, throughHookFile: boolean): void
+  /** The session's gateway token went. */
   gatewayTokenDropped?(sessionId: string): void
   holdsGatewayToken?(sessionId: string): boolean
   /** A hook named the transcript the session is on: true when the session is this provider's (whatever was taken). */

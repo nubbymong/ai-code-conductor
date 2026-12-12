@@ -744,10 +744,12 @@ export function sessionLease(sessionId: string): AccountLease | undefined {
   const reached = partOf(sessionId)
   return reached ? tryGetProvider(reached.id)?.lifecycle?.partLease?.(reached.part) : undefined
 }
-/** The session's gateway token was minted (by the second provider's launch, or not), or went. */
-export function noteTokenMinted(sessionId: string, own: boolean): void {
-  for (const lifecycle of everyLifecycle()) lifecycle.gatewayTokenMinted?.(sessionId, own)
+/** The session's gateway token was minted, through the core's hook-file doors or not; each registered lifecycle is
+ *  told the same flag (providers/types.ts gatewayTokenMinted says why one provider only may keep a mark from it). */
+export function noteTokenMinted(sessionId: string, throughHookFile: boolean): void {
+  for (const lifecycle of everyLifecycle()) lifecycle.gatewayTokenMinted?.(sessionId, throughHookFile)
 }
+/** The session's gateway token went. */
 export function noteTokenDropped(sessionId: string): void {
   for (const lifecycle of everyLifecycle()) lifecycle.gatewayTokenDropped?.(sessionId)
 }
