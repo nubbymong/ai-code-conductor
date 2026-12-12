@@ -24,15 +24,30 @@
  * moved it to TS as the PowerShell ran it), so every case below whose
  * answer leaves a process out failed (five of nine; the vctip.exe case read
  * "expected [ 7288, 2092, 8124, 6260 ] to deeply equal [ 7288, 8124, 6260 ]").
- * Step 1 declares those five `it.fails`, so its suite stays green while it
- * shows them red; step 2 makes them plain tests. Mutants this must catch: a walk by
- * parent id alone; a tie (a child made in the same microsecond as its
- * parent) left out; a child with no creation time, or one that does not
+ * Step 1 declared those five `it.fails`, so its suite stayed green while it
+ * showed them red; step 2 made them plain tests. Mutants this must catch: a
+ * walk by parent id alone; a tie (a child made in the same microsecond as
+ * its parent) left out; a child with no creation time, or one that does not
  * read, taken in; a root that is not listed, or has no creation time,
  * answered as itself; creation times compared as text, not as instants.
+ *
+ * Step 2 also moves the walk out of the host's scripts: tree and controlWith
+ * print the host's process list and end nothing, readTree walks it with
+ * treeOf, and killTree ends exactly the processes of that walk, each only
+ * while its id still names the process the walk read: its handle opened
+ * first (an id cannot pass to another process while a handle to its own is
+ * open), then its CreationDate read again and compared, the kill skipped
+ * and the skip printed when they differ. Mutants this must catch: a kill
+ * before the second read, or with no compare; a kill by id after the
+ * compare (a new handle, not the one compared); a script that walks or ends
+ * on its own; a tree of none, or of more than MOST_ENDED, or with a process
+ * whose creation time does not read, sent; the live file ending a tree it
+ * did not walk with readTree.
  */
 import { describe, it, expect } from 'vitest'
-import { treeOf, type ProcessRow } from '../../live/host-tools'
+import { readFileSync } from 'fs'
+import { join } from 'path'
+import { MOST_ENDED, treeOf, windowsCommand, windowsTools, type ProcessRow } from '../../live/host-tools'
 
 const row = (pid: number, parent: number, created: string | null, name: string): ProcessRow => ({ pid, parent, created, name })
 const pids = (rows: readonly ProcessRow[]) => rows.map((r) => r.pid)
@@ -59,7 +74,7 @@ describe('treeOf: a process and every process under it, each made at or after it
     expect(byParentIdAlone(RUN_48991976750, 7288)).toEqual([7288, 2092, 8124, 6260])
   })
 
-  it.fails('leaves out vctip.exe 2092: it was made before the helper took the id 7288, so it is not under it', () => {
+  it('leaves out vctip.exe 2092: it was made before the helper took the id 7288, so it is not under it', () => {
     const tree = treeOf(RUN_48991976750, 7288)
     expect(pids(tree)).toEqual([7288, 8124, 6260])
     expect(tree.map((r) => r.name)).toEqual(['aicc-helper.exe', 'OpenConsole.exe', 'claude.exe'])
@@ -83,7 +98,7 @@ describe('treeOf: a process and every process under it, each made at or after it
     expect(pids(treeOf(rows, 10))).toEqual([10, 11])
   })
 
-  it.fails('leaves out a child made one microsecond before its parent, and everything under it', () => {
+  it('leaves out a child made one microsecond before its parent, and everything under it', () => {
     const rows = [
       row(10, 1, '20261212100000.000001+000', 'root.exe'),
       row(11, 10, '20261212100000.000000+000', 'earlier.exe'),
@@ -93,13 +108,13 @@ describe('treeOf: a process and every process under it, each made at or after it
     expect(pids(treeOf(rows, 10))).toEqual([10, 13])
   })
 
-  it.fails('reads a creation time as an instant, its offset from UTC applied, never as text', () => {
+  it('reads a creation time as an instant, its offset from UTC applied, never as text', () => {
     // 15:00 at UTC+60 is 14:00 UTC, before the root's 14:30 UTC: as text it would read later.
     const rows = [row(10, 1, '20261212143000.000000+000', 'root.exe'), row(11, 10, '20261212150000.000000+060', 'earlier.exe'), row(12, 10, '20261212140000.000000-060', 'later.exe')]
     expect(pids(treeOf(rows, 10))).toEqual([10, 12])
   })
 
-  it.fails('leaves out a child whose creation time the list did not give, or that does not read as one, and everything under it: it cannot be shown to be under its parent', () => {
+  it('leaves out a child whose creation time the list did not give, or that does not read as one, and everything under it: it cannot be shown to be under its parent', () => {
     const rows = [
       row(10, 1, '20261212100000.000000+000', 'root.exe'),
       row(11, 10, null, 'no-time.exe'),
@@ -116,9 +131,110 @@ describe('treeOf: a process and every process under it, each made at or after it
     expect(treeOf(rows, 10)).toEqual([rows[0]])
   })
 
-  it.fails('answers nothing for a root the list does not have, or one with no creation time: nothing can be shown to be under it', () => {
+  it('answers nothing for a root the list does not have, or one with no creation time: nothing can be shown to be under it', () => {
     const rows = [row(10, 1, null, 'no-time.exe'), row(11, 10, '20261212100001.000000+000', 'child.exe'), row(21, 20, '20261212100001.000000+000', 'orphan.exe')]
     expect(treeOf(rows, 10)).toEqual([])
     expect(treeOf(rows, 20)).toEqual([])
+  })
+})
+
+const hex = (s: string) => Buffer.from(s, 'utf8').toString('hex')
+const t = windowsTools()
+/** The process list as the host's script prints it (tree, controlWith). */
+const listed = (rows: readonly ProcessRow[]) => rows.map((r) => `AICC-PROW ${hex(String(r.pid))} ${hex(String(r.parent))} ${r.created === null ? '-' : hex(r.created)} ${hex(r.name)}`).join('\r\n')
+
+describe('tree, controlWith and readTree: the host prints its process list, the walk is treeOf\'s, here', () => {
+  const LIST = "$all = @([Management.ManagementObjectSearcher]::new('SELECT ProcessId, ParentProcessId, CreationDate, Name FROM Win32_Process').Get())"
+
+  it('tree prints every process with its parent\'s id, its CreationDate and its name, and walks and ends nothing there', () => {
+    const body = t.tree(7288).join('\n')
+    expect(body).toContain(LIST)
+    expect(body).toContain("[Console]::Out.WriteLine('AICC-PROW ' + (Hex ([string]$x['ProcessId'])) + ' ' + (Hex ([string]$x['ParentProcessId'])) + ' ' + (Hex ([string]$x['CreationDate'])) + ' ' + (Hex ([string]$x['Name'])))")
+    expect(body).not.toMatch(/Kill\(|ParentProcessId'\] -eq|\$tree/)
+    for (const bad of [0, -1, 1.5]) expect(() => t.tree(bad), String(bad)).toThrow(/positive whole number/)
+  })
+
+  it('controlWith reads the list after its word\'s processes, and ends nothing there: the live file ends the control with killTree', () => {
+    const body = t.controlWith('aicc-e2e-x')
+    expect(body.indexOf(LIST)).toBeGreaterThan(body.findIndex((l) => l.includes('AICC-PWITH')))
+    expect(body.join('\n')).not.toMatch(/Kill\(|ParentProcessId'\] -eq|\$tree/)
+  })
+
+  it('readTree walks the printed list with treeOf: run 48991976750\'s list answers the helper, its console and its CLI, not vctip.exe', () => {
+    expect(pids(t.readTree(listed(RUN_48991976750), 7288))).toEqual([7288, 8124, 6260])
+    expect(t.readTree(listed(RUN_48991976750), 7288)[0]).toEqual(RUN_48991976750[1])
+    // A row with no CreationDate reads back as null; a root not listed answers nothing.
+    expect(t.readTree(listed([row(5, 1, null, 'x.exe')]), 5)).toEqual([])
+    expect(t.readTree(listed(RUN_48991976750), 4242)).toEqual([])
+    expect(t.readTree('', 7288)).toEqual([])
+    expect(() => t.readTree(listed(RUN_48991976750), 0)).toThrow(/positive whole number/)
+  })
+})
+
+describe('killTree: ends the walk\'s processes, each only while its id still names the process the walk read', () => {
+  const walked = treeOf(RUN_48991976750, 7288)
+  const body = t.killTree(walked)
+  const text = body.join('\n')
+  const at = (s: string) => {
+    const i = text.indexOf(s)
+    expect(i, s).toBeGreaterThanOrEqual(0)
+    return i
+  }
+
+  it('is given each process of the walk by its id and its CreationDate, in the walk\'s order', () => {
+    expect(body[0]).toContain('$kp = [long[]]@(7288, 8124, 6260); $kc = [string[]]@(\'20261212154455.731000+000\', \'20261212154455.902000+000\', \'20261212154456.164000+000\')')
+    expect(text).not.toMatch(/ManagementObjectSearcher\]::new\('SELECT ProcessId, ParentProcessId/)
+  })
+
+  it('opens the process first, then reads its CreationDate again, and ends it through that handle only when the two match; a skip prints its reason', () => {
+    const open = at('$p = [Diagnostics.Process]::GetProcessById([int]$n); $null = $p.Handle')
+    const reread = at("[Management.ManagementObjectSearcher]::new('SELECT CreationDate FROM Win32_Process WHERE ProcessId = ' + $n).Get()")
+    const compare = at("elseif ([string]$r[0]['CreationDate'] -ne $kc[$i]) { $why = 'id reused: made ' + [string]$r[0]['CreationDate'] }")
+    const kill = at("if ($why -eq '') { $held.Add($p); try { $p.Kill();")
+    expect(open).toBeLessThan(reread)
+    expect(reread).toBeLessThan(compare)
+    expect(compare).toBeLessThan(kill)
+    // One kill, through the handle opened before the compare: no second
+    // GetProcessById, no kill by id.
+    expect(text.match(/\.Kill\(\)/g)).toEqual(['.Kill()'])
+    expect(text.match(/GetProcessById/g)).toEqual(['GetProcessById'])
+    expect(text).toContain("if ($r.Count -eq 0) { $why = 'gone' }")
+    expect(text).toContain("catch [ArgumentException] { $why = 'gone' } catch { $why = 'not opened: ' + $_.Exception.Message }")
+    expect(text).toContain("if ($why -ne '') { [Console]::Out.WriteLine('AICC-SKIPPED ' + (Hex ([string]$n)) + ' ' + (Hex $why)) }")
+    // Still running half a second later: read through the same handles.
+    expect(body.slice(-2)).toEqual(['[Threading.Thread]::Sleep(500)', "foreach ($p in $held) { $on = $false; try { $on = -not $p.HasExited } catch { }; if ($on) { [Console]::Out.WriteLine('AICC-LEFT ' + (Hex ([string]$p.Id))) } }"])
+  })
+
+  it('refuses a tree of none or of more than MOST_ENDED, and a process whose creation time does not read', () => {
+    expect(MOST_ENDED).toBe(16)
+    expect(() => t.killTree([])).toThrow(/1 to 16 processes, not 0/)
+    const many = Array.from({ length: 17 }, (_, i) => row(100 + i, 99, '20261212100000.000000+000', 'x.exe'))
+    expect(() => t.killTree(many)).toThrow(/1 to 16 processes, not 17/)
+    expect(() => t.killTree(many.slice(0, 16))).not.toThrow()
+    expect(() => t.killTree([row(5, 1, null, 'x.exe')])).toThrow(/process 5 has no creation time/)
+    expect(() => t.killTree([row(5, 1, "20261212100000.000000+000'); Stop-Computer; ('", 'x.exe')])).toThrow(/process 5 has no creation time/)
+    expect(() => t.killTree([row(0, 1, '20261212100000.000000+000', 'x.exe')])).toThrow(/positive whole number/)
+  })
+
+  it('fits cmd.exe\'s command line (8191 characters) at MOST_ENDED processes with the longest ids, so it runs under every ssh shell of the rounds', () => {
+    const most = Array.from({ length: MOST_ENDED }, (_, i) => row(4294967280 + i, 4294967279, '20261212100000.000000-720', 'x.exe'))
+    expect(windowsCommand(t.killTree(most)).command.length).toBeLessThanOrEqual(8191)
+  })
+})
+
+describe('the live file ends a tree only as readTree walked it', () => {
+  const live = readFileSync(join(__dirname, '..', '..', 'live', 'remote-windows-host.live.ts'), 'utf8').split('\r\n').join('\n')
+
+  it('ends the kept holder\'s tree read again just before, and the control\'s from the list the control read, both through killTree', () => {
+    expect(live.match(/TOOLS\.killTree\(/g)).toHaveLength(2)
+    expect(live).toContain('const fresh = onHost(account(\'administrator\'), TOOLS.tree(victim))\n')
+    expect(live).toContain('const doomed = TOOLS.readTree(fresh.out, victim)\n')
+    // Every tree read is walked with its own root (a third reader, E11's, names the holder's tree).
+    expect(live.match(/TOOLS\.readTree\(/g)).toHaveLength(4)
+    for (const m of live.match(/TOOLS\.readTree\([^)]*\)/g) ?? []) expect(m, m).toMatch(/^TOOLS\.readTree\(\w+\.out, /)
+    expect(live).toContain('const killed = onHost(account(\'administrator\'), TOOLS.killTree(doomed))\n')
+    expect(live).toContain('const controlTree = TOOLS.readTree(control.out, controlPid!)\n')
+    expect(live).toContain('const ended = onHost(account(\'administrator\'), TOOLS.killTree(controlTree))\n')
+    expect(live).toContain('expect(ended.status, ended.err).toBe(0)\n')
   })
 })

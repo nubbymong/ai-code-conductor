@@ -667,14 +667,22 @@ async function keptTabOn(r: Round): Promise<void> {
     // run 47617824338 passed it, so it was taken out.)
     const under = onHost(account('administrator'), TOOLS.tree(Number(rec!.pid)))
     expect(under.status, under.err).toBe(0)
-    const family = TOOLS.readTree(under.out)
+    const family = TOOLS.readTree(under.out, Number(rec!.pid))
     note(`${r.name}-kept-tree`, family)
     const program = family.find((p) => p.parent !== 0 && p.name.toLowerCase() === path.win32.basename(fakeCli).toLowerCase())
     expect(program, JSON.stringify(family)).toBeDefined()
     const victim = mutant('child-not-holder', r.name) ? program!.pid : Number(rec!.pid)
-    const killed = onHost(account('administrator'), TOOLS.killTree(victim))
+    // Beta.36 lane HOSTKILL: the tree is read again just before it is ended,
+    // walked here (treeOf: each process made at or after its parent, so a
+    // process that only names a dead parent's id is not taken in, as
+    // vctip.exe was in run 48991976750), and each process is ended only
+    // while its id still names the one the walk found (killTree).
+    const fresh = onHost(account('administrator'), TOOLS.tree(victim))
+    expect(fresh.status, fresh.err).toBe(0)
+    const doomed = TOOLS.readTree(fresh.out, victim)
+    const killed = onHost(account('administrator'), TOOLS.killTree(doomed))
     const tree = TOOLS.readKillTree(killed.out)
-    note(`${r.name}-kept-killed`, { status: killed.status, ...tree, err: killed.err })
+    note(`${r.name}-kept-killed`, { status: killed.status, ...tree, walked: doomed.map((p) => ({ pid: p.pid, name: p.name, created: p.created })), err: killed.err })
     expect(killed.status, killed.err).toBe(0)
     expect(tree.killed).toContain(victim)
     expect(tree.left).toEqual([])
@@ -821,6 +829,13 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
     const controlPid = TOOLS.readControl(control.out)
     readingsOf.control = { pid: controlPid, found: TOOLS.readProcessesWith(control.out) }
     expect(TOOLS.readProcessesWith(control.out).map((p) => p.pid), 'the control\'s cmd.exe, found by the word on its command line').toContain(controlPid)
+    // Beta.36 lane HOSTKILL: the control's script ends nothing; its cmd.exe
+    // and what that started are walked here from the list it read (treeOf)
+    // and ended by killTree, each only while its id still names that process.
+    const controlTree = TOOLS.readTree(control.out, controlPid!)
+    const ended = onHost(account('administrator'), TOOLS.killTree(controlTree))
+    readingsOf.controlEnded = { status: ended.status, walked: controlTree.map((p) => ({ pid: p.pid, name: p.name })), ...TOOLS.readKillTree(ended.out) }
+    expect(ended.status, ended.err).toBe(0)
     await untilHost('the control to end', () => processesWith(token), (v) => v.length === 0)
     const { t, sid } = plainTab(r, `e2e-${r.name}-pc-sets`, x.sets(token))
     try {
@@ -1137,7 +1152,7 @@ function holderFamilyOf(r: Round, m: RemoteMachineRecord, sid: string): string[]
   expect(Number.isInteger(rec?.pid) && Number(rec?.pid) > 0, JSON.stringify(rec)).toBe(true)
   const under = onHost(account('administrator'), TOOLS.tree(Number(rec!.pid)))
   expect(under.status, under.err).toBe(0)
-  return TOOLS.readTree(under.out).map((p) => p.name.toLowerCase())
+  return TOOLS.readTree(under.out, Number(rec!.pid)).map((p) => p.name.toLowerCase())
 }
 
 /** E11: the scrollback reading (plan C6): the fake CLI's flood of 200 lines
