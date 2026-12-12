@@ -14,7 +14,14 @@
  *      job put on the login PATH answers what is typed, runs in the config's
  *      folder, and sees what the login shell's rc file exported.
  *   E6 Its partner terminal: a login shell on the machine, through the
- *      session helper too, in the session's folder.
+ *      session helper too, in the session's folder. (Command buttons v1: on
+ *      a tab on another machine the Partner tool opens the Partner menu, and
+ *      the machine's own name in it opens this partner.)
+ *   E17 (Command buttons v1, ADR-040; right after E6) Its second partner:
+ *      This computer in the Partner menu opens a shell on this computer, as
+ *      the app's own account, in the app's home folder; the machine's partner
+ *      stays open (the menu says open), and the header's switch moves between
+ *      the two.
  *   E3 Its connection dropped (the bridge's ssh on this computer ended): the
  *      tab comes back by itself on a new connection to the same program.
  *   E5 A tab whose config has a post-connect command: the command first, then
@@ -415,6 +422,8 @@ const SAY = {
   postConnect: (): string => !IS_WIN ? `export AICC_APP_PC=${PC_MARK}` : winShell === 'cmd' ? `set "AICC_APP_PC=${PC_MARK}"` : `$env:AICC_APP_PC = '${PC_MARK}'`,
   /** E6: the partner's folder (and on POSIX a sum, so the typed line is not the answer). */
   partner: (): string => !IS_WIN ? 'echo "PARTNER:$((6*7)):$(pwd -P)"' : winShell === 'cmd' ? 'echo PARTNER:%CD%' : "Write-Output ('PARTNER:' + (Get-Location).Path)",
+  /** E17: this computer's partner of the tab, in this computer's shell (a local tab's: Windows PowerShell on Windows, the login shell elsewhere): the account and the folder. */
+  here: (): string => !IS_WIN ? 'echo "HERE:$((6*7)):$(id -un):$(pwd -P)"' : "Write-Output ('HERE:' + $env:USERNAME + ':' + (Get-Location).Path)",
   /** The password case's Terminal only tab: a sum on POSIX, the account's name on Windows. */
   password: (): string => !IS_WIN ? 'echo "PW:$((6*7))"' : winShell === 'cmd' ? 'echo PW:%USERNAME%' : "Write-Output ('PW:' + $env:USERNAME)",
   /** E9 (Windows): the usual path's Terminal only tab, the account's name. */
@@ -1212,7 +1221,10 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const page = pageOf()
     const id = run.keyTab!
     const from = mainLines.length
+    // A tab on another machine: the Partner tool opens the Partner menu; the
+    // machine, by its own name, opens this partner (Command buttons v1).
     await page.locator('[data-testid="partner-toggle"]').click()
+    await page.locator('[data-testid="partner-menu-machine"]').click()
     const partner = `${id}-partner`
     const route = await routeOf(partner, from)
     note('E6-route', route.line)
@@ -1224,6 +1236,52 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     else await shows(page, partner, `PARTNER:42:${run.folderReal}`, 'E6-partner')
     await page.locator('[data-testid="partner-toggle"]').click()
     await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+  })
+
+  // Command buttons v1 (ADR-040): a tab on another machine has a second
+  // partner terminal, on this computer. Picked from the Partner menu, it is a
+  // shell here as the app's own account, in the app's home folder (no ssh, no
+  // folder sent: main starts it at home); the machine's partner E6 opened
+  // stays open, and the header's switch moves between the two.
+  test('E17: This computer in the Partner menu opens a shell here, as the app\'s own account in its home folder; both partners stay open and the header switches between them', async () => {
+    test.setTimeout(120_000)
+    const page = pageOf()
+    const id = run.keyTab!
+    const partner = `${id}-partner`
+    const here = `${id}-partner-here`
+    await page.locator('[data-testid="partner-toggle"]').click()
+    const menu = page.locator('[data-testid="partner-menu"]')
+    await expect(menu).toHaveCount(1)
+    // E6 opened the machine's partner: the menu says so.
+    await expect(menu.locator('[data-testid="partner-menu-machine"]')).toContainText('open')
+    await expect(menu.locator('[data-testid="partner-menu-this-computer"]')).not.toContainText('open')
+    await menu.locator('[data-testid="partner-menu-this-computer"]').click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    const head = page.locator('[data-testid="partner-header"]:visible')
+    // The app's home folder: the isolated one this run gives it (isolated-env.ts).
+    const appHome = isolatedHomeDir(dataDir)
+    await expect(head.locator('[data-testid="partner-folder"]')).toHaveText(appHome, { timeout: 10_000 })
+    await sleep(IS_WIN ? 3000 : 1500)
+    await type(page, here, `${SAY.here()}\r`)
+    const user = os.userInfo().username
+    if (IS_WIN) await shows(page, here, new RegExp(`HERE:${escape(user)}:${escape(appHome)}\\\\?$`, 'mi'), 'E17-here')
+    else await shows(page, here, `HERE:42:${user}:${fs.realpathSync(appHome)}`, 'E17-here')
+    // Both stay open: each its own terminal, each switch's dot filled.
+    await expect(page.locator(`[data-terminal-session="${partner}"]`)).toHaveCount(1)
+    await expect(page.locator(`[data-terminal-session="${here}"]`)).toHaveCount(1)
+    await expect(head.locator('[data-testid="partner-switch-machine"]')).toHaveAttribute('data-s', 'ok')
+    await expect(head.locator('[data-testid="partner-switch-this-computer"]')).toHaveAttribute('aria-pressed', 'true')
+    // The header's switch moves between them.
+    await head.locator('[data-testid="partner-switch-machine"]').click()
+    await expect(page.locator(`[data-terminal-session="${partner}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+    await expect(head.locator('[data-testid="partner-switch-machine"]')).toHaveAttribute('aria-pressed', 'true')
+    await head.locator('[data-testid="partner-switch-this-computer"]').click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+    // And back to the agent, both left open.
+    await head.locator('[data-testid="partner-back"]').click()
+    await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+    await expect(page.locator(`[data-terminal-session="${here}"]`)).toHaveCount(1)
+    note('E17', { here: 'open', machine: 'open' })
   })
 
   // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the Services overlay
