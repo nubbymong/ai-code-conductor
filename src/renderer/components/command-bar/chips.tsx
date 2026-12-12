@@ -86,12 +86,9 @@ function Mark({ d, size = 11, className, style }: { d: string; size?: number; cl
  *  on the row. A button that runs on this computer, on a tab whose session
  *  runs on another machine, ends in the sidebar's own this-computer mark,
  *  10 px and muted (styles.css .cb-here). Its name is This computer. */
-export function HereMark({ uxId, testId = 'command-here-mark', gone = false, decorative = false }: { uxId?: string; testId?: string; gone?: boolean; decorative?: boolean }) {
-  // Decorative beside the words This computer (the dialog's row), so the
-  // name is not said twice.
-  const quiet = gone || decorative
+export function HereMark({ uxId, gone = false }: { uxId?: string; gone?: boolean }) {
   return (
-    <span className="cb-here" role={quiet ? undefined : 'img'} aria-label={quiet ? undefined : PLACE_WORDS.thisComputer} aria-hidden={quiet || undefined} data-gone={gone ? '' : undefined} data-ux-id={uxId} data-testid={testId}>
+    <span className="cb-here" role={gone ? undefined : 'img'} aria-label={gone ? undefined : PLACE_WORDS.thisComputer} aria-hidden={gone || undefined} data-gone={gone ? '' : undefined} data-ux-id={uxId} data-testid="command-here-mark">
       <CardGlyph name="here" />
     </span>
   )
