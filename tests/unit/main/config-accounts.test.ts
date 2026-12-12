@@ -11,7 +11,7 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync, existsSync
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
-  initConfigAccounts, _resetConfigAccountsForTest, noteConfigLaunch, seedConfigAccounts, forgetConfigAccounts,
+  initConfigAccounts, _resetConfigAccountsForTest, noteConfigLaunch, seedConfigAccounts, seedConfigAccountsOnLoad, forgetConfigAccounts,
   forgetConfigsNotIn, forgetAccountEverywhere, configAccountEntries, onConfigAccountsChanged,
   CONFIG_ACCOUNTS_FILE, CONFIG_ACCOUNTS_MAX, type ConfigAccountsDeps,
 } from '../../../src/main/config-accounts'
@@ -299,6 +299,16 @@ describe('the seed from the saved tabs (a first run of this build)', () => {
     })
     expect(configAccountEntries()).toEqual([])
     expect(existsSync(file)).toBe(false)
+  })
+
+  it('at session:load: the wrapped load answers the same state, seeded; a load that fails fails as it did', async () => {
+    const state = { sessions: [tab({ id: 't1', configId: X, profileId: A })], activeSessionId: null, savedAt: clock }
+    await expect(seedConfigAccountsOnLoad(async () => state)()).resolves.toBe(state)
+    expect(on(X)).toBe(A)
+    await expect(seedConfigAccountsOnLoad(async () => null)()).resolves.toBeNull()
+    const gone = new Error('unreadable')
+    await expect(seedConfigAccountsOnLoad(async () => { throw gone })()).rejects.toBe(gone)
+    expect(on(X)).toBe(A)
   })
 })
 

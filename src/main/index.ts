@@ -83,7 +83,7 @@ import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
 import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
-import { initConfigAccounts, seedConfigAccounts, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from './config-accounts'
+import { initConfigAccounts, seedConfigAccountsOnLoad, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from './config-accounts'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
@@ -183,6 +183,11 @@ app.on('web-contents-created', (_event, contents) => watchIpcMessages(contents))
 // binder is read lazily per call — it may init after this module loads.
 // Composed from main's live sources in app-session-durability.ts (tested there).
 const sessionDurability = createAppSessionDurability()
+// 2.1.3-beta.37 (crash recovery, phase 2): what the session:load step answers
+// also seeds the config accounts record: each config that has no entry takes
+// the account its saved tab names, before the user can answer Don't open
+// (config-accounts.ts). The same state is answered; nothing more is read.
+sessionDurability.loadNewest = seedConfigAccountsOnLoad(sessionDurability.loadNewest)
 
 // Multi-instance (dev alongside prod): a dev build must NOT share prod's data
 // dir (CONFIG/sessions/transcripts/profiles). Point it at a dedicated dev root
@@ -352,13 +357,7 @@ function registerMainWindowIpc(): void {
   // loaded state is what the disk holds.
   ipcMain.handle('session:load', async () => {
     await durableSavesSettled(5_000)
-    const state = await sessionDurability.loadNewest()
-    // 2.1.3-beta.37 (crash recovery, phase 2): each config that has no entry
-    // in the config accounts record takes the account its saved tab names,
-    // before the user can answer Don't open (config-accounts.ts). Reads
-    // nothing more from the disk; never changes an entry that is there.
-    try { seedConfigAccounts(state) } catch { /* the load goes on */ }
-    return state
+    return sessionDurability.loadNewest()
   })
 
   // #397 F1: a clear is the user intentionally discarding the saved set (Don't-open /

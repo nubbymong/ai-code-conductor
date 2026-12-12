@@ -292,6 +292,20 @@ export function seedConfigAccounts(state: unknown): void {
   }
 }
 
+/**
+ * `load` (the session:load step, session-durability.ts loadNewest) with the
+ * seed run on what it answers: the same state, untouched, and the seed never
+ * changes or stops the answer. index.ts wraps its durability core's
+ * loadNewest with this once, so the handler itself stays as it is.
+ */
+export function seedConfigAccountsOnLoad<T>(load: () => Promise<T>): () => Promise<T> {
+  return async () => {
+    const state = await load()
+    try { seedConfigAccounts(state) } catch { /* the load goes on */ }
+    return state
+  }
+}
+
 /** Remove every entry `drop` names; true when one went. */
 function removeWhere(drop: (e: Kept) => boolean): boolean {
   load()

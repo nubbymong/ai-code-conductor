@@ -9,8 +9,9 @@
 //    (config-handlers.ts), which index.ts hands to forgetConfigsNotIn; a save
 //    refused hands nothing.
 //  - index.ts plugs the record in beside the sessions record, hands the saved
-//    tabs to the seed at session:load, and gives Don't open (session:clear)
-//    no door into it.
+//    tabs to the seed at session:load (its durability core's loadNewest,
+//    wrapped once, so the handler stays as it is), and gives Don't open
+//    (session:clear) no door into it.
 //
 // Everything below the handlers is a fake: nothing is read, written or started.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -157,7 +158,7 @@ describe('the configs save hands its list on', () => {
 })
 
 describe('index.ts wires the record in', () => {
-  const index = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8')
+  const index = readFileSync(resolve(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
   const handler = (channel: string): string => {
     const at = index.indexOf(`ipcMain.handle('${channel}'`)
     expect(at, channel).toBeGreaterThan(-1)
@@ -170,7 +171,8 @@ describe('index.ts wires the record in', () => {
   })
 
   it('hands the saved tabs to the seed at session:load, and gives Don\'t open no door', () => {
-    expect(handler('session:load')).toContain('seedConfigAccounts(')
+    expect(index).toMatch(/\nconst sessionDurability = createAppSessionDurability\(\)\n(?:\/\/[^\n]*\n)*sessionDurability\.loadNewest = seedConfigAccountsOnLoad\(sessionDurability\.loadNewest\)\n/)
+    expect(handler('session:load')).toContain('return sessionDurability.loadNewest()')
     expect(index.slice(index.indexOf("ipcMain.handle('session:clear'"), index.indexOf("ipcMain.handle('session:hasSaved'"))).not.toMatch(/ConfigAccount|configAccount/)
   })
 

@@ -60,6 +60,18 @@ export function configMachineId(config: Pick<ConfigForAccount, 'sessionType' | '
  * account is returned as it is: main still checks it at the launch.
  */
 export function lastAccountFor(config: ConfigForAccount, ctx: ConfigAccountContext): string | undefined {
+  return recordedAccount(config, ctx)?.accountId
+}
+
+/** The same account as the start names it: a profile provider's as its
+ *  `profileId`, any other provider's as its `providerAccountId`; none, {}. */
+export function lastAccountFields(config: ConfigForAccount, ctx: ConfigAccountContext): { profileId?: string; providerAccountId?: string } {
+  const r = recordedAccount(config, ctx)
+  if (!r) return {}
+  return r.profile ? { profileId: r.accountId } : { providerAccountId: r.accountId }
+}
+
+function recordedAccount(config: ConfigForAccount, ctx: ConfigAccountContext): { accountId: string; profile: boolean } | undefined {
   if (!config?.id || config.shellOnly === true) return undefined
   const place = configMachineId(config, ctx.machines)
   if (!place) return undefined
@@ -69,12 +81,13 @@ export function lastAccountFor(config: ConfigForAccount, ctx: ConfigAccountConte
   const profileProvider = ctx.profileProvider ?? DEFAULT_PROVIDER_ID
   if (providerId === profileProvider) {
     const p = ctx.profiles.find((x) => x.id === entry.accountId)
-    return p && isAccountActive(p) ? entry.accountId : undefined
+    return p && isAccountActive(p) ? { accountId: entry.accountId, profile: true } : undefined
   }
-  if (!ctx.snapshot) return entry.accountId
+  const named = { accountId: entry.accountId, profile: false }
+  if (!ctx.snapshot) return named
   const a = ctx.snapshot.accounts.find((x) => x.id === entry.accountId && x.providerId === providerId)
   if (!a || a.lifecycle !== 'active' || a.operationalState === 'blocked') return undefined
   // On a machine: never this computer's own sign-in, which no machine signs
   // in (the rule of utils/hostProviderAccounts.ts registryHostAccounts).
-  return place.machineId !== undefined && a.external ? undefined : entry.accountId
+  return place.machineId !== undefined && a.external ? undefined : named
 }

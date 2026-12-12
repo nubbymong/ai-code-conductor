@@ -18,7 +18,7 @@ import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import {
   useConfigAccountsStore, forgetConfigAccount, lastAccountForNow, _resetConfigAccountsStoreForTest,
 } from '../../../src/renderer/stores/configAccountsStore'
-import { lastAccountFor, configMachineId, type ConfigAccountContext } from '../../../src/renderer/utils/configAccount'
+import { lastAccountFor, lastAccountFields, configMachineId, type ConfigAccountContext } from '../../../src/renderer/utils/configAccount'
 import { useAccountProfilesStore } from '../../../src/renderer/stores/accountProfilesStore'
 
 const [PROFILES, REGISTRY] = PROVIDER_IDS
@@ -151,6 +151,12 @@ describe('lastAccountFor', () => {
     const cfg = { ...remote, provider: REGISTRY }
     expect(lastAccountFor(cfg, ctx({ entries }))).toBe(ACCT_A)
     expect(lastAccountFor(cfg, ctx({ entries, snapshot: snapshot([account(ACCT_A, { external: true })]) }))).toBeUndefined()
+  })
+
+  it('lastAccountFields names it in the field its provider starts on', () => {
+    expect(lastAccountFields(local, ctx({ entries: [entry()] }))).toEqual({ profileId: 'profile-b' })
+    expect(lastAccountFields({ ...local, provider: REGISTRY }, ctx({ entries: [entry({ providerId: REGISTRY, accountId: ACCT_B })] }))).toEqual({ providerAccountId: ACCT_B })
+    expect(lastAccountFields({ id: 'cfgY' }, ctx({ entries: [entry()] }))).toEqual({})
   })
 
   it('none for a terminal only config, a config with no id, or a computer that is not an added machine', () => {

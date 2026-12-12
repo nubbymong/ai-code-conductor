@@ -12,7 +12,7 @@ import { create } from 'zustand'
 import type { ConfigAccountEntry } from '../../shared/account-types'
 import type { ProviderId } from '../../shared/providers/ids'
 import { configAccountsBridge } from '../components/accounts/accountsApi'
-import { lastAccountFor, type ConfigForAccount } from '../utils/configAccount'
+import { lastAccountFields, lastAccountFor, type ConfigAccountContext, type ConfigForAccount } from '../utils/configAccount'
 import { useAccountProfilesStore } from './accountProfilesStore'
 import { useHostAccountsStore } from './hostAccountsStore'
 import { useProviderAccountsStore } from './providerAccountsStore'
@@ -72,15 +72,22 @@ export const useConfigAccountsStore = create<ConfigAccountsState>((set, get) => 
  *  lastAccountFor), read against the stores as they stand. Undefined when
  *  there is none, it cannot start a session now, or a store cannot be read. */
 export function lastAccountForNow(config: ConfigForAccount): string | undefined {
-  try {
-    return lastAccountFor(config, {
-      entries: useConfigAccountsStore.getState().entries,
-      machines: useHostAccountsStore.getState().machines ?? [],
-      profiles: useAccountProfilesStore.getState().profiles ?? [],
-      snapshot: useProviderAccountsStore.getState().snapshot ?? null,
-    })
-  } catch {
-    return undefined
+  try { return lastAccountFor(config, contextNow()) } catch { return undefined }
+}
+
+/** The same, as the start names it (utils/configAccount.ts
+ *  lastAccountFields): {} when there is none or a store cannot be read. */
+export function lastAccountFieldsNow(config: ConfigForAccount): { profileId?: string; providerAccountId?: string } {
+  try { return lastAccountFields(config, contextNow()) } catch { return {} }
+}
+
+/** The stores as they stand. Throws when one cannot be read (a test's stand-in). */
+function contextNow(): ConfigAccountContext {
+  return {
+    entries: useConfigAccountsStore.getState().entries,
+    machines: useHostAccountsStore.getState().machines ?? [],
+    profiles: useAccountProfilesStore.getState().profiles ?? [],
+    snapshot: useProviderAccountsStore.getState().snapshot ?? null,
   }
 }
 
