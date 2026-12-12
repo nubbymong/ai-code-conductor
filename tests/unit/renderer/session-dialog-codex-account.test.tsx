@@ -40,13 +40,15 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 
 import SessionDialog from '../../../src/renderer/components/SessionDialog'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
-import { snapshot, provider, work, old, local, parked, gone } from './accounts-snapshot-harness'
+import { snapshot, provider, work, personal, old, local, parked, gone } from './accounts-snapshot-harness'
 import LaunchAckConfirm, { LAUNCH_ACK_ARM_MS } from '../../../src/renderer/components/LaunchAckConfirm'
 import { useLaunchAckStore } from '../../../src/renderer/stores/launchAckStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useSwitchDialogStore } from '../../../src/renderer/components/switch-account/SwitchAccountDialog'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
-import { CODEX_OFF_LAUNCH_REASON, CODEX_NOT_SET_UP_LAUNCH_REASON } from '../../../src/renderer/hooks/useLaunchConfig'
+import { CODEX_OFF_LAUNCH_REASON, CODEX_NOT_SET_UP_LAUNCH_REASON, buildLaunchSession } from '../../../src/renderer/hooks/useLaunchConfig'
+import { useConfigAccountsStore, _resetConfigAccountsStoreForTest } from '../../../src/renderer/stores/configAccountsStore'
+import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 
 let container: HTMLDivElement
 let root: Root
@@ -862,5 +864,79 @@ describe('the per-launch confirm: Use another account opens the Switch Account d
     act(() => { gone = ask('w-1') })
     useLaunchAckStore.getState().withdraw('w-1')
     await expect(gone).resolves.toBe(false)
+  })
+})
+
+// 2.1.3-beta.37 (crash recovery, phase 2): a Codex config's edit shows the
+// account it last ran on (its own record: main's config accounts record, the
+// renderer's copy in stores/configAccountsStore.ts), as its next start takes
+// it. A save the user did not re-point keeps what is stored. R5: a pick is
+// saved and the record lets it go, so the next start takes the pick.
+describe('an edit shows the account the config last ran on (crash recovery phase 2)', () => {
+  const DID = '0123456789abcdef0123456789abcdef'
+  const Z = { id: 'cZ', provider: 'codex', sessionType: 'local', label: 'z', workingDirectory: 'C:\\proj', color: '', codexOptions: { permissionsPreset: 'standard' } }
+  const onMachineZ = { ...Z, sessionType: 'ssh', workingDirectory: '', sshConfig: { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~/proj' }, providerAccountId: work.id }
+  /** The config as its parent saves it: the dialog hands it on without its id. */
+  const asSaved = (c: Record<string, unknown>) => ({ ...c, id: Z.id }) as any
+  let forget: ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    _resetConfigAccountsStoreForTest()
+    forget = vi.fn(async () => true)
+    ;(window as any).electronAPI.accounts = { forgetConfigAccount: forget }
+    useConfigAccountsStore.getState().receive([{ configId: 'cZ', providerId: 'codex', accountId: personal.id }])
+  })
+  afterEach(() => {
+    delete (window as any).electronAPI.accounts
+    useHostAccountsStore.setState({ machines: [] })
+  })
+
+  it('shows the record\'s account; an untouched save keeps what is stored and lets nothing go', () => {
+    const onConfirm = render({ initial: Z })
+    expect(select()!.value).toBe(personal.id)
+    submit()
+    expect(onConfirm.mock.calls[0][0].providerAccountId).toBeUndefined()
+    expect(forget).not.toHaveBeenCalled()
+    expect(buildLaunchSession(asSaved(onConfirm.mock.calls[0][0]))!.providerAccountId).toBe(personal.id)
+  })
+
+  it('R5: a picked account is saved, the record lets go, and the next start takes the pick', () => {
+    expect(buildLaunchSession(Z as any)!.providerAccountId).toBe(personal.id)
+    const onConfirm = render({ initial: Z })
+    choose(select()!, work.id)
+    submit()
+    expect(forget).toHaveBeenCalledWith({ configId: 'cZ', providerId: 'codex' })
+    expect(useConfigAccountsStore.getState().entries).toEqual([])
+    const saved = onConfirm.mock.calls[0][0]
+    expect(saved.providerAccountId).toBe(work.id)
+    expect(buildLaunchSession(asSaved(saved))!.providerAccountId).toBe(work.id)
+  })
+
+  it('a record naming an account that cannot start now is not shown', () => {
+    useConfigAccountsStore.getState().receive([{ configId: 'cZ', providerId: 'codex', accountId: parked.id }])
+    render({ initial: Z })
+    expect(select()!.value).toBe(work.id)
+  })
+
+  it('a new config reads no record', () => {
+    newCodexConfig()
+    expect(select()!.value).toBe(work.id)
+  })
+
+  it('on another machine: shows the account it last ran on there; an untouched save keeps what is stored, a pick lets the record go', () => {
+    useHostAccountsStore.setState({ machines: [{ did: DID, name: 'Box', label: 'Box', target: 'dev@linux-box.lan:22' }] as any })
+    useConfigAccountsStore.getState().receive([{ configId: 'cZ', providerId: 'codex', accountId: personal.id, machineId: DID }])
+    const first = render({ initial: onMachineZ })
+    const sel = () => container.querySelector('[data-testid="codex-machine-account-select"]') as HTMLSelectElement
+    expect(sel().value).toBe(personal.id)
+    submit()
+    expect(first.mock.calls[0][0].providerAccountId).toBe(work.id)
+    expect(forget).not.toHaveBeenCalled()
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    const second = render({ initial: onMachineZ })
+    choose(sel(), work.id)
+    submit()
+    expect(second.mock.calls[0][0].providerAccountId).toBe(work.id)
+    expect(forget).toHaveBeenCalledWith({ configId: 'cZ', providerId: 'codex' })
   })
 })
