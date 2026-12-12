@@ -698,9 +698,10 @@ export interface LifecycleCore {
   noteGatewayToken(sessionId: string, codex: boolean): void
   dropGatewayToken(sessionId: string): void
   markCodexConversationUncertain(uuid: string): void
-  /** P3.6's doubt about a conversation goes (the core's record); whether a
-   *  live launch resumed it by id is the provider's own question, asked first. */
-  clearCodexDoubtFromHook(uuid: string): void
+  /** P3.6's doubt about a conversation goes (the core's record). Unguarded:
+   *  whether a session's own hook may clear it (no live launch resumed it by
+   *  id) is the provider's own question, asked first (S2.7). */
+  dropConversationDoubt(uuid: string): void
   /** Whether P3.6 doubts the conversation (the core's record). */
   conversationUncertain(uuid: string): boolean
   endSessionNotIndexed(sessionId: string, now: number, opts?: { coversStay?: boolean }): void

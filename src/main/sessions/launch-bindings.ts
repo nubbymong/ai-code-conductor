@@ -123,7 +123,8 @@ export interface LaunchBindingPorts {
   noteGatewayToken(sessionId: string, codex: boolean): void
   dropGatewayToken(sessionId: string): void
   markCodexConversationUncertain(uuid: string): void
-  clearCodexDoubtFromHook(uuid: string): void
+  /** P3.6's doubt goes (pty-manager.ts's record), unguarded: the provider asks its hook rule first (S2.7). */
+  dropConversationDoubt(uuid: string): void
   /** Whether P3.6 doubts the conversation (pty-manager.ts's record). */
   conversationUncertain(uuid: string): boolean
   endSessionNotIndexed(sessionId: string, now: number, opts?: { coversStay?: boolean }): void

@@ -656,7 +656,7 @@ function clearDoubtFromHook(uuid: string, core: LifecycleCore): void {
   if (typeof uuid !== 'string') return
   const key = uuid.toLowerCase()
   for (const [, part] of allParts(core)) if (part.resumedId === key) return
-  core.clearCodexDoubtFromHook(key)
+  core.dropConversationDoubt(key)
 }
 
 /** P3.10 round 1 (V2): the conversations other open Codex tabs are on (they

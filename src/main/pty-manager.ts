@@ -795,14 +795,12 @@ export async function endAgentRunsInFolder(folder: string, timeoutMs: number): P
   return running.length === 0
 }
 
-/** P3.10: a session's own hook named conversation `uuid`: P3.6's doubt
- *  about it goes -- unless a live launch resumed it by id (round 1, S4:
- *  this tab's or another's). That was the app's own choice from a record
- *  that may be in doubt, and a hook proves only which conversation the
- *  hooked tab is on, not that record. */
-function clearCodexDoubtFromHook(uuid: string): void {
+/** P3.6's doubt about conversation `uuid` goes from the record above. Unguarded: the P3.10 rule (a session's own hook
+ *  named it, and no live launch resumed it by id: round 1, S4) is the provider package's since S2.7, asked first (its
+ *  clearDoubtFromHook). Named for what it does (S2.7 review round 1); clearCodexDoubtFromHook before, guarded here. */
+function dropConversationDoubt(uuid: string): void {
   if (typeof uuid !== 'string') return
-  uncertainCodexConversations.delete(uuid.toLowerCase()) // S2.7: a live launch's resume by id is asked first, by the package
+  uncertainCodexConversations.delete(uuid.toLowerCase())
 }
 
 /** The conversation a Codex session is on, for session:save (P3.5). */
@@ -6567,7 +6565,7 @@ setSessionInputPorts({
 setSessionOutputWatchdog((sessionId, data) => { getWatchdogManager()?.feedData(sessionId, data) })
 setLaunchBindingPorts({
   ptySessions: runsById, takenCodexLeases, indexedRuns, notIndexedSessions, claudeTranscripts, claudeFolders,
-  noteGatewayToken, dropGatewayToken, markCodexConversationUncertain, clearCodexDoubtFromHook, conversationUncertain: (uuid) => uncertainCodexConversations.has(uuid),
+  noteGatewayToken, dropGatewayToken, markCodexConversationUncertain, dropConversationDoubt, conversationUncertain: (uuid) => uncertainCodexConversations.has(uuid),
   endSessionNotIndexed, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
   closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, uncertainCodexConversations, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
