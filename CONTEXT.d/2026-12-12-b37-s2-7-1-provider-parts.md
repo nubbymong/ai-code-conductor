@@ -1,6 +1,6 @@
 ## 2026-12-12 -- S2.7.1: the second provider's run part and the tab's slot (beta.37, built ahead)
 
-S2.7 PR 1 (planning #307 phase 3): thirteen per-session stores of the second
+S2.7 PR 1 (the unified session, phase 3): thirteen per-session stores of the second
 provider leave `src/main/pty-manager.ts`. No behaviour change apart from the
 named deviations below: every fact keeps its lifetime (its ledger CLASS), its
 bound and the moment it is let go; no release row added, moved or dropped;
@@ -275,7 +275,7 @@ A remote tab of the second provider has the provider as its run's agent and
 no part (its run is no local launch). Its hook path still answers "the
 provider's" through the run's agent; nothing of the part is held for it.
 
-### Security-sensitive surfaces (for planning #320; betas skip the adversarial pass)
+### Security-sensitive surfaces (for the ADR-009 pass owed before stable; betas skip it)
 
 - Credential custody in `pty-manager.ts`, `launch-bindings.ts` and the two
   packages: the account lease (who holds it, the failure unwind, its release

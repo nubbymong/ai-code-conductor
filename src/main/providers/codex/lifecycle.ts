@@ -430,7 +430,7 @@ export const CODEX_LIFECYCLE: ProviderLifecycle<CodexLaunchBinding> = Object.fre
 })
 
 // ---------------------------------------------------------------------------
-// S2.7 (planning #307 phase 3): this provider's run part and tab facts. Before
+// S2.7 (the unified session, phase 3): this provider's run part and tab facts. Before
 // S2.7, thirteen per-session stores of pty-manager.ts keyed by the tab's id;
 // their bodies moved here whole. The run part is the session directory's
 // RunPart.part for this provider's runs (opaque there and in pty-manager.ts);

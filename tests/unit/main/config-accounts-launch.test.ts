@@ -329,7 +329,7 @@ describe('a start on the provider default, named only to carry its acknowledgeme
       expect(configAccountEntries()).toEqual([{ configId: CFG, providerId: REGISTRY, accountId: DEF_A }])
     })
 
-    it('an unmarked start never asks the list, and is noted as the choice it is', async () => {
+    it('an unmarked start never asks the list for the default, and is noted as the choice it is', async () => {
       h.accounts = listWithDefault(DEF_A).accounts
       await spawn(SID(), { configId: CFG, provider: REGISTRY, freshConversation: true, providerAccountId: DEF_A })
       const unmarked = h.snapshotCalls

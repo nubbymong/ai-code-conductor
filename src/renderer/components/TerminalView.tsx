@@ -2276,7 +2276,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       //   that commits each step) are applied once, at the last value;
       //   commits further apart each get their own fit.
       // - A face not loaded yet is waited for first, capped, as a new
-      //   terminal waits for its face (#313), so the cell measure and the
+      //   terminal waits for its face (the capped font wait), so the cell measure and the
       //   glyph atlas see the real font.
       // - A pane with no size (a hidden tab) takes the options and sends no
       //   size: its resize observer sends the new size when it is shown. A

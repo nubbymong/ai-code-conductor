@@ -32,7 +32,7 @@ it drew the new size.
   function unchanged (no size for a pane with none, none while a replay's fit is owed, a size
   to main only when the fit changed it); the observer calls it (:2261).
 - TerminalView.tsx:2285 applyFontNow: after the settle wait and, for a face not loaded yet, the
-  capped font wait the new terminal uses (#313), it sets the changed options, re-hides the
+  capped font wait the new terminal uses, it sets the changed options, re-hides the
   caret of an agent tab, and refits once (:2293). A terminal before its first fit only takes
   the options (its first fit measures the new cell, and the PTY starts at that size). A hidden
   tab takes them and its resize observer sends the size when it is shown.
@@ -95,5 +95,5 @@ lane changes the sliders.
   session helper switch and GPU rendering); nothing to change. Tour, guide cards, README:
   nothing names this behaviour.
 
-ADR-009 (#320): no security-sensitive path touched (renderer view only; the size uses the
+ADR-009 (the pass owed before stable): no security-sensitive path touched (renderer view only; the size uses the
 existing pty.resize call). Outside the SSH statusline blast radius.
