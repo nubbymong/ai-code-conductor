@@ -35,9 +35,13 @@ feedback on the beta.
 
 ### Built
 
-- The switch: Compact in the bar's own right-click menu, after the two
+- The switch: Compact view in the bar's own right-click menu, after the two
   overflow modes, a ticked item (menuitemcheckbox; the menu's arrow keys
-  walk it). Kept in the bar's persisted UI state as `compact`, present only
+  walk it). The brief said "Compact"; the first review found that word
+  already names the status strip's Compact (it compacts the conversation)
+  and that the sidebar's own ticked switch is "Compact view", so the item,
+  the changelog line, the app knowledge and the tip all say Compact view.
+  The state field and the store action stay `compact` / `setCompact`. Kept in the bar's persisted UI state as `compact`, present only
   while on: off is the shape the file had before, so nothing is migrated and
   a file that never had it is written back as it was. The slim Ask Conductor
   bar, which draws no command buttons, does not offer it.
@@ -58,7 +62,11 @@ feedback on the beta.
   unchanged; a saved state with no compact field draws the same row as off).
 - Left as they are: the Core tools (Snap, Canvas, Logs, Browser, Artifacts,
   Partner, Notes), the Add button, section labels, a collapsed section and
-  the "N more" pill keep their look in both modes.
+  the "N more" pill keep their look in both modes. First question for the
+  owner's feedback on beta.37: should Compact view also square the Core
+  tools, so the whole bar is one row of equal squares? The owner said
+  "compact view for command bars", which the build reads as the command
+  buttons.
 
 ### Tests
 
@@ -75,13 +83,56 @@ feedback on the beta.
   -1280.png. A step, not a fourth test: the job's timeout is summed from
   each spec's test slots (snap-e2e-job.test.ts), and a fourth would need
   ci.yml's figure raised.
+- Review round 1, each red before its fix: in commandbar-compact.test.tsx
+  the item's name (Compact view), its tick seen and unseen, the all mark's
+  meaning in the chip's hover and its aria-hidden mark, and no such words in
+  a plain button's hover; `menu-tick.test.tsx` (new: MenuTick on and off,
+  and one drawing of the check in both menus); the three copy checks now
+  name Compact view. The e2e corner-mark measurement runs on CI only, with
+  the Snap e2e job.
+
+### Review round 1 (an independent review of the first build)
+
+Every finding was taken; none was wrong.
+
+- The all mark lost its meaning in Compact. The chip's aria-label replaces
+  the name a button takes from its content, a button's children are not read
+  to a screen reader, and the corner mark had no hover, so "sends to every
+  open session" was gone for both. Fix: the chip's hover (its title, which
+  is also its accessible description) is now the name, then that sentence on
+  a button that sends to every session, then its place; the corner mark
+  itself is aria-hidden, as the secret mark is, instead of carrying a role
+  and name nothing reads. (The This computer mark keeps its meaning through
+  the place word in the same hover.)
+- The label: "Compact" to "Compact view" (see Built).
+- The corner marks were checked in jsdom only. The e2e Compact step now
+  seeds the two marks a tab on this computer can show (all sessions on
+  Review, secret on Test), measures each against its own chip in the built
+  app's stylesheet (inside the 28 by 28 square, no larger than 9 px, in the
+  corner it is named for) and records how far each reaches into the symbol
+  (command-buttons-readings.json, compact-corner-*); the row shots show them
+  with Compact view off and on. The reach into the symbol is recorded and
+  not judged: at 8 px in a 28 px square with a 14 px letter tile the boxes
+  meet by about 3 px at a corner (the tile's own corner is rounded), and the
+  shot is what the owner reacts to. The This computer mark needs a far tab
+  and is not in this spec (remote-app-machine.spec.ts shows the far half).
+  The two seeded buttons make the beta.36 off-mode row shots carry the all
+  pill and the lock; at 1280 the row had about 145 px to spare, and the pill
+  and the lock take about 45.
+- The ticked-switch drawing was in two places. It is one component now,
+  ui/MenuTick.tsx, used by the bar menu's MenuItem and the sidebar's
+  CompactViewItem; menu-tick.test.tsx pins that neither draws the check by
+  hand.
+- Core tools stay as they are: an open question for the owner, above, not a
+  code change.
 
 ### Release surfaces
 
-- `src/renderer/changelog.ts`: a 2.1.3-beta.37 entry with one feature line;
-  `CHANGELOG.md` regenerated.
+- `src/renderer/changelog.ts`: a 2.1.3-beta.37 entry with one feature line
+  (Compact view); `CHANGELOG.md` regenerated.
 - `src/shared/app-knowledge.ts`: one sentence after Announce's in the
-  sessions section, no em dash.
+  sessions section ("The command bar's Compact view, ticked in its
+  right-click menu, ..."), no em dash.
 - `src/renderer/tips-library.ts`: tip.command-bar-compact.
 - The guided tour and the Feature Guide cards do not describe the bar's
   look; nothing to change there.
