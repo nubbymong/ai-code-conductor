@@ -1414,7 +1414,7 @@ async function askedProfileRead(profileId: string, key: string, now: number, too
   const held = newestFigure(profileId)
   if (!isAccountActive(profile) || hasRunningSession(profileId) || !held || !inNoReadingState(held.buckets, now)) return answer('not-in-state')
   // The service refused its sign-in at a read (a check's or a Refresh's):
-  // that sign-in is not sent again until it is written again (the sign-in renewal fix), so
+  // that sign-in is not sent again until it is written again (the background checker's rule, usage-checker.ts), so
   // nothing goes out, and the line offers Sign in.
   if (awaitingSignIn(profileId)) { lapsedOnAsk.set(profileId, now); return answer('sign-in-lapsed') }
   if (tooSoon()) return answer('too-soon')

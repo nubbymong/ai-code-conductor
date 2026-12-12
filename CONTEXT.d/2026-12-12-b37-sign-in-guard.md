@@ -122,8 +122,11 @@ Decision record: ADR-043.
   click that opens it; the re-auth fixtures use reserved .example addresses.
 - TerminalView.tsx's comment above its link door now says a sign-in tab's links go to the
   account's window or the private window (recheck NIT, fixed by the orchestrating session, with
-  the guide's Other account sentence narrowed to a Claude sign-in: a Codex sign-in as another
-  account is added as a separate account).
+  the guide's Other account sentence narrowed to a Claude sign-in on this computer). The beta.37
+  merge check then gave the Codex cases: Sign in again as another account is added as a separate
+  account (still signed in), refused (that account already here), or held for confirmation in
+  Accounts (lapsed); a Codex sign-in tab on another machine is taken by its folder with no
+  identity check (a known issue in the guide; an identity check there is open work).
 - Files this lane edited beyond the plan's PR 2 list, each for the item named:
   account-profiles-handlers.ts (refreshIdentity keeps the label and answers otherAccount, the
   credential stamp's identityBehind; P2.5), hooks/useReauthAccount.ts (the check when a sign-in
