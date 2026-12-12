@@ -495,7 +495,10 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
     noteLaunchProvider(b.sessionId, b.launch.id)
     recordHeldToolSession(b.sessionId, b.launch.id)
     ports().noteAgentRunFolder(proc, b.sessionId, launchCwd)
-    profileId = lifecycle.takeOver(b, proc, kept, launchCwd, lifecycleCore())
+    // S2.6 H1: the files its launch left, kept for the update (the settings, the tool config and the status address,
+    // each carrying a token), are this run's from the take-over on: a key, claimed before its lifecycle writes the
+    // address file again, so a Restart of the tab as another kind lets go of them when this run's process is gone.
+    profileId = takeKey(b.sessionId, 'launchFiles', () => lifecycle.takeOver(b, proc, kept, launchCwd, lifecycleCore()), () => releaseRunFiles(b.sessionId))
   } catch (err) {
     // As a launch that failed after its process started: its CLI is ended
     // (the holder's end), what was bound goes, and the throw goes on to the

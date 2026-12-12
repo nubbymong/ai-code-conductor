@@ -1150,6 +1150,34 @@ describe('the take-over and kept starts (plan 2.5) on this computer', () => {
     rowsMet.add('take-over: a kept session taken over is a run')
   })
 
+  it('S2.6 H1: a take-over\'s files are its run\'s key: a Restart of the tab as a terminal, its stale exit lets go of them', async () => {
+    vi.useFakeTimers()
+    h.settings = { ...WATCHED }
+    const id = sid(32, 'TK')
+    // What its launch wrote before the update, kept for it: the settings, the tool config and the status address.
+    const names = [`settings-${id}.json`, `mcp-${id}.json`, `ccc-status-${id}.url`]
+    for (const name of names) { const p = path.join(h.root, 'home', '.claude', name); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, '{}') }
+    const files = (): boolean[] => names.map((name) => onDisk(name))
+    let kept: StandIn | null = null
+    setKeptTakeOver((sessionId) => {
+      if (sessionId !== id || kept) return null
+      kept = h.make('kept-cli', [])
+      return { pty: kept.handle as never, kept: { ...KEPT_FACTS, folder: project } }
+    })
+    spawnPty(win, id, { cwd: project, provider: DEFAULT_PROVIDER_ID } as never)
+    expect(kept, 'the kept session was taken over').not.toBeNull()
+    // (With no tool host port its status line has no address to be given: the take-over removes that file, as before.)
+    expect(files(), 'the take-over keeps the settings and the tool config').toEqual([true, true, false])
+    ipcKill(id, 'restart')
+    spawnPty(win, id, kinds()[0].options() as never)
+    await started(id)
+    expect(files(), 'a kill is not its process\'s end: they stay').toEqual([true, true, false])
+    kept!.exit(0)
+    expect(files(), 'its stale exit lets go of them: the terminal takes none again').toEqual([false, false, false])
+    expect(isPtySessionLive(id), 'the session goes on').toBe(true)
+    expect(h.sent.filter(([ch]) => ch === `pty:exit:${id}`), 'a stale exit tells the tab nothing').toEqual([])
+  })
+
   it('a session served while its tab is not shown holds its tool record and no run; shown, a take-over keeps the served token\'s events; closed, it is unserved', async () => {
     vi.useFakeTimers()
     h.mcpPort = 51235
