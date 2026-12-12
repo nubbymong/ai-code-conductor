@@ -34,7 +34,7 @@ import {
 } from './canvas/ccc-ux-protocol'
 
 import { startStatuslineWatcher, setTranscriptPathSink, setStatuslineUsageSink, healGlobalStatusline } from './statusline-watcher'
-import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
+import { pruneRemovedAccountsUsage, recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, setUsageRepairBuild, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
 import { readClaudeSignInProblem, readClaudeSignInProblems } from './account-auth-info'
 import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-settings'
 import { getProvider, providerMembers, tryGetProvider } from './providers'
@@ -261,6 +261,14 @@ const closeCoordinator = createCloseCoordinator({
 let _hooksSupervisor: ServiceSupervisor | null = null
 function setHooksSupervisor(s: ServiceSupervisor): void { _hooksSupervisor = s }
 function getHooksSupervisor(): ServiceSupervisor | null { return _hooksSupervisor }
+
+// The running build with its full prerelease suffix, baked at build time
+// (as github-update.ts reads it); app.getVersion() where it is not.
+declare const __APP_VERSION__: string
+function runningBuild(): string {
+  try { if (typeof __APP_VERSION__ === 'string' && __APP_VERSION__) return __APP_VERSION__ } catch { /* not defined here */ }
+  return app.getVersion()
+}
 
 // rc.14 review F3 (aicc_planning#47): everything in here registers a
 // PROCESS-GLOBAL ipcMain listener. On macOS the app outlives its last window
@@ -1451,6 +1459,11 @@ if (!gotTheLock) {
       lastReadingAt: (id) => getAccountsService()?.backgroundUsageLastAt(id) ?? null,
       read: async (id, freshMs) => (await getAccountsService()?.backgroundUsageRead(id, freshMs)) ?? 'skipped',
     })
+    // Owner, 12 Dec 2026: what earlier builds filed is repaired once per
+    // build. At start, the readings and histories of removed accounts go;
+    // each account's first whole reading repairs its weekly history.
+    setUsageRepairBuild(runningBuild())
+    pruneRemovedAccountsUsage()
     startAccountUsageChecker()
     startStatuslineWatcher(getWindow)
 

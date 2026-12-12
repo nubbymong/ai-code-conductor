@@ -71,6 +71,9 @@ export interface AccountHistoryRecord {
   weekly: AccountUsagePoint[]
   /** The last reading counted: the next one's rise is measured from it. */
   last?: WeeklyReading
+  /** The build whose first whole reading of the account repaired its week
+   *  (repairWeeklyHistory). Absent: not repaired by any build yet. */
+  repairedFor?: string
 }
 
 /** The account-wide weekly window of a reading (the first `weekly` bucket that
@@ -104,6 +107,7 @@ export function trimRecord(rec: AccountHistoryRecord, now: number): AccountHisto
   const weekly = rec.weekly.filter((p) => p.at >= now - WEEKLY_POINT_DAYS * DAY_MS)
   const out: AccountHistoryRecord = { days, weekly }
   if (rec.last && rec.last.at >= now - WEEKLY_POINT_DAYS * DAY_MS) out.last = rec.last
+  if (rec.repairedFor !== undefined) out.repairedFor = rec.repairedFor
   return out
 }
 
@@ -140,7 +144,74 @@ export function addReading(rec: AccountHistoryRecord | undefined, r: WeeklyReadi
   } else {
     weekly.push(point)
   }
-  return trimRecord({ days, weekly, last: r }, now)
+  return trimRecord({ days, weekly, last: r, ...(base.repairedFor !== undefined ? { repairedFor: base.repairedFor } : {}) }, now)
+}
+
+/** A week, the window repairWeeklyHistory reads. */
+const WEEK_MS = 7 * DAY_MS
+/** How far a held reading's reset may be from a whole reading's and still be
+ *  the same window. */
+const SAME_RESET_MS = 5 * 60_000
+
+/**
+ * The record repaired by a whole reading of the account (owner, 12 Dec
+ * 2026): `trusted`, the account's own weekly window read in full. Inside that
+ * window (the week up to its reset, up to the reading's time) the figure
+ * only rises, so a point there above the trusted figure is another
+ * account's (a helper tab's frame filed under this one) and goes. A reset
+ * mark inside the window is false, except on the first point after the
+ * window began. The days inside the window, after the day it began, are
+ * counted again from the points kept. A `last` reading inside the window
+ * that went, or whose reset is not the window's, gives way to the newest
+ * point kept there (with the window's reset), so the trusted reading is
+ * measured from the account's own figure; with none, the series starts
+ * again from the trusted reading. Pure; the record as it was when there is
+ * nothing to repair (no reset time on the trusted reading).
+ */
+export function repairWeeklyHistory(rec: AccountHistoryRecord, trusted: WeeklyReading, now: number): AccountHistoryRecord {
+  if (trusted.resetsAt === null) return rec
+  const start = trusted.resetsAt - WEEK_MS
+  if (!(trusted.at > start)) return rec
+  const inWindow = (at: number): boolean => at > start && at <= trusted.at
+  const weekly: AccountUsagePoint[] = []
+  for (const p of rec.weekly) {
+    if (inWindow(p.at) && p.percent > trusted.percent) continue
+    const prev = weekly[weekly.length - 1]
+    // A reset inside the window is real only where the window began: on
+    // the first point after it, its predecessor before it.
+    const real = !!prev && !inWindow(prev.at) && prev.at <= start
+    weekly.push(inWindow(p.at) && p.reset && !real ? { at: p.at, percent: p.percent } : p)
+  }
+  // Each in-window day after the window's first, counted again.
+  const firstDay = calendarDayNumber(localDay(start)) ?? Infinity
+  const lastDay = calendarDayNumber(localDay(trusted.at)) ?? -Infinity
+  const counted = (day: string): boolean => {
+    const n = calendarDayNumber(day)
+    return n !== null && n > firstDay && n <= lastDay
+  }
+  const rises = new Map<string, number>()
+  for (let i = 0; i < weekly.length; i++) {
+    const p = weekly[i]
+    const day = localDay(p.at)
+    if (!inWindow(p.at) || !counted(day)) continue
+    const prev = weekly[i - 1]
+    const rise = !prev ? 0 : !inWindow(prev.at) ? p.percent : Math.max(0, p.percent - prev.percent)
+    rises.set(day, (rises.get(day) ?? 0) + rise)
+  }
+  const days = rec.days.filter((d) => !counted(d.day))
+  for (const [day, rise] of rises) if (rise > 0) days.push({ day, rise })
+  days.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+  const out: AccountHistoryRecord = { days, weekly }
+  if (rec.repairedFor !== undefined) out.repairedFor = rec.repairedFor
+  const last = rec.last
+  const lastGone = !!last && inWindow(last.at) && (last.percent > trusted.percent || (last.resetsAt !== null && Math.abs(last.resetsAt - trusted.resetsAt) > SAME_RESET_MS))
+  if (last && !lastGone) out.last = last
+  else if (last) {
+    let own: AccountUsagePoint | undefined
+    for (const p of weekly) if (inWindow(p.at)) own = p
+    if (own) out.last = { at: own.at, percent: own.percent, resetsAt: trusted.resetsAt }
+  }
+  return trimRecord(out, now)
 }
 
 /** The key an account's history is kept under. */
@@ -149,6 +220,13 @@ export function historyKey(ref: AccountRef): string {
 }
 
 const KEY_RE = /^(profile|registry):([a-z0-9][a-z0-9-]{0,127})$/
+/** The longest build name a marker keeps. */
+const BUILD_MAX = 64
+
+/** A build name as a marker keeps it, or undefined. */
+function buildOf(v: unknown): string | undefined {
+  return typeof v === 'string' && v.length > 0 && v.length <= BUILD_MAX ? v : undefined
+}
 
 function numberIn(v: unknown, lo: number, hi: number): v is number {
   return typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi
@@ -193,7 +271,8 @@ export function parseHistory(raw: unknown, now: number): Map<string, AccountHist
     }
     weekly.sort((a, b) => a.at - b.at)
     const last = readingOf(v.last, now)
-    const rec = trimRecord({ days, weekly, ...(last ? { last } : {}) }, now)
+    const repairedFor = buildOf(v.repairedFor)
+    const rec = trimRecord({ days, weekly, ...(last ? { last } : {}), ...(repairedFor ? { repairedFor } : {}) }, now)
     if (rec.days.length || rec.weekly.length || rec.last) out.set(key, rec)
   }
   return out
@@ -216,6 +295,9 @@ export function historyAnswer(records: ReadonlyMap<string, AccountHistoryRecord>
 /** usage-history.json, and the accounts' records it holds. */
 export class UsageHistoryStore {
   private records = new Map<string, AccountHistoryRecord>()
+  /** The build whose start dropped the histories of removed accounts
+   *  (pruneOrphans): kept beside the accounts. */
+  private prunedFor: string | undefined
   private loaded = false
   /** The last read was a failure (not an absence): nothing is written until
    *  a read succeeds, so a file that is there is never written over by a
@@ -243,6 +325,7 @@ export class UsageHistoryStore {
     const fromDisk = parseHistory(parsed, this.now())
     // What this run counted before the read stays: it is newer.
     for (const [k, rec] of fromDisk) if (!this.records.has(k)) this.records.set(k, rec)
+    if (this.prunedFor === undefined && parsed && typeof parsed === 'object') this.prunedFor = buildOf((parsed as { orphansPrunedFor?: unknown }).orphansPrunedFor)
     this.loaded = true
     this.readFailed = false
   }
@@ -254,7 +337,7 @@ export class UsageHistoryStore {
     try {
       const file = this.file()
       fs.mkdirSync(path.dirname(file), { recursive: true })
-      atomicWriteFileSync(file, JSON.stringify({ version: 1, accounts }))
+      atomicWriteFileSync(file, JSON.stringify({ version: 1, ...(this.prunedFor !== undefined ? { orphansPrunedFor: this.prunedFor } : {}), accounts }))
     } catch (err) {
       this.log(`[usage-history] ${USAGE_HISTORY_FILE} was not written: ${err instanceof Error ? err.message : String(err)}`)
     }
@@ -287,6 +370,69 @@ export class UsageHistoryStore {
       return changed
     } catch (err) {
       this.log(`[usage-history] a reading was not counted: ${err instanceof Error ? err.message : String(err)}`)
+      return false
+    }
+  }
+
+  /**
+   * The start's repair (owner, 12 Dec 2026), once per build: the histories
+   * of app profiles not in `keep` (the accounts list as it read in full) go.
+   * A registry account's history is left alone. The build is kept in the
+   * file, so the next start of the same build does nothing. Answers how many
+   * went, or null when nothing was done (done already for this build, or the
+   * file could not be read). Never throws.
+   */
+  pruneOrphans(keep: ReadonlySet<string>, build: string): number | null {
+    try {
+      if (!buildOf(build)) return null
+      this.load()
+      if (this.readFailed || this.prunedFor === build) return null
+      let gone = 0
+      for (const key of [...this.records.keys()]) {
+        const m = KEY_RE.exec(key)
+        if (m && m[1] === 'profile' && !keep.has(m[2])) { this.records.delete(key); gone++ }
+      }
+      this.prunedFor = build
+      this.save()
+      return gone
+    } catch (err) {
+      this.log(`[usage-history] the removed accounts' histories were not dropped: ${err instanceof Error ? err.message : String(err)}`)
+      return null
+    }
+  }
+
+  /** Whether this build's start repair is done (pruneOrphans). */
+  orphansPrunedFor(build: string): boolean {
+    try { this.load(); return this.prunedFor === build } catch { return false }
+  }
+
+  /** An account that was removed: its history goes. Never throws. Answers
+   *  whether it had one. */
+  forget(ref: AccountRef): boolean {
+    try {
+      this.load()
+      if (!this.records.delete(historyKey(ref))) return false
+      this.save()
+      return true
+    } catch { return false }
+  }
+
+  /** A whole reading of the account (`trusted`, its own weekly window): its
+   *  history repaired once per build (repairWeeklyHistory), before the
+   *  reading is counted. Answers whether it was. Never throws. */
+  repairWith(ref: AccountRef, trusted: WeeklyReading, build: string): boolean {
+    try {
+      if (!buildOf(build)) return false
+      this.load()
+      const key = historyKey(ref)
+      const rec = this.records.get(key)
+      if (!rec || rec.repairedFor === build) return false
+      const fixed = repairWeeklyHistory(rec, trusted, this.now())
+      this.records.set(key, { ...fixed, repairedFor: build })
+      this.save()
+      return true
+    } catch (err) {
+      this.log(`[usage-history] a history was not repaired: ${err instanceof Error ? err.message : String(err)}`)
       return false
     }
   }

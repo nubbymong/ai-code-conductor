@@ -40,6 +40,10 @@ const h = vi.hoisted(() => ({
   requests: 0,
   /** The log's info lines. */
   logs: [] as string[],
+  /** The accounts list as read strictly (undefined: the profiles; null: it did not read). */
+  strict: undefined as AccountProfile[] | null | undefined,
+  /** The usage answer the faked host gives (null: the default). */
+  body: null as string | null,
 }))
 
 vi.mock('../../src/main/account-profiles', () => ({
@@ -47,6 +51,7 @@ vi.mock('../../src/main/account-profiles', () => ({
   getProfileConfigDir: (id: string) => path.join(h.root, 'homes', id),
   profileClaudeConfigDir: (id: string) => path.join(h.root, 'homes', id, '.claude'),
   readProfileAccountEmail: () => null,
+  readProfilesStrict: () => (h.strict === undefined ? h.profiles : h.strict),
 }))
 vi.mock('os', async (importOriginal) => {
   const real = await importOriginal<typeof import('os')>()
@@ -73,7 +78,7 @@ vi.mock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: (m: 
 vi.mock('https', () => {
   const request = (_opts: unknown, cb: (res: unknown) => void) => {
     h.requests++
-    const body = JSON.stringify({ five_hour: { utilization: 3, resets_at: null } })
+    const body = h.body ?? JSON.stringify({ five_hour: { utilization: 3, resets_at: null } })
     const res = {
       statusCode: h.usageStatus,
       headers: {},
@@ -135,6 +140,8 @@ beforeEach(() => {
   h.usageStatus = 200
   h.requests = 0
   h.logs.length = 0
+  h.strict = undefined
+  h.body = null
   setClaudeAccountDataAllowed(() => true)
   setLiveUsageTranscriptProfile((t) => /^\/profiles\/([^/]+)\//.exec(t)?.[1])
   setLiveUsageSessionReports(null)
@@ -434,5 +441,93 @@ describe('an attach with no launch kept files only on agreement', () => {
     noteHelperTabSession('tab-1', P)
     recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
     expect(filed()).toBe(FRAME_AT)
+  })
+})
+
+// Owner, 12 Dec 2026: what earlier builds filed is repaired once per build.
+// At start the held readings (and histories) of removed accounts go; a
+// removed account's go with it; an account's first whole reading repairs its
+// weekly history before it is counted.
+describe('the repair of what earlier builds filed', () => {
+  const GONE = 'profile-gone01-a1b2c3'
+  const BUILD = '2.1.3-beta.37'
+  const snap = (percent: number) => ({ buckets: [five(percent)], fetchedAt: Date.now() - HOUR })
+  let historyFile = ''
+  async function history() {
+    const mod = await import('../../src/main/usage/usage-history')
+    historyFile = path.join(h.root, 'usage-history.json')
+    const store = new mod.UsageHistoryStore(() => historyFile)
+    mod._setUsageHistoryForTest(store)
+    return { mod, store }
+  }
+  afterEach(async () => {
+    usage.setUsageRepairBuild(null)
+    ;(await import('../../src/main/usage/usage-history'))._setUsageHistoryForTest(null)
+  })
+
+  it('at start, once per build: a removed account\'s held reading and history go; an account on the list keeps them', async () => {
+    await history()
+    const at = Date.now() - 2 * HOUR
+    fs.writeFileSync(historyFile, JSON.stringify({ version: 1, accounts: { [`profile:${GONE}`]: { days: [], weekly: [{ at, percent: 5 }] }, [`profile:${P}`]: { days: [], weekly: [{ at, percent: 6 }] }, 'registry:acct-b': { days: [], weekly: [{ at, percent: 7 }] } } }))
+    h.disk = { [P]: snap(11), [GONE]: snap(12) }
+    usage.setUsageRepairBuild(BUILD)
+    expect(usage.pruneRemovedAccountsUsage()).toBe(1)
+    expect(Object.keys(h.disk)).toEqual([P])
+    const kept = JSON.parse(fs.readFileSync(historyFile, 'utf8'))
+    expect(Object.keys(kept.accounts).sort()).toEqual([`profile:${P}`, 'registry:acct-b'])
+    expect(kept.orphansPrunedFor).toBe(BUILD)
+    // The same build again: nothing.
+    h.disk = { [P]: snap(11), [GONE]: snap(12) }
+    _resetSnapshotsForTest()
+    expect(usage.pruneRemovedAccountsUsage()).toBeNull()
+    expect(Object.keys(h.disk).sort()).toEqual([GONE, P].sort())
+    expect(h.logs.join('\n')).not.toMatch(/@/)
+  })
+
+  it('a list that did not read, or names no account, removes nothing; with no build set nothing runs', async () => {
+    await history()
+    h.disk = { [P]: snap(11), [GONE]: snap(12) }
+    usage.setUsageRepairBuild(BUILD)
+    h.strict = null
+    expect(usage.pruneRemovedAccountsUsage()).toBeNull()
+    h.strict = []
+    expect(usage.pruneRemovedAccountsUsage()).toBeNull()
+    h.strict = undefined
+    usage.setUsageRepairBuild(null)
+    expect(usage.pruneRemovedAccountsUsage()).toBeNull()
+    expect(Object.keys(h.disk).sort()).toEqual([GONE, P].sort())
+    expect(fs.existsSync(historyFile)).toBe(false)
+  })
+
+  it('a removed account\'s held reading and history go with it; another\'s stay', async () => {
+    await history()
+    const at = Date.now() - 2 * HOUR
+    fs.writeFileSync(historyFile, JSON.stringify({ version: 1, accounts: { [`profile:${GONE}`]: { days: [], weekly: [{ at, percent: 5 }] }, [`profile:${P}`]: { days: [], weekly: [{ at, percent: 6 }] } } }))
+    h.disk = { [P]: snap(11), [GONE]: snap(12) }
+    usage.forgetAccountUsage(GONE)
+    expect(Object.keys(h.disk)).toEqual([P])
+    expect(Object.keys(JSON.parse(fs.readFileSync(historyFile, 'utf8')).accounts)).toEqual([`profile:${P}`])
+  })
+
+  it('the first whole reading this build takes repairs the account\'s weekly history, before it is counted', async () => {
+    const { store } = await history()
+    const now = Date.now()
+    const reset = now + 3 * 86_400_000
+    const otherReset = now + 86_400_000
+    // As an earlier build filed it: the account's own 30, another account's
+    // 96 with its own reset, then the account's 32 (a false reset).
+    store.note([{ ref: { source: 'profile', id: P }, reading: { at: now - 3 * HOUR, percent: 30, resetsAt: reset } }])
+    store.note([{ ref: { source: 'profile', id: P }, reading: { at: now - 2 * HOUR, percent: 96, resetsAt: otherReset } }])
+    store.note([{ ref: { source: 'profile', id: P }, reading: { at: now - HOUR, percent: 32, resetsAt: reset } }])
+    writeCreds(now + HOUR)
+    h.body = JSON.stringify({ seven_day: { utilization: 35, resets_at: new Date(reset).toISOString() } })
+    usage.setUsageRepairBuild(BUILD)
+    const r = await fetchAccountUsage(P)
+    expect(r.status).toBe('ok')
+    const rec = JSON.parse(fs.readFileSync(historyFile, 'utf8')).accounts[`profile:${P}`]
+    expect(rec.weekly.map((p: { percent: number }) => p.percent)).toEqual([30, 32])
+    expect(rec.weekly.some((p: { reset?: boolean }) => p.reset)).toBe(false)
+    expect(rec.repairedFor).toBe(BUILD)
+    expect(h.logs.some((m) => m.includes('repaired'))).toBe(true)
   })
 })

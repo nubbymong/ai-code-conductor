@@ -12,7 +12,7 @@ import { isAccountActive, type AccountProfile } from '../../shared/account-types
 import { getAccountIdentity, getDefaultAccountEmail, getWatchedProfileId, isProfileInUseByLiveSession, sessionsOnProfile, detectedNewAccountEmail } from '../claude-account-identity'
 import { profileConsumerCount } from '../profile-consumers'
 import { appWindowSender } from './trusted-sender'
-import { allAccountsUsageNow, streamAccountsUsageNow, accountUsageNow, knownUsageLabels, lastKnownUsage, claudeAccountDataAllowed } from '../usage/account-usage'
+import { allAccountsUsageNow, streamAccountsUsageNow, accountUsageNow, knownUsageLabels, lastKnownUsage, claudeAccountDataAllowed, forgetAccountUsage } from '../usage/account-usage'
 import { readAllProfileAuthInfo } from '../account-auth-info'
 import { logError, logWarn } from '../debug-logger'
 import { clearWebSession } from '../account-web/sign-in'
@@ -313,6 +313,10 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
       }
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
+    // Owner, 12 Dec 2026: a removed account's held reading and usage history
+    // go with it. A removal never fails over them (the next start drops
+    // what is left).
+    try { forgetAccountUsage(p.id) } catch { /* the start repair drops them */ }
     return { ok: true }
   })
 

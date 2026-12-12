@@ -34,12 +34,13 @@
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { listProfiles, getProfileConfigDir, readProfileAccountEmail, profileClaudeConfigDir } from '../account-profiles'
+import { listProfiles, getProfileConfigDir, readProfileAccountEmail, profileClaudeConfigDir, readProfilesStrict } from '../account-profiles'
 import { isAccountActive } from '../../shared/account-types'
 import type { AccountProfile } from '../../shared/account-types'
 import { getClaudeProfileId, sessionsOnProfile, noteRemoteSessionProfile, remoteSessionsOnProfile } from '../claude-account-identity'
 import { parseUsage } from './usage-buckets'
 import { loadSnapshots, saveSnapshots, type UsageSnapshot } from './usage-snapshots'
+import { usageHistory, weeklyReadingOf } from './usage-history'
 import { heldProfileFor } from './remote-tab-usage'
 import { windowsAgainstHeld } from './reset-agreement'
 import { filesOnAgreement, setFilesOnAgreement } from '../remote-helper/tab-launch-account'
@@ -1075,9 +1076,75 @@ async function readAccountUsage(profileId: string): Promise<AccountRead> {
     const snap: UsageSnapshot = { buckets: result.buckets, fetchedAt: result.fetchedAt }
     if (result.credits) snap.credits = result.credits
     rememberReading(profileId, snap, true)
+    repairHistoryWith(profileId, snap)
     saveSnapshotsNow()
   }
   return fetched ? { usage: result, tried, fetched } : { usage: result, tried }
+}
+
+// -- Repair of what earlier builds filed (owner, 12 Dec 2026) --
+
+/** The build the repairs below are kept for: each runs once per build. Main
+ *  sets it at start; with none set, neither runs. */
+let repairBuild: string | null = null
+
+/** Main, at start: the running build (null: no repair runs). */
+export function setUsageRepairBuild(build: string | null): void {
+  repairBuild = typeof build === 'string' && build.length > 0 ? build : null
+}
+
+/** A whole reading of the profile: its weekly history repaired with it, once
+ *  per build, before the reading is counted (usage-history.ts
+ *  repairWeeklyHistory). Never throws. */
+function repairHistoryWith(profileId: string, snap: UsageSnapshot): void {
+  const build = repairBuild
+  if (!build) return
+  try {
+    const reading = weeklyReadingOf(snap.buckets, snap.fetchedAt)
+    if (reading && usageHistory().repairWith({ source: 'profile', id: profileId }, reading, build)) logInfo(`[account-usage] ${profileId}: its weekly history was repaired by a whole reading`)
+  } catch { /* a history not repaired never stops a reading */ }
+}
+
+/**
+ * At start, once per build: the held readings and the histories of app
+ * profiles no longer on the accounts list go. Only when the list read in full
+ * and names at least one account (a list that could not be read, or an empty
+ * one, removes nothing); a registry account's history is left alone. The
+ * build is kept in usage-history.json. Answers how many held readings went,
+ * or null when nothing ran. Never throws.
+ */
+export function pruneRemovedAccountsUsage(): number | null {
+  const build = repairBuild
+  if (!build) return null
+  try {
+    const listed = readProfilesStrict()
+    const ids = (listed ?? []).map((p) => (p && typeof p === 'object' && typeof p.id === 'string' ? p.id : '')).filter((id) => id.length > 0)
+    if (!listed || ids.length === 0) return null
+    const history = usageHistory()
+    if (history.orphansPrunedFor(build)) return null
+    const keep = new Set(ids)
+    hydrateSnapshots()
+    let gone = 0
+    for (const id of [...lastGoodUsage.keys()]) if (!keep.has(id)) { lastGoodUsage.delete(id); gone++ }
+    if (gone > 0) saveSnapshotsNow()
+    const histories = history.pruneOrphans(keep, build)
+    if (histories === null) return null
+    logInfo(`[account-usage] start repair: ${gone} held reading(s) and ${histories} history record(s) of removed accounts dropped`)
+    return gone
+  } catch (err) {
+    logWarn(`[account-usage] the start repair did not run: ${err instanceof Error ? err.message : String(err)}`)
+    return null
+  }
+}
+
+/** An app profile that was removed: its held reading and its history go.
+ *  Never throws. */
+export function forgetAccountUsage(profileId: string): void {
+  try {
+    hydrateSnapshots()
+    if (lastGoodUsage.delete(profileId)) saveSnapshotsNow()
+  } catch { /* the start repair drops it */ }
+  usageHistory().forget({ source: 'profile', id: profileId })
 }
 
 // -- What the page shows: what main holds, never a request (#509) --
