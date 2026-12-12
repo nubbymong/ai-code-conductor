@@ -420,6 +420,106 @@ describe('another machine\'s bar', () => {
   })
 })
 
+// 2.1.3-beta.37, lane MENU: the bar's "..." menu and what scrolls around it. It closed on ANY scroll anywhere in the
+// window and on any resize, so a press on "..." while something else scrolled (the tab strip's smooth reveal, the
+// sidebar bringing a row into view, a layout clamp) flashed the menu and lost it. The rule now, the account identity
+// editor's: a user's scroll outside it (the wheel, a touch drag) closes it; any other scroll, and a resize, place it
+// again from its trigger, and close it only when the trigger is gone or out of view. (A CI run once found this menu
+// missing after a click; what closed it there is not proven.) jsdom lays nothing out, so the trigger is given a box.
+describe('the bar\'s "..." menu and scrolling (2.1.3-beta.37)', () => {
+  const at = (top: number, left = 560) => ({ top, bottom: top + 22, left, right: left + 24, width: 24, height: 22, x: left, y: top, toJSON() { return this } }) as DOMRect
+  /** The bar of ONE open, its menu's trigger at `top`, the menu open. */
+  const openMenu = async (top = 80) => {
+    install({ remote: remoteState([ONE]) })
+    await mount(page())
+    await click(card(ONE.did))
+    const trigger = $('machines-bar-menu') as HTMLButtonElement
+    let box = at(top)
+    trigger.getBoundingClientRect = () => box
+    await click(trigger)
+    expect($('machines-bar-menu-menu'), 'the menu opened').not.toBeNull()
+    return { trigger, move: (t: number) => { box = at(t) } }
+  }
+  const menu = () => $('machines-bar-menu-menu')
+  const fire = async (el: EventTarget, e: Event) => { await act(async () => { el.dispatchEvent(e) }); await flush() }
+  /** Something else in the window that scrolls, holding neither the trigger nor the menu. */
+  const elsewhere = () => document.body.appendChild(document.createElement('div'))
+
+  it.fails('stays open, where it was, when something that does not hold it scrolls with no user behind it (red before lane MENU: it closed)', async () => {
+    const { trigger } = await openMenu()
+    const top = menu()!.style.top
+    await fire(elsewhere(), new Event('scroll'))
+    await fire(document, new Event('scroll'))
+    expect(menu(), 'the menu is still open').not.toBeNull()
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(menu()!.style.top).toBe(top)
+  })
+
+  it.fails('a scroll that moves its trigger (the bar\'s own, a layout clamp) places it again under the trigger (red before lane MENU: it closed)', async () => {
+    const { move } = await openMenu(80)
+    expect(menu()!.style.top).toBe('106px')
+    move(140)
+    await fire($('machines-bar') as HTMLElement, new Event('scroll'))
+    expect(menu(), 'the menu is still open').not.toBeNull()
+    expect(menu()!.style.top).toBe('166px')
+  })
+
+  it.fails('a resize places it again from its trigger and keeps it open (red before lane MENU: it closed)', async () => {
+    const { move } = await openMenu(80)
+    move(120)
+    await fire(window, new Event('resize'))
+    expect(menu(), 'the menu is still open').not.toBeNull()
+    expect(menu()!.style.top).toBe('146px')
+  })
+
+  it('a user\'s wheel outside it closes it, with the scroll it makes; so does a touch drag; a wheel on the menu itself does not', async () => {
+    const { trigger } = await openMenu()
+    await fire(menu()!, new WheelEvent('wheel', { bubbles: true, deltaY: 40 }))
+    expect(menu(), 'a wheel on the menu leaves it open').not.toBeNull()
+    const other = elsewhere()
+    await fire(other, new WheelEvent('wheel', { bubbles: true, deltaY: 40 }))
+    await fire(other, new Event('scroll'))
+    expect(menu()).toBeNull()
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    await click(trigger)
+    expect(menu()).not.toBeNull()
+    await fire(other, new Event('touchmove', { bubbles: true }))
+    await fire(other, new Event('scroll'))
+    expect(menu()).toBeNull()
+  })
+
+  it('a scroll that carries its trigger out of the window closes it, as does one after its trigger has gone', async () => {
+    const { move } = await openMenu(80)
+    move(-60)
+    await fire($('machines-bar') as HTMLElement, new Event('scroll'))
+    expect(menu()).toBeNull()
+    // The bar closes (Escape on it): its trigger, and the menu with it, are gone.
+    move(80)
+    await click($('machines-bar-menu'))
+    expect(menu()).not.toBeNull()
+    await key($('machines-bar-menu-menu'), 'Escape')
+    await key($('machines-bar-menu'), 'Escape')
+    expect($('machines-bar-menu')).toBeNull()
+    expect(menu()).toBeNull()
+    await fire(document, new Event('scroll'))
+    expect(menu()).toBeNull()
+  })
+
+  it('Escape, an outside mousedown and a second press still close it, as before', async () => {
+    const { trigger } = await openMenu()
+    await act(async () => { document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })) })
+    await flush()
+    expect(menu()).toBeNull()
+    await click(trigger)
+    await click(trigger)
+    expect(menu()).toBeNull()
+    await click(trigger)
+    await key(document.activeElement, 'Escape')
+    expect(menu()).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+})
+
 describe('the page as it opens, and the card light (the mockup\'s v7 rule)', () => {
   it('opens with This computer\'s bar showing and its card current; the other machines step back', async () => {
     install({ remote: remoteState([ONE, CHECK, DOWN]) })
