@@ -14,6 +14,13 @@
 //    it only when the anchor is gone or out of view;
 //  - a scroll inside the menu is its own.
 // Escape, Tab, an outside mousedown and unmount stay each menu's own.
+//
+// The looking (the anchor's box and its clipping ancestors' boxes: a layout
+// read) runs once per animation frame however many scrolls and resizes came
+// in it. A terminal streaming output scrolls its viewport about once a frame,
+// and each of those scrolls reaches this window listener; the frame callback
+// runs after the frame's scroll events and before it is painted, so a menu
+// never shows a frame late.
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 
 const clips = (overflow: string) => overflow === 'hidden' || overflow === 'auto' || overflow === 'scroll' || overflow === 'clip' || overflow === 'overlay'
@@ -61,17 +68,24 @@ export function useMenuFollowsAnchor(
     if (!open) return
     const inMenu = (e: Event) => e.target instanceof Node && !!menuRef.current?.contains(e.target)
     const onUserScroll = (e: Event) => { if (!inMenu(e)) latest.current.close() }
-    const onLayout = (e: Event) => {
-      if (inMenu(e)) return
+    // One look per frame: the events of a frame only ask for it.
+    let frame: number | null = null
+    const look = () => {
+      frame = null
       const { anchor, place, close } = latest.current
       if (!anchorInView(anchor())) { close(); return }
       place()
+    }
+    const onLayout = (e: Event) => {
+      if (frame !== null || inMenu(e)) return
+      frame = requestAnimationFrame(look)
     }
     window.addEventListener('scroll', onLayout, true)
     window.addEventListener('resize', onLayout)
     document.addEventListener('wheel', onUserScroll, { capture: true, passive: true })
     document.addEventListener('touchmove', onUserScroll, { capture: true, passive: true })
     return () => {
+      if (frame !== null) cancelAnimationFrame(frame)
       window.removeEventListener('scroll', onLayout, true)
       window.removeEventListener('resize', onLayout)
       document.removeEventListener('wheel', onUserScroll, { capture: true })

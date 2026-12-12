@@ -163,7 +163,7 @@ describe('the "..." row menu (ui/RowMenu) and scrolling', () => {
     expect(menu(), 'a trigger hidden with display none is gone from view').toBeNull()
   })
 
-  it.fails('every scroll and resize of one frame costs one look at the trigger, made when the frame comes (a terminal streaming output scrolls about once a frame)', async () => {
+  it('every scroll and resize of one frame costs one look at the trigger, made when the frame comes (a terminal streaming output scrolls about once a frame)', async () => {
     const { move, looks } = await openMenu(100)
     const before = looks()
     const other = elsewhere()
@@ -183,7 +183,7 @@ describe('the "..." row menu (ui/RowMenu) and scrolling', () => {
     expect(looks() - before).toBe(4)
   })
 
-  it.fails('a look still waiting for its frame when the menu closes is never made', async () => {
+  it('a look still waiting for its frame when the menu closes is never made', async () => {
     const { trigger, looks } = await openMenu(100)
     const before = looks()
     act(() => { elsewhere().dispatchEvent(new Event('scroll')) })
