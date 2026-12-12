@@ -46,6 +46,23 @@ describe('the run\'s provider part', () => {
     expect(dir.session(id)).toBeUndefined()
   })
 
+  // Review round 1 (NIT): the part is let go of with the spawn's claims, under the same rule: a spawn that deferred
+  // itself (a pending start holds its identity) keeps both, and the record is let go of last, once nothing is left.
+  it('a spawn that deferred itself keeps its part with its claims; once its start is gone, both go and so does the record', () => {
+    const id = fresh()
+    const part = {}
+    const seq = dir.spawnSeq(id)
+    dir.setPendingStart(id, { seq, cancel: () => {}, window: win, agent: SECOND })
+    dir.spawnPartOf(id, SECOND, () => part)
+    dir.dropSpawnClaims(id)
+    expect(dir.partOf(id)?.part, 'kept with the deferred spawn\'s identity').toBe(part)
+    expect(dir.spawnSeq(id), 'its identity kept').toBe(seq)
+    dir.clearPendingStart(id)
+    dir.dropSpawnClaims(id)
+    expect(dir.partOf(id)).toBeNull()
+    expect(dir.session(id), 'nothing left: the record goes').toBeUndefined()
+  })
+
   it('a release by the tab\'s id reaches the part of the run whose end is walked, after the run was dropped', () => {
     const id = fresh()
     const part = {}
