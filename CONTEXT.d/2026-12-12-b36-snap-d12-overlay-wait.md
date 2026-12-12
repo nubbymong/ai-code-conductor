@@ -1,4 +1,4 @@
-## 2026-12-12 -- beta.36 lane SNAPD12B: D12's overlay waits grow with the slowing their part reached, and an overshoot is stepped back
+## 2026-12-12 -- beta.36 lane SNAPD12B: D12's overlay waits grow with the slowing their part reached, an overshoot is stepped back, and a red overlay wait says what main did
 
 Lane SNAPD12B (branch fix/b36-snap-d12-overlay-wait, base e037995d2). Test only: no product code.
 Follows lane SNAPD12 (the search for a CDP rate that reaches each target slowing).
@@ -15,7 +15,8 @@ part before the failing one showed their overlay 690, 705, 723 and 1148 ms after
 control's and the 4 times part's, 277 to 492 ms). The parent tips 2124da521 and 2e350bbe0 passed.
 
 So the search had done its job (more slowing than the target, not less), and the wait that the page
-must meet in the press stayed at the one fixed number, whatever slowing that part reached.
+must meet in the press stayed at the one fixed number, whatever slowing that part reached. That much
+is true; that the fixed wait caused the red is not shown by the readings (see the review round).
 
 ### What D12 must keep
 
@@ -34,7 +35,7 @@ target, and the menu-in-picture assertions are as they were. No timeout is raise
   overlay page count, and each overlay page's picture). They are the only fixed waits D12 runs from
   just before the Rectangle click to overlayUp; from overlayUp the page is at rate 1 again, and the
   rest of the press (the overlay going, the saved picture, the typed key) keeps its waits. Only
-  D12's press passes `waitMs`; every other caller of pressNew is untouched.
+  D12's press passes `waitMs`; every other caller of pressNew keeps OVERLAY_MS.
 - readSlowing takes the base wait and records the part's `waitMs` next to its rate and factor, so the
   D12 log line shows the final rate, factor and scaled wait of each part.
 - Overshoot step back: when the search accepts a rate whose factor is above 2 times the target, it
@@ -54,10 +55,59 @@ step back reaching, falling short, not a number, or still overshooting), and rea
 OVERLAY_MS, CANCEL_MS and PRESS_TEST_MS keep their numbers). Against the old helper 20 of its 56
 tests failed; against the old spec 7 of its 64. The e2e itself runs only in CI.
 
+### Review round
+
+The review found the cause of run 48962568028's red still unknown, and the readings not behind "the
+wait must grow with the factor":
+
+- Main's own '[snap] overlay pages ready in N ms' (menuOverlayReadyMs) took 107 to 145 ms at the 20
+  in that run, as the control's 100 to 124. The test's overlay time at the 20 (0.69 to 1.15 s) was
+  about 2 times the control's (0.28 to 0.49 s), not 27 times. The fixed 10 s already left about 9
+  times the slowest press.
+- A product path gives exactly "Expected 1, Received 0", and no longer wait helps it: when the helper
+  misses its 2 s bound or cannot start, or the overlay fails, the new Snap falls back
+  (src/main/snap/engine.ts, '[snap] new engine: ...; the previous Snap takes this press') and the
+  previous Snap's window opens, which overlayPages does not count.
+- The red read none of main's lines, and the run's artifact held only part one's launch lines and a
+  page snapshot, so late, fallback and lost could not be told apart.
+- The branch's first CI run (48969357989 on 3c26947f0, every job green) read 4.4 and 26.56 times
+  (waits 10 s and 26.56 s); its slowest press at the 20 took 709 ms, so it never used the longer wait.
+
+So the scaled wait stays as a bound, and a red overlay wait now says what main did with the press:
+
+- pressNew wraps its two overlay waits (bounds unchanged: the press's wait, OVERLAY_MS when none is
+  given). On a red one, overlayWaitFailed looks on 5 s more for the overlay (RED_WAIT_LOOK_ON_MS),
+  then reads main's '[snap]' and '[screenshot]' lines since the press, the URLs of app.windows() (a
+  previous Snap's window would show), every page main holds (webContents.getAllWebContents, with its
+  type, so the previous Snap's BrowserView shows too) and the app page's Snap menu and button (a menu
+  still open means the click never reached its handler; a disabled button means the renderer's press
+  is still waiting). Each read is bounded at 2 s, and a read that fails still throws the wait's own
+  error.
+- It records them in the readings under the press's label (readings.menuOverlayWaitFailure for D12,
+  which D12's log line carries too; readings.codexOverlayWaitFailure for part two's presses, which
+  codex-readings.json takes) and throws overlayWaitLine, the record, then the wait's own error.
+- overlayWaitOutcome (helpers/cpu-slowing.ts) names the outcome: fallback (main's fallback line, or a
+  '[snap] previous engine:' line), late (the overlay was up in the look), unseen (main says its pages
+  were ready, the test did not see them), other (main said something else: no desktop, a capture that
+  failed) or lost (no '[snap]' or '[screenshot]' line from main since the press, nor in the look).
+- tests/unit/e2e-cpu-slowing.test.ts pins the outcomes with main's lines in the shapes engine.ts,
+  overlay.ts and screenshot-capture.ts write them, the first line of each outcome, and the spec's
+  source (the waits wrapped with their bounds unchanged, the reads, the record under the label, D12's
+  log line). Against the helper and spec before this round its 27 new cases failed and its 64 others
+  passed; after it, 91 of 91 pass.
+
 ### Open
 
-The four presses before the failing one took 0.69 to 1.15 s at the same slowing, so the fifth ran out
-10 s: at least nine times its neighbours. A wait that scales with the slowing helps if that overlay was
-late; if it was lost (an overlay request the slowed page never sent) it only moves the failure to the
-longer wait. The readings tell which: a long menuOverlayMs on a green press is late, a red press after
-the longer wait is lost. Not changed here: the product code that makes the press.
+What run 48962568028's sixth press at the 20 came to is still not known; the next red says which of
+these it was:
+
+- late: the overlay came, after the wait. On a green press it shows as a long menuOverlayMs; on a red
+  one as `late, the overlay was up N ms after the wait`.
+- fallback: main's '[snap] new engine: ...; the previous Snap takes this press' line (why, and the
+  helper's time, are in it). No longer wait helps; the cause is the helper or the overlay.
+- lost: no '[snap]' or '[screenshot]' line from main since the press, nor in the 5 s look after the
+  wait; the record's onPage then says whether the page's menu was still open or its press still
+  running.
+
+A red after the longer wait is not by itself proof of lost: the outcome in the error says which. Not
+changed here: the product code that makes the press.
