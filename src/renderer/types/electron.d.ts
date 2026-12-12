@@ -750,7 +750,10 @@ export interface ElectronAPI {
     onFrameNavigated: (cb: (e: { sessionId: string; canvasId: string; route: string }) => void) => () => void
   }
   update: {
-    check: () => Promise<boolean>
+    /** 2.1.3-beta.36: available, none (GitHub answered, nothing newer) or
+     *  failed with a reason (the check could not ask). Read it through
+     *  updateCheckResultFrom (shared/update-check). */
+    check: () => Promise<import('../../shared/update-check').UpdateCheckResult>
     /** The version the last check offered, prerelease part kept
      *  ('2.1.3-beta.11'); null before a check has found one. */
     getVersion: () => Promise<string | null>

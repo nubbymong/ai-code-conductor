@@ -5,7 +5,9 @@
 // release it could offer (on macOS up to three), and reads the downloads with
 // `gh release view <tag> --json ...assets`. Any gh failure, or an answer it
 // cannot use, means no update is offered, and every gh call names the
-// repository the updater uses.
+// repository the updater uses. With the API legs failed too (as here), such a
+// check could not ask GitHub: since 2.1.3-beta.36 it fails with a reason
+// (UpdateCheckFailedError), never Up to date.
 //
 // gh is emulated: child_process is replaced by a fake that answers as gh does,
 // including its refusal of a field the command does not have. No process
@@ -104,7 +106,8 @@ vi.mock('../../../src/main/debug-logger', () => ({
 
 const { checkGitHubRelease, activeRepo, _resetActiveRepoForTest } = await import('../../../src/main/github-update')
 
-const REPO = 'nubbymong/claude-command-center'
+// The name the updater reads with no setting saved (PREVIOUS_REPO, 2.1.3-beta.36).
+const REPO = 'nubbymong/ai-code-conductor'
 
 /** A release as gh knows it, with an installer for every platform. */
 function release(tag: string, over: Partial<Rel> = {}): Rel {
@@ -244,18 +247,21 @@ describe('the gh fallback of the update check', () => {
   })
 })
 
+/** A check whose every leg failed: no network for the API, gh not usable. */
+const COULD_NOT_ASK = { name: 'UpdateCheckFailedError', reason: 'unreachable' }
+
 describe('the gh fallback offers nothing when gh does not answer as expected', () => {
   it('on macOS a failed gh release view: no update, even when another release could be read', async () => {
     h.releases = [release('v1.2.125'), release('v1.2.124')]
     h.viewFails = new Set(['v1.2.124'])
-    expect(await onPlatform('darwin', () => checkGitHubRelease())).toBeNull()
+    await expect(onPlatform('darwin', () => checkGitHubRelease())).rejects.toMatchObject(COULD_NOT_ASK)
     expect(views().map((a) => a[2])).toEqual(['v1.2.125', 'v1.2.124'])
   })
 
   it('off macOS a failed gh release view of the newest release: no update', async () => {
     h.releases = [release('v1.2.125'), release('v1.2.124')]
     h.viewFails = new Set(['v1.2.125'])
-    expect(await onPlatform('win32', () => checkGitHubRelease())).toBeNull()
+    await expect(onPlatform('win32', () => checkGitHubRelease())).rejects.toMatchObject(COULD_NOT_ASK)
   })
 
   it('off macOS an older release gh cannot read does not stop the update: only the newest is read', async () => {
@@ -269,7 +275,7 @@ describe('the gh fallback offers nothing when gh does not answer as expected', (
   it('a view that answers for another tag: no update', async () => {
     h.releases = [release('v1.2.125')]
     h.viewTagOverride = 'v1.2.199'
-    expect(await checkGitHubRelease()).toBeNull()
+    await expect(checkGitHubRelease()).rejects.toMatchObject(COULD_NOT_ASK)
   })
 
   it.each([
@@ -278,14 +284,14 @@ describe('the gh fallback offers nothing when gh does not answer as expected', (
   ])('a release list that is %s: no update, and no view', async (_label, out) => {
     h.releases = [release('v1.2.125')]
     h.listOut = out
-    expect(await checkGitHubRelease()).toBeNull()
+    await expect(checkGitHubRelease()).rejects.toMatchObject(COULD_NOT_ASK)
     expect(views()).toEqual([])
   })
 
   it('a failed gh release list: no update, and no view', async () => {
     h.releases = [release('v1.2.125')]
     h.listFails = true
-    expect(await checkGitHubRelease()).toBeNull()
+    await expect(checkGitHubRelease()).rejects.toMatchObject(COULD_NOT_ASK)
     expect(lists()).toHaveLength(1)
     expect(views()).toEqual([])
   })

@@ -10,6 +10,7 @@ import { useAppMetaStore } from '../stores/appMetaStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { eventToShortcutString, DEFAULT_SHORTCUTS, SHORTCUT_LABELS } from '../utils/shortcuts'
 import { formatInstalledVersion, formatUpdateOffer } from '../utils/versionLabel'
+import { RELEASES_PAGE_URL, UPDATE_CHECK_FAILURE_LABEL, updateCheckResultFrom, type UpdateCheckFailure } from '../../shared/update-check'
 import GitHubConfigTab from './github/config/GitHubConfigTab'
 import CopilotMeterSettings from './settings/CopilotMeterSettings'
 import { isSentinelEnabled } from '../../shared/sentinel-enabled'
@@ -1218,11 +1219,13 @@ function MockRateDots({ label, pct }: { label: string; pct: number }) {
 
 /* ── Check for Updates field ─────────────────────────── */
 
-type UpdateCheckStatus = 'idle' | 'checking' | 'up-to-date' | 'available'
+type UpdateCheckStatus = 'idle' | 'checking' | 'up-to-date' | 'available' | 'failed'
 
 export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpdateRequested?: () => void; updateBusy?: boolean }) {
   const [status, setStatus] = useState<UpdateCheckStatus>('idle')
   const [foundVersion, setFoundVersion] = useState<string | null>(null)
+  // 2.1.3-beta.36: why the last check could not ask GitHub (status 'failed').
+  const [failure, setFailure] = useState<UpdateCheckFailure>('error')
   const [installing, setInstalling] = useState(false)
   // #250: surface the running build (full tag) + release channel in the
   // up-to-date and update-available states. Channel comes from the store so it
@@ -1273,19 +1276,26 @@ export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpda
     setStatus('checking')
     setFoundVersion(null)
     try {
-      const available = await window.electronAPI.update.check()
+      // Up to date only when GitHub answered (2.1.3-beta.36): a check that
+      // could not ask, or an answer of any other shape, is Couldn't check.
+      const result = updateCheckResultFrom(await window.electronAPI.update.check())
       if (stale()) return
-      if (available) {
+      if (result.state === 'available') {
         setStatus('available')
         try {
           const ver = await window.electronAPI.update.getVersion()
           if (ver && !stale()) setFoundVersion(ver)
         } catch { /* version label is optional */ }
-      } else {
+      } else if (result.state === 'none') {
         setStatus('up-to-date')
+      } else {
+        setFailure(result.reason)
+        setStatus('failed')
       }
     } catch {
-      if (!stale()) setStatus('idle')
+      if (stale()) return
+      setFailure('error')
+      setStatus('failed')
     }
   }
 
@@ -1293,11 +1303,13 @@ export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpda
     status === 'checking' ? 'Checking...' :
     status === 'up-to-date' ? 'Up to date' :
     status === 'available' ? formatUpdateOffer(foundVersion) :
+    status === 'failed' ? "Couldn't check" :
     null
 
   const statusColor =
     status === 'up-to-date' ? 'text-green' :
     status === 'available' ? 'text-yellow' :
+    status === 'failed' ? 'text-peach' :
     'text-[var(--text-muted)]'
 
   // Once a check finds an update, the primary button BECOMES the install action
@@ -1329,6 +1341,18 @@ export function CheckForUpdatesField({ onUpdateRequested, updateBusy }: { onUpda
         )}
         {statusText && status !== 'checking' && (
           <span className={`text-xs ${statusColor}`}>{statusText}</span>
+        )}
+        {status === 'failed' && (
+          <>
+            <span className="text-[10px] text-[var(--text-muted)]">{UPDATE_CHECK_FAILURE_LABEL[failure]}</span>
+            <button
+              onClick={() => { void window.electronAPI.shell.openExternal(RELEASES_PAGE_URL) }}
+              title="Open the Releases page on GitHub"
+              className="text-[10px] text-blue hover:underline"
+            >
+              Releases
+            </button>
+          </>
         )}
         {(status === 'up-to-date' || status === 'available') && (
           <span className="text-[10px] text-[var(--text-muted)]" title="Installed version and release channel">

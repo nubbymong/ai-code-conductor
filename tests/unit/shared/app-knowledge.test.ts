@@ -2075,11 +2075,17 @@ describe('2.1.1: the stable entry and its known issues', () => {
   })
 
   it('has a Known issues entry with a workaround for each issue new in the stable text', () => {
-    const update = paraStarting('Check for Updates can say Up to date when a newer release is out.')
+    // The two update-check issues of 2.1.1 (Up to date after the move, and Up
+    // to date when GitHub cannot be reached) are fixed in 2.1.3-beta.36: a
+    // check reads the old name through GitHub's redirect, and a check that
+    // could not ask says Couldn't check. The entry, which Ask Conductor reads
+    // today, says what the app does now; the 2.1.1 rows above stay as history.
+    const update = paraStarting('Check for Updates says Up to date only when GitHub answered.')
     expect(update).toBeDefined()
-    expect(update).toContain('Workaround: restart the app once while online, then check again.')
-    expect(update).toContain('Check for Updates also says Up to date when it cannot reach GitHub at all')
-    expect(update).toContain('Workaround: restart the app and check again later, or see the newest release on the Releases page on GitHub.')
+    expect(update).toContain("it says Couldn't check, with the reason in a word or two.")
+    expect(update).toContain('Workaround: check again later, or press Releases beside it to see the newest release on the Releases page on GitHub.')
+    expect(update).not.toContain('restart the app once while online')
+    expect(update).not.toContain('also says Up to date when it cannot reach GitHub')
     const mac = paraStarting('A Mac on 2.1.0 is not offered 2.1.1 in the app')
     expect(mac).toBeDefined()
     expect(mac).toContain('On macOS 12, stay on 2.1.0.')

@@ -399,7 +399,7 @@ describe('Microsoft Store builds do not self-update', () => {
   it('reports no update available, so the UI never offers one', async () => {
     storeState.isStoreBuild = true
     const check = handlers.get('update:check')!
-    await expect(Promise.resolve(check())).resolves.toBe(false)
+    await expect(Promise.resolve(check())).resolves.toEqual({ state: 'none' })
   })
 
   it('refuses to install even when invoked directly, bypassing the UI', async () => {
@@ -782,7 +782,7 @@ describe('update:getVersion names the offered version with its prerelease part (
     const before = gh.release
     gh.release = release
     try {
-      await expect(Promise.resolve(handlers.get('update:check')!())).resolves.toBe(true)
+      await expect(Promise.resolve(handlers.get('update:check')!())).resolves.toEqual({ state: 'available' })
       return await Promise.resolve(handlers.get('update:getVersion')!())
     } finally {
       gh.release = before

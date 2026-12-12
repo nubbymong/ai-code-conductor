@@ -153,9 +153,11 @@ describe('on Windows the update check starts gh by its full path, never by name'
     onlyAbsoluteAsked()
   })
 
+  // With no network and no gh, the check could not ask GitHub: since
+  // 2.1.3-beta.36 it fails with that reason instead of answering Up to date.
   it('gh.exe only in the working folder or a folder PATH names relative to it: nothing starts, and every fallback reports no gh', async () => {
     onWindows(`${RELATIVE};C:\\Empty`)
-    expect(await checkGitHubRelease()).toBeNull()
+    await expect(checkGitHubRelease()).rejects.toMatchObject({ name: 'UpdateCheckFailedError', reason: 'unreachable' })
     expect(await downloadInstallerFile('v9.9.9', 'Setup-9.9.9.exe', null)).toBeNull()
     await expect(downloadGitHubRelease('v9.9.9', 'Setup-9.9.9.exe', null)).rejects.toThrow()
     expect(h.execFile).toEqual([])
@@ -166,7 +168,7 @@ describe('on Windows the update check starts gh by its full path, never by name'
 
   it('no gh in any folder: the same', async () => {
     onWindows('C:\\Empty;C:\\Other')
-    expect(await checkGitHubRelease()).toBeNull()
+    await expect(checkGitHubRelease()).rejects.toMatchObject({ name: 'UpdateCheckFailedError', reason: 'unreachable' })
     expect(h.execFile).toEqual([])
     onlyAbsoluteAsked()
   })
