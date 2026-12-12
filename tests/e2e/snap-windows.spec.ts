@@ -121,6 +121,20 @@
  *      control and a part slowed 10 times or less keep OVERLAY_MS; no other
  *      wait is changed, and the presses still run at the rate the search
  *      reached. The D12 log line carries each part's rate, factor and wait.
+ *      That wait is a bound, not the cause: in that run main's own 'overlay
+ *      pages ready' took 107 to 145 ms at the 20 (the control's 100 to 124),
+ *      and the test's overlay time at the 20 was about 2 times the control's
+ *      (0.28 to 0.49 s), not 27 times, so the fixed 10 s left about 9 times
+ *      the slowest press. So a red overlay wait, any press's, says what main
+ *      did with the press (overlayWaitFailed): it looks on 5 s more for the
+ *      overlay, reads main's [snap] and [screenshot] lines since the press,
+ *      the windows Playwright knows, every page main holds and the app page's
+ *      Snap menu and button, records them under the press's label
+ *      (readings.menuOverlayWaitFailure for D12, also in the D12 log line)
+ *      and fails with fallback (main gave the press to the previous Snap,
+ *      whose window is not an overlay page: no longer wait helps), late (the
+ *      overlay was up in the look), unseen (main says its pages were ready,
+ *      the test did not see them), other, or lost (no line from main at all).
  *      Every box's two pictures differ on at least
  *      MENU_MIN_PIXELS pixels, or the box was not read. One test, so a red
  *      press still leaves every reading; it runs last, so a red one skips
@@ -376,7 +390,7 @@ import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
 import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, showsPowerShellPrompt, type EvidenceScrub } from './helpers/launch-evidence'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
-import { medianMs, nextSlowing, scaledWaitMs, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
+import { RED_WAIT_LOOK_ON_MS, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, scaledWaitMs, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  onboarding-provider-select.spec.ts's stand-in answers). */
@@ -650,16 +664,94 @@ const overlayPages = (app: ElectronApplication): Page[] => app.windows().filter(
 
 const snapButton = () => ctx!.page.locator('[data-testid="snap-button"]').first()
 
+/** How long each read of a red overlay wait's evidence may take. */
+const RED_WAIT_READ_MS = 2_000
+
+/** What `read` answers within `ms`, or what stopped it ('unread: ...'): a red
+ *  wait's evidence must not hang on a page, or a main, that does not answer. */
+async function within<T>(read: Promise<T>, ms: number): Promise<T | string> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      read.catch((e: unknown) => `unread: ${e instanceof Error ? e.message : String(e)}`),
+      new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`unread: no answer in ${ms} ms`), ms) }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/** One overlay page per display, each with its picture: what pressNew's two waits wait for. */
+async function overlayIsUp(app: ElectronApplication, displays: number): Promise<boolean> {
+  const pages = overlayPages(app)
+  if (pages.length !== displays) return false
+  for (const p of pages) if ((await p.locator('body.pictured').count()) === 0) return false
+  return true
+}
+
+/** A red overlay wait in pressNew (lane SNAPD12B, review round: run
+ *  48962568028's red said only "Expected 1, Received 0"). Looks on for the
+ *  overlay RED_WAIT_LOOK_ON_MS more, then reads main's '[snap]' and
+ *  '[screenshot]' lines since the press, the windows Playwright knows (a
+ *  previous Snap's window would show there), every page main holds (a
+ *  BrowserView's too), and the app page's Snap menu and button; records them
+ *  in the readings under the press's label (readings.<prefix>OverlayWaitFailure)
+ *  and answers the error to throw: overlayWaitLine (fallback, late, unseen,
+ *  other or lost), the record, then the wait's own error. The look and each
+ *  read have their own bound; a look that fails still answers the wait's own
+ *  error. */
+async function overlayWaitFailed(err: unknown, a: { label: string; prefix?: string; stage: 'pages' | 'pictures'; waitMs: number; started: number; from: Mark; displays: number }): Promise<Error> {
+  const own = err instanceof Error ? err.message : String(err)
+  try {
+    const { app, page } = ctx!
+    const ended = performance.now()
+    const waitedMs = Math.round(ended - a.started)
+    let seenAfterMs: number | null = null
+    while (performance.now() - ended < RED_WAIT_LOOK_ON_MS) {
+      if ((await within(overlayIsUp(app, a.displays), RED_WAIT_READ_MS)) === true) {
+        seenAfterMs = Math.round(performance.now() - ended)
+        break
+      }
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    const lines = [...linesSince(a.from, '[snap]'), ...linesSince(a.from, '[screenshot]')]
+    const windows = app.windows().map((p) => {
+      try { return { url: p.url().slice(-200), closed: p.isClosed() } } catch { return { url: 'unread', closed: true } }
+    })
+    const inMain = await within(app.evaluate(({ webContents, BrowserWindow }) => webContents.getAllWebContents().map((c) => {
+      const w = BrowserWindow.fromWebContents(c)
+      return { id: c.id, type: c.getType(), url: c.getURL().slice(-200), visible: w && !w.isDestroyed() ? w.isVisible() : null }
+    })), RED_WAIT_READ_MS)
+    const onPage = await within(page.evaluate(() => ({
+      menuOpen: Array.from(document.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Rectangle'),
+      snapButtonDisabled: (document.querySelector('[data-testid="snap-button"]') as HTMLButtonElement | null)?.disabled ?? null,
+      visibility: document.visibilityState,
+      focused: document.hasFocus(),
+    })), RED_WAIT_READ_MS)
+    const record = {
+      stage: a.stage, waitMs: a.waitMs, waitedMs, lookOnMs: RED_WAIT_LOOK_ON_MS, seenAfterMs, outcome: overlayWaitOutcome(lines, seenAfterMs),
+      lines, windows, inMain, onPage,
+    }
+    ;((readings[named(a.prefix, 'overlayWaitFailure')] ??= {}) as Record<string, unknown>)[a.label] = record
+    return new Error(`${overlayWaitLine({ label: a.label, stage: a.stage, waitMs: a.waitMs, waitedMs, lookOnMs: RED_WAIT_LOOK_ON_MS, seenAfterMs, lines })}\n${JSON.stringify(record)}\n\n${own}`)
+  } catch (look) {
+    return new Error(`${a.label}: the overlay wait ran out, and what main did could not be read (${look instanceof Error ? look.message : String(look)})\n\n${own}`)
+  }
+}
+
 /** Press Snap, Rectangle with the new Snap: wait for one overlay page per
  *  display, each with its picture; answer which page is the display holding
  *  the app's window, and where the drag starts there (over the app's window,
  *  below the overlay's bar). D12 passes `menuOpen` (run with the menu open,
  *  just before the Rectangle click), `overlayUp` (run once every overlay page
- *  has its picture), `prefix` (its readings' names) and `waitMs` (its two
- *  overlay waits while the page is slowed; OVERLAY_MS when it passes none). */
-async function pressNew(opts: { menuOpen?: () => Promise<void>; overlayUp?: () => Promise<void>; prefix?: string; waitMs?: number } = {}): Promise<{ overlay: Page; display: Disp; start: { x: number; y: number }; from: Mark }> {
+ *  has its picture), `prefix` (its readings' names), `waitMs` (its two
+ *  overlay waits while the page is slowed; OVERLAY_MS when it passes none)
+ *  and `label` (the press's name). A red overlay wait fails with what main
+ *  did with the press (overlayWaitFailed), its bound unchanged. */
+async function pressNew(opts: { menuOpen?: () => Promise<void>; overlayUp?: () => Promise<void>; prefix?: string; waitMs?: number; label?: string } = {}): Promise<{ overlay: Page; display: Disp; start: { x: number; y: number }; from: Mark }> {
   const { app, page } = ctx!
   const waitMs = opts.waitMs ?? OVERLAY_MS
+  const label = opts.label ?? named(opts.prefix, 'press')
   const displays = await electronDisplays(app)
   await expect(snapButton()).toBeEnabled({ timeout: CANCEL_MS })
   const from = mark()
@@ -668,9 +760,16 @@ async function pressNew(opts: { menuOpen?: () => Promise<void>; overlayUp?: () =
   if (opts.menuOpen) await opts.menuOpen()
   const started = performance.now()
   await page.getByRole('button', { name: 'Rectangle' }).click()
-  await expect.poll(() => overlayPages(app).length, { timeout: waitMs, intervals: [50] }).toBe(displays.length)
-  const pages = overlayPages(app)
-  for (const p of pages) await expect(p.locator('body.pictured')).toBeAttached({ timeout: waitMs })
+  let stage: 'pages' | 'pictures' = 'pages'
+  let pages: Page[] = []
+  try {
+    await expect.poll(() => overlayPages(app).length, { timeout: waitMs, intervals: [50] }).toBe(displays.length)
+    stage = 'pictures'
+    pages = overlayPages(app)
+    for (const p of pages) await expect(p.locator('body.pictured')).toBeAttached({ timeout: waitMs })
+  } catch (err) {
+    throw await overlayWaitFailed(err, { label, prefix: opts.prefix, stage, waitMs, started, from, displays: displays.length })
+  }
   if (opts.overlayUp) await opts.overlayUp()
   push(named(opts.prefix, 'overlayMs'), Math.round(performance.now() - started))
   const ready = linesSince(from, '[snap] overlay pages ready').map((l) => /in (\d+) ms/.exec(l)?.[1]).filter(Boolean)
@@ -1063,7 +1162,8 @@ const readMenuBox = (file: string, crop: Box | null, open: string, closed: strin
  *  answer (Rectangle drawn over the box, or Whole screen), and the saved
  *  picture's box read. Its three pictures go to $SNAP_E2E_OUT/menu. `waitMs`
  *  is the press's two overlay waits while the page is slowed (its part's
- *  scaled wait; OVERLAY_MS for the control). */
+ *  scaled wait; OVERLAY_MS for the control); a red one is recorded under
+ *  `label` in readings.menuOverlayWaitFailure. */
 async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: number, copy: boolean, cpu: (rate: number) => Promise<void>, waitMs: number): Promise<MenuRead> {
   const page = ctx!.page
   const rectangleItem = () => page.getByRole('button', { name: 'Rectangle' })
@@ -1084,6 +1184,7 @@ async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: num
     pressed = await pressNew({
       prefix: 'menu',
       waitMs,
+      label,
       menuOpen: async () => {
         expect((await menuBox()).screen, 'the menu opens where it was read').toEqual(menu.screen)
         await rectangleItem().hover()
@@ -1555,7 +1656,7 @@ test.describe('Snap on Windows', () => {
       readings.menuCpuVia = cpu.via
       readings.menuSlowing = slowing
       readings.menuReads = reads
-      console.log(`[snap-e2e] D12 ${JSON.stringify({ via: cpu.via, slowing, reads })}`)
+      console.log(`[snap-e2e] D12 ${JSON.stringify({ via: cpu.via, slowing, reads, overlayWaitFailure: readings.menuOverlayWaitFailure })}`)
     }
     expect(slowing.filter((s) => !s.reached).map(unreachedLine), 'the page slowed to at least 0.8 of each target, within 3 times the target').toEqual([])
     expect(reads.filter((r) => r.differing < MENU_MIN_PIXELS).map((r) => r.label), 'every box read: its two page pictures differ').toEqual([])

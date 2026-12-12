@@ -37,7 +37,9 @@
  * main never saw). So a red overlay wait now says which, from main's own lines
  * since the press and a look after the wait (overlayWaitOutcome, overlayWaitLine),
  * with main's lines in the shapes src/main/snap/engine.ts, overlay.ts and
- * screenshot-capture.ts write them.
+ * screenshot-capture.ts write them; and the spec's source: pressNew's two waits
+ * are wrapped, their bounds unchanged, the evidence goes to the readings under
+ * the press's label and into D12's log line.
  *
  * Touches no file but the spec it reads: every reading here is made in memory.
  */
@@ -599,5 +601,77 @@ describe('overlayWaitLine: the first line of a red overlay wait\'s error', () =>
 
   it('names the picture wait when the pages came and a picture did not', () => {
     expect(overlayWaitLine(red({ stage: 'pictures' }))).toMatch(/^x20-rectangle-3: an overlay page without its picture within 27020 ms \(waited 27034 ms\): lost, /)
+  })
+})
+
+describe('the spec says what a red overlay wait came to, and its waits keep their bounds', () => {
+  const spec = fs.readFileSync(path.resolve(__dirname, '../e2e/snap-windows.spec.ts'), 'utf8').replace(/\r\n/g, '\n')
+  // Read inside each case, so a part the spec lacks fails that case, not the file.
+  const between = (from: string, to: string): string => {
+    const a = spec.indexOf(from)
+    const b = spec.indexOf(to, a + 1)
+    expect(a, from).toBeGreaterThanOrEqual(0)
+    expect(b, to).toBeGreaterThan(a)
+    return spec.slice(a, b)
+  }
+  const d12 = spec.slice(spec.indexOf("test('D12 MENU OUT OF THE PICTURE"))
+  const pressNewOf = () => between('async function pressNew(', '/** An action that answers the overlay.')
+  const failedOf = () => between('async function overlayWaitFailed(', 'async function pressNew(')
+  const pressReadingOf = () => between('async function pressReadingMenu(', '/** E2E_HEADLESS')
+
+  it('imports the rule from the helper', () => {
+    expect(spec).toMatch(/import \{[^}]*\boverlayWaitLine\b[^}]*\} from '\.\/helpers\/cpu-slowing'/)
+    expect(spec).toMatch(/import \{[^}]*\bRED_WAIT_LOOK_ON_MS\b[^}]*\} from '\.\/helpers\/cpu-slowing'/)
+  })
+
+  it('wraps pressNew\'s two overlay waits, and throws what overlayWaitFailed found', () => {
+    const pressNew = pressNewOf()
+    const at = pressNew.indexOf('try {')
+    const poll = pressNew.indexOf('await expect.poll(() => overlayPages(app).length, { timeout: waitMs, intervals: [50] }).toBe(displays.length)')
+    const pictured = pressNew.indexOf("await expect(p.locator('body.pictured')).toBeAttached({ timeout: waitMs })")
+    const caught = pressNew.indexOf('} catch (err) {')
+    expect(at).toBeGreaterThan(0)
+    expect(poll).toBeGreaterThan(at)
+    expect(pictured).toBeGreaterThan(poll)
+    expect(caught).toBeGreaterThan(pictured)
+    expect(pressNew.slice(caught)).toMatch(/throw await overlayWaitFailed\(err, \{/)
+  })
+
+  it('keeps the two waits\' bounds as they were: the press\'s own wait, OVERLAY_MS when none is given', () => {
+    const pressNew = pressNewOf()
+    expect(pressNew).toContain('const waitMs = opts.waitMs ?? OVERLAY_MS')
+    expect(pressNew.match(/timeout: waitMs/g)).toHaveLength(2)
+    expect(pressNew).not.toContain('timeout: OVERLAY_MS')
+    expect(failedOf()).not.toMatch(/timeout: /)
+  })
+
+  it('reads main\'s [snap] and [screenshot] lines since the press, after a look of RED_WAIT_LOOK_ON_MS', () => {
+    const failed = failedOf()
+    expect(failed).toContain("linesSince(a.from, '[snap]')")
+    expect(failed).toContain("linesSince(a.from, '[screenshot]')")
+    expect(failed).toContain('RED_WAIT_LOOK_ON_MS')
+    expect(failed.indexOf('RED_WAIT_LOOK_ON_MS')).toBeLessThan(failed.indexOf("linesSince(a.from, '[snap]')"))
+  })
+
+  it('reads the windows Playwright knows (a previous Snap\'s window would show) and every page main holds', () => {
+    const failed = failedOf()
+    expect(failed).toContain('app.windows()')
+    expect(failed).toContain('webContents.getAllWebContents()')
+  })
+
+  it('records the evidence in the readings under the press\'s label, and throws overlayWaitLine with it and the wait\'s own error', () => {
+    const failed = failedOf()
+    expect(failed).toMatch(/readings\[named\(a\.prefix, 'overlayWaitFailure'\)\]/)
+    expect(failed).toContain('[a.label] = record')
+    expect(failed).toMatch(/new Error\(`\$\{overlayWaitLine\(/)
+  })
+
+  it('never hides the wait\'s own error: a look that fails still throws it', () => {
+    expect(failedOf()).toMatch(/catch \(look\) \{/)
+  })
+
+  it('has D12\'s press name itself, and D12\'s log line carry a red wait\'s evidence', () => {
+    expect(pressReadingOf()).toMatch(/pressNew\(\{\s*prefix: 'menu',\s*waitMs,\s*label,/)
+    expect(d12).toContain('overlayWaitFailure: readings.menuOverlayWaitFailure')
   })
 })
