@@ -6,8 +6,8 @@
 // becomes inactive once. A registry account follows the same rule through
 // the accounts service, and a refusal is tried again at the next turn.
 // Host-safe: every store is the test's own, in memory.
-import { describe, it, expect, beforeEach } from 'vitest'
-import { throwawayExpiryDue, type AccountProfile } from '../../../src/shared/account-types'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { isAccountActive, throwawayExpiryDue, type AccountProfile } from '../../../src/shared/account-types'
 import {
   applyThrowawayExpiry, expireProfiles, throwawayExpiryTurn, _resetThrowawayExpiryForTest,
   type ThrowawayExpiryDeps, type ThrowawayRegistryAccount,
@@ -55,6 +55,16 @@ describe('an app profile', () => {
     expect(s.list![1]).toEqual({ ...throwaway('spare', DAY), active: false, throwawayExpiredOn: DAY })
   })
 
+  it('made inactive, it is inactive by the one rule every pick and start reads: a start on it gets the existing refusal', async () => {
+    vi.doMock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
+    const { inactiveAccountRefusal } = await import('../../../src/main/account-profiles')
+    const { s, editProfiles } = profileStore([prof('main', { isPrimary: true }), throwaway('spare', DAY, { name: 'Spare' })])
+    expect(inactiveAccountRefusal('spare', () => s.list!)).toBeNull()
+    await applyThrowawayExpiry({ today: () => DAY, editProfiles })
+    expect(isAccountActive(s.list![1])).toBe(false)
+    expect(inactiveAccountRefusal('spare', () => s.list!)).toContain('"Spare"')
+  })
+
   it('never the primary, never the last active account', () => {
     expect(expireProfiles([throwaway('main', DAY, { isPrimary: true }), prof('other')], DAY)).toEqual([])
     const lone = [throwaway('a', DAY), prof('b', { active: false })]
@@ -71,6 +81,9 @@ describe('an app profile', () => {
     s.list![1] = { ...s.list![1], active: true }
     expect((await applyThrowawayExpiry({ today: () => DAY, editProfiles })).expired).toEqual([])
     expect((await applyThrowawayExpiry({ today: () => '2026-12-11', editProfiles })).expired).toEqual([])
+    // A restart: the turn's own state starts afresh and the saved list is read again.
+    _resetThrowawayExpiryForTest()
+    await throwawayExpiryTurn({ today: () => '2026-12-11', editProfiles })
     expect(s.list![1].active).toBe(true)
     expect(s.writes).toBe(1)
   })

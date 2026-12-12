@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
   usageStatus: 200,
   /** Calls the usage path must never make. */
   forbidden: [] as string[],
+  /** The readings held on disk (usage-snapshots), by account. */
+  snaps: new Map<string, { buckets: unknown[]; fetchedAt: number }>(),
 }))
 
 vi.mock('../../src/main/account-profiles', () => ({
@@ -53,7 +55,7 @@ vi.mock('../../src/main/claude-account-identity', () => ({
   remoteSessionsOnProfile: () => [],
   noteRemoteSessionProfile: () => {},
 }))
-vi.mock('../../src/main/usage/usage-snapshots', () => ({ loadSnapshots: () => new Map(), saveSnapshots: () => true }))
+vi.mock('../../src/main/usage/usage-snapshots', () => ({ loadSnapshots: () => new Map(h.snaps), saveSnapshots: () => true }))
 vi.mock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {} }))
 vi.mock('https', () => {
   const request = (opts: { hostname?: string; path?: string; method?: string }, cb: (res: unknown) => void) => {
@@ -106,9 +108,11 @@ beforeEach(() => {
   h.requests.length = 0
   h.forbidden.length = 0
   h.usageStatus = 200
+  h.snaps.clear()
   setClaudeSignInProblem(null)
   _resetSnapshotsForTest()
   _resetUsageCheckerForTest()
+  usage._resetAskedReadsForTest()
 })
 
 afterEach(() => {
@@ -126,6 +130,20 @@ describe('the app renews no sign-in (#509)', () => {
     expect(h.requests).toEqual([])
     expect(stamp(credsPath(P))).toEqual(before)
     expect(r.status).not.toBe('needs-login')
+    expect(h.forbidden).toEqual([])
+  })
+
+  // Owner, 12 Dec 2026: Refresh is one read, asked; it never renews.
+  it('Refresh on a lapsed token with a refresh token beside it: no request of any kind, the file untouched, the answer says the sign-in lapsed', async () => {
+    usage.setClaudeAccountDataAllowed(() => true)
+    writeCreds(credsPath(P), 1)
+    const before = stamp(credsPath(P))
+    const past = new Date(Date.now() - 3_600_000).toISOString()
+    h.snaps.set(P, { buckets: [{ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 96, resetsAt: past, severity: 'normal' }], fetchedAt: Date.now() - 4 * 86_400_000 })
+    const r = await usage.readUsageOnAsk({ source: 'profile', id: P })
+    expect(r).toMatchObject({ ok: true, outcome: 'sign-in-lapsed', usage: { signInLapsed: true } })
+    expect(h.requests).toEqual([])
+    expect(stamp(credsPath(P))).toEqual(before)
     expect(h.forbidden).toEqual([])
   })
 
