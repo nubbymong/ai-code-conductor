@@ -65,7 +65,11 @@ instance of it. You can run many sessions from the same config.
   machine, its SSH shell), in your home folder (a
   partner opens in the session's folder, or in your home folder when that
   folder is not on the machine), with nothing typed into it, ended when you
-  close the tab. A Terminal only tab's *After connecting, run* command (a
+  close the tab. Such a tab also has a second partner, on **This computer**:
+  **Partner** opens a menu of the two (the machine by its own name, and This
+  computer, a plain shell here in your home folder), both stay open once
+  opened, and the header above a partner switches between them, shows its
+  folder and goes back to the assistant. A Terminal only tab's *After connecting, run* command (a
   `tmux attach`, for example) runs first in that login shell, and you are at
   your shell when it ends or when you stop it with Ctrl-C. A machine whose
   login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or

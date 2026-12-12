@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sentinel opens where Services opens, under the AI Code Conductor group in the title bar, and one of the two is open at a time. It has one row for each assistant you use: its version and one result (checking, not checked, breaking, warnings, untested, info or no issues). Open a row for its findings, its checks (the version found against the newest tested, the models found against the ones the app knows) and the account it ran on.
 - Each assistant's group in the title bar carries Sentinel's result for it: a red count of breaking findings, or an amber count of warnings. Press it to open Sentinel at that assistant's row.
 - Each assistant is checked on its own account. Settings, General, under Sentinel, has one Account for each assistant you use, Auto first. When a check stops for the account you chose (a limit, signed out, inactive), its row offers Use with the best other account, and one press chooses it and checks again.
+- A session on another machine has a second partner terminal, on This computer. Partner opens a menu of the two, the machine by its own name and This computer, and both stay open. The header above a partner names where it runs, switches between the two, shows its folder and goes back to the assistant; while a partner is in view, the Partner button is green and reads the assistant's name.
 
 ### Changed
 - In Advanced, a machine card's line of figures starts with Helper, so its CPU and memory are not read as the app's.

@@ -638,12 +638,13 @@ export const trainingSteps: TrainingStep[] = [
     highlights: [
       'Every session has a partner terminal — no setup, any config type',
       'Opens in the working directory locally; on an SSH session it runs on the host, in the config\'s remote folder once it recognises the host\'s shell prompt, if you have not typed in it first',
+      'A session on another machine has two: its machine\'s and **This computer**\'s. **Partner** opens a menu of the two, each stays open once opened, and the header above them (**PARTNER**, where it runs, its folder) switches between them; the assistant\'s name on the right goes back',
       'Quick command buttons can target the assistant or the partner explicitly',
       'Resize the split bar to favour whichever pane is active',
       'With **Plain terminals through the session helper** on (Settings, General; a preview, off by default), a local session\'s partner terminal keeps running if the app crashes on Windows, and shows again in its session when you open the app again within two minutes and resume your sessions. On Windows it also keeps running through an app update when you choose **Keep running**. The assistant\'s own session has a switch of its own, just below it in Settings, General, and after a crash it resumes its conversation instead',
     ],
     howToTrigger: [
-      { label: 'Toggle', value: 'Partner button in the command bar' },
+      { label: 'Toggle', value: 'Partner button in the command bar (on a session on another machine, a menu: the machine or This computer)' },
       { label: 'Quick commands', value: 'Custom command → Target = Partner' },
       { label: 'Resize', value: 'Drag the vertical bar between panes' },
     ],
