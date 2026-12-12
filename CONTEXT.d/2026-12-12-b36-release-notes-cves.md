@@ -56,3 +56,9 @@ the release process.
 Re-read the open runtime Dependabot alerts, drop any whose vulnerable version is still in the
 lockfile of the release, and add the new ids to that release's security line. Never name an alert
 that is not fixed in the release being cut.
+
+Dependabot reads main, the last stable. So a runtime package that is not on main is never seen there:
+every crate in helper/Cargo.lock, and any npm package added since the last stable. For those, check
+each version the release bumps against the GitHub advisory database (gh api advisories, with the
+ecosystem and affects filters) and name any id it fixes. The gap closes for a package once a stable
+that carries it reaches main.
