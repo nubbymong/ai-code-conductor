@@ -9,6 +9,7 @@ import { chipTitle, sendToAllOffer } from './layout'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { ON_BRAND } from '../ui/Dialog'
 import { CardConnMark, type CardConn } from '../sidebar/Badges'
+import { MenuTick } from '../ui/MenuTick'
 
 /* ------------------------------------------------------------------------ */
 /* Shared menu chrome                                                        */
@@ -109,7 +110,7 @@ export function MenuItem({ onClick, children, danger, disabled, hint, icon, test
   end?: React.ReactNode
   uxId?: string
   /** A switch: a ticked item (menuitemcheckbox), its tick at the row's end
-   *  while it is on (the bar menu's Compact, as the sidebar's Compact view). */
+   *  while it is on (the bar menu's Compact view, as the sidebar's). */
   checked?: boolean
 }) {
   const [hover, setHover] = React.useState(false)
@@ -139,11 +140,7 @@ export function MenuItem({ onClick, children, danger, disabled, hint, icon, test
         <span className="flex-1 truncate">{children}</span>
         {hint && <span className="ml-3 text-[10.5px] font-mono shrink-0" style={{ color: danger ? 'var(--status-danger)' : 'var(--text-muted)' }}>{hint}</span>}
         {end}
-        {checked !== undefined && (
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" className="ml-3 shrink-0" aria-hidden style={{ opacity: checked ? 1 : 0, color: 'var(--accent)' }}>
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-        )}
+        {checked !== undefined && <MenuTick on={checked} className="ml-3 shrink-0" />}
         {submenu && <span className="ml-2 text-[10px]" style={{ color: 'var(--text-muted)' }}>▸</span>}
       </button>
       {showSub && (
@@ -459,7 +456,7 @@ export function BarMenu(p: {
       {(p.onAddCommand || p.onAddSection) && <MenuRule />}
       <MenuItem onClick={() => p.onOverflow('fold')} testId="bar-overflow-fold">{p.overflow === 'fold' ? '● ' : '○ '}One row — fold the rest</MenuItem>
       <MenuItem onClick={() => p.onOverflow('wrap2')} testId="bar-overflow-wrap2">{p.overflow === 'wrap2' ? '● ' : '○ '}Two rows, then fold</MenuItem>
-      {p.onCompact && <MenuItem onClick={() => p.onCompact?.(!p.compact)} checked={!!p.compact} testId="bar-compact">Compact</MenuItem>}
+      {p.onCompact && <MenuItem onClick={() => p.onCompact?.(!p.compact)} checked={!!p.compact} testId="bar-compact">Compact view</MenuItem>}
       <MenuItem icon={I.eyeoff} testId="bar-show-hidden" disabled={p.hiddenTools.length === 0} hint={p.hiddenTools.length ? String(p.hiddenTools.length) : 'none'} submenu={
         p.hiddenTools.length ? <>{p.hiddenTools.map((t) => <MenuItem key={t.tool} onClick={() => p.onShowTool(t.tool)} testId={`bar-show-${t.tool}`}>Show {t.label}</MenuItem>)}</> : undefined
       }>Show hidden tools</MenuItem>

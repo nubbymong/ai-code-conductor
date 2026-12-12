@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useClickOutside } from '../../hooks/useClickOutside'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { MenuTick } from '../ui/MenuTick'
 
 /**
  * The sidebar's compact view (2.1.3-beta.33 lane SB; the approved "Sidebar
@@ -77,9 +78,7 @@ export function CompactViewItem({ onDone, separated }: { onDone: () => void; sep
         style={{ color: 'var(--text-primary)' }}
       >
         <span>Compact view</span>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ opacity: compact ? 1 : 0, color: 'var(--accent)' }}>
-          <polyline points="20 6 9 17 4 12" />
-        </svg>
+        <MenuTick on={compact} />
       </button>
     </>
   )
