@@ -135,6 +135,23 @@ describe("an assistant's mark", () => {
     // Shut, nothing of it shows or takes a press.
     expect(css).toMatch(/\.cap-mark\[data-off\] \{[^}]*visibility:\s*hidden[^}]*pointer-events:\s*none/)
   })
+
+  // The mark stands over the group's top edge and is clipped by nothing only
+  // because neither the group (.cap, which clips its own children) nor its
+  // logo is a containing block for it: a positioned one would hold the mark
+  // inside the group's clip. Every rule that styles either stays unpositioned.
+  it('its group and its logo stay unpositioned, so the group\'s clip does not reach the mark', () => {
+    const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    // Each innermost rule: its selectors, and its declarations.
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selectors: m[1].trim().split(',').map((x) => x.trim()), body: m[2] }))
+    const ofGroup = (sel: string) => /(^|[\s>+~])\.cap(-logo)?(\[[^\]]*\]|:[a-z-]+(\([^)]*\))?)*$/.test(sel)
+    const styled = rules.filter((r) => r.selectors.some(ofGroup))
+    // The rules that style the group and the logo are found at all (the guard cannot pass on an empty set).
+    expect(styled.some((r) => r.selectors.includes('.cap')), '.cap rule').toBe(true)
+    expect(styled.some((r) => r.selectors.includes('.cap-logo')), '.cap-logo rule').toBe(true)
+    expect(styled.some((r) => r.selectors.includes('.cap') && /overflow:\s*hidden/.test(r.body)), '.cap clips').toBe(true)
+    for (const r of styled) expect(r.body, r.selectors.join(', ')).not.toMatch(/(^|[;\s])position\s*:/)
+  })
 })
 
 // The title bar's own groups: each assistant's mark beside its logo's
@@ -174,6 +191,16 @@ describe('in the title bar', () => {
       expect(kids[0].getAttribute('role')).toBe('img')
       expect(kids[0].getAttribute('aria-label')).toBe(SENTINEL_HARNESS_NAME[h])
     }
+  })
+
+  it('neither a group nor its logo carries a utility class that positions it', async () => {
+    act(() => useSentinelStore.setState({ snap: snapOf([finding('h1', 'high')]) }))
+    await act(async () => { root.render(createElement(TitleBar, { sidebarOpen: true, onToggleSidebar: () => {} })) })
+    await settle()
+    const parts = [...container.querySelectorAll('.cap, .cap-logo')]
+    // The app's group and each assistant's, a group and its logo each.
+    expect(parts.length).toBeGreaterThanOrEqual(2 * (1 + SENTINEL_PROVIDERS.length))
+    for (const el of parts) expect(el.className, el.className).not.toMatch(/(^|\s)(relative|absolute|fixed|sticky)(\s|$)/)
   })
 
   it("a press on a mark opens Sentinel where Services opens, that assistant's row open", async () => {

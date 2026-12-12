@@ -284,6 +284,19 @@ test.describe('The Sentinel overlay, its marks and its Settings, beside mockup v
     const marked = await widths()
     record('marks', { bare, marked, tipA: await mark(A).getAttribute('title'), tipB: await mark(B).getAttribute('title') })
     expect(marked).toEqual(bare)
+    // Each mark stands over its group's top edge, and the group's clip does not
+    // reach it: the point of a mark between its own top and the group's is the
+    // mark itself (a group or a logo that became a containing block would clip it).
+    const reach: Record<string, unknown> = {}
+    for (const h of [A, B]) {
+      const m = (await mark(h).boundingBox())!
+      const g = (await page().locator(`[data-testid="status-group-${h}"]`).boundingBox())!
+      expect(m.y).toBeLessThan(g.y)
+      const hit = await page().evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-sen-mark]')?.getAttribute('data-sen-mark') ?? null, [m.x + m.width / 2, (m.y + g.y) / 2] as [number, number])
+      reach[h] = { mark: m, group: g, hit }
+      expect(hit).toBe(h)
+    }
+    record('marks-reach', reach)
     await away()
     // The three groups whole: AICC, then each assistant's.
     const bar = (await page().locator('[data-testid="status-group-aicc"]').boundingBox())!
