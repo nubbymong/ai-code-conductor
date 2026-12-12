@@ -191,6 +191,9 @@ export interface ElectronAPI {
     forgetConfigAccount: (req: import('../shared/account-types').ForgetConfigAccountRequest) => Promise<boolean>
     /** The record after each change. */
     onConfigAccountsChanged: (cb: (list: import('../shared/account-types').ConfigAccountEntry[]) => void) => () => void
+    /** Refresh: one account's usage read now, only while it says No reading
+     *  since reset. Ids and figures only. */
+    refreshUsage: (req: import('../shared/usage-types').UsageRefreshRequest) => Promise<import('../shared/usage-types').UsageRefreshResult>
   }
   window: {
     minimize: () => void
@@ -865,8 +868,10 @@ export interface ElectronAPI {
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<AccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
      *  on a private per-call channel; nothing for a provider that is off.
-     *  The page never starts a read (aicc_planning#509): what it shows is what
-     *  main holds, and an idle account is read by main's background check. */
+     *  The stream starts no read (aicc_planning#509): what it shows is what
+     *  main holds, and an idle account is read by main's background check,
+     *  or on the user's Refresh (accounts.refreshUsage, on one account that
+     *  says No reading since reset). */
     usageStream: (providerId: ProviderId, onResult: (view: ProviderAccountUsageView) => void) => Promise<ProviderUsageStreamResult>
     usageStreamStop: (providerId: ProviderId) => Promise<AccountsResult>
     usageOne: (accountId: string) => Promise<AccountsResult<{ usage: ProviderAccountUsageView }>>
@@ -1234,6 +1239,7 @@ const electronAPI: ElectronAPI = {
     configAccounts: () => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNTS),
     forgetConfigAccount: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET, req),
     onConfigAccountsChanged: (cb) => onChannel(IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED, cb),
+    refreshUsage: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_REFRESH, req),
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),

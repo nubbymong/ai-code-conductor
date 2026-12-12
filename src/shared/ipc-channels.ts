@@ -634,6 +634,12 @@ export const IPC = {
   ACCOUNTS_CONFIG_ACCOUNT_FORGET: 'accounts:config-account-forget',
   /** main -> renderer: ConfigAccountEntry[]: the record after a change. */
   ACCOUNTS_CONFIG_ACCOUNTS_CHANGED: 'accounts:config-accounts-changed',
+  /** renderer -> main: (req: UsageRefreshRequest) -> UsageRefreshResult
+   *  (shared/usage-types.ts): one account's usage read now, on the user's
+   *  Refresh, only while its held reading says No reading since reset
+   *  (usage/account-usage.ts readUsageOnAsk). Ids and figures only;
+   *  never a sign-in renewal. */
+  ACCOUNTS_USAGE_REFRESH: 'accounts:usage-refresh',
 
   // Reliable per-session account identity (main -> renderer push at spawn; renderer pull on mount)
   ACCOUNT_IDENTITY_UPDATE: 'identity:accountUpdate',

@@ -45,7 +45,8 @@ import { ExternalAckDialog, type ExternalAck } from '../ExternalAckDialog'
 import { FORM_LABEL_TRACK } from '../layout'
 import { signedInHere, signInCellOf, webCellOf, type LedgerItem } from '../ledger'
 import { accountMachines } from '../machineRows'
-import type { AccountsPageActions, AccountsPageData, ActionResult, HoldingTab, MachineRefusal } from '../model'
+import { refreshKeyOf, type AccountsPageActions, type AccountsPageData, type ActionResult, type HoldingTab, type MachineRefusal } from '../model'
+import { canRefresh } from '../cards'
 import { CliLayer, TONE_COLOUR, WebLayer, type SignInLayersProps } from '../SignInLayers'
 import { FormRow, MUTED, PlanPill } from '../usage-parts'
 import { UsageCell, usageAside, usageMoreRows } from '../UsageCell'
@@ -72,7 +73,7 @@ export interface LineMessage {
   title?: string
   /** A refusal or failure (red), or a quiet answer (a check's result). */
   tone: 'danger' | 'muted'
-  where: 'account' | 'sign-in'
+  where: 'account' | 'sign-in' | 'usage'
   /** A change refused while tabs use the account: each, with Go to. */
   sessions?: readonly HoldingTab[]
   /** What else holds it that this window cannot name. */
@@ -321,7 +322,18 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   const layerProps: SignInLayersProps = {
     item, data, actions, providerName, signIn, blocked, parked, busy, onSignInAgain: (k) => { setMessage(null); actions.signInAgain(k) }, run: run('sign-in'),
   }
-  const usageProps = { item, now, reading: !!data.reading, nameOf, onSignInAgain: actions.signInAgain }
+  // Refresh (owner, 12 Dec 2026): offered only while the account says No
+  // reading since reset; its answer, when not a reading, said in the section.
+  const refreshBusy = data.refreshing?.has(refreshKeyOf(item.account)) ?? false
+  const refresh = {
+    offered: canRefresh(item, now, refreshBusy),
+    busy: refreshBusy,
+    onRefresh: () => {
+      setMessage(null)
+      void actions.refreshUsage(item.account).then((r) => show(r, 'usage'), () => show({ ok: false, message: DID_NOT_WORK }, 'usage'))
+    },
+  }
+  const usageProps = { item, now, reading: !!data.reading, nameOf, onSignInAgain: actions.signInAgain, refresh }
   const aside = usageAside(usageProps)
   // #540, D37, D54: the machines it is signed in on or used on, and the
   // machines it may be signed in on from here. This computer counts while
@@ -438,6 +450,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
 
       <RightBarSection heading="Usage" aside={aside ? <span title={aside.title || undefined} data-testid="accounts-usage-read" data-live={aside.live ? 'true' : 'false'}>{aside.text}</span> : undefined} testId="accounts-bar-usage">
         <UsageCell {...usageProps} />
+        {shown?.where === 'usage' && <MessageLine message={shown} onGoTo={actions.goToSession} />}
         <div className="flex flex-col mt-1">
           {usageMoreRows(usageProps).map((r) => <FormRow key={r.key} label={r.label} testId={r.testId}>{r.value}</FormRow>)}
         </div>

@@ -57,7 +57,7 @@ vi.mock('../../../src/main/claude-account-identity', () => ({
   getWatchedProfileId: vi.fn(), isProfileInUseByLiveSession: vi.fn(() => false), sessionsOnProfile: vi.fn(() => [] as string[]),
   detectedNewAccountEmail: vi.fn(),
 }))
-vi.mock('../../../src/main/usage/account-usage', () => ({ allAccountsUsageNow: vi.fn(), streamAccountsUsageNow: vi.fn(), accountUsageNow: vi.fn() }))
+vi.mock('../../../src/main/usage/account-usage', () => ({ allAccountsUsageNow: vi.fn(), streamAccountsUsageNow: vi.fn(), accountUsageNow: vi.fn(), forgetAccountUsage: (id: string) => { h.removal.push(`usage:${id}`) } }))
 vi.mock('../../../src/main/account-auth-info', () => ({ readAllProfileAuthInfo: vi.fn(() => []) }))
 vi.mock('../../../src/main/account-web/artifacts', () => ({ closeArtifacts: (id: string) => { h.removal.push(`artifacts:${id}`) } }))
 vi.mock('../../../src/main/account-web/account-pane', () => ({ closeAccountPanesForProfile: (id: string) => { h.removal.push(`panes:${id}`) } }))
@@ -159,7 +159,9 @@ describe('an edit the user made, with a list that cannot be read', () => {
 
   it('remove still goes through, in its order, when the list reads', async () => {
     expect(await invoke(IPC.ACCOUNT_PROFILES_DELETE, { id: 'work' })).toEqual({ ok: true })
-    expect(h.removal).toEqual(['artifacts:work', 'panes:work', 'clear:work', 'record:work', 'teardown:work'])
+    // Owner, 12 Dec 2026: its held reading and usage history go last, once
+    // the account is gone.
+    expect(h.removal).toEqual(['artifacts:work', 'panes:work', 'clear:work', 'record:work', 'teardown:work', 'usage:work'])
   })
 
   it('remove, the list stops reading during the awaited clear: the answer says the sign-in was cleared and the account kept', async () => {

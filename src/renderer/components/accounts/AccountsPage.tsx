@@ -57,7 +57,7 @@ import { PROFILES_PROVIDER, leftoversLine, ledgerItems, nameOfProfile, type Ledg
 import { ConflictBanner } from './ConflictBanner'
 import { ACCOUNTS_PAGE_CONTAINER, CARD_GRID, CARD_PAD, CARD_ROWS, GROUP_HEADING_GUTTER } from './layout'
 import { PendingPie } from './UsagePie'
-import type { AccountsPageActions, AccountsPageData } from './model'
+import { refreshKeyOf, type AccountsPageActions, type AccountsPageData } from './model'
 import { AccountCard } from './AccountCard'
 import { weeklyOrder } from './cards'
 import { Contexts } from './Contexts'
@@ -437,6 +437,8 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         onOpen={openDetails}
         onMenu={(key, at) => setMenu({ key, at })}
         onSignIn={actions.signInAgain}
+        onRefresh={(key) => { void actions.refreshUsage(key) }}
+        refreshing={data.refreshing?.has(refreshKeyOf(item.account)) ?? false}
       />
     )
   }

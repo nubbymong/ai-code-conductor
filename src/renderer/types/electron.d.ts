@@ -1228,10 +1228,11 @@ export interface ElectronAPI {
     resolveConflict: (req: ResolveConflictRequest) => Promise<ProviderAccountsResult>
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<ProviderAccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
-     *  on a private per-call channel; nothing for a provider that is off. */
-    /** The page never starts a read (aicc_planning#509): what it shows is
-     *  what main holds, and an idle account is read by main's background
-     *  check. */
+     *  on a private per-call channel; nothing for a provider that is off.
+     *  The stream starts no read (aicc_planning#509): what it shows is what
+     *  main holds, and an idle account is read by main's background check,
+     *  or on the user's Refresh (accounts.refreshUsage, on one account that
+     *  says No reading since reset). */
     usageStream: (providerId: ProviderAccountsProviderId, onResult: (view: ProviderAccountUsageView) => void) => Promise<ProviderUsageStreamResult>
     /** Usage track MP8: the page closed; its stream for the provider stops,
      *  a fresh read under way included. */

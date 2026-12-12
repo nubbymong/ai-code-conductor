@@ -35,12 +35,15 @@ import {
 
 import { startStatuslineWatcher, setTranscriptPathSink, setStatuslineUsageSink, healGlobalStatusline } from './statusline-watcher'
 import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
+import { pruneRemovedAccountsUsage, setUsageCheckerTurnHook, setUsageRepairBuild } from './usage/account-usage'
+import { throwawayExpiryTurn, type ThrowawayExpiryDeps, type ThrowawayRegistryAccount } from './throwaway-expiry'
+import { localDay } from '../shared/account-types'
 import { readClaudeSignInProblem, readClaudeSignInProblems } from './account-auth-info'
 import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-settings'
 import { getProvider, providerMembers, tryGetProvider } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
-import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId } from './provider-accounts'
+import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired } from './provider-accounts'
 import { probeClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
 import { startClaudeProfileRead } from './login-env'
@@ -82,8 +85,10 @@ import { registerConfigHandlers } from './ipc/config-handlers'
 import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers'
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
 import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
+import { updateProfilesStrict } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { initConfigAccounts, seedConfigAccountsOnLoad, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from './config-accounts'
+import { initTabLaunchAccounts, TAB_LAUNCH_ACCOUNTS_FILE } from './remote-helper/tab-launch-account'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
@@ -266,6 +271,14 @@ const closeCoordinator = createCloseCoordinator({
 let _hooksSupervisor: ServiceSupervisor | null = null
 function setHooksSupervisor(s: ServiceSupervisor): void { _hooksSupervisor = s }
 function getHooksSupervisor(): ServiceSupervisor | null { return _hooksSupervisor }
+
+// The running build with its full prerelease suffix, baked at build time
+// (as github-update.ts reads it); app.getVersion() where it is not.
+declare const __APP_VERSION__: string
+function runningBuild(): string {
+  try { if (typeof __APP_VERSION__ === 'string' && __APP_VERSION__) return __APP_VERSION__ } catch { /* not defined here */ }
+  return app.getVersion()
+}
 
 // rc.14 review F3 (aicc_planning#47): everything in here registers a
 // PROCESS-GLOBAL ipcMain listener. On macOS the app outlives its last window
@@ -651,6 +664,13 @@ if (!gotTheLock) {
     initConfigAccounts({
       file: () => join(getConfigDir(), CONFIG_ACCOUNTS_FILE),
       profileProviderId: () => profileProviderId(),
+      log: (m) => logInfo(m),
+    })
+    // The account each tab through the session helper was launched on
+    // (tab-launch-account.ts), so an attach to its kept session files its
+    // usage under that account. Nothing is read until something asks.
+    initTabLaunchAccounts({
+      file: () => join(getConfigDir(), TAB_LAUNCH_ACCOUNTS_FILE),
       log: (m) => logInfo(m),
     })
 
@@ -1476,7 +1496,38 @@ if (!gotTheLock) {
       candidates: () => getAccountsService()?.backgroundUsageCandidates() ?? [],
       lastReadingAt: (id) => getAccountsService()?.backgroundUsageLastAt(id) ?? null,
       read: async (id, freshMs) => (await getAccountsService()?.backgroundUsageRead(id, freshMs)) ?? 'skipped',
+      // What a Refresh of a registry account judges and answers: the view the
+      // page is shown, nothing read (its read is `read` above, the check's
+      // own, which counts the reading into the usage history).
+      view: async (id) => {
+        const r = await getAccountsService()?.readAccountUsage({ accountId: id })
+        return r && r.ok ? r.usage : null
+      },
     })
+    // Owner, 12 Dec 2026: a throwaway account becomes inactive on its day:
+    // at start (an account already past it, once), then at a checker turn
+    // once this computer's day has changed. First, then the usage repair.
+    const throwawayDeps: ThrowawayExpiryDeps = {
+      today: () => localDay(Date.now()),
+      editProfiles: (edit) => updateProfilesStrict(edit),
+      registryAccounts: () => {
+        const snap = getAccountsService()?.snapshot()
+        return snap && snap.registry.mode === 'ready' ? (snap.accounts as readonly ThrowawayRegistryAccount[]) : null
+      },
+      setRegistryInactive: async (id) => {
+        const r = await getAccountsService()?.setLifecycle({ accountId: id, lifecycle: 'inactive' })
+        return !!r && r.ok === true
+      },
+      markRegistry: (id, day) => markRegistryThrowawayExpired(id, day),
+      log: (m) => logInfo(m),
+    }
+    setUsageCheckerTurnHook(() => { void throwawayExpiryTurn(throwawayDeps) })
+    void throwawayExpiryTurn(throwawayDeps)
+    // Owner, 12 Dec 2026: what earlier builds filed is repaired once per
+    // build. At start, the readings and histories of removed accounts go;
+    // each account's first whole reading repairs its weekly history.
+    setUsageRepairBuild(runningBuild())
+    pruneRemovedAccountsUsage()
     startAccountUsageChecker()
     startStatuslineWatcher(getWindow)
 

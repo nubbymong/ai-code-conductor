@@ -45,12 +45,21 @@ export const changelog: ChangelogEntry[] = [
   {
     version: '2.1.3-beta.37',
     date: '2026-12-12',
+    highlights: 'An account whose usage window has passed its reset with no newer reading now says No reading since reset, with the age of its last reading, instead of 0%. Refresh reads that one account now.',
+    warnings: [
+      'A throwaway account whose day has already passed becomes inactive the first time this version starts. Make it active again in Accounts if you still want it picked; it then stays active.',
+    ],
     changes: [
       { type: 'feature', description: 'Compact view, in the command bar\'s right-click menu, draws each command button as its symbol alone, in a square the size of Announce, so more buttons fit on the row before N more. Point at a button for its name. A button that sends to every open session, carries a secret or runs on This computer keeps that mark in a corner, and Announce keeps its own colour and its place first. The choice is kept between runs.' },
       { type: 'fix', description: 'A change to the terminal font, Font Size or Line Height in Settings now reaches the terminals already open, not only the ones opened after it. Each keeps its scrollback and its cursor, and a terminal on a tab not on screen takes the new size when it is shown.' },
       { type: 'fix', description: 'A saved config starts on the account it last ran on, on This computer and on each machine through the session helper, so a start after Don\'t open or after a crash, and after Switch account, no longer goes back to the config\'s first account or the primary. Each config keeps its own, and a restored tab keeps the account it was saved on.' },
       { type: 'improvement', description: 'Editing a Codex config shows the account it last ran on. Pick another account there and the config starts on that one next time.' },
       { type: 'improvement', description: 'Deleting an account, or archiving a Codex account, takes it off every config, so nothing starts on it again. An account only made inactive is kept: a config goes back to it once it is active again.' },
+      { type: 'fix', description: 'A usage window past its reset with no newer reading shows No reading since reset and the age of its last reading, never 0%, on the Accounts cards and bar and in Switch account. Such an account sorts after every account with a known figure, there and in Sentinel Auto.' },
+      { type: 'feature', description: 'Refresh, on the card and in the details bar of an account in that state, reads that one account now, at most once a minute and never while a rate limit pauses its host. If its sign-in has lapsed, or Anthropic refused it, it says so and offers Sign in: nothing renews a sign-in, and a refused one is not sent again until the account is signed in again.' },
+      { type: 'fix', description: 'A tab through the session helper no longer files another account\'s usage under its own. A reading whose windows disagree with the account\'s held reading is refused, a start on another account does not replay the earlier account\'s figures, and an attach to a kept session files its usage under the account the session was launched on.' },
+      { type: 'fix', description: 'What earlier betas filed under the wrong account is repaired once. An account\'s first full reading clears the other account\'s points and the false reset from its weekly history, and the readings of removed accounts are dropped at start. Removing an account now drops its readings too.' },
+      { type: 'feature', description: 'A throwaway account becomes inactive on its day. Making it active again in Accounts sticks, and a later day arms it again. The primary and the last active account are never changed, and a running session is left alone.' },
     ],
   },
   {

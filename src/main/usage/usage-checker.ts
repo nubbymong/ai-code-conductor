@@ -1,11 +1,13 @@
 // src/main/usage/usage-checker.ts
 //
-// nubbymong/aicc_planning#509: the one thing in the app that asks for an idle
-// account's usage. The Account usage page never does: it shows what main
-// already holds (account-usage.ts accountUsageNow). An account a session uses
+// nubbymong/aicc_planning#509: what reads an idle account's usage in the
+// background. The Accounts page shows what main already holds (account-usage.ts
+// accountUsageNow), and asks for a read only through Refresh, on one account
+// whose judged window is past its reset (account-usage.ts readUsageOnAsk;
+// owner, 12 Dec 2026). An account a session uses
 // reads live from that session's status line, and an idle account's usage
 // does not grow, so its last reading stands, with each window past its reset
-// read as 0% used. This checker reads idle accounts in the background only to
+// not known (No reading since reset, never 0%). This checker reads idle accounts in the background only to
 // catch use made elsewhere (claude.ai, another machine). A check is a usage
 // read only, never a sign-in renewal, and its rules are fixed:
 //  - one account at a time, and never two checks at once;
@@ -25,7 +27,13 @@
 //  - the candidates are the caller's: only idle accounts it may read (for
 //    Claude Code, those whose stored sign-in is still valid); an account a
 //    session uses is never among them, and the renderer has no way to start
-//    a check.
+//    a check or change these rules (a Refresh reads one account outside them,
+//    by its own rules: below);
+//  - a Refresh the user asks for on one account (account-usage.ts
+//    readUsageOnAsk) is told here as a check of it (noteCheck), so the
+//    account is not read again inside its interval; one the service refused
+//    holds it as a check's does, and a Refresh asks dueAt first, so neither
+//    sends that sign-in again until it is written.
 //
 // Pure but for its dependencies, all injected, so the tests run it on fake
 // timers.
@@ -71,6 +79,9 @@ export interface UsageCheckerDeps {
   now?(): number
   setTimer?(fn: () => void, ms: number): unknown
   clearTimer?(timer: unknown): void
+  /** Told at each turn, before anything is checked (the throwaway expiry
+   *  looks at the day: throwaway-expiry.ts). A throw is ignored. */
+  turned?(): void
 }
 
 interface Attempt {
@@ -180,6 +191,7 @@ export class UsageChecker {
    */
   async turn(): Promise<void> {
     if (!this.started || this.running) return
+    try { this.deps.turned?.() } catch { /* a listener never stops a turn */ }
     const now = this.now()
     if (this.lastStartAt !== null && now - this.lastStartAt < CHECK_SPACING_MS) {
       this.schedule(this.lastStartAt + CHECK_SPACING_MS - now)
@@ -247,6 +259,12 @@ export class UsageChecker {
       resume = Math.max(resume, start + CHECK_SPACING_MS)
     }
     return out
+  }
+
+  /** A read made outside the turns (a Refresh), counted as a check of the
+   *  account by the same rules as a turn's. */
+  noteCheck(id: string, outcome: CheckOutcome, at: number = this.now()): void {
+    this.record(id, outcome, at)
   }
 
   /** Test seam: forget every attempt and the spacing. */

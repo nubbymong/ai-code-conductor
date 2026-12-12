@@ -1551,7 +1551,7 @@ export class RemoteDriver implements HelperPtyDriver {
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     const plan = o.plan
     if (plan && o.signals) {
-      this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, deps: o.signals, log: o.log })
+      this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, machineId: o.machine.did, deps: o.signals, log: o.log })
     }
     this.untilEnded = o.kind === 'until-ended'
     // planning #489: a session kept until it is ended outlives every connection; an anchored one ends with its exec.
@@ -1706,6 +1706,9 @@ export class RemoteDriver implements HelperPtyDriver {
         this.imagePasteKey = undefined
         this.adopted = true
         this.untilEnded = true
+        // An attach: the tab's usage is filed under the account its launch
+        // was on (no host read was made at this start).
+        this.signals?.started('attach')
         return { record: kept, attach: true }
       }
     }
@@ -1721,6 +1724,9 @@ export class RemoteDriver implements HelperPtyDriver {
       this.adopted = true
       this.untilEnded = true
     }
+    // Launch or attach, now that the holder answered: which account the
+    // tab's usage is filed under (statusline-watcher.ts noteHelperStart).
+    this.signals?.started(held.attach ? 'attach' : 'launch')
     if (launch) {
       this.signals?.launched(launch)
       // 2.1.3-beta.21: the key this start read for the CLI's image paste.
@@ -2583,8 +2589,10 @@ export class RemoteDriver implements HelperPtyDriver {
     // planning #489: an anchored hold's exec closes last, once the holder
     // ended and its folder went (closed sooner, the machine's logind could
     // end the holder before it dropped its record).
+    // A kept session only let go of runs on, and a Restart attaches to it
+    // again: the app is told so (the account its launch was on stays kept).
     const whole = done.catch(() => { /* ended either way */ })
-      .then(() => { try { this.o.signals?.ended(this.o.appPtyId) } catch { /* the app's own */ } })
+      .then(() => { try { this.o.signals?.ended(this.o.appPtyId, this.keepsRunning() && !this.keptGone) } catch { /* the app's own */ } })
       .then(() => (this.filesSent && !this.keepsRunning() ? this.removeFolder(sid) : undefined))
       .finally(() => this.closeAnchor())
     endings.set(sid, whole)

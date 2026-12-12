@@ -96,6 +96,9 @@ describe('the modules the remote helper device check imports', () => {
       import('../../../src/main/helper-usage'),
     ])
     expect(typeof modules[0].remoteLaunchOf).toBe('function')
+    // The account each helper tab was launched on (owner, 12 Dec 2026):
+    // Electron-free, as its header says.
+    expect(typeof (await import('../../../src/main/remote-helper/tab-launch-account')).noteTabLaunch).toBe('function')
     expect(typeof modules[24].AskpassBroker).toBe('function')
     expect(typeof modules[25].SignInDialogs).toBe('function')
     expect(typeof modules[5].claudeRemoteLaunch.launch).toBe('function')

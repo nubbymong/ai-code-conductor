@@ -345,7 +345,7 @@ export interface RemoteAccountUsage {
   usage(profileId: string): Promise<AccountUsage>
   /** nubbymong/aicc_planning#509: a reading this source marks `stale` is
    *  still the account's own reading, account-wide, and the strip shows it
-   *  with each window past its reset at 0% used (Claude Code's: the last one
+   *  with each window past its reset as no figure, never 0% (Claude Code's: the last one
    *  main holds of an idle account, from Anthropic's figure for the account
    *  on every machine). Absent: a stale reading is no reading (Codex's: one
    *  from this computer's own history never sees the machine's sessions). */

@@ -9,7 +9,7 @@ import { IPC } from '../../src/shared/ipc-channels'
 import { THROWAWAY_DATE_RE } from '../../src/shared/account-types'
 
 const ROOT = resolve(__dirname, '../..')
-const ACCOUNTS_KEYS = ['ACCOUNTS_USAGE_HISTORY', 'ACCOUNTS_SET_THROWAWAY', 'ACCOUNTS_SESSIONS', 'ACCOUNTS_CONFIG_ACCOUNTS', 'ACCOUNTS_CONFIG_ACCOUNT_FORGET'] as const
+const ACCOUNTS_KEYS = ['ACCOUNTS_USAGE_HISTORY', 'ACCOUNTS_SET_THROWAWAY', 'ACCOUNTS_SESSIONS', 'ACCOUNTS_CONFIG_ACCOUNTS', 'ACCOUNTS_CONFIG_ACCOUNT_FORGET', 'ACCOUNTS_USAGE_REFRESH'] as const
 type ChannelKey = keyof typeof IPC
 
 const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -51,6 +51,8 @@ describe('the Accounts dashboard channels (beta.31 contract)', () => {
     expect(IPC.ACCOUNTS_CONFIG_ACCOUNTS).toBe('accounts:config-accounts')
     expect(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET).toBe('accounts:config-account-forget')
     expect(IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED).toBe('accounts:config-accounts-changed')
+    // Owner, 12 Dec 2026: Refresh, one account read on the user's ask.
+    expect(IPC.ACCOUNTS_USAGE_REFRESH).toBe('accounts:usage-refresh')
   })
 
   it("2.1.3-beta.37: the record's push is sent by main and only listened to by the preload", () => {
