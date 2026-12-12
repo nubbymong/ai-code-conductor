@@ -10,8 +10,8 @@
   lane SVB of 2.1.3-beta.36 (PR 1 of the brief: the helper, main and the
   Services overlay).
 - Date: 2026-12-11
-- Related: ADR-009 (adversarial review; tabled to the round before stable,
-  #320), ADR-029 and ADR-030 (remote sessions run through one session helper
+- Related: ADR-009 (adversarial review; tabled to the round before stable),
+  ADR-029 and ADR-030 (remote sessions run through one session helper
   on every machine), helper protocol section 15 (the frozen frames)
 
 ## Context

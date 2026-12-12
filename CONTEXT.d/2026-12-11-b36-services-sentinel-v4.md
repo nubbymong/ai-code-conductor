@@ -107,7 +107,7 @@ surfaces (part 6). PR 2, the Sentinel panel in the Services place and format
     changelog entry; with beta.36 on top it pins the order only, as the
     beta.33 test does.
 
-### Security-sensitive touches (for the round before stable, planning #320)
+### Security-sensitive touches (for the round before stable)
 
 Betas skip the ADR-009 pass; these are the touches that round must attack:
 
@@ -300,7 +300,7 @@ this lane, and the Services panel mounts only once it is opened, so the
 failing path is not on this lane's code. Its main lines in the two red runs
 show a slow runner (main loop stalled 1767 ms and taskkill took 1072 ms to
 start in run 48849160117; taskkill 776 ms in 48847597876), none in the green
-run 48845091777. The spec's own header names this class (planning #513). The
+run 48845091777. The spec's own header names this class. The
 spec has not failed at D1 in the 32 earlier Snap dispatches of the last two
 days on other branches (one red there, a press on a slow runner).
 
@@ -395,7 +395,7 @@ is ADR-039.
   it counts first, and says not checked only when it counts none. STILL FOR
   THE OWNER: v4 as drawn (hide them) or this.
 
-### Security-sensitive touches (for the round before stable, planning #320)
+### Security-sensitive touches (for the round before stable)
 
 - Review round 2 (12 Dec): main reads the launch rule once more for a
   Re-run it refused (providerProbeRefusal, read only) and writes one short

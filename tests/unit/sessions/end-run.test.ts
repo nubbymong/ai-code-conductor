@@ -1,4 +1,4 @@
-// The end of a run walks the release table (planning #307 phase 3; plan S2.5.1).
+// The end of a run walks the release table (plan S2.5.1).
 //
 // pty-manager.ts's endRun walks every row of src/main/sessions/release-table.ts once, in
 // the table's order, whatever the why: a close, a Restart, a kill with no reason (a

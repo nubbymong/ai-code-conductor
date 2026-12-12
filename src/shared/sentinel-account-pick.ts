@@ -6,7 +6,7 @@
  * runs on with it, and the window the one a row that could not run offers.
  *
  * Usable: signed in (as far as the app holds it), not inactive, and the
- * window it is judged by below 100 (#564: its week, or its 5h window while
+ * window it is judged by below 100 (its week, or its 5h window while
  * that is used up and the week is not). Ranked as Switch account ranks its
  * rows (switch-account/model.ts switchOrder; a parity test holds the two
  * together): least used first, an account with no figure after every figure,
@@ -92,7 +92,7 @@ function hoursTo(b: UsageBucket, now: number): number | null {
   return Math.ceil((at - now) / 3_600_000)
 }
 
-/** The share an account is judged by (#564) and the hours to its reset: its
+/** The share an account is judged by and the hours to its reset: its
  *  5h window while that is used up and its week is not, else its week; with
  *  neither, none. */
 export function judgedShare(buckets: readonly UsageBucket[] | null | undefined, now: number): { used: number | null; hours: number | null } {

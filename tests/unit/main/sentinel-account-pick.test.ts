@@ -1,7 +1,7 @@
 /**
  * 2.1.3-beta.36 (lane SVS): Sentinel's Auto account (shared/sentinel-account-pick.ts),
  * against a table of accounts and in parity with Switch account's own order
- * (switch-account/model.ts switchOrder) and the pages' judged window (#564).
+ * (switch-account/model.ts switchOrder) and the pages' judged window.
  */
 import { describe, it, expect } from 'vitest'
 import { sentinelAutoPick, sentinelAutoOrder, sentinelAccountUsable, sentinelPickOrder, judgedShare, type SentinelPickCandidate } from '../../../src/shared/sentinel-account-pick'
@@ -69,7 +69,7 @@ describe('parity with Switch account', () => {
     }
   })
 
-  it('judges an account by the window the pages judge it by (#564)', () => {
+  it('judges an account by the window the pages judge it by', () => {
     const now = Date.parse('2026-12-11T12:00:00Z')
     const at = (h: number) => new Date(now + h * 3_600_000).toISOString()
     const b = (key: string, group: string, percent: number, resetsAt: string): UsageBucket => ({ key, label: key, group, percent, resetsAt, severity: 'normal' as UsageBucket['severity'] })
