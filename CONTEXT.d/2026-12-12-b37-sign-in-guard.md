@@ -14,8 +14,10 @@ Decision record: ADR-043.
 - Every sign-in link the app opens goes through it: the Claude door's fall-back (sign-in-link.ts:
   the account's own window first, then private, then normal), a link clicked in a sign-in tab
   here or on another machine (hostSignIn.ts signInLinkDoor; the one IPC door now also takes a
-  registry account id, strictly), and the address a running Codex sign-in shows in Accounts
-  (AddProviderAccountDialog.tsx). A Claude account's own sign-in window is unchanged.
+  registry account id, and a profile id marked `local` for a sign-in tab here, strictly), and the
+  address a running Codex sign-in shows in Accounts (AddProviderAccountDialog.tsx). A Claude
+  account's own sign-in window is unchanged: it still takes its own sign-in address from a tab on
+  another machine, and a sign-in tab here never uses it (all its links go to a private window).
 - CI conformance (claude-conformance and codex-conformance jobs): the CLI's sign-in starts in a
   scratch home with BROWSER set to a recorder in the app's form (browser-recorder-lib.ts), is
   ended after a bounded few seconds, and the answer must be the table's: CODEX_LOGIN_BROWSER_PROVEN
@@ -44,9 +46,10 @@ Decision record: ADR-043.
   quotes or control characters; a start that hangs or fails.
 - The sign-in link door and its IPC (sign-in-link.ts, account-web-handlers.ts, preload/index.ts,
   electron.d.ts, renderer hostSignIn.ts and AddProviderAccountDialog.tsx): the strict union of a
-  profile id or a registry account id, the trusted-sender check, the link never logged. Attack: a
-  foreign sender, an extra key, a registry id reaching a Claude partition, a non-https link, a
-  failed door that loses the click or opens twice.
+  profile id, a profile id with `local: true`, or a registry account id, the trusted-sender
+  check, the link never logged. Attack: a foreign sender, an extra key, a registry id or a local
+  tab reaching a Claude partition, a non-https link, a failed door that loses the click or opens
+  twice.
 - The BROWSER allow-list boundary (providers/codex/cli-env.ts codexLoginBrowserValue and
   codexLoginBrowserEnv; auth-operations.ts loginBrowserCommand and run; the lookup's seam,
   account-web/private-window-source.ts): only the app's fixed
@@ -99,3 +102,33 @@ Decision record: ADR-043.
   complete under the old label until Claude Code writes the identity (the card then reads Other
   account at its next read); and the backup still reads its files after the check, a narrow
   window that was there before this lane.
+
+### Review round 4 (an independent review of the whole lane; one fixer round)
+
+- Fixed: the Feature Guide now gives the private window's two limits as a known issue (all
+  private windows of one browser share one session while any is open; a policy can turn private
+  windows off, and the browser then opens a normal window without telling the app), with the
+  workaround and the guard behind them; the changelog line no longer says a private window
+  cannot sign in as the browser's account.
+- Fixed: a sign-in tab on this computer took the door's first step, so a held account's
+  claude.ai address opened in the account's own window (and signed in its claude.ai web
+  session). It now goes to the door as `local` and every link it shows opens in a private window,
+  as the plan has it. A tab on another machine is unchanged.
+- Fixed: a re-auth tab closed after new credentials landed but before the poll judged them gets
+  one last look (credentials moved, signed in, identity not behind them), so the card reads
+  Other account at once.
+- Fixed: the Feature Guide's link sentence reads as a sentence; main's registered lookup is
+  called as a plain function; the clickable sign-in address no longer selects itself on the
+  click that opens it; the re-auth fixtures use reserved .example addresses.
+- Left for the aggregate (outside this lane's files): TerminalView.tsx's comment above its link
+  door still says every other link of a sign-in tab opens in the system browser.
+- Files this lane edited beyond the plan's PR 2 list, each for the item named:
+  account-profiles-handlers.ts (refreshIdentity keeps the label and answers otherAccount, the
+  credential stamp's identityBehind; P2.5), hooks/useReauthAccount.ts (the check when a sign-in
+  here ends; P2.5), preload/index.ts and types/electron.d.ts (the door's registry and local
+  forms, P2.2; the identity answer and the stamp, P2.5), main/index.ts and
+  account-web/private-window-source.ts (main's lookup handed to the browser sign-in through a
+  seam with no imports; P2.4), tests/unit/main/spawn-site-inventory.json (the opener's new
+  process start), and the conformance case's files under tests/integration (P2.3). Merged with
+  the crash recovery phase 2 branch, this lane adds no conflict beyond the ones PR 1 already has
+  (the same files and the same hunk counts, by git merge-tree at both tips).

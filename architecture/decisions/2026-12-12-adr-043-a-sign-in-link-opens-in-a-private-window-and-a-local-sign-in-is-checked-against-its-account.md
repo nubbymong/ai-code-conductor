@@ -31,12 +31,18 @@ shown.
    else falls back to the normal browser with one short reason, which the
    tab or dialog shows as Normal window with the reason on hover. The link
    is never logged. A Claude account's own window keeps first place for its
-   own sign-in links (`account-web/sign-in-link.ts`).
+   own sign-in address from a sign-in tab on another machine
+   (`account-web/sign-in-link.ts`), as before. A sign-in tab on this
+   computer never takes that window: every link it shows goes to a private
+   window (its CLI may return the sign-in to this computer over http, which
+   that window refuses, and the window would sign in the account's claude.ai
+   web session as a side effect).
 2. **Every sign-in link the app opens goes through it**: the fall-back of
    the Claude sign-in link door, a link clicked in a sign-in tab here or on
    another machine (`utils/hostSignIn.ts`, through the one IPC door, which
-   now also takes a registry account id), and the address a running Codex
-   sign-in shows in Accounts.
+   now also takes a registry account id, and a profile id marked `local` for
+   a sign-in tab here), and the address a running Codex sign-in shows in
+   Accounts.
 3. **Where the CLI opens the browser itself**, the app gives it its own
    BROWSER (the default browser's program and its switch) only where CI's
    conformance case proves the CLI runs BROWSER in that form. The case runs
@@ -60,7 +66,12 @@ shown.
 
 - A private window is the answer to "which account", not a browser profile
   per account; a browser outside the table opens a normal window and says
-  why.
+  why. A private window is not always a fresh session: all private windows
+  of one browser share one while any of them is open, and a policy can turn
+  private windows off, in which case the browser opens a normal window
+  without telling the app. Both are Feature Guide known issues (close the
+  other private windows first); the identity check is the guard behind
+  them.
 - On macOS the private window is built from the table and has not been tried
   on a Mac; the Feature Guide lists it as a known issue with its workaround.
 - A private window carries no work sign-on of the computer, so an SSO
@@ -73,7 +84,9 @@ shown.
   credentials it waits up to three more polls for it, because Claude Code
   writes the credentials and the identity as two writes. Nothing is backed
   up from the identity refresh in that gap. Completion takes a poll or a few
-  longer.
+  longer. A tab closed inside that gap gets one last look: when the
+  credentials moved, read as signed in and the identity is not behind them,
+  the identity refresh runs and the card is read again.
 - Nothing signs anyone out, ends a session or refuses a launch: an account
   signed in as another stays usable for whatever it is signed in as, and its
   card says so. A running non-shell Claude session on such a home still
