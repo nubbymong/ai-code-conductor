@@ -550,7 +550,7 @@ describe('Codex accounts on a machine (2.1.3-beta.25 plan phase 4)', () => {
   // email as its label (only that record writes a Codex account's label), so
   // a sign-in on a machine is compared with it; one with no address recorded
   // is taken by its folder, as before.
-  it.fails('an account whose sign-in here named its email carries it for the machines to compare; one with none recorded carries none', async () => {
+  it('an account whose sign-in here named its email carries it for the machines to compare; one with none recorded carries none', async () => {
     const snapshot = {
       registry: { mode: 'ready' },
       identities: [{ id: 'idn-1', friendlyName: 'Work', colourKey: 'c' }, { id: 'idn-2', colourKey: 'c' }],

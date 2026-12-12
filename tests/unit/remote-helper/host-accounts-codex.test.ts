@@ -360,7 +360,7 @@ describe('a Codex sign-in tab', () => {
 
   // CODEXID (2.1.3-beta.37): an account whose sign-in on this computer named
   // its email (its label) is compared with the sign-in its tab there ends as.
-  it.fails('one that ends as another account than this computer recorded for it reads Other account, never signed in here; as that account, signed in here', async () => {
+  it('one that ends as another account than this computer recorded for it reads Other account, never signed in here; as that account, signed in here', async () => {
     const snapshot = {
       registry: { mode: 'ready' },
       identities: [{ id: 'idn-1', friendlyName: 'Fresh', colourKey: 'c' }],
@@ -381,7 +381,7 @@ describe('a Codex sign-in tab', () => {
           holder.exitChild(0)
           await until(() => notices().length === 1)
           expect(notices()[0], signedInAs).toMatchObject({ kind: 'sign-in-ended', profileId: FRESH, state, provider: 'codex' })
-          expect(accountStateIn(accountMachineState(notices()[0].state), 'accounts').word).toBe(state === 'someone-else' ? 'Other account' : null)
+          expect(accountStateIn(accountMachineState(notices()[0].state), 'accounts').word).toBe(state === 'someone-else' ? 'Other account' : 'Signed in')
         } finally {
           forgetRemoteHelperTab(id)
         }

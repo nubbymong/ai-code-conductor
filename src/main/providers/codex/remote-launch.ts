@@ -77,7 +77,7 @@ import { helperHookCommandForPowerShell, helperHookCommandFromEnv, hostHookLaunc
 import { conductorToolGroupSwitches } from '../../conductor-tools-groups'
 import { HOOK_MODE_ENV, SID_RE } from '../../session-helper/protocol'
 import { codexExtraArgsProblem, codexExtraArgWords } from '../../../shared/extra-args'
-import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion } from './cli-contract'
+import { CODEX_MIN_SUPPORTED_VERSION, classifyCodexVersion, codexSignInEmail } from './cli-contract'
 import { CODEX_HOOK_EVENTS, codexHookConfigArgs } from './hooks'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexRelayEntries, codexWindowsSandboxChoice, type CodexWindowsSandboxFacts } from './session-flags'
@@ -289,14 +289,18 @@ export const CODEX_SHARED_FILES: readonly string[] = Object.freeze(['AGENTS.md']
  *  registry account of Codex that is not archived and is not this
  *  computer's own sign-in (its ~/.codex, which no machine signs in), by its
  *  registry id, named as the app names it (its identity's name, else its
- *  label). This computer knows no email of a Codex account: a machine's
- *  folder is taken as its account's by the folder (folderMatch). Throws
- *  while the registry does not read, so a launch says so rather than "not
- *  on this computer". Fix round 2: one that starts no session here now
- *  (made inactive, or blocked until its sign-in here is confirmed) is listed
- *  `stopped`, so a tab on it starts none there either, as a launch here,
- *  Switch Account and the notice's list refuse it. */
-async function codexHostProfiles(): Promise<Array<{ id: string; name?: string; stopped?: true }>> {
+ *  label). CODEXID (2.1.3-beta.37): an account whose sign-in here named its
+ *  email carries it (its label, which only that reading writes for a Codex
+ *  account, when it is one clean address), so a machine's folder signed in
+ *  as another email reads Other account, never this account, and the
+ *  machine's own sign-in as that email is taken for it, as for a Claude Code
+ *  account (signInStateOf). One with none recorded is taken by its folder
+ *  (folderMatch), as before. Throws while the registry does not read, so a
+ *  launch says so rather than "not on this computer". Fix round 2: one that
+ *  starts no session here now (made inactive, or blocked until its sign-in
+ *  here is confirmed) is listed `stopped`, so a tab on it starts none there
+ *  either, as a launch here, Switch Account and the notice's list refuse it. */
+async function codexHostProfiles(): Promise<Array<{ id: string; name?: string; accountEmail?: string; stopped?: true }>> {
   const service = (await import('../../provider-accounts')).getAccountsService()
   const snap = service?.snapshot()
   if (!snap || snap.registry.mode !== 'ready') throw new Error('the Codex accounts of this computer did not read')
@@ -304,8 +308,9 @@ async function codexHostProfiles(): Promise<Array<{ id: string; name?: string; s
     .filter((a) => a.providerId === CODEX_PROVIDER && a.lifecycle !== 'archived' && !a.external && isOpaqueId(a.id, 'account'))
     .map((a) => {
       const name = snap.identities.find((i) => i.id === a.identityId)?.friendlyName?.trim() || a.providerLabel?.trim()
+      const accountEmail = codexSignInEmail(a.providerLabel)
       const stopped = a.lifecycle !== 'active' || a.operationalState === 'blocked'
-      return { id: a.id, ...(name ? { name } : {}), ...(stopped ? { stopped: true as const } : {}) }
+      return { id: a.id, ...(name ? { name } : {}), ...(accountEmail ? { accountEmail } : {}), ...(stopped ? { stopped: true as const } : {}) }
     })
 }
 
@@ -347,6 +352,8 @@ export const CODEX_REMOTE_ACCOUNTS: RemoteAccounts = Object.freeze({
   },
   keys: CODEX_SIGN_IN_KEYS,
   expiresIn: 's' as const,
+  // An account with no email recorded here (CODEXID: none until its sign-in
+  // here names one) is taken by its folder.
   folderMatch: 'folder' as const,
   links: { home: '.codex', folders: CODEX_SHARED_FOLDERS, files: CODEX_SHARED_FILES },
   configVar: CODEX_HOME_VAR,

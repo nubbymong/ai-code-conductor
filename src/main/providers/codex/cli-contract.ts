@@ -131,8 +131,10 @@ function cleanId(v: unknown): string | null {
   return stripSpoofableText(v, CLAIM_ID_MAX) === v && v.trim() === v ? v : null
 }
 
-/** One clean address, or null. */
-function cleanEmail(v: unknown): string | null {
+/** One clean address, or null: as the sign-in's email claim is taken, and
+ *  as a Codex account's recorded label is taken for its email on a machine
+ *  (remote-launch.ts codexHostProfiles). */
+export function codexSignInEmail(v: unknown): string | null {
   if (typeof v !== 'string' || v.length > EMAIL_MAX || !EMAIL_RE.test(v)) return null
   return stripSpoofableText(v, EMAIL_MAX) === v ? v : null
 }
@@ -178,7 +180,7 @@ export function parseCodexSignInIdentity(text: unknown): CodexSignInIdentity | n
     if (subject === null || authority === null) return null
     const raw = own(claims, 'email')
     if (raw === undefined || raw === null) return { subject, authority }
-    const email = cleanEmail(raw)
+    const email = codexSignInEmail(raw)
     return email === null ? null : { subject, authority, email }
   } catch {
     return null
