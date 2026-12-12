@@ -39,12 +39,12 @@
  * calls record is typed by this table, so a row with no release, or a release
  * with no row, does not compile.
  *
- * A throw in a row of a WALK reaches the caller and stops the rows after it,
- * exactly as the inline teardown did (rows that never throw keep their own
- * try). Making each walked row its own try would change what a throw does, so
- * it is not done there. A Scope has no such history, so each of its releases
- * is its own try, logged by row name, and the rest are still let go of (plan
- * 2.3).
+ * Each row of every walk is its own try (plan 2.3; S2.6, R1): a throw is
+ * logged by the row's name and goes no further, so the rows after it still
+ * run (a broken row never keeps the registrations, the Watchdog or the
+ * session's end from letting go, nor the tab from being told). Before S2.6 a
+ * throw stopped the rows after it and reached the caller, as the inline
+ * teardown did. A Scope's releases are each their own try too.
  *
  * Imports only the main log at run time, and names no provider.
  */
@@ -241,43 +241,52 @@ const SESSION_END = rowsOf('session-end')
 const SESSION_END_TAIL = rowsOf('session-end-tail')
 const TAB_CLOSE = rowsOf('tab-close')
 
+/** One row of a walk, in its own try (R1): a throw is logged by the row's name and goes no further. */
+function walkRow(row: string, call: () => void): void {
+  try {
+    call()
+  } catch (err) {
+    logError(`[release-table] row ${row} threw: ${(err as Error)?.message ?? err}`)
+  }
+}
+
 /** The end of a run: every row of its four blocks, in the table's order, once. */
 export function walkRunEnd<E extends { readonly id: string }>(rows: RunEndCalls<E>, cleanup: CleanupCalls, end: E): void {
   for (const r of RUN_END) {
-    if (r.block === 'cleanup') cleanup[r.row as keyof CleanupCalls](end.id)
-    else rows[r.row as keyof RunEndCalls<E>](end)
+    if (r.block === 'cleanup') walkRow(r.row, () => cleanup[r.row as keyof CleanupCalls](end.id))
+    else walkRow(r.row, () => rows[r.row as keyof RunEndCalls<E>](end))
   }
 }
 
 /** The cleanup block alone, in its order, once: the session's end walks it
  *  again at T3's place. */
 export function walkCleanup(cleanup: CleanupCalls, sessionId: string): void {
-  for (const r of CLEANUP) cleanup[r.row as keyof CleanupCalls](sessionId)
+  for (const r of CLEANUP) walkRow(r.row, () => cleanup[r.row as keyof CleanupCalls](sessionId))
 }
 
 /** A process's reported exit: the head rows, then the session's end point (`sessionEnd`: it decides stale, parked or
  *  the end, and is not called for a process whose session's own exit handler is not armed), then the tail rows. */
 export function walkProcessGone<P>(rows: ProcessGoneCalls<P>, sessionEnd: (gone: P) => void, gone: P): void {
-  for (const r of GONE_HEAD) rows[r.row as keyof ProcessGoneCalls<P>](gone, false)
-  sessionEnd(gone)
-  for (const r of GONE_TAIL) rows[r.row as keyof ProcessGoneCalls<P>](gone, false)
+  for (const r of GONE_HEAD) walkRow(r.row, () => rows[r.row as keyof ProcessGoneCalls<P>](gone, false))
+  walkRow('(the session\'s end)', () => sessionEnd(gone))
+  for (const r of GONE_TAIL) walkRow(r.row, () => rows[r.row as keyof ProcessGoneCalls<P>](gone, false))
 }
 
 /** A killed process's grace, passed with no exit reported: the rows that have a grace, in the table's order, once. */
 export function walkGrace<P>(rows: ProcessGoneCalls<P>, gone: P): void {
-  for (const r of GRACED) rows[r.row as keyof ProcessGoneCalls<P>](gone, true)
+  for (const r of GRACED) walkRow(r.row, () => rows[r.row as keyof ProcessGoneCalls<P>](gone, true))
 }
 
 /** The session's end: its rows in T5's order, the cleanup block walked again at T3's place between them. */
 export function walkSessionEnd<E extends { readonly id: string }>(rows: SessionEndCalls<E>, cleanup: CleanupCalls, end: E): void {
-  for (const r of SESSION_END) rows[r.row as keyof SessionEndCalls<E>](end)
+  for (const r of SESSION_END) walkRow(r.row, () => rows[r.row as keyof SessionEndCalls<E>](end))
   walkCleanup(cleanup, end.id)
-  for (const r of SESSION_END_TAIL) rows[r.row as keyof SessionEndCalls<E>](end)
+  for (const r of SESSION_END_TAIL) walkRow(r.row, () => rows[r.row as keyof SessionEndCalls<E>](end))
 }
 
 /** The tab's close: its rows, in order, once. */
 export function walkTabClose(rows: TabCloseCalls, sessionId: string): void {
-  for (const r of TAB_CLOSE) rows[r.row as keyof TabCloseCalls](sessionId)
+  for (const r of TAB_CLOSE) walkRow(r.row, () => rows[r.row as keyof TabCloseCalls](sessionId))
 }
 
 /** What one owner holds, by row, let go of in the table's order (plan 2.3).

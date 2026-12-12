@@ -6885,8 +6885,8 @@ interface SessionEnd {
 }
 
 /** The session's end rows (T5) of the release table (sessions/release-table.ts, where each row's why is written), in
- *  finishSession's order; the cleanup rows are walked again between them. A row with its own try keeps it; a throw in
- *  any other reaches the exit's caller and stops the rows after it, as before. */
+ *  finishSession's order; the cleanup rows are walked again between them. Each row is its own try in the walk (R1): a
+ *  throw is logged by the row's name and the rows after it still run. */
 const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   // item 5 (resume cascade): only while the flow still exists (a deliberate close destroyed it first). Never for a stale
   // exit: sshFlows is keyed by id, and on a Restart it holds the NEW flow (adversarial review 2026-08-18, BLOCKER).

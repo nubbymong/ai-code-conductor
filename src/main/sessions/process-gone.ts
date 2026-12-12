@@ -81,7 +81,7 @@ function exited(end: ProcessEnd, exitCode: number): void {
     walkProcessGone(GONE_ROWS, (g) => { end.sessionExit?.(g.exitCode as number) }, { end, exitCode })
     if (end.grace && !gracedWaiting(end)) { clearTimeout(end.grace); end.grace = null }
   } finally {
-    // Directory state only: a walk that throws still reaches the caller, and the run still leaves `ending`.
+    // Directory state only: each row is its own try in the walk (R1); the run leaves `ending` whatever happens.
     if (end.run) runGone(end.run)
   }
 }

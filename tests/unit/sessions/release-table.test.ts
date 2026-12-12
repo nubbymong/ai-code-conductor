@@ -101,11 +101,19 @@ describe('walkRunEnd: the end of a run', () => {
     for (const [row, given] of r.journal) expect(given, row).toBe(CLEANUP.includes(row) ? 'walk-1' : end)
   })
 
-  it('a throw reaches the caller and stops the rows after it, as the inline teardown did', () => {
+  it('R1 (plan 2.3): a row that throws is its own try, logged by its name; the rows after it still run, the registrations and the Watchdog among them', () => {
+    errors.length = 0
     const r = recorder()
     const cleanup = { ...r.cleanup, pastes: () => { throw new Error('pastes broke') } } as CleanupCalls
-    expect(() => walkRunEnd(r.rows, cleanup, { id: 'walk-2' })).toThrow('pastes broke')
-    expect(r.journal.map(([row]) => row)).toEqual(ALL.slice(0, ALL.indexOf('pastes')))
+    const rows = { ...r.rows, gatewayToken: () => { throw new Error('token broke') } } as RunEndCalls<{ id: string }>
+    expect(() => walkRunEnd(rows, cleanup, { id: 'walk-2' })).not.toThrow()
+    expect(r.journal.map(([row]) => row)).toEqual(ALL.filter((row) => row !== 'pastes' && row !== 'gatewayToken'))
+    expect(r.journal.map(([row]) => row)).toEqual(expect.arrayContaining(['kill', 'registrations', 'watchdog', 'endMark']))
+    expect(errors).toHaveLength(2)
+    expect(errors[0]).toContain('row gatewayToken')
+    expect(errors[0]).toContain('token broke')
+    expect(errors[1]).toContain('row pastes')
+    expect(errors[1]).toContain('pastes broke')
   })
 })
 
@@ -126,10 +134,16 @@ describe('walkProcessGone: a process\'s reported exit', () => {
     for (const [row, given] of r.journal) expect(given, row).toEqual(row === 'sessionEnd' ? gone : [gone, false])
   })
 
-  it('a throw in the session\'s end reaches the caller and stops the tail rows, as a throwing listener stopped those added after it', () => {
+  it('R1: a head row and the session\'s end that throw are each their own try, logged by name; the tail rows still run', () => {
+    errors.length = 0
     const r = recorder()
-    expect(() => walkProcessGone(r.gone, () => { throw new Error('the end broke') }, { id: 'gone-2' })).toThrow('the end broke')
-    expect(r.journal.map(([row]) => row)).toEqual(rowsIn('gone-head'))
+    const gone = { ...r.gone, earlyExit: () => { throw new Error('early broke') } } as ProcessGoneCalls<{ id: string }>
+    expect(() => walkProcessGone(gone, () => { throw new Error('the end broke') }, { id: 'gone-2' })).not.toThrow()
+    expect(r.journal.map(([row]) => row)).toEqual([...rowsIn('gone-head').filter((row) => row !== 'earlyExit'), ...rowsIn('gone-tail')])
+    expect(errors).toHaveLength(2)
+    expect(errors[0]).toContain('row earlyExit')
+    expect(errors[1]).toContain('the session\'s end')
+    expect(errors[1]).toContain('the end broke')
   })
 })
 
@@ -139,6 +153,15 @@ describe('walkGrace: a killed process\'s grace with no exit reported', () => {
     const gone = { id: 'grace-1' }
     walkGrace(r.gone, gone)
     expect(r.journal).toEqual([['windowCloser', [gone, true]], ['lease', [gone, true]], ['runEnded', [gone, true]]])
+  })
+
+  it('R1: a graced row that throws is logged by its name, and the graced rows after it still run', () => {
+    errors.length = 0
+    const r = recorder()
+    const gone = { ...r.gone, windowCloser: () => { throw new Error('closer broke') } } as ProcessGoneCalls<{ id: string }>
+    expect(() => walkGrace(gone, { id: 'grace-2' })).not.toThrow()
+    expect(r.journal.map(([row]) => row)).toEqual(['lease', 'runEnded'])
+    expect(errors).toEqual([expect.stringContaining('row windowCloser')])
   })
 })
 
@@ -152,12 +175,16 @@ describe('walkSessionEnd: the session\'s end (T5)', () => {
     expect(r.journal.filter(([row]) => row === 'exitNotice')).toHaveLength(1)
   })
 
-  it('a throw reaches the caller and stops the rows after it', () => {
+  it('R1: a row that throws is logged by its name; the cleanup walked again, the registrations, the Watchdog and the session-end rows after it still run, the tab told last', () => {
+    errors.length = 0
     const r = recorder()
-    const session = { ...r.session, launchFiles: () => { throw new Error('files broke') } } as SessionEndCalls<{ id: string }>
-    expect(() => walkSessionEnd(session, r.cleanup, { id: 'end-2' })).toThrow('files broke')
-    const rows = rowsIn('session-end')
-    expect(r.journal.map(([row]) => row)).toEqual(rows.slice(0, rows.indexOf('launchFiles')))
+    const session = { ...r.session, sessionMeta: () => { throw new Error('meta broke') } } as SessionEndCalls<{ id: string }>
+    const cleanup = { ...r.cleanup, profileHold: () => { throw new Error('hold broke') } } as CleanupCalls
+    expect(() => walkSessionEnd(session, cleanup, { id: 'end-2' })).not.toThrow()
+    const ran = r.journal.map(([row]) => row)
+    expect(ran).toEqual([...rowsIn('session-end'), ...CLEANUP, ...rowsIn('session-end-tail')].filter((row) => row !== 'sessionMeta' && row !== 'profileHold'))
+    expect(ran.at(-1)).toBe('exitNotice')
+    expect(errors).toEqual([expect.stringContaining('row sessionMeta'), expect.stringContaining('row profileHold')])
   })
 })
 
@@ -167,6 +194,15 @@ describe('walkTabClose: the tab\'s close', () => {
     walkTabClose(r.tab, 'tab-1')
     expect(r.journal).toEqual([['closeRun', 'tab-1'], ['tabScope', 'tab-1']])
   })
+
+  it('R1: a close of the run that throws is logged by its name, and the tab scope still lets go', () => {
+    errors.length = 0
+    const r = recorder()
+    const tab = { ...r.tab, closeRun: () => { throw new Error('close broke') } } as TabCloseCalls
+    expect(() => walkTabClose(tab, 'tab-2')).not.toThrow()
+    expect(r.journal).toEqual([['tabScope', 'tab-2']])
+    expect(errors).toEqual([expect.stringContaining('row closeRun')])
+  })
 })
 
 describe('walkCleanup: the cleanup block alone (the session\'s end walks it again)', () => {
@@ -174,6 +210,15 @@ describe('walkCleanup: the cleanup block alone (the session\'s end walks it agai
     const r = recorder()
     walkCleanup(r.cleanup, 'walk-3')
     expect(r.journal).toEqual(CLEANUP.map((row) => [row, 'walk-3']))
+  })
+
+  it('R1: a cleanup row that throws does not stop the registrations or the Watchdog after it', () => {
+    errors.length = 0
+    const r = recorder()
+    walkCleanup({ ...r.cleanup, sshFlow: () => { throw new Error('flow broke') } } as CleanupCalls, 'walk-4')
+    expect(r.journal.map(([row]) => row)).toEqual(CLEANUP.filter((row) => row !== 'sshFlow'))
+    expect(r.journal.slice(-2).map(([row]) => row)).toEqual(['registrations', 'watchdog'])
+    expect(errors).toEqual([expect.stringContaining('row sshFlow')])
   })
 })
 
