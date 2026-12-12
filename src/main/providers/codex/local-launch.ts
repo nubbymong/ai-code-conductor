@@ -21,7 +21,7 @@ import { emitSessionOutput, type SessionOutputRoute } from '../../session-output
 import { stripSpoofableText } from '../../../shared/safe-text'
 import { resolveHostColorScheme } from '../host-color-scheme'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchStarted, ProviderLocalLaunch, SpawnOptions } from '../types'
-import { CODEX_LIFECYCLE } from './lifecycle'
+import { CODEX_LIFECYCLE, conversationsOpenElsewhere, dropConversation, forgetHooks, keepConversation, keptConversationOf, markAsk, noteResumedById, unwindFailedLaunch } from './lifecycle'
 import { codexWindowsSandboxFactsFor } from './discovery'
 import { resumeUnlessFresh } from '../../fresh-conversation'
 
@@ -31,9 +31,8 @@ const describePathForLog = (p: string): string => stripSpoofableText(p, 300)
 function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunchCore): LocalLaunchStarted {
   const { win, sessionId, options, resolvedCwd, cols, rows } = localLaunch
   const {
-    mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane,
-    keptCodexConversations, codexResumedById, keepCodexConversation, codexAskSessions, ptySessions, codexLaunchLeases, takenCodexLeases,
-    releaseCodexLeaseOnExit, closeRunScreens, forgetCodexHooks, dropGatewayToken, codexConversationsOpenElsewhere, typeAskQuestion,
+    mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, takenCodexLeases,
+    releaseCodexLeaseOnExit, closeRunScreens, dropGatewayToken, typeAskQuestion,
     askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder, codexRunWriters, watchBundledConptyEarlyExit,
   } = core
   let ptyProcess: pty.IPty
@@ -81,7 +80,7 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // planning #533 (plan D32): a spawn that starts a new conversation
     // (the spawn option of the same name) resumes none, a restored tab's
     // included; it can only remove a resume (fresh-conversation.ts).
-    let resumeTarget = resumeUnlessFresh(options, options?.resume ?? (options?.useResumePicker || launch.freshConversation === true ? undefined : keptCodexConversations.get(sessionId)))
+    let resumeTarget = resumeUnlessFresh(options, options?.resume ?? (options?.useResumePicker || launch.freshConversation === true ? undefined : keptConversationOf(sessionId, core)))
     // P4.3 review RASK-1: an Ask launch resumes only a conversation of the
     // help folder it starts in, and starts the CLI there (askLaunchFolderHolds).
     if (options?.isAsk === true && resumeTarget) {
@@ -140,7 +139,7 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
       ),
       ...(hookFile ? { codexHooks: { hookFile: hookFile.hookFile } } : {}),
       // Round 1 (V2): for the picker, the conversations other tabs are on.
-      ...(options?.useResumePicker ? { codexOpenElsewhere: codexConversationsOpenElsewhere(sessionId, launch.lease.accountId) } : {}),
+      ...(options?.useResumePicker ? { codexOpenElsewhere: conversationsOpenElsewhere(sessionId, launch.lease.accountId, core) } : {}),
       // WP2 PR 4, P4.3 (row 53): Ask Conductor's opening question (argv
       // after `--` on the direct route's fresh launch; otherwise typed
       // through the run screen below), and on every Ask launch the scope of the
@@ -157,15 +156,15 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     const hooked = built.hooksInstalled === true && !!hookFile
     ;({ hookFile, tokenMinted } = keepCodexHooks(sessionId, { hookFile, tokenMinted }, hooked))
     // Round 1 (S4): the conversation this launch resumed by id keeps its doubt.
-    if (built.resumeId) codexResumedById.set(sessionId, built.resumeId.toLowerCase())
+    if (built.resumeId) noteResumedById(sessionId, built.resumeId, core)
     logInfo(`[pty-manager] Codex hooks for ${sessionId}: ${hooked ? 'on' : 'off (the Hooks gateway is off or not listening, or the hook could not be given on this launch)'}`)
     // Where the CLI runs: the resumed conversation's own directory, else the configured one.
     const codexCwd = built.cwd || resolvedCwd
     // The tab is on the conversation it resumes; a launch that resumes
     // nothing (the picker, a fresh start) lets the kept one go until the
     // status line claims the next.
-    if (built.resumeId) keepCodexConversation(sessionId, { uuid: built.resumeId, cwd: codexCwd }, launch.lease.accountId, { inferred: false })
-    else keptCodexConversations.delete(sessionId)
+    if (built.resumeId) keepConversation(sessionId, { uuid: built.resumeId, cwd: codexCwd }, launch.lease.accountId, { inferred: false }, core)
+    else dropConversation(sessionId, core)
     // Said, never silent: the conversation's rollout does not record the
     // directory this session kept, so it resumes in the configured one.
     if (built.resumeId && built.resumeCwdMismatch) {
@@ -245,7 +244,7 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // session's; a no-op until the session arms one, off by default), its run
     // screen and the send.
     const output: SessionOutputRoute = {
-      current: () => ptySessions.get(sessionId)?.ptyProcess === ptyProcess,
+      current: () => core.isCurrentProcess(sessionId, ptyProcess),
       prepare: (raw) => colorQueries.filter(raw),
       dropEmpty: true,
       screen: runScreen,
@@ -257,8 +256,7 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // argv may not hold) is typed there at Codex's first ready, empty
     // composer, never into its trust or sandbox screens; scheduled for once
     // spawnPty has registered this run (below the provider branches).
-    if (options?.isAsk === true) codexAskSessions.add(sessionId)
-    else codexAskSessions.delete(sessionId)
+    markAsk(sessionId, options?.isAsk === true, core)
     if (askQuestion && !built.askPromptOnArgv) setImmediate(() => { void typeAskQuestion(win, sessionId, askQuestion) })
     CODEX_LIFECYCLE.bind({
       win, sessionId, provider, launch, codexCwd, codexSpawnTimestamp, built, resolvedCwd, codexCanvas, runProvider: 'codex',
@@ -269,11 +267,11 @@ function startCodexLocalLaunch(localLaunch: LocalLaunchRequest, core: LocalLaunc
     // P3.10: a launch that failed keeps no hook file or hooked mark, and
     // (round 1, B2) no gateway token it minted.
     closeRunScreens(sessionId)
-    codexAskSessions.delete(sessionId)
+    // S2.7: its Ask mark, its lease and a telemetry its bind started go from its part.
+    unwindFailedLaunch(sessionId, launch.lease, core)
     if (hookFile) { try { hookFile.dispose() } catch { /* best-effort */ } }
-    forgetCodexHooks(sessionId)
+    forgetHooks(sessionId, core)
     if (tokenMinted) dropGatewayToken(sessionId)
-    if (codexLaunchLeases.get(sessionId) === launch.lease) codexLaunchLeases.delete(sessionId)
     if (started) {
       // A PTY that started: its lease goes when its process does.
       takenCodexLeases.add(launch.lease)

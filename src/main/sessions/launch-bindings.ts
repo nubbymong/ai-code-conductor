@@ -74,7 +74,7 @@ import { nativeTheme } from 'electron'
 import type * as pty from 'node-pty'
 import { PROVIDER_IDS, type ProviderId } from '../../shared/providers'
 import type { AccountLease } from '../providers/core'
-import type { LifecycleCore, LifecycleTakeOver, ProviderLifecycle, SessionProvider, SessionRunScreen, TelemetrySource } from '../providers/types'
+import type { LifecycleCore, LifecycleTakeOver, ProviderLifecycle, SessionProvider, SessionRunScreen } from '../providers/types'
 import { getGateway } from '../hooks'
 import { removeLocalSessionSettings, removeLocalSessionMcpConfig, removeLocalSessionStatusUrl, getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl } from '../hooks/per-session-settings'
 import { forgetSessionTokenFiles, giveBackSessionTokenFiles } from '../hooks/session-token-files'
@@ -97,7 +97,7 @@ import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
 import { getSessionMeta } from '../session-registry'
-import { awaitedEndOf, currentRun, isLive, launchProviderOf, pendingStart, processEndOf, restartPending, runFolders, setLaunchProvider, takeKey } from './session-directory'
+import { awaitedEndOf, currentRun, dropTabFact, isCurrentProcess, isLive, launchProviderOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setLaunchProvider, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, type Run } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -115,29 +115,18 @@ export interface CodexHooks { hookFile: CodexHookFile | null; tokenMinted: boole
  *  pty-manager.ts's own; this module keeps no record of its own. */
 export interface LaunchBindingPorts {
   ptySessions: ReadonlyMap<string, { ptyProcess: pty.IPty }>
-  codexHookFiles: Map<string, CodexHookFile>
-  codexHookedLaunches: Set<string>
-  codexLaunchLeases: Map<string, AccountLease>
   takenCodexLeases: WeakSet<AccountLease>
-  codexAskSessions: Set<string>
-  codexTelemetrySources: Map<string, TelemetrySource>
   indexedRuns: Map<string, { configId?: string; provider: ProviderId }>
   notIndexedSessions: Map<string, { since: number; provider: ProviderId }>
-  codexContextRollouts: Map<string, { path: string; sessionsDir: string }>
-  keptCodexConversations: Pick<Map<string, { uuid: string }>, 'delete' | 'get'>
-  lastCodexHookRollout: Pick<Map<string, unknown>, 'delete'>
   claudeTranscripts: Pick<Map<string, string>, 'delete' | 'get'>
   claudeFolders: Pick<Map<string, unknown>, 'delete'>
-  codexFolders: Pick<Map<string, unknown>, 'delete'>
   noteGatewayToken(sessionId: string, codex: boolean): void
   dropGatewayToken(sessionId: string): void
-  forgetCodexHooks(sessionId: string): void
-  keepCodexConversation(sessionId: string, conversation: { uuid: string; cwd: string }, accountId?: string, how?: { inferred: boolean }): void
   markCodexConversationUncertain(uuid: string): void
   clearCodexDoubtFromHook(uuid: string): void
-  noteCodexContextRollout(sessionId: string, rollout: { path: string; sessionsDir: string } | null): void
+  /** Whether P3.6 doubts the conversation (pty-manager.ts's record). */
+  conversationUncertain(uuid: string): boolean
   endSessionNotIndexed(sessionId: string, now: number, opts?: { coversStay?: boolean }): void
-  noteCodexFolder(sessionId: string, cwd: string): void
   savedConfigLoggingOff(configs: unknown, configId: string | undefined, provider: ProviderId): boolean | undefined
   noteClaudeFolder(sessionId: string, launchCwd: string): void
   noteClaudeTranscript(sessionId: string, transcriptPath: string): void
@@ -154,19 +143,15 @@ export interface LaunchBindingPorts {
    *  (pty-manager.ts's, where the session input check counts them), for a
    *  take-over's pane as for a launch's. */
   codexRunWriters(codexRun: pty.IPty): Pick<CodexPaneBinding, 'write' | 'writeColourAnswer'>
-  /** The sessions whose latest gateway token a Codex launch minted
-   *  (pty-manager.ts's record, read for holdsCodexGatewayToken). */
-  codexGatewayTokens: ReadonlySet<string>
   /** beta.33 S2.1.1: pty-manager.ts's other per-session stores, for the teardown ledger only (sessionStoresForTest); never handed to a provider (lifecycleCore). */
   ledgerStores: LedgerStores
 }
 
 /** What the ledger asks of a store: whether it holds a key. A map, a set and a weak map all answer, and none can be written through this. */
 type Held = Pick<ReadonlySet<unknown>, 'has'>
-/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 14 and no other (a misspelt or a missing one does not compile). */
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 11 and no other (a misspelt or a missing one does not compile). */
 export interface LedgerStores {
   sshNonceBySession: Held; sshEntryNonceBySession: Held; sshFlows: Held; shellOnlyProfileHolds: Held
-  codexHooksHeard: Held; codexResumedById: Held; codexRefusedHookLogged: Held
   uncertainCodexConversations: Held; lastResumeTarget: Held
   sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held
 }
@@ -176,6 +161,7 @@ let registered: LaunchBindingPorts | null = null
 /** pty-manager.ts hands its records and helpers over, once, when it loads. */
 export function setLaunchBindingPorts(p: LaunchBindingPorts): void {
   registered = p
+  core = null
 }
 
 function ports(): LaunchBindingPorts {
@@ -264,14 +250,15 @@ export function mintCodexHooks(sessionId: string, provider: SessionProvider): Co
  * The answer holds no hook file, and the token only while the launch carries it.
  */
 export function keepCodexHooks(sessionId: string, hooks: CodexHooks, hooked: boolean): CodexHooks {
-  const { codexHookFiles, codexHookedLaunches, dropGatewayToken } = ports()
+  const { dropGatewayToken } = ports()
   let { hookFile, tokenMinted } = hooks
   // P3.10: a hook file the launch did not use goes at once; one it uses
-  // goes with the session's resources. Round 1 (B2): a token nothing will
-  // use (no hook file, or hooks the launch could not carry) goes too.
+  // goes with the session's resources (S2.7: kept with the spawn's part).
+  // Round 1 (B2): a token nothing will use (no hook file, or hooks the
+  // launch could not carry) goes too.
   if (hookFile && hooked) {
-    codexHookFiles.set(sessionId, hookFile)
-    codexHookedLaunches.add(sessionId)
+    const kept = hookFile
+    for (const lifecycle of lifecyclesFor(sessionId)) lifecycle.holdHooks?.(sessionId, kept, lifecycleCore())
   } else if (hookFile) {
     try { hookFile.dispose() } catch { /* best-effort */ }
   }
@@ -287,9 +274,10 @@ export function keepCodexHooks(sessionId: string, hooks: CodexHooks, hooked: boo
  *  (WP2, plan A10). The Codex lifecycle's unbind (unbindLaunchProvider) releases it with the session's resources,
  *  and a failed launch through its own path. */
 export function bindCodexLease(sessionId: string, lease: AccountLease): void {
-  const { codexLaunchLeases, takenCodexLeases } = ports()
-  codexLaunchLeases.set(sessionId, lease)
-  takenCodexLeases.add(lease)
+  // S2.7: held by the spawn's part (its launch's provider's, or every
+  // registered provider's that holds leases when the launch is not known yet).
+  for (const lifecycle of lifecyclesFor(sessionId)) lifecycle.holdLease?.(sessionId, lease, lifecycleCore())
+  ports().takenCodexLeases.add(lease)
 }
 
 /**
@@ -307,10 +295,9 @@ export function bindCodexLease(sessionId: string, lease: AccountLease): void {
  * output.
  */
 export function bindCodexPane(binding: CodexPaneBinding): ColorQueryResponder {
-  const { ptySessions } = ports()
   const { sessionId, codexRun, runScreen, cols, rows, write, writeColourAnswer } = binding
   const held = codexRun instanceof HelperPty ? { held: () => codexRun.screenRead } : {}
-  if (codexRun && runScreen) runScreen.open(sessionId, { cols, rows, write, current: () => ptySessions.get(sessionId)?.ptyProcess === codexRun, clamp: clampAnsiChunk, ...held })
+  if (codexRun && runScreen) runScreen.open(sessionId, { cols, rows, write, current: () => isCurrentProcess(sessionId, codexRun), clamp: clampAnsiChunk, ...held })
   // Codex's colour query (OSC 10/11 `?`), answered here in main the moment
   // the PTY emits it and kept from the renderer, so xterm.js does not answer
   // it a second time (terminal-query-responder.ts). Codex waits 100 ms for
@@ -606,7 +593,7 @@ export function keepServedToken(sessionId: string): boolean {
  *  token another's (a Claude Code launch's). */
 function settleServedToken(sessionId: string, replaced = false): void {
   if (!servedTokens.delete(sessionId) || replaced) return
-  if (ports().codexGatewayTokens.has(sessionId)) ports().dropGatewayToken(sessionId)
+  if (holdsCodexGatewayToken(sessionId)) ports().dropGatewayToken(sessionId)
 }
 
 /** B1d: a session served while its tab was not shown is kept no longer: what
@@ -625,7 +612,7 @@ export function unserveKeptLaunchUnseen(sessionId: string): void {
  *  served while its tab is not shown too, B1d): its hook events are Codex's,
  *  for the attention source, whether or not a PTY of it runs here. */
 export function holdsCodexGatewayToken(sessionId: string): boolean {
-  return registered?.codexGatewayTokens.has(sessionId) === true
+  return everyLifecycle().some((lifecycle) => lifecycle.holdsGatewayToken?.(sessionId) === true)
 }
 
 /** The session's own end (its exit, when no newer process has taken the
@@ -700,11 +687,94 @@ function lifecyclesFor(sessionId: string): ProviderLifecycle[] {
   })
 }
 
+/** Every registered provider's lifecycle object, in PROVIDER_IDS' order. */
+function everyLifecycle(): ProviderLifecycle[] {
+  return PROVIDER_IDS.flatMap((each) => {
+    const lifecycle = tryGetProvider(each)?.lifecycle
+    return lifecycle ? [lifecycle] : []
+  })
+}
+
+/** S2.7: the lifecycle object of the provider whose part a read or a release by the tab's id reaches. */
+function reachedLifecycle(sessionId: string): ProviderLifecycle | undefined {
+  const reached = partOf(sessionId)
+  return reached ? tryGetProvider(reached.id)?.lifecycle : undefined
+}
+
+let core: LifecycleCore | null = null
+
 /** The records and doors a provider's lifecycle object is handed
- *  (providers/types.ts LifecycleCore): pty-manager.ts's, with this module's. */
+ *  (providers/types.ts LifecycleCore): pty-manager.ts's, with this module's
+ *  and the session directory's (S2.7). Made once a registration of the ports. */
 export function lifecycleCore(): LifecycleCore {
-  const { ledgerStores: _ledgerOnly, ...core } = ports()
-  return { ...core, bindCodexLease, bindCodexPane, settleServedToken }
+  if (core) return core
+  const { ledgerStores: _ledgerOnly, ...own } = ports()
+  core = {
+    ...own, bindCodexLease, bindCodexPane, settleServedToken,
+    partOf, spawnPartOf, partsOf, tabPartsOf, tabFact, setTabFact, dropTabFact, tabFacts, isCurrentProcess,
+    currentAgent: (sessionId) => currentRun(sessionId)?.agent ?? null,
+  }
+  return core
+}
+
+// S2.7: what pty-manager.ts's exports and records ask of a provider's run part, tab facts and records: each a neutral
+// door here, which asks the provider the part, the tab slot or the session is (never by its name).
+
+/** The account lease `run`'s part holds, if any. */
+export function runLease(run: Run | null | undefined): AccountLease | undefined {
+  return run?.provider ? tryGetProvider(run.provider.id)?.lifecycle?.partLease?.(run.provider.part) : undefined
+}
+/** The kill takes `run`'s lease out of its part (its process's end holds it from then on). */
+export function takeRunLease(run: Run): AccountLease | undefined {
+  return run.provider ? tryGetProvider(run.provider.id)?.lifecycle?.takePartLease?.(run.provider.part) : undefined
+}
+/** The account lease the part a read by the tab's id reaches holds, if any. */
+export function sessionLease(sessionId: string): AccountLease | undefined {
+  const reached = partOf(sessionId)
+  return reached ? tryGetProvider(reached.id)?.lifecycle?.partLease?.(reached.part) : undefined
+}
+/** The session's gateway token was minted (by the second provider's launch, or not), or went. */
+export function noteTokenMinted(sessionId: string, own: boolean): void {
+  for (const lifecycle of everyLifecycle()) lifecycle.gatewayTokenMinted?.(sessionId, own)
+}
+export function noteTokenDropped(sessionId: string): void {
+  for (const lifecycle of everyLifecycle()) lifecycle.gatewayTokenDropped?.(sessionId)
+}
+/** A hook named the transcript the session is on: true when a provider took the session as its own. */
+export function hookTranscriptTaken(sessionId: string, transcriptPath: string): boolean {
+  return everyLifecycle().some((lifecycle) => lifecycle.hookTranscript?.(sessionId, transcriptPath, lifecycleCore()) === true)
+}
+/** A hook's event, after its transcript path. */
+export function hookEventHeard(e: { sessionId?: unknown; event?: unknown; payload?: unknown }): void {
+  for (const lifecycle of everyLifecycle()) lifecycle.hookEvent?.(e, lifecycleCore())
+}
+/** The session runs as Ask Conductor (its run part's mark). */
+export function askSession(sessionId: string): boolean {
+  return reachedLifecycle(sessionId)?.isAsk?.(sessionId, lifecycleCore()) === true
+}
+/** The first answer a provider gives of its tab facts and records. */
+function firstAnswer<T>(ask: (lifecycle: ProviderLifecycle) => T | undefined | null): T | undefined {
+  for (const lifecycle of everyLifecycle()) {
+    const answer = ask(lifecycle)
+    if (answer !== undefined && answer !== null) return answer
+  }
+  return undefined
+}
+export function keptConversationOf(sessionId: string): { uuid: string; cwd: string } | undefined {
+  return firstAnswer((lifecycle) => lifecycle.keptConversation?.(sessionId, lifecycleCore()))
+}
+export function keptConversationSourceOf(sessionId: string): { uuid: string; cwd: string; accountId: string; uncertain: boolean; unconfirmed: boolean } | undefined {
+  return firstAnswer((lifecycle) => lifecycle.keptConversationSource?.(sessionId, lifecycleCore()))
+}
+export function contextRolloutOf(sessionId: string): { path: string; sessionsDir: string } | null {
+  return firstAnswer((lifecycle) => lifecycle.contextRollout?.(sessionId, lifecycleCore())) ?? null
+}
+export function conversationHeldByAnother(sessionId: string, uuid: string): boolean {
+  return everyLifecycle().some((lifecycle) => lifecycle.conversationHeldElsewhere?.(sessionId, uuid, lifecycleCore()) === true)
+}
+/** What a not-indexed session of `provider` marks: its folders' spellings and its held rollout. */
+export function notIndexedKeysOf(sessionId: string, provider: ProviderId): { folders: readonly string[]; rollout: string | undefined } {
+  return tryGetProvider(provider)?.lifecycle?.notIndexedKeys?.(sessionId, lifecycleCore()) ?? { folders: [], rollout: undefined }
 }
 
 /**
@@ -735,10 +805,10 @@ export const SESSION_STORE_NAMES = {
   sshNonceBySession: 'sshNonceBySession', sshEntryNonceBySession: 'sshEntryNonceBySession', sshFlows: 'sshFlows', sshOscBuffers: 'sshOscBuffers',
   sshTargetBySession: 'sshTargetBySession', sshSetupTargetBySession: 'sshSetupTargetBySession', endDispatchedBySession: 'endDispatchedBySession',
   sshTmuxWrappedBySession: 'sshTmuxWrappedBySession',
-  launchLeases: 'codexLaunchLeases', takenLeases: 'takenCodexLeases', telemetrySources: 'codexTelemetrySources', hookFiles: 'codexHookFiles',
-  hookedLaunches: 'codexHookedLaunches', hooksHeard: 'codexHooksHeard', gatewayTokens: 'codexGatewayTokens', resumedById: 'codexResumedById',
-  refusedHookLogged: 'codexRefusedHookLogged', lastHookRollout: 'lastCodexHookRollout', askSessions: 'codexAskSessions', endingRuns: 'session-directory awaitedEnd',
-  folderSpellings: 'codexFolders', keptConversations: 'keptCodexConversations', contextRollouts: 'codexContextRollouts',
+  launchLeases: 'session-directory run.provider lease', takenLeases: 'takenCodexLeases', telemetrySources: 'session-directory run.provider telemetry', hookFiles: 'session-directory run.provider hookFile',
+  hookedLaunches: 'session-directory run.provider hooked', hooksHeard: 'session-directory run.provider hooksHeard', gatewayTokens: 'session-directory provider package gatewayTokens', resumedById: 'session-directory run.provider resumedId',
+  refusedHookLogged: 'session-directory run.provider refusedLogged', lastHookRollout: 'session-directory run.provider lastHookRollout', askSessions: 'session-directory run.provider ask', endingRuns: 'session-directory awaitedEnd',
+  folderSpellings: 'session-directory run.provider folders', keptConversations: 'session-directory tab keptConversation', contextRollouts: 'session-directory tab contextRollout',
   uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'lastResumeTarget', indexedRuns: 'indexedRuns',
   notIndexedSessions: 'notIndexedSessions', claudeTranscripts: 'claudeTranscripts', claudeFolders: 'claudeFolders',
   windowClosersOnExit: 'session-directory end.closer', shellOnlyProfileHolds: 'shellOnlyProfileHolds',
@@ -768,6 +838,12 @@ export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly 
   facts.restartKills = restartPending(sessionId)
   facts.livePtySessions = isLive(sessionId)
   facts.sessionMeta = getSessionMeta(sessionId) !== undefined
+  // S2.7: the facts a provider's run part, its tab slot and its own records hold, read by its package's own reader.
+  for (const lifecycle of everyLifecycle()) {
+    for (const [fact, value] of Object.entries(lifecycle.factsForTest?.(sessionId, lifecycleCore()) ?? {})) {
+      if (fact in facts) facts[fact as SessionStoreFact] = value
+    }
+  }
   return facts
 }
 /** The process now registered for `sessionId` (the key of the process-keyed facts), for a harness that never made it: a tab through the helper on another machine. */
@@ -789,33 +865,23 @@ export function unbindLaunchProvider(sessionId: string): void {
  *  in it at every event, and removeKeptLaunchFiles removes it once it is not
  *  kept. So does its resume list's pick folder (aicc_planning#419). */
 export function unbindLaunchTelemetry(sessionId: string): void {
-  const { codexTelemetrySources, codexHookFiles, notIndexedSessions, claudeTranscripts, claudeFolders, codexFolders, endSessionNotIndexed, forgetCodexHooks } = ports()
+  const { notIndexedSessions, claudeTranscripts, claudeFolders, endSessionNotIndexed } = ports()
   const kept = launchKeptForUpdate(sessionId)
-  // Let go of here, so forgetCodexHooks below finds no file to remove.
-  if (kept) codexHookFiles.delete(sessionId)
-  // Stop Codex telemetry source if one was registered for this session. On a
-  // natural Codex exit (user typed exit/quit, Ctrl+D, crash) this is the ONLY
-  // place that stops the 500ms full-file-read tail poller — killPty isn't hit
-  // until the tab is closed, so without this the poller ran for the dead tab.
-  const codexTel = codexTelemetrySources.get(sessionId)
+  // S2.7: the provider's half, from the part the tab's id reaches (the run whose end this is): a hook file kept for an
+  // update let go of here, so the forgetting below finds no file to remove; its folders; and its telemetry's stop,
+  // below. On a natural Codex exit (user typed exit/quit, Ctrl+D, crash) this is the ONLY place that stops the 500ms
+  // full-file-read tail poller -- killPty isn't hit until the tab is closed, so without this the poller ran for the
+  // dead tab.
+  const provider = reachedLifecycle(sessionId)
+  const stopTelemetry = provider?.unbindTelemetry?.(sessionId, kept, lifecycleCore()) ?? null
   // P3.12 (Y1): a session ending holds no conversation while not indexed
   // (P3.16 M1: and the Claude transcript and folder it was on are not the next
   // launch's).
   notIndexedSessions.delete(sessionId)
   claudeTranscripts.delete(sessionId)
   claudeFolders.delete(sessionId)
-  codexFolders.delete(sessionId)
   endSessionNotIndexed(sessionId, Date.now())
-  if (codexTel) {
-    try { codexTel.stop(kept ? { keepPickFolder: true } : undefined) } catch { /* noop */ }
-    codexTelemetrySources.delete(sessionId)
-    // P3.12 round 2 (Q3): a session reading this one's conversation beside
-    // it holds it now (its watcher says so, and its logs bind it).
-    for (const [other, source] of codexTelemetrySources) {
-      if (other === sessionId) continue
-      try { source.recheckShared?.() } catch { /* one session's watch never breaks another's */ }
-    }
-  }
+  stopTelemetry?.()
   // P3.12 round 1 (Q1): the Codex log binder's claim goes with the session's
   // resources (killPty runs this before every spawn, a Claude one too), so a
   // tab respawned as another assistant keeps nothing of it; a Codex launch
@@ -824,7 +890,7 @@ export function unbindLaunchTelemetry(sessionId: string): void {
   // P3.10: the launch's hook file (its token) and its hooked mark go with
   // the session's resources; the gateway's token for it goes on exit, as a
   // Claude session's does, and a respawn mints a new one.
-  forgetCodexHooks(sessionId)
+  provider?.forgetHooks?.(sessionId, lifecycleCore())
 }
 
 /** Teardown, third part: the registrations each launch makes again (the
@@ -832,7 +898,7 @@ export function unbindLaunchTelemetry(sessionId: string): void {
  *  markers), the Codex run screen, the Ask mark and the launch's guidance record.
  *  Each step does nothing when there is nothing to drop. */
 export function unbindLaunchRegistrations(sessionId: string): void {
-  const { codexAskSessions, closeCodexRunScreen } = ports()
+  const { closeCodexRunScreen } = ports()
   // B1d: this teardown (a launch's, before it binds its own) ends what
   // serveKeptLaunchUnseen bound with the rest, so unserving that session
   // later (unserveKeptLaunchUnseen) leaves the launch's bindings alone.
@@ -886,7 +952,7 @@ export function unbindLaunchRegistrations(sessionId: string): void {
   // reports the session gone, and types nothing into the next run), and so
   // does the launch's guidance record.
   closeCodexRunScreen(sessionId)
-  codexAskSessions.delete(sessionId)
+  reachedLifecycle(sessionId)?.dropAsk?.(sessionId, lifecycleCore())
   forgetCodexSessionGuidance(sessionId)
 }
 

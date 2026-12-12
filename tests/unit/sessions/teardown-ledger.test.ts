@@ -1037,7 +1037,9 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
   // 29 since S2.5.2: the agent runs' folders, the window closers on exit and the ending
   // runs are fields of the processes' end records and of the tab's record
   // (session-directory.ts ProcessEnd).
-  const RATCHET = 29
+  // 16 since S2.7.1: the second provider's ten run facts are its run part's (session-directory.ts Run.provider), its
+  // gateway token mark its package's, and its kept conversation and context rollout the tab's slot (Slots.tab).
+  const RATCHET = 16
   const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'pty-manager.ts'), 'utf8')
   const stores = moduleStores(source)
 

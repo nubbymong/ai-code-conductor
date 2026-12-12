@@ -8,12 +8,16 @@
 // not shown, the unbind and the description are the Codex halves of
 // serveKeptLaunchUnseen, unbindCodexLease and describeLaunch, which now ask
 // the session's provider for them instead of testing its launch style.
+import * as fs from 'fs'
 import * as path from 'path'
 import type * as pty from 'node-pty'
 import type { BrowserWindow } from 'electron'
 import type { ProviderId } from '../../../shared/providers'
 import type { AccountLease } from '../core'
-import type { LifecycleCore, LifecycleKeptSession, LifecycleTakeOver, ProviderLifecycle, ProviderSpawnCommand, ResumePick, SessionProvider, TelemetryOptions } from '../types'
+import type { LifecycleCore, LifecycleKeptSession, LifecycleTakeOver, ProviderLifecycle, ProviderSpawnCommand, ResumePick, SessionProvider, TelemetryOptions, TelemetrySource } from '../types'
+import { CODEX_CONTEXT_ROLLOUTS_MAX, KEPT_CODEX_CONVERSATIONS_MAX } from '../types'
+import { normaliseClaudeFolder } from '../../logging/claude-folder-key'
+import { UUID_RE } from '../../logging/transcript-discovery'
 import { getGateway } from '../../hooks'
 import { logError, logInfo, logWarn } from '../../debug-logger'
 import { isHomeOrAncestor } from '../../path-utils'
@@ -75,10 +79,10 @@ export interface CodexSandboxLaunch {
  * the Agent Canvas roots and guidance.
  */
 function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void {
-  const {
-    notIndexedSessions, codexContextRollouts, keptCodexConversations, lastCodexHookRollout, codexTelemetrySources,
-    noteCodexFolder, keepCodexConversation, markCodexConversationUncertain, clearCodexDoubtFromHook, noteCodexContextRollout, endSessionNotIndexed,
-  } = core
+  const { notIndexedSessions, markCodexConversationUncertain, endSessionNotIndexed } = core
+  const keepCodexConversation = (id: string, conversation: { uuid: string; cwd: string }, accountId?: string, how?: { inferred: boolean }): void => keepConversation(id, conversation, accountId, how, core)
+  const clearCodexDoubtFromHook = (uuid: string): void => clearDoubtFromHook(uuid, core)
+  const noteCodexContextRollout = (id: string, rollout: { path: string; sessionsDir: string } | null): void => noteContextRollout(id, rollout, core)
   const { win, sessionId, provider, launch, codexCwd, codexSpawnTimestamp, built, resolvedCwd, codexCanvas, runProvider } = binding
   // CXSB (2.1.3-beta.35, Part 3): Codex's sandbox screens reach this tab as its state.
   watchCodexRunSandbox(win, sessionId, binding.sandbox ?? null)
@@ -92,12 +96,12 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
   // PR-level ADR-009 round 1 (C1): the folder this launch runs in (its
   // watcher matches a new rollout by it), for its folder window when it is
   // not indexed.
-  noteCodexFolder(sessionId, codexCwd)
+  noteFolder(sessionId, codexCwd, core)
   // P3.12 round 1 (B2): a launch on another account (Switch Account) is on
   // another account's folder: the rollout recorded for the Session
   // Context goes until this launch claims one.
-  const contextBefore = codexContextRollouts.get(sessionId)
-  if (contextBefore && contextBefore.sessionsDir !== launch.sessionsDir) codexContextRollouts.delete(sessionId)
+  const contextBefore = contextRolloutOf(sessionId, core)
+  if (contextBefore && contextBefore.sessionsDir !== launch.sessionsDir) core.dropTabFact(sessionId, OWN_ID, ROLLOUT)
   // Start rollout watch-and-claim telemetry. Updates are dispatched to the
   // renderer (statusline:update) identically to how Claude statusline
   // updates flow through statusline-watcher.ts. (Tokenomics is no longer fed
@@ -127,8 +131,9 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
       // on it. Round 1 (Q3): nor is the path its hook last named taken
       // as read (the same path again is handed to the watch).
       onRelease: () => {
-        keptCodexConversations.delete(sessionId)
-        lastCodexHookRollout.delete(sessionId)
+        core.dropTabFact(sessionId, OWN_ID, KEPT)
+        const part = reached(sessionId, core)
+        if (part) part.lastHookRollout = undefined
       },
       // P3.6 (VM finding V2): on a conversation another session holds
       // (picked, resumed by id, or named by its hook): recorded as this
@@ -167,7 +172,8 @@ function bindCodexLaunch(binding: CodexLaunchBinding, core: LifecycleCore): void
       if (!win.isDestroyed()) win.webContents.send('statusline:update', decorated)
     },
   )
-  codexTelemetrySources.set(sessionId, codexTelSrc)
+  const part = building(sessionId, core)
+  if (part) part.telemetry = codexTelSrc
   registerCodexLaunchTools({ sessionId, resolvedCwd, codexCanvas })
 }
 
@@ -266,8 +272,9 @@ function registerCodexLaunchTools(binding: Pick<CodexLaunchBinding, 'sessionId' 
  * the resume list through its kept pick file (aicc_planning#419).
  */
 function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sessionsDir: string }, proc: pty.IPty, kept: LifecycleKeptSession, launchCwd: string, core: LifecycleCore): void {
-  const { ptySessions, codexHookFiles, codexHookedLaunches, codexAskSessions, keepCodexConversation, codexRunWriters, settleServedToken, bindCodexLease, bindCodexPane } = core
+  const { codexRunWriters, settleServedToken, bindCodexLease, bindCodexPane } = core
   const { sessionId, resolvedCwd, win } = b
+  const part = building(sessionId, core)
   const provider = b.launch.provider
   // 2.1.3-beta.18 (ADR-030 S12): a launch whose hook events went through its
   // holder (its record's mark) runs its forwarder from its own environment,
@@ -279,20 +286,20 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
   const hookFile = throughHolder ? null : rewriteKeptCodexHooks(sessionId, kept.hookFolder, provider, core)
   // B1e: its token is now written over the one it was served with, if any; not written, that one goes.
   settleServedToken(sessionId, hookFile !== null)
-  if (hookFile) {
-    codexHookFiles.set(sessionId, hookFile)
-    codexHookedLaunches.add(sessionId)
+  if (hookFile && part) {
+    part.hookFile = hookFile
+    part.hooked = true
   }
   // Its hook events are its own through its holder: its hook names its transcript as a launch's does.
-  if (throughHolder) codexHookedLaunches.add(sessionId)
+  if (throughHolder && part) part.hooked = true
   // Not written again: the file names the last run's port and token, so its
   // folder goes now, as a kept session's does once it is no longer kept.
-  if (kept.hookFolder && !codexHookFiles.has(sessionId)) {
+  if (kept.hookFolder && !part?.hookFile) {
     try { provider.removeSessionHookFolder?.(kept.hookFolder) } catch { /* best-effort; the sweep remains */ }
   }
-  logInfo(`[pty-manager] Codex hooks for ${sessionId}: ${throughHolder ? 'on, through its holder (its launch sent them there), so its hook file is not written again' : codexHookedLaunches.has(sessionId) ? 'on, its kept hook file written again' : 'off (its launch had none, the Hooks gateway is off or not listening, or its hook file could not be written again)'}`)
+  logInfo(`[pty-manager] Codex hooks for ${sessionId}: ${throughHolder ? 'on, through its holder (its launch sent them there), so its hook file is not written again' : part?.hooked ? 'on, its kept hook file written again' : 'off (its launch had none, the Hooks gateway is off or not listening, or its hook file could not be written again)'}`)
   bindCodexLease(sessionId, launch.lease)
-  if (kept.conversation) keepCodexConversation(sessionId, { uuid: kept.conversation, cwd: launchCwd }, launch.lease.accountId, { inferred: false })
+  if (kept.conversation) keepConversation(sessionId, { uuid: kept.conversation, cwd: launchCwd }, launch.lease.accountId, { inferred: false }, core)
   const runScreen = provider.runScreen
   const colorQueries = bindCodexPane({ sessionId, codexRun: proc, runScreen, cols: b.cols, rows: b.rows, ...codexRunWriters(proc) })
   // Its output through the one output pipeline (session-output.ts), as its
@@ -300,14 +307,13 @@ function codexTakeOver(b: LifecycleTakeOver, launch: { lease: AccountLease; sess
   // main taken out (a chunk of nothing else is dropped whole), the count, the
   // Watchdog, its run screen and the send.
   const output: SessionOutputRoute = {
-    current: () => ptySessions.get(sessionId)?.ptyProcess === proc,
+    current: () => core.isCurrentProcess(sessionId, proc),
     prepare: (raw) => colorQueries.filter(raw),
     dropEmpty: true,
     screen: runScreen,
   }
   proc.onData((rawData) => { emitSessionOutput(win, sessionId, rawData, output) })
-  if (b.isAsk === true) codexAskSessions.add(sessionId)
-  else codexAskSessions.delete(sessionId)
+  if (part) part.ask = b.isAsk === true
   bindCodexLaunch({
     win, sessionId, provider, launch, codexCwd: launchCwd, codexSpawnTimestamp: Date.now(),
     // A launch through the resume list (aicc_planning#419): its kept pick file
@@ -364,22 +370,441 @@ export const CODEX_LIFECYCLE: ProviderLifecycle<CodexLaunchBinding> = Object.fre
     if (kept.hooks !== 'holder') rewriteKeptCodexHooks(sessionId, kept.hookFolder, provider, core)
     registerCodexLaunchTools({ sessionId, resolvedCwd, codexCanvas: { designatedWorktree: codexDesignatedWorktree(resolvedCwd, sessionId), guidance: null } })
   },
-  /** WP2: the Codex session's account lease (see codexLaunchLeases). */
+  /** WP2: the Codex session's account lease (its run part's). */
   unbind: (sessionId, core) => {
-    const { codexLaunchLeases } = core
-    const codexLease = codexLaunchLeases.get(sessionId)
-    if (codexLease) {
-      codexLaunchLeases.delete(sessionId)
+    const part = reached(sessionId, core)
+    const codexLease = part?.lease
+    if (part && codexLease) {
+      part.lease = undefined
       codexLease.release()
     }
   },
   /** Its claim (the conversation it is on), its lease's account, its hook
    *  folder, and (aicc_planning#419) a launch through the resume list's pick. */
   describe: (sessionId, core) => {
-    const { codexLaunchLeases, codexHookFiles, keptCodexConversations, codexTelemetrySources } = core
-    const hookFile = codexHookFiles.get(sessionId)?.hookFile
+    const part = reached(sessionId, core)
+    const hookFile = part?.hookFile?.hookFile
     let pick: ResumePick | null = null
-    try { pick = codexTelemetrySources.get(sessionId)?.pick?.() ?? null } catch { pick = null }
-    return { conversation: keptCodexConversations.get(sessionId)?.uuid ?? null, account: codexLaunchLeases.get(sessionId)?.accountId ?? null, hookFolder: hookFile ? path.dirname(hookFile) : null, ...(pick ? { pick } : {}) }
+    try { pick = part?.telemetry?.pick?.() ?? null } catch { pick = null }
+    return { conversation: keptOf(sessionId, core)?.uuid ?? null, account: part?.lease?.accountId ?? null, hookFolder: hookFile ? path.dirname(hookFile) : null, ...(pick ? { pick } : {}) }
   },
+  partLease: (part) => (part as OwnRunPart).lease,
+  takePartLease: (part) => {
+    const own = part as OwnRunPart
+    const lease = own.lease
+    own.lease = undefined
+    return lease
+  },
+  holdLease: (sessionId, lease, core) => { const part = building(sessionId, core); if (part) part.lease = lease },
+  holdHooks: (sessionId, hookFile, core) => {
+    const part = building(sessionId, core)
+    if (!part) return
+    part.hookFile = hookFile
+    part.hooked = true
+  },
+  forgetHooks: (sessionId, core) => forgetHooks(sessionId, core),
+  gatewayTokenMinted: (sessionId, own) => { if (own) gatewayTokens.add(sessionId); else gatewayTokens.delete(sessionId) },
+  gatewayTokenDropped: (sessionId) => { gatewayTokens.delete(sessionId) },
+  holdsGatewayToken: (sessionId) => gatewayTokens.has(sessionId),
+  hookTranscript: (sessionId, transcriptPath, core) => hookTranscript(sessionId, transcriptPath, core),
+  hookEvent: (e, core) => hookEvent(e, core),
+  unbindTelemetry: (sessionId, keptForUpdate, core) => unbindTelemetry(sessionId, keptForUpdate, core),
+  isAsk: (sessionId, core) => reached(sessionId, core)?.ask === true,
+  dropAsk: (sessionId, core) => { const part = reached(sessionId, core); if (part) part.ask = false },
+  keptConversation: (sessionId, core) => { const kept = keptOf(sessionId, core); return kept ? { uuid: kept.uuid, cwd: kept.cwd } : undefined },
+  keptConversationSource: (sessionId, core) => keptConversationSource(sessionId, core),
+  contextRollout: (sessionId, core) => contextRolloutOf(sessionId, core),
+  conversationsOpenElsewhere: (sessionId, accountId, core) => conversationsOpenElsewhere(sessionId, accountId, core),
+  conversationHeldElsewhere: (sessionId, uuid, core) => conversationHeldElsewhere(sessionId, uuid, core),
+  notIndexedKeys: (sessionId, core) => ({ folders: reached(sessionId, core)?.folders ?? [], rollout: contextRolloutOf(sessionId, core)?.path }),
+  factsForTest: (sessionId, core) => factsForTest(sessionId, core),
 })
+
+// ---------------------------------------------------------------------------
+// S2.7 (planning #307 phase 3): this provider's run part and tab facts. Before
+// S2.7, thirteen per-session stores of pty-manager.ts keyed by the tab's id;
+// their bodies moved here whole. The run part is the session directory's
+// RunPart.part for this provider's runs (opaque there and in pty-manager.ts);
+// the two tab facts are in the tab's slot; the gateway token mark is the one
+// per-session set kept here (gatewayTokens below says why).
+// ---------------------------------------------------------------------------
+
+/** The id this package's run parts and tab facts are kept under. */
+const OWN_ID: ProviderId = 'codex'
+
+/**
+ * What this provider keeps for one run (S2.7): before S2.7, ten stores of
+ * pty-manager.ts keyed by the tab's id, each named beside its field. Made by
+ * the spawn under way before its process exists, so a failed launch's unwind
+ * (and a take-over's) reaches it by the tab's id; the run's from its adoption.
+ * The cleanup rows reach it after the kill or the session's end dropped the
+ * run (the walk's run). Only this folder reads it.
+ */
+interface OwnRunPart {
+  /** codexLaunchLeases (WP2, plan A10): the account lease, from right before
+   *  the spawn until the kill (its process's end holds it from then on:
+   *  sessions/process-gone.ts) or the session's end (unbind). */
+  lease: AccountLease | undefined
+  /** codexTelemetrySources: its rollout watch-and-claim telemetry, until the
+   *  teardown's second part stops it. */
+  telemetry: TelemetrySource | undefined
+  /** codexHookFiles (P3.10): the file that hands its gateway token to its
+   *  hooks, until it is disposed (forgetHooks), or let go of for an update. */
+  hookFile: CodexHookFile | undefined
+  /** codexHookedLaunches: its launch was given the app's hooks (a take-over's
+   *  go through its holder, or its file was written again). */
+  hooked: boolean
+  /** codexHooksHeard (round 1, S4): its own launch's hooks have been heard:
+   *  Codex runs them for this very session. */
+  hooksHeard: boolean
+  /** codexResumedById (S4): the conversation it resumed by id (lower case),
+   *  whose P3.6 doubt no hook clears. */
+  resumedId: string | undefined
+  /** codexRefusedHookLogged (N1): a refused path was said once for this launch. */
+  refusedLogged: boolean
+  /** lastCodexHookRollout: the last rollout its hook named that its watch
+   *  took, so the frequent events cost one comparison. */
+  lastHookRollout: string | undefined
+  /** codexAskSessions (P4.3): it runs as Ask Conductor. */
+  ask: boolean
+  /** codexFolders (C1; round 2, K1, K2; fixer 7b, N1): its folder's
+   *  spellings, the launch one first, for its folder window when not indexed. */
+  folders: string[] | undefined
+}
+
+const newPart = (): OwnRunPart => ({
+  lease: undefined, telemetry: undefined, hookFile: undefined, hooked: false, hooksHeard: false,
+  resumedId: undefined, refusedLogged: false, lastHookRollout: undefined, ask: false, folders: undefined,
+})
+
+/** The part a read or a release by the tab's id reaches (the walk's run, the
+ *  current run, the spawn under way), when it is this provider's. */
+function reached(sessionId: string, core: LifecycleCore): OwnRunPart | undefined {
+  const found = core.partOf(sessionId)
+  return found?.id === OWN_ID ? (found.part as OwnRunPart) : undefined
+}
+
+/** The part a launch or a take-over writes before its adoption: the one it
+ *  made already, else the spawn under way's, made now. */
+function building(sessionId: string, core: LifecycleCore): OwnRunPart | undefined {
+  return reached(sessionId, core) ?? (core.spawnPartOf(sessionId, OWN_ID, newPart) as OwnRunPart | undefined)
+}
+
+/** Every current run's part, then every spawn under way's, with its tab's id. */
+const allParts = (core: LifecycleCore): Array<[string, OwnRunPart]> => core.partsOf(OWN_ID) as Array<[string, OwnRunPart]>
+
+// P3.5 (rows 34, 35): the conversation each Codex tab is on -- the one its
+// status line claimed, or the one an exact resume started -- as the transcript
+// binder knows each Claude tab's. A tab fact (S2.7, the tab's slot): NOT let go
+// of by the kill; a Restart kills first and resumes it after, a launch that
+// resumes nothing lets it go. session:save persists it (session-resume-enrich),
+// so a relaunch resumes it too. Only a conversation id is kept. Bounded, the
+// oldest tab's first (a closed tab's entry is never used again).
+// P3.6 (row 22): with it, the account of the launch that resumed or claimed
+// it (its lease's), which a Switch account carries it from; never persisted.
+// P3.10: `inferred` -- the conversation was taken by folder and time (a new
+// one), not known (a resume by id, a pick, or the session's own hook).
+// Round 1 (S4): `hooksHeard` -- this session's own launch's hooks had been
+// heard when it took it, or have been since: Codex runs them for this very
+// session (a tab that declined Codex's review sends none, whatever another
+// tab of the same account chose).
+const KEPT = 'keptConversation'
+interface KeptConversation { uuid: string; cwd: string; accountId?: string; inferred?: boolean; hooksHeard?: boolean }
+// P3.12 (row 65): the rollout each Codex tab's watcher holds (claimed, or
+// read beside another tab), for its GitHub Session Context, as Claude's reads
+// the newest transcript of its project folder. The watcher checked it is a
+// plain rollout file of the session's own realm (the loader checks again).
+// Replaced by the next claim, gone when a claim is let go, kept after the
+// process ends (the tab still shows that conversation); bounded. A tab fact.
+const ROLLOUT = 'contextRollout'
+
+const keptOf = (sessionId: string, core: LifecycleCore): KeptConversation | undefined => core.tabFact(sessionId, OWN_ID, KEPT) as KeptConversation | undefined
+
+/**
+ * codexGatewayTokens (P3.10 round 1, B1; round 2, R8): the sessions whose
+ * latest gateway token this provider's launch minted, until that session's
+ * end (or another launch's token replaces it). It decides that a hook's
+ * transcript path is this provider's, and outlives both the run and the
+ * token itself, which a kill unregisters at once: a hook already on its way
+ * when the token went is still never a Claude sink. The one per-session set
+ * kept here (S2.7, Q3): it is neither a run's (it outlives the run) nor a tab
+ * fact (it ends with the session), and it marks a session served while its
+ * tab is not shown, which has no run; the session directory's key table
+ * records which run holds the token, not which provider minted it. S2.10
+ * decides its place.
+ */
+const gatewayTokens = new Set<string>()
+
+/** The conversation a Codex tab is on (keptCodexConversations' write). */
+export function keepConversation(sessionId: string, conversation: { uuid: string; cwd: string }, accountId: string | undefined, how: { inferred: boolean } | undefined, core: LifecycleCore): void {
+  if (typeof conversation.uuid !== 'string' || !UUID_RE.test(conversation.uuid) || typeof conversation.cwd !== 'string') return
+  core.setTabFact(sessionId, OWN_ID, KEPT, {
+    uuid: conversation.uuid,
+    cwd: conversation.cwd,
+    ...(typeof accountId === 'string' && accountId ? { accountId } : {}),
+    ...(how?.inferred ? { inferred: true } : {}),
+    ...(reached(sessionId, core)?.hooksHeard ? { hooksHeard: true } : {}),
+  } satisfies KeptConversation, KEPT_CODEX_CONVERSATIONS_MAX)
+}
+
+/** The tab's kept conversation goes (a launch that resumes nothing). */
+export function dropConversation(sessionId: string, core: LifecycleCore): void {
+  core.dropTabFact(sessionId, OWN_ID, KEPT)
+}
+
+/** The tab's kept conversation, whole (its launch resumes it). */
+export function keptConversationOf(sessionId: string, core: LifecycleCore): KeptConversation | undefined {
+  return keptOf(sessionId, core)
+}
+
+function noteContextRollout(sessionId: string, rollout: { path: string; sessionsDir: string } | null, core: LifecycleCore): void {
+  core.dropTabFact(sessionId, OWN_ID, ROLLOUT)
+  if (!rollout || typeof rollout.path !== 'string' || typeof rollout.sessionsDir !== 'string') return
+  core.setTabFact(sessionId, OWN_ID, ROLLOUT, { path: rollout.path, sessionsDir: rollout.sessionsDir }, CODEX_CONTEXT_ROLLOUTS_MAX)
+}
+
+/** P3.12 (row 65): the rollout a Codex tab's watcher holds (and its realm's
+ *  sessions folder), for the GitHub Session Context; null when none. */
+function contextRolloutOf(sessionId: string, core: LifecycleCore): { path: string; sessionsDir: string } | null {
+  const r = core.tabFact(sessionId, OWN_ID, ROLLOUT) as { path: string; sessionsDir: string } | undefined
+  return r ? { path: r.path, sessionsDir: r.sessionsDir } : null
+}
+
+/** PR-level ADR-009 round 1 (C1): the folder the launch runs in, which its
+ *  watcher matches a new rollout by, for its folder window when not indexed.
+ *  Round 2 (K1): with the folder's real path when it differs (a folder
+ *  reached through a link), the one a session_meta records off Windows (Codex
+ *  records its working folder with the links resolved). Round 2 (K2): the
+ *  folder alone, whatever the realm (codex-folder-key.ts). Fixer 7b (N1): and
+ *  the folder as the OS names it on disk, when that is another key (on a
+ *  macOS volume that ignores case, a session_meta records the folder's own
+ *  case). Each spelling with a key of its own, the launch one first. */
+function noteFolder(sessionId: string, cwd: string, core: LifecycleCore): void {
+  const part = building(sessionId, core)
+  if (!part) return
+  part.folders = undefined
+  if (typeof cwd !== 'string' || !cwd) return
+  // The real path as the app names a Claude projects folder from it (since
+  // fixer 3, F6): Node's JS realpathSync; and the one realpathSync.native
+  // gives (the OS's own name, its case included; the case is not folded off
+  // Windows, since a volume can tell case apart). Each is the folder as given
+  // when it cannot be read.
+  const realOr = (read: () => string): string => { try { return read() } catch { return cwd } }
+  const folders = [cwd]
+  for (const real of [realOr(() => fs.realpathSync(cwd)), realOr(() => fs.realpathSync.native(cwd))]) {
+    if (!folders.some((f) => normaliseClaudeFolder(f) === normaliseClaudeFolder(real))) folders.push(real)
+  }
+  part.folders = folders
+}
+
+/** The run's resumed-by-id conversation keeps its doubt (round 1, S4). */
+export function noteResumedById(sessionId: string, conversation: string, core: LifecycleCore): void {
+  const part = building(sessionId, core)
+  if (part) part.resumedId = conversation.toLowerCase()
+}
+
+/** The Ask mark (P4.3), set or cleared by a launch for its own run. */
+export function markAsk(sessionId: string, ask: boolean, core: LifecycleCore): void {
+  const part = building(sessionId, core)
+  if (part) part.ask = ask
+}
+
+/** A launch that failed (local-launch.ts): its Ask mark, and its lease when it
+ *  is still `lease`, go from its part; the lease itself is the launch's to let
+ *  go. A telemetry its bind started goes too (stopped), as the failed launch's
+ *  kill stopped it by the tab's id before S2.7. */
+export function unwindFailedLaunch(sessionId: string, lease: AccountLease, core: LifecycleCore): void {
+  const part = reached(sessionId, core)
+  if (!part) return
+  part.ask = false
+  if (part.lease === lease) part.lease = undefined
+  const tel = part.telemetry
+  part.telemetry = undefined
+  if (tel) { try { tel.stop() } catch { /* best-effort */ } }
+}
+
+/** P3.10: the launch's hook file (its token) and its hooked mark go with the
+ *  session's resources (forgetCodexHooks); the gateway's token goes on exit. */
+export function forgetHooks(sessionId: string, core: LifecycleCore): void {
+  const part = reached(sessionId, core)
+  if (!part) return
+  const file = part.hookFile
+  if (file) {
+    part.hookFile = undefined
+    try { file.dispose() } catch { /* best-effort */ }
+  }
+  part.hooked = false
+  part.hooksHeard = false
+  part.resumedId = undefined
+  part.refusedLogged = false
+  part.lastHookRollout = undefined
+}
+
+/** P3.10: a session's own hook named conversation `uuid`: P3.6's doubt
+ *  about it goes -- unless a live launch resumed it by id (round 1, S4:
+ *  this tab's or another's). That was the app's own choice from a record
+ *  that may be in doubt, and a hook proves only which conversation the
+ *  hooked tab is on, not that record. */
+function clearDoubtFromHook(uuid: string, core: LifecycleCore): void {
+  if (typeof uuid !== 'string') return
+  const key = uuid.toLowerCase()
+  for (const [, part] of allParts(core)) if (part.resumedId === key) return
+  core.clearCodexDoubtFromHook(key)
+}
+
+/** P3.10 round 1 (V2): the conversations other open Codex tabs are on (they
+ *  hold their account lease), as main recorded them, for the resume picker
+ *  to say one is open in another tab. Round 2 (R10): only tabs on the same
+ *  account as this launch -- Codex's writer lock is per account folder, and a
+ *  conversation carried to another account keeps its id, so the same id open
+ *  on another account is no lock here. */
+export function conversationsOpenElsewhere(sessionId: string, accountId: string | undefined, core: LifecycleCore): string[] {
+  const leased = new Set(allParts(core).filter(([, part]) => part.lease !== undefined).map(([id]) => id))
+  const out: string[] = []
+  for (const [other, value] of core.tabFacts(OWN_ID, KEPT)) {
+    const kept = value as KeptConversation
+    if (other === sessionId || !leased.has(other)) continue
+    if (!accountId || kept.accountId !== accountId) continue
+    out.push(kept.uuid)
+  }
+  return out
+}
+
+/** P3.6 (row 22; ADR-009 round 1, B1): whether another session with a
+ *  running Codex process (it holds its account lease) is on conversation
+ *  `uuid`, as main recorded it. */
+function conversationHeldElsewhere(sessionId: string, uuid: string, core: LifecycleCore): boolean {
+  const want = String(uuid).toLowerCase()
+  const leased = new Set(allParts(core).filter(([, part]) => part.lease !== undefined).map(([id]) => id))
+  for (const [other, value] of core.tabFacts(OWN_ID, KEPT)) {
+    if (other !== sessionId && (value as KeptConversation).uuid.toLowerCase() === want && leased.has(other)) return true
+  }
+  return false
+}
+
+/** P3.6 (row 22): the conversation a Codex tab is on and the account it ran
+ *  under, for a Switch account to carry it; none unless both are known.
+ *  `uncertain`: its claim could have been another session's (the core's
+ *  record), so it is never carried. P3.10 `unconfirmed`: it is only
+ *  inferred, though this session's own hooks have been heard (round 1, S4:
+ *  keyed to the session, not its account) -- never carried either. */
+function keptConversationSource(sessionId: string, core: LifecycleCore): { uuid: string; cwd: string; accountId: string; uncertain: boolean; unconfirmed: boolean } | undefined {
+  const kept = keptOf(sessionId, core)
+  if (!kept || !kept.accountId) return undefined
+  const unconfirmed = kept.inferred === true && kept.hooksHeard === true
+  return { uuid: kept.uuid, cwd: kept.cwd, accountId: kept.accountId, uncertain: core.conversationUncertain(kept.uuid.toLowerCase()), unconfirmed }
+}
+
+/**
+ * P3.10: a hook of Codex session `sessionId` (authenticated by the gateway
+ * with that session's token) named `rolloutPath` as the transcript it is on.
+ * True when the session is a Codex one -- its PTY runs Codex, or (round 1,
+ * B1) its registered token is a Codex launch's, killed or not -- so the
+ * caller hands the path to no Claude sink (the Claude transcript binder, the
+ * Claude account attribution). This session's own hooks count as heard
+ * (round 1, S4); its telemetry claims the rollout exactly (checked there: a
+ * rollout inside the realm whose session_meta names the id in its name).
+ * Another session's inferred claim of it is proved wrong only by a
+ * conversation this one STARTED (hookEvent, round 1, B4).
+ */
+function hookTranscript(sessionId: string, rolloutPath: string, core: LifecycleCore): boolean {
+  if (!gatewayTokens.has(sessionId) && core.currentAgent(sessionId) !== OWN_ID) return false
+  // A Codex session this launch gave no hooks, or one already torn down:
+  // nothing it says is taken.
+  const part = reached(sessionId, core)
+  if (!part?.hooked) return true
+  if (!part.hooksHeard) {
+    part.hooksHeard = true
+    const kept = keptOf(sessionId, core)
+    if (kept) kept.hooksHeard = true
+  }
+  if (part.lastHookRollout === rolloutPath) return true
+  const took = part.telemetry?.noteExactRollout?.(rolloutPath) ?? null
+  if (!took) {
+    if (!part.refusedLogged) {
+      part.refusedLogged = true
+      logWarn(`[pty] Codex session ${sessionId}: a hook named a transcript that is not a rollout of its account folder (length ${typeof rolloutPath === 'string' ? rolloutPath.length : 'n/a'}); ignored (said once for this launch)`)
+    }
+    return true
+  }
+  part.lastHookRollout = rolloutPath
+  return true
+}
+
+/**
+ * P3.10 round 1 (B4): proof that another session's inferred claim is wrong
+ * comes only from a conversation this session's own Codex STARTED: its
+ * SessionStart hook with `source: startup`. No other session's Codex can
+ * have written that rollout, so another session that took it by folder and
+ * time took the wrong one: it is let go and never taken by inference again
+ * (telemetry refuteInferredClaim). A conversation this session RESUMED
+ * (`source: resume`: the TUI's own /resume, a resume by id, a pick) may be
+ * another tab's own new conversation, which that tab's Codex made and may
+ * still be writing, so it proves nothing about the others. The path must be
+ * the one this session's own watch took from its hook: the gateway hands the
+ * transcript path over (hookTranscript) before the event itself.
+ */
+function hookEvent(e: { sessionId?: unknown; event?: unknown; payload?: unknown }, core: LifecycleCore): void {
+  if (!e || e.event !== 'SessionStart' || typeof e.sessionId !== 'string') return
+  const sessionId = e.sessionId
+  const part = reached(sessionId, core)
+  if (!part?.hooked) return
+  const p = e.payload as { source?: unknown; transcript_path?: unknown } | null | undefined
+  if (!p || typeof p !== 'object' || p.source !== 'startup') return
+  const named = part.lastHookRollout
+  if (!named || p.transcript_path !== named) return
+  let refuted = false
+  for (const [other, otherPart] of allParts(core)) {
+    const source = otherPart.telemetry
+    if (other === sessionId || !source) continue
+    try {
+      if (source.refuteInferredClaim?.(named)) {
+        refuted = true
+        logInfo(`[pty] Codex session ${other}: its inferred conversation is one ${sessionId}'s Codex started (its hook said so); it claims again`)
+      }
+    } catch { /* one session's watch never breaks another's */ }
+  }
+  // P3.12 round 1 (B1): this session read that conversation beside the one
+  // refuted; it holds it now, and its watcher says so again (its logs bind it).
+  if (refuted) {
+    try { part.telemetry?.recheckShared?.() } catch { /* best-effort */ }
+  }
+}
+
+/** The teardown's second part, this provider's half (launch-bindings.ts
+ *  unbindLaunchTelemetry): a hook file kept for an update is let go of (so
+ *  forgetHooks finds no file to remove) and the folders go now; the answer
+ *  stops the telemetry, at the place in the teardown it always went: on a
+ *  natural exit the ONLY place that stops the tail poller. */
+function unbindTelemetry(sessionId: string, keptForUpdate: boolean, core: LifecycleCore): (() => void) | null {
+  const part = reached(sessionId, core)
+  if (!part) return null
+  if (keptForUpdate) part.hookFile = undefined
+  part.folders = undefined
+  const tel = part.telemetry
+  if (!tel) return null
+  return () => {
+    try { tel.stop(keptForUpdate ? { keepPickFolder: true } : undefined) } catch { /* noop */ }
+    part.telemetry = undefined
+    // P3.12 round 2 (Q3): a session reading this one's conversation beside
+    // it holds it now (its watcher says so, and its logs bind it).
+    for (const [other, otherPart] of allParts(core)) {
+      if (other === sessionId || !otherPart.telemetry) continue
+      try { otherPart.telemetry.recheckShared?.() } catch { /* one session's watch never breaks another's */ }
+    }
+  }
+}
+
+/** The teardown ledger's reader (launch-bindings.ts sessionStoresForTest):
+ *  each fact under the ledger's name, read from the parts the tab's runs
+ *  still carry, its slot, and the token mark. */
+function factsForTest(sessionId: string, core: LifecycleCore): Record<string, boolean> {
+  const parts = core.tabPartsOf(sessionId, OWN_ID) as OwnRunPart[]
+  const any = (held: (part: OwnRunPart) => boolean): boolean => parts.some(held)
+  return {
+    launchLeases: any((p) => p.lease !== undefined), telemetrySources: any((p) => p.telemetry !== undefined), hookFiles: any((p) => p.hookFile !== undefined),
+    hookedLaunches: any((p) => p.hooked), hooksHeard: any((p) => p.hooksHeard), gatewayTokens: gatewayTokens.has(sessionId), resumedById: any((p) => p.resumedId !== undefined),
+    refusedHookLogged: any((p) => p.refusedLogged), lastHookRollout: any((p) => p.lastHookRollout !== undefined), askSessions: any((p) => p.ask),
+    folderSpellings: any((p) => p.folders !== undefined), keptConversations: keptOf(sessionId, core) !== undefined, contextRollouts: contextRolloutOf(sessionId, core) !== null,
+  }
+}

@@ -55,8 +55,8 @@ import { getRemoteMcpPort } from './ssh-remote-port'
 import { partnerFolderLine, partnerPromptTail, isPartnerShellPrompt, partnerRecentOutput, partnerRecentText, PARTNER_BARE_PROMPT_RE, PARTNER_SIGN_IN_RE, isPartnerUserInput } from './ssh-partner-folder'
 import { resolveHostColorScheme, colorFgBgEnvToken } from './providers/host-color-scheme'
 import { getProvider, providerCapability } from './providers'
-import { isSshCapable } from './providers/types'
-import type { TelemetrySource, SshCapableProvider, SessionProvider, ProviderLocalLaunch, LocalLaunchCore } from './providers/types'
+import { isSshCapable, KEPT_CODEX_CONVERSATIONS_MAX, CODEX_CONTEXT_ROLLOUTS_MAX } from './providers/types'
+import type { SshCapableProvider, SessionProvider, ProviderLocalLaunch, LocalLaunchCore } from './providers/types'
 import { resolveCwd, isHomeOrAncestor } from './path-utils'
 import { AGENTS_ENV, PS_SET_LOCATION, agentsEnvValue, agentsRef, buildTerminalLaunchLine } from './terminal-launch-line'
 import { SESSION_NAME_ENV, launchSessionName, sessionNameEnvValue, sshSessionNameFlag } from './session-name-launch'
@@ -96,11 +96,12 @@ import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, 
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
+import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, noteTokenDropped, noteTokenMinted, runLease, sessionLease, takeRunLease } from './sessions/launch-bindings'
 
 import * as path from 'path'
 import * as fs from 'fs'
@@ -283,12 +284,11 @@ export interface CodexLaunch {
 
 // WP2 (plan A10): the account lease of each running Codex session, so a
 // session in use blocks sign-out, deactivation and switching the provider
-// off. Taken over right before its PTY spawns; released with the session's
-// resources on a natural exit (the cleanup rows), once the process
-// has ended on a kill (a close, a sweep, or the killPty a respawn opens with
-// -- the PREVIOUS spawn's lease, never the new one), and by a spawn that
-// fails.
-const codexLaunchLeases = new Map<string, AccountLease>()
+// off, is its run part's since S2.7 (providers/codex/lifecycle.ts). Taken over
+// right before its PTY spawns; released with the session's resources on a
+// natural exit (the cleanup rows), once the process has ended on a kill (a
+// close, a sweep, or the killPty a respawn opens with -- the PREVIOUS spawn's
+// lease, never the new one), and by a spawn that fails.
 /** Every lease pty-manager has taken over, including one it is releasing
  *  once its killed process has ended. */
 const takenCodexLeases = new WeakSet<AccountLease>()
@@ -304,7 +304,7 @@ export function countUnleasedAgentSessions(providerId: string): number {
   let n = 0
   for (const s of currentRuns()) {
     const runs = s.agent === providerId || s.signInProvider === providerId
-    if (runs && !codexLaunchLeases.has(s.session.id)) n++
+    if (runs && !runLease(s)) n++
   }
   // A spawn still waiting (a preparation, a refresh, the project gate) is a
   // session about to start, and is counted too, unless a PTY of the same id is
@@ -317,7 +317,7 @@ export function countUnleasedAgentSessions(providerId: string): number {
 
 /** Whether this session's registered PTY holds exactly this lease. */
 export function holdsCodexLaunchLease(sessionId: string, lease: AccountLease): boolean {
-  return codexLaunchLeases.get(sessionId) === lease
+  return sessionLease(sessionId) === lease
 }
 
 /** Whether pty-manager took this lease over: from then on it releases it on
@@ -408,51 +408,14 @@ function guardSessionPty(win: BrowserWindow, sessionId: string, run: Run): void 
 // are dropped and logged, never queued: a queued line would replay into a shell
 // the user never saw start.
 
-// Codex-provider telemetry sources: keyed by sessionId, stopped on PTY exit / kill.
-const codexTelemetrySources = new Map<string, TelemetrySource>()
-
-// P3.5 (rows 34, 35): the conversation each Codex session is on -- the one its
-// status line claimed, or the one an exact resume started -- as the transcript
-// binder knows each Claude tab's. Unlike lastResumeTarget it is NOT cleared by
-// killPty: a Restart kills first and resumes it after; a launch that resumes
-// nothing lets it go. session:save persists it (session-resume-enrich), so a
-// relaunch resumes it too. Only a conversation id is kept. Bounded, the
-// oldest tab's first (a closed tab's entry is never used again).
-// P3.6 (row 22): with it, the account of the launch that resumed or claimed
-// it (its lease's), which a Switch account carries it from; never persisted.
-export const KEPT_CODEX_CONVERSATIONS_MAX = 512
-// P3.10: `inferred` -- the conversation was taken by folder and time (a new
-// one), not known (a resume by id, a pick, or the session's own hook).
-// Round 1 (S4): `hooksHeard` -- this session's own launch's hooks had been
-// heard when it took it, or have been since: Codex runs them for this very
-// session (a tab that declined Codex's review sends none, whatever another
-// tab of the same account chose).
-const keptCodexConversations = new Map<string, { uuid: string; cwd: string; accountId?: string; inferred?: boolean; hooksHeard?: boolean }>()
+// S2.7: a Codex session's telemetry, the conversation each Codex tab is on (P3.5, P3.6, P3.10) and the rollout its
+// watcher holds (P3.12) are its run part's and its tab's facts (providers/codex/lifecycle.ts, sessions/session-directory.ts):
+// the two tab facts are bounded, the oldest tab's first, by these two (providers/types.ts).
+export { KEPT_CODEX_CONVERSATIONS_MAX, CODEX_CONTEXT_ROLLOUTS_MAX }
 /** WP2 PR 4, P4.1: the conversation a Codex session is on, for its canvas
  *  link (canvas-session-link.ts, which keeps no import of this module): set
  *  once, here (review A-8). */
-const codexConversationForCanvas = (sessionId: string): string | undefined => keptCodexConversations.get(sessionId)?.uuid
-setCanvasCodexConversationLookup(codexConversationForCanvas)
-
-// P3.12 (row 65): the rollout each Codex session's watcher holds (claimed, or
-// read beside another tab), for its GitHub Session Context, as Claude's reads
-// the newest transcript of its project folder. The watcher checked it is a
-// plain rollout file of the session's own realm (the loader checks again).
-// Replaced by the next claim, gone when a claim is let go, kept after the
-// process ends (the tab still shows that conversation); bounded.
-const codexContextRollouts = new Map<string, { path: string; sessionsDir: string }>()
-export const CODEX_CONTEXT_ROLLOUTS_MAX = 512
-
-function noteCodexContextRollout(sessionId: string, rollout: { path: string; sessionsDir: string } | null): void {
-  codexContextRollouts.delete(sessionId)
-  if (!rollout || typeof rollout.path !== 'string' || typeof rollout.sessionsDir !== 'string') return
-  codexContextRollouts.set(sessionId, { path: rollout.path, sessionsDir: rollout.sessionsDir })
-  while (codexContextRollouts.size > CODEX_CONTEXT_ROLLOUTS_MAX) {
-    const oldest = codexContextRollouts.keys().next().value
-    if (oldest === undefined) break
-    codexContextRollouts.delete(oldest)
-  }
-}
+setCanvasCodexConversationLookup((sessionId) => getKeptCodexConversation(sessionId)?.uuid)
 
 /**
  * P3.12 round 1 (V1): the sessions whose run is indexed now, with the config
@@ -544,39 +507,6 @@ export const CLAUDE_TRANSCRIPTS_MAX = 512
  *  Set at its launch, gone at its teardown; bounded. */
 const claudeFolders = new Map<string, string>()
 
-/** PR-level ADR-009 round 1 (C1): each local Codex session's folder its
- *  watcher matches a new rollout by (the one it runs in), from its launch, for
- *  the folder window below. Set at each Codex launch, gone at its teardown;
- *  bounded. Round 2 (K1): with the folder's real path when it differs (a
- *  folder reached through a link), the one a session_meta records off Windows
- *  (Codex records its working folder with the links resolved). Round 2 (K2):
- *  the folder alone, whatever the realm (codex-folder-key.ts). Fixer 7b
- *  (N1): and the folder as the OS names it on disk, when that is another key
- *  (on a macOS volume that ignores case, a session_meta records the folder's
- *  own case). Each spelling with a key of its own, the launch one first. */
-const codexFolders = new Map<string, { folders: string[] }>()
-
-function noteCodexFolder(sessionId: string, cwd: string): void {
-  codexFolders.delete(sessionId)
-  if (typeof cwd !== 'string' || !cwd) return
-  // The real path as the app names a Claude projects folder from it (since
-  // fixer 3, F6): Node's JS realpathSync; and the one realpathSync.native
-  // gives (the OS's own name, its case included; the case is not folded off
-  // Windows, since a volume can tell case apart). Each is the folder as given
-  // when it cannot be read.
-  const realOr = (read: () => string): string => { try { return read() } catch { return cwd } }
-  const folders = [cwd]
-  for (const real of [realOr(() => fs.realpathSync(cwd)), realOr(() => fs.realpathSync.native(cwd))]) {
-    if (!folders.some((f) => normaliseClaudeFolder(f) === normaliseClaudeFolder(real))) folders.push(real)
-  }
-  codexFolders.set(sessionId, { folders })
-  while (codexFolders.size > CLAUDE_TRANSCRIPTS_MAX) {
-    const oldest = codexFolders.keys().next().value
-    if (oldest === undefined) break
-    codexFolders.delete(oldest)
-  }
-}
-
 /** `since`: the moment the session became not indexed; `now`: this moment. */
 function markSessionNotIndexed(sessionId: string, provider: 'claude' | 'codex', since: number, now: number = since): void {
   notIndexedSessions.set(sessionId, { since, provider })
@@ -593,10 +523,11 @@ function markSessionNotIndexed(sessionId: string, provider: 'claude' | 'codex', 
     // recorded limit). Round 2 (K1) and fixer 7b (N1): a folder spelled more
     // than one way (as launched, its real path, its name on disk) is marked
     // by each spelling, whichever one a rival session's rollout records.
-    for (const folder of codexFolders.get(sessionId)?.folders ?? []) {
+    const keys = notIndexedKeysOf(sessionId, provider) // S2.7: its run part's folders (C1) and its tab's rollout
+    for (const folder of keys.folders) {
       try { keepNotIndexedWindow(sessionId, codexFolderKey(folder), since, now, { writeNow: true, cover: true }) } catch { /* best-effort */ }
     }
-    const held = codexContextRollouts.get(sessionId)?.path
+    const held = keys.rollout
     if (held) { try { openNotIndexedWindow(sessionId, held, since, now) } catch { /* best-effort */ } }
     return
   }
@@ -697,65 +628,12 @@ function noteClaudeFolder(sessionId: string, launchCwd: string): void {
 /** P3.12 (row 65): the rollout a Codex session's watcher holds (and its
  *  realm's sessions folder), for the GitHub Session Context; null when none. */
 export function codexRolloutForSessionContext(sessionId: string): { path: string; sessionsDir: string } | null {
-  const r = codexContextRollouts.get(sessionId)
-  return r ? { path: r.path, sessionsDir: r.sessionsDir } : null
+  return contextRolloutOf(sessionId)
 }
 
-function keepCodexConversation(sessionId: string, conversation: { uuid: string; cwd: string }, accountId?: string, how?: { inferred: boolean }): void {
-  if (typeof conversation.uuid !== 'string' || !UUID_RE.test(conversation.uuid) || typeof conversation.cwd !== 'string') return
-  keptCodexConversations.delete(sessionId)
-  keptCodexConversations.set(sessionId, {
-    uuid: conversation.uuid,
-    cwd: conversation.cwd,
-    ...(typeof accountId === 'string' && accountId ? { accountId } : {}),
-    ...(how?.inferred ? { inferred: true } : {}),
-    ...(codexHooksHeard.has(sessionId) ? { hooksHeard: true } : {}),
-  })
-  while (keptCodexConversations.size > KEPT_CODEX_CONVERSATIONS_MAX) {
-    const oldest = keptCodexConversations.keys().next().value
-    if (oldest === undefined) break
-    keptCodexConversations.delete(oldest)
-  }
-}
-
-// P3.10 (rows 43, 46, 47, 63): the Codex launches given the app's hooks (see
-// providers/codex/hooks.ts) and their hook files (removed with the session's
-// resources). A hook's rollout path is the exact claim of the conversation
-// the session is on (as Claude's #480 bind); the last one taken is kept so
-// the frequent events (a prompt, each tool) cost one comparison.
-// Round 1:
-//  - codexHooksHeard (S4): the sessions whose CURRENT launch's own hooks have
-//    been heard -- Codex runs them for that session (see keptCodexConversations);
-//  - codexGatewayTokens (B1): the sessions whose latest gateway token a Codex
-//    launch minted, until that session's process exits (or another launch's
-//    token replaces it). It decides that a hook's transcript path is a Codex
-//    one, and outlives both the PTY entry and (round 2, R8) the token itself,
-//    which killPty now unregisters at once: a hook already on its way from
-//    the gateway when the token went is still never a Claude sink;
-//  - codexResumedById (S4): the conversation each live launch resumed by id,
-//    whose P3.6 doubt no hook clears, this tab's or another's (the app's own
-//    choice, from a record that may be in doubt);
-//  - codexRefusedHookLogged (N1): a refused path is logged once a launch.
-const codexHookFiles = new Map<string, { hookFile: string; dispose(): void }>()
-const codexHookedLaunches = new Set<string>()
-const codexHooksHeard = new Set<string>()
-const codexGatewayTokens = new Set<string>()
-const codexResumedById = new Map<string, string>()
-const codexRefusedHookLogged = new Set<string>()
-const lastCodexHookRollout = new Map<string, string>()
-
-function forgetCodexHooks(sessionId: string): void {
-  const file = codexHookFiles.get(sessionId)
-  if (file) {
-    codexHookFiles.delete(sessionId)
-    try { file.dispose() } catch { /* best-effort */ }
-  }
-  codexHookedLaunches.delete(sessionId)
-  codexHooksHeard.delete(sessionId)
-  codexResumedById.delete(sessionId)
-  codexRefusedHookLogged.delete(sessionId)
-  lastCodexHookRollout.delete(sessionId)
-}
+// P3.10 (rows 43, 46, 47, 63): a Codex launch's hook file, its hooked and heard marks, the conversation it resumed by
+// id, its refused-path mark and the last rollout its hook named are its run part's since S2.7, and the record that
+// the session's latest gateway token is a Codex launch's is the Codex package's (providers/codex/lifecycle.ts).
 
 /** A Codex run's two raw writers, its pane's and its colour answer's, for its launch and its take-over (S16 step 5); the session input check counts them here. */
 function codexRunWriters(codexRun: pty.IPty): { write: (data: string) => void; writeColourAnswer: (bytes: string) => void } {
@@ -765,15 +643,14 @@ function codexRunWriters(codexRun: pty.IPty): { write: (data: string) => void; w
 /** P3.10 round 1 (B1): the session's gateway token was just minted, by a
  *  Codex launch or not. */
 function noteGatewayToken(sessionId: string, codex: boolean): void {
-  if (codex) codexGatewayTokens.add(sessionId)
-  else codexGatewayTokens.delete(sessionId)
+  noteTokenMinted(sessionId, codex)
 }
 
 /** P3.10 round 1 (B1, B2): the session's gateway token goes -- its process
  *  exited, a quit's kill ended it, its spawn failed, or its launch sends no hook. */
 function dropGatewayToken(sessionId: string): void {
   try { getGateway()?.unregisterSession(sessionId) } catch { /* the gateway may have stopped */ }
-  codexGatewayTokens.delete(sessionId)
+  noteTokenDropped(sessionId)
 }
 
 /**
@@ -789,27 +666,7 @@ function dropGatewayToken(sessionId: string): void {
  * conversation this one STARTED (noteCodexHookEvent, round 1, B4).
  */
 export function noteCodexHookTranscript(sessionId: string, rolloutPath: string): boolean {
-  if (!codexGatewayTokens.has(sessionId) && currentRun(sessionId)?.agent !== 'codex') return false
-  // A Codex session this launch gave no hooks, or one already torn down:
-  // nothing it says is taken.
-  if (!codexHookedLaunches.has(sessionId)) return true
-  if (!codexHooksHeard.has(sessionId)) {
-    codexHooksHeard.add(sessionId)
-    const kept = keptCodexConversations.get(sessionId)
-    if (kept) kept.hooksHeard = true
-  }
-  if (lastCodexHookRollout.get(sessionId) === rolloutPath) return true
-  const tel = codexTelemetrySources.get(sessionId)
-  const took = tel?.noteExactRollout?.(rolloutPath) ?? null
-  if (!took) {
-    if (!codexRefusedHookLogged.has(sessionId)) {
-      codexRefusedHookLogged.add(sessionId)
-      logWarn(`[pty] Codex session ${sessionId}: a hook named a transcript that is not a rollout of its account folder (length ${typeof rolloutPath === 'string' ? rolloutPath.length : 'n/a'}); ignored (said once for this launch)`)
-    }
-    return true
-  }
-  lastCodexHookRollout.set(sessionId, rolloutPath)
-  return true
+  return hookTranscriptTaken(sessionId, rolloutPath)
 }
 
 /**
@@ -826,28 +683,7 @@ export function noteCodexHookTranscript(sessionId: string, rolloutPath: string):
  * transcript path over (noteCodexHookTranscript) before the event itself.
  */
 export function noteCodexHookEvent(e: { sessionId?: unknown; event?: unknown; payload?: unknown }): void {
-  if (!e || e.event !== 'SessionStart' || typeof e.sessionId !== 'string') return
-  const sessionId = e.sessionId
-  if (!codexHookedLaunches.has(sessionId)) return
-  const p = e.payload as { source?: unknown; transcript_path?: unknown } | null | undefined
-  if (!p || typeof p !== 'object' || p.source !== 'startup') return
-  const named = lastCodexHookRollout.get(sessionId)
-  if (!named || p.transcript_path !== named) return
-  let refuted = false
-  for (const [other, source] of codexTelemetrySources) {
-    if (other === sessionId) continue
-    try {
-      if (source.refuteInferredClaim?.(named)) {
-        refuted = true
-        logInfo(`[pty] Codex session ${other}: its inferred conversation is one ${sessionId}'s Codex started (its hook said so); it claims again`)
-      }
-    } catch { /* one session's watch never breaks another's */ }
-  }
-  // P3.12 round 1 (B1): this session read that conversation beside the one
-  // refuted; it holds it now, and its watcher says so again (its logs bind it).
-  if (refuted) {
-    try { codexTelemetrySources.get(sessionId)?.recheckShared?.() } catch { /* best-effort */ }
-  }
+  hookEventHeard(e)
 }
 
 /** P3.10 (round 1, B5): where a hook's (or a status's) transcript path goes: nowhere while an update's kept session waits for its tab's take-over
@@ -867,10 +703,6 @@ export function routeHookTranscriptPath(sessionId: string, transcriptPath: strin
 export function isCodexPtySession(sessionId: string): boolean {
   return currentRun(sessionId)?.agent === 'codex'
 }
-
-/** WP2 PR 4, P4.3: the Codex sessions running as Ask Conductor (launched with
- *  isAsk), the only ones a question is handed to (handOffAskQuestion). */
-const codexAskSessions = new Set<string>()
 
 /** A folder as spelled, with its separators normalised (on Windows `/` is
  *  `\`; a run of them is one, a UNC path keeps its leading pair) and no
@@ -970,31 +802,12 @@ export async function endAgentRunsInFolder(folder: string, timeoutMs: number): P
  *  hooked tab is on, not that record. */
 function clearCodexDoubtFromHook(uuid: string): void {
   if (typeof uuid !== 'string') return
-  const key = uuid.toLowerCase()
-  for (const resumed of codexResumedById.values()) if (resumed === key) return
-  uncertainCodexConversations.delete(key)
-}
-
-/** P3.10 round 1 (V2): the conversations other open Codex tabs are on (they
- *  hold their account lease), as main recorded them, for the resume picker
- *  to say one is open in another tab. Round 2 (R10): only tabs on the same
- *  account as this launch -- Codex's writer lock is per account folder, and a
- *  conversation carried to another account keeps its id, so the same id open
- *  on another account is no lock here. */
-function codexConversationsOpenElsewhere(sessionId: string, accountId: string | undefined): string[] {
-  const out: string[] = []
-  for (const [other, kept] of keptCodexConversations) {
-    if (other === sessionId || !codexLaunchLeases.has(other)) continue
-    if (!accountId || kept.accountId !== accountId) continue
-    out.push(kept.uuid)
-  }
-  return out
+  uncertainCodexConversations.delete(uuid.toLowerCase()) // S2.7: a live launch's resume by id is asked first, by the package
 }
 
 /** The conversation a Codex session is on, for session:save (P3.5). */
 export function getKeptCodexConversation(sessionId: string): { uuid: string; cwd: string } | undefined {
-  const kept = keptCodexConversations.get(sessionId)
-  return kept ? { uuid: kept.uuid, cwd: kept.cwd } : undefined
+  return keptConversationOf(sessionId)
 }
 
 /** P3.6 (row 22): the conversation a Codex session is on and the account it
@@ -1009,10 +822,7 @@ export function getKeptCodexConversation(sessionId: string): { uuid: string; cwd
  *  (the review declined or not answered, the gateway off, no hook given)
  *  keeps P3.6's rules. */
 export function getKeptCodexConversationSource(sessionId: string): { uuid: string; cwd: string; accountId: string; uncertain: boolean; unconfirmed: boolean } | undefined {
-  const kept = keptCodexConversations.get(sessionId)
-  if (!kept || !kept.accountId) return undefined
-  const unconfirmed = kept.inferred === true && kept.hooksHeard === true
-  return { uuid: kept.uuid, cwd: kept.cwd, accountId: kept.accountId, uncertain: uncertainCodexConversations.has(kept.uuid.toLowerCase()), unconfirmed }
+  return keptConversationSourceOf(sessionId)
 }
 
 // P3.6 (ADR-009 round 1, B1; owner decision): conversations whose claim was
@@ -1065,11 +875,7 @@ export function rememberUncertainCodexConversationsFrom(state: unknown): void {
  *  to date a conversation another open session is on: that would fork it,
  *  or put this session's turns into the rollout the other is writing. */
 export function codexConversationHeldElsewhere(sessionId: string, uuid: string): boolean {
-  const want = String(uuid).toLowerCase()
-  for (const [other, kept] of keptCodexConversations) {
-    if (other !== sessionId && kept.uuid.toLowerCase() === want && codexLaunchLeases.has(other)) return true
-  }
-  return false
+  return conversationHeldByAnother(sessionId, uuid)
 }
 
 // P3.6 (row 22; quality round 1): a Switch account carries the conversation
@@ -1088,7 +894,7 @@ export function codexConversationHeldElsewhere(sessionId: string, uuid: string):
  *  when its end is not reported in that time, or when its grace passes
  *  first with no end reported. */
 export async function codexRunEnded(sessionId: string, timeoutMs: number): Promise<boolean> {
-  if (codexLaunchLeases.has(sessionId)) return false
+  if (sessionLease(sessionId)) return false
   const ending = awaitedEndOf(sessionId)?.ended
   if (!ending) return true
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -2584,7 +2390,7 @@ function spawnPtyResolved(
      * lastResumeTarget. Fail-open: ignored if the transcript/cwd no longer exist.
      * Codex (P3.5): the same field, resumed with `codex resume <id>` when the
      * conversation's rollout is in the launch's realm; a Restart resumes the
-     * tab's kept conversation (keptCodexConversations).
+     * tab's kept conversation (its tab fact since S2.7).
      */
     resume?: { uuid: string; cwd: string }
     provider?: 'claude' | 'codex'
@@ -6755,24 +6561,23 @@ setSessionInputPorts({
   run: (sessionId) => currentRun(sessionId)?.ptyProcess,
   tmuxWrapped: (sessionId) => sshTmuxWrappedBySession.has(sessionId),
   providerOf: (sessionId) => { const s = currentRun(sessionId); return s ? s.agent ?? (s.appStartedCli ? claudeSshSurface().id : null) : null },
-  isAskSession: (sessionId) => codexAskSessions.has(sessionId),
+  isAskSession: (sessionId) => askSession(sessionId),
 })
 // beta.33 lane S1: the Watchdog's feed of every tab's output (session-output.ts loads no Watchdog).
 setSessionOutputWatchdog((sessionId, data) => { getWatchdogManager()?.feedData(sessionId, data) })
 setLaunchBindingPorts({
-  ptySessions: runsById, codexHookFiles, codexHookedLaunches, codexLaunchLeases, takenCodexLeases, codexAskSessions, codexTelemetrySources, indexedRuns, codexGatewayTokens,
-  notIndexedSessions, codexContextRollouts, keptCodexConversations, lastCodexHookRollout, claudeTranscripts, claudeFolders, codexFolders,
-  noteGatewayToken, dropGatewayToken, forgetCodexHooks, keepCodexConversation, markCodexConversationUncertain, clearCodexDoubtFromHook,
-  noteCodexContextRollout, endSessionNotIndexed, noteCodexFolder, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
-  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, codexHooksHeard, codexResumedById, codexRefusedHookLogged, uncertainCodexConversations, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
+  ptySessions: runsById, takenCodexLeases, indexedRuns, notIndexedSessions, claudeTranscripts, claudeFolders,
+  noteGatewayToken, dropGatewayToken, markCodexConversationUncertain, clearCodexDoubtFromHook, conversationUncertain: (uuid) => uncertainCodexConversations.has(uuid),
+  endSessionNotIndexed, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
+  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, uncertainCodexConversations, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
 /** 2.1.3-beta.19 section 2: what a provider's local launch group is handed
  *  (SessionProvider.localLaunch): its lifecycle core (the launch bindings'),
  *  and this module's records and doors a launch uses, so no package imports
  *  this module. */
 const localLaunchCore: LocalLaunchCore = {
-  ...lifecycleCore(), bindCodexLease, bindCodexPane, mintCodexHooks, keepCodexHooks, keptCodexConversations, codexResumedById, takenCodexLeases, releaseCodexLeaseOnExit: releaseLeaseWhenGone,
-  closeRunScreens, forgetCodexHooks, codexConversationsOpenElsewhere, typeAskQuestion, askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder: holdRunFolder, watchBundledConptyEarlyExit,
+  ...lifecycleCore(), bindCodexLease, bindCodexPane, mintCodexHooks, keepCodexHooks, takenCodexLeases, releaseCodexLeaseOnExit: releaseLeaseWhenGone,
+  closeRunScreens, typeAskQuestion, askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder: holdRunFolder, watchBundledConptyEarlyExit,
 }
 
 export function writePty(sessionId: string, data: string): void {
@@ -6934,7 +6739,7 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
  *  again at T3's place. Reads the window and the logging run from the run whose exit it is. */
 function finishSession(run: Run, exitCode: number): void {
   const exitCodeKnown = typeof exitCode === 'number' && Number.isFinite(exitCode)
-  walkSessionEnd(SESSION_END_ROWS, CLEANUP_ROWS, { id: run.session.id, run, exitCode, exitCodeKnown, profileId: undefined })
+  walkingEnd(run, () => walkSessionEnd(SESSION_END_ROWS, CLEANUP_ROWS, { id: run.session.id, run, exitCode, exitCodeKnown, profileId: undefined }))
 }
 
 /** S2.6 H1: the keys the runs a parked end carries (its own, and the later exits it did not keep) still hold, each run's
@@ -7041,8 +6846,8 @@ const RUN_END_ROWS: RunEndCalls<RunEnd> = {
     if (!run) return
     // WP2: a killed Codex PTY keeps its account lease until its process has ended (the process-gone point's lease row),
     // so the cleanup finds none.
-    const lease = codexLaunchLeases.get(id)
-    if (lease) { codexLaunchLeases.delete(id); releaseLeaseWhenGone(run.ptyProcess, lease) }
+    const lease = takeRunLease(run)
+    if (lease) releaseLeaseWhenGone(run.ptyProcess, lease)
     // P3.12 (K1), P3.16 (M1): its not-indexed window stays open until its exit is reported or the grace passes, then closes
     // (only that window). P3.6: a leased run's end is what a Switch account's carry waits for. (None opened for a shell or SSH.)
     let closeWindow: ((ts: number) => void) | null = null
@@ -7053,7 +6858,7 @@ const RUN_END_ROWS: RunEndCalls<RunEnd> = {
   },
   // P3.10 round 2 (R8), B1e: a Codex launch's token now, not one served while its tab was not shown (launch-bindings.ts keepServedToken).
   gatewayToken: ({ id }) => {
-    if (!codexGatewayTokens.has(id) || keepServedToken(id)) return
+    if (!holdsCodexGatewayToken(id) || keepServedToken(id)) return
     try { getGateway()?.unregisterSession(id) } catch { /* the gateway may have stopped */ }
   },
   // U8: a close of a non-persistent SSH tab with a setup mark, no End sent: its host files, over a separate connection.
@@ -7088,7 +6893,7 @@ const RUN_END_ROWS: RunEndCalls<RunEnd> = {
 function endRun(sessionId: string, why: EndWhy): void {
   const end: RunEnd = { id: sessionId, why, run: currentRun(sessionId), tmuxPersistent: sshTmuxWrappedBySession.has(sessionId) }
   if (end.run) logInfo(`[pty] Killing PTY for session ${sessionId}${end.tmuxPersistent ? ' (tmux-persistent: detach only)' : ''}`)
-  walkRunEnd(RUN_END_ROWS, CLEANUP_ROWS, end)
+  walkingEnd(end.run, () => walkRunEnd(RUN_END_ROWS, CLEANUP_ROWS, end))
 }
 
 export function killAllPty(): void {
@@ -7103,7 +6908,7 @@ export function killAllPty(): void {
   logInfo(`[pty] Killing all PTYs (${running.length} active, ${waiting.length} parked on a refresh wait)`)
   // The app often exits before node-pty reports these ends, so each session's own files go now, not at its exit
   // (aicc_planning#385), bar a session an update keeps (S16 step 4). A Codex launch's record stays until its exit (P3.10 B1, R8).
-  for (const id of ids) { killPty(id, { reason: 'quit' }); if (!codexGatewayTokens.has(id)) unbindLaunchFiles(id) }
+  for (const id of ids) { killPty(id, { reason: 'quit' }); if (!holdsCodexGatewayToken(id)) unbindLaunchFiles(id) }
 }
 
 /**
@@ -7130,7 +6935,7 @@ export function gracefulExitPty(sessionId: string, timeoutMs = 5000): Promise<vo
     const timeout = setTimeout(() => {
       // Timeout: a forced kill. The quit goes on before node-pty reports this end, so the files go now (aicc_planning#385).
       logInfo(`[pty-manager] Graceful exit timeout for ${sessionId}, force killing`)
-      killPty(sessionId, { reason: 'quit' }); if (!codexGatewayTokens.has(sessionId)) unbindLaunchFiles(sessionId)
+      killPty(sessionId, { reason: 'quit' }); if (!holdsCodexGatewayToken(sessionId)) unbindLaunchFiles(sessionId)
       resolve()
     }, timeoutMs)
 

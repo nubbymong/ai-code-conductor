@@ -675,6 +675,16 @@ export interface LocalLaunchRequest {
 /** A launch's hooks between their minting and their keeping (sessions/launch-bindings.ts CodexHooks, by shape). */
 export interface LocalLaunchHooks { hookFile: { hookFile: string; dispose(): void } | null; tokenMinted: boolean }
 
+/** S2.7: the bounds of the second provider's two tab facts (the tab's slot,
+ *  sessions/session-directory.ts): the conversation each tab is on, and the
+ *  rollout its watcher holds for its Session Context. pty-manager.ts exports
+ *  them under their names; the package bounds its tab facts by them. */
+export const KEPT_CODEX_CONVERSATIONS_MAX = 512
+export const CODEX_CONTEXT_ROLLOUTS_MAX = 512
+
+/** S2.7: a run's provider part as the doors hand it (sessions/session-directory.ts RunPart). */
+export interface LifecycleRunPart { readonly id: ProviderId; readonly part: unknown }
+
 /** 2.1.3-beta.19 section 2 (aicc_planning#439): the PTY manager's
  *  per-session records and the launch bindings' doors a provider's lifecycle
  *  object uses (sessions/launch-bindings.ts LaunchBindingPorts and its
@@ -683,24 +693,37 @@ export interface LocalLaunchHooks { hookFile: { hookFile: string; dispose(): voi
  *  so no package reaches pty-manager.ts or the launch bindings. */
 export interface LifecycleCore {
   readonly ptySessions: ReadonlyMap<string, { ptyProcess: IPty }>
-  readonly codexHookFiles: Map<string, { hookFile: string; dispose(): void }>
-  readonly codexHookedLaunches: Set<string>
-  readonly codexLaunchLeases: Map<string, AccountLease>
-  readonly codexAskSessions: Set<string>
-  readonly codexTelemetrySources: Map<string, TelemetrySource>
   readonly notIndexedSessions: Map<string, { since: number; provider: ProviderId }>
-  readonly codexContextRollouts: Map<string, { path: string; sessionsDir: string }>
-  readonly keptCodexConversations: Pick<Map<string, { uuid: string }>, 'delete' | 'get'>
-  readonly lastCodexHookRollout: Pick<Map<string, unknown>, 'delete'>
   readonly claudeTranscripts: Pick<Map<string, string>, 'delete' | 'get'>
   noteGatewayToken(sessionId: string, codex: boolean): void
   dropGatewayToken(sessionId: string): void
-  keepCodexConversation(sessionId: string, conversation: { uuid: string; cwd: string }, accountId?: string, how?: { inferred: boolean }): void
   markCodexConversationUncertain(uuid: string): void
+  /** P3.6's doubt about a conversation goes (the core's record); whether a
+   *  live launch resumed it by id is the provider's own question, asked first. */
   clearCodexDoubtFromHook(uuid: string): void
-  noteCodexContextRollout(sessionId: string, rollout: { path: string; sessionsDir: string } | null): void
+  /** Whether P3.6 doubts the conversation (the core's record). */
+  conversationUncertain(uuid: string): boolean
   endSessionNotIndexed(sessionId: string, now: number, opts?: { coversStay?: boolean }): void
-  noteCodexFolder(sessionId: string, cwd: string): void
+  /** S2.7 (sessions/session-directory.ts): the provider part a read or a
+   *  release by the tab's id reaches: the run whose end is being walked, else
+   *  the current run, else the spawn under way. Null when none carries one. */
+  partOf(sessionId: string): LifecycleRunPart | null
+  /** S2.7: the spawn under way's part of `provider`, made by `make` when it
+   *  has none; undefined when the spawn's part is another provider's. */
+  spawnPartOf(sessionId: string, provider: ProviderId, make: () => unknown): unknown
+  /** S2.7: every current run's part of `provider`, then every spawn under way's, with its tab's id. */
+  partsOf(provider: ProviderId): Array<[string, unknown]>
+  /** S2.7: the parts the tab's runs still carry (its current run's, then each ending one's), for the ledger's reader. */
+  tabPartsOf(sessionId: string, provider: ProviderId): unknown[]
+  /** S2.7: the tab's bounded facts (its slot, one per provider id), each fact in its own order and bound. */
+  tabFact(sessionId: string, provider: ProviderId, fact: string): unknown
+  setTabFact(sessionId: string, provider: ProviderId, fact: string, value: unknown, max: number): void
+  dropTabFact(sessionId: string, provider: ProviderId, fact: string): void
+  tabFacts(provider: ProviderId, fact: string): Array<[string, unknown]>
+  /** S2.7: whether `proc` is the tab's current run: false before its adoption, once it is ending, and for another tab's. */
+  isCurrentProcess(sessionId: string, proc: IPty): boolean
+  /** S2.7: the agent the tab's current run runs, or null (none, or a terminal). */
+  currentAgent(sessionId: string): ProviderId | null
   codexRunWriters(codexRun: IPty): { write: (data: string) => void; writeColourAnswer: (bytes: string) => void }
   bindCodexLease(sessionId: string, lease: AccountLease): void
   bindCodexPane(binding: { sessionId: string; codexRun: IPty; runScreen: SessionRunScreen | undefined; cols: number; rows: number; write: (data: string) => void; writeColourAnswer: (bytes: string) => void }): { filter(data: string): string }
@@ -717,13 +740,9 @@ export interface LifecycleCore {
 export interface LocalLaunchCore extends LifecycleCore {
   mintCodexHooks(sessionId: string, provider: SessionProvider): LocalLaunchHooks
   keepCodexHooks(sessionId: string, hooks: LocalLaunchHooks, hooked: boolean): LocalLaunchHooks
-  readonly keptCodexConversations: Pick<Map<string, { uuid: string; cwd: string }>, 'get' | 'delete'>
-  readonly codexResumedById: Pick<Map<string, string>, 'set'>
   readonly takenCodexLeases: Pick<WeakSet<AccountLease>, 'add'>
   releaseCodexLeaseOnExit(proc: IPty, lease: AccountLease): void
   closeRunScreens(sessionId: string): void
-  forgetCodexHooks(sessionId: string): void
-  codexConversationsOpenElsewhere(sessionId: string, accountId: string | undefined): string[]
   typeAskQuestion(win: BrowserWindow, sessionId: string, question: string): Promise<unknown>
   askLaunchFolderHolds(folder: string | undefined, launchFolder: string): boolean
   spawnAgentPty(ctx: { sessionId: string; kind: ProviderId }, file: string, args: string[] | string, opts: IPtyForkOptions): IPty
@@ -834,6 +853,44 @@ export interface ProviderLifecycle<Bind = unknown> {
   unbind(sessionId: string, core: LifecycleCore): void
   /** What it knows of the session, for its release by an app update. */
   describe(sessionId: string, core: LifecycleCore): LifecycleFacts
+  // S2.7: what pty-manager.ts and the launch bindings ask of the provider's own
+  // run part, tab facts and records, each by a neutral name; a provider that
+  // keeps none of them has none of these. pty-manager.ts's exports whose body
+  // was the second provider's are one-line pass-throughs to them.
+  /** The account lease a run's part holds, if any. */
+  partLease?(part: unknown): AccountLease | undefined
+  /** The kill takes the run's lease out of its part: its process's end holds it from then on. */
+  takePartLease?(part: unknown): AccountLease | undefined
+  /** A lease is the spawn under way's from here (its part made when it has none). */
+  holdLease?(sessionId: string, lease: AccountLease, core: LifecycleCore): void
+  /** A hook file the launch carries is kept with the spawn's part, and the launch is hooked. */
+  holdHooks?(sessionId: string, hookFile: { hookFile: string; dispose(): void }, core: LifecycleCore): void
+  /** What the reached part holds of its launch's hooks goes, its hook file disposed. */
+  forgetHooks?(sessionId: string, core: LifecycleCore): void
+  /** The session's gateway token was minted (by this provider's launch, or not), or went. */
+  gatewayTokenMinted?(sessionId: string, own: boolean): void
+  gatewayTokenDropped?(sessionId: string): void
+  holdsGatewayToken?(sessionId: string): boolean
+  /** A hook named the transcript the session is on: true when the session is this provider's (whatever was taken). */
+  hookTranscript?(sessionId: string, transcriptPath: string, core: LifecycleCore): boolean
+  /** A hook's event, after its transcript path. */
+  hookEvent?(e: { sessionId?: unknown; event?: unknown; payload?: unknown }, core: LifecycleCore): void
+  /** The teardown's second part, the provider's half: its run's records go now; the answer, when it has a telemetry,
+   *  stops it at that telemetry's place in the teardown. */
+  unbindTelemetry?(sessionId: string, keptForUpdate: boolean, core: LifecycleCore): (() => void) | null
+  /** The Ask mark, read by the session input, gone at the teardown's third part. */
+  isAsk?(sessionId: string, core: LifecycleCore): boolean
+  dropAsk?(sessionId: string, core: LifecycleCore): void
+  /** Its tab facts and run records, read for session:save, a carry, the Session Context and the picker. */
+  keptConversation?(sessionId: string, core: LifecycleCore): { uuid: string; cwd: string } | undefined
+  keptConversationSource?(sessionId: string, core: LifecycleCore): { uuid: string; cwd: string; accountId: string; uncertain: boolean; unconfirmed: boolean } | undefined
+  contextRollout?(sessionId: string, core: LifecycleCore): { path: string; sessionsDir: string } | null
+  conversationsOpenElsewhere?(sessionId: string, accountId: string | undefined, core: LifecycleCore): string[]
+  conversationHeldElsewhere?(sessionId: string, uuid: string, core: LifecycleCore): boolean
+  /** What a not-indexed session of this provider marks from the moment it is not indexed: its folders' spellings and its held rollout. */
+  notIndexedKeys?(sessionId: string, core: LifecycleCore): { folders: readonly string[]; rollout: string | undefined }
+  /** The teardown ledger's reader: each of its facts the provider keeps, by the ledger's name. */
+  factsForTest?(sessionId: string, core: LifecycleCore): Record<string, boolean>
 }
 
 /** How a session's telemetry finds its transcript. `cwd`: the resolved
