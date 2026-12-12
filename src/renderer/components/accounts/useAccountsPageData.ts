@@ -2,9 +2,11 @@
 // The loading half of the Account usage page, which this page replaces,
 // lifted as a hook with its behaviour unchanged:
 //  - Claude Code's account list, each account's credential state and last
-//    known reading (local reads), then the usage stream; the page never asks
-//    Anthropic for a reading (#509): it shows what main holds, and while it
-//    is on screen it takes main's figures again every HELD_REREAD_MS;
+//    known reading (local reads), then the usage stream; the page shows what
+//    main holds (#509), and while it is on screen it takes main's figures
+//    again every HELD_REREAD_MS; it asks for a reading only through Refresh,
+//    on one account that says No reading since reset (refreshUsage; main
+//    decides whether to read: account-usage.ts readUsageOnAsk);
 //  - Codex's accounts from the registry, their usage streamed from main, the
 //    stream stopped when the page closes, reloaded on window focus at most
 //    every FOCUS_REFRESH_MS, and one account read again when the registry
@@ -270,7 +272,8 @@ export function useAccountsPageData(): AccountsPageSource {
     }
   }, [claudeOff])
 
-  // #509: the page never starts a Codex usage read; it shows what main holds.
+  // #509: the stream starts no Codex usage read; it shows what main holds
+  // (a read is asked for only through Refresh: refreshUsage).
   const loadCodex = useCallback(async () => {
     const gen = ++codexGen.current
     setCodexStreamOff(false)

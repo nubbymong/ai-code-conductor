@@ -2838,8 +2838,10 @@ export class AccountsService {
   /** One account's allowance view (plan section 3): an account the page saw
    *  change. With `read` a closed account is read afresh (usage track MP8),
    *  never from a kept reading; `read` is in-process only: the IPC carries no
-   *  such key (aicc_planning#509: the page never reads), and main's own
-   *  background read is backgroundUsageRead. A provider that is off, not set
+   *  such key (aicc_planning#509), and main's own read of an idle account is
+   *  backgroundUsageRead (the background check's, and a Refresh's, which the
+   *  renderer asks for on one account that says No reading since reset and
+   *  main decides on: account-usage.ts readUsageOnAsk). A provider that is off, not set
    *  up, or whose setting cannot be read reads nothing at all (D5). An
    *  archived account is not served. */
   async readAccountUsage(input: { accountId: string }, opts: { read?: boolean; signal?: AbortSignal } = {}): Promise<AccountsResult<{ usage: ProviderAccountUsageView }>> {
@@ -2992,7 +2994,10 @@ export class AccountsService {
 
   // -------------------------------------------------------------------------
   // nubbymong/aicc_planning#509: the background check (account-usage.ts,
-  // usage-checker.ts) reads idle accounts; the page never starts a read.
+  // usage-checker.ts) reads idle accounts; the page starts one only through
+  // Refresh (account-usage.ts readUsageOnAsk), the same read of one account
+  // that says No reading since reset, outside the check's spacing, at most
+  // once a minute, never during its host's pause.
   // Its read is the MP8 read above, unchanged: a usage read only, one at a
   // time app-wide, under the account's own lease and its realm, the helper's
   // end waited for, every rule asked again right before the process starts.

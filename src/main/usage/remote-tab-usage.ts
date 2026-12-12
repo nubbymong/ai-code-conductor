@@ -69,7 +69,7 @@ function drawable(b: UsageBucket | null | undefined): b is UsageBucket {
  * bar for a missing reading, and the host frame's own five-hour and weekly
  * bars show beside the note.
  */
-export function usageViewOf(u: AccountUsage | null | undefined, _now: number = Date.now(), staleShown = false): RemoteTabUsage {
+export function usageViewOf(u: AccountUsage | null | undefined, staleShown = false): RemoteTabUsage {
   if (!u || u.status !== 'ok' || (u.stale === true && !staleShown)) return { shown: false, why: 'no-reading' }
   const buckets = (Array.isArray(u.buckets) ? u.buckets : []).filter(drawable)
   if (buckets.length === 0) return { shown: false, why: 'no-reading' }
@@ -168,7 +168,7 @@ export class RemoteTabUsageReader {
     const p = (async (): Promise<RemoteTabUsage> => {
       let view: RemoteTabUsage
       try {
-        view = usageViewOf(await this.deps.usage(profileId), this.now(), this.deps.staleShown === true)
+        view = usageViewOf(await this.deps.usage(profileId), this.deps.staleShown === true)
       } catch {
         view = { shown: false, why: 'no-reading' }
       }

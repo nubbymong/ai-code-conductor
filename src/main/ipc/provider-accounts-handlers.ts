@@ -77,11 +77,15 @@ export const PROVIDER_ACCOUNTS_SCHEMAS = {
   setReviewerDefault: z.object({ providerId, accountId: accountId.nullable() }).strict(),
   // Usage track MP3: the reply channel is the preload's exact private shape,
   // so a stream can address no other listener in the caller's renderer.
-  // nubbymong/aicc_planning#509: the page never reads. There is no `read`
-  // key (it once let the page's own asks start a fresh read): a request that
-  // carries one is not valid, so nothing in a renderer can start a read that
-  // would bypass the background check's spacing and pause. An idle account is
-  // read by main alone (accounts-service.ts backgroundUsageRead).
+  // nubbymong/aicc_planning#509: these channels never read. There is no
+  // `read` key (it once let the page's own asks start a fresh read): a
+  // request that carries one is not valid. An idle account is read by main
+  // (accounts-service.ts backgroundUsageRead): by the background check, or
+  // by a Refresh (ACCOUNTS_USAGE_REFRESH, ipc/accounts-handlers.ts), the one
+  // renderer ask that reads, outside the check's spacing, on which main
+  // decides alone: one account that says No reading since reset, at most
+  // once a minute, never during its host's pause (account-usage.ts
+  // readUsageOnAsk).
   usageStream: z.object({ providerId, channel: z.string().max(64).regex(PROVIDER_USAGE_RESULT_RE) }).strict(),
   usageOne: z.object({ accountId }).strict(),
 } as const

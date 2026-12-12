@@ -127,9 +127,10 @@ export function MetersPending() {
 }
 
 /** The plan beside an account's name: a quiet 11 px label in a hairline. No
- *  Refreshing and no Most room pill (#509, #510): the page never reads an
- *  account itself, and the groups and the room order already say which has
- *  room. */
+ *  Refreshing and no Most room pill (#509, #510): the page asks for a read
+ *  only through Refresh, on an account that says No reading since reset
+ *  (a running Refresh shows the pending figure, not a pill), and the groups
+ *  and the room order already say which has room. */
 export function PlanPill({ children, testId }: { children: React.ReactNode; testId?: string }) {
   return (
     <span

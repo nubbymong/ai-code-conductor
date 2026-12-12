@@ -152,8 +152,9 @@ export type AccountUsageStatus = 'ok' | 'needs-login' | 'error' | 'inactive' | '
  *  fresh figure did not load because its sign-in is being renewed. Main sets
  *  it (usage/account-usage.ts, resolveUsageOutcome) on a background check's
  *  answer; since nubbymong/aicc_planning#509 the page shows no Refreshing
- *  state (it never reads an account itself), so the card shows the account's
- *  last reading instead. */
+ *  state (it asks for a read only through Refresh, on an account that says
+ *  No reading since reset), so the card shows the account's last reading
+ *  instead. */
 export const USAGE_DETAIL_RENEWING = 'signed in, refreshing'
 
 /** The `detail` of an `error` reading of an idle account that has no reading

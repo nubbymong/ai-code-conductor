@@ -29,7 +29,7 @@ const reading = (over: Partial<AccountUsage> = {}): AccountUsage => ({
 
 describe('usageViewOf: a stale reading', () => {
   it('from a source whose stale reading is the account\'s own: shown, each window past its reset kept with its reset time (no figure), never 0%', () => {
-    expect(usageViewOf(reading({ stale: true }), NOW, true)).toEqual({
+    expect(usageViewOf(reading({ stale: true }), true)).toEqual({
       shown: true,
       buckets: [b({ resetsAt: PAST }), b({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 60 })],
       extra: EXTRA_USAGE_OFF,
@@ -37,18 +37,18 @@ describe('usageViewOf: a stale reading', () => {
   })
 
   it('from any other source: no reading', () => {
-    expect(usageViewOf(reading({ stale: true }), NOW)).toEqual({ shown: false, why: 'no-reading' })
-    expect(usageViewOf(reading({ stale: true }), NOW, false)).toEqual({ shown: false, why: 'no-reading' })
+    expect(usageViewOf(reading({ stale: true }))).toEqual({ shown: false, why: 'no-reading' })
+    expect(usageViewOf(reading({ stale: true }), false)).toEqual({ shown: false, why: 'no-reading' })
   })
 
   it('a current reading too: its window past its reset keeps its reset time, and the strip reads it as no reading since', () => {
-    const view = usageViewOf(reading(), NOW)
+    const view = usageViewOf(reading())
     expect(view.shown && view.buckets.map((x) => [x.percent, x.resetsAt])).toEqual([[40, PAST], [60, LATER]])
     expect(view.shown && view.buckets.map((x) => usedNow(x, NOW))).toEqual([null, 60])
   })
 
   it('the incident reading: every window past its reset reaches the strip past its reset, so no 0% is drawn for it', () => {
-    const view = usageViewOf(accountBUsage(), INCIDENT_NOW, true)
+    const view = usageViewOf(accountBUsage(), true)
     expect(view.shown).toBe(true)
     if (!view.shown) return
     const byKey = new Map(view.buckets.map((x) => [x.key, x]))
@@ -60,9 +60,9 @@ describe('usageViewOf: a stale reading', () => {
 
   it('a reading that is not ok, or has nothing to draw, is no reading, shown or not', () => {
     for (const shown of [true, false]) {
-      expect(usageViewOf(reading({ status: 'needs-login', stale: true }), NOW, shown)).toEqual({ shown: false, why: 'no-reading' })
-      expect(usageViewOf(reading({ stale: true, buckets: [b({ percent: Number.NaN })] }), NOW, shown)).toEqual({ shown: false, why: 'no-reading' })
-      expect(usageViewOf(null, NOW, shown)).toEqual({ shown: false, why: 'no-reading' })
+      expect(usageViewOf(reading({ status: 'needs-login', stale: true }), shown)).toEqual({ shown: false, why: 'no-reading' })
+      expect(usageViewOf(reading({ stale: true, buckets: [b({ percent: Number.NaN })] }), shown)).toEqual({ shown: false, why: 'no-reading' })
+      expect(usageViewOf(null, shown)).toEqual({ shown: false, why: 'no-reading' })
     }
   })
 })
