@@ -28,7 +28,8 @@ export const SERVICES_CSS = `
   --card-name: color-mix(in srgb, var(--text-primary) 58%, var(--text-secondary));
   --ctl-line: var(--card-line); --ctl-r: 8px;
   --row-lit: color-mix(in srgb, var(--text-primary) 6%, var(--surface-raised));
-  --lamp: var(--text-secondary);
+  /* The frame's own name for the lit colour: --lamp is a registered number (styles.css, the sidebar cards' light), so a colour set on it is dropped and the lit layer below paints nothing. */
+  --svc-lamp: var(--text-secondary);
   /* The panel stands 37 px down (the title bar's group ends at 29, then the 8) and ends 12 px clear of the window's foot, as the design's fit() leaves it: 100vh less 49. The sections scroll in what it leaves: its border and padding (26), the head (38), less the 10 the scroll lies over the foot padding (100vh less 103); never under 160 or over 866, as fit() bounds it. */
   --svc-room: max(160px, min(866px, calc(100vh - 103px)));
   position: absolute; top: calc(100% + 8px); z-index: 50;
@@ -79,15 +80,17 @@ export const SERVICES_CSS = `
   content: ''; position: absolute; inset: -1px; z-index: 0; border: 1px solid transparent; border-radius: inherit; pointer-events: none; opacity: 0;
   transition: opacity var(--svc-light) var(--svc-ease);
   background:
-    linear-gradient(90deg, var(--lamp) 0, var(--lamp) 2.5px, transparent 3.5px) padding-box,
-    radial-gradient(ellipse 56% 135% at 0% 50%, color-mix(in srgb, var(--lamp) 23%, transparent) 0%, color-mix(in srgb, var(--lamp) 10%, transparent) 46%, transparent 100%) padding-box,
+    linear-gradient(90deg, var(--svc-lamp) 0, var(--svc-lamp) 2.5px, transparent 3.5px) padding-box,
+    radial-gradient(ellipse 56% 135% at 0% 50%, color-mix(in srgb, var(--svc-lamp) 23%, transparent) 0%, color-mix(in srgb, var(--svc-lamp) 10%, transparent) 46%, transparent 100%) padding-box,
     linear-gradient(var(--surface-raised), var(--surface-raised)) padding-box,
-    linear-gradient(90deg, color-mix(in srgb, var(--lamp) 95%, var(--border-strong)) 0, color-mix(in srgb, var(--lamp) 42%, var(--border-strong)) 28%, var(--border-strong) 92%) border-box;
+    linear-gradient(90deg, color-mix(in srgb, var(--svc-lamp) 95%, var(--border-strong)) 0, color-mix(in srgb, var(--svc-lamp) 42%, var(--border-strong)) 28%, var(--border-strong) 92%) border-box;
   background-repeat: no-repeat;
   box-shadow: var(--highlight-inset);
 }
 .svc-panel :is(.svc-row, .svc-card)[aria-current="true"]::before { opacity: 1; }
 .svc-panel :is(.svc-row, .svc-card)[aria-current="true"] { --name: var(--text-primary); }
+/* On a lit item the small text uses the secondary colour (the design's rule for .meta). */
+.svc-panel :is(.svc-row, .svc-card)[aria-current="true"] .svc-meta { --text-muted: var(--text-secondary); }
 .svc-panel .svc-row { border-radius: 6px; transition: background-color var(--svc-motion) var(--svc-ease); }
 .svc-panel .svc-row::before { inset: 0; }
 .svc-panel .svc-row:is(:hover, :focus-within, [data-menu-open]) { background-color: var(--row-lit); --name: var(--text-primary); }
@@ -115,6 +118,8 @@ export const SERVICES_CSS = `
 
 .svc-panel .svc-kv { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 6px; padding: 0 10px 8px; }
 .svc-panel .svc-kv-i { display: flex; align-items: baseline; gap: 5px; min-width: 0; height: 16px; white-space: nowrap; }
+/* A long key beside a figure of two digits and a unit (Measured 12s): two of the four cells, so the figure is not cut. */
+.svc-panel .svc-kv-i[data-wide] { grid-column: span 2; }
 .svc-panel .svc-k { flex: none; font-size: 9px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
 .svc-panel .svc-v { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 16px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .svc-panel .svc-v[data-hot] { color: var(--status-warning); }
