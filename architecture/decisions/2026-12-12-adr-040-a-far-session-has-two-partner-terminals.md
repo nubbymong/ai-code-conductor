@@ -92,3 +92,30 @@ nowhere to run.
 - The security surfaces (the second partner id class, the new channel, the
   Re-attach result's place) are listed for the pre-stable ADR-009 round in
   this lane's CONTEXT.d fragment.
+
+## PR 2 (2026-12-12): where a command button runs
+
+Decided with the build of point 8:
+
+- **Absent stays the session's.** A button with no `place` runs where every
+  partner button ran before, so no stored button is rewritten and no version
+  moves: a healthy start writes nothing. A place the app does not know (one a
+  later version saved) fails closed: the button is greyed with Unknown place
+  and never runs.
+- **This computer runs only in this computer's partner.** On a tab on
+  another machine, a This computer press writes to `-partner-here` alone,
+  opening it and bringing it into view first, and types once its shell is up;
+  it never takes the machine's partner's connection gate. On a tab on this
+  computer every button runs in the one partner.
+- **A secret follows the shell, not the button.** A secret may be typed only
+  into a shell on this computer: on a tab on another machine a secret button
+  set to the machine is greyed (this computer only). Main's rule for which
+  spawn carries the secrets is unchanged.
+- **Windows' GUI probe runs where the program will.** For a This computer
+  button the probe and the captured run use the home folder here (point 7's
+  `app:homeDir`), never the session's folder on the machine.
+- **Downgrade.** Going back to 2.1.3-beta.35 runs a This computer button in
+  the machine's partner; the changelog says so.
+
+The surfaces PR 2 adds are listed for the pre-stable ADR-009 round in its
+CONTEXT.d fragment (2026-12-12-b36-command-buttons-pr2.md).
