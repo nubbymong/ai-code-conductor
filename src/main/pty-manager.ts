@@ -94,7 +94,7 @@ import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, 
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, endingRun, isCurrent, isLiveOrStarting, markRestart, openScopes, processEndOf, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, endingRun, isCurrent, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, EXIT_GRACE_MS, holdRunFolder, onQuitGone, releaseLeaseWhenGone } from './sessions/process-gone'
@@ -692,9 +692,6 @@ function noteClaudeFolder(sessionId: string, launchCwd: string): void {
   }
 }
 
-/** Moved to the process's end record (closeWhenGone); this store is dead and goes with the ledger's reader. */
-const windowClosersOnExit = new WeakMap<pty.IPty, () => void>()
-
 /** P3.12 (row 65): the rollout a Codex session's watcher holds (and its
  *  realm's sessions folder), for the GitHub Session Context; null when none. */
 export function codexRolloutForSessionContext(sessionId: string): { path: string; sessionsDir: string } | null {
@@ -913,9 +910,6 @@ function askLaunchFolderHolds(folder: string | undefined, launchFolder: string):
   return folderSpelling(ran) === folderSpelling(launch)
 }
 
-/** Moved to the process's end record (holdRunFolder); this store is dead and goes with the ledger's reader. */
-const agentRunFolders = new Map<pty.IPty, { sessionId: string; folder: string; ended: Promise<void> }>()
-
 /** For ending runs, the same folder however it is spelled: by the real path
  *  when it exists, case-folded where names are (Windows, macOS). Ending one
  *  run too many is the safe side. */
@@ -1083,9 +1077,7 @@ export function codexConversationHeldElsewhere(sessionId: string, uuid: string):
 // true when its process reports its end, and false once the grace passed with
 // no end reported; from then on the run counts as over, as its lease does
 // (lines such a run writes later can be missed). A later kill of the session
-// is the one waited for. Moved to the run (plan S2.5.2); this store is dead and
-// goes with the ledger's reader.
-const endingCodexRuns = new Map<string, Promise<boolean>>()
+// is the one waited for (the session directory's `ending`).
 
 /** P3.6: true when this session has no Codex run still going: none live,
  *  and none killed whose end is awaited (the last one killed reported its
@@ -6757,17 +6749,12 @@ setSessionInputPorts({
 })
 // beta.33 lane S1: the Watchdog's feed of every tab's output (session-output.ts loads no Watchdog).
 setSessionOutputWatchdog((sessionId, data) => { getWatchdogManager()?.feedData(sessionId, data) })
-// Plan S2.5.2: the three stores moved to the processes' end records, answered from the directory under their old names
-// until the ledger's reader names them (its own commit).
-const directoryClosers = { has: (proc: unknown) => processEndOf(proc as pty.IPty)?.closer != null }
-const directoryFolders = { values: () => runFolders().map((end) => ({ sessionId: end.sessionId ?? '' })).values() }
-const directoryEnding = { has: (sessionId: unknown) => typeof sessionId === 'string' && endingRun(sessionId) !== null }
 setLaunchBindingPorts({
   ptySessions: runsById, codexHookFiles, codexHookedLaunches, codexLaunchLeases, takenCodexLeases, codexAskSessions, codexTelemetrySources, indexedRuns, codexGatewayTokens,
   notIndexedSessions, codexContextRollouts, keptCodexConversations, lastCodexHookRollout, claudeTranscripts, claudeFolders, codexFolders,
   noteGatewayToken, dropGatewayToken, forgetCodexHooks, keepCodexConversation, markCodexConversationUncertain, clearCodexDoubtFromHook,
   noteCodexContextRollout, endSessionNotIndexed, noteCodexFolder, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
-  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, windowClosersOnExit: directoryClosers, codexHooksHeard, codexResumedById, codexRefusedHookLogged, agentRunFolders: directoryFolders, uncertainCodexConversations, endingCodexRuns: directoryEnding, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
+  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, codexHooksHeard, codexResumedById, codexRefusedHookLogged, uncertainCodexConversations, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
 /** 2.1.3-beta.19 section 2: what a provider's local launch group is handed
  *  (SessionProvider.localLaunch): its lifecycle core (the launch bindings'),
