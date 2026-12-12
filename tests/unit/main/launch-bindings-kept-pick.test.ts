@@ -152,7 +152,7 @@ function makePorts() {
     noteGatewayToken: () => {},
     dropGatewayToken: () => {},
     markCodexConversationUncertain: () => {},
-    clearCodexDoubtFromHook: () => {},
+    dropConversationDoubt: () => {},
     conversationUncertain: () => false,
     endSessionNotIndexed: () => {},
     savedConfigLoggingOff: () => undefined,

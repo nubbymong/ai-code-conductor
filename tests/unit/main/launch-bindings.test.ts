@@ -129,7 +129,7 @@ function makePorts() {
     noteGatewayToken: (sid: string, codex: boolean) => h.rec('noteGatewayToken')(sid, codex),
     dropGatewayToken: (sid: string) => h.rec('dropGatewayToken')(sid),
     markCodexConversationUncertain: (uuid: string) => h.rec('markCodexConversationUncertain')(uuid),
-    clearCodexDoubtFromHook: (uuid: string) => h.rec('clearCodexDoubtFromHook')(uuid),
+    dropConversationDoubt: (uuid: string) => h.rec('dropConversationDoubt')(uuid),
     conversationUncertain: () => false,
     endSessionNotIndexed: (sid: string, _now: number, opts?: { coversStay?: boolean }) => h.rec('endSessionNotIndexed')(sid, opts?.coversStay === true),
     savedConfigLoggingOff: (_configs: unknown, configId: string | undefined, provider: string) => { h.rec('savedConfigLoggingOff')(configId, provider); return undefined },

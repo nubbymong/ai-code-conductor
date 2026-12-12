@@ -92,7 +92,7 @@ function makePorts() {
     noteGatewayToken: () => {},
     dropGatewayToken: (sid: string) => h.rec('dropGatewayToken')(sid),
     markCodexConversationUncertain: () => {},
-    clearCodexDoubtFromHook: () => {},
+    dropConversationDoubt: () => {},
     conversationUncertain: () => false,
     endSessionNotIndexed: (sid: string) => h.rec('endSessionNotIndexed')(sid),
     savedConfigLoggingOff: () => undefined,
