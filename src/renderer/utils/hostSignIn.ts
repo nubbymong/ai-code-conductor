@@ -147,8 +147,8 @@ export function signInLinkDoor(s: SignInTabFields | null | undefined): SignInLin
  * Open a link a tab's terminal shows, past the terminal's one door
  * (terminalLinks.ts openTerminalLink: https only). A sign-in tab's link goes
  * to main's account door (signInLinkDoor): the CLI's sign-in address of a
- * Claude account opens in that account's own window, on its own partition
- * (planning #550), and any other link in a private window of the default
+ * Claude account opens in that account's own window, on its own partition,
+ * and any other link in a private window of the default
  * browser, so the browser's session for another account cannot take the
  * sign-in. Where main could only open the normal browser, the tab's toast
  * says so with its one short reason. Every other tab's link opens in the

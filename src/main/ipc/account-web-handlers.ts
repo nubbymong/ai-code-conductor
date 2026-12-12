@@ -284,7 +284,7 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
   // Plan 2.1.3-beta.32, L9.3: a link a sign-in tab's terminal shows. The
   // CLI's sign-in address opens in the account's own window (its partition,
   // never another account's). The account must be one this computer holds
-  // before a partition is touched (#439: an unknown id would mint a partition
+  // before a partition is touched (an unknown id would mint a partition
   // nothing owns). The address is never logged: its query carries one-time
   // values and the e-mail. The account's window is the app window's child, as
   // the artifacts window is. The account's own sign-in method goes with it
