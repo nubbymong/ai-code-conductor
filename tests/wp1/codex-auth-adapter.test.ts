@@ -22,6 +22,7 @@ import { parseCodexLoginStatus, createCodexAuthOperations, createCodexOutputReda
 import type { CodexAuthDeps, CodexDiscovery, CodexDiscoveryDeps, CodexCommand, CodexRunOptions, CodexRunResult, CodexRealmFsPort } from '../../src/main/providers/codex'
 import type { RealmUse } from '../../src/shared/providers'
 import type { FolderCheckFs } from '../../src/main/utils/path-validator'
+import { setPrivateWindowSource } from '../../src/main/account-web/private-window-source'
 
 describe('codex login status', () => {
   it('classifies the pinned CLI outputs, on either stream', () => {
@@ -364,6 +365,22 @@ describe('the browser sign-in in a private window (the sign-in guard)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('with no lookup in its deps, the one main registered at start is asked', async () => {
+    const lookup = vi.fn(async () => PRIVATE)
+    setPrivateWindowSource(lookup)
+    try {
+      const w = world(linux(undefined))
+      expect(await w.ops.login(MANAGED, 'browser')).toEqual(SIGNED_IN_ACCOUNT)
+      expect(lookup).toHaveBeenCalledTimes(1)
+      expect(w.runs[1]?.env.BROWSER).toBe('/usr/bin/firefox -private-window')
+    } finally {
+      setPrivateWindowSource(null)
+    }
+    const w = world(linux(undefined))
+    expect(await w.ops.login(MANAGED, 'browser')).toEqual(SIGNED_IN_ACCOUNT)
+    expect(w.runs[1]?.env.BROWSER).toBeUndefined()
   })
 
   it('a system not proven (this world is Windows): the lookup is never asked and `login` has no BROWSER', async () => {

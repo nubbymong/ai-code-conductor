@@ -22,7 +22,8 @@ Decision record: ADR-043.
   (cli-env.ts, Linux) and CLAUDE_SIGN_IN_BROWSER_PROVEN (claude-conformance-lib.mjs, none).
 - Where proven, the Codex browser sign-in here gets the app's own BROWSER (codexLoginBrowserEnv,
   for the login-browser operation alone; the inherited BROWSER still dropped), through a lookup
-  main registers at start (setCodexLoginBrowserSource). A Claude sign-in tab gets none.
+  main registers at start (account-web/private-window-source.ts, a seam with no imports, so the
+  provider package imports nothing of Electron or main). A Claude sign-in tab gets none.
 - A sign-in here that ends as another account than the account's label: the identity refresh keeps
   the label, backs nothing up, and answers otherAccount (account-auth-info.ts signedInAsOther);
   the card reads Other account with Sign in at once (signInProblemOf, wrong-account); the tab says
@@ -47,7 +48,8 @@ Decision record: ADR-043.
   foreign sender, an extra key, a registry id reaching a Claude partition, a non-https link, a
   failed door that loses the click or opens twice.
 - The BROWSER allow-list boundary (providers/codex/cli-env.ts codexLoginBrowserValue and
-  codexLoginBrowserEnv; auth-operations.ts loginBrowserCommand and run): only the app's fixed
+  codexLoginBrowserEnv; auth-operations.ts loginBrowserCommand and run; the lookup's seam,
+  account-web/private-window-source.ts): only the app's fixed
   value, only for the login-browser operation, only on a proven system. Attack: a program path the
   CLI would split or expand (space, colon, percent), a switch off the list, an inherited BROWSER
   surviving, the value reaching another operation, a lookup that never answers.

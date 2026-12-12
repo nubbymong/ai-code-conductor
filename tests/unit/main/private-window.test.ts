@@ -203,3 +203,20 @@ describe('the thin launcher', () => {
     expect(await privateWindowCommandNow({ platform: 'win32', exists: all })).toEqual({ ok: false, reason: PRIVATE_WINDOW_REASONS.notKnown })
   })
 })
+
+// The seam main registers its lookup through, for a sign-in that may not
+// import Electron (private-window-source.ts).
+describe('the private-window lookup seam', () => {
+  it('holds the one lookup main registers, and null clears it', async () => {
+    const { setPrivateWindowSource, privateWindowSource } = await import('../../../src/main/account-web/private-window-source')
+    expect(privateWindowSource()).toBeNull()
+    const fn = async () => ({ program: '/usr/bin/firefox', flag: '-private-window' })
+    setPrivateWindowSource(fn)
+    expect(privateWindowSource()).toBe(fn)
+    setPrivateWindowSource('not a function' as never)
+    expect(privateWindowSource()).toBeNull()
+    setPrivateWindowSource(fn)
+    setPrivateWindowSource(null)
+    expect(privateWindowSource()).toBeNull()
+  })
+})

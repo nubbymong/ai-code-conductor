@@ -54,6 +54,7 @@ import type {
 import { redactSecrets } from '../../hooks/hook-payload-redactor'
 import { redactTokens } from '../../github/security/token-redactor'
 import { isOwnRealPath, realFolderCheckFs } from '../../utils/path-validator'
+import { privateWindowSource, type PrivateWindowProgram } from '../../account-web/private-window-source'
 import type { FolderCheckFs } from '../../utils/path-validator'
 import { parseCodexLoginStatus, classifyCodexVersion } from './cli-contract'
 import {
@@ -111,19 +112,9 @@ export interface CodexAuthDeps {
   locks?: CodexRealmLocks
   /** The sign-in guard: the default browser's private-window program and
    *  switch, for the browser sign-in alone (cli-env.ts codexLoginBrowserEnv
-   *  decides whether it is used). Absent: the one main registered
-   *  (setCodexLoginBrowserSource), else none. */
-  loginBrowser?(): Promise<{ program: string; flag: string } | null>
-}
-
-/** Main's private-window lookup for the browser sign-in (the sign-in guard),
- *  registered once at start (src/main/index.ts), so the provider package
- *  needs no Electron import of its own. */
-let loginBrowserSource: (() => Promise<{ program: string; flag: string } | null>) | null = null
-
-/** Register (or, with null, clear) main's private-window lookup. */
-export function setCodexLoginBrowserSource(source: (() => Promise<{ program: string; flag: string } | null>) | null): void {
-  loginBrowserSource = source
+   *  decides whether it is used). Absent: the lookup main registered at
+   *  start (account-web/private-window-source.ts), else none. */
+  loginBrowser?(): Promise<PrivateWindowProgram | null>
 }
 
 /** How long the browser sign-in waits for the lookup before it starts without it. */
@@ -131,8 +122,8 @@ const LOGIN_BROWSER_LOOKUP_MS = 3_000
 
 /** The private-window command for this browser sign-in, or null: never
  *  throws, never waits past LOGIN_BROWSER_LOOKUP_MS. */
-async function loginBrowserCommand(deps: CodexAuthDeps): Promise<{ program: string; flag: string } | null> {
-  const source = deps.loginBrowser ?? loginBrowserSource
+async function loginBrowserCommand(deps: CodexAuthDeps): Promise<PrivateWindowProgram | null> {
+  const source = deps.loginBrowser ?? privateWindowSource()
   if (!source) return null
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -336,7 +327,7 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
    *  its own once it has answered; from there to the start of the CLI
    *  nothing is awaited here. A check that refused is answered as it is,
    *  and nothing starts. */
-  async function run(r: Ready, exe: CheckedExecutable, op: CodexCliOperation, opts: Omit<CodexRunOptions, 'env'>, browser?: { program: string; flag: string } | null): Promise<CodexRunResult | Refusal> {
+  async function run(r: Ready, exe: CheckedExecutable, op: CodexCliOperation, opts: Omit<CodexRunOptions, 'env'>, browser?: PrivateWindowProgram | null): Promise<CodexRunResult | Refusal> {
     if (!exe.ok) return exe
     try {
       const cmd = codexCommandLine(exe.executable, op, platform, codexShellEnv(r.base, platform))
