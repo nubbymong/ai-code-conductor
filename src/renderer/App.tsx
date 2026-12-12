@@ -91,6 +91,7 @@ import { finishSetup, harnessRun, cliSetupAtStart } from './onboarding/setup-han
 import { bootWhatsNewSurface, lastRunVersionOf } from './onboarding/upgrade-flow'
 import { useAccountProfilesStore } from './stores/accountProfilesStore'
 import { useProviderAccountsStore } from './stores/providerAccountsStore'
+import { useConfigAccountsStore } from './stores/configAccountsStore'
 import { useRegistryStore } from './stores/registryStore'
 import { useSentinelStore } from './stores/sentinelStore'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
@@ -844,6 +845,8 @@ export default function App() {
       // WP2: the provider Accounts snapshot. Its change subscription is
       // armed here once and lives for the renderer's lifetime.
       useProviderAccountsStore.getState().hydrate().catch((err) => console.warn('[provider-accounts] hydrate failed:', err))
+      // 2.1.3-beta.37: each config's last account (main's record), kept current.
+      useConfigAccountsStore.getState().hydrate().catch((err) => console.warn('[config-accounts] hydrate failed:', err))
       useRegistryStore.getState().hydrate().catch((err) => console.warn('[registry] hydrate failed:', err))
       useSentinelStore.getState().hydrate().catch((err) => console.warn('[sentinel] hydrate failed:', err))
 

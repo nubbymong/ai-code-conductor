@@ -210,3 +210,27 @@ export interface SessionAccountEntry {
    *  is matched to its entry. Missing elsewhere. */
   heldId?: string
 }
+
+/** 2.1.3-beta.37 (crash recovery, phase 2): one entry of each saved config's
+ *  record of the account it last ran on (config-accounts.json; the
+ *  ACCOUNTS_CONFIG_ACCOUNTS channel's answer and its push). One per config,
+ *  place and provider. Ids only: no e-mail, no name, no path, no credential. */
+export interface ConfigAccountEntry {
+  /** The saved config's id. */
+  configId: string
+  providerId: ProviderId
+  /** The account it last ran on: a profile id for the provider whose
+   *  accounts are the app's own profiles, a registry account id for the
+   *  others. */
+  accountId: string
+  /** The machine it ran on through the session helper (its device id);
+   *  missing => This computer. */
+  machineId?: string
+}
+
+/** ACCOUNTS_CONFIG_ACCOUNT_FORGET's request: a config's record is let go
+ *  (all its places), for one provider or, with none named, for every one. */
+export interface ForgetConfigAccountRequest {
+  configId: string
+  providerId?: ProviderId
+}

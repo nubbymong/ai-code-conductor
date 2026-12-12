@@ -317,6 +317,11 @@ export interface ElectronAPI {
        *  provider's shared home). Counts only with the providerAccountId it
        *  names; never persisted. Codex only. */
       acknowledgeRealmOnly?: boolean
+      /** 2.1.3-beta.37: `providerAccountId` is the provider default, named
+       *  only for that acknowledgement, so it is not the config's last
+       *  account (ADR-041 decision 8). Main honours it only while that
+       *  account is the provider default in its own registry. */
+      accountFromDefault?: boolean
       /** Resolves `{ started: false }` when main started nothing for this
        *  request: its launch was cancelled or superseded while it was being
        *  prepared. Anything else means the spawn went ahead; P3.6: with

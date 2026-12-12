@@ -18,6 +18,9 @@ const stores = vi.hoisted(() => ({
   entries: [] as unknown[],
   listings: [] as unknown[],
   status: vi.fn(async (): Promise<unknown> => ({ helper: { state: 'ready' }, sessions: [] })),
+  configEntries: [] as unknown[],
+  forgets: [] as unknown[][],
+  hooks: [] as Array<(list: unknown[]) => void>,
 }))
 vi.mock('../../../src/main/account-profiles', () => {
   class ProfilesUnreadableError extends Error {}
@@ -29,6 +32,12 @@ vi.mock('../../../src/main/session-accounts', () => ({
   sessionAccountEntries: () => stores.entries,
   noteThisComputerListing: (s: unknown) => { stores.listings.push(s) },
 }))
+// 2.1.3-beta.37: the config accounts record (its own suite: config-accounts.test.ts).
+vi.mock('../../../src/main/config-accounts', () => ({
+  configAccountEntries: () => stores.configEntries,
+  forgetConfigAccounts: (...a: unknown[]) => { stores.forgets.push(a) },
+  onConfigAccountsChanged: (cb: (list: unknown[]) => void) => { stores.hooks.push(cb); return () => { stores.hooks = stores.hooks.filter((h) => h !== cb) } },
+}))
 vi.mock('../../../src/main/ipc/machines-handlers', () => ({
   MACHINES_STATUS_TIMEOUT_MS: 1000,
   getMachinesSource: () => ({ status: stores.status }),
@@ -36,7 +45,7 @@ vi.mock('../../../src/main/ipc/machines-handlers', () => ({
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
-import { registerAccountsHandlers, throwawayRequestOf, setThrowaway, listThisComputerForRecord, THROWAWAY_INVALID } from '../../../src/main/ipc/accounts-handlers'
+import { registerAccountsHandlers, throwawayRequestOf, setThrowaway, listThisComputerForRecord, forgetConfigAccountRequestOf, THROWAWAY_INVALID } from '../../../src/main/ipc/accounts-handlers'
 import { IPC } from '../../../src/shared/ipc-channels'
 
 const PROFILE = 'profile-a1'
@@ -49,6 +58,8 @@ beforeEach(() => {
   stores.registry.mockClear()
   stores.entries = []
   stores.listings = []
+  stores.configEntries = []
+  stores.forgets = []
   registerAccountsHandlers(() => null)
 })
 
@@ -122,5 +133,61 @@ describe('the three channels', () => {
     stores.status.mockRejectedValueOnce(new Error('no answer'))
     await listThisComputerForRecord()
     expect(stores.listings).toEqual([null])
+  })
+})
+
+describe('2.1.3-beta.37: the config accounts record\'s two channels and its push', () => {
+  const CFG = 'cfgA1'
+
+  it('answer only the app window, and a refused sender forgets nothing', async () => {
+    trust.ok = false
+    expect(await handlers.get(IPC.ACCOUNTS_CONFIG_ACCOUNTS)!({})).toMatchObject({ ok: false, code: 'untrusted-sender' })
+    expect(await handlers.get(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET)!({}, { configId: CFG })).toMatchObject({ ok: false, code: 'untrusted-sender' })
+    expect(stores.forgets).toEqual([])
+  })
+
+  it('the list answers the record as it is', async () => {
+    stores.configEntries = [{ configId: CFG, providerId: 'claude', accountId: PROFILE }]
+    expect(await handlers.get(IPC.ACCOUNTS_CONFIG_ACCOUNTS)!({})).toEqual([{ configId: CFG, providerId: 'claude', accountId: PROFILE }])
+  })
+
+  it('the forget lets a config go, for one provider or for every one', async () => {
+    const forget = handlers.get(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET)!
+    expect(await forget({}, { configId: CFG })).toBe(true)
+    expect(await forget({}, { configId: CFG, providerId: 'claude' })).toBe(true)
+    expect(stores.forgets).toEqual([[CFG, undefined], [CFG, 'claude']])
+  })
+
+  it.each([
+    ['no request', undefined],
+    ['a list', [CFG]],
+    ['a config id with a path in it', { configId: '../x' }],
+    ['a config id past 64', { configId: 'a'.repeat(65) }],
+    ['a config id that is not a string', { configId: 7 }],
+    ['a provider it does not know', { configId: CFG, providerId: 'other' }],
+    ['a key it does not take', { configId: CFG, accountId: PROFILE }],
+  ])('the forget refuses %s, letting nothing go', async (_what, req) => {
+    expect(forgetConfigAccountRequestOf(req)).toBeNull()
+    expect(await handlers.get(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET)!({}, req)).toBe(false)
+    expect(stores.forgets).toEqual([])
+  })
+
+  it('the push sends the list to the window on a change, once however often the handlers are registered', () => {
+    const sent: Array<[string, unknown]> = []
+    let destroyed = false
+    const win = { isDestroyed: () => destroyed, webContents: { send: (ch: string, d: unknown) => { sent.push([ch, d]) } } }
+    stores.hooks = []
+    registerAccountsHandlers(() => win as never)
+    registerAccountsHandlers(() => win as never)
+    expect(stores.hooks).toHaveLength(1)
+    const list = [{ configId: CFG, providerId: 'claude', accountId: PROFILE }]
+    stores.hooks[0](list)
+    expect(sent).toEqual([[IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED, list]])
+    destroyed = true
+    stores.hooks[0](list)
+    expect(sent).toHaveLength(1)
+    stores.hooks = []
+    registerAccountsHandlers(() => null)
+    expect(() => stores.hooks[0](list)).not.toThrow()
   })
 })

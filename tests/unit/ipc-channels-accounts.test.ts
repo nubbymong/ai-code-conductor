@@ -9,7 +9,7 @@ import { IPC } from '../../src/shared/ipc-channels'
 import { THROWAWAY_DATE_RE } from '../../src/shared/account-types'
 
 const ROOT = resolve(__dirname, '../..')
-const ACCOUNTS_KEYS = ['ACCOUNTS_USAGE_HISTORY', 'ACCOUNTS_SET_THROWAWAY', 'ACCOUNTS_SESSIONS'] as const
+const ACCOUNTS_KEYS = ['ACCOUNTS_USAGE_HISTORY', 'ACCOUNTS_SET_THROWAWAY', 'ACCOUNTS_SESSIONS', 'ACCOUNTS_CONFIG_ACCOUNTS', 'ACCOUNTS_CONFIG_ACCOUNT_FORGET'] as const
 type ChannelKey = keyof typeof IPC
 
 const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -47,6 +47,18 @@ describe('the Accounts dashboard channels (beta.31 contract)', () => {
     expect(IPC.ACCOUNTS_USAGE_HISTORY).toBe('accounts:usage-history')
     expect(IPC.ACCOUNTS_SET_THROWAWAY).toBe('accounts:set-throwaway')
     expect(IPC.ACCOUNTS_SESSIONS).toBe('accounts:sessions')
+    // 2.1.3-beta.37: each saved config's record of the account it last ran on.
+    expect(IPC.ACCOUNTS_CONFIG_ACCOUNTS).toBe('accounts:config-accounts')
+    expect(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET).toBe('accounts:config-account-forget')
+    expect(IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED).toBe('accounts:config-accounts-changed')
+  })
+
+  it("2.1.3-beta.37: the record's push is sent by main and only listened to by the preload", () => {
+    const preload = readFileSync(join(ROOT, 'src/preload/index.ts'), 'utf8')
+    const main = sources(join(ROOT, 'src/main')).map((f) => readFileSync(f, 'utf8')).join('\n')
+    expect(main).toMatch(/\.send\(\s*IPC\.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED\b/)
+    expect(preload).toMatch(/onChannel\(\s*IPC\.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED\b/)
+    expect(preload).not.toMatch(/(?:invoke|send)\(\s*IPC\.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED\b/)
   })
 
   it("the usage history is its own channel; the token tracker's usage:history is gone with the tracker (2.1.3-beta.34)", () => {

@@ -250,6 +250,9 @@ export interface LaunchAccountPlan {
    *  acknowledgement is not known: the launch asks anyway (main still
    *  validates the account). */
   unknown?: boolean
+  /** `accountId` is the provider default, named only to carry its
+   *  acknowledgement: the session is bound to no account. */
+  fromDefault?: true
 }
 
 /**
@@ -258,8 +261,9 @@ export interface LaunchAccountPlan {
  * UNLESS that default needs an acknowledgement: an acknowledgement counts
  * only with the id it names, so the launch then names the default it is
  * asking about -- never a flag that would consent to whatever the default
- * becomes later. With no account list at all, a bound session asks rather
- * than assume its account needs nothing.
+ * becomes later -- and says it is the default's (`fromDefault`), so that
+ * start is never taken for a choice of that account. With no account list at
+ * all, a bound session asks rather than assume its account needs nothing.
  */
 export function resolveLaunchAccount(snapshot: AccountsSnapshot | null, providerId: ProviderId, boundId: string | undefined): LaunchAccountPlan {
   if (boundId) {
@@ -268,7 +272,7 @@ export function resolveLaunchAccount(snapshot: AccountsSnapshot | null, provider
     return { accountId: boundId, needsAck: !!account && launchNeedsAcknowledgement(account), account }
   }
   const def = snapshot?.accounts.find((a) => a.providerId === providerId && a.lifecycle === 'active' && a.isProviderDefault)
-  if (def && launchNeedsAcknowledgement(def)) return { accountId: def.id, needsAck: true, account: def }
+  if (def && launchNeedsAcknowledgement(def)) return { accountId: def.id, needsAck: true, account: def, fromDefault: true }
   return { needsAck: false }
 }
 
@@ -276,6 +280,11 @@ export function resolveLaunchAccount(snapshot: AccountsSnapshot | null, provider
 export interface LaunchAccountFields {
   providerAccountId?: string
   acknowledgeRealmOnly?: true
+  /** 2.1.3-beta.37 (ADR-041 decision 8): `providerAccountId` is the provider
+   *  default, named only for the acknowledgement. No choice was made, so
+   *  main's record of the config's last account leaves the start out and the
+   *  config goes on following the default. */
+  accountFromDefault?: true
 }
 
 /** What the per-launch confirm asks about. */
@@ -299,7 +308,9 @@ export type LaunchStep =
  * launch, for exactly `plan.accountId` (the caller has used the grant up).
  */
 export function launchStep(snapshot: AccountsSnapshot | null, plan: LaunchAccountPlan, granted: boolean): LaunchStep {
-  const named: LaunchAccountFields = plan.accountId ? { providerAccountId: plan.accountId } : {}
+  const named: LaunchAccountFields = plan.accountId
+    ? { providerAccountId: plan.accountId, ...(plan.fromDefault ? { accountFromDefault: true as const } : {}) }
+    : {}
   if (!plan.needsAck || !plan.accountId) return { kind: 'spawn', fields: named }
   const acknowledged: LaunchAccountFields = { ...named, acknowledgeRealmOnly: true }
   if (granted) return { kind: 'spawn', fields: acknowledged }

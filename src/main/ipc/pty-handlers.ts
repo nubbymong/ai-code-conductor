@@ -79,6 +79,7 @@ import {
 import { startSshProgramLookup } from '../ssh-program'
 import { dropResumeAtFreshStart } from '../fresh-conversation'
 import { forgetLocalClaudeCarry } from '../sessions/local-journal-carries'
+import { noteConfigLaunch } from '../config-accounts'
 
 /** SSH options as received from the renderer (no passwords — only configId) */
 interface RendererSSHOptions {
@@ -648,6 +649,15 @@ export const spawnOptionsSchema = z.object({
   // This launch's acknowledgement that it may use an unverified sign-in
   // (design 5.5). Per launch; Codex only.
   acknowledgeRealmOnly: z.boolean().optional(),
+  // 2.1.3-beta.37 (ADR-041 decision 8): `providerAccountId` is the provider
+  // default, named only to carry this launch's acknowledgement (the renderer's
+  // resolveLaunchAccount). A strict boolean; only `true` counts, and only
+  // while main's own registry names that account the provider default
+  // (isProviderDefaultAccount). Registry-provider sessions only, refused on any
+  // other as the account and the acknowledgement are. Its one effect: the
+  // config accounts record leaves that account out. It changes nothing of the
+  // launch.
+  accountFromDefault: z.boolean().optional(),
 }).superRefine((opts, ctx) => {
   if (opts?.provider === 'codex' && !opts.codexOptions) {
     ctx.addIssue({
@@ -668,11 +678,14 @@ export const spawnOptionsSchema = z.object({
     const problem = claudeExtraArgsProblem(opts.extraArgs, { host })
     if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: `extraArgs are refused: ${problem}`, path: ['extraArgs'] })
   }
-  if (opts && opts.provider !== 'codex' && (opts.providerAccountId !== undefined || opts.acknowledgeRealmOnly !== undefined)) {
+  // Review round 3 (NIT 2, fixed in round 4): the marker rides with the two
+  // fields it qualifies, so it is refused with them.
+  const registryOnly = opts ? (['providerAccountId', 'acknowledgeRealmOnly', 'accountFromDefault'] as const).find((k) => opts[k] !== undefined) : undefined
+  if (opts && opts.provider !== 'codex' && registryOnly) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message: 'providerAccountId and acknowledgeRealmOnly are for Codex sessions only',
-      path: ['providerAccountId'],
+      message: 'providerAccountId, acknowledgeRealmOnly and accountFromDefault are for Codex sessions only',
+      path: [registryOnly],
     })
   }
 }).optional()
@@ -893,6 +906,20 @@ function codexAccountOwnership(service: AccountsService, accountId: string): 'co
     return account ? (account.external ? 'external-default' : 'conductor-managed') : undefined
   } catch {
     return undefined
+  }
+}
+
+/** 2.1.3-beta.37 (ADR-041 decision 8, review round 4): whether `accountId` is
+ *  the provider's default account as MAIN's own registry has it: the account
+ *  chooseSessionAccount (shared/providers/registry.ts) names for a start that
+ *  names none, so active and marked default. The renderer's marker
+ *  (accountFromDefault) is honoured only on this answer, never on its own
+ *  word. Never throws: an answer main cannot read is no. */
+function isProviderDefaultAccount(service: AccountsService | null, providerId: string, accountId: string): boolean {
+  try {
+    return service !== null && service.snapshot().accounts.some((a) => a.id === accountId && a.providerId === providerId && a.lifecycle === 'active' && a.isProviderDefault)
+  } catch {
+    return false
   }
 }
 
@@ -1205,6 +1232,9 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     }
     providerAccountId?: string
     acknowledgeRealmOnly?: boolean
+    /** The account named is the provider default's, for its acknowledgement
+     *  only (spawnOptionsSchema.accountFromDefault). */
+    accountFromDefault?: boolean
     /** Main-process only (see MAIN_INTERNAL_SPAWN_FIELDS): deleted from what
      *  the renderer sent and built below from the accounts service. */
     codexLaunch?: CodexLaunch
@@ -1919,6 +1949,28 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // spawn's own ticket is settled; a spawn refused or thrown before here
       // changes nothing the gate holds.
       settleConfigLaunch(configClaim.ticket)
+      // 2.1.3-beta.37 (crash recovery, phase 2): a start on This computer of
+      // a config, on an account it names, is that config's last account here
+      // (config-accounts.ts); a Switch account's restart is one such start. A
+      // restored tab's first start only fills an empty entry, unless it names
+      // another account than its saved tab did (picked at the restore). Read
+      // only: the launch itself is not changed, and the record never stops
+      // it. A terminal only tab, Ask Conductor and an SSH start note nothing
+      // here (a start through the session helper notes its own there). A
+      // registry account named only as the provider default, to carry its
+      // acknowledgement (accountFromDefault), is no choice: it is left out, so
+      // the config goes on following the default (ADR-041 decision 8). Main
+      // honours that marker only when the account is the provider default as
+      // main's own registry has it; any other marked start is noted as the
+      // choice it is.
+      if (!options?.ssh && options?.shellOnly !== true && options?.isAsk !== true && options?.configId && !isPartnerPtyId(sessionId)) {
+        try {
+          const fromDefault = options.accountFromDefault === true && options.providerAccountId !== undefined && launchProvider !== null
+            && isProviderDefaultAccount(getAccountsService(), launchProvider, options.providerAccountId)
+          const chosenAccount = fromDefault ? undefined : options.providerAccountId
+          noteConfigLaunch({ configId: options.configId, providerId: launchProvider, profileId: options.profileId, providerAccountId: chosenAccount, seedOnly: restoredStart, sessionId })
+        } catch { /* a launch is never stopped by the record */ }
+      }
       // P3.8 round 3 (PB1): the permissions preset this run launched with,
       // main's record of what it started, so the renderer's pill compares a
       // choice for the next start with what is running.

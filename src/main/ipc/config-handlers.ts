@@ -16,8 +16,11 @@ export interface ConfigHandlerHooks {
   onSettingsSaved?: () => void
   /** P3.12 round 1 (V1): fired after the 'configs' list persists, so a
    *  config's own logging switch turned off stops indexing its running
-   *  session at once. */
-  onConfigsSaved?: () => void
+   *  session at once. 2.1.3-beta.37 (crash recovery, phase 2): handed the
+   *  list just saved (already checked by isValidConfigsPayload), so the
+   *  config accounts record lets a removed config's entries go with no read
+   *  of configs.json. */
+  onConfigsSaved?: (configs: unknown[]) => void
 }
 
 export function registerConfigHandlers(hooks: ConfigHandlerHooks = {}): void {
@@ -81,7 +84,7 @@ export function registerConfigHandlers(hooks: ConfigHandlerHooks = {}): void {
       try { refreshTokenomicsConfigs() } catch { /* non-fatal */ }
     }
     if (result && key === 'configs') {
-      try { hooks.onConfigsSaved?.() } catch { /* non-fatal */ }
+      try { hooks.onConfigsSaved?.(data as unknown[]) } catch { /* non-fatal */ }
     }
     if (result && key === 'settings') {
       try { hooks.onSettingsSaved?.() } catch { /* non-fatal */ }

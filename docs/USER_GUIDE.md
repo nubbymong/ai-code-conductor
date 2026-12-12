@@ -739,8 +739,9 @@ Claude and Codex.
   and **Not now**. It signs nothing out. When a session on that sign-in
   next starts, its confirmation marks the account retiring, and its
   **More** menu has **Use another account**, which opens **Switch Account**
-  for that tab. A saved config keeps the account it names until you change
-  it. To keep a restored tab's conversation, choose **Start**, then use
+  for that tab. A saved config starts on the account it last ran on, so once
+  a session of it has moved off the sign-in, its next start stays off it
+  too. To keep a restored tab's conversation, choose **Start**, then use
   **Switch account** on the running session, which carries the
   conversation over. Do that before archiving the sign-in.
 - Because CCC did not create it, its details read **Confirm each launch** and

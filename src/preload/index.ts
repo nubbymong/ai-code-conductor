@@ -184,6 +184,13 @@ export interface ElectronAPI {
     /** The app's own record of the sessions it started and the account each
      *  runs on, kept after a tab closes. Ids and titles only. */
     sessions: () => Promise<import('../shared/account-types').SessionAccountEntry[]>
+    /** 2.1.3-beta.37: each saved config's record of the account it last ran
+     *  on. Ids only. */
+    configAccounts: () => Promise<import('../shared/account-types').ConfigAccountEntry[]>
+    /** Let a config's record go (the config dialog's edit of its account). */
+    forgetConfigAccount: (req: import('../shared/account-types').ForgetConfigAccountRequest) => Promise<boolean>
+    /** The record after each change. */
+    onConfigAccountsChanged: (cb: (list: import('../shared/account-types').ConfigAccountEntry[]) => void) => () => void
   }
   window: {
     minimize: () => void
@@ -291,6 +298,11 @@ export interface ElectronAPI {
       providerAccountId?: string
       /** WP2: THIS launch's acknowledgement of an unverified sign-in. */
       acknowledgeRealmOnly?: boolean
+      /** 2.1.3-beta.37: `providerAccountId` is the provider default, named
+       *  only for that acknowledgement, so it is not the config's last
+       *  account (ADR-041 decision 8). Main honours it only while that
+       *  account is the provider default in its own registry. */
+      accountFromDefault?: boolean
     }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string; withoutAppTools?: boolean } | void>
     write: (sessionId: string, data: string) => void
     /** #333: a command bar prompt button's text for the agent in the main
@@ -1219,6 +1231,9 @@ const electronAPI: ElectronAPI = {
     usageHistory: () => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_HISTORY),
     setThrowaway: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_SET_THROWAWAY, req),
     sessions: () => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS),
+    configAccounts: () => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNTS),
+    forgetConfigAccount: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET, req),
+    onConfigAccountsChanged: (cb) => onChannel(IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED, cb),
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),

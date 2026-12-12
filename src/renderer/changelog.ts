@@ -48,6 +48,9 @@ export const changelog: ChangelogEntry[] = [
     changes: [
       { type: 'feature', description: 'Compact view, in the command bar\'s right-click menu, draws each command button as its symbol alone, in a square the size of Announce, so more buttons fit on the row before N more. Point at a button for its name. A button that sends to every open session, carries a secret or runs on This computer keeps that mark in a corner, and Announce keeps its own colour and its place first. The choice is kept between runs.' },
       { type: 'fix', description: 'A change to the terminal font, Font Size or Line Height in Settings now reaches the terminals already open, not only the ones opened after it. Each keeps its scrollback and its cursor, and a terminal on a tab not on screen takes the new size when it is shown.' },
+      { type: 'fix', description: 'A saved config starts on the account it last ran on, on This computer and on each machine through the session helper, so a start after Don\'t open or after a crash, and after Switch account, no longer goes back to the config\'s first account or the primary. Each config keeps its own, and a restored tab keeps the account it was saved on.' },
+      { type: 'improvement', description: 'Editing a Codex config shows the account it last ran on. Pick another account there and the config starts on that one next time.' },
+      { type: 'improvement', description: 'Deleting an account, or archiving a Codex account, takes it off every config, so nothing starts on it again. An account only made inactive is kept: a config goes back to it once it is active again.' },
     ],
   },
   {
