@@ -213,6 +213,53 @@ describe('the two writes of a /login (the sign-in guard)', () => {
     expect(onDone).toHaveBeenCalledTimes(1)
   })
 
+  it('a settled stamp whose identity is older than its credentials waits for the identity write', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    // The credentials are written and settle; the identity write has not landed.
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true, identityBehind: true })
+    await tick(); await tick(); await tick()
+    expect(session()?.needsLogin).toBe(true)
+    expect(onDone).not.toHaveBeenCalled()
+    // It lands: another account.
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'other@corp.com', configDir: '/p/work', otherAccount: true })
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true, identityBehind: false })
+    await tick()
+    expect(session()?.needsLogin).toBe(true)
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('an identity that never moves is judged as it reads after a few polls, so a sign-in is never stuck', async () => {
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    const onDone = vi.fn()
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }, onDone); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick()
+    credentialStampMock.mockResolvedValue({ ok: true, stamp: '200:61', signedIn: true, identityBehind: true })
+    await tick(); await tick(); await tick(); await tick()
+    expect(session()?.needsLogin).toBe(true)
+    await tick()
+    expect(session()?.needsLogin).toBe(false)
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('one poll at a time: a slow answer is not asked again over itself', async () => {
+    let answer: (v: unknown) => void = () => {}
+    refreshIdentityMock.mockImplementation(() => new Promise((r) => { answer = r }))
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    await tick(); await tick(); await tick()
+    expect(refreshIdentityMock).toHaveBeenCalledTimes(1)
+    await act(async () => { answer({ ok: true, email: 'work@corp.com', configDir: '/p/work' }); for (let i = 0; i < 10; i++) await Promise.resolve() })
+    refreshIdentityMock.mockResolvedValue({ ok: true, email: 'work@corp.com', configDir: '/p/work' })
+    await tick()
+    expect(refreshIdentityMock).toHaveBeenCalledTimes(2)
+  })
+
   it('after Other account, a stamp that cannot be read does not say it again', async () => {
     const { result, unmount: u } = renderHook(() => useReauthAccount())
     unmount = u

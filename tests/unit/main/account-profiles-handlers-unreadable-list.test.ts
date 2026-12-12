@@ -10,6 +10,7 @@
 // claude.ai sign-in was cleared and the account kept. Everything below the
 // handlers is a fake: nothing is read or written, and nothing is started.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import fs from 'node:fs'
 import { IPC } from '../../../src/shared/ipc-channels'
 import type { AccountProfile } from '../../../src/shared/account-types'
 
@@ -145,6 +146,27 @@ describe('the identity refresh after a sign-in as another account', () => {
     expect(h.warn).toHaveLength(1)
     expect(h.warn[0]).toContain('work')
     expect(h.warn[0]).not.toContain('@')
+  })
+
+  it('mid-/login (the identity older than the credentials): nothing is backed up, and the stamp says so', () => {
+    h.store = [{ id: 'work', name: 'Work', accountEmail: 'me@example.com', createdAt: 1 }]
+    const stat = vi.spyOn(fs, 'statSync').mockImplementation(((p: string) => ({ mtimeMs: String(p).endsWith('.credentials.json') ? 2_000 : 1_000 })) as never)
+    try {
+      expect(invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })).toEqual({ ok: true, email: 'me@example.com', configDir: '/profiles/work' })
+      expect(h.backups).toEqual([])
+      expect(invoke(IPC.ACCOUNT_PROFILES_CREDENTIAL_STAMP, { id: 'work' })).toMatchObject({ ok: true, identityBehind: true })
+    } finally {
+      stat.mockRestore()
+    }
+    // The identity write lands: backed up as before.
+    const after = vi.spyOn(fs, 'statSync').mockImplementation(((p: string) => ({ mtimeMs: String(p).endsWith('.credentials.json') ? 2_000 : 2_500 })) as never)
+    try {
+      invoke(IPC.ACCOUNT_PROFILES_REFRESH_IDENTITY, { id: 'work' })
+      expect(h.backups).toEqual(['work'])
+      expect(invoke(IPC.ACCOUNT_PROFILES_CREDENTIAL_STAMP, { id: 'work' })).toMatchObject({ ok: true, identityBehind: false })
+    } finally {
+      after.mockRestore()
+    }
   })
 
   it('the same account (any case): saved and backed up as before', () => {

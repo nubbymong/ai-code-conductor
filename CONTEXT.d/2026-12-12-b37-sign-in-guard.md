@@ -74,3 +74,15 @@ Decision record: ADR-043.
 - Kept as decided: a labelled account signed in again as another address keeps its label (no
   relabel by sign-in; Remove and add again to change it); every link in a sign-in tab goes
   through the door; the Linux default-browser lookup is Electron's own call.
+
+### Review round 2 (the same reviewer, on round 1's fixes)
+
+- Fixed: the identity refresh backs nothing up while the identity file is older than the
+  credentials (mid-/login: another account's token beside this account's email), and the
+  credential stamp says so (identityBehind, optional); the re-auth poll waits up to three polls
+  for the identity write before it judges, so a slow profile fetch is not read as the old
+  account, and a sign-in is never stuck. One poll runs at a time.
+- Left as it was (outside this lane's files, before this lane): the canonical backup's own email
+  guard reads the list leniently, so a list that cannot be read lets any identity through at the
+  other callers (the rotation follower, the exit-time backup, the session start). For the
+  pre-stable round.

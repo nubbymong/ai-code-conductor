@@ -20,6 +20,9 @@ import { OTHER_ACCOUNT_WORD } from '../components/accounts/words'
 // the credentials too and so completes the poll (nubbymong/aicc_planning#444).
 const POLL_MS = 4000
 const MAX_ATTEMPTS = 300 // ~20 min backstop; the session-gone check is the real bound
+/** How many polls a settled sign-in waits for its identity write (main's
+ *  identityBehind) before it is judged as it reads (the sign-in guard). */
+const IDENTITY_WAIT_POLLS = 3
 
 function pollForReauth(profileId: string, sessionId: string, onDone: () => void): void {
   let attempts = 0
@@ -40,8 +43,19 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
   // changed stamp is judged only once it has held for a whole poll (`seen`
   // is the stamp the poll before read), so the identity read beside it is
   // the finished sign-in's, never the old account's beside new credentials.
+  // A settled stamp whose identity is still older than its credentials
+  // (main's identityBehind) waits for the identity write, at most
+  // IDENTITY_WAIT_POLLS polls, then is judged as it reads. One tick runs at
+  // a time (`busy`), so "a poll later" is never two reads at once.
   let seen: string | null | undefined
+  let behindPolls = 0
+  let busy = false
   const timer = setInterval(async () => {
+    if (busy) return
+    busy = true
+    try { await tick() } finally { busy = false }
+  }, POLL_MS)
+  async function tick(): Promise<void> {
     attempts++
     const exists = useSessionStore.getState().sessions.some((s) => s.id === sessionId)
     if (!exists) { clearInterval(timer); return } // session closed -> stop
@@ -58,6 +72,8 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
         const settled = !!now && now.stamp !== null && now.stamp === seen
         seen = now ? now.stamp : null
         pending = !now || !now.signedIn || baseline === undefined || now.stamp === baseline || !settled
+        if (!pending && now?.identityBehind === true && behindPolls < IDENTITY_WAIT_POLLS) { behindPolls++; pending = true }
+        if (!settled) behindPolls = 0
       }
       // The sign-in ended as another account than this one. Main kept the
       // account's label, so its card reads Other account with Sign in once it
@@ -81,7 +97,7 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
       }
     } catch { /* transient; keep polling */ }
     if (attempts >= MAX_ATTEMPTS) clearInterval(timer)
-  }, POLL_MS)
+  }
 }
 
 /**

@@ -151,7 +151,9 @@ export interface ElectronAPI {
      *  account's label; the label is kept (the sign-in guard). */
     refreshIdentity: (id: string) => Promise<{ ok: boolean; email: string | null; configDir?: string; otherAccount?: true }>
     /** Credential generation (stat stamp + signed-in), never token contents. */
-    credentialStamp: (id: string) => Promise<{ ok: boolean; stamp: string | null; signedIn: boolean }>
+    /** `identityBehind`: the identity file is older than the credentials
+     *  (mid-/login, or after a token renewal; the sign-in guard). */
+    credentialStamp: (id: string) => Promise<{ ok: boolean; stamp: string | null; signedIn: boolean; identityBehind?: boolean }>
     /** Per-profile credential state: forced-login countdown + identity cross-check.
      *  `quiet`: the duplicate warning is not logged again (a re-read). */
     authInfo: (opts?: { quiet?: boolean }) => Promise<import('../shared/account-auth').ProfileAuthInfo[]>

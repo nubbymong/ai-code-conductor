@@ -1,4 +1,6 @@
 // src/main/ipc/account-profiles-handlers.ts
+import fs from 'node:fs'
+import path from 'node:path'
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { IPC } from '../../shared/ipc-channels'
 import { ipcStreamEnd } from '../../shared/ipc-stream'
@@ -35,6 +37,27 @@ function profilesForEdit(): AccountProfile[] {
   const all = readProfilesStrict()
   if (all === null) throw new ProfilesUnreadableError()
   return all.filter((x) => isValidProfileId(x?.id))
+}
+
+/**
+ * The sign-in guard (owner, 12 Dec 2026): is the account's identity
+ * (.claude.json, the email every check reads) older than its credentials?
+ * Claude Code's /login writes the credentials first and the identity a moment
+ * later, after it has read the new account's profile; between the two writes
+ * the home holds the new account's token beside the old account's email, the
+ * one state an email check cannot see through. Also true after a token
+ * renewal, which writes the credentials alone. Stat only; false when either
+ * file cannot be read.
+ */
+function identityBehindCredentials(id: string): boolean {
+  try {
+    const home = getProfileConfigDir(id)
+    const identity = fs.statSync(path.join(home, '.claude.json')).mtimeMs
+    const credentials = fs.statSync(path.join(home, '.claude', '.credentials.json')).mtimeMs
+    return credentials > identity
+  } catch {
+    return false
+  }
 }
 
 /** Runs an account edit the user asked for. A list that did not read, at the
@@ -360,8 +383,11 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
         saved = false
       }
       // Ensure a canonical backup exists now (not just after the next restart),
-      // so a later capture/restore always has a source to restore from.
-      backupProfileHomeToCanonical(p.id)
+      // so a later capture/restore always has a source to restore from. Not
+      // while the identity is older than the credentials (the sign-in guard):
+      // mid-/login that is another account's token beside this account's
+      // email, which the backup's email check would let through.
+      if (!identityBehindCredentials(p.id)) backupProfileHomeToCanonical(p.id)
     }
     return { ok: true, email: saved ? email : null, configDir: getProfileConfigDir(p.id) }
   })
@@ -372,7 +398,9 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
   // token contents never cross the bridge.
   handle(IPC.ACCOUNT_PROFILES_CREDENTIAL_STAMP, (_e, p: { id: string }) => {
     if (!p || !isValidProfileId(p.id)) return { ok: false, stamp: null, signedIn: false }
-    return { ok: true, ...readProfileCredentialStamp(p.id) }
+    // identityBehind (the sign-in guard): the identity is older than the
+    // credentials, so the poll waits a little for /login's second write.
+    return { ok: true, ...readProfileCredentialStamp(p.id), identityBehind: identityBehindCredentials(p.id) }
   })
   handle(IPC.ACCOUNT_PROFILES_CREATE, (_e, p: { name?: string }) => createProfile(p?.name))
   handle(IPC.ACCOUNT_PROFILES_CAPTURE_DETECTED, (_e, p: { sessionId: string; name?: string }) => {

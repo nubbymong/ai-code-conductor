@@ -69,8 +69,11 @@ shown.
 - A labelled account cannot be relabelled by signing it in as another
   address; Remove and add again does that.
 - The re-auth poll judges a new credential stamp once it has held for a
-  whole poll, because Claude Code writes the credentials and the identity
-  as two writes: completion takes up to one poll longer.
+  whole poll, and while the identity file is still older than the
+  credentials it waits up to three more polls for it, because Claude Code
+  writes the credentials and the identity as two writes. Nothing is backed
+  up from the identity refresh in that gap. Completion takes a poll or a few
+  longer.
 - Nothing signs anyone out, ends a session or refuses a launch: an account
   signed in as another stays usable for whatever it is signed in as, and its
   card says so. A running non-shell Claude session on such a home still
