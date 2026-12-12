@@ -21,6 +21,7 @@ import * as nodeOs from 'node:os'
 import * as path from 'node:path'
 import type { AccountProfile } from '../../src/shared/account-types'
 import type { UsageBucket, CreditsInfo } from '../../src/shared/usage-types'
+import { B_OWN_WEEKLY_RESETS, FRAME_AT, foreignFrameBuckets } from './fixtures/past-reset-reading'
 
 const h = vi.hoisted(() => ({
   root: '',
@@ -37,6 +38,8 @@ const h = vi.hoisted(() => ({
   remote: new Map<string, string>(),
   usageStatus: 200,
   requests: 0,
+  /** The log's info lines. */
+  logs: [] as string[],
 }))
 
 vi.mock('../../src/main/account-profiles', () => ({
@@ -66,7 +69,7 @@ vi.mock('../../src/main/usage/usage-snapshots', async (importOriginal) => {
     saveSnapshots: (m: Map<string, unknown>) => { const o = JSON.parse(JSON.stringify(Object.fromEntries(m))); h.saves.push(o); h.disk = o; return true },
   }
 })
-vi.mock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {} }))
+vi.mock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: (m: string) => { h.logs.push(m) } }))
 vi.mock('https', () => {
   const request = (_opts: unknown, cb: (res: unknown) => void) => {
     h.requests++
@@ -131,6 +134,7 @@ beforeEach(() => {
   h.remote.clear()
   h.usageStatus = 200
   h.requests = 0
+  h.logs.length = 0
   setClaudeAccountDataAllowed(() => true)
   setLiveUsageTranscriptProfile((t) => /^\/profiles\/([^/]+)\//.exec(t)?.[1])
   setLiveUsageSessionReports(null)
@@ -306,5 +310,86 @@ describe('a helper tab that ends and starts again with the same id (#509 recheck
     expect(r).toMatchObject({ inSession: true, sessionReading: false })
     // The earlier reading is still the account's last reading, with its time.
     expect(percents(r.buckets)).toEqual(['session:=41'])
+  })
+})
+
+// F1.1 (owner, 12 Dec 2026): a helper tab's frame whose 5h or weekly window
+// cannot be the account's is refused whole. One account has one reset per
+// live window: when the frame and the account's held reading both carry a
+// window with its reset still ahead, and the two resets are more than 5
+// minutes apart, the frame is another account's (a tab's first frames after
+// its CLI signed in as another account), and nothing of it is filed.
+describe('a helper tab\'s frame that names another account\'s windows is refused whole (F1.1)', () => {
+  const at = (iso: string) => Date.parse(iso)
+  const win = (key: 'session:' | 'weekly_all:', percent: number, resetsAt: string): UsageBucket =>
+    key === 'session:' ? five(percent, { resetsAt }) : { ...week(percent), resetsAt }
+  const known = () => lastKnown().map((b) => `${b.key}=${b.percent}@${b.resetsAt}`)
+  const lastKnown = () => usage.lastKnownUsage().find((u) => u.profileId === P)?.buckets ?? []
+
+  it('the incident: the account held its own week (resetting 13 Dec); a frame with a week resetting 12 Dec is not filed, and the held reading stays', () => {
+    const heldAt = at('2026-12-08T07:49:28.445Z')
+    h.disk = { [P]: { buckets: [win('weekly_all:', 40, B_OWN_WEEKLY_RESETS), model(66)], fetchedAt: heldAt } }
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+    expect(known()).toEqual([`weekly_all:=40@${B_OWN_WEEKLY_RESETS}`, 'weekly:Fable=66@'])
+    expect(usage.lastKnownUsage().find((u) => u.profileId === P)?.fetchedAt).toBe(heldAt)
+  })
+
+  it('the 5h window alone disagreeing refuses the whole frame, its week too', () => {
+    h.disk = { [P]: { buckets: [win('session:', 10, '2026-12-08T12:00:00.000Z')], fetchedAt: FRAME_AT - HOUR } }
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+    expect(known()).toEqual(['session:=10@2026-12-08T12:00:00.000Z'])
+  })
+
+  it('a frame refused says so once in the log, with the tab id and counts only', () => {
+    h.disk = { [P]: { buckets: [win('weekly_all:', 40, B_OWN_WEEKLY_RESETS)], fetchedAt: FRAME_AT - HOUR } }
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT + 1000)
+    const said = h.logs.filter((m) => m.includes('tab-1'))
+    expect(said).toHaveLength(1)
+    expect(said[0]).not.toMatch(/@/)
+  })
+})
+
+// F1.1 guards: what is not a contradiction is filed as before.
+describe('a helper tab\'s frame is filed when nothing says it is another account\'s (F1.1 guards)', () => {
+  const at = (iso: string) => Date.parse(iso)
+  const win = (key: 'session:' | 'weekly_all:', percent: number, resetsAt: string): UsageBucket =>
+    key === 'session:' ? five(percent, { resetsAt }) : { ...week(percent), resetsAt }
+  const filed = () => usage.lastKnownUsage().find((u) => u.profileId === P)?.fetchedAt
+
+  const cases: Array<[string, UsageBucket[]]> = [
+    // The held week's reset has passed: a new week began, its reset is new.
+    ['the held window is past its reset', [win('weekly_all:', 90, '2026-12-08T06:00:00.000Z')]],
+    // A reading's reset carries a fraction of a second, or a minute or two.
+    ['the two resets are within 5 minutes', [win('weekly_all:', 90, '2026-12-12T06:04:00.000Z'), win('session:', 3, '2026-12-08T10:50:00.048574+00:00')]],
+    // A held window with no reset time says nothing.
+    ['the held window has no reset time', [{ ...week(90), resetsAt: '' }]],
+    // Only one of them carries the window.
+    ['no window both carry', [model(66)]],
+  ]
+  for (const [name, held] of cases) {
+    it(`${name}: filed`, () => {
+      h.disk = { [P]: { buckets: held, fetchedAt: FRAME_AT - HOUR } }
+      noteHelperTabSession('tab-1', P)
+      recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+      expect(filed()).toBe(FRAME_AT)
+    })
+  }
+
+  it('a frame whose own reset has passed is not compared: filed', () => {
+    h.disk = { [P]: { buckets: [win('session:', 10, '2026-12-08T12:00:00.000Z')], fetchedAt: FRAME_AT - HOUR } }
+    noteHelperTabSession('tab-1', P)
+    const late = at('2026-12-08T11:00:00.000Z')
+    recordHelperTabUsage('tab-1', P, [win('session:', 7, '2026-12-08T10:50:00.000Z')], late)
+    expect(filed()).toBe(late)
+  })
+
+  it('no held reading at all: filed', () => {
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+    expect(filed()).toBe(FRAME_AT)
   })
 })

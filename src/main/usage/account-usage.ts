@@ -23,8 +23,9 @@
 // would have left Claude Code's next renewal refused and the account signed
 // out; the app's own renewal is gone, the token request and the write-back
 // both. An idle account whose access token has lapsed is not read at all: its
-// card shows its last reading, each window past its reset at 0% used, marked
-// as an estimate, until a session opens on it. The card asks the user to sign
+// card shows its last reading, each window past its reset not known (No
+// reading since reset, never 0%), marked as an estimate, until a session
+// opens on it. The card asks the user to sign
 // in again ("Sign in again", needs-login) only when that is the one way back:
 // no sign-in at all, or a profile signed in to the same account as another,
 // or to a different account than its label (nubbymong/aicc_planning#444).
@@ -40,6 +41,7 @@ import { getClaudeProfileId, sessionsOnProfile, noteRemoteSessionProfile, remote
 import { parseUsage } from './usage-buckets'
 import { loadSnapshots, saveSnapshots, type UsageSnapshot } from './usage-snapshots'
 import { heldProfileFor } from './remote-tab-usage'
+import { windowsAgainstHeld } from './reset-agreement'
 import { USAGE_HOST, parseRetryAfter, usageHostPauses } from './usage-rate-limit'
 import { UsageChecker, IDLE_CHECK_INTERVAL_MS, type CheckOutcome, type CheckSchedule } from './usage-checker'
 import { USAGE_DETAIL_RENEWING, USAGE_DETAIL_NOT_SIGNED_IN, USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT, USAGE_DETAIL_NO_READING, usageSignInProblem, type UsageSignInProblem, type AccountUsage, type UsageBucket, type CreditsInfo } from '../../shared/usage-types'
@@ -569,18 +571,44 @@ export function noteHelperTabSession(tabId: string, profileId: string | null): v
   if (typeof tabId !== 'string' || !tabId) return
   noteRemoteSessionProfile(tabId, typeof profileId === 'string' ? profileId : '')
   liveUsageBySession.delete(tabId)
+  helperRefusalLogged.delete(tabId)
+}
+
+/** Helper tabs a refused frame has been logged for: one line per start of
+ *  a tab, so a tab reporting every few seconds cannot fill the log. */
+const helperRefusalLogged = new Set<string>()
+
+/** Say once per start of a tab that a frame of it was not filed, and why:
+ *  the tab's id and the reason only, never an email or a figure. */
+function noteHelperFrameRefused(tabId: string, why: string): void {
+  if (helperRefusalLogged.has(tabId)) return
+  if (helperRefusalLogged.size >= LIVE_SESSIONS_MAX) helperRefusalLogged.clear()
+  helperRefusalLogged.add(tabId)
+  try { logInfo(`[account-usage] helper tab ${tabId}: a frame was not filed under its account, because ${why}. Later refusals of this start are not logged.`) } catch { /* the log must not break the fan-out */ }
 }
 
 /** The windows a helper tab's frame reported (remote-tab-usage.ts
  *  helperFrameBuckets), as its session's live reading of the account it is
  *  open on. Nothing is filed for a tab not open on that profile (one that
- *  ended, or moved to another account), or with no window to show. */
+ *  ended, or moved to another account), or with no window to show.
+ *
+ *  Nor (owner, 12 Dec 2026) for a frame that cannot be the account's: one
+ *  account has one reset per live window, so a frame whose 5-hour or weekly
+ *  window resets more than a few minutes from the same window of the
+ *  account's held reading, both still ahead, is another account's (the
+ *  tab's first frames after its CLI there signed in as another account),
+ *  and the whole frame is refused (reset-agreement.ts). */
 export function recordHelperTabUsage(tabId: string, profileId: string, buckets: unknown, now: number = Date.now()): void {
   if (typeof tabId !== 'string' || !tabId || typeof profileId !== 'string' || !profileId) return
   if (!Array.isArray(buckets)) return
   const clean = buckets.filter(isLiveBucket)
   if (clean.length === 0) return
   if (!remoteSessionsOnProfile(profileId).includes(tabId)) return
+  hydrateSnapshots()
+  if (windowsAgainstHeld(clean, lastGoodUsage.get(profileId)?.buckets, now) === 'contradicts') {
+    noteHelperFrameRefused(tabId, `its windows reset at other times than the ${clean.length === 1 ? 'window' : 'windows'} held for it`)
+    return
+  }
   fileLiveReading(tabId, profileId, clean, now)
 }
 
@@ -700,7 +728,7 @@ async function inSessionUsage(base: AccountUsage, profileId: string, isPrimary: 
 }
 
 /** Test seam: the live cache is module state and outlives a test file otherwise. */
-export function _resetLiveUsageForTest(): void { liveUsageBySession.clear(); remoteProfileCache.clear(); remoteNotFiledLogged.clear() }
+export function _resetLiveUsageForTest(): void { liveUsageBySession.clear(); remoteProfileCache.clear(); remoteNotFiledLogged.clear(); helperRefusalLogged.clear() }
 
 /** Test seam: reset the hydrate latch + last-good map so a test can seed fresh
  *  snapshots. Without it the once-per-process hydrate keeps the first test's view. */
@@ -1074,7 +1102,8 @@ function noReading(base: AccountUsage): AccountUsage {
  * state from its own files (no sign-in at all, a duplicate or wrong-account
  * profile, each read now); else its newest reading, its last
  * session's or its last check's, whichever is newer (`stale`: a last reading,
- * not a live one; the page reads each window past its reset as 0% used), else
+ * not a live one; the page reads each window past its reset as not known,
+ * No reading since reset, never 0%), else
  * no reading yet; with where it stands in the background check's queue.
  */
 async function idleUsage(base: AccountUsage, profileId: string, isPrimary: boolean, queue: ReadonlyMap<string, CheckSchedule>, problems?: SignInProblemLookup): Promise<AccountUsage> {

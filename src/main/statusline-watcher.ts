@@ -189,6 +189,15 @@ interface HelperAccount {
   /** The windows the tab's frames last reported, as a key: a frame that
    *  repeats them asks for no new reading. */
   lastWindows?: string
+  /** The windows the tab's frames last showed, filed or not (an account
+   *  this computer does not hold has none filed). */
+  seenWindows?: string
+  /** The earlier start's last windows, when this start named another
+   *  account (owner, 12 Dec 2026): the holder first sends the newest status
+   *  it kept, which is the earlier account's, so a frame with these windows
+   *  is not filed under this start's account. Cleared by the first frame
+   *  with other windows. */
+  earlierWindows?: string
 }
 
 const helperAccounts = new Map<string, HelperAccount>()
@@ -281,12 +290,22 @@ function refreshHelperUsageIfDue(appPtyId: string): void {
  */
 function noteHelperReading(appPtyId: string, frame: StatuslineData): boolean {
   const st = helperAccounts.get(appPtyId)
-  const source = st?.usage
-  if (!st?.profileId || !source?.tabReading) return false
+  if (!st) return false
   const buckets = helperFrameBuckets(frame)
   if (buckets.length === 0) return false
-  const { gen, profileId } = st
   const key = buckets.map((b) => `${b.key}=${b.percent}@${b.resetsAt}`).join(' ')
+  // The earlier account's windows, replayed at this start: not this
+  // account's reading. Nothing is filed or read again for them.
+  if (st.earlierWindows !== undefined) {
+    if (key === st.earlierWindows) return true
+    st.earlierWindows = undefined
+  }
+  // Every start keeps the windows its tab last showed, held account or not,
+  // for the next start to know them (setHelperAccount).
+  st.seenWindows = key
+  const source = st.usage
+  if (!st.profileId || !source?.tabReading) return false
+  const { gen, profileId } = st
   const changed = st.lastWindows !== key
   st.lastWindows = key
   void inTabOrder(appPtyId, () => source.tabReading?.(appPtyId, profileId, buckets)).then(async () => {
@@ -331,10 +350,15 @@ function endHelperTabSession(appPtyId: string, st: HelperAccount | undefined): v
  */
 export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usage: RemoteAccountUsage | undefined): void {
   // The earlier start's session on its account is over: this start reads its own.
-  endHelperTabSession(appPtyId, helperAccounts.get(appPtyId))
+  const earlier = helperAccounts.get(appPtyId)
+  endHelperTabSession(appPtyId, earlier)
   const gen = ++helperAccountGen
   const email = read && 'account' in read ? sanitiseRemoteAccountEmail(read.account) : undefined
   const st: HelperAccount = { gen }
+  // Another account than the earlier start's: that start's last windows
+  // (or the ones it was still waiting to see pass) are not this account's.
+  const carried = earlier?.seenWindows ?? earlier?.earlierWindows
+  if (carried !== undefined && !sameHelperAccount(earlier, email, usage)) st.earlierWindows = carried
   if (email) st.email = email
   else st.accountNotShown = read && 'notShown' in read && REMOTE_ACCOUNT_NOT_SHOWN.includes(read.notShown) ? read.notShown : 'no-account'
   const source = usage && typeof usage.profiles === 'function' && typeof usage.usage === 'function' ? usage : undefined
@@ -367,6 +391,15 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
     if (source.tabSession) await inTabOrder(appPtyId, () => source.tabSession?.(appPtyId, id))
     await readHelperUsage(appPtyId, gen)
   })().catch(() => { /* a reading that fails shows not available */ })
+}
+
+/** Whether a start names the same account as the earlier start of its tab:
+ *  the same label, and the same account named by its usage source (a
+ *  provider whose accounts here carry no email names it by its folder). */
+function sameHelperAccount(earlier: HelperAccount | undefined, email: string | undefined, usage: RemoteAccountUsage | undefined): boolean {
+  if (!earlier) return false
+  const named = (u: RemoteAccountUsage | undefined): string | undefined => (typeof u?.account === 'string' && u.account !== '' ? u.account : undefined)
+  return earlier.email === email && named(earlier.usage) === named(usage)
 }
 
 /** The tab's run is over (its holder ended): its account and usage source go,

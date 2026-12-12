@@ -5,7 +5,7 @@
 // already holds (account-usage.ts accountUsageNow). An account a session uses
 // reads live from that session's status line, and an idle account's usage
 // does not grow, so its last reading stands, with each window past its reset
-// read as 0% used. This checker reads idle accounts in the background only to
+// not known (No reading since reset, never 0%). This checker reads idle accounts in the background only to
 // catch use made elsewhere (claude.ai, another machine). A check is a usage
 // read only, never a sign-in renewal, and its rules are fixed:
 //  - one account at a time, and never two checks at once;

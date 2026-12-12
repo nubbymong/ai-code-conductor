@@ -200,7 +200,7 @@ describe('a helper tab\'s weekly bars and extra usage, from this computer', () =
   // idle account is always stale, so a strip that dropped every stale reading
   // never showed one. A source whose stale reading is the account's own
   // (Claude Code's) has it shown as the page shows it.
-  it('#509: a source whose stale reading is the account\'s own shows it, each window past its reset at 0% used with no reset time', async () => {
+  it('a source whose stale reading is the account\'s own shows it, each window past its reset kept with its reset time (no figure: never 0%)', async () => {
     const PAST = '1970-01-01T00:00:01.000Z' // before the readers' clock (now = 1_000_000)
     const idle = [{ ...BUCKETS[0], resetsAt: PAST }, BUCKETS[1], BUCKETS[2]]
     // An idle account's last reading, and an in-use one's before its session reports.
@@ -209,7 +209,7 @@ describe('a helper tab\'s weekly bars and extra usage, from this computer', () =
       answer = async () => usageOk({ ...over, buckets: idle })
       setHelperAccount('tab-remote', { account: 'me@example.com' }, { ...SOURCE, staleReadingShown: true })
       await settle()
-      expect(last(), JSON.stringify(over)).toMatchObject({ sessionId: 'tab-remote', usageBuckets: [{ ...BUCKETS[0], percent: 0, resetsAt: '' }, BUCKETS[1], BUCKETS[2]] })
+      expect(last(), JSON.stringify(over)).toMatchObject({ sessionId: 'tab-remote', usageBuckets: [{ ...BUCKETS[0], resetsAt: PAST }, BUCKETS[1], BUCKETS[2]] })
       expect(last().remoteUsageNotShown, JSON.stringify(over)).toBeUndefined()
     }
   })
@@ -436,6 +436,67 @@ describe('#509: a helper tab is a session open on the account it holds', () => {
     endHelperAccount('tab-remote')
     await settle()
     expect(tabHooks.calls).toEqual([])
+  })
+
+  // F1.2 (owner, 12 Dec 2026): a tab that starts again on another account
+  // (its CLI there signed in as another) is first sent the newest status its
+  // holder kept: the earlier account's windows. Frames equal to the earlier
+  // start's last windows are not filed under the new account, until a
+  // different frame arrives.
+  it('a start on another account files no frame equal to the earlier start\'s last windows, until a different one arrives', async () => {
+    const landed: unknown[][] = []
+    const src: RemoteAccountUsage = {
+      ...SOURCE,
+      tabSession: async (tab, id) => { landed.push(['session', tab, id]) },
+      tabReading: async (_tab, id, buckets) => { landed.push(['reading', id, buckets.map((b) => b.percent)]) },
+    }
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    setHelperAccount('tab-remote', { account: 'home@example.com' }, src)
+    await settle()
+    // The holder's replay of the earlier account's newest status: not filed.
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    expect(landed.filter((c) => c[0] === 'reading')).toEqual([['reading', 'profile-work', [30, 40]]])
+    // A different frame: the new account's own, filed; and from then on any.
+    dispatchHelperStatus('tab-remote', frame(5, 10))
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    expect(landed.filter((c) => c[0] === 'reading')).toEqual([['reading', 'profile-work', [30, 40]], ['reading', 'profile-home', [5, 10]], ['reading', 'profile-home', [30, 40]]])
+  })
+
+  it('the earlier start on an account this computer does not hold: its windows are not filed under the next start\'s account either', async () => {
+    const landed: unknown[][] = []
+    const src: RemoteAccountUsage = { ...SOURCE, tabSession: async () => {}, tabReading: async (_tab, id, buckets) => { landed.push([id, buckets.map((b) => b.percent)]) } }
+    setHelperAccount('tab-remote', { account: 'stranger@example.com' }, src)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    expect(landed).toEqual([])
+    dispatchHelperStatus('tab-remote', frame(2, 3))
+    await settle()
+    expect(landed).toEqual([['profile-work', [2, 3]]])
+  })
+
+  it('a start on the same account files the same windows again (nothing carried)', async () => {
+    const landed: unknown[][] = []
+    const src: RemoteAccountUsage = { ...SOURCE, tabSession: async () => {}, tabReading: async (_tab, id, buckets) => { landed.push([id, buckets.length]) } }
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    expect(landed).toEqual([['profile-work', 2], ['profile-work', 2]])
   })
 
   it('a frame with neither window files nothing and reads nothing again', async () => {
