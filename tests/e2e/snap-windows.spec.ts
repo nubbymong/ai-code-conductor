@@ -210,6 +210,31 @@
  * from the file to its path. Each picture test now ends at its own Enter,
  * within OVERLAY_MS: about four and a half times that 2.2 s, not ten, and not
  * raised.
+ * D1's FIRST POWERSHELL (2.1.3-beta.36, lane SNAPD1). D1 failed in 3 of 27
+ * runs on image windows-2025-vs2026 20261207.335.1 (48847597876, 48849160117,
+ * 48943198704): D1's 30 s wait ended before the stand-in started, the tab's
+ * PowerShell showing its banner only (two runs) or its prompt at 29.2 s (one),
+ * spawn to prompt 24.2 s or more where the 24 passes took a median of 1.1 s.
+ * In all 3 the app's own read of the user's PowerShell profile (login-env.ts,
+ * bound 10 s) ran out its bound; in none of 10 sampled passes. D1 is the job's first app, and nothing before the spec runs Windows
+ * PowerShell 5.1, so the app's own PowerShells (the scripts folders' check, the
+ * profile read and the tab's shell) were the first on a fresh VM, started
+ * together, on the empty module analysis cache coldPowerShellEnv gives them
+ * (the runner image warms that cache for its own account only). The launch is
+ * late, not lost: the app types the line once, 300 ms after the spawn, and
+ * PowerShell runs it when its prompt arrives (the unit test
+ * pty-powershell-late-prompt.test.ts pins one write, no retry, no kill). So
+ * the first beforeAll of part one runs Windows PowerShell 5.1 twice before the
+ * app starts, in the runner's own environment (no coldPowerShellEnv): `exit 0`
+ * with no profile, then `exit 0` with the profile loaded, each time kept in
+ * readings.psWarmMs and the log. The app still starts on its empty module
+ * analysis cache, so the bare-cmdlet guard above is still tested; what the
+ * warm-up takes out is the first PowerShell of a fresh VM, which a user's
+ * computer has long passed. No timeout is raised: LAUNCH_MS and TAB_MS are as
+ * they were, and the warm-up has a bound of its own (two runs, each at
+ * powershell()'s bound), in its own hook. The launch evidence also keeps the
+ * profile read's '[login-env]' lines (helpers/launch-evidence.ts), so a red D1
+ * shows what that read did.
  * The readings go to the log and to $SNAP_E2E_OUT/readings.json. Whatever D1
  * answers, part one also keeps main's lines about the first tab's start
  * (aicc_planning#513): $SNAP_E2E_OUT/part1-main-lines.json, its console lines
@@ -351,6 +376,8 @@ const CANCEL_MS = 5_000
 const PRESS_TEST_MS = 30_000
 /** The engine's own bound on the helper (helper-capture.ts HELPER_CAPTURE_BOUND_MS). */
 const HELPER_BOUND_MS = 2_000
+/** One run of powershell() below at the most, and the warm-up's two runs of it (the hook bounds itself at twice this, and a little over). */
+const POWERSHELL_RUN_BOUND_MS = 60_000
 
 const readings: Record<string, unknown> = {
   pressMs: [] as number[], helperMs: [] as number[], overlayMs: [] as number[], overlayReadyMs: [] as number[],
@@ -1104,6 +1131,30 @@ test.describe('Snap on Windows', () => {
   test.describe.configure({ mode: 'serial' })
   test.skip(process.platform !== 'win32', 'Snap on Windows: the runner is Windows')
   test.skip(!HELPER, 'the snap-e2e job only (ci.yml): it needs SNAP_E2E_HELPER, the helper that job built')
+
+  // D1's first PowerShell (see the header): Windows PowerShell 5.1, run twice in
+  // the runner's own environment before the app starts, so the app's own
+  // PowerShells are not the first to run on a fresh VM. Its own hook, with a
+  // bound of its own: the start hook below keeps LAUNCH_MS + 10 s. It records
+  // its times and never fails the group.
+  test.beforeAll(() => {
+    test.setTimeout(2 * POWERSHELL_RUN_BOUND_MS + 10_000)
+    fs.mkdirSync(OUT, { recursive: true })
+    const run = (profile: boolean): { ms: number; out: string } => {
+      const t0 = performance.now()
+      const out = powershell('exit 0', { profile, runnerEnv: true })
+      return { ms: Math.round(performance.now() - t0), out: out.slice(0, 200) }
+    }
+    try {
+      const noProfile = run(false)
+      const withProfile = run(true)
+      readings.psWarmMs = { noProfile: noProfile.ms, withProfile: withProfile.ms, ...(noProfile.out || withProfile.out ? { out: [noProfile.out, withProfile.out] } : {}) }
+      console.log(`[snap-e2e] Windows PowerShell 5.1 warm-up in the runner's own environment: ${noProfile.ms} ms with no profile, ${withProfile.ms} ms with the profile${noProfile.out || withProfile.out ? ` (output: ${JSON.stringify([noProfile.out, withProfile.out])})` : ''}`)
+    } catch (e) {
+      readings.psWarmMs = { error: e instanceof Error ? e.message : String(e) }
+      console.log(`[snap-e2e] Windows PowerShell 5.1 warm-up failed: ${(readings.psWarmMs as { error: string }).error}`)
+    }
+  })
 
   test.beforeAll(async () => {
     test.setTimeout(LAUNCH_MS + 10_000)
@@ -2003,12 +2054,16 @@ function cpuSampler(name: string): () => void {
 }
 
 /** Run a PowerShell script (Windows PowerShell 5.1, -Sta) with a minimal
- *  environment; answers its output. */
-function powershell(script: string): string {
+ *  environment; answers its output. `profile`: with the profile files, as the
+ *  app's own Windows PowerShells run (no -NoProfile). `runnerEnv`: in the
+ *  runner's own environment, whole, rather than the minimal one: the warm-up
+ *  before the app starts, which sets no PSModuleAnalysisCachePath. */
+function powershell(script: string, opts: { profile?: boolean; runnerEnv?: boolean } = {}): string {
   const temp = path.join(PASTE_OUT, 'ps-temp')
   fs.mkdirSync(temp, { recursive: true })
-  const r = spawnSync(path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Sta', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
-    encoding: 'utf8', timeout: 60_000, windowsHide: true, env: minimalEnv({ TEMP: temp, TMP: temp, PSModulePath: path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules') }),
+  const r = spawnSync(path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), [...(opts.profile ? [] : ['-NoProfile']), '-NonInteractive', '-Sta', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+    encoding: 'utf8', timeout: POWERSHELL_RUN_BOUND_MS, windowsHide: true,
+    env: opts.runnerEnv ? { ...process.env } : minimalEnv({ TEMP: temp, TMP: temp, PSModulePath: path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules') }),
   })
   return `${r.stdout ?? ''}${r.stderr ? ` [stderr] ${r.stderr}` : ''}`.trim()
 }
