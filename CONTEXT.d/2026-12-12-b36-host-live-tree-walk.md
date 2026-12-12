@@ -91,10 +91,39 @@ removes the one mechanism found, and makes a next loss readable.
 - The watcher printed a block each 60 s and ended with the step ("[watch +536s end]", x64;
   "[watch +313s end]", arm64, second run).
 
+### The review round (an independent review of the lane: two minor defects, one deviation, three nits; all answered)
+
+- A late End no longer passes a round silently. The kept round's cleanup bounds the second tab's
+  End at 60 s; the first form noted a timeout in the readings and let the round pass, where before
+  the limit an End that never settled hung to vitest's 300 s and failed the round. Now the late End
+  is always noted, thrown when the round itself passed (a flag set as the try's last line), and only
+  noted over a round that already failed; the cleanup's own lines run before the throw.
+- E12 checks that its second read names the holder the first read found. killTree's re-check
+  holds an id to the walk it is given, and E12 makes two walks (the holder's family, then the tree
+  read again just before the kill). Had the holder ended between them and its id passed to a new
+  process, that process would have been ended as the holder and E12 still passed. The second
+  read's root must now carry the creation time the first read gave that id, or the round fails
+  before it ends anything.
+- The watcher's end block gets a 5 s wait on each of its three CIM reads (the start and each tick
+  keep 20 s). The step waits 30 s for it; at 20 s each a stuck WMI took 60 s, and the block was lost
+  in exactly the case it is for. Left as it was: a tick block already running when the stop file is
+  written still takes up to its own 60 s on a stuck WMI, and the step ends that watcher at 30 s
+  (the step's result is not affected).
+- Two comments: the fixture says row 3416 is not in run 48991976750's reading (its name and parent
+  are added for context), and treeOf says why made_under's second bound (a child no later than the
+  listing) is not needed (each row's creation time is read in the same Win32_Process query as its
+  ids, and the kill reads it again through a held handle).
+- The pins are red without each fix (a mutant for each, restored after): the late End never
+  thrown, the old note-only catch, the identity compare dropped, and the end block back at 20 s.
+- Not a defect, recorded: the lane was dispatched twice before this round (run 49022983150 failed
+  the restart check on a fourth tree reader that the scoped change broke; 49025096497 passed at
+  attempt 1), against a brief that asked for one dispatch; nothing was re-run. This round has one
+  more dispatch, for the live file and ci.yml changes above.
+
 ### ADR-009 note (#320)
 
 .github/workflows/ci.yml is touched, CI only: one step of the remote-helper-e2e-windows test job
-(its time limit, the watcher, the ancestry line). The watcher and the ancestry line read process
-names, ids, counts, CPU and memory only; no secret, token or input reaches them, and neither
-changes the step's command or result. No IPC, preload, MCP server, PTY argv, credential, updater or
+(its time limit, the watcher, the ancestry line, and, in the review round, the watcher's end block's
+CIM waits). The watcher and the ancestry line read process names, ids, counts, CPU and memory
+only; no secret, token or input reaches them, and neither changes the step's command or result. No IPC, preload, MCP server, PTY argv, credential, updater or
 webPreferences code, and no dependency, is touched.
