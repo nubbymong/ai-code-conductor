@@ -123,12 +123,15 @@ const LOGIN_BROWSER_LOOKUP_MS = 3_000
 /** The private-window command for this browser sign-in, or null: never
  *  throws, never waits past LOGIN_BROWSER_LOOKUP_MS. */
 async function loginBrowserCommand(deps: CodexAuthDeps): Promise<PrivateWindowProgram | null> {
-  const source = deps.loginBrowser ?? privateWindowSource()
-  if (!source) return null
+  // The deps' own lookup is called as their method; main's registered one as
+  // the plain function it is, bound to nothing.
+  const registered = deps.loginBrowser ? null : privateWindowSource()
+  if (!deps.loginBrowser && !registered) return null
+  const lookup = (): Promise<PrivateWindowProgram | null> | null => (deps.loginBrowser ? deps.loginBrowser() : registered ? registered() : null)
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const bound = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), LOGIN_BROWSER_LOOKUP_MS) })
-    const got = await Promise.race([Promise.resolve().then(() => source.call(deps)), bound])
+    const got = await Promise.race([Promise.resolve().then(lookup), bound])
     return got && typeof got === 'object' && typeof got.program === 'string' && typeof got.flag === 'string' ? { program: got.program, flag: got.flag } : null
   } catch {
     return null

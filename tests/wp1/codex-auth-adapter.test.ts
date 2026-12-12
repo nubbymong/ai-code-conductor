@@ -367,13 +367,16 @@ describe('the browser sign-in in a private window (the sign-in guard)', () => {
     }
   })
 
-  it('with no lookup in its deps, the one main registered at start is asked', async () => {
-    const lookup = vi.fn(async () => PRIVATE)
+  it('with no lookup in its deps, the one main registered at start is asked, as a plain function', async () => {
+    const receivers: unknown[] = []
+    const lookup = vi.fn(async function (this: unknown) { receivers.push(this); return PRIVATE })
     setPrivateWindowSource(lookup)
     try {
       const w = world(linux(undefined))
       expect(await w.ops.login(MANAGED, 'browser')).toEqual(SIGNED_IN_ACCOUNT)
       expect(lookup).toHaveBeenCalledTimes(1)
+      // Main's lookup is not handed the sign-in's deps as its receiver.
+      expect(receivers).toEqual([undefined])
       expect(w.runs[1]?.env.BROWSER).toBe('/usr/bin/firefox -private-window')
     } finally {
       setPrivateWindowSource(null)
