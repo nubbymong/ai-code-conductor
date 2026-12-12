@@ -17,7 +17,10 @@
  * go of at once, the early-exit check is not armed; the session's own exit
  * point and a quit's wait throw to their caller), and a waiter armed after the
  * exit was walked is never reached by it (a listener added to a process that
- * already ended never ran): only the grace reaches what has one.
+ * already ended never ran): only the grace reaches what has one. The grace
+ * outlives the exit while a waiter with one is still there: a killed run's
+ * window closer that the exit did not run (no session's end armed: plan 1.5
+ * H3) still closes at the grace, as before.
  *
  * Names no provider. Imports the release table and the directory.
  */
@@ -37,9 +40,9 @@ interface Gone { readonly end: ProcessEnd; readonly exitCode?: number }
  *  it finds and clears it, so a row runs once whichever of the exit and the grace comes first. */
 const GONE_ROWS: ProcessGoneCalls<Gone> = {
   earlyExit: ({ end }) => { const check = end.early; end.early = null; check?.() },
+  // The exit settles the folder wait even when a wait's bound let go of the folder first (a second wait still holds it).
   runFolder: ({ end }) => {
-    if (end.folder === null) return
-    setRunFolder(end, null)
+    if (end.folder !== null) setRunFolder(end, null)
     end.exitedNow()
   },
   // At an exit only once the session's own exit point is armed (it ran in the session's handler, first).
@@ -61,12 +64,16 @@ function listen(end: ProcessEnd): void {
   end.listening = true
 }
 
-/** The process's exit: the head rows, the session's end point (when armed), the tail rows; then the grace is not needed. */
+/** Something with a grace still waits on the process (a closer the exit did not run: no session's end armed). */
+function gracedWaiting(end: ProcessEnd): boolean { return end.closer !== null || end.leases.length > 0 || end.carry !== null }
+
+/** The process's exit: the head rows, the session's end point (when armed), the tail rows; then the grace is not needed,
+ *  unless something with one still waits. */
 function exited(end: ProcessEnd, exitCode: number): void {
   if (end.gone) return
   end.gone = true
   walkProcessGone(GONE_ROWS, (g) => { end.sessionExit?.(g.exitCode as number) }, { end, exitCode })
-  if (end.grace) { clearTimeout(end.grace); end.grace = null }
+  if (end.grace && !gracedWaiting(end)) { clearTimeout(end.grace); end.grace = null }
   if (end.run) markRunGone(end.run)
 }
 

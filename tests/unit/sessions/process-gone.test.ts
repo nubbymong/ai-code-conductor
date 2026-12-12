@@ -47,6 +47,8 @@ const h = vi.hoisted(() => {
     otherChildren: [] as string[],
     nextPid: 6_000_001,
     byPid: new Map<number, StandIn>(),
+    /** An id whose metadata write throws after its run was adopted, before its exit point is armed (plan 1.5 H3). */
+    throwMetaFor: '',
     push(name: string): void { state.probe?.(); state.journal.push(name) },
     make: (file: string): StandIn => {
       const exitCbs: Array<(e: { exitCode: number }) => void> = []
@@ -211,12 +213,16 @@ vi.mock('../../../src/main/session-registry', async (importOriginal) => {
   return {
     ...real,
     clearSessionMeta: (id: string) => { h.push('clearSessionMeta'); return real.clearSessionMeta(id) },
+    updateSessionMeta: (meta: { id: string }) => {
+      if (meta.id === h.throwMetaFor) throw new Error('something between the adoption and the exit point threw')
+      return real.updateSessionMeta(meta as never)
+    },
     markPtySessionGone: (id: string) => { h.push('markPtySessionGone'); return real.markPtySessionGone(id) },
   }
 })
 
 const pm = await import('../../../src/main/pty-manager')
-const { spawnPty, killPty, killAllPty, gracefulExitPty, beginSpawnPreparation, isSessionWritable } = pm
+const { spawnPty, killPty, killAllPty, gracefulExitPty, beginSpawnPreparation, isSessionWritable, endAgentRunsInFolder } = pm
 const { sessionStoresForTest } = await import('../../../src/main/sessions/launch-bindings')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { composeProviders } = await import('../../../src/main/providers/compose')
@@ -321,6 +327,7 @@ afterAll(() => {
 })
 afterEach(() => {
   h.probe = null
+  h.throwMetaFor = ''
   h.closed.length = 0
   killAllPty()
   for (const r of h.runs) r.exit(0)
@@ -522,5 +529,45 @@ describe('one exit listener per process, one grace timer per ended run', () => {
     next.stand.exit(0)
     expect(next.lease!.releases).toBe(1)
     expect(h.closed).toEqual([oldTag, newTag])
+  })
+})
+
+/** Whether a promise has settled, and with what, after the microtasks queued now have run. */
+async function settledWith<T>(p: Promise<T>): Promise<T | 'pending'> {
+  let out: T | 'pending' = 'pending'
+  void p.then((v) => { out = v })
+  for (let i = 0; i < 5; i++) await Promise.resolve()
+  return out
+}
+
+describe('what waits on a process\'s end with a grace or a bound is still reached (the review of S2.5.2)', () => {
+  it('a run adopted whose exit point was never armed (plan 1.5 H3), closed: its window still closes at the grace when its exit came first', async () => {
+    vi.useFakeTimers()
+    const id = sid('h3-closer')
+    h.throwMetaFor = id
+    expect(() => spawnPty(win, id, OPTIONS['Claude Code']() as never)).toThrow(/between the adoption and the exit point/)
+    const stand = lastRun()
+    expect(stand.listeners(), 'its folder\'s wait is on it').toBe(1)
+    ipcKill(id)
+    expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'not before its end').toEqual([])
+    stand.exit(0)
+    expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'its exit runs no session\'s end, so not its closer').toEqual([])
+    await vi.advanceTimersByTimeAsync(GRACE)
+    expect(h.closed.filter((t) => t.startsWith(`${id}#`)), 'the grace closes it, as the base did').toHaveLength(1)
+  })
+
+  it('a folder wait whose folder another wait\'s bound let go of still ends at the process\'s exit', async () => {
+    vi.useFakeTimers()
+    const id = sid('two-waits')
+    const tab = await start('Claude Code', id)
+    expect(sessionStoresForTest(id, { runs: [tab.stand.handle] } as never).agentRunFolders, 'its folder is held').toBe(true)
+    const short = endAgentRunsInFolder(project, 100)
+    const long = endAgentRunsInFolder(project, 60_000)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await settledWith(short), 'the short wait\'s bound: the killed process is gone by its pid').toBe(true)
+    expect(sessionStoresForTest(id, { runs: [tab.stand.handle] } as never).agentRunFolders, 'and let go of the folder').toBe(false)
+    expect(await settledWith(long), 'the long wait is still waiting').toBe('pending')
+    tab.stand.exit(0)
+    expect(await settledWith(long), 'the exit ends it, not its own bound').toBe(true)
   })
 })
