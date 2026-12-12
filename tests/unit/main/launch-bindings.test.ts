@@ -21,10 +21,13 @@ const h = vi.hoisted(() => {
     home: '/home/u',
     account: null as null | { email: string },
     infos: [] as string[], warns: [] as string[], errors: [] as string[],
+    lifecycles: {} as Record<string, unknown>,
   }
 })
 
 vi.mock('electron', () => ({ nativeTheme: { shouldUseDarkColors: false } }))
+// S2.7: the registry hands each package's lifecycle object (the launch bindings reach a run part's through it).
+vi.mock('../../../src/main/providers', () => ({ tryGetProvider: (id: string) => (h.lifecycles[id] ? { lifecycle: h.lifecycles[id] } : null) }))
 vi.mock('../../../src/main/hooks', () => ({
   getGateway: () => ({
     status: () => (h.listening ? { enabled: true, listening: true, port: 51234 } : { enabled: false, listening: false, port: null }),
@@ -102,6 +105,13 @@ const lb = await import('../../../src/main/sessions/launch-bindings')
 const { CODEX_LIFECYCLE } = await import('../../../src/main/providers/codex/lifecycle')
 const { CLAUDE_LIFECYCLE } = await import('../../../src/main/providers/claude/lifecycle')
 type Ports = Parameters<typeof lb.setLaunchBindingPorts>[0]
+// S2.7: the second provider's run facts are its run part's, and its two tab facts the tab's slot (the ports held them
+// before); its forgetting of a launch's hooks is its lifecycle object's (a port before), recorded under the port's name.
+const dir = await import('../../../src/main/sessions/session-directory')
+const part = (sid: string): Record<string, unknown> | undefined => dir.partOf(sid)?.part as Record<string, unknown> | undefined
+h.lifecycles['codex'] = { ...CODEX_LIFECYCLE, forgetHooks: (sid: string, core: never) => { CODEX_LIFECYCLE.forgetHooks!(sid, core); h.rec('forgetCodexHooks')(sid) } }
+h.lifecycles.claude = CLAUDE_LIFECYCLE
+const adopt = (sid: string, proc: unknown): void => { dir.adoptRun(sid, { ptyProcess: proc as never, window: null as never, agent: null as never, appStartedCli: false, signInProvider: null as never }) }
 
 const SID = 'cx0000000000000000000001'
 const OTHER = 'cx0000000000000000000002'
@@ -111,29 +121,17 @@ const ID = '019dd000-0001-7000-8000-00000000000a'
 function makePorts() {
   return {
     ptySessions: new Map<string, { ptyProcess: unknown }>(),
-    codexHookFiles: new Map<string, unknown>(),
-    codexHookedLaunches: new Set<string>(),
-    codexLaunchLeases: new Map<string, unknown>(),
     takenCodexLeases: new WeakSet<object>(),
-    codexAskSessions: new Set<string>(),
-    codexTelemetrySources: new Map<string, { stop(): void; recheckShared?(): void }>(),
     indexedRuns: new Map<string, { configId?: string; provider: string }>(),
     notIndexedSessions: new Map<string, { since: number; provider: string }>(),
-    codexContextRollouts: new Map<string, { path: string; sessionsDir: string }>(),
-    keptCodexConversations: new Map<string, unknown>(),
-    lastCodexHookRollout: new Map<string, unknown>(),
     claudeTranscripts: new Map<string, unknown>(),
     claudeFolders: new Map<string, unknown>(),
-    codexFolders: new Map<string, unknown>(),
     noteGatewayToken: (sid: string, codex: boolean) => h.rec('noteGatewayToken')(sid, codex),
     dropGatewayToken: (sid: string) => h.rec('dropGatewayToken')(sid),
-    forgetCodexHooks: (sid: string) => h.rec('forgetCodexHooks')(sid),
-    keepCodexConversation: (sid: string, c: { uuid: string }, account?: string, how?: { inferred: boolean }) => h.rec('keepCodexConversation')(sid, c.uuid, account, how?.inferred),
     markCodexConversationUncertain: (uuid: string) => h.rec('markCodexConversationUncertain')(uuid),
     clearCodexDoubtFromHook: (uuid: string) => h.rec('clearCodexDoubtFromHook')(uuid),
-    noteCodexContextRollout: (sid: string, r: { path: string } | null) => h.rec('noteCodexContextRollout')(sid, r ? r.path : null),
+    conversationUncertain: () => false,
     endSessionNotIndexed: (sid: string, _now: number, opts?: { coversStay?: boolean }) => h.rec('endSessionNotIndexed')(sid, opts?.coversStay === true),
-    noteCodexFolder: (sid: string, cwd: string) => h.rec('noteCodexFolder')(sid, cwd),
     savedConfigLoggingOff: (_configs: unknown, configId: string | undefined, provider: string) => { h.rec('savedConfigLoggingOff')(configId, provider); return undefined },
     noteClaudeFolder: (sid: string, cwd: string) => h.rec('noteClaudeFolder')(sid, cwd),
     noteClaudeTranscript: (sid: string, t: string) => h.rec('noteClaudeTranscript')(sid, t),
@@ -180,6 +178,10 @@ beforeEach(() => {
   telemetry = null; sent.length = 0; destroyed = false
   ports = makePorts()
   lb.setLaunchBindingPorts(ports as unknown as Ports)
+  for (const sid of [SID, OTHER]) {
+    dir.dropRun(sid, 'ended'); dir.dropSpawnClaims(sid)
+    for (const fact of ['keptConversation', 'contextRollout']) dir.dropTabFact(sid, 'codex', fact)
+  }
 })
 
 describe('the ports', () => {
@@ -194,7 +196,7 @@ describe('the ports', () => {
 describe('a Codex launch binds each thing once, in the order pty-manager.ts made them', () => {
   it('its hooks, its lease, its pane and its conversation and registrations', () => {
     ports.notIndexedSessions.set(SID, { since: 1, provider: 'codex' })
-    ports.codexContextRollouts.set(SID, { path: '/other/r.jsonl', sessionsDir: '/other/sessions' })
+    dir.setTabFact(SID, 'codex', 'contextRollout', { path: '/other/r.jsonl', sessionsDir: '/other/sessions' }, 512)
     const hooks = lb.mintCodexHooks(SID, provider as never)
     expect(hooks).toEqual({ hookFile, tokenMinted: true })
     expect(lb.keepCodexHooks(SID, hooks, true)).toEqual({ hookFile: null, tokenMinted: true })
@@ -210,26 +212,26 @@ describe('a Codex launch binds each thing once, in the order pty-manager.ts made
       `prepareSessionHooks ${SID} 51234 secret-1`,
       `runScreen.open ${SID} 103 27`,
       `binder.beginLaunch ${SID}`,
-      `noteCodexFolder ${SID} /proj/run`,
       `ingestSessionTelemetry ${SID} /proj/run 1000 /realm/sessions ${ID}`,
       `registerClaudeReviewSession ${SID} /proj/a`,
       `registerCodexCanvasRoots ${SID} /proj/a /wt/a`,
       `noteCodexSessionGuidance ${SID}`,
     ])
-    expect(ports.codexHookFiles.get(SID)).toBe(hookFile)
-    expect(ports.codexHookedLaunches.has(SID)).toBe(true)
-    expect(ports.codexLaunchLeases.get(SID)).toBe(lease)
+    expect(part(SID)?.folders).toEqual(['/proj/run'])
+    expect(part(SID)?.hookFile).toBe(hookFile)
+    expect(part(SID)?.hooked).toBe(true)
+    expect(part(SID)?.lease).toBe(lease)
     expect(ports.takenCodexLeases.has(lease)).toBe(true)
-    expect(ports.codexTelemetrySources.get(SID)).toBe(source)
+    expect(part(SID)?.telemetry).toBe(source)
     // This launch is not yet known as not indexed; the other account's rollout went.
     expect(ports.notIndexedSessions.has(SID)).toBe(false)
-    expect(ports.codexContextRollouts.has(SID)).toBe(false)
+    expect(dir.tabFact(SID, 'codex', 'contextRollout') !== undefined).toBe(false)
     // The pane types through pty-manager.ts's writer, and is current while the session's PTY is this run.
     expect(pane!.write).toBe(writePane)
     expect(pane!.current()).toBe(false)
-    ports.ptySessions.set(SID, { ptyProcess: run })
+    adopt(SID, run)
     expect(pane!.current()).toBe(true)
-    ports.ptySessions.set(SID, { ptyProcess: { pid: 2 } })
+    adopt(SID, { pid: 2 })
     expect(pane!.current()).toBe(false)
     expect(h.infos).toEqual([])
   })
@@ -238,8 +240,8 @@ describe('a Codex launch binds each thing once, in the order pty-manager.ts made
     const hooks = lb.mintCodexHooks(SID, provider as never)
     expect(lb.keepCodexHooks(SID, hooks, false)).toEqual({ hookFile: null, tokenMinted: false })
     expect(h.calls.slice(3)).toEqual(['hookFile.dispose', `dropGatewayToken ${SID}`])
-    expect(ports.codexHookFiles.size).toBe(0)
-    expect(ports.codexHookedLaunches.size).toBe(0)
+    expect(part(SID)?.hookFile !== undefined).toBe(false)
+    expect(part(SID)?.hooked === true).toBe(false)
     h.calls.length = 0
     h.listening = false
     expect(lb.mintCodexHooks(OTHER, provider as never)).toEqual({ hookFile: null, tokenMinted: false })
@@ -269,18 +271,22 @@ describe('a Codex launch binds each thing once, in the order pty-manager.ts made
     codexLaunch()
     h.calls.length = 0
     telemetry!.opts.onClaim({ id: ID, cwd: '/proj/run', exact: true, certain: false })
-    expect(h.calls).toEqual([`keepCodexConversation ${SID} ${ID} acct-a false`, `markCodexConversationUncertain ${ID}`])
+    expect(dir.tabFact(SID, 'codex', 'keptConversation')).toEqual({ uuid: ID, cwd: '/proj/run', accountId: 'acct-a' })
+    expect(h.calls).toEqual([`markCodexConversationUncertain ${ID}`])
     h.calls.length = 0
     ports.notIndexedSessions.set(SID, { since: 5, provider: 'claude' })
     telemetry!.opts.onRollout({ path: '/realm/sessions/r.jsonl', sessionsDir: '/realm/sessions' })
-    expect(h.calls).toEqual([`noteCodexContextRollout ${SID} /realm/sessions/r.jsonl`, `binder.noteRollout ${SID} /realm/sessions/r.jsonl`])
+    expect(dir.tabFact(SID, 'codex', 'contextRollout')).toEqual({ path: '/realm/sessions/r.jsonl', sessionsDir: '/realm/sessions' })
+    expect(h.calls).toEqual([`binder.noteRollout ${SID} /realm/sessions/r.jsonl`])
     h.calls.length = 0
     ports.notIndexedSessions.set(SID, { since: 5, provider: 'codex' })
     telemetry!.opts.onRollout({ path: '/realm/sessions/r.jsonl', sessionsDir: '/realm/sessions' })
+    expect(dir.tabFact(SID, 'codex', 'contextRollout')).toEqual({ path: '/realm/sessions/r.jsonl', sessionsDir: '/realm/sessions' })
     telemetry!.opts.onRollout(null)
+    expect(dir.tabFact(SID, 'codex', 'contextRollout')).toBeUndefined()
     expect(h.calls).toEqual([
-      `noteCodexContextRollout ${SID} /realm/sessions/r.jsonl`, `openNotIndexedWindow ${SID} /realm/sessions/r.jsonl`, `binder.noteRollout ${SID} /realm/sessions/r.jsonl`,
-      `noteCodexContextRollout ${SID} null`, `endSessionNotIndexed ${SID} true`, `binder.noteRollout ${SID} null`,
+      `openNotIndexedWindow ${SID} /realm/sessions/r.jsonl`, `binder.noteRollout ${SID} /realm/sessions/r.jsonl`,
+      `endSessionNotIndexed ${SID} true`, `binder.noteRollout ${SID} null`,
     ])
     telemetry!.send({ tokens: 1 })
     destroyed = true
@@ -410,26 +416,28 @@ describe('a session\'s end drops what its launch bound, once each, in order', ()
 
   it('the teardown: the lease once, then the telemetry and records, then the registrations', () => {
     lb.bindCodexLease(SID, lease as never)
-    ports.codexTelemetrySources.set(SID, source)
+    part(SID)!.telemetry = source
     const other = { stop: () => h.rec('other.stop')(), recheckShared: () => h.rec('other.recheckShared')() }
-    ports.codexTelemetrySources.set(OTHER, other)
-    for (const m of [ports.notIndexedSessions, ports.claudeTranscripts, ports.claudeFolders, ports.codexFolders]) m.set(SID, {} as never)
-    ports.codexAskSessions.add(SID)
+    dir.spawnPartOf(OTHER, 'codex', () => ({ telemetry: other }))
+    for (const m of [ports.notIndexedSessions, ports.claudeTranscripts, ports.claudeFolders]) m.set(SID, {} as never)
+    part(SID)!.folders = ['/proj/run']
+    part(SID)!.ask = true
     CODEX_LIFECYCLE.unbind(SID, lb.lifecycleCore())
     CODEX_LIFECYCLE.unbind(SID, lb.lifecycleCore())
     expect(h.calls).toEqual(['lease.release'])
-    expect(ports.codexLaunchLeases.has(SID)).toBe(false)
+    expect(part(SID)?.lease !== undefined).toBe(false)
     h.calls.length = 0
     lb.unbindLaunchTelemetry(SID)
     expect(h.calls).toEqual([`endSessionNotIndexed ${SID} false`, 'source.stop', 'other.recheckShared', `binder.endRun ${SID}`, `forgetCodexHooks ${SID}`])
-    for (const m of [ports.notIndexedSessions, ports.claudeTranscripts, ports.claudeFolders, ports.codexFolders]) expect(m.has(SID)).toBe(false)
-    expect([...ports.codexTelemetrySources.keys()]).toEqual([OTHER])
+    for (const m of [ports.notIndexedSessions, ports.claudeTranscripts, ports.claudeFolders]) expect(m.has(SID)).toBe(false)
+    expect(part(SID)?.folders !== undefined).toBe(false)
+    expect(dir.partsOf('codex').filter(([, p]) => (p as Record<string, unknown>).telemetry).map(([sid]) => sid)).toEqual([OTHER])
     h.calls.length = 0
     lb.unbindLaunchRegistrations(SID)
     expect(h.calls).toEqual([
       `unregisterCodexReviewSession ${SID}`, `releaseMcpSessionProvider ${SID}`, `revokeCanvasUatRoots ${SID}`,
       `forgetCanvasMarkers ${SID}`, `closeCodexRunScreen ${SID}`, `forgetCodexSessionGuidance ${SID}`,
     ])
-    expect(ports.codexAskSessions.has(SID)).toBe(false)
+    expect(part(SID)?.ask === true).toBe(false)
   })
 })

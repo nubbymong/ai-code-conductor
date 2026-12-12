@@ -83,6 +83,19 @@ vi.mock('../../../src/main/canvas/canvas-store', () => ({
 vi.mock('../../../src/main/canvas/canvas-marker-delivery', () => ({ forgetCanvasMarkers: () => {} }))
 vi.mock('../../../src/main/canvas/codex-canvas-roots', () => ({ registerCodexCanvasRoots: () => {}, codexDesignatedWorktree: () => null }))
 vi.mock('../../../src/main/canvas/codex-guidance', () => ({ noteCodexSessionGuidance: () => {}, forgetCodexSessionGuidance: () => {} }))
+// S2.7: the watcher's claims (its onRollout) are the tab's rollout fact, written through the session directory's door
+// (a port before), recorded as the port recorded them: by the conversation id its rollout's name ends in.
+vi.mock('../../../src/main/sessions/session-directory', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/sessions/session-directory')>()
+  const { basename: base } = await import('path')
+  return {
+    ...real,
+    setTabFact: (sid: string, provider: never, fact: string, value: { path: string }, max: number) => {
+      if (fact === 'contextRollout') h.claims.push({ sid, uuid: base(value.path).slice(-'.jsonl'.length - 36, -'.jsonl'.length) })
+      real.setTabFact(sid, provider, fact, value, max)
+    },
+  }
+})
 // The provider registry: the real Codex provider, built below.
 const reg = vi.hoisted(() => ({ codex: null as unknown }))
 vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({ tryGetProvider: (id: string) => (id === 'codex' ? reg.codex : undefined) }))()))
@@ -93,6 +106,8 @@ const seam = await import('../../../src/main/sessions/kept-launches')
 const { CodexProvider } = await import('../../../src/main/providers/codex')
 const { codexFolderIdentity } = await import('../../../src/main/providers/codex/rollout-lookup')
 type Ports = Parameters<typeof lb.setLaunchBindingPorts>[0]
+const dir = await import('../../../src/main/sessions/session-directory')
+const part = (sid: string): Record<string, unknown> | undefined => dir.partOf(sid)?.part as Record<string, unknown> | undefined
 
 // The live-usage stand-in makes the provider wrap its watcher, as the app's does.
 const provider = new CodexProvider({ open: () => () => {}, record: () => {}, get: () => null } as never)
@@ -127,34 +142,19 @@ const fakeWin = { isDestroyed: () => false, webContents: { send: () => {} } } as
 const lease = () => ({ accountId: ACCOUNT, release: () => {} })
 
 function makePorts() {
-  const codexTelemetrySources = new Map<string, { stop(o?: unknown): void }>()
-  const keptCodexConversations = new Map<string, { uuid: string }>()
   return {
     ptySessions: new Map(),
-    codexHookFiles: new Map(),
-    codexHookedLaunches: new Set<string>(),
-    codexLaunchLeases: new Map(),
     takenCodexLeases: new WeakSet<object>(),
-    codexAskSessions: new Set<string>(),
-    codexTelemetrySources,
     indexedRuns: new Map(),
     notIndexedSessions: new Map(),
-    codexContextRollouts: new Map(),
-    keptCodexConversations,
-    lastCodexHookRollout: new Map(),
     claudeTranscripts: new Map<string, string>(),
     claudeFolders: new Map(),
-    codexFolders: new Map(),
     noteGatewayToken: () => {},
     dropGatewayToken: () => {},
-    forgetCodexHooks: () => {},
-    keepCodexConversation: (sid: string, c: { uuid: string }) => { keptCodexConversations.set(sid, { uuid: c.uuid }) },
     markCodexConversationUncertain: () => {},
     clearCodexDoubtFromHook: () => {},
-    // The watcher's own claims (its onRollout), by the conversation id its rollout's name ends in.
-    noteCodexContextRollout: (sid: string, r: { path: string } | null) => { if (r) h.claims.push({ sid, uuid: basename(r.path).slice(-'.jsonl'.length - 36, -'.jsonl'.length) }) },
+    conversationUncertain: () => false,
     endSessionNotIndexed: () => {},
-    noteCodexFolder: () => {},
     savedConfigLoggingOff: () => undefined,
     noteClaudeFolder: () => {},
     noteClaudeTranscript: () => {},
@@ -235,13 +235,17 @@ beforeEach(() => {
   h.claims.length = 0
   ports = makePorts()
   lb.setLaunchBindingPorts(ports as unknown as Ports)
+  for (const sid of [KEPT, ENDED]) {
+    dir.dropSpawnClaims(sid)
+    for (const fact of ['keptConversation', 'contextRollout']) dir.dropTabFact(sid, 'codex', fact)
+  }
   seam.setKeptLaunchCheck(null)
   seam.setKeptTakeOver(null)
 })
 afterEach(() => {
   // Every watcher this test left running stops (a new start's take-over is no longer kept).
   seam.setKeptLaunchCheck(null)
-  for (const sid of [...ports.codexTelemetrySources.keys()]) end(sid)
+  for (const sid of dir.partsOf('codex').filter(([, p]) => (p as Record<string, unknown>).telemetry).map(([id]) => id)) end(sid)
   seam.setKeptTakeOver(null)
 })
 
@@ -254,7 +258,7 @@ describe('the release of an update that keeps a session on its resume list', () 
     const facts = lb.describeLaunch(KEPT)
     expect(facts).toEqual({ conversation: null, account: ACCOUNT, hookFolder: null, pick: { file: pick.file, folder: pick.folder } })
     end(KEPT)
-    expect(ports.codexTelemetrySources.has(KEPT)).toBe(false)
+    expect(part(KEPT)?.telemetry !== undefined).toBe(false)
     // The folder stays, the same folder, and the list can still record its pick there.
     expect(existsSync(pick.dir)).toBe(true)
     expect(codexFolderIdentity(pick.dir)).toEqual(pick.folder)
@@ -317,7 +321,7 @@ describe('the next start\'s take-over of that session', () => {
     const before = Date.now()
     writePick(pick.file, { fresh: true })
     await until(() => !existsSync(pick.file), 'the later decision to be read')
-    expect(ports.keptCodexConversations.has(KEPT)).toBe(false)
+    expect(dir.tabFact(KEPT, 'codex', 'keptConversation') !== undefined).toBe(false)
     rollout(ID2, before + 200)
     await until(() => h.claims.length > 1, 'the new conversation to be claimed')
     expect(h.claims.at(-1)).toEqual({ sid: KEPT, uuid: ID2 })

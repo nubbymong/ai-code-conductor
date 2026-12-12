@@ -14,7 +14,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 const h = vi.hoisted(() => {
   const calls: string[] = []
   const rec = (name: string) => (...args: unknown[]): void => { calls.push([name, ...args.map((a) => String(a))].join(' ')) }
-  return { calls, rec, profiles: {} as Record<string, string>, folderRemover: true }
+  return { calls, rec, profiles: {} as Record<string, string>, folderRemover: true, lifecycles: {} as Record<string, unknown> }
 })
 
 vi.mock('electron', () => ({ nativeTheme: { shouldUseDarkColors: false } }))
@@ -60,13 +60,19 @@ vi.mock('../../../src/main/canvas/codex-canvas-roots', () => ({ registerCodexCan
 vi.mock('../../../src/main/canvas/codex-guidance', () => ({ noteCodexSessionGuidance: () => {}, forgetCodexSessionGuidance: (sid: string) => h.rec('forgetCodexSessionGuidance')(sid) }))
 // The provider registry: one provider that removes a kept hook folder.
 vi.mock('../../../src/main/providers', async () => (await import('../../helpers/provider-package-parts')).withProviderPackageParts(await (() => ({
-  tryGetProvider: (id: string) => (h.folderRemover ? { removeSessionHookFolder: (dir: string) => h.rec('removeSessionHookFolder')(id, dir) } : {}),
+  tryGetProvider: (id: string) => ({ ...(h.folderRemover ? { removeSessionHookFolder: (dir: string) => h.rec('removeSessionHookFolder')(id, dir) } : {}), ...(h.lifecycles[id] ? { lifecycle: h.lifecycles[id] } : {}) }),
 }))()))
 await (await import('../../helpers/provider-package-parts')).loadProviderPackageParts()
 
 const lb = await import('../../../src/main/sessions/launch-bindings')
 const seam = await import('../../../src/main/sessions/kept-launches')
 type Ports = Parameters<typeof lb.setLaunchBindingPorts>[0]
+// S2.7: the second provider's run facts are its run part's, and its kept conversation the tab's slot (the ports held
+// them before); its forgetting of a launch's hooks is its lifecycle object's (a port before), recorded under the port's name.
+const dir = await import('../../../src/main/sessions/session-directory')
+const { CODEX_LIFECYCLE } = await import('../../../src/main/providers/codex/lifecycle')
+const part = (sid: string): Record<string, unknown> | undefined => dir.partOf(sid)?.part as Record<string, unknown> | undefined
+h.lifecycles['codex'] = { ...CODEX_LIFECYCLE, forgetHooks: (sid: string, core: never) => { CODEX_LIFECYCLE.forgetHooks!(sid, core); h.rec('forgetCodexHooks')(sid) } }
 
 const KEPT = 'cx0000000000000000000001'
 const ENDED = 'cx0000000000000000000002'
@@ -75,40 +81,20 @@ const ID = '019dd000-0001-7000-8000-00000000000a'
 const ID2 = '019dd000-0002-7000-8000-00000000000b'
 const FOLDER = '/data/codex-hooks/ccc-codex-hook-AbC123'
 
-/** pty-manager.ts's forgetCodexHooks, as it removes a hook file: the file the map holds goes. */
 function makePorts() {
-  const codexHookFiles = new Map<string, { hookFile: string; dispose(): void }>()
-  const codexTelemetrySources = new Map<string, { stop(): void }>()
   const ports = {
     ptySessions: new Map(),
-    codexHookFiles,
-    codexHookedLaunches: new Set<string>(),
-    codexLaunchLeases: new Map<string, { accountId: string; release(): void }>(),
     takenCodexLeases: new WeakSet<object>(),
-    codexAskSessions: new Set<string>(),
-    codexTelemetrySources,
     indexedRuns: new Map(),
     notIndexedSessions: new Map(),
-    codexContextRollouts: new Map(),
-    keptCodexConversations: new Map<string, { uuid: string }>(),
-    lastCodexHookRollout: new Map(),
     claudeTranscripts: new Map<string, string>(),
     claudeFolders: new Map(),
-    codexFolders: new Map(),
     noteGatewayToken: () => {},
     dropGatewayToken: (sid: string) => h.rec('dropGatewayToken')(sid),
-    forgetCodexHooks: (sid: string) => {
-      const file = codexHookFiles.get(sid)
-      codexHookFiles.delete(sid)
-      file?.dispose()
-      h.rec('forgetCodexHooks')(sid)
-    },
-    keepCodexConversation: () => {},
     markCodexConversationUncertain: () => {},
     clearCodexDoubtFromHook: () => {},
-    noteCodexContextRollout: () => {},
+    conversationUncertain: () => false,
     endSessionNotIndexed: (sid: string) => h.rec('endSessionNotIndexed')(sid),
-    noteCodexFolder: () => {},
     savedConfigLoggingOff: () => undefined,
     noteClaudeFolder: () => {},
     noteClaudeTranscript: () => {},
@@ -125,6 +111,7 @@ beforeEach(() => {
   h.folderRemover = true
   ports = makePorts()
   lb.setLaunchBindingPorts(ports as unknown as Ports)
+  for (const sid of [KEPT, ENDED]) { dir.dropSpawnClaims(sid); dir.dropTabFact(sid, 'codex', 'keptConversation') }
   // The session helper's answer: only KEPT is kept by an update now.
   seam.setKeptLaunchCheck((sid) => sid === KEPT)
 })
@@ -134,8 +121,9 @@ afterEach(() => {
 
 /** A Codex launch's hook file and telemetry, as its bindings hold them. */
 function launched(sid: string): void {
-  ports.codexHookFiles.set(sid, { hookFile: `${FOLDER}-${sid}/hook.json`, dispose: () => h.rec('hookFile.dispose')(sid) })
-  ports.codexTelemetrySources.set(sid, { stop: () => h.rec('source.stop')(sid) })
+  dir.spawnPartOf(sid, 'codex', () => ({}))
+  part(sid)!.hookFile = { hookFile: `${FOLDER}-${sid}/hook.json`, dispose: () => h.rec('hookFile.dispose')(sid) }
+  part(sid)!.telemetry = { stop: () => h.rec('source.stop')(sid) }
 }
 
 /** The session's end as pty-manager.ts runs it: its exit's file unbind, then the teardown's three. */
@@ -165,8 +153,8 @@ describe('a session an update keeps running keeps what its launch put on disk th
       `closeCodexRunScreen ${KEPT}`,
       `forgetCodexSessionGuidance ${KEPT}`,
     ])
-    expect(ports.codexHookFiles.has(KEPT)).toBe(false)
-    expect(ports.codexTelemetrySources.has(KEPT)).toBe(false)
+    expect(part(KEPT)?.hookFile !== undefined).toBe(false)
+    expect(part(KEPT)?.telemetry !== undefined).toBe(false)
     end(ENDED)
     expect(h.calls).toEqual([
       `dropGatewayToken ${ENDED}`,
@@ -200,8 +188,8 @@ describe('a session an update keeps running keeps what its launch put on disk th
 describe('what the release records of a kept session (describeLaunch)', () => {
   it('a Codex session: its claim, its lease\'s account and its hook folder', () => {
     launched(KEPT)
-    ports.keptCodexConversations.set(KEPT, { uuid: ID })
-    ports.codexLaunchLeases.set(KEPT, { accountId: 'acct-7', release: () => {} })
+    dir.setTabFact(KEPT, 'codex', 'keptConversation', { uuid: ID }, 512)
+    part(KEPT)!.lease = { accountId: 'acct-7', release: () => {} }
     expect(lb.describeLaunch(KEPT)).toEqual({ conversation: ID, account: 'acct-7', hookFolder: `${FOLDER}-${KEPT}` })
   })
 
@@ -220,7 +208,7 @@ describe('what the release records of a kept session (describeLaunch)', () => {
   })
 
   it('the seam answers with the launch bindings\' own, handed over when they load', () => {
-    ports.keptCodexConversations.set(KEPT, { uuid: ID })
+    dir.setTabFact(KEPT, 'codex', 'keptConversation', { uuid: ID }, 512)
     expect(seam.describeKeptLaunch(KEPT)).toEqual({ conversation: ID, account: null, hookFolder: null })
   })
 })
