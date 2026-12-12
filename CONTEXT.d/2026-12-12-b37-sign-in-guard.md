@@ -86,3 +86,16 @@ Decision record: ADR-043.
   guard reads the list leniently, so a list that cannot be read lets any identity through at the
   other callers (the rotation follower, the exit-time backup, the session start). For the
   pre-stable round.
+
+### Review round 3 (the same reviewer, on round 2's fixes; the last round)
+
+- Fixed: each poll reads the credential stamp before the identity, so an identity write between
+  the two reads cannot pass an old email for a new sign-in.
+- Left, for the pre-stable round (a time-based signal has these limits): identityBehind also
+  reads true after a token renewal or where the app itself wrote the identity before the
+  credentials, so the identity refresh skips its backup there (the exit-time, rotation and
+  session-start backups still run) and a re-auth waits up to three more polls; after that wait
+  the poll judges the email it reads, so a sign-in whose identity write stalls past it can
+  complete under the old label until Claude Code writes the identity (the card then reads Other
+  account at its next read); and the backup still reads its files after the check, a narrow
+  window that was there before this lane.

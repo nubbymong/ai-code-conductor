@@ -60,6 +60,12 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
     const exists = useSessionStore.getState().sessions.some((s) => s.id === sessionId)
     if (!exists) { clearInterval(timer); return } // session closed -> stop
     try {
+      // The stamp is read BEFORE the identity (the sign-in guard): /login
+      // writes the credentials, then the identity, so an identity read after
+      // a stamp that says it is not behind is the finished sign-in's. Read
+      // the other way round, the identity write could land between the two
+      // reads and an old email pass for a new one.
+      const now = stampApi ? await stampApi(profileId) : null
       const res = await window.electronAPI.accountProfiles.refreshIdentity(profileId)
       // Unchanged credentials (or a baseline not yet read) = still pending. Falls
       // through to the attempt backstop below rather than returning, so an
@@ -67,7 +73,6 @@ function pollForReauth(profileId: string, sessionId: string, onDone: () => void)
       let pending = false
       let stamp: string | null = null
       if (res && res.email && stampApi) {
-        const now = await stampApi(profileId)
         stamp = now ? now.stamp : null
         const settled = !!now && now.stamp !== null && now.stamp === seen
         seen = now ? now.stamp : null

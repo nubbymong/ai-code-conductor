@@ -246,6 +246,18 @@ describe('the two writes of a /login (the sign-in guard)', () => {
     expect(onDone).toHaveBeenCalledTimes(1)
   })
 
+  it('each poll reads the stamp before the identity, so an identity write between them is never missed', async () => {
+    const order: string[] = []
+    credentialStampMock.mockImplementation(async () => { order.push('stamp'); return { ok: true, stamp: '100:50', signedIn: true } })
+    refreshIdentityMock.mockImplementation(async () => { order.push('identity'); return { ok: true, email: 'work@corp.com', configDir: '/p/work' } })
+    const { result, unmount: u } = renderHook(() => useReauthAccount())
+    unmount = u
+    await act(async () => { result.current({ id: 'profile-aaa111', name: 'Work' }); for (let i = 0; i < 4; i++) await Promise.resolve() })
+    order.length = 0
+    await tick(); await tick()
+    expect(order).toEqual(['stamp', 'identity', 'stamp', 'identity'])
+  })
+
   it('one poll at a time: a slow answer is not asked again over itself', async () => {
     let answer: (v: unknown) => void = () => {}
     refreshIdentityMock.mockImplementation(() => new Promise((r) => { answer = r }))
