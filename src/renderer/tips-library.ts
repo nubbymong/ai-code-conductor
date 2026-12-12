@@ -644,25 +644,6 @@ export const TIPS_LIBRARY: Tip[] = [
     },
   },
 
-  // ── Agents ──────────────────────────────────────────────────────────────
-
-  {
-    id: 'tip.cloud-agents',
-    category: 'agents',
-    complexity: 'intermediate',
-    priority: 40,
-    excludes: ['agents.cloud-agent-dispatch'],
-    variants: {
-      primary: {
-        shortText: 'Dispatch an agent to work in the background',
-        title: 'Cloud agents',
-        body: '**Cloud Agents** runs headless agents on Claude Code or Codex in the background (with both on, **New agent** asks which). You give them a task, they run, you come back later for the result.\n\nPerfect for:\n• Running tests across a large codebase\n• Generating documentation for every file\n• Security audits\n• Long refactors\n\nClick the **Cloud Agents icon** in the sidebar and press "New Agent". Monitor progress from the dashboard: status, elapsed time, token usage, and output for each.',
-        actionLabel: 'Open Cloud Agents',
-        actionTarget: 'cloud-agents',
-      },
-    },
-  },
-
   // ── Advanced ────────────────────────────────────────────────────────────
 
   {

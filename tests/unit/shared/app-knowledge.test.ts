@@ -734,15 +734,18 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(tip('tip.vision-system').body).not.toMatch(/gives Claude a real browser|that Claude can drive|showing Claude/)
     // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory, on every machine.
     expect(tip('tip.memory-visualiser').shortText).toBe('See what Claude Code remembers, on every machine')
-    expect(tip('tip.cloud-agents').shortText).toBe('Dispatch an agent to work in the background')
     expect(TIPS_LIBRARY.find((t) => t.variants.primary.title === 'Codex Sessions')!.variants.primary.body).toMatch(/The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too./)
-    expect(tip('tip.cloud-agents').body).toMatch(/runs headless agents on Claude Code or Codex in the background/)
+    // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), and its tip with it.
+    expect(TIPS_LIBRARY.filter((t) => t.id === 'tip.cloud-agents' || /Cloud Agents|cloud-agents/.test(JSON.stringify(t))).map((t) => t.id)).toEqual([])
     expect(tip('tip.transparency.vision-mcp').body).toMatch(/is offered the same vision, browser push, host screenshot and canvas tools, with `claude_review` in place of `codex_review`/)
   })
 
   it('the README says what PR 3 and PR 4 made true', () => {
     expect(readme).not.toMatch(/Ask Conductor, Cloud Agents and Insights are unavailable/)
-    expect(readme).toMatch(/With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on Codex, Cloud Agents runs Codex agents only/)
+    // 2.1.3-beta.37: cloud agents is retired, and replaced in 2.2.
+    expect(readme).toMatch(/With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on Codex, and Terminal only configs still run/)
+    expect(readme).not.toMatch(/Cloud Agents runs Codex agents only|dispatch headless agents|cloud-agent dispatch/)
+    expect(readme).toMatch(/\*\*Cloud Agents\*\* \S+ being replaced in 2\.2 with new features\. In 2\.1\.3 its page says so, no agent starts, and the agents you saved are kept for 2\.2\./)
     expect(readme).not.toMatch(/Insights is unavailable/)
     expect(readme).toMatch(/Ask Conductor opens a real session, on Claude Code or Codex,/)
     expect(readme).not.toMatch(/review what Claude built|giving Claude eighteen|dispatch headless Claude|notices when Claude Code updates|straight into Claude|sends a prompt to Claude|driven by Claude's own hooks/)
