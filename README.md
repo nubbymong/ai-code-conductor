@@ -3,6 +3,7 @@
   <img src="https://img.shields.io/badge/Windows%20(x64%2C%20arm64)%20%7C%20macOS%20(arm64)%20%7C%20Linux%20(experimental)-89b4fa?labelColor=313244" alt="Windows, macOS, Linux">
   <a href="../../actions"><img src="https://img.shields.io/badge/tests-passing-a6e3a1?labelColor=313244" alt="Tests"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/MIT-fab387?labelColor=313244" alt="MIT"></a>
+  <a href="https://www.bestpractices.dev/projects/18033"><img src="https://www.bestpractices.dev/projects/18033/badge" alt="OpenSSF Best Practices"></a>
 </p>
 
 # AI Code Conductor
