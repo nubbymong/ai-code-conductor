@@ -415,21 +415,29 @@ export interface WindowsHostTools {
    *  `AICC-PNAMED <hex pid>`. */
   processesNamed(name: string): readonly string[]
   readProcessesNamed(out: Buffer | string): readonly number[]
-  /** Ends process `pid` and every process under it, found by their parents
-   *  in WMI (an administrator account only): `AICC-KILLED <hex pid>` for
-   *  each ended, then, half a second later, `AICC-LEFT <hex pid>` for each
-   *  of the tree still running. */
-  killTree(pid: number): readonly string[]
-  readKillTree(out: Buffer | string): { readonly killed: readonly number[]; readonly left: readonly number[] }
-  /** Lane L7 part 2b's fix round: process `pid` and every process under it,
-   *  found by their parents in WMI (an administrator account only), the
-   *  root first: `AICC-TREE <hex pid> <hex parent's pid> <hex name>`. */
+  /** Ends each process of `tree`, readTree's answer (treeOf: each process
+   *  made at or after its parent), 1 to MOST_ENDED of them, each only while
+   *  its id still names the process the walk found (WMI, an administrator
+   *  account only; beta.36 lane HOSTKILL): `AICC-KILLED <hex pid>` for each
+   *  ended, `AICC-SKIPPED <hex pid> <hex reason>` for each not ended (gone,
+   *  not opened, its id now another process's, or the kill refused), then,
+   *  half a second later, `AICC-LEFT <hex pid>` for each it tried to end
+   *  that still runs. */
+  killTree(tree: readonly ProcessRow[]): readonly string[]
+  readKillTree(out: Buffer | string): { readonly killed: readonly number[]; readonly left: readonly number[]; readonly skipped: ReadonlyArray<{ readonly pid: number; readonly why: string }> }
+  /** Lane L7 part 2b's fix round: process `pid` and every process under it
+   *  (WMI, an administrator account only). The script prints the host's
+   *  process list (`AICC-PROW <hex pid> <hex parent's pid> <hex CreationDate>
+   *  <hex name>`); readTree walks it with treeOf, the root first, and
+   *  answers nothing when the root is not listed (beta.36 lane HOSTKILL). */
   tree(pid: number): readonly string[]
-  readTree(out: Buffer | string): ReadonlyArray<{ readonly pid: number; readonly parent: number; readonly name: string }>
+  readTree(out: Buffer | string, pid: number): readonly ProcessRow[]
   /** processesWith's positive control (an administrator account only): a
    *  cmd.exe started there with `word` on its command line, processesWith's
-   *  own text read while it runs (its `AICC-PWITH` lines), then that cmd.exe
-   *  and what it started ended: `AICC-CONTROL <hex pid of that cmd.exe>`. */
+   *  own text read while it runs (its `AICC-PWITH` lines), then the host's
+   *  process list as tree prints it: `AICC-CONTROL <hex pid of that cmd.exe>`.
+   *  The script ends nothing (beta.36 lane HOSTKILL): readTree(out, that pid)
+   *  is that cmd.exe and what it started, which killTree ends. */
   controlWith(word: string): readonly string[]
   readControl(out: Buffer | string): number | null
   /** `program` started with `args` by .NET (no shell between), `input`
@@ -447,13 +455,112 @@ export interface WindowsHostTools {
   readExchange(out: Buffer | string): { readonly lines: readonly string[]; readonly code: number | null; readonly err: string }
 }
 
-/** The lines that end the process whose id the PowerShell expression
- *  `root` gives, and every process under it (killTree's body). */
-const killTreeOf = (root: string): string[] => [
-  `$root = [long]${root}; $all = @([Management.ManagementObjectSearcher]::new('SELECT ProcessId, ParentProcessId FROM Win32_Process').Get())`,
-  '$tree = [Collections.Generic.List[long]]::new(); $tree.Add($root)',
-  "for ($i = 0; $i -lt $tree.Count; $i++) { foreach ($x in $all) { $c = [long]$x['ProcessId']; if ([long]$x['ParentProcessId'] -eq $tree[$i] -and $c -ne $tree[$i] -and -not $tree.Contains($c)) { $tree.Add($c) } } }",
+/** One process of the host's process list (WMI's Win32_Process), as one read
+ *  gave it: its id, its parent's id as the list keeps it, its CreationDate
+ *  (WMI's DMTF text; null when the list gave none) and its name. A process
+ *  whose parent ended keeps that parent's id, which a later process may take. */
+export interface ProcessRow {
+  readonly pid: number
+  readonly parent: number
+  readonly created: string | null
+  readonly name: string
+}
+
+/** WMI's CreationDate: DMTF's local `yyyymmddHHMMSS.mmmmmm` and its offset
+ *  from UTC in minutes, sign first. */
+const DMTF = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})\.(\d{6})([+-])(\d{3})$/
+
+/** A CreationDate as an instant, in microseconds since 1970 (UTC), its
+ *  offset applied (WMI keeps microseconds, as helper/src/start.rs
+ *  app_created reads them); null when the text is not one. */
+export function createdMicros(created: string | null): number | null {
+  const m = created === null ? null : DMTF.exec(created)
+  if (!m) return null
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number)
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || s > 59) return null
+  const offset = Number(m[9]) * (m[8] === '-' ? -1 : 1)
+  return (Date.UTC(y, mo - 1, d, h, mi, s) - offset * 60_000) * 1000 + Number(m[7])
+}
+
+/** Process `root` and every process under it, from one read of the list
+ *  (`rows`): the root first, then each one's children in turn. Beta.36 lane
+ *  HOSTKILL: a process counts as under its parent only when it was made at
+ *  or after it, a tie counting (helper/src/start.rs made_under,
+ *  `parent_made <= child_made`). made_under's second bound, a child made no
+ *  later than the moment the list was read (`child_made <= listed_at`), is
+ *  not needed here: each row's CreationDate comes from the same Win32_Process
+ *  query as its ids, so no row is a process made after the list, and killTree
+ *  checks each one's CreationDate again through a held handle before it ends
+ *  it. One made before its parent names a parent id
+ *  that has since passed to a later process (run 48991976750: vctip.exe,
+ *  left by the job's cargo build, read under the helper that took its dead
+ *  parent's id, and was ended with it). A process whose creation time the
+ *  list did not give, or that does not read, is left out with all under it:
+ *  it cannot be shown to be under its parent. A root that is not listed, or
+ *  has no creation time, answers nothing. */
+export function treeOf(rows: readonly ProcessRow[], root: number): ProcessRow[] {
+  const made = new Map<ProcessRow, number>()
+  for (const r of rows) {
+    const t = createdMicros(r.created)
+    if (t !== null) made.set(r, t)
+  }
+  const top = rows.find((r) => r.pid === root)
+  if (!top || !made.has(top)) return []
+  const tree = [top]
+  const seen = new Set([root])
+  for (let i = 0; i < tree.length; i++) {
+    const parent = tree[i]
+    const parentMade = made.get(parent)!
+    for (const r of rows) {
+      const t = made.get(r)
+      if (r.parent !== parent.pid || seen.has(r.pid) || t === undefined || t < parentMade) continue
+      seen.add(r.pid)
+      tree.push(r)
+    }
+  }
+  return tree
+}
+
+/** The host's process list, every process with its id, its parent's id, its
+ *  CreationDate and its name: `AICC-PROW <hex pid> <hex parent's pid> <hex
+ *  CreationDate> <hex name>` (WMI: an administrator account only). treeOf
+ *  walks it here, never in the script. */
+const PROCESS_TABLE: readonly string[] = [
+  "$all = @([Management.ManagementObjectSearcher]::new('SELECT ProcessId, ParentProcessId, CreationDate, Name FROM Win32_Process').Get())",
+  `foreach ($x in $all) { [Console]::Out.WriteLine('AICC-PROW ' + ${hexOf("([string]$x['ProcessId'])")} + ' ' + ${hexOf("([string]$x['ParentProcessId'])")} + ' ' + ${hexOf("([string]$x['CreationDate'])")} + ' ' + ${hexOf("([string]$x['Name'])")}) }`,
 ]
+
+/** PROCESS_TABLE's answer: each row whose ids read as whole numbers. */
+function processRows(out: Buffer | string): ProcessRow[] {
+  return hexRows(out, 'AICC-PROW')
+    .filter(([p, parent]) => /^\d+$/.test(p ?? '') && /^\d+$/.test(parent ?? ''))
+    .map(([p, parent, created, name]) => Object.freeze({ pid: Number(p), parent: Number(parent), created: created ? created : null, name: name ?? '' }))
+}
+
+/** The most processes one kill ends: what the live file ends is a holder and
+ *  what it runs, or the control's cmd.exe and what it started. A longer tree
+ *  means the walk took in something else, and nothing is ended. */
+export const MOST_ENDED = 16
+
+/** The lines that end each process of `tree` (treeOf's answer), each only
+ *  while its id still names the process the walk found (killTree's body):
+ *  its handle opened first, then its CreationDate read again. While that
+ *  handle is open the id cannot pass to another process, so a kill through
+ *  it ends the process the walk found or nothing. A process gone, not
+ *  opened, or whose id now names a process made at another time is skipped,
+ *  and the skip is printed with its reason. */
+const killTreeOf = (tree: readonly ProcessRow[]): string[] => {
+  if (tree.length < 1 || tree.length > MOST_ENDED) throw new Error(`a tree to end is treeOf's answer, 1 to ${MOST_ENDED} processes, not ${tree.length}`)
+  for (const p of tree) if (createdMicros(p.created) === null) throw new Error(`process ${p.pid} has no creation time: a pid alone does not name a process to end`)
+  return [
+    `$kp = [long[]]@(${tree.map((p) => pidOf(p.pid)).join(', ')}); $kc = [string[]]@(${tree.map((p) => psq(p.created ?? '')).join(', ')}); $held = [Collections.Generic.List[Diagnostics.Process]]::new()`,
+    "for ($i = 0; $i -lt $kp.Count; $i++) { $n = $kp[$i]; $p = $null; $why = ''",
+    "  try { $p = [Diagnostics.Process]::GetProcessById([int]$n); $null = $p.Handle } catch [ArgumentException] { $why = 'gone' } catch { $why = 'not opened: ' + $_.Exception.Message }",
+    "  if ($why -eq '') { $r = @([Management.ManagementObjectSearcher]::new('SELECT CreationDate FROM Win32_Process WHERE ProcessId = ' + $n).Get()); if ($r.Count -eq 0) { $why = 'gone' } elseif ([string]$r[0]['CreationDate'] -ne $kc[$i]) { $why = 'id reused: made ' + [string]$r[0]['CreationDate'] } }",
+    `  if ($why -eq '') { $held.Add($p); try { $p.Kill(); [Console]::Out.WriteLine('AICC-KILLED ' + ${hexOf('([string]$n)')}) } catch { $why = 'not ended: ' + $_.Exception.Message } }`,
+    `  if ($why -ne '') { [Console]::Out.WriteLine('AICC-SKIPPED ' + ${hexOf('([string]$n)')} + ' ' + ${hexOf('$why')}) } }`,
+  ]
+}
 
 /** A word for a WMI query's LIKE text or a process name: letters, digits,
  *  `.`, `_` and `-` only, so no quote, bracket or wildcard of WQL is in it. */
@@ -553,20 +660,21 @@ const WINDOWS_TOOLS: WindowsHostTools = Object.freeze<WindowsHostTools>({
     `foreach ($q in [Diagnostics.Process]::GetProcessesByName(${psq(wqlWord(name))})) { [Console]::Out.WriteLine('AICC-PNAMED ' + ${hexOf('([string]$q.Id)')}) }`,
   ],
   readProcessesNamed: (out) => hexRows(out, 'AICC-PNAMED').map(([p]) => Number(p)),
-  killTree: (pid) => [
-    ...killTreeOf(String(pidOf(pid))),
-    `foreach ($t in $tree) { try { [Diagnostics.Process]::GetProcessById([int]$t).Kill(); [Console]::Out.WriteLine('AICC-KILLED ' + ${hexOf('([string]$t)')}) } catch { } }`,
+  killTree: (tree) => [
+    ...killTreeOf(tree),
     '[Threading.Thread]::Sleep(500)',
-    `foreach ($t in $tree) { $on = $false; try { $on = -not [Diagnostics.Process]::GetProcessById([int]$t).HasExited } catch { }; if ($on) { [Console]::Out.WriteLine('AICC-LEFT ' + ${hexOf('([string]$t)')}) } }`,
+    `foreach ($p in $held) { $on = $false; try { $on = -not $p.HasExited } catch { }; if ($on) { [Console]::Out.WriteLine('AICC-LEFT ' + ${hexOf('([string]$p.Id)')}) } }`,
   ],
-  readKillTree: (out) => Object.freeze({ killed: hexRows(out, 'AICC-KILLED').map(([p]) => Number(p)), left: hexRows(out, 'AICC-LEFT').map(([p]) => Number(p)) }),
-  tree: (pid) => [
-    `$root = [long]${pidOf(pid)}; $all = @([Management.ManagementObjectSearcher]::new('SELECT ProcessId, ParentProcessId, Name FROM Win32_Process').Get())`,
-    '$tree = [Collections.Generic.List[long]]::new(); $tree.Add($root)',
-    "for ($i = 0; $i -lt $tree.Count; $i++) { foreach ($x in $all) { $c = [long]$x['ProcessId']; if ([long]$x['ParentProcessId'] -eq $tree[$i] -and $c -ne $tree[$i] -and -not $tree.Contains($c)) { $tree.Add($c) } } }",
-    `foreach ($t in $tree) { foreach ($x in $all) { if ([long]$x['ProcessId'] -eq $t) { [Console]::Out.WriteLine('AICC-TREE ' + ${hexOf('([string]$t)')} + ' ' + ${hexOf("([string]$x['ParentProcessId'])")} + ' ' + ${hexOf("([string]$x['Name'])")}) } } }`,
-  ],
-  readTree: (out) => hexRows(out, 'AICC-TREE').map(([p, parent, name]) => Object.freeze({ pid: Number(p), parent: Number(parent), name })),
+  readKillTree: (out) => Object.freeze({
+    killed: hexRows(out, 'AICC-KILLED').map(([p]) => Number(p)),
+    left: hexRows(out, 'AICC-LEFT').map(([p]) => Number(p)),
+    skipped: hexRows(out, 'AICC-SKIPPED').map(([p, why]) => Object.freeze({ pid: Number(p), why })),
+  }),
+  tree: (pid) => {
+    pidOf(pid)
+    return [...PROCESS_TABLE]
+  },
+  readTree: (out, pid) => treeOf(processRows(out), pidOf(pid)),
   controlWith: (word) => [
     // The word last, after `rem`: cmd.exe reads all of a `rem` line as the
     // comment, `&` too, so a `rem` first ran nothing and the control's
@@ -575,8 +683,9 @@ const WINDOWS_TOOLS: WindowsHostTools = Object.freeze<WindowsHostTools>({
     '$cs.UseShellExecute = $false; $cs.CreateNoWindow = $true; $ctl = [Diagnostics.Process]::Start($cs); [Threading.Thread]::Sleep(1000)',
     `[Console]::Out.WriteLine('AICC-CONTROL ' + ${hexOf('([string]$ctl.Id)')})`,
     ...WINDOWS_PROCESSES_WITH(word),
-    ...killTreeOf('$ctl.Id'),
-    'foreach ($t in $tree) { try { [Diagnostics.Process]::GetProcessById([int]$t).Kill() } catch { } }',
+    // Beta.36 lane HOSTKILL: no walk or kill here. The list goes back, the
+    // live file walks it (readTree, treeOf) and ends the control with killTree.
+    ...PROCESS_TABLE,
   ],
   readControl: (out) => {
     const [row] = hexRows(out, 'AICC-CONTROL')

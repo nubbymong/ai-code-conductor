@@ -270,7 +270,8 @@ function asAdministrator(body: readonly string[]): { status: number | null; out:
 function cliUnder(holder: number): number {
   const r = asAdministrator(TOOLS.tree(holder))
   if (r.status !== 0) throw new Error(`the process tree under ${holder} did not read: ${r.err}`)
-  const family = TOOLS.readTree(r.out)
+  // Beta.36 lane HOSTKILL: walked here from the host's list (treeOf: each process made at or after its parent).
+  const family = TOOLS.readTree(r.out, holder)
   const name = path.win32.basename(claude).toLowerCase()
   const clis = family.filter((p) => p.pid !== holder && p.name.toLowerCase() === name && !family.some((q) => q.pid === p.parent && q.name.toLowerCase() === name))
   note(`tree-${holder}`, family)

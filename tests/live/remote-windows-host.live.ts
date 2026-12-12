@@ -108,7 +108,7 @@
  * another exit under PowerShell.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { spawn, spawnSync } from 'child_process'
+import { spawn, spawnSync, type SpawnSyncReturns } from 'child_process'
 import { createHash } from 'crypto'
 import * as fs from 'fs'
 import * as os from 'os'
@@ -291,8 +291,24 @@ const OPENSSH_KEY = 'HKLM\\SOFTWARE\\OpenSSH'
 /** The image's own DefaultShell, put back after the rounds; null: none was set. */
 let shellAsFound: string | null | undefined
 
+/** The longest a reg.exe call is waited for (beta.36 lane HOSTKILL). It
+ *  answers in well under a second; spawnSync holds this whole process while
+ *  it runs, so one that never ended would hold the step with no limit. */
+const REG_MS = 30_000
+
+/** reg.exe with `args`, ended at REG_MS: a call that does not end in time,
+ *  or does not start, fails here with what it was. */
+function reg(args: readonly string[]): SpawnSyncReturns<string> {
+  const r = spawnSync(REG, [...args], { encoding: 'utf8', windowsHide: true, timeout: REG_MS })
+  if (r.error) {
+    const timedOut = (r.error as NodeJS.ErrnoException).code === 'ETIMEDOUT'
+    throw new Error(`reg.exe ${args.join(' ')} ${timedOut ? `did not end within ${REG_MS / 1000} s and was ended` : `did not start: ${r.error.message}`}`)
+  }
+  return r
+}
+
 function readDefaultShell(): string | null {
-  const r = spawnSync(REG, ['query', OPENSSH_KEY, '/v', 'DefaultShell'], { encoding: 'utf8', windowsHide: true })
+  const r = reg(['query', OPENSSH_KEY, '/v', 'DefaultShell'])
   if (r.status !== 0) return null
   const m = /DefaultShell\s+REG_\w+\s+(.+)$/m.exec(String(r.stdout))
   return m ? m[1].trim() : null
@@ -301,10 +317,10 @@ function readDefaultShell(): string | null {
 /** Sets the machine's OpenSSH DefaultShell: each new connection reads it. */
 function setDefaultShell(p: string | null): void {
   if (p === null) {
-    spawnSync(REG, ['delete', OPENSSH_KEY, '/v', 'DefaultShell', '/f'], { windowsHide: true })
+    reg(['delete', OPENSSH_KEY, '/v', 'DefaultShell', '/f'])
   } else {
     if (!fs.existsSync(p)) throw new Error(`${p} is not on this runner, so it cannot be the ssh shell of a round`)
-    const r = spawnSync(REG, ['add', OPENSSH_KEY, '/v', 'DefaultShell', '/t', 'REG_SZ', '/d', p, '/f'], { encoding: 'utf8', windowsHide: true })
+    const r = reg(['add', OPENSSH_KEY, '/v', 'DefaultShell', '/t', 'REG_SZ', '/d', p, '/f'])
     if (r.status !== 0) throw new Error(`DefaultShell could not be set to ${p}: ${String(r.stderr)}`)
   }
   expect(readDefaultShell()).toBe(p)
@@ -344,6 +360,22 @@ async function until(what: string, ok: () => boolean, ms = 45_000): Promise<void
   }
 }
 
+/** `p`, or a failure naming `what` once `ms` have passed (beta.36 lane
+ *  HOSTKILL): for an await of the app's own side that has no limit of its
+ *  own, such as a tab's end. */
+async function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`timed out after ${ms / 1000} s waiting for ${what}`)), ms) })
+  try {
+    return await Promise.race([p, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** How long a tab is given to end once it was closed or let go of. */
+const TAB_END_MS = 60_000
+
 /** A host reading, asked again until it says what is wanted. */
 async function untilHost<T>(what: string, ask: () => T, ok: (v: T) => boolean, ms = 20_000): Promise<T> {
   const start = Date.now()
@@ -372,7 +404,7 @@ function watch(pty: RemoteHelperPty): Tab {
 
 async function closeTab(t: Tab, file: string): Promise<void> {
   t.pty.kill()
-  await t.pty.ended
+  await within(t.pty.ended, TAB_END_MS, `${file}'s tab to end once it was closed`)
   inUse = 0
   if (OUT) fs.writeFileSync(path.join(OUT, `${file}.txt`), t.text())
 }
@@ -619,14 +651,16 @@ async function keptTabOn(r: Round): Promise<void> {
   inUse = 1
   const first = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, log, kind: 'until-ended' }))
   let second: Tab | undefined
+  // Set as the try's last line: the finally throws a late End only after a round that passed.
+  let roundOk = false
   try {
     await until(`${id}'s banner`, () => first.text().includes('FAKE-CLI READY'))
     first.pty.write('before\r')
     await until('the echo', () => first.text().includes('echo: before'))
     // Let go, as Leave running and a quit do: no term.end.
-    if (mutant('let-go-ends', r.name)) await first.pty.end()
+    if (mutant('let-go-ends', r.name)) await within(first.pty.end(), TAB_END_MS, `${id}'s first tab's End`)
     else first.pty.kill()
-    await first.pty.ended
+    await within(first.pty.ended, TAB_END_MS, `${id}'s first tab to end once it was let go of`)
     inUse = 0
     await new Promise((res) => setTimeout(res, 3000))
     // The app's next start: a new list over the same store.
@@ -667,14 +701,29 @@ async function keptTabOn(r: Round): Promise<void> {
     // run 47617824338 passed it, so it was taken out.)
     const under = onHost(account('administrator'), TOOLS.tree(Number(rec!.pid)))
     expect(under.status, under.err).toBe(0)
-    const family = TOOLS.readTree(under.out)
+    const family = TOOLS.readTree(under.out, Number(rec!.pid))
     note(`${r.name}-kept-tree`, family)
     const program = family.find((p) => p.parent !== 0 && p.name.toLowerCase() === path.win32.basename(fakeCli).toLowerCase())
     expect(program, JSON.stringify(family)).toBeDefined()
     const victim = mutant('child-not-holder', r.name) ? program!.pid : Number(rec!.pid)
-    const killed = onHost(account('administrator'), TOOLS.killTree(victim))
+    // Beta.36 lane HOSTKILL: the tree is read again just before it is ended,
+    // walked here (treeOf: each process made at or after its parent, so a
+    // process that only names a dead parent's id is not taken in, as
+    // vctip.exe was in run 48991976750), and each process is ended only
+    // while its id still names the one the walk found (killTree).
+    const fresh = onHost(account('administrator'), TOOLS.tree(victim))
+    expect(fresh.status, fresh.err).toBe(0)
+    const doomed = TOOLS.readTree(fresh.out, victim)
+    // The root of this second walk must be the process the first one found:
+    // killTree's re-check holds an id to the walk it is given, so a holder
+    // that ended between the two reads, its id passed to a new process, would
+    // otherwise be ended here as the holder (and E12 would still pass).
+    const found = family.find((p) => p.pid === victim)
+    expect(found?.created, `the first read gave process ${victim} no creation time: ${JSON.stringify(found ?? null)}`).toBeTruthy()
+    expect(doomed[0]?.created, `the second read's root ${victim} is not the process the first read found (its id was taken by another one?): ${JSON.stringify(doomed[0] ?? null)} against ${JSON.stringify(found)}`).toBe(found!.created)
+    const killed = onHost(account('administrator'), TOOLS.killTree(doomed))
     const tree = TOOLS.readKillTree(killed.out)
-    note(`${r.name}-kept-killed`, { status: killed.status, ...tree, err: killed.err })
+    note(`${r.name}-kept-killed`, { status: killed.status, ...tree, walked: doomed.map((p) => ({ pid: p.pid, name: p.name, created: p.created })), err: killed.err })
     expect(killed.status, killed.err).toBe(0)
     expect(tree.killed).toContain(victim)
     expect(tree.left).toEqual([])
@@ -683,11 +732,23 @@ async function keptTabOn(r: Round): Promise<void> {
     // At its first try: no link was tried again.
     expect(logs.slice(logsBefore).filter((l) => l.includes(`${sid}: the link to`))).toEqual([])
     ran('E12', r.name)
+    roundOk = true
   } finally {
     first.pty.kill()
-    if (second) await second.pty.end().catch(() => undefined)
+    // Bounded too (lane HOSTKILL). A late End is always kept in the readings,
+    // and it fails the round when the round itself passed (before the limit
+    // an End that never settled hung to vitest's 300 s and failed it); over
+    // the round's own failure it is only noted, never thrown over that one.
+    let endLate: Error | undefined
+    if (second) {
+      try { await within(second.pty.end(), TAB_END_MS, `${id}'s second tab's End`) } catch (e) { endLate = e as Error }
+    }
     inUse = 0
     if (OUT) fs.writeFileSync(path.join(OUT, `${id}.txt`), `${first.text()}\n-----\n${second?.text() ?? ''}`)
+    if (endLate) {
+      note(`${id}-end-in-cleanup`, endLate.message)
+      if (roundOk) throw endLate
+    }
   }
   const listed = await listKept({ runner, installId: r.machines.installId(), log }, r.m)
   expect(listed.ok && !listed.sessions.some((s) => s.session === sid)).toBe(true)
@@ -821,6 +882,13 @@ async function wrappersOn(r: Round, shell: ShellId): Promise<void> {
     const controlPid = TOOLS.readControl(control.out)
     readingsOf.control = { pid: controlPid, found: TOOLS.readProcessesWith(control.out) }
     expect(TOOLS.readProcessesWith(control.out).map((p) => p.pid), 'the control\'s cmd.exe, found by the word on its command line').toContain(controlPid)
+    // Beta.36 lane HOSTKILL: the control's script ends nothing; its cmd.exe
+    // and what that started are walked here from the list it read (treeOf)
+    // and ended by killTree, each only while its id still names that process.
+    const controlTree = TOOLS.readTree(control.out, controlPid!)
+    const ended = onHost(account('administrator'), TOOLS.killTree(controlTree))
+    readingsOf.controlEnded = { status: ended.status, walked: controlTree.map((p) => ({ pid: p.pid, name: p.name })), ...TOOLS.readKillTree(ended.out) }
+    expect(ended.status, ended.err).toBe(0)
     await untilHost('the control to end', () => processesWith(token), (v) => v.length === 0)
     const { t, sid } = plainTab(r, `e2e-${r.name}-pc-sets`, x.sets(token))
     try {
@@ -1137,7 +1205,7 @@ function holderFamilyOf(r: Round, m: RemoteMachineRecord, sid: string): string[]
   expect(Number.isInteger(rec?.pid) && Number(rec?.pid) > 0, JSON.stringify(rec)).toBe(true)
   const under = onHost(account('administrator'), TOOLS.tree(Number(rec!.pid)))
   expect(under.status, under.err).toBe(0)
-  return TOOLS.readTree(under.out).map((p) => p.name.toLowerCase())
+  return TOOLS.readTree(under.out, Number(rec!.pid)).map((p) => p.name.toLowerCase())
 }
 
 /** E11: the scrollback reading (plan C6): the fake CLI's flood of 200 lines
