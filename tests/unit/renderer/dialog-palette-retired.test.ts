@@ -132,7 +132,9 @@ const PARTIAL_MAX: Record<string, { max: number; what: string }> = {
   // components/TabBar.tsx left this list in 2.1.3-beta.32 (planning #567,
   // lane L16): its hits were the tabs' own palette classes, which moved to
   // styles.css (.tab), so the file is policed in full now.
-  'components/CloudAgentsPage.tsx': { max: 86, what: 'the agent context menu' },
+  // components/CloudAgentsPage.tsx left this list in 2.1.3-beta.37: cloud
+  // agents is retired (replaced in 2.2), and its page, menu and all, is now
+  // one line of text, so the file is policed in full.
   'components/ScreenshotButton.tsx': { max: 5, what: 'the dropdown menu' },
   // components/MultiAccountStatusline.tsx left this list in 2.1.3-beta.31
   // (#534, lane L14): its three hits were the dots' colour tokens, which moved

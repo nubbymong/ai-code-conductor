@@ -40,7 +40,8 @@ const RENDERER = path.join(ROOT, 'src', 'renderer')
  *  loop in no list. */
 const TAILWIND_USES: Readonly<Record<string, number>> = {
   'src/renderer/App.tsx': 1, // the closing overlay, for seconds
-  'src/renderer/components/CloudAgentsPage.tsx': 7, // its own page, while an agent the user started runs
+  // CloudAgentsPage.tsx left this list in 2.1.3-beta.37: cloud agents is
+  // retired (replaced in 2.2), and its page is one line of text.
   'src/renderer/components/InsightsPage.tsx': 3, // spinners during a run the user started
   'src/renderer/components/ResumeSessionsPrompt.tsx': 1, // its refresh spinner
   'src/renderer/components/SettingsPage.tsx': 1, // while a shortcut is recorded
