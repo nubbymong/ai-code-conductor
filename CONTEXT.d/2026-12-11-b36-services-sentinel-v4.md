@@ -494,10 +494,17 @@ amend, no rebase), each regression test shown red without its fix.
   bar). The e2e line runs on the next dispatch.
 - NIT, SENTINEL_OFFERED is no longer exported (a test pins the panel module
   to its default export alone).
-- NIT, TitleBar reads the assistants in use through useSentinelInUse, now in
-  a module of its own (sentinel/useSentinelInUse.ts), so the dot, the rows,
-  the title bar and Settings share one rule and a surface that needs only
-  the list does not load the dot.
+- NIT, TitleBar reads the assistants in use through useSentinelInUse (kept
+  in SentinelDot.tsx, exported beside the dot), so the dot, the rows, the
+  title bar and Settings share one rule. A first try put it in a file of its
+  own; the legacy-assistant gate matched that new file (its map names the
+  second assistant) and CI part 4 failed with MANIFEST DRIFT (run
+  48906220489), which the local gate had missed because the manifest reads
+  `git ls-files` and the file was not yet tracked. Moved back; the five
+  tests that stand SentinelDot in with a bare default now export the hook
+  too (onboarding-shell-beta-mark, onboarding-shell-window-controls,
+  titlebar-open-machine, titlebar-provider-status,
+  update-channel-follows-build). The gate is now run on the committed tree.
 - NIT, the Account line vanished during the closing fade: useSentinelLedger
   holds the lines it last drew once the overlay shuts (sentinel-ledger-hold
   test; nothing is read or made while shut).
@@ -527,13 +534,14 @@ amend, no rebase), each regression test shown red without its fix.
   from the diff against 5ef6b0d14): .github/workflows/ci.yml (the Sentinel
   shots step, the job timeouts); src/main/sentinel/sentinel-account.ts (the
   account words); src/renderer/components/services/useOverlayFrame.ts,
-  sentinel/sentinelAccounts.ts, sentinel/sentinelCss.ts and
-  sentinel/useSentinelInUse.ts (the shared frame and the overlay's own
-  parts); src/shared/ask-conductor-provider.ts and
+  sentinel/sentinelAccounts.ts and sentinel/sentinelCss.ts (the shared frame
+  and the overlay's own parts); src/shared/ask-conductor-provider.ts and
   src/renderer/lib/askConductorGate.ts (the renamed helper, comments);
   tests/wp1/provider-name-ceilings.json; and these tests: provider-name-ratchet,
   menus-register-over-native-panes, motion-census,
   onboarding-transparency-recap, app-knowledge, settings-select-focus,
   sentinel-model-findings-retire, sentinel-runs-folder-checked,
   sentinel-account-message, sentinel-analysis, titlebar-provider-status,
-  snap-e2e-job, sentinel-codex, plus the new sentinel-ledger-hold.
+  snap-e2e-job, sentinel-codex, onboarding-shell-beta-mark,
+  onboarding-shell-window-controls, titlebar-open-machine,
+  update-channel-follows-build, plus the new sentinel-ledger-hold.
