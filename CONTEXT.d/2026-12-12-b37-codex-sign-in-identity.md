@@ -41,7 +41,7 @@ Codex half of the sign-in guard (CONTEXT.d/2026-12-12-b37-sign-in-guard.md left 
   recorded (its label, only when one clean address), so signInStateOf compares it: a folder
   signed in as another email reads someone-else (Other account), never this account. No email
   recorded: taken by its folder, as before (folderMatch 'folder').
-- Guide (app-knowledge.ts): the "not checked" sentences replaced; Machine's own names Codex too.
+- Guide (app-knowledge.ts): the "not checked" sentences replaced.
   Changelog: one line in 2.1.3-beta.37.
 
 ### Credential paths touched (for the pre-stable ADR-009 round, #320)
@@ -74,4 +74,6 @@ Codex half of the sign-in guard (CONTEXT.d/2026-12-12-b37-sign-in-guard.md left 
   second is held (WP1.45: one sign-in is never two live accounts). Pinned, unchanged.
 - On a machine the compare is by email alone (the helper reads no subject): the same person's
   two ChatGPT accounts share an email there, and the machine's own sign-in as that email is now
-  taken for a Codex account (Machine's own), as for a Claude Code account.
+  taken for a Codex account (Machine's own), as for a Claude Code account. The guide's Machine's
+  own sentence still names Claude Code alone (tests/unit/renderer/machines-nav.test.tsx pins its
+  words; not this lane's file).
