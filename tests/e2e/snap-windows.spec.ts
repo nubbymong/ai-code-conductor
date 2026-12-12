@@ -106,7 +106,22 @@
  *      every rate tried and factor read is in the D12 log line
  *      (helpers/cpu-slowing.ts). A part that 3 times its target cannot bring to
  *      0.8 of it fails the run, naming the part, the rates tried and the
- *      factors read. Every box's two pictures differ on at least
+ *      factors read. A rate that reached the target by more than 2 times it is
+ *      stepped back once (divided by 1.5), and the lower rate is kept only if
+ *      it still reaches 0.8 of the target.
+ *      The waits a slowed page must meet scale with the slowing that part
+ *      reached: pressNew's two overlay waits (for the overlay's pages, and for
+ *      each page's picture), the only fixed waits D12 runs while the page is
+ *      slowed (from just before the Rectangle click to overlayUp; the rest of
+ *      a press runs at rate 1), are OVERLAY_MS times the part's factor over 10,
+ *      never under OVERLAY_MS and at most 6 times it. Run 48962568028
+ *      (windows-2025, 08bc61b3e): the page read 4.46 and 27.02 times, the four
+ *      presses before the fifth at the 20 showed their overlay in 0.69 to
+ *      1.15 s, and the fifth got no overlay page within the fixed 10 s. The
+ *      control and a part slowed 10 times or less keep OVERLAY_MS; no other
+ *      wait is changed, and the presses still run at the rate the search
+ *      reached. The D12 log line carries each part's rate, factor and wait.
+ *      Every box's two pictures differ on at least
  *      MENU_MIN_PIXELS pixels, or the box was not read. One test, so a red
  *      press still leaves every reading; it runs last, so a red one skips
  *      nothing.
@@ -361,7 +376,7 @@ import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
 import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, showsPowerShellPrompt, type EvidenceScrub } from './helpers/launch-evidence'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
-import { medianMs, nextSlowing, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
+import { medianMs, nextSlowing, scaledWaitMs, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  onboarding-provider-select.spec.ts's stand-in answers). */
@@ -640,9 +655,11 @@ const snapButton = () => ctx!.page.locator('[data-testid="snap-button"]').first(
  *  the app's window, and where the drag starts there (over the app's window,
  *  below the overlay's bar). D12 passes `menuOpen` (run with the menu open,
  *  just before the Rectangle click), `overlayUp` (run once every overlay page
- *  has its picture) and `prefix` (its readings' names). */
-async function pressNew(opts: { menuOpen?: () => Promise<void>; overlayUp?: () => Promise<void>; prefix?: string } = {}): Promise<{ overlay: Page; display: Disp; start: { x: number; y: number }; from: Mark }> {
+ *  has its picture), `prefix` (its readings' names) and `waitMs` (its two
+ *  overlay waits while the page is slowed; OVERLAY_MS when it passes none). */
+async function pressNew(opts: { menuOpen?: () => Promise<void>; overlayUp?: () => Promise<void>; prefix?: string; waitMs?: number } = {}): Promise<{ overlay: Page; display: Disp; start: { x: number; y: number }; from: Mark }> {
   const { app, page } = ctx!
+  const waitMs = opts.waitMs ?? OVERLAY_MS
   const displays = await electronDisplays(app)
   await expect(snapButton()).toBeEnabled({ timeout: CANCEL_MS })
   const from = mark()
@@ -651,9 +668,9 @@ async function pressNew(opts: { menuOpen?: () => Promise<void>; overlayUp?: () =
   if (opts.menuOpen) await opts.menuOpen()
   const started = performance.now()
   await page.getByRole('button', { name: 'Rectangle' }).click()
-  await expect.poll(() => overlayPages(app).length, { timeout: OVERLAY_MS, intervals: [50] }).toBe(displays.length)
+  await expect.poll(() => overlayPages(app).length, { timeout: waitMs, intervals: [50] }).toBe(displays.length)
   const pages = overlayPages(app)
-  for (const p of pages) await expect(p.locator('body.pictured')).toBeAttached({ timeout: OVERLAY_MS })
+  for (const p of pages) await expect(p.locator('body.pictured')).toBeAttached({ timeout: waitMs })
   if (opts.overlayUp) await opts.overlayUp()
   push(named(opts.prefix, 'overlayMs'), Math.round(performance.now() - started))
   const ready = linesSince(from, '[snap] overlay pages ready').map((l) => /in (\d+) ms/.exec(l)?.[1]).filter(Boolean)
@@ -963,25 +980,33 @@ async function pageLoopMedianMs(): Promise<number> {
 
 /** One D12 part's slowing, read: the loop at rate 1 (after a warm-up), then at
  *  the target and, while the page runs under 0.8 of the target slower, at
- *  higher rates up to 3 times the target (nextSlowing). The page is back at
- *  rate 1 after each reading. */
-async function readSlowing(target: number, set: (rate: number) => Promise<void>): Promise<SlowingReading> {
+ *  higher rates up to 3 times the target; a rate that reached it by more than
+ *  2 times it is stepped back once (nextSlowing). The page is back at rate 1
+ *  after each reading. The part's rate, factor and loop time are the
+ *  search's (the step back when it held), and its `waitMs` is `baseWaitMs`
+ *  scaled by that factor (scaledWaitMs). */
+async function readSlowing(target: number, set: (rate: number) => Promise<void>, baseWaitMs: number): Promise<SlowingReading> {
   await pageLoopMs()
   const atOneMs = await pageLoopMedianMs()
   const tried: SlowingTry[] = []
-  let atRateMs = atOneMs
+  const atRate = new Map<number, number>()
   let step = nextSlowing(target, tried)
   while (step.kind === 'try') {
     await set(step.rate)
-    try { atRateMs = await pageLoopMedianMs() } finally { await set(1) }
-    tried.push({ rate: step.rate, factor: slowingFactor(atOneMs, atRateMs) })
+    let ms = atOneMs
+    try { ms = await pageLoopMedianMs() } finally { await set(1) }
+    atRate.set(step.rate, ms)
+    tried.push({ rate: step.rate, factor: slowingFactor(atOneMs, ms) })
     step = nextSlowing(target, tried)
   }
   const last = tried[tried.length - 1]
+  const kept = step.kind === 'reached' ? step : last
   const hundredths = (n: number) => Math.round(n * 100) / 100
+  const factor = hundredths(kept.factor)
   return {
-    target, rate: last.rate, atOneMs: Math.round(atOneMs), atRateMs: Math.round(atRateMs), factor: hundredths(last.factor),
+    target, rate: kept.rate, atOneMs: Math.round(atOneMs), atRateMs: Math.round(atRate.get(kept.rate) ?? atOneMs), factor,
     reached: step.kind === 'reached', tried: tried.map((t) => ({ rate: t.rate, factor: hundredths(t.factor) })),
+    waitMs: scaledWaitMs(baseWaitMs, factor),
   }
 }
 
@@ -1036,8 +1061,10 @@ const readMenuBox = (file: string, crop: Box | null, open: string, closed: strin
  *  press (the page slowed to `rate` from just before the Rectangle click until
  *  the overlay is up; with `copy`, the control's copy of the menu), the
  *  answer (Rectangle drawn over the box, or Whole screen), and the saved
- *  picture's box read. Its three pictures go to $SNAP_E2E_OUT/menu. */
-async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: number, copy: boolean, cpu: (rate: number) => Promise<void>): Promise<MenuRead> {
+ *  picture's box read. Its three pictures go to $SNAP_E2E_OUT/menu. `waitMs`
+ *  is the press's two overlay waits while the page is slowed (its part's
+ *  scaled wait; OVERLAY_MS for the control). */
+async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: number, copy: boolean, cpu: (rate: number) => Promise<void>, waitMs: number): Promise<MenuRead> {
   const page = ctx!.page
   const rectangleItem = () => page.getByRole('button', { name: 'Rectangle' })
   const before = jpegs()
@@ -1056,6 +1083,7 @@ async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: num
   try {
     pressed = await pressNew({
       prefix: 'menu',
+      waitMs,
       menuOpen: async () => {
         expect((await menuBox()).screen, 'the menu opens where it was read').toEqual(menu.screen)
         await rectangleItem().hover()
@@ -1508,14 +1536,16 @@ test.describe('Snap on Windows', () => {
     try {
       for (const { rate: target, copy } of MENU_PARTS) {
         let rate: number = target
+        let waitMs = OVERLAY_MS
         if (target !== 1) {
-          const slowed = await readSlowing(target, cpu.set)
+          const slowed = await readSlowing(target, cpu.set, OVERLAY_MS)
           slowing.push(slowed)
           rate = slowed.rate
+          waitMs = slowed.waitMs
         }
         for (let run = 1; run <= RUNS; run++) {
           for (const answerWith of ['rectangle', 'whole'] as const) {
-            reads.push(await pressReadingMenu(`${copy ? 'control' : `x${target}`}-${answerWith}-${run}`, answerWith, rate, copy, cpu.set))
+            reads.push(await pressReadingMenu(`${copy ? 'control' : `x${target}`}-${answerWith}-${run}`, answerWith, rate, copy, cpu.set, waitMs))
           }
         }
       }

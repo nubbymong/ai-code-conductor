@@ -416,12 +416,71 @@ describe('the spec uses it', () => {
     expect(spec).not.toContain('at least half of each rate')
   })
   it('reads each slowed part through the search and fails the unreached ones by name', () => {
-    expect(d12).toContain('await readSlowing(target, cpu.set)')
+    expect(d12).toContain('await readSlowing(target, cpu.set, OVERLAY_MS)')
     expect(d12).toMatch(/slowing\.filter\(\(s\) => !s\.reached\)\.map\(unreachedLine\)/)
   })
   it('presses at the rate the search found, labelled by the target', () => {
     expect(d12).toContain('rate = slowed.rate')
     expect(d12).toContain("`x${target}`")
     expect(d12).toContain('answerWith, rate, copy, cpu.set')
+  })
+})
+
+describe('the spec scales the waits of a slowed page, and only those', () => {
+  const spec = fs.readFileSync(path.resolve(__dirname, '../e2e/snap-windows.spec.ts'), 'utf8').replace(/\r\n/g, '\n')
+  const between = (from: string, to: string): string => {
+    const a = spec.indexOf(from)
+    const b = spec.indexOf(to, a + 1)
+    expect(a, from).toBeGreaterThanOrEqual(0)
+    expect(b, to).toBeGreaterThan(a)
+    return spec.slice(a, b)
+  }
+  const d12 = spec.slice(spec.indexOf("test('D12 MENU OUT OF THE PICTURE"))
+  const pressNew = between('async function pressNew(', '/** An action that answers the overlay.')
+  const readSlowing = between('async function readSlowing(', '/** A saved picture\'s box')
+  const pressReading = between('async function pressReadingMenu(', '/** E2E_HEADLESS')
+
+  it('imports the rule from the helper', () => {
+    expect(spec).toMatch(/import \{[^}]*\bscaledWaitMs\b[^}]*\} from '\.\/helpers\/cpu-slowing'/)
+  })
+
+  it('gives the overlay waits of pressNew a wait of the press\'s own, OVERLAY_MS when none is given', () => {
+    expect(pressNew).toContain('waitMs?: number')
+    expect(pressNew).toContain('const waitMs = opts.waitMs ?? OVERLAY_MS')
+    expect(pressNew.match(/timeout: waitMs/g)).toHaveLength(2)
+    expect(pressNew).not.toContain('timeout: OVERLAY_MS')
+  })
+
+  it('keeps pressNew\'s other waits as they were', () => {
+    expect(pressNew).toContain('toBeEnabled({ timeout: CANCEL_MS })')
+  })
+
+  it('has the search record the scaled wait of its part, from the factor it reached', () => {
+    expect(readSlowing).toContain('baseWaitMs: number')
+    expect(readSlowing).toMatch(/waitMs: scaledWaitMs\(baseWaitMs, factor\)/)
+  })
+
+  it('keeps the rate and factor the search reached (the step back, when it held), not the last one tried', () => {
+    expect(readSlowing).toMatch(/const kept = step\.kind === 'reached' \? step : last/)
+    expect(readSlowing).toMatch(/rate: kept\.rate/)
+    expect(readSlowing).toMatch(/atRateMs: Math\.round\(atRate\.get\(kept\.rate\) \?\? atOneMs\)/)
+  })
+
+  it('hands a part\'s scaled wait to its presses, and the control (not slowed) the base wait', () => {
+    expect(d12).toContain('let waitMs = OVERLAY_MS')
+    expect(d12).toContain('waitMs = slowed.waitMs')
+    expect(d12).toContain('answerWith, rate, copy, cpu.set, waitMs')
+    expect(pressReading).toContain('copy: boolean, cpu: (rate: number) => Promise<void>, waitMs: number')
+    expect(pressReading).toMatch(/pressNew\(\{\s*prefix: 'menu',\s*waitMs,/)
+  })
+
+  it('passes a wait to pressNew from D12\'s press only', () => {
+    expect(spec.match(/pressNew\(\{[^}]*\bwaitMs\b/g)).toHaveLength(1)
+  })
+
+  it('leaves every other wait in the spec as it was (OVERLAY_MS, CANCEL_MS, TAB_MS, LAUNCH_MS and PRESS_TEST_MS are still the same numbers)', () => {
+    for (const [name, ms] of [['LAUNCH_MS', '30_000'], ['TAB_MS', '30_000'], ['OVERLAY_MS', '10_000'], ['CANCEL_MS', '5_000'], ['PRESS_TEST_MS', '30_000']] as const) {
+      expect(spec).toContain(`const ${name} = ${ms}`)
+    }
   })
 })
