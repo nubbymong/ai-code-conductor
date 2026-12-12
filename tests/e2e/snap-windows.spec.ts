@@ -2056,14 +2056,16 @@ function cpuSampler(name: string): () => void {
 /** Run a PowerShell script (Windows PowerShell 5.1, -Sta) with a minimal
  *  environment; answers its output. `profile`: with the profile files, as the
  *  app's own Windows PowerShells run (no -NoProfile). `runnerEnv`: in the
- *  runner's own environment, whole, rather than the minimal one: the warm-up
- *  before the app starts, which sets no PSModuleAnalysisCachePath. */
+ *  runner's own environment, whole (process.env itself, not a spread of it:
+ *  e2e-isolated-env.test.ts bans the spread, for Electron launches), rather
+ *  than the minimal one: the warm-up before the app starts, which sets no
+ *  PSModuleAnalysisCachePath. */
 function powershell(script: string, opts: { profile?: boolean; runnerEnv?: boolean } = {}): string {
   const temp = path.join(PASTE_OUT, 'ps-temp')
   fs.mkdirSync(temp, { recursive: true })
   const r = spawnSync(path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), [...(opts.profile ? [] : ['-NoProfile']), '-NonInteractive', '-Sta', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
     encoding: 'utf8', timeout: POWERSHELL_RUN_BOUND_MS, windowsHide: true,
-    env: opts.runnerEnv ? { ...process.env } : minimalEnv({ TEMP: temp, TMP: temp, PSModulePath: path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules') }),
+    env: opts.runnerEnv ? process.env : minimalEnv({ TEMP: temp, TMP: temp, PSModulePath: path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules') }),
   })
   return `${r.stdout ?? ''}${r.stderr ? ` [stderr] ${r.stderr}` : ''}`.trim()
 }
