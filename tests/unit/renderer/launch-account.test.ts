@@ -140,6 +140,35 @@ describe('the account a launch names, and its next step', () => {
     expect(resolveLaunchAccount(s, 'codex', undefined)).toMatchObject({ accountId: 'acc-local', needsAck: true })
   })
 
+  // 2.1.3-beta.37 (ADR-041 decision 8): a launch that names the provider
+  // default only to carry its acknowledgement says so on the spawn, so main's
+  // record of the config's last account leaves it out and the config goes on
+  // following the default. A launch bound to an account never says so.
+  it('a launch naming the default only for its acknowledgement is marked as the default, asked or not; a bound launch never is', () => {
+    const s = snapshot({ accounts: [{ ...work, isProviderDefault: false }, { ...local, isProviderDefault: true }] })
+    const plan = resolveLaunchAccount(s, 'codex', undefined)
+    expect(launchStep(s, plan, true)).toEqual({ kind: 'spawn', fields: { providerAccountId: 'acc-local', acknowledgeRealmOnly: true, accountFromDefault: true } })
+    expect(launchStep(s, plan, false)).toMatchObject({ kind: 'ask', fields: { providerAccountId: 'acc-local', acknowledgeRealmOnly: true, accountFromDefault: true } })
+    // Bound to that same account: a choice, so never marked.
+    expect(launchStep(s, resolveLaunchAccount(s, 'codex', 'acc-local'), true)).toEqual({ kind: 'spawn', fields: { providerAccountId: 'acc-local', acknowledgeRealmOnly: true } })
+    expect(launchStep(s, resolveLaunchAccount(s, 'codex', 'acc-work'), false)).toEqual({ kind: 'spawn', fields: { providerAccountId: 'acc-work' } })
+    // A default that needs nothing is not named, so there is nothing to mark.
+    expect(launchStep(snapshot(), resolveLaunchAccount(snapshot(), 'codex', undefined), false)).toEqual({ kind: 'spawn', fields: {} })
+  })
+
+  it('once the default moves, an unbound launch names the new default, and the last acknowledgement is not carried to it', () => {
+    const other = { ...work, id: 'acc-other', identityId: 'id-work', unverified: true, isProviderDefault: false }
+    const first = snapshot({ accounts: [{ ...work, isProviderDefault: false }, { ...local, isProviderDefault: true }, other] })
+    grantLaunchAcknowledgement('s-moved', 'acc-local')
+    const firstPlan = resolveLaunchAccount(first, 'codex', undefined)
+    expect(launchStep(first, firstPlan, consumeLaunchAcknowledgement('s-moved', firstPlan.accountId ?? ''))).toMatchObject({ kind: 'spawn', fields: { providerAccountId: 'acc-local', accountFromDefault: true } })
+    const moved = snapshot({ accounts: [{ ...work, isProviderDefault: false }, { ...local, isProviderDefault: false }, { ...other, isProviderDefault: true }] })
+    const next = resolveLaunchAccount(moved, 'codex', undefined)
+    expect(next).toMatchObject({ accountId: 'acc-other', needsAck: true })
+    // The first launch's grant was used up by it: the next one asks.
+    expect(launchStep(moved, next, consumeLaunchAcknowledgement('s-moved', next.accountId ?? ''))).toMatchObject({ kind: 'ask', fields: { providerAccountId: 'acc-other', acknowledgeRealmOnly: true, accountFromDefault: true } })
+  })
+
   it('with no account list at all, a bound session asks rather than assume nothing is needed', () => {
     expect(resolveLaunchAccount(null, 'codex', 'acc-work')).toEqual({ accountId: 'acc-work', needsAck: true, unknown: true })
     const step = launchStep(null, resolveLaunchAccount(null, 'codex', 'acc-work'), false)

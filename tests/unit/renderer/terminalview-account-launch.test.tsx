@@ -224,7 +224,7 @@ const { default: TerminalView } = await import('../../../src/renderer/components
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useLaunchAckStore, grantLaunchAcknowledgement, consumeLaunchAcknowledgement } = await import('../../../src/renderer/stores/launchAckStore')
 const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
-const { snapshot, provider, account } = await import('./accounts-snapshot-harness')
+const { snapshot, provider, account, work, local } = await import('./accounts-snapshot-harness')
 const { forgetSpawnEnd } = await import('../../../src/renderer/utils/spawnEndNotice')
 const { noteSwitchOrigin, switchOrigin, forgetSwitchOrigin } = await import('../../../src/renderer/utils/switchOrigin')
 const { markFreshConversation, takeFreshConversation } = await import('../../../src/renderer/utils/freshConversation')
@@ -794,6 +794,38 @@ describe("a later launch on this computer's own sign-in asks first", () => {
     await settle()
     expect(spawn).not.toHaveBeenCalled()
     expect(useLaunchAckStore.getState().queue).toHaveLength(1)
+  })
+
+  // 2.1.3-beta.37 (ADR-041 decision 8): an unbound session whose default
+  // needs confirming names that default only to carry the acknowledgement,
+  // and its spawn says the account is the default's, so main's record of the
+  // config's last account leaves it out (the config goes on following the
+  // default). The acknowledgement is still this launch's only.
+  it('an unbound session on a default that needs confirming: its spawn names the default for the acknowledgement and marks it as the default; the next launch asks again', async () => {
+    useProviderAccountsStore.setState({ snapshot: snapshot({ accounts: [{ ...work, isProviderDefault: false }, { ...local, isProviderDefault: true }] }), loaded: true })
+    grantLaunchAcknowledgement('s-1', 'acc-local')
+    mount(codexSession())
+    await settle()
+    expect(useLaunchAckStore.getState().queue).toHaveLength(0)
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-local', acknowledgeRealmOnly: true, accountFromDefault: true })
+    // A Restart: the tick covered the launch it was given for, and no more.
+    await restartTo(codexSession(), 'b')
+    expect(spawn).toHaveBeenCalledTimes(1)
+    expect(useLaunchAckStore.getState().queue).toHaveLength(1)
+    await answer(true)
+    await settle()
+    expect(spawn).toHaveBeenCalledTimes(2)
+    expect(spawn.mock.calls[1][1]).toMatchObject({ providerAccountId: 'acc-local', acknowledgeRealmOnly: true, accountFromDefault: true })
+  })
+
+  it('a session bound to that same account names it as its own: its spawn is not marked', async () => {
+    useProviderAccountsStore.setState({ snapshot: snapshot({ accounts: [{ ...work, isProviderDefault: false }, { ...local, isProviderDefault: true }] }), loaded: true })
+    grantLaunchAcknowledgement('s-1', 'acc-local')
+    mount(codexSession({ providerAccountId: 'acc-local' }))
+    await settle()
+    expect(spawn.mock.calls[0][1]).toMatchObject({ providerAccountId: 'acc-local', acknowledgeRealmOnly: true })
+    expect(spawn.mock.calls[0][1]).not.toHaveProperty('accountFromDefault')
   })
 
   it('with no account list (the snapshot fetch failed), a bound session still asks, and a yes names that account', async () => {

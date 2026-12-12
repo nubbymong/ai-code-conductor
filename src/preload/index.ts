@@ -298,6 +298,10 @@ export interface ElectronAPI {
       providerAccountId?: string
       /** WP2: THIS launch's acknowledgement of an unverified sign-in. */
       acknowledgeRealmOnly?: boolean
+      /** 2.1.3-beta.37: `providerAccountId` is the provider default, named
+       *  only for that acknowledgement, so it is not the config's last
+       *  account (ADR-041 decision 8). */
+      accountFromDefault?: boolean
     }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string; withoutAppTools?: boolean } | void>
     write: (sessionId: string, data: string) => void
     /** #333: a command bar prompt button's text for the agent in the main
