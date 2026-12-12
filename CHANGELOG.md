@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A session whose input or output breaks (a broken pipe or an I/O error) is now ended and cleaned up, instead of left running with nothing able to reach it.
 - A session's effort level is now forgotten when the session ends mid-turn, so it can no longer carry over to the next session in the same tab.
 - A session's canvas capture timing is now released when the session ends.
+- On Windows the app no longer waits for good at start, with no window, when the registry does not answer (an antivirus scan, for one): each registry call now has a time limit. When the registry still does not answer where your data is, the app says so and closes, and never shows first-run setup in its place.
 
 ## [2.1.3-beta.35] - 2026-12-11
 

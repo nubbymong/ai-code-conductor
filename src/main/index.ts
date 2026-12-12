@@ -60,7 +60,7 @@ import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCli
 // Direct from data-paths, not the handlers barrel: this runs at module scope
 // before app-ready, so it must not pull the IPC registration side of that module
 // in ahead of time.
-import { devSessionDataDir, onResourcesDirectoryChanged } from './data-paths'
+import { devSessionDataDir, onResourcesDirectoryChanged, dataFoldersUnreadable } from './data-paths'
 import { fullLocalAppData } from './dev-data-root'
 import { ensureHelpWorkspace } from './help-workspace'
 import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
@@ -510,6 +510,20 @@ if (!gotTheLock) {
   installClientCertificatePolicy(app)
 
   app.whenReady().then(() => {
+    // 2.1.3-beta.36: the data and resources folders, before anything reads or
+    // writes them. When the Windows registry did not answer for either, on a
+    // second and longer try too (registry.ts readRegistry), the start stops
+    // here with a short error: read as "not set", the data folder would show
+    // first-run setup over the user's data, and the resources folder would
+    // put CONFIG in another folder. No window has been made yet.
+    const foldersUnreadable = dataFoldersUnreadable()
+    if (foldersUnreadable) {
+      logError(`[main] ${foldersUnreadable}`)
+      dialog.showErrorBox('AI Code Conductor cannot start', foldersUnreadable)
+      app.exit(1)
+      return
+    }
+
     // aicc_planning#452: the CONFIG folder follows the resources folder, and
     // this comes FIRST, before anything reads or writes CONFIG. Once: a first
     // session an earlier build wrote to the default folder after the user
@@ -843,7 +857,9 @@ if (!gotTheLock) {
     // Pre-emptive repo-rename handling: if the app has been renamed on GitHub
     // (claude-command-center -> ai-code-conductor) adopt + persist the new repo
     // for updates; else stay on the current one. Non-blocking, fail-safe.
-    void adoptRenamedRepoIfLive()
+    // A registry that did not answer for GitHubRepo rejects it (registry.ts
+    // RegistryTimeoutError); nothing is written, and the line says why.
+    void adoptRenamedRepoIfLive().catch((err) => logWarn(`[github-update] renamed-repo check skipped: ${(err as Error)?.message ?? err}`))
     registerSetupHandlers()
     // getConfigDir, asked at each use: a read that ends after a Resources
     // folder is chosen at first-run setup keeps its copy in the chosen

@@ -8,19 +8,26 @@ import { readRegistry, writeRegistry } from './registry'
 const IS_PACKAGED = app.isPackaged
 const HASH_FILE = path.join(app.getPath('userData'), 'source-hash.json')
 
-// Read source path from Windows registry (set during install or manually)
+// Read source path from Windows registry (set during install or manually).
+// A registry that did not answer reads as not set, after one try
+// (readRegistry 'absent'): no source folder for this start, nothing written,
+// no setup shown. It is read in the start's own code (index.ts), which an
+// error here would end part way.
 function getSourcePathFromRegistry(): string | null {
-  return readRegistry('SourcePath') || null
+  return readRegistry('SourcePath', 'absent') || null
 }
 
-// Read data directory from Windows registry
+// Read data directory from Windows registry. Strict, as data-paths.ts reads
+// it: a registry that did not answer throws, never "not set".
 export function getDataDirectoryFromRegistry(): string | null {
   return readRegistry('DataDirectory') || null
 }
 
-// Read install path from Windows registry
+// Read install path from Windows registry. As the source path: a registry
+// that did not answer reads as not set (the CLI setup terminal and Insights
+// then start in the home folder).
 export function getInstallPath(): string {
-  return readRegistry('InstallPath') || ''
+  return readRegistry('InstallPath', 'absent') || ''
 }
 
 // Set source path in registry (Windows) or config file (macOS/Linux)

@@ -93,6 +93,35 @@ export interface IsolatedApp {
   dataDir: string
 }
 
+/**
+ * Diagnostics only, for a caller that must read a start that did not finish
+ * (the RC1 row of remote-app-machine.spec.ts): each step of the launch as it is
+ * reached, what the app's main process prints once electron.launch has
+ * returned, and electron.launch's own limit. A start that finishes is the same
+ * with or without it.
+ */
+export interface LaunchProbe {
+  /** A step reached: `seeded`, `launch` (electron.launch called), `launched`
+   *  (it returned), `window` (firstWindow), `loaded` (domcontentloaded),
+   *  `shell` (the sidebar's anchor), `ready`; or `<step> threw`. With
+   *  Date.now() and the instance's data dir. */
+  step?: (name: string, at: number, dataDir: string) => void
+  /** A chunk the main process printed on stdout or stderr after
+   *  electron.launch returned (before that, Playwright's call log holds it). */
+  output?: (stream: 'stdout' | 'stderr', text: string) => void
+  /** electron.launch's own limit in ms; absent, Playwright's default (3 min).
+   *  Under the caller's hook budget, a launch that hangs throws, and the
+   *  error's call log holds every line the process printed until then. */
+  launchTimeoutMs?: number
+  /** A start that failed AFTER electron.launch returned: called, and waited
+   *  for (40 s at most), before the helper closes the app and removes its
+   *  data dir, so the caller can read what that takes away (the app's
+   *  processes, its own log). Not called when electron.launch itself threw
+   *  (no app is left to close). It is given the start's error first, so a
+   *  caller can keep it before any wait of its own. */
+  beforeClose?: (dataDir: string, err: unknown) => Promise<void>
+}
+
 // Pre-seed a clean, setup-complete CONFIG so the first-run boot gates
 // (pickBootGate priority chain in src/renderer/utils/bootGates.ts) don't block.
 function seedCleanConfig(dataDir: string): void {
@@ -170,36 +199,83 @@ export async function launchIsolatedApp(opts?: {
    *  `Path`, and two spellings in one environment block leave which one wins
    *  to chance); `undefined` removes it. */
   env?: (dataDir: string) => Record<string, string | undefined>
+  /** Diagnostics only (LaunchProbe): nothing in it changes a start that finishes. */
+  probe?: LaunchProbe
 }): Promise<IsolatedApp> {
   sweepStaleTempDirs()
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-'))
   seedCleanConfig(dataDir)
   opts?.seedExtra?.(dataDir)
-  // P3.16 (M7): a home of its own inside dataDir, so a session's files under
-  // the home never land in the runner's real one (isolated-env.ts).
-  const app = await electron.launch({
-    args: [APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
-    env: isolatedLaunchEnv(dataDir, opts?.env?.(dataDir) ?? {}),
-  })
-  const page = await app.firstWindow()
-  await page.waitForLoadState('domcontentloaded')
-  // Deterministic readiness: the sidebar's Saved TAB (which carries the
-  // data-tour="new-config" tour anchor since the two-mode panel) renders once
-  // the shell has hydrated and setup is complete (env hook → isSetupComplete).
-  // NOT button[title="Settings"] — that title no longer exists on the nav item,
-  // so the wait could only ever time out.
-  await page.waitForSelector('[data-tour="new-config"]', { timeout: 20000 })
-  // Belt-and-suspenders: dismiss any first-run boot-gate modal (what's-new /
-  // training) the seed didn't fully suppress, so its backdrop can't intercept
-  // clicks in tests.
-  for (let i = 0; i < 3; i++) {
-    await page.keyboard.press('Escape').catch(() => {})
-    await page.waitForTimeout(150)
+  const probe = opts?.probe
+  let step = 'seeded'
+  const reach = (name: string): void => {
+    step = name
+    probe?.step?.(name, Date.now(), dataDir)
   }
-  return { app, page, dataDir }
+  reach('seeded')
+  // The app, once electron.launch has returned: a start that fails after it
+  // (firstWindow, the page load, the shell's anchor) must not leave it running.
+  let app: ElectronApplication | undefined
+  try {
+    reach('launch')
+    app = await electron.launch({
+      args: [APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
+      // P3.16 (M7): a home of its own inside dataDir, so a session's files under
+      // the home never land in the runner's real one (isolated-env.ts). Written
+      // in the call itself, where tests/unit/e2e-isolated-env.test.ts reads it.
+      env: isolatedLaunchEnv(dataDir, opts?.env?.(dataDir) ?? {}),
+      ...(probe?.launchTimeoutMs !== undefined ? { timeout: probe.launchTimeoutMs } : {}),
+    })
+    reach('launched')
+    const output = probe?.output
+    if (output) {
+      const child = app.process()
+      child.stdout?.on('data', (b: Buffer) => output('stdout', b.toString('utf8')))
+      child.stderr?.on('data', (b: Buffer) => output('stderr', b.toString('utf8')))
+    }
+    const page = await app.firstWindow()
+    reach('window')
+    await page.waitForLoadState('domcontentloaded')
+    reach('loaded')
+    // Deterministic readiness: the sidebar's Saved TAB (which carries the
+    // data-tour="new-config" tour anchor since the two-mode panel) renders once
+    // the shell has hydrated and setup is complete (env hook → isSetupComplete).
+    // NOT button[title="Settings"] — that title no longer exists on the nav item,
+    // so the wait could only ever time out.
+    await page.waitForSelector('[data-tour="new-config"]', { timeout: 20000 })
+    reach('shell')
+    // Belt-and-suspenders: dismiss any first-run boot-gate modal (what's-new /
+    // training) the seed didn't fully suppress, so its backdrop can't intercept
+    // clicks in tests.
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('Escape').catch(() => {})
+      await page.waitForTimeout(150)
+    }
+    reach('ready')
+    return { app, page, dataDir }
+  } catch (err) {
+    probe?.step?.(`${step} threw`, Date.now(), dataDir)
+    // A launched app that did not get ready stays running, with its shell, and
+    // its data dir stays, until the job ends: close it as a finished test
+    // does, after the caller has read what the close takes away.
+    if (app) {
+      let timer: NodeJS.Timeout | undefined
+      try {
+        await Promise.race([
+          probe?.beforeClose?.(dataDir, err),
+          new Promise<void>((resolve) => { timer = setTimeout(resolve, 40_000) }),
+        ])
+      } catch {
+        /* diagnostics only */
+      }
+      if (timer) clearTimeout(timer)
+      await closeIsolatedApp({ app, dataDir }).catch(() => {})
+    }
+    throw err
+  }
 }
 
-export async function closeIsolatedApp(a: IsolatedApp | undefined): Promise<void> {
+export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> & Partial<IsolatedApp>) | undefined): Promise<void> {
   if (!a) return
   // A graceful close can hang indefinitely when the test left a live PTY session
   // running (the shell keeps the app alive), which blows the afterAll hook
