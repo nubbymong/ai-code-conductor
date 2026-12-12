@@ -31,6 +31,7 @@ export function showHeldTerminalTab(tab: MachineActionResult['tab']): boolean {
   } else if (!exists) {
     return false
   }
-  goToSession(tab.id, { partner: tab.partner === true && !tab.open })
+  // A closed set: only 'here' names this computer's partner (ADR-040).
+  goToSession(tab.id, { partner: tab.partner === true && !tab.open, ...((tab as { place?: unknown }).place === 'here' ? { place: 'here' as const } : {}) })
   return true
 }

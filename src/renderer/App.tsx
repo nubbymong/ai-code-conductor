@@ -1,10 +1,13 @@
-import React, { useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react'
 import TitleBar from './components/TitleBar'
 import Sidebar from './components/Sidebar'
 import TabBar from './components/TabBar'
 import SessionHeader from './components/SessionHeader'
 import TerminalView, { killSessionPty } from './components/TerminalView'
 import PartnerTerminalPane from './components/PartnerTerminalPane'
+import { usePartnerView } from './hooks/usePartnerView'
+import { partnerPlaceFor } from './utils/partnerShell'
+import { partnerPtyIdOf } from '../shared/multi-spawn-rule'
 import CommandBar from './components/CommandBar'
 import SessionStatusStrip from './components/SessionStatusStrip'
 import WebviewPane from './components/WebviewPane'
@@ -317,16 +320,25 @@ export default function App() {
     return () => window.removeEventListener(OPEN_GUIDE_EVENT, onOpenGuide)
   }, [])
 
+  // The partner terminals' view, per open session (Command buttons v1,
+  // ADR-040; hooks/usePartnerView.ts): which pane is in view and which
+  // partners are open. A closed tab forgets both of its partners.
+  const sessionIdsKey = useSessionStore((s) => s.sessions.map((x) => x.id).join('\n'))
+  const openSessionIds = useMemo(() => (sessionIdsKey === '' ? [] : sessionIdsKey.split('\n')), [sessionIdsKey])
+  const partnerView = usePartnerView(openSessionIds)
+  const showPartnerOf = partnerView.show
+
   // Settings, Accounts "Go to <session>" (P3.2, design 5.3): a refused
   // inactivate, archive or removal names the sessions holding the account;
   // each one's button brings its tab forward. A stale id is a no-op.
-  // The Machines page's Re-attach of a partner terminal shows that partner.
+  // The Machines page's Re-attach of a partner terminal shows that partner
+  // (this computer's, of a far tab, when it names that place).
   useEffect(() => listenGoToSession((id, opts) => {
     setView('sessions')
     if (!opts.partner) return
-    setPartnerActive((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
-    setPartnerEverActivated((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
-  }), [])
+    const tab = useSessionStore.getState().sessions.find((s) => s.id === id)
+    showPartnerOf(id, partnerPlaceFor(tab, opts.place ?? 'session'))
+  }), [showPartnerOf])
 
   const [showGuidedConfig, setShowGuidedConfig] = useState(false)
   /** The provider card the first-config dialog opens on. Set only by Hello
@@ -345,10 +357,6 @@ export default function App() {
   // button — it opens in the main tab strip like any other page, no longer a
   // portal modal that covered whatever page was open.
   const [showTipCard, setShowTipCard] = useState(false)
-  const [partnerActive, setPartnerActive] = useState<Set<string>>(new Set())
-  // Sessions whose partner terminal has been opened at least once — gates the
-  // lazy mount of the partner TerminalView (see togglePartner).
-  const [partnerEverActivated, setPartnerEverActivated] = useState<Set<string>>(new Set())
   // Saved sessions awaiting the user's Resume / Don't-open choice (startup gate —
   // previously every boot force-resumed the whole saved set). Boot-only: the
   // startup load (postConfigInit, once) is the only thing that sets it, the
@@ -537,21 +545,12 @@ export default function App() {
     return () => off?.()
   }, [])
 
-  const togglePartner = (sessionId: string) => {
-    setPartnerActive(prev => {
-      const next = new Set(prev)
-      if (next.has(sessionId)) next.delete(sessionId)
-      else next.add(sessionId)
-      return next
-    })
-    // Record first activation so the partner PTY mounts LAZILY. The partner
-    // terminal is available for every session (2 Aug decision), but eagerly
-    // mounting its TerminalView spawned a second PTY per session at creation —
-    // 2N PTYs whether or not the pane was ever opened (adversarial review,
-    // #188). Mount on first toggle instead, and keep it mounted afterwards so
-    // toggling back and forth costs nothing.
-    setPartnerEverActivated(prev => prev.has(sessionId) ? prev : new Set(prev).add(sessionId))
-  }
+  // The partner terminals' view, per session (Command buttons v1, ADR-040:
+  // hooks/usePartnerView.ts). A partner mounts LAZILY, once first opened, and
+  // stays mounted so switching back and forth costs nothing: mounting every
+  // session's up front spawned a PTY per session whether or not it was ever
+  // opened (adversarial review, #188).
+  const togglePartner = (sessionId: string) => partnerView.toggle(sessionId)
 
   // Load config and hydrate stores after setup is complete
   useEffect(() => {
@@ -1198,18 +1197,24 @@ export default function App() {
         <div className="relative flex-1 flex flex-row" style={{ minHeight: 0 }}>
           <div className="flex-1 flex flex-col" style={{ minWidth: 0, minHeight: 0, ...(anyStartsNow ? { position: 'relative' as const } : {}) }}>
             {sessions.map((session) => {
-              const isShowingPartner = partnerActive.has(session.id)
               // Partner terminal is permanent for every config type (2 Aug):
-              // no per-config opt-in. A local session's opens on this PC in
-              // its working directory; an SSH session's (#86) is a plain shell
-              // on the session's own host, its own plain connection, in the
-              // config's remote folder (PartnerTerminalPane, utils/partnerShell). Mounted LAZILY on
-              // first activation so its PTY isn't spawned for every session up
-              // front (adversarial review, #188); once opened it stays mounted.
-              const hasPartner = partnerEverActivated.has(session.id)
-              const partnerPtyId = session.id + '-partner'
-              // The assistant the partner strip names: the tab's own.
-              const agentName = sessionAgentName(session.provider)
+              // no per-config opt-in. A local session's opens on this computer
+              // in its working directory; an SSH session's (#86) is a plain
+              // shell on the session's own host, its own plain connection, in
+              // the config's remote folder; a session on another machine has a
+              // second, on this computer (Command buttons v1, ADR-040). Each is
+              // mounted LAZILY, once first opened, so no PTY is spawned for
+              // every session up front (adversarial review, #188); once opened
+              // it stays mounted (PartnerTerminalPane, utils/partnerShell).
+              const partners = partnerView.viewOf(session.id)
+              const partnerInView = partners.view === 'agent' ? null : partners.view
+              const isShowingPartner = partnerInView !== null
+              const hasPartner = partners.open.length > 0
+              const partnerPtyId = partnerPtyIdOf(session.id, partnerInView ?? 'session')
+              // The assistant the partner header's way back names: the tab's
+              // own; a Terminal only tab's main pane is its terminal (the
+              // command bar's Partner tool reads the same).
+              const agentName = session.shellOnly ? 'Terminal' : sessionAgentName(session.provider)
               const isShowingWebview = !!webviewBySession[session.id]?.isOpen
               const isShowingExcalidraw = !!excalidrawBySession[session.id]?.isOpen
               const isShowingLogs = !!logsBySession[session.id]?.isOpen
@@ -1303,16 +1308,20 @@ export default function App() {
                         covered={isShowingExcalidraw}
                         className="flex-1 flex flex-col"
                         style={terminalPaneStyle({ shown: isShowingPartner && !altPaneShowing, startsBehind: partnerStartsBehind })}
+                        data-ux-id="cb-partner"
                       >
-                        {/* The partner's identity strip (which terminal, and #86
-                            WHERE it runs: this PC, or the SSH session's host) and
-                            its shell: PartnerTerminalPane. */}
+                        {/* The partner header (which terminal, and #86 WHERE it
+                            runs: the session's machine or This computer, the
+                            switch between them, its folder, the way back) and
+                            each open partner's shell: PartnerTerminalPane. */}
                         <PartnerTerminalPane
                           session={session}
-                          ptyId={partnerPtyId}
+                          inView={partnerInView}
+                          open={partners.open}
                           agentName={agentName}
                           isActive={session.id === activeSessionId && view === 'sessions' && isShowingPartner && !altPaneShowing}
-                          onBack={() => togglePartner(session.id)}
+                          onShow={(place) => partnerView.show(session.id, place)}
+                          onBack={() => partnerView.back(session.id)}
                         />
                       </PaneFade>
                     )}
@@ -1377,9 +1386,12 @@ export default function App() {
             // #465: the Ask help session has no partner shell — it is a help
             // surface, not a workspace. Every other session keeps it.
             partnerEnabled={activeSession.kind !== 'ask'}
-            isPartnerActive={partnerActive.has(activeSession.id)}
+            isPartnerActive={partnerView.viewOf(activeSession.id).view !== 'agent'}
             onTogglePartner={() => togglePartner(activeSession.id)}
-            partnerSessionId={activeSession.id + '-partner'}
+            partnerSessionId={partnerPtyIdOf(activeSession.id)}
+            partnerInView={(() => { const v = partnerView.viewOf(activeSession.id).view; return v === 'agent' ? null : v })()}
+            openPartners={partnerView.viewOf(activeSession.id).open}
+            onShowPartner={(place) => partnerView.show(activeSession.id, partnerPlaceFor(activeSession, place))}
             parentSessionId={activeSession.id}
             mainPaneIsShell={!!activeSession.shellOnly}
             configCount={configs.length}

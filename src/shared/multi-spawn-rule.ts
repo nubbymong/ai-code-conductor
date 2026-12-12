@@ -45,22 +45,70 @@ export function alreadyRunningRefusalMessage(label: string): string {
 export const PARTNER_NEEDS_SESSION_MESSAGE = 'The partner shell opens on the host once its session is running. Start or restart the session.'
 
 /** The partner terminal of a session is a plain shell started under its own
- *  PTY id, `<session id>` plus this: the renderer names it (App.tsx,
- *  useRestartSession.ts, ptyTracker.ts) and main recognises it, so the shell
- *  of a config's session is never counted as another copy of the config. */
+ *  PTY id, `<session id>` plus this: the renderer names it (partnerPtyIdOf)
+ *  and main recognises it, so the shell of a config's session is never counted
+ *  as another copy of the config. */
 export const PARTNER_PTY_SUFFIX = '-partner'
 
+/** Command buttons v1 (approved 2026-12-11; ADR-040): a session that runs on
+ *  another machine can hold a second partner terminal, a plain shell on THIS
+ *  computer, `<session id>` plus this. A session on this computer keeps its
+ *  one partner, `-partner`. Main refuses this id with an ssh block
+ *  (isHerePartnerOverSsh), so 'here' can only mean this computer. */
+export const HERE_PARTNER_PTY_SUFFIX = '-partner-here'
+
+/** Where a partner terminal runs: on the session's machine (`-partner`; on
+ *  this computer for a session that runs here), or on this computer beside a
+ *  session that runs elsewhere (`-partner-here`). */
+export type PartnerPlace = 'session' | 'here'
+/** Both places, in the order the partner switch shows them. */
+export const PARTNER_PLACES: readonly PartnerPlace[] = Object.freeze(['session', 'here'] as const)
+
+/** The partner terminal's place by its id, the longer suffix first, or null
+ *  for an id that is not a partner's (a session's own, or one whose parent
+ *  would be empty or itself a partner's). */
+export function partnerPlaceOfPtyId(ptyId: string): PartnerPlace | null {
+  for (const [suffix, place] of [[HERE_PARTNER_PTY_SUFFIX, 'here'], [PARTNER_PTY_SUFFIX, 'session']] as const) {
+    if (!ptyId.endsWith(suffix)) continue
+    const parent = ptyId.slice(0, -suffix.length)
+    return parent === '' || isPartnerPtyId(parent) ? null : place
+  }
+  return null
+}
+
+/** Whether an id names a partner terminal, of either place. Every rule that
+ *  keeps a prompt, a command, an image key or a container out of a partner
+ *  reads this, so each holds for both partners by itself. Wider than
+ *  partnerPlaceOfPtyId on purpose: an id that ends in a suffix is never
+ *  treated as a session's own. */
 export function isPartnerPtyId(sessionId: string): boolean {
-  return sessionId.endsWith(PARTNER_PTY_SUFFIX)
+  return sessionId.endsWith(PARTNER_PTY_SUFFIX) || sessionId.endsWith(HERE_PARTNER_PTY_SUFFIX)
 }
 
 /** The session a partner terminal's PTY id belongs to, or null for an id that
- *  is not a partner's. */
+ *  is not a partner's. Strips the longer suffix first, so this computer's
+ *  partner never reads as the partner of a session named `<id>-partner`. */
 export function parentOfPartnerPtyId(ptyId: string): string | null {
-  if (!isPartnerPtyId(ptyId)) return null
-  const parent = ptyId.slice(0, -PARTNER_PTY_SUFFIX.length)
-  return parent === '' ? null : parent
+  const place = partnerPlaceOfPtyId(ptyId)
+  if (place === null) return null
+  return ptyId.slice(0, -(place === 'here' ? HERE_PARTNER_PTY_SUFFIX : PARTNER_PTY_SUFFIX).length)
 }
+
+/** The PTY id of a session's partner terminal at `place`: the one way the
+ *  renderer names either (no site spells the suffix itself). */
+export function partnerPtyIdOf(sessionId: string, place: PartnerPlace = 'session'): string {
+  return sessionId + (place === 'here' ? HERE_PARTNER_PTY_SUFFIX : PARTNER_PTY_SUFFIX)
+}
+
+/** The one shape main refuses for this computer's partner (ADR-040): its id
+ *  with an ssh block. Asked by the launch gate and at pty:spawn's door,
+ *  before any process starts. */
+export function isHerePartnerOverSsh(sessionId: unknown, request: { ssh?: unknown } | undefined): boolean {
+  return typeof sessionId === 'string' && sessionId.endsWith(HERE_PARTNER_PTY_SUFFIX) && request?.ssh !== undefined && request.ssh !== null
+}
+
+/** What main says when it refuses that shape: one short line. */
+export const PARTNER_HERE_ONLY_MESSAGE = "This computer's partner terminal runs on this computer only."
 
 /** The ssh fields a session's partner shell does NOT take from the session
  *  (#86): no post-connect command and no container runtime (the partner is a

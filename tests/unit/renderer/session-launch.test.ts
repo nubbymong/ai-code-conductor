@@ -5,31 +5,35 @@ import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import fs from 'node:fs'
 import path from 'node:path'
 
-describe('the partner strip names the tab\'s own assistant (walk fix N4)', () => {
+describe('the partner header names the tab\'s own assistant (walk fix N4)', () => {
   it('Codex for a Codex tab; Claude for a Claude tab or one with no provider, as before', () => {
     expect(sessionAgentName('codex')).toBe('Codex')
     expect(sessionAgentName('claude')).toBe('Claude')
     expect(sessionAgentName(undefined)).toBe('Claude')
   })
-  it('App\'s partner pane says it for the tab it sits in, in its note, its button and its title', () => {
+  // Command buttons v1 (ADR-040): the header's way back reads the agent's
+  // name and its title is Back to it; no sentence (no "not Claude").
+  it('App\'s partner pane says it for the tab it sits in: its way back and its title', () => {
     const app = fs.readFileSync(path.resolve(process.cwd(), 'src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(app).toContain('const agentName = sessionAgentName(session.provider)')
+    expect(app).toContain("const agentName = session.shellOnly ? 'Terminal' : sessionAgentName(session.provider)")
     const pane = app.slice(app.indexOf('<PartnerTerminalPane'), app.indexOf('/>', app.indexOf('<PartnerTerminalPane')))
     expect(pane).toContain('agentName={agentName}')
-    expect(pane).toContain('ptyId={partnerPtyId}')
-    const strip = fs.readFileSync(path.resolve(process.cwd(), 'src/renderer/components/PartnerTerminalPane.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(strip).toContain('Partner terminal: a plain shell on {partner.where}, not {agentName}</span>')
-    expect(strip).toContain('title={`Back to the ${agentName} terminal`}')
-    expect(strip).toMatch(/\n\s*Back to \{agentName\}\n\s*<\/button>/)
-    expect(strip).not.toContain('not Claude</span>')
-    expect(strip).not.toMatch(/\n\s*Back to Claude\n/)
+    expect(pane).toContain('inView={partnerInView}')
+    expect(pane).toContain('open={partners.open}')
+    const head = fs.readFileSync(path.resolve(process.cwd(), 'src/renderer/components/PartnerTerminalPane.tsx'), 'utf8').replace(/\r\n/g, '\n')
+    expect(head).toContain('title={`Back to ${agentName}`}')
+    expect(head).toMatch(/<span>\{agentName\}<\/span>\n\s*<\/button>/)
+    expect(head).not.toContain('not {agentName}')
+    expect(head).not.toContain('not Claude')
+    expect(head).not.toMatch(/\n\s*Back to Claude\n/)
   })
 
-  // The strip's markup (P3.7's corner rule, #86's machine) is rendered and
-  // pinned in partner-terminal-pane.test.tsx. App keeps no strip of its own.
-  it('App renders the partner through PartnerTerminalPane only: no second strip, no second partner view', () => {
+  // The header's markup (#86's machine, the switch) is rendered and pinned in
+  // partner-terminal-pane.test.tsx. App keeps no header of its own.
+  it('App renders the partners through PartnerTerminalPane only: no second header, no second partner view', () => {
     const app = fs.readFileSync(path.resolve(process.cwd(), 'src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
     expect(app).not.toContain('data-ux-id="partner-identity-strip"')
+    expect(app).not.toContain('data-ux-id="cb-partner-header"')
     expect(app).not.toContain('sessionId={partnerPtyId}')
     expect(app.split('<PartnerTerminalPane').length - 1).toBe(1)
   })

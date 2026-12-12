@@ -759,3 +759,53 @@ describe('the config\'s name in the refusal', () => {
     for (const label of [undefined, '', '   ', 42, null, {}, '\x1b\x07']) expect(said(label), String(label)).toMatch(/^This config is already running\./)
   })
 })
+
+/**
+ * Command buttons v1 (approved 2026-12-11, PART 1): a session that runs on
+ * another machine can hold a second partner terminal, on this computer:
+ * `<session id>-partner-here`, started exactly as a This computer tab's
+ * partner is (shell-only, the config's id, no ssh block, no folder). 'here'
+ * can only mean this computer, so the same id with an ssh block is refused
+ * before anything is recorded.
+ */
+describe("this computer's partner of a far session", () => {
+  const sshBlock = { host: 'build-box', port: 2222, username: 'dev', remotePath: '~/proj', detachable: true, remoteOs: 'unix' }
+  const sessionReq = () => ({ configId: 'c1', ssh: { ...sshBlock, reconnect: false } })
+  const askHere = (base: string, over: Record<string, unknown> = {}) => ask(`${base}-partner-here`, partnerReq(over))
+
+  it('with no ssh block it is not a copy, and starts while its SSH session is live', () => {
+    off()
+    expect(start('s1', sessionReq())).toBeNull()
+    reads.mockClear()
+    expect(askHere('s1')).toBeNull()
+    expect(reads).not.toHaveBeenCalled()
+    expect(_heldSessionIdsForTest()).toEqual(['s1']) // the shell holds no right
+    // and it never counts: the config is not running once its session ends
+    live.add('s1-partner-here')
+    live.delete('s1')
+    expect(ask('s2', sessionReq())).toBeNull()
+  })
+
+  it('with an ssh block it is refused, whatever main holds, and nothing is recorded', () => {
+    off()
+    start('s1', sessionReq())
+    const partnerBlock = { ...partnerSshOf(sshBlock), reconnect: false }
+    for (const over of [{ ssh: partnerBlock }, { ssh: { host: 'h' } }, { ssh: partnerBlock, configId: undefined }, { ssh: partnerBlock, shellOnly: false }]) {
+      expect(askHere('s1', over), JSON.stringify(over)).toEqual({
+        code: 'partner-needs-session',
+        providerId: 'claude',
+        message: "This computer's partner terminal runs on this computer only.",
+      })
+    }
+    expect(ask('s1-partner-here', { ssh: { host: 'h' } })?.code).toBe('partner-needs-session') // no config named
+    expect(_heldSessionIdsForTest()).toEqual(['s1'])
+  })
+
+  it("the session's machine partner keeps its rules", () => {
+    off()
+    start('s1', sessionReq())
+    expect(askPartner('s1', { ssh: { ...partnerSshOf(sshBlock), reconnect: false } })).toBeNull()
+    expect(askPartner('s1', { ssh: { host: 'other' } })?.code).toBe('partner-needs-session')
+    expect(askPartner('s1')).toBeNull() // with no block: a shell here, as before
+  })
+})

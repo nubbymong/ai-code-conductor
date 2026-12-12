@@ -40,7 +40,9 @@ vi.mock('../../../src/main/config-manager', () => ({
   readConfig: (key: string) => (key === 'commands' ? commandsOnDisk : key === 'configs' ? configsOnDisk : null),
 }))
 const vault: Record<string, string> = {}
-vi.mock('../../../src/main/credential-store', () => ({ loadCredential: (k: string) => vault[k] ?? null }))
+/** Every keychain read the handler made, by key. */
+const credentialReads: string[] = []
+vi.mock('../../../src/main/credential-store', () => ({ loadCredential: (k: string) => { credentialReads.push(k); return vault[k] ?? null } }))
 // WP2: the accounts service a Codex spawn is prepared by; none unless a test sets one.
 const acct = vi.hoisted(() => ({ service: null as null | Record<string, unknown> }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => acct.service }))
@@ -60,6 +62,7 @@ beforeEach(() => {
   commandsOnDisk = null
   configsOnDisk = null
   for (const k of Object.keys(vault)) delete vault[k]
+  credentialReads.length = 0
 })
 
 describe('pty:spawn and command secrets', () => {
@@ -208,5 +211,80 @@ describe('pty:spawn and command secrets', () => {
     configsOnDisk = [{ id: 'cfg1', sessionType: 'ssh', sshConfig: { host: 'box', port: 22, username: 'u', remotePath: '~' } }]
     await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, configId: 'cfg1', ssh: { host: 'box', port: 22, username: 'u', remotePath: '~' } })
     expect(spawnPty.mock.calls[0][2].commandSecrets).toBeUndefined()
+  })
+})
+
+/**
+ * Command buttons v1 (PART 1, ADR-040): a session on another machine can hold
+ * a second partner terminal on this computer, `<id>-partner-here`. It is
+ * spawned as a This computer tab's partner is (shell-only, the session's
+ * config id, NO ssh block, NO folder), so main's rule above gives it the
+ * Global and that config's secrets with no change to the rule. The same id
+ * with an ssh block is refused at the door: nothing is spawned and no secret
+ * is read.
+ */
+describe("pty:spawn and this computer's partner of a far session", () => {
+  const sshConfig = { id: 'cfg1', sessionType: 'ssh', sshConfig: { host: 'box', port: 22, username: 'u', remotePath: '~/proj' } }
+  const commands = [
+    { id: 'aaa111', hasSecretArg: true, scope: 'global' },
+    { id: 'bbb222', hasSecretArg: true, scope: 'config', configId: 'cfg1' },
+    { id: 'ccc333', hasSecretArg: true, scope: 'config', configId: 'other' },
+  ]
+
+  it("gets the Global and its SSH config's secrets, and no folder (main starts it at home)", async () => {
+    configsOnDisk = [sshConfig]
+    commandsOnDisk = commands
+    vault['aaa111_cmdsecret'] = 'tok-a'
+    vault['bbb222_cmdsecret'] = 'tok-b'
+    vault['ccc333_cmdsecret'] = 'tok-c'
+    await spawn({}, `${SID}-partner-here`, { shellOnly: true, plainTerminal: true, configId: 'cfg1', cols: 80, rows: 24 })
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+    const opts = spawnPty.mock.calls[0][2]
+    expect(opts.commandSecrets).toEqual({ aaa111: 'tok-a', bbb222: 'tok-b' })
+    expect(opts.cwd).toBeUndefined()
+    expect(opts.ssh).toBeUndefined()
+    expect(opts.shellOnly).toBe(true)
+    // With no folder, main starts a shell in the account's home folder.
+    const { resolveCwd } = await import('../../../src/main/path-utils')
+    const { homedir } = await import('node:os')
+    expect(resolveCwd(undefined)).toBe(homedir())
+  })
+
+  it('with an ssh block nothing is spawned and no secret is read', async () => {
+    configsOnDisk = [sshConfig]
+    commandsOnDisk = commands
+    vault['aaa111_cmdsecret'] = 'tok-a'
+    vault['cfg1'] = 'pw'
+    const ssh = { host: 'box', port: 22, username: 'u', remotePath: '~/proj', detachable: false }
+    for (const configId of ['cfg1', undefined]) {
+      const answer = await spawn({}, `${SID}-partner-here`, { shellOnly: true, configId, ssh })
+      expect(answer).toEqual({ started: false, refused: { code: 'partner-needs-session', providerId: 'claude', message: "This computer's partner terminal runs on this computer only." } })
+    }
+    expect(spawnPty).not.toHaveBeenCalled()
+    expect(credentialReads).toEqual([])
+  })
+
+  it('is refused at the door, before the request is even read: a block the schema would throw on is answered, not thrown', async () => {
+    // The launch gate refuses the same shape (launch-one-at-a-time.ts); the
+    // door comes first, so a malformed block never reaches the parse.
+    const answer = await spawn({}, `${SID}-partner-here`, { shellOnly: true, configId: 'cfg1', ssh: { host: 'h' } })
+    expect(answer).toMatchObject({ started: false, refused: { code: 'partner-needs-session' } })
+    expect(spawnPty).not.toHaveBeenCalled()
+    expect(credentialReads).toEqual([])
+  })
+
+  it("the session's machine partner keeps its own path: an ssh block is bound and gets no secrets", async () => {
+    configsOnDisk = [sshConfig]
+    commandsOnDisk = commands
+    vault['aaa111_cmdsecret'] = 'tok-a'
+    const ssh = { host: 'box', port: 22, username: 'u', remotePath: '~/proj' }
+    const S2 = 'f6e5d4c3b2a1f6e5d4c3b2a1'
+    await spawn({}, S2, { shellOnly: true, configId: 'cfg1', ssh }) // its session, accepted in this run
+    await spawn({}, `${S2}-partner`, { shellOnly: true, configId: 'cfg1', ssh: { ...ssh, detachable: false } })
+    expect(spawnPty).toHaveBeenCalledTimes(2)
+    expect(spawnPty.mock.calls[1][1]).toBe(`${S2}-partner`)
+    expect(spawnPty.mock.calls[1][2].ssh).toMatchObject({ host: 'box' })
+    expect(spawnPty.mock.calls[1][2].commandSecrets).toBeUndefined()
+    expect(credentialReads.some((k) => k.endsWith('_cmdsecret'))).toBe(false)
   })
 })

@@ -8,6 +8,7 @@ import { COMMAND_ICON_KEYS, CommandIcon } from '../command-icons'
 import { chipTitle, sendToAllOffer } from './layout'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { ON_BRAND } from '../ui/Dialog'
+import { CardConnMark, type CardConn } from '../sidebar/Badges'
 
 /* ------------------------------------------------------------------------ */
 /* Shared menu chrome                                                        */
@@ -15,8 +16,8 @@ import { ON_BRAND } from '../ui/Dialog'
 
 const MENU_STYLE: React.CSSProperties = { background: 'var(--surface-overlay)', border: '1px solid var(--border-strong)' }
 
-function usePlacement(x: number, y: number, ref: React.RefObject<HTMLDivElement | null>) {
-  const [pos, setPos] = React.useState<{ left: number; top?: number; bottom?: number }>({ left: x })
+function usePlacement(x: number, y: number, ref: React.RefObject<HTMLDivElement | null>, above = false) {
+  const [pos, setPos] = React.useState<{ left: number; top?: number; bottom?: number }>(above ? { left: x, bottom: window.innerHeight - y } : { left: x })
   React.useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -24,9 +25,11 @@ function usePlacement(x: number, y: number, ref: React.RefObject<HTMLDivElement 
     const viewH = window.innerHeight
     const viewW = window.innerWidth
     const left = Math.max(8, Math.min(x, viewW - rect.width - 8))
-    if (y + rect.height > viewH - 8) setPos({ left, bottom: viewH - y })
+    // `above`: its foot at y (a menu that opens up from a tool on the row).
+    if (above && y - rect.height >= 8) setPos({ left, bottom: viewH - y })
+    else if (y + rect.height > viewH - 8) setPos({ left, bottom: viewH - y })
     else setPos({ left, top: y })
-  }, [x, y, ref])
+  }, [x, y, ref, above])
   return pos
 }
 
@@ -35,13 +38,18 @@ function usePlacement(x: number, y: number, ref: React.RefObject<HTMLDivElement 
  * activates, Right opens a submenu, Left closes it. Focus returns to the
  * element that opened it (the caller passes `returnFocusTo`).
  */
-export function Menu({ x, y, onClose, children, ariaLabel, returnFocusTo, testId }: {
+export function Menu({ x, y, onClose, children, ariaLabel, returnFocusTo, testId, above, minWidth, uxId }: {
   x: number; y: number; onClose: () => void; children: React.ReactNode; ariaLabel: string
   returnFocusTo?: HTMLElement | null; testId?: string
+  /** Opens up from `y` (its foot there), where the window has the room. */
+  above?: boolean
+  /** A wider floor than the menus' own 210 px. */
+  minWidth?: number
+  uxId?: string
 }) {
   const ref = React.useRef<HTMLDivElement>(null)
   useMenuOccludesNativePanes()
-  const pos = usePlacement(x, y, ref)
+  const pos = usePlacement(x, y, ref, above)
   React.useEffect(() => {
     const el = ref.current
     const first = el?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')
@@ -66,13 +74,14 @@ export function Menu({ x, y, onClose, children, ariaLabel, returnFocusTo, testId
       <div
         ref={ref}
         className="fixed rounded-lg shadow-xl py-1 min-w-[210px] text-xs"
-        style={{ ...pos, ...MENU_STYLE }}
+        style={{ ...pos, ...MENU_STYLE, ...(minWidth ? { minWidth } : {}) }}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={onKey}
         role="menu"
         aria-label={ariaLabel}
         data-testid={testId ?? 'command-bar-menu'}
+        data-ux-id={uxId}
       >
         {children}
       </div>
@@ -89,9 +98,12 @@ export function MenuHeader({ title, sub }: { title: string; sub?: string }) {
   )
 }
 
-export function MenuItem({ onClick, children, danger, disabled, hint, icon, testId, submenu, open }: {
+export function MenuItem({ onClick, children, danger, disabled, hint, icon, testId, submenu, open, end, uxId }: {
   onClick?: () => void; children: React.ReactNode; danger?: boolean; disabled?: boolean; hint?: string
   icon?: React.ReactNode; testId?: string; submenu?: React.ReactNode; open?: boolean
+  /** A mark at the row's end, after its hint (the Partner menu's place mark). */
+  end?: React.ReactNode
+  uxId?: string
 }) {
   const [hover, setHover] = React.useState(false)
   const showSub = !!submenu && (hover || open)
@@ -113,10 +125,12 @@ export function MenuItem({ onClick, children, danger, disabled, hint, icon, test
         onFocus={(e) => { e.currentTarget.style.background = 'var(--surface-raised)' }}
         onBlur={(e) => { e.currentTarget.style.background = 'transparent' }}
         data-testid={testId}
+        data-ux-id={uxId}
       >
         {icon && <span className="w-3 h-3 inline-flex items-center justify-center shrink-0" style={{ color: danger ? 'var(--status-danger)' : 'var(--text-muted)' }}>{icon}</span>}
         <span className="flex-1 truncate">{children}</span>
         {hint && <span className="ml-3 text-[10.5px] font-mono shrink-0" style={{ color: danger ? 'var(--status-danger)' : 'var(--text-muted)' }}>{hint}</span>}
+        {end}
         {submenu && <span className="ml-2 text-[10px]" style={{ color: 'var(--text-muted)' }}>▸</span>}
       </button>
       {showSub && (
@@ -336,6 +350,46 @@ export function CoreToolMenu(p: {
       <MenuRule />
       <MenuFoot>Hidden tools come back from Settings → Custom Commands</MenuFoot>
     </Menu>
+  )
+}
+
+/**
+ * Command buttons v1 (approved 2026-12-11; ADR-040): the Partner tool's menu on
+ * a session that runs on another machine. Two places: the session's machine,
+ * by its own name, ending in the mark the sidebar card gives its connection;
+ * then This computer, with the card's this-computer mark. A place whose
+ * terminal is open says the one word 'open'. Built from the bar's own menu
+ * (arrow keys and Escape as it has), opening up from the tool.
+ */
+export function PartnerMenu(p: {
+  x: number; y: number
+  /** The session's machine, by its own name. */
+  machine: string
+  /** Its connection's mark (the card's: sidebar/cardState cardConnOf). */
+  machineMark: React.ReactNode
+  hereMark: React.ReactNode
+  open: { session: boolean; here: boolean }
+  onPick: (place: 'session' | 'here') => void
+  onClose: () => void; returnFocusTo?: HTMLElement | null
+}) {
+  return (
+    <Menu x={p.x} y={p.y} above minWidth={220} onClose={p.onClose} ariaLabel="Partner" returnFocusTo={p.returnFocusTo} testId="partner-menu" uxId="cb-partner-menu">
+      <MenuItem onClick={() => p.onPick('session')} hint={p.open.session ? 'open' : undefined} end={p.machineMark} testId="partner-menu-machine" uxId="cb-partner-remote">{p.machine}</MenuItem>
+      <MenuItem onClick={() => p.onPick('here')} hint={p.open.here ? 'open' : undefined} end={p.hereMark} testId="partner-menu-this-computer" uxId="cb-partner-local">This computer</MenuItem>
+    </Menu>
+  )
+}
+
+/** A place's mark in the Partner menu: the connection part of the sidebar
+ *  card's state pill (its this-computer mark, or the connection's mark and
+ *  SSH), quiet. Decorative: the row's name says the place. */
+export function PlaceMark({ conn }: { conn: CardConn }) {
+  return (
+    <span className="cb-mi-mark" aria-hidden data-testid={`place-mark-${conn}`}>
+      <span className="st-pill" data-conn={conn} data-state="idle">
+        <CardConnMark conn={conn} />
+      </span>
+    </span>
   )
 }
 

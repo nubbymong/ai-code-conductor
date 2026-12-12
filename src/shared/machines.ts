@@ -118,8 +118,11 @@ export interface MachineActionResult {
   /** Re-attach only: the tab that shows the held terminal. `open` true: the
    *  page opens a new Terminal only tab with this id (the helper bound the
    *  terminal to it); false: it brings the tab already open forward, its
-   *  partner terminal when `partner` is true. */
-  tab?: { id: string; label: string; open: boolean; partner: boolean }
+   *  partner terminal when `partner` is true. `place` (Command buttons v1,
+   *  ADR-040): 'here' for this computer's partner of a tab that runs on
+   *  another machine; absent for any other. A closed set: the page reads
+   *  anything but 'here' as absent. */
+  tab?: { id: string; label: string; open: boolean; partner: boolean; place?: 'here' }
 }
 
 /** The shape of a tab id a Re-attach may name (the app's own session ids). */

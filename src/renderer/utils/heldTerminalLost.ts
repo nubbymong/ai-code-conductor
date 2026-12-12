@@ -28,13 +28,15 @@
  *
  * A tab is one thing (the reviewer of aicc_planning#473):
  *  - a partner terminal lost on its own starts again by its own view alone
- *    (restartPartnerNow `alone`: its own key), so the session's view and its
+ *    (restartPartnerNow: its own place's key), so the session's view and its
  *    scrollback stay, shown or not;
  *  - a session terminal that starts again leaves a partner terminal that
  *    still runs running, and its view with its output (keepPartner: only the
  *    session's own view is mounted again, sessionGeneration), and when the
  *    partner was lost too before that start, the one Restart of the tab
- *    starts both;
+ *    starts both (only a tab on this computer waits for its conversation to
+ *    be read: a session on another machine starts again at once, keeping both
+ *    its partners, and each one that is lost starts alone after it);
  *  - the session's spawn tracker stays set from its exit to the Restart's own
  *    kill, so a view mounted in between adopts instead of starting a second
  *    time with no conversation and no account (TerminalView markExited).
@@ -57,7 +59,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { restartPartnerNow, restartSessionNow } from '../hooks/useRestartSession'
 import { restartPicksConversation } from './launchAccount'
 import { clearSpawned } from '../ptyTracker'
-import { PARTNER_PTY_SUFFIX, parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
+import { parentOfPartnerPtyId, partnerPlaceOfPtyId, partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 
 /** A terminal starts again on its own at most once in this long. */
 export const RESTART_GAP_MS = 60_000
@@ -86,8 +88,10 @@ export interface LostTerminalDeps {
   resumeTarget: (id: string) => Promise<{ uuid: string; cwd: string } | null>
   /** The tab's own Restart of its session terminal (restartSessionNow). */
   restartSession: (session: Session, overrides: Partial<Session> | undefined, options: { pickConversation: boolean; keepPartner: boolean }) => boolean
-  /** The tab's own Restart of its partner terminal, alone (restartPartnerNow). */
-  restartPartner: (session: Session) => boolean
+  /** The tab's own Restart of its partner terminal at `place`, alone
+   *  (restartPartnerNow): the session's machine's, or this computer's of a
+   *  session on another machine (Command buttons v1). */
+  restartPartner: (session: Session, place: PartnerPlace) => boolean
   /** The spawn tracker's clear (ptyTracker), for a start that did not happen. */
   clearSpawned: (id: string) => void
   now: () => number
@@ -103,7 +107,7 @@ function appDeps(): LostTerminalDeps {
       return t && typeof t.uuid === 'string' && t.uuid && typeof t.cwd === 'string' && t.cwd ? { uuid: t.uuid, cwd: t.cwd } : null
     },
     restartSession: (session, overrides, options) => restartSessionNow(session, overrides, options),
-    restartPartner: (session) => restartPartnerNow(session, undefined, { alone: true }),
+    restartPartner: (session, place) => restartPartnerNow(session, undefined, { place }),
     clearSpawned: (id) => clearSpawned(id),
     now: () => Date.now(),
   }
@@ -124,8 +128,11 @@ const lastStart = new Map<string, number>()
 /** What each lost terminal's view does at its exit, until it is read. */
 const exits = new Map<string, LostExit>()
 /** A tab whose session terminal is about to start again (its conversation is
- *  being read): a partner lost meanwhile starts with it. */
-const pendingTabs = new Map<string, { withPartner: boolean }>()
+ *  being read): a partner lost meanwhile starts with it. `withPartner`: the
+ *  session's machine's partner; `withHere`: this computer's partner of a
+ *  session on another machine (Command buttons v1). */
+interface PendingTab { withPartner: boolean; withHere: boolean }
+const pendingTabs = new Map<string, PendingTab>()
 let listening = false
 
 /**
@@ -164,13 +171,18 @@ export function heldTerminalLost(ptyId: string, deps: LostTerminalDeps = appDeps
   lastStart.set(ptyId, now)
   exits.set(ptyId, { restarting: true })
   if (parentId !== null) {
+    const place = partnerPlaceOfPtyId(ptyId) ?? 'session'
     // Its session terminal is starting again too: one Restart for the tab.
     const pending = pendingTabs.get(parentId)
-    if (pending) { pending.withPartner = true; return }
+    if (pending) {
+      if (place === 'here') pending.withHere = true
+      else pending.withPartner = true
+      return
+    }
     startPartnerAgain(ptyId, parentId, deps)
     return
   }
-  const pending = { withPartner: false }
+  const pending: PendingTab = { withPartner: false, withHere: false }
   pendingTabs.set(ptyId, pending)
   void startSessionAgain(ptyId, pending, deps)
 }
@@ -178,13 +190,14 @@ export function heldTerminalLost(ptyId: string, deps: LostTerminalDeps = appDeps
 /** The partner terminal alone, by its own view: the session's stays. */
 function startPartnerAgain(ptyId: string, parentId: string, deps: LostTerminalDeps): void {
   const parent = deps.getSession(parentId)
-  if (parent && deps.restartPartner(parent)) return
+  if (parent && deps.restartPartner(parent, partnerPlaceOfPtyId(ptyId) ?? 'session')) return
   // Not started (the tab closed): its view ends as usual.
   exits.delete(ptyId)
 }
 
-async function startSessionAgain(ptyId: string, pending: { withPartner: boolean }, deps: LostTerminalDeps): Promise<void> {
-  const partnerId = ptyId + PARTNER_PTY_SUFFIX
+async function startSessionAgain(ptyId: string, pending: PendingTab, deps: LostTerminalDeps): Promise<void> {
+  const partnerId = partnerPtyIdOf(ptyId, 'session')
+  const hereId = partnerPtyIdOf(ptyId, 'here')
   const tab = deps.getSession(ptyId)
   const plain = tab?.shellOnly === true
   // A provider's tab: the conversation main knows it was on, by its own id
@@ -201,7 +214,9 @@ async function startSessionAgain(ptyId: string, pending: { withPartner: boolean 
   // Closed while its conversation was read: nothing starts.
   const live = deps.getSession(ptyId)
   if (!live) {
-    for (const id of pending.withPartner ? [ptyId, partnerId] : [ptyId]) exits.delete(id)
+    exits.delete(ptyId)
+    if (pending.withPartner) exits.delete(partnerId)
+    if (pending.withHere) exits.delete(hereId)
     return
   }
   // None known: as its own Restart starts it (the picker, or main's own).
@@ -209,14 +224,22 @@ async function startSessionAgain(ptyId: string, pending: { withPartner: boolean 
   const overrides: Partial<Session> | undefined = target ? { resumeUuid: target.uuid, resumeCwd: target.cwd } : undefined
   // A partner lost meanwhile is started by the same Restart (its process is
   // ended with the session's, and both views mount again); one that runs is
-  // left running.
-  if (deps.restartSession(live, overrides, { pickConversation, keepPartner: !pending.withPartner })) return
+  // left running. This computer's partner lost meanwhile, while its
+  // machine's runs on, starts alone after it, by its own view. (Only a tab on
+  // this computer waits here, for its conversation to be read: a session on
+  // another machine starts again at once, with the partners it has kept, so
+  // this computer's shell that runs is never ended with it.)
+  if (deps.restartSession(live, overrides, { pickConversation, keepPartner: !pending.withPartner })) {
+    if (pending.withHere && !pending.withPartner) startPartnerAgain(hereId, ptyId, deps)
+    return
+  }
   // Refused (its Restart said why in the tab): nothing started, so the spawn
   // tracker kept for the Restart's kill goes, and a partner lost with it
   // starts on its own.
   exits.delete(ptyId)
   deps.clearSpawned(ptyId)
   if (pending.withPartner) startPartnerAgain(partnerId, ptyId, deps)
+  if (pending.withHere) startPartnerAgain(hereId, ptyId, deps)
 }
 
 /** At a terminal's exit, held or not: what was decided for it when it was

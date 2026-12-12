@@ -721,7 +721,7 @@ describe('right-click a Core tool: the core tool menu', () => {
     expect(byTestId('menu-move-tool')).toBeNull()
   })
 
-  it('Partner: the first item opens the partner shell (or goes back to the main terminal when it is open) and calls onTogglePartner', async () => {
+  it('Partner: the first item opens the Partner terminal (or goes back to the agent, by name, when it is open) and calls onTogglePartner', async () => {
     const toggle = vi.fn()
     await mount({ onTogglePartner: toggle, isPartnerActive: false })
     rightClick(mustGet('core-tool-partner'))
@@ -729,14 +729,15 @@ describe('right-click a Core tool: the core tool menu', () => {
     expect(headerOf(menu).title).toBe('Partner')
     const first = menuItemsOf(menu)[0]
     expect(first?.dataset.testid).toBe('menu-partner-toggle')
-    expect(first?.textContent).toBe('Open partner shell')
+    expect(first?.textContent).toBe('Partner terminal')
+    expect(headerOf(menu).sub).toBe('Partner terminal')
     click(first)
     expect(toggle).toHaveBeenCalledTimes(1)
     expect(menus()).toHaveLength(0)
 
     await remount({ onTogglePartner: toggle, isPartnerActive: true })
     rightClick(mustGet('core-tool-partner'))
-    expect(menuItemsOf(mustGet('core-tool-menu'))[0]?.textContent).toBe('Back to the main terminal')
+    expect(menuItemsOf(mustGet('core-tool-menu'))[0]?.textContent).toBe('Back to Claude')
   })
 
   it('Snap: "Screenshot settings…" asks the app to open Settings on the Commands tab', async () => {

@@ -20,7 +20,7 @@ import type { RemoteMachineView } from '../../../shared/remote-machines'
 import type { MachineKind } from '../../../shared/machine-kinds'
 import { lastCheckLine, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
 import { sessionMachine } from '../../utils/hostAccounts'
-import { PARTNER_PTY_SUFFIX } from '../../../shared/multi-spawn-rule'
+import { parentOfPartnerPtyId, partnerPlaceOfPtyId } from '../../../shared/multi-spawn-rule'
 
 /** How an item stands, as its pill colours it: running, on its way, needs
  *  you, or off on purpose. */
@@ -607,15 +607,18 @@ export interface NamedTab { id: string; label: string; customName?: string }
 /**
  * The name a held terminal goes by in the panel, from the id the app opened it
  * under: a tab's own terminal is its tab's name (the sidebar's), and its
- * partner terminal (the tab's id and PARTNER_PTY_SUFFIX) that name and
- * "terminal". Null where no open tab has that id or it has no name. The Usage
- * lines and the PTY integrity list both use it, so one terminal has one name.
+ * partner terminal (multi-spawn-rule partnerPtyIdOf) that name and
+ * "terminal"; this computer's partner of a tab on another machine (Command
+ * buttons v1) adds where it runs, This computer. Null where no open tab has
+ * that id or it has no name. The Usage lines and the PTY integrity list both
+ * use it, so one terminal has one name.
  */
 export function terminalName<T extends NamedTab>(id: string, tabs: readonly T[]): { name: string; tab: T } | null {
-  const partner = id.endsWith(PARTNER_PTY_SUFFIX)
-  const tab = tabs.find((x) => x.id === (partner ? id.slice(0, -PARTNER_PTY_SUFFIX.length) : id))
+  const place = partnerPlaceOfPtyId(id)
+  const tab = tabs.find((x) => x.id === (parentOfPartnerPtyId(id) ?? id))
   const name = tab ? (tab.customName?.trim() || tab.label) : ''
-  return tab && name ? { name: partner ? `${name} terminal` : name, tab } : null
+  if (!tab || !name) return null
+  return { name: place === 'here' ? `${name} terminal · This computer` : place ? `${name} terminal` : name, tab }
 }
 
 /** A figure's two cells: "" before the answer (`f` undefined), a dash where

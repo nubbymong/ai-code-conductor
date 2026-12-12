@@ -77,6 +77,16 @@ instance of it. You can run many sessions from the same config.
   and a Codex config in a container does not start. A config whose container
   name or folder the app does not accept keeps the usual SSH path, which
   refuses it and says why.
+- **A second partner on This computer.** Every SSH tab has two partner
+  terminals: the machine's, and one on **This computer**, a plain shell here
+  in your home folder. **Partner** opens a menu of the two (the machine by its
+  own name, and This computer; `open` beside one that is already open). Both
+  stay open once opened. The header above a partner names the two, switches
+  between them, shows the folder of the one in view, and goes back to the
+  assistant by its name. A tab on this computer has its one partner, and
+  Partner opens it as before. With *Plain terminals through the session
+  helper* on, This computer's partner is kept by the session helper on this
+  computer, as a local partner is.
 - **Sudo in a post-connect command on another machine.** With the same
   preview on, a `sudo` in an *After connecting, run* command (and the
   container engine's own sudo, *The container engine needs sudo* in Runtime)

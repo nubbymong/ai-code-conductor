@@ -143,7 +143,7 @@ import { randomBytes } from 'crypto'
 import * as pty from 'node-pty'
 import type { IPty } from 'node-pty'
 import { REATTACH_TAB_ID, type HeldSession, type HelperState, type MachineActionResult, type MachineStatus, type MachinesSource, type SelfTestResult } from '../../shared/machines'
-import { isPartnerPtyId, parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
+import { isPartnerPtyId, parentOfPartnerPtyId, partnerPlaceOfPtyId } from '../../shared/multi-spawn-rule'
 import { randomId } from '../../shared/id'
 import { PROVIDER_IDS, isOpaqueId, type ProviderId } from '../../shared/providers/ids'
 import { isValidProfileId } from '../../shared/profile-id'
@@ -3389,8 +3389,11 @@ export class SessionHelperManager implements MachinesSource {
     // terminal read as ended, so bringing that tab forward shows nothing. It
     // goes to a new tab, as one no tab shows does.
     if (held.tabOpen && !(this.reclaimed.has(id) && !this.live.has(id))) {
-      // Its tab is open: brought forward, and showing it attaches it.
-      return { ok: true, tab: { id: base, label: held.label, open: false, partner } }
+      // Its tab is open: brought forward, and showing it attaches it. This
+      // computer's partner of a far tab names its place, so the tab shows
+      // that one (Command buttons v1, ADR-040).
+      const here = partner && partnerPlaceOfPtyId(appId) === 'here'
+      return { ok: true, tab: { id: base, label: held.label, open: false, partner, ...(here ? { place: 'here' as const } : {}) } }
     }
     // No tab shows it: a new Terminal only tab, bound to it. The binding
     // moves: a tab an earlier Re-attach bound to it (one whose terminal read

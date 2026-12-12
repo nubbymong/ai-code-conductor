@@ -46,7 +46,7 @@ const ptyKillMock = vi.fn()
 }
 
 // -- import hook after mocks ------------------------------------------------
-const { useRestartSession } = await import('../../../src/renderer/hooks/useRestartSession')
+const { useRestartSession, restartPartnerNow } = await import('../../../src/renderer/hooks/useRestartSession')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { listenForSpawnEnd } = await import('../../../src/renderer/utils/spawnEndNotice')
 
@@ -231,12 +231,56 @@ describe('useRestartSession (P4 Task A)', () => {
     expect(markSessionForResumePickerMock).not.toHaveBeenCalled()
   })
 
+  // Command buttons v1 (ADR-040): a session on another machine has two
+  // partners, and a restart of one is that one's alone, by its own count: the
+  // session's view, its createdAt and the other partner are not touched. This
+  // computer's partner has no connection to retry, so no Restart control of the
+  // hook reaches it: it starts again when its held terminal is lost
+  // (heldTerminalLost, helperUpdate, TerminalView's Reconnect), which call
+  // restartPartnerNow with its place.
+  describe('restartPartnerNow, by the partner\'s place', () => {
+    it('this computer\'s partner: only it is killed, and its own count moves; the session and its machine\'s partner stay', () => {
+      const session = makeSession({ partnerGeneration: 3 })
+      useSessionStore.getState().addSession(session)
+      const before = useSessionStore.getState().getSession(session.id)!.createdAt
+      expect(restartPartnerNow(session, undefined, { place: 'here' })).toBe(true)
+      expect(ptyKillMock.mock.calls).toEqual([[session.id + '-partner-here', 'restart']])
+      expect(clearSpawnedMock.mock.calls).toEqual([[session.id + '-partner-here']])
+      expect(killSessionPtyMock).not.toHaveBeenCalled()
+      const live = useSessionStore.getState().getSession(session.id)!
+      expect(live.herePartnerGeneration).toBe(1)
+      expect(live.partnerGeneration).toBe(3)
+      expect(live.createdAt).toBe(before)
+      restartPartnerNow(session, undefined, { place: 'here' })
+      expect(useSessionStore.getState().getSession(session.id)!.herePartnerGeneration).toBe(2)
+    })
+
+    it('the session\'s machine\'s partner: only it is killed, and its own count moves; this computer\'s partner and the session\'s view are not mounted again', () => {
+      const session = makeSession({ herePartnerGeneration: 2 })
+      useSessionStore.getState().addSession(session)
+      const before = useSessionStore.getState().getSession(session.id)!
+      expect(restartPartnerNow(session)).toBe(true)
+      expect(ptyKillMock.mock.calls).toEqual([[session.id + '-partner', 'restart']])
+      expect(clearSpawnedMock.mock.calls).toEqual([[session.id + '-partner']])
+      const live = useSessionStore.getState().getSession(session.id)!
+      expect(live.partnerGeneration).toBe(1)
+      expect(live.herePartnerGeneration).toBe(2)
+      // The tab's own key (createdAt, which every view of it carries) did not move.
+      expect(live.createdAt).toBe(before.createdAt)
+      expect(live.sessionGeneration).toBeUndefined()
+    })
+
+    it('a tab that is gone is not started again', () => {
+      expect(restartPartnerNow(makeSession({ id: 'gone' }), undefined, { place: 'here' })).toBe(false)
+    })
+  })
+
   // #86: an SSH partner pane's Retry hands the hook a snapshot of its session
   // taken at the pane's last render, which can be minutes old (the pane does
   // not re-render per statusline tick). Mutation to prove this can fail: the
   // partner branch takes its status from the snapshot (the code before this
   // change).
-  it('restart(isShowingPartner=true) keeps the session\'s live status, not the status of a stale snapshot', () => {
+  it('restart(isShowingPartner=true) works on the session\'s live record, not on a stale snapshot, and mounts only the partner again', () => {
     const snapshot = makeSession({ status: 'idle' })
     useSessionStore.getState().addSession(snapshot)
     useSessionStore.getState().updateSession(snapshot.id, { status: 'working' })
@@ -246,7 +290,9 @@ describe('useRestartSession (P4 Task A)', () => {
 
     const stored = useSessionStore.getState().sessions.find((s) => s.id === snapshot.id)!
     expect(stored.status).toBe('working')
-    expect(stored.createdAt).toBeGreaterThan(1_000_000) // still remounted
+    // Only the partner's own view is mounted again: its own count moves, the tab's key does not.
+    expect(stored.partnerGeneration).toBe(1)
+    expect(stored.createdAt).toBe(snapshot.createdAt)
   })
 
   // 2b. T8b: persisted resumeUuid/resumeCwd survive the forceRemount merge -----
@@ -279,7 +325,9 @@ describe('useRestartSession (P4 Task A)', () => {
     act(() => { capturedActions!.restart() })
     expect(killSessionPtyMock).toHaveBeenCalledWith(session.id, { restart: true })
     act(() => { capturedActions!.recover() })
-    expect(ptyKillMock.mock.calls).toEqual([[session.id, 'restart'], [session.id + '-partner', 'restart']])
+    // Both partners (Command buttons v1: a session on another machine has a
+    // second, on this computer), each as a Restart's.
+    expect(ptyKillMock.mock.calls).toEqual([[session.id, 'restart'], [session.id + '-partner', 'restart'], [session.id + '-partner-here', 'restart']])
   })
 
   // 2c. Walk fix W4: a Restart of a tab whose launch started nothing is a launch
@@ -313,7 +361,7 @@ describe('useRestartSession (P4 Task A)', () => {
       expect(view.heard).toEqual([line, line])
     })
 
-    it('walk fix X3: restarting its PARTNER terminal goes ahead; the main tab keeps its Not started flag for the remounted view to check', () => {
+    it('walk fix X3: restarting its PARTNER terminal goes ahead; the main tab keeps its Not started flag and is not mounted again', () => {
       useConfigStore.setState({ configs: [cfg()] })
       useSessionStore.getState().addSession(notStarted)
       useSessionStore.getState().addSession(running)
@@ -321,13 +369,13 @@ describe('useRestartSession (P4 Task A)', () => {
       renderHarness(notStarted, true)
       act(() => { capturedActions!.restart() })
       view.stop()
-      // The partner restarts: its PTY is killed and the views remount.
+      // The partner restarts: its PTY is killed and its own view is mounted again.
       expect(ptyKillMock).toHaveBeenCalledWith('old-partner', 'restart')
       expect(clearSpawnedMock).toHaveBeenCalledWith('old-partner')
       const after = useSessionStore.getState().sessions.find((s) => s.id === 'old')!
-      expect(after.createdAt).toBeGreaterThan(1_000_000)
-      // The main tab is neither killed nor started here, and stays Not started:
-      // the remounted main view refuses to start it (terminalview-account-launch).
+      expect(after.partnerGeneration).toBe(1)
+      // The main tab is neither killed, nor started, nor mounted again here, and
+      // stays Not started: the partner is never a second copy of its config.
       expect(killSessionPtyMock).not.toHaveBeenCalled()
       expect(after.neverStarted).toBe(true)
       expect(view.heard).toEqual([])

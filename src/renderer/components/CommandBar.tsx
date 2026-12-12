@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useCommandStore, CustomCommand, CommandSection } from '../stores/commandStore'
 import { bandMembers, type CommandBand } from '../lib/command-bands'
-import { useSessionStore } from '../stores/sessionStore'
+import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { sshMappedProfileId } from '../utils/sessionLaunch'
 import { useCommandBarStore, type CoreToolId, type CommandBarOverflow, type HiddenCoreTools } from '../stores/commandBarStore'
@@ -34,7 +34,13 @@ import { AnnounceBox } from './command-bar/AnnounceBox'
 import BandOverflow from './command-bar/BandOverflow'
 import ArgsPopover from './command-bar/ArgsPopover'
 import SectionNameInput from './command-bar/SectionNameInput'
-import { UserButtonMenu, CoreToolMenu, SectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard } from './command-bar/menus'
+import { UserButtonMenu, CoreToolMenu, SectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard, PartnerMenu, PlaceMark } from './command-bar/menus'
+import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { tabMachine, type WhereTab } from '../utils/tabWhere'
+import type { HostMachineRef } from '../utils/hostAccounts'
+import { cardConnOf } from './sidebar/cardState'
+import { stripSpoofableText } from '../../shared/safe-text'
 import { useBandFolding, type FoldBand } from './command-bar/useBandFolding'
 import NotesTool, { type NotesToolHandle } from './command-bar/NotesTool'
 import { CommandIcon } from './command-icons'
@@ -126,12 +132,23 @@ function promptButtonNote(result: PromptButtonResult): string | null {
 const NOT_SENT_AGAIN: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['session-gone', 'refused-text', 'too-tall', 'not-drawn'])
 
 /** #86: the SSH partner connections that have reported their shell, as the
- *  partner's PTY id -> its session's createdAt (a Restart or Retry bumps it,
- *  and that is a new connection). Kept outside the component because App
+ *  partner's PTY id -> its connection's key (the session's createdAt and the
+ *  machine's partner's own restart count, partnerConnectionKey: a Restart or
+ *  Retry of that partner moves one of them, and that is a new connection).
+ *  Kept outside the component because App
  *  remounts the bar on every tab switch, and main's state cannot say whether
  *  a 'claude-running' partner reached its shell first. One small entry per
  *  partner id, overwritten by its next connection. */
 const partnersAtShell = new Map<string, string>()
+
+/** The key of the session's machine's partner connection: the session's
+ *  createdAt (a Restart of the session) and that partner's own restart count
+ *  (a Restart or Retry of the partner alone moves partnerGeneration, not
+ *  createdAt, Command buttons v1). This computer's partner of a session on
+ *  another machine (herePartnerGeneration) is another terminal and not in it. */
+function partnerConnectionKey(session: Pick<Session, 'createdAt' | 'partnerGeneration'> | undefined): string {
+  return `${session?.createdAt ?? ''}/${session?.partnerGeneration ?? 0}`
+}
 
 /** 2.1.3-beta.26 (planning #485, review fix round): the bar's own word for a
  *  partner whose start through the session helper started nothing (main's
@@ -146,9 +163,22 @@ interface Props {
   configId?: string
   sessionType?: 'local' | 'ssh'
   partnerEnabled?: boolean
+  /** A partner terminal is in view (either one). */
   isPartnerActive?: boolean
+  /** The tool's own press: a partner in view goes back to the agent, else the
+   *  session's partner opens and comes into view. */
   onTogglePartner?: () => void
+  /** The session's partner terminal's PTY id (`<id>-partner`): where a
+   *  partner button types, and whose connection the bar follows. */
   partnerSessionId?: string
+  /** Command buttons v1 (ADR-040): which partner is in view, the partners open
+   *  in this run, and how to open one and bring it into view. A session on
+   *  another machine has two (its machine's, 'session'; this computer's,
+   *  'here'), and its Partner tool opens a menu of the two when given these.
+   *  Absent: the one partner, by isPartnerActive and onTogglePartner. */
+  partnerInView?: PartnerPlace | null
+  openPartners?: readonly PartnerPlace[]
+  onShowPartner?: (place: PartnerPlace) => void
   /**
    * The owning *session*'s id (not the PTY id). Used to key webview
    * store state so the Claude and Partner CommandBars within the same
@@ -196,7 +226,7 @@ type ConfirmState =
    *  is the app's one draft (commandBarStore), read again at the answer. */
   | { kind: 'announce'; listed: string[]; press: number }
 
-export default function CommandBar({ sessionId, configId, sessionType = 'local', partnerEnabled, isPartnerActive, onTogglePartner, partnerSessionId, parentSessionId, mainPaneIsShell = false, configCount }: Props) {
+export default function CommandBar({ sessionId, configId, sessionType = 'local', partnerEnabled, isPartnerActive, onTogglePartner, partnerSessionId, partnerInView, openPartners, onShowPartner, parentSessionId, mainPaneIsShell = false, configCount }: Props) {
   const webviewKey = parentSessionId ?? sessionId
   const resolvedTheme = useResolvedTheme()
   const store = useCommandStore()
@@ -264,6 +294,20 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     () => sessionCapabilities(session ?? ({ provider: 'claude', sessionType, shellOnly: mainPaneIsShell, configId } as never)),
     [session, sessionType, mainPaneIsShell, configId],
   )
+
+  // Command buttons v1 (ADR-040): the partner in view. Without the two-partner
+  // props it is the one partner, by isPartnerActive.
+  const partnerShown: PartnerPlace | null = partnerInView !== undefined ? partnerInView : isPartnerActive ? 'session' : null
+  const partnerOn = partnerShown !== null
+  /** The PTY id of the partner in view: the pane the keyboard goes back to. */
+  const partnerInViewId = partnerShown === 'here' ? partnerPtyIdOf(webviewKey, 'here') : partnerSessionId
+  /** Bring the session's partner into view (a partner button's press). */
+  const showSessionPartner = () => {
+    if (onShowPartner) onShowPartner('session')
+    else if (!isPartnerActive) onTogglePartner?.()
+  }
+  const [partnerMenu, setPartnerMenu] = useState<{ x: number; y: number; el: HTMLElement | null } | null>(null)
+  const machines = useHostAccountsStore((s) => s.machines)
 
   // #501: the Artifacts core tool opens this account's artifacts on claude.ai via
   // the existing accountWeb.openArtifacts IPC (the Sidebar's per-session action).
@@ -350,10 +394,14 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // ids. Any push other than the shell or that latch drops it (fail closed).
   // A partner that reports 'claude-running' before its shell (a banner, MOTD
   // or rc output with a rounded box) is never typed into: the note says to
-  // type the command in the partner view. The connection is the session record's
-  // createdAt: a Restart or Retry gives the partner a new connection, and main
-  // does not announce its 'connecting'. A ref for the state: it is read only
-  // at a press, for the note.
+  // type the command in the partner view. The connection is the session
+  // record's createdAt and the machine's partner's own restart count
+  // (partnerGeneration, partnerConnectionKey): a Restart of the session moves
+  // the first, a Restart or Retry of the partner alone moves the second, and
+  // either gives the partner a new connection that main does not announce as
+  // 'connecting'. This computer's partner has a count of its own
+  // (herePartnerGeneration) and is no part of this key. A ref for the state:
+  // it is read only at a press, for the note.
   //
   // 2.1.3-beta.26 (planning #485): a partner through the session helper on
   // its machine reports SSH_THROUGH_HELPER instead, at its start, and never
@@ -366,8 +414,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // one is no shell, and a press says so (PARTNER_NOTHING_STARTED).
   const partnerRemote = caps.partnerRunsOn === 'remote'
   const partnerFlowState = useRef<string>('connecting')
-  const sessionCreatedAt = session?.createdAt
-  const partnerConnection = String(sessionCreatedAt ?? '')
+  const partnerConnection = partnerConnectionKey(session)
   useEffect(() => {
     partnerFlowState.current = 'connecting'
     const ssh = window.electronAPI?.ssh
@@ -534,7 +581,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       // 'skipped' is not expected for a partner (the overlay offers Skip only
       // in states a plain-shell partner never enters); if it happens, main
       // moves it to 'shell-only' at its next prompt, and a Restart also works.
-      if (!isPartnerActive && onTogglePartner) onTogglePartner()
+      if (partnerShown !== 'session') showSessionPartner()
       // planning #553: a state and a few words, in the tab's toast. No
       // machine is named: the partner view the press opened shows it.
       const state = partnerFlowState.current
@@ -546,8 +593,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       usePasteHintStore.getState().notify(sessionId, { text: words.text, hint: [words.hint], tone: 'info', ms: TOAST_MS.paste, origin: 'partner' })
       return
     }
-    if (target === 'partner' && !isPartnerActive && onTogglePartner && partnerSessionId) {
-      onTogglePartner()
+    if (target === 'partner' && partnerShown !== 'session' && (onShowPartner || onTogglePartner) && partnerSessionId) {
+      showSessionPartner()
       setTimeout(() => writeTo(partnerSessionId), 100)
       return
     }
@@ -700,7 +747,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     else if (webviewUrls.length > 0) void probeWebviewUrls(webviewKey, webviewUrls)
     // The keyboard goes to the pane this tab shows after the press: its agent
     // pane, or its partner shell when that stayed up (this tab was not picked).
-    const keyboardTo = isPartnerActive && !showAgentPane && partnerSessionId ? partnerSessionId : sessionId
+    const keyboardTo = isPartnerActive && !showAgentPane && partnerInViewId ? partnerInViewId : sessionId
     const handOff = () => window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: keyboardTo } }))
     // A pane switched in by this press takes the request only once it is shown
     // (TerminalView listens while it is active), so wait for the switch, as a
@@ -788,7 +835,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     void broadcastPrompt(text, targets, (args) => window.electronAPI.pty.submitPrompt(args), dropTmuxCopyModeBelief)
       .then((tally) => sayBroadcast(tally, text, true))
     // The keyboard goes back to the pane this tab shows.
-    const keyboardTo = isPartnerActive && partnerSessionId ? partnerSessionId : sessionId
+    const keyboardTo = isPartnerActive && partnerInViewId ? partnerInViewId : sessionId
     window.dispatchEvent(new CustomEvent('ccc:focus-terminal', { detail: { sessionId: keyboardTo } }))
   }
 
@@ -1168,6 +1215,23 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     </span>
   )
 
+  // ---- the Partner tool (Command buttons v1, ADR-040) ----------------------------
+  /** The agent's name, the way back's word ("Terminal" on a tab with none). */
+  const agentWord = caps.agentName || 'Terminal'
+  /** A session on another machine with the two-partner props: its tool opens
+   *  the menu of the two places while no partner is in view. */
+  const partnerMenuOffered = partnerRemote && !partnerOn && !!onShowPartner
+  /** The session's machine by its own name (tabWhere.ts tabMachine). */
+  const partnerMachine = partnerRemote && session
+    ? stripSpoofableText(tabMachine(session as unknown as WhereTab, machines as readonly HostMachineRef[]), 120)
+    : ''
+  const onPartnerTool = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (partnerOn || !partnerMenuOffered) { onTogglePartner?.(); return }
+    const el = e.currentTarget
+    const r = el.getBoundingClientRect()
+    setPartnerMenu({ x: r.left, y: r.top - 6, el })
+  }
+
   // ---- the bar --------------------------------------------------------------------
   if (barCollapsed) {
     // Hidden by "Hide the command bar"; Settings → Custom Commands shows it again.
@@ -1250,25 +1314,31 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             </button>
           ))}
           {!caps.isAsk && partnerEnabled && onTogglePartner && !hiddenHere.has('partner') && coreWrap('partner', (
+            // Command buttons v1 (ADR-040): on a session on another machine,
+            // with no partner in view, it opens the menu of the two places;
+            // on one here it opens the partner. While a partner is in view it
+            // is green, reads the agent's name, and is the way back.
             <button
-              onClick={onTogglePartner}
+              type="button"
+              onClick={onPartnerTool}
               className={`relative flex items-center gap-1.5 px-2 h-7 text-xs rounded border transition-colors whitespace-nowrap shrink-0 focus-ring ${
-                isPartnerActive
+                partnerOn
                   ? 'bg-green/20 border-green/70 text-green hover:bg-green/30'
                   : 'bg-surface0/60 border-surface1/80 hover:bg-surface1 text-overlay1 hover:text-text'
               }`}
-              title={isPartnerActive ? 'Back to the main terminal' : caps.panesOnDifferentMachines ? 'Switch to the partner shell — it runs on this PC, not the host' : 'Switch to the partner shell'}
+              title={partnerOn ? `Back to ${agentWord}` : 'Partner terminal'}
+              aria-haspopup={partnerMenuOffered ? 'menu' : undefined}
+              aria-expanded={partnerMenuOffered ? !!partnerMenu : undefined}
+              data-on={partnerOn ? '' : undefined}
               data-testid="partner-toggle"
+              data-ux-id="cb-tool-partner"
             >
-              {isPartnerActive ? (
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M19 12H5M11 18l-6-6 6-6" /></svg>
+              {partnerOn ? (
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><path d="M19 12H5M11 18l-6-6 6-6" /></svg>
               ) : (
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="7 8 3 12 7 16" /><polyline points="17 8 21 12 17 16" /><line x1="14" y1="4" x2="10" y2="20" /></svg>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><polyline points="7 8 3 12 7 16" /><polyline points="17 8 21 12 17 16" /><line x1="14" y1="4" x2="10" y2="20" /></svg>
               )}
-              <ReservedLabel current={isPartnerActive ? (caps.agentName || 'Terminal') : 'Partner'} />
-              {caps.panesOnDifferentMachines && (
-                <span className="rounded px-1 text-[7.5px] font-bold uppercase tracking-wide leading-[11px] border" style={{ background: 'var(--surface-overlay)', borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }} data-testid="command-machine-badge">this PC</span>
-              )}
+              <ReservedLabel current={partnerOn ? agentWord : 'Partner'} />
             </button>
           ))}
           {/* The encrypted notes, moved here from the session header (D10): one lock, a quiet count. */}
@@ -1353,11 +1423,23 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           onDelete={() => { setMenu(null); setConfirm({ kind: 'delete', commandId: menuCmd.id }) }}
         />
       )}
+      {partnerMenu && partnerMenuOffered && (
+        <PartnerMenu
+          x={partnerMenu.x} y={partnerMenu.y}
+          machine={partnerMachine}
+          machineMark={<PlaceMark conn={session ? cardConnOf(session) : 'ssh'} />}
+          hereMark={<PlaceMark conn="local" />}
+          open={{ session: !!openPartners?.includes('session'), here: !!openPartners?.includes('here') }}
+          onPick={(place) => { setPartnerMenu(null); onShowPartner?.(place) }}
+          onClose={() => setPartnerMenu(null)}
+          returnFocusTo={partnerMenu.el}
+        />
+      )}
       {menu?.kind === 'core' && (
         <CoreToolMenu
           x={menu.x} y={menu.y} tool={menu.tool}
           title={TOOL_LABEL[menu.tool]}
-          sub={menu.tool === 'partner' ? (caps.panesOnDifferentMachines ? 'the partner shell · on this PC' : 'the partner shell')
+          sub={menu.tool === 'partner' ? 'Partner terminal'
             : menu.tool === 'logs' ? (caps.logsEmptyReason ? 'nothing to show in this kind of session' : 'this session\'s transcript')
             : menu.tool === 'canvas' ? 'Agent Canvas · reviews and mock-ups'
             : menu.tool === 'snap' ? 'a screenshot, sent to the agent'
@@ -1365,7 +1447,15 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             : menu.tool === 'artifacts' ? 'this account\'s artifacts on claude.ai'
             : 'the browser pane'}
           ownActions={
-            menu.tool === 'partner' && onTogglePartner ? [{ label: isPartnerActive ? 'Back to the main terminal' : 'Open partner shell', onClick: () => { setMenu(null); onTogglePartner() }, testId: 'menu-partner-toggle' }]
+            menu.tool === 'partner' && onTogglePartner ? (
+              // A far tab's two places, as its Partner menu names them
+              // (Command buttons v1); else the one way in or back.
+              partnerMenuOffered ? [
+                  { label: partnerMachine, onClick: () => { setMenu(null); onShowPartner?.('session') }, testId: 'menu-partner-machine' },
+                  { label: 'This computer', onClick: () => { setMenu(null); onShowPartner?.('here') }, testId: 'menu-partner-this-computer' },
+                ]
+              : [{ label: partnerOn ? `Back to ${agentWord}` : 'Partner terminal', onClick: () => { setMenu(null); onTogglePartner() }, testId: 'menu-partner-toggle' }]
+            )
             : menu.tool === 'snap' ? [{ label: 'Screenshot settings…', onClick: () => { setMenu(null); openSettingsTab('commands') }, testId: 'menu-snap-settings' }]
             : menu.tool === 'notes' ? [
                 { label: 'Add note…', onClick: () => { setMenu(null); notesRef.current?.addNote() }, testId: 'menu-notes-add' },
