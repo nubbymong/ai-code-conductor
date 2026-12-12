@@ -575,7 +575,7 @@ export const trainingSteps: TrainingStep[] = [
       'Esc closes the pane back to terminal-only view',
     ],
     howToTrigger: [
-      { label: 'Open', value: 'Browser in the command bar, on every session' },
+      { label: 'Open', value: 'Browser in the command bar, on every session but Ask Conductor' },
       { label: 'Pin URL', value: 'New button → Page and its address, or a Command → More → Page watch' },
       { label: 'Freeze', value: 'Web pane header → Freeze (opens Excalidraw on the snapshot)' },
     ],

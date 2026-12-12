@@ -100,7 +100,9 @@ describe('the short button dialog, by its own names', () => {
     const card = trainingSteps.find((s) => s.id === 'webview')!
     const all = flat(JSON.stringify(card))
     expect(all).toContain('**Page watch**, under **More** in its dialog')
-    expect(all).toContain('Browser in the command bar, on every session')
+    // Ask Conductor's bar has no Browser button (CommandBar: !caps.isAsk).
+    expect(all).toContain('Browser in the command bar, on every session but Ask Conductor')
+    expect(source('src/renderer/components/CommandBar.tsx')).toContain('{!caps.isAsk && !hiddenHere.has(\'browser\') && coreWrap(\'browser\', <WebviewButton')
     expect(all).not.toContain('watch for a page\\"')
     expect(all).not.toContain('Session toolbar → Web')
     expect(all).not.toContain('enable webview')
