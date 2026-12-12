@@ -69,7 +69,7 @@ interface Props {
   onClose: () => void
   /** The part it opened from: Escape gives focus back to it. */
   returnFocusTo?: React.RefObject<HTMLElement | null>
-  /** The assistants in use, in the title bar's order (useSentinelInUse). */
+  /** The assistants in use, in the title bar's order (SentinelDot useSentinelInUse). */
   inUse: readonly SentinelProvider[]
 }
 
