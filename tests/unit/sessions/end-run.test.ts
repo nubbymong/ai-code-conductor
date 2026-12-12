@@ -73,6 +73,8 @@ vi.mock('../../../src/main/sessions/release-table', async (importOriginal) => {
     ...real,
     walkRunEnd: ((rows, cleanup, end) => real.walkRunEnd(tap(rows, 'end', String((end as { why?: unknown }).why), end.id), tap(cleanup, 'end', String((end as { why?: unknown }).why), end.id), end)) as typeof real.walkRunEnd,
     walkCleanup: ((cleanup, id) => real.walkCleanup(tap(cleanup, 'cleanup', '-', id), id)) as typeof real.walkCleanup,
+    // S2.5.2: the session's end walks its own rows with the cleanup block between them (recorded as the cleanup walk).
+    walkSessionEnd: ((rows, cleanup, end) => real.walkSessionEnd(rows, tap(cleanup, 'cleanup', '-', end.id), end)) as typeof real.walkSessionEnd,
   }
 })
 vi.mock('../../../src/main/watchdog/watchdog-manager', async (importOriginal) => ({
