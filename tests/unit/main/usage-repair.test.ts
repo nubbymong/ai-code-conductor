@@ -17,6 +17,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { addReading, repairWeeklyHistory, UsageHistoryStore, type AccountHistoryRecord, type WeeklyReading } from '../../../src/main/usage/usage-history'
 import { localDay } from '../../../src/shared/account-types'
+import { orphansOf } from '../../../src/main/usage/usage-repair'
 
 /** A local time on a day of December 2026 (its day does not hang on the zone). */
 const at = (day: number, h: number, m = 0): number => new Date(2026, 11, day, h, m, 0).getTime()
@@ -103,7 +104,7 @@ const one = (): AccountHistoryRecord => feed([R(at(5, 10), 30, OWN_RESET), R(at(
 describe('the start repair: removed accounts\' histories go, once per build', () => {
   it('an app profile not on the list goes; one on it stays; a registry account\'s is left alone', () => {
     const { store, file } = storeWith({ 'profile:acct-a': one(), 'profile:acct-gone': one(), 'registry:acct-b': one() })
-    expect(store.pruneOrphans(new Set(['acct-a']), '2.1.3-beta.37')).toBe(1)
+    expect(store.pruneOrphans(['acct-a'], '2.1.3-beta.37')).toBe(1)
     const kept = onDisk(file)
     expect(Object.keys(kept.accounts).sort()).toEqual(['profile:acct-a', 'registry:acct-b'])
     expect(kept.orphansPrunedFor).toBe('2.1.3-beta.37')
@@ -112,15 +113,15 @@ describe('the start repair: removed accounts\' histories go, once per build', ()
   it('the same build again does nothing; a later build runs it again', () => {
     const { store } = storeWith({ 'profile:acct-a': one() }, { orphansPrunedFor: '2.1.3-beta.37' })
     expect(store.orphansPrunedFor('2.1.3-beta.37')).toBe(true)
-    expect(store.pruneOrphans(new Set(['acct-b']), '2.1.3-beta.37')).toBeNull()
+    expect(store.pruneOrphans(['acct-b'], '2.1.3-beta.37')).toBeNull()
     expect(store.answer().map((a) => a.id)).toEqual(['acct-a'])
-    expect(store.pruneOrphans(new Set(['acct-b']), '2.1.3-beta.38')).toBe(1)
+    expect(store.pruneOrphans(['acct-b'], '2.1.3-beta.38')).toBe(1)
   })
 
   it('a file that cannot be read is not written over, and the build is not marked', () => {
     const { store, file } = storeWith(null)
     mkdirSync(file)
-    expect(store.pruneOrphans(new Set(['acct-a']), '2.1.3-beta.37')).toBeNull()
+    expect(store.pruneOrphans(['acct-a'], '2.1.3-beta.37')).toBeNull()
     expect(store.orphansPrunedFor('2.1.3-beta.37')).toBe(false)
   })
 
@@ -128,6 +129,28 @@ describe('the start repair: removed accounts\' histories go, once per build', ()
     const { store } = storeWith({ 'profile:acct-a': one() })
     expect(store.orphansPrunedFor('2.1.3-beta.37')).toBe(false)
     expect(store.answer().map((a) => a.id)).toEqual(['acct-a'])
+  })
+
+  it('a list that names no account removes nothing, and the build is not marked', () => {
+    const { store } = storeWith({ 'profile:acct-a': one() })
+    expect(store.pruneOrphans([], '2.1.3-beta.37')).toBeNull()
+    expect(store.orphansPrunedFor('2.1.3-beta.37')).toBe(false)
+    expect(store.answer().map((a) => a.id)).toEqual(['acct-a'])
+  })
+})
+
+describe('the one rule for removed accounts (usage-repair.ts orphansOf), Electron-free', () => {
+  it('the held ids not on the list, in their order; nothing on a list that could not be read or names no account', () => {
+    expect(orphansOf(['b', 'gone-1', 'a', 'gone-2'], ['a', 'b'])).toEqual(['gone-1', 'gone-2'])
+    expect(orphansOf(['a'], ['a', 'b'])).toEqual([])
+    expect(orphansOf(['a', 'b'], null)).toBeNull()
+    expect(orphansOf(['a', 'b'], [])).toBeNull()
+  })
+
+  it('its module imports nothing, so a later keeper of session records can take it as it is', () => {
+    const text = readFileSync(join(__dirname, '../../../src/main/usage/usage-repair.ts'), 'utf8')
+    expect(text).not.toMatch(/^\s*import\s/m)
+    expect(text).not.toMatch(/\brequire\(/)
   })
 })
 

@@ -30,6 +30,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { getConfigDir } from '../config-manager'
 import { atomicWriteFileSync } from '../atomic-write'
+import { orphansOf } from './usage-repair'
 import { isModelBucket } from '../../shared/usage-labels'
 import { calendarDayNumber, isCalendarDay, localDay, type AccountRef, type AccountSource, type AccountUsageDay, type AccountUsageHistory, type AccountUsagePoint } from '../../shared/account-types'
 import type { UsageBucket } from '../../shared/usage-types'
@@ -376,22 +377,28 @@ export class UsageHistoryStore {
 
   /**
    * The start's repair (owner, 12 Dec 2026), once per build: the histories
-   * of app profiles not in `keep` (the accounts list as it read in full) go.
-   * A registry account's history is left alone. The build is kept in the
-   * file, so the next start of the same build does nothing. Answers how many
-   * went, or null when nothing was done (done already for this build, or the
-   * file could not be read). Never throws.
+   * of app profiles not on `listed` (the accounts list as it read in full)
+   * go, by usage-repair.ts orphansOf. A registry account's history is left
+   * alone. The build is kept in the file, so the next start of the same
+   * build does nothing. Answers how many went, or null when nothing was done
+   * (done already for this build, the file could not be read, or `listed`
+   * names no account). Never throws.
    */
-  pruneOrphans(keep: ReadonlySet<string>, build: string): number | null {
+  pruneOrphans(listed: readonly string[], build: string): number | null {
     try {
       if (!buildOf(build)) return null
       this.load()
       if (this.readFailed || this.prunedFor === build) return null
-      let gone = 0
-      for (const key of [...this.records.keys()]) {
+      const profiles: string[] = []
+      for (const key of this.records.keys()) {
         const m = KEY_RE.exec(key)
-        if (m && m[1] === 'profile' && !keep.has(m[2])) { this.records.delete(key); gone++ }
+        if (m && m[1] === 'profile') profiles.push(m[2])
       }
+      // The one rule (usage-repair.ts): nothing goes on an empty list.
+      const orphans = orphansOf(profiles, listed)
+      if (orphans === null) return null
+      for (const id of orphans) this.records.delete(historyKey({ source: 'profile', id }))
+      const gone = orphans.length
       this.prunedFor = build
       this.save()
       return gone

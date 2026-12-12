@@ -1462,21 +1462,17 @@ if (!gotTheLock) {
       candidates: () => getAccountsService()?.backgroundUsageCandidates() ?? [],
       lastReadingAt: (id) => getAccountsService()?.backgroundUsageLastAt(id) ?? null,
       read: async (id, freshMs) => (await getAccountsService()?.backgroundUsageRead(id, freshMs)) ?? 'skipped',
-      // A Refresh of a registry account: through the service's own read, which
-      // counts each reading it shows into the usage history.
-      view: async (id, read) => {
-        const r = await getAccountsService()?.readAccountUsage({ accountId: id }, { read })
+      // What a Refresh of a registry account judges and answers: the view the
+      // page is shown, nothing read (its read is `read` above, the check's
+      // own, which counts the reading into the usage history).
+      view: async (id) => {
+        const r = await getAccountsService()?.readAccountUsage({ accountId: id })
         return r && r.ok ? r.usage : null
       },
     })
-    // Owner, 12 Dec 2026: what earlier builds filed is repaired once per
-    // build. At start, the readings and histories of removed accounts go;
-    // each account's first whole reading repairs its weekly history.
-    setUsageRepairBuild(runningBuild())
-    pruneRemovedAccountsUsage()
     // Owner, 12 Dec 2026: a throwaway account becomes inactive on its day:
     // at start (an account already past it, once), then at a checker turn
-    // once this computer's day has changed.
+    // once this computer's day has changed. First, then the usage repair.
     const throwawayDeps: ThrowawayExpiryDeps = {
       today: () => localDay(Date.now()),
       editProfiles: (edit) => updateProfilesStrict(edit),
@@ -1493,6 +1489,11 @@ if (!gotTheLock) {
     }
     setUsageCheckerTurnHook(() => { void throwawayExpiryTurn(throwawayDeps) })
     void throwawayExpiryTurn(throwawayDeps)
+    // Owner, 12 Dec 2026: what earlier builds filed is repaired once per
+    // build. At start, the readings and histories of removed accounts go;
+    // each account's first whole reading repairs its weekly history.
+    setUsageRepairBuild(runningBuild())
+    pruneRemovedAccountsUsage()
     startAccountUsageChecker()
     startStatuslineWatcher(getWindow)
 

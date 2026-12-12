@@ -1,8 +1,10 @@
 // src/main/usage/usage-checker.ts
 //
-// nubbymong/aicc_planning#509: the one thing in the app that asks for an idle
-// account's usage. The Account usage page never does: it shows what main
-// already holds (account-usage.ts accountUsageNow). An account a session uses
+// nubbymong/aicc_planning#509: what reads an idle account's usage in the
+// background. The Accounts page shows what main already holds (account-usage.ts
+// accountUsageNow), and asks for a read only through Refresh, on one account
+// whose judged window is past its reset (account-usage.ts readUsageOnAsk;
+// owner, 12 Dec 2026). An account a session uses
 // reads live from that session's status line, and an idle account's usage
 // does not grow, so its last reading stands, with each window past its reset
 // not known (No reading since reset, never 0%). This checker reads idle accounts in the background only to
@@ -25,10 +27,13 @@
 //  - the candidates are the caller's: only idle accounts it may read (for
 //    Claude Code, those whose stored sign-in is still valid); an account a
 //    session uses is never among them, and the renderer has no way to start
-//    a check;
+//    a check or change these rules (a Refresh reads one account outside them,
+//    by its own rules: below);
 //  - a Refresh the user asks for on one account (account-usage.ts
 //    readUsageOnAsk) is told here as a check of it (noteCheck), so the
-//    account is not read again inside its interval.
+//    account is not read again inside its interval; one the service refused
+//    holds it as a check's does, and a Refresh asks dueAt first, so neither
+//    sends that sign-in again until it is written.
 //
 // Pure but for its dependencies, all injected, so the tests run it on fake
 // timers.

@@ -1,14 +1,20 @@
 // The usage of every Claude Code account profile, as the Account usage page
 // and a helper tab's strip show it (nubbymong/aicc_planning#509):
-//  - The page never sends a request. It shows what main holds
-//    (accountUsageNow): for an account a session uses, that session's own
-//    status line figure, live (inSessionUsage); for an idle account, its
-//    newest reading, its last session's or its last background check's.
-//  - Only the background checker (usage-checker.ts, started by main) reads an
+//  - The page shows what main holds (accountUsageNow): for an account a
+//    session uses, that session's own status line figure, live
+//    (inSessionUsage); for an idle account, its newest reading, its last
+//    session's or its last background check's.
+//  - The background checker (usage-checker.ts, started by main) reads an
 //    idle account from Anthropic, one at a time and hours apart, and only
 //    with the access token the account's credentials file already holds,
 //    while it is still valid (fetchAccountUsage). Every call it makes waits
 //    out a rate limit (usage-rate-limit.ts).
+//  - The page asks for a read only through Refresh (ACCOUNTS_USAGE_REFRESH,
+//    readUsageOnAsk; owner, 12 Dec 2026): one idle, active account whose
+//    judged window is past its reset with no newer reading (No reading since
+//    reset), outside the checker's spacing but at most once a minute per
+//    account, never while a rate limit pauses the host, and by the checker's
+//    own read (the stored sign-in, never renewed). Main decides all of it.
 // A session launched without the app's status line reports no figure, so its
 // account is checked as one no session uses (setLiveUsageSessionReports).
 //
@@ -43,6 +49,7 @@ import { loadSnapshots, saveSnapshots, type UsageSnapshot } from './usage-snapsh
 import { usageHistory, weeklyReadingOf } from './usage-history'
 import { heldProfileFor } from './remote-tab-usage'
 import { windowsAgainstHeld } from './reset-agreement'
+import { orphansOf } from './usage-repair'
 import { filesOnAgreement, setFilesOnAgreement } from '../remote-helper/tab-launch-account'
 import { USAGE_HOST, parseRetryAfter, usageHostPauses } from './usage-rate-limit'
 import { UsageChecker, IDLE_CHECK_INTERVAL_MS, type CheckOutcome, type CheckSchedule } from './usage-checker'
@@ -1123,16 +1130,18 @@ export function pruneRemovedAccountsUsage(): number | null {
   if (!build) return null
   try {
     const listed = readProfilesStrict()
-    const ids = (listed ?? []).map((p) => (p && typeof p === 'object' && typeof p.id === 'string' ? p.id : '')).filter((id) => id.length > 0)
-    if (!listed || ids.length === 0) return null
+    const ids = listed ? listed.map((p) => (p && typeof p === 'object' && typeof p.id === 'string' ? p.id : '')).filter((id) => id.length > 0) : null
+    // The one rule (usage-repair.ts orphansOf): nothing on a list that could
+    // not be read or names no account.
+    if (!ids || orphansOf([], ids) === null) return null
     const history = usageHistory()
     if (history.orphansPrunedFor(build)) return null
-    const keep = new Set(ids)
     hydrateSnapshots()
-    let gone = 0
-    for (const id of [...lastGoodUsage.keys()]) if (!keep.has(id)) { lastGoodUsage.delete(id); gone++ }
+    const orphans = orphansOf([...lastGoodUsage.keys()], ids) ?? []
+    for (const id of orphans) lastGoodUsage.delete(id)
+    const gone = orphans.length
     if (gone > 0) saveSnapshotsNow()
-    const histories = history.pruneOrphans(keep, build)
+    const histories = history.pruneOrphans(ids, build)
     if (histories === null) return null
     logInfo(`[account-usage] start repair: ${gone} held reading(s) and ${histories} history record(s) of removed accounts dropped`)
     return gone
@@ -1210,11 +1219,12 @@ async function idleUsage(base: AccountUsage, profileId: string, isPrimary: boole
   // estimate from its last reading; with no reading at all, the card says it
   // reads when a session opens on it (not that the background check will).
   if (!tokenUsableNow(creds) || awaitingSignIn(profileId)) extra.estimate = true
-  // A Refresh found its sign-in lapsed: said until the sign-in is written
-  // again, so the line offers Sign in (readUsageOnAsk).
+  // A Refresh found its sign-in lapsed, or refused by the service: said
+  // until the sign-in is written again, so the line offers Sign in
+  // (readUsageOnAsk).
   const lapsed = lapsedOnAsk.get(profileId)
   if (lapsed !== undefined) {
-    if (!tokenUsableNow(creds) && !signInChangedSince(profileId, lapsed)) extra.signInLapsed = true
+    if ((!tokenUsableNow(creds) || awaitingSignIn(profileId)) && !signInChangedSince(profileId, lapsed)) extra.signInLapsed = true
     else lapsedOnAsk.delete(profileId)
   }
   if (figure) return okOf(base, figure, { stale: true, ...extra })
@@ -1364,8 +1374,9 @@ function inNoReadingState(buckets: readonly UsageBucket[], now: number): boolean
  * second ask gets the first's answer); only an active account, not in use,
  * whose held reading is in the state (No reading since reset); at most one
  * read per account per ASKED_READ_FLOOR_MS; nothing while a rate limit pauses
- * its host; never a sign-in renewal (a lapsed sign-in is said, and the page
- * offers Sign in). A reading is stored whole and counted into the history
+ * its host; never a sign-in renewal, and never a sign-in the service refused
+ * sent again before it is written again (either is said as a lapsed sign-in,
+ * and the page offers Sign in). A reading is stored whole and counted into the history
  * where any check's is, and the checker is told, so it does not read the
  * account again inside its interval. Answers the account's present view.
  * Never rejects.
@@ -1402,6 +1413,10 @@ async function askedProfileRead(profileId: string, key: string, now: number, too
   hydrateSnapshots()
   const held = newestFigure(profileId)
   if (!isAccountActive(profile) || hasRunningSession(profileId) || !held || !inNoReadingState(held.buckets, now)) return answer('not-in-state')
+  // The service refused its sign-in at a read (a check's or a Refresh's):
+  // that sign-in is not sent again until it is written again (#509), so
+  // nothing goes out, and the line offers Sign in.
+  if (awaitingSignIn(profileId)) { lapsedOnAsk.set(profileId, now); return answer('sign-in-lapsed') }
   if (tooSoon()) return answer('too-soon')
   if (usageHostPauses.pausedUntil(USAGE_HOST) !== null) return answer('paused')
   const read = await readAccountUsage(profileId)
@@ -1410,6 +1425,9 @@ async function askedProfileRead(profileId: string, key: string, now: number, too
   checkerOf().noteCheck(profileId, outcome, now)
   if (outcome === 'ok') { lapsedOnAsk.delete(profileId); return answer('read') }
   if (outcome === 'needs-login') return answer('sign-in-lapsed')
+  // Refused for its sign-in (HTTP 401 or 403): the checker now holds it
+  // until the sign-in is written again; said as a lapsed sign-in.
+  if (outcome === 'refused') { lapsedOnAsk.set(profileId, now); return answer('sign-in-lapsed') }
   if (outcome === 'paused') return answer('paused')
   // Nothing went out: its stored sign-in has lapsed (nothing here renews it).
   if (!read.tried && outcome === 'skipped' && read.usage.status !== 'inactive' && !read.usage.inSession) {
@@ -1423,17 +1441,32 @@ async function askedRegistryRead(accountId: string, key: string, now: number, to
   const src = providerUsageSource
   if (!src?.view) return { ok: true, outcome: 'unavailable' }
   // What the page shows for it, with nothing read.
-  const held = await src.view(accountId, false)
+  const held = await src.view(accountId)
   if (!held) return { ok: false, code: 'not-found', error: ASKED_NOT_FOUND }
   if (held.status !== 'ok' || held.source === 'live' || !inNoReadingState(held.buckets, now)) return { ok: true, outcome: 'not-in-state', view: held }
   if (tooSoon()) return { ok: true, outcome: 'too-soon', view: held }
   if (usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST) !== null) return { ok: true, outcome: 'paused', view: held }
+  // The background check's own read of the account (checkProviderOne), with
+  // no wait for a younger reading: the state says its newest is from before
+  // its reset. Its answer says whether anything went out.
+  let r: 'ok' | 'skipped' | 'transient' | 'failed'
+  try { r = await src.read(accountId, 0) } catch { r = 'failed' }
+  const view = (await src.view(accountId)) ?? held
+  // Nothing went out (it stopped being one to read): no check is counted,
+  // and the minute's floor does not start.
+  if (r === 'skipped') return { ok: true, outcome: view.status === 'not-signed-in' ? 'sign-in-lapsed' : 'not-in-state', view }
   askedReadAt.set(key, now)
-  const view = (await src.view(accountId, true)) ?? held
-  const newer = typeof view.readingAt === 'number' && (typeof held.readingAt !== 'number' || view.readingAt > held.readingAt)
-  const outcome: UsageRefreshOutcome = view.status === 'not-signed-in' ? 'sign-in-lapsed' : newer && !inNoReadingState(view.buckets, now) ? 'read' : 'unavailable'
-  checkerOf().noteCheck(PROVIDER_ID_PREFIX + accountId, outcome === 'read' ? 'ok' : outcome === 'sign-in-lapsed' ? 'needs-login' : 'failed', now)
-  return { ok: true, outcome, view }
+  const id = PROVIDER_ID_PREFIX + accountId
+  if (r === 'ok') {
+    usageHostPauses.succeeded(PROVIDER_USAGE_HOST)
+    checkerOf().noteCheck(id, 'ok', now)
+    return { ok: true, outcome: 'read', view }
+  }
+  // A read that went out and failed: its host's back-off, as a check's.
+  providerReadFailed(r)
+  const lapsed = view.status === 'not-signed-in'
+  checkerOf().noteCheck(id, lapsed ? 'needs-login' : 'failed', now)
+  return { ok: true, outcome: lapsed ? 'sign-in-lapsed' : 'unavailable', view }
 }
 
 /** Test seam: forget every Refresh (its flights, its floor, its lapsed marks). */
@@ -1451,10 +1484,10 @@ export interface ProviderUsageSource {
   lastReadingAt(accountId: string): number | null
   /** One read; `skipped` when nothing was read. Never rejects. */
   read(accountId: string, freshMs: number): Promise<'ok' | 'skipped' | 'transient' | 'failed'>
-  /** The account's usage as the page shows it (`read` false: nothing read),
-   *  or read now where the service's own rules allow (`read` true); null for
-   *  an account it does not have. A Refresh's (readUsageOnAsk). */
-  view?(accountId: string, read: boolean): Promise<ProviderAccountUsageView | null>
+  /** The account's usage as the page shows it, with nothing read; null for
+   *  an account it does not have. What a Refresh judges the state by and
+   *  answers (readUsageOnAsk); its read is `read`, the check's own. */
+  view?(accountId: string): Promise<ProviderAccountUsageView | null>
 }
 
 let providerUsageSource: ProviderUsageSource | null = null
@@ -1492,8 +1525,14 @@ async function checkProviderOne(accountId: string): Promise<CheckOutcome> {
   try { r = await src.read(accountId, IDLE_CHECK_INTERVAL_MS) } catch { r = 'failed' }
   if (r === 'ok') { usageHostPauses.succeeded(PROVIDER_USAGE_HOST); return 'ok' }
   if (r === 'skipped') return 'skipped'
-  usageHostPauses.failed(PROVIDER_USAGE_HOST, r === 'transient' ? 'a Codex usage read could not complete' : 'a Codex usage read failed')
+  providerReadFailed(r)
   return 'failed'
+}
+
+/** A read of another provider's account that went out and failed (a
+ *  check's or a Refresh's): its host's back-off ladder. */
+function providerReadFailed(r: 'transient' | 'failed'): void {
+  usageHostPauses.failed(PROVIDER_USAGE_HOST, r === 'transient' ? 'a Codex usage read could not complete' : 'a Codex usage read failed')
 }
 
 let checker: UsageChecker | null = null
