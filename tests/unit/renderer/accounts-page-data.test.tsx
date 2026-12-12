@@ -1035,7 +1035,7 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
   })
 
   // #509: a window whose reset passes while the page is open reads 0% used.
-  it('a window that resets while the page is open turns to 0% used, and says how long ago it reset', async () => {
+  it('a window that resets while the page is open turns to No reading since reset (never 0%), with the age of its reading', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     modes({ claude: false, withCodex: true }, [cxAccount('w')])
     await mount()
@@ -1046,10 +1046,11 @@ describe('the Accounts page with both providers (usage track MP4, one ledger)', 
     expect(container.textContent).toContain('18%')
     await act(async () => { vi.advanceTimersByTime(61_000) })
     expect(container.textContent).not.toContain('18%')
-    expect(one('accounts-used')?.textContent).toBe('0%')
-    // A second after it (planning #518: the Resets column counts from now).
-    expect(one('accounts-reset')?.textContent).toBe('reset')
-    expect(one('accounts-reset')?.getAttribute('aria-label')).toBe('reset just now')
+    // F2 (owner, 12 Dec 2026): not known, never 0%.
+    expect(container.textContent).not.toMatch(/\b0%/)
+    expect(one('accounts-used')).toBeNull()
+    expect(one('accounts-line-past')?.textContent).toBe('No reading since reset')
+    expect(one('accounts-card-reset')?.dataset.kind).toBe('past')
   })
 })
 

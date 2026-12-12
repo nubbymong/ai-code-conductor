@@ -14,18 +14,21 @@
 // Pure: the page's real readings in, the card's figure, its reset and the
 // order out.
 import type { UsageBucket } from '../../../shared/usage-types'
-import { isModelBucket } from '../../../shared/usage-labels'
+import { isModelBucket, relAgo } from '../../../shared/usage-labels'
 import { mainWindow, stateRank, usedNow, type UsageGridEntry } from '../../utils/accountUsageGrid'
 import { canOfferSignInAgain } from '../../stores/providerAccountsStore'
 import { ragFor, type RagState } from '../usage-dots'
+import type { PieBand } from './UsagePie'
 import type { LedgerItem } from './ledger'
-import { agoText, hoursToReset, judgedWindow, lineFigure, readingBuckets, resetTitle, shownBuckets, type LineFigure } from './UsageCell'
-import { CARD_ROLE_WORDS, resetAgo, shareTitle } from './words'
+import { agoText, hoursToReset, judgedWindow, lastReadingAt, lineFigure, readingBuckets, resetTitle, shownBuckets, windowReadAt, type LineFigure } from './UsageCell'
+import { CARD_ROLE_WORDS, noReadingSinceResetTitle, pastWindowTitle, shareTitle } from './words'
 
 /** The share a card is judged by (#564): its week used, else, for a reading
- *  with no weekly window, its 5h window's. Null with neither. */
-export function judgedUsed(e: Pick<UsageGridEntry, 'weeklyUsed' | 'fiveHourUsed'>): number | null {
-  return e.weeklyUsed ?? e.fiveHourUsed
+ *  with no weekly window, its 5h window's. Null with neither, and for a week
+ *  past its reset (not known: never its 5h window in its place), which the
+ *  orders put after every known figure. */
+export function judgedUsed(e: Pick<UsageGridEntry, 'weeklyUsed' | 'fiveHourUsed' | 'weeklyPastReset'>): number | null {
+  return e.weeklyUsed ?? (e.weeklyPastReset ? null : e.fiveHourUsed)
 }
 
 /** Less used first; no figure after every figure. */
@@ -57,8 +60,9 @@ export function weeklyOrder(entries: readonly UsageGridEntry[]): UsageGridEntry[
 export { judgedWindow }
 
 /** A card's reset: one big number of hours to it, rounded up ("Resets 100
- *  h"; for a used-up window, when it is back), or, once it has passed, how
- *  long ago ("Reset 22h ago"). The exact day and time are its title. */
+ *  h"; for a used-up window, when it is back), or, once it has passed (No
+ *  reading since reset), the age of the window's last reading ("4d ago"),
+ *  where the hours sit. The exact day and time are its title. */
 export type CardReset =
   | { kind: 'hours'; hours: number; back: boolean; title: string }
   | { kind: 'past'; text: string; title: string }
@@ -71,9 +75,10 @@ export type CardReset =
  *  window after the account-wide ones, "Weekly ~89% used · Fable ~100%
  *  used"), never the 5h window otherwise. */
 export interface CardWeek {
-  used: number
+  /** Null: not known (its window is past its reset), a grey pie. */
+  used: number | null
   approx: boolean
-  band: RagState
+  band: PieBand
   /** The window's label ("Weekly"). */
   label: string
   title: string
@@ -97,29 +102,45 @@ export interface CardUsage {
   fiveOut: boolean
 }
 
-export function cardReset(window: Pick<UsageBucket, 'resetsAt' | 'percent'>, now: number): CardReset | null {
+/** `readAt`: when the window was last read, the age a window past its reset
+ *  shows; with none known, it shows none. */
+export function cardReset(window: Pick<UsageBucket, 'resetsAt' | 'percent'>, now: number, readAt: number | null = null): CardReset | null {
   const at = window.resetsAt ? Date.parse(window.resetsAt) : NaN
   if (!Number.isFinite(at)) return null
   const back = at > now && Number.isFinite(window.percent) && window.percent >= 100
   const title = resetTitle(window, now, back)
-  if (at <= now) return { kind: 'past', text: resetAgo(agoText(now - at)), title }
+  if (at <= now) return readAt === null ? null : { kind: 'past', text: agoText(Math.max(0, now - readAt)), title }
   const hours = hoursToReset(window, now)
   return hours === null ? null : { kind: 'hours', hours, back, title }
 }
 
 /** A card's figure and reset (#564): the judged window's share used, with
  *  its reset; what stands in for a figure where there is none (inactive,
- *  signed out, off, before the first reading, no reading). */
+ *  signed out, off, before the first reading, no reading). A judged window
+ *  past its reset is the state "No reading since reset" (the shared rule:
+ *  not known, never 0%): a grey pie, the words, and the age of the window's
+ *  last reading where the hours sit. */
 export function cardUsage(item: LedgerItem, now: number, reading: boolean): CardUsage {
   const base = lineFigure(item, now, reading)
-  if (base.kind !== 'figure') return { figure: base, window: null, reset: null, week: null, fiveOut: false }
+  if (base.kind !== 'figure' && base.kind !== 'past') return { figure: base, window: null, reset: null, week: null, fiveOut: false }
   const buckets = readingBuckets(item)
   const window = buckets ? judgedWindow(buckets, now) : null
   if (!window) return { figure: base, window: null, reset: null, week: null, fiveOut: false }
   const used = usedNow(window, now)
-  const { week, fiveOut } = cardWeek(buckets!, window, now, base.approx)
+  const approx = base.kind === 'figure' ? base.approx : false
+  const { week, fiveOut } = cardWeek(buckets!, window, now, approx)
+  if (used === null) {
+    const at = windowReadAt(window, lastReadingAt(item))
+    return {
+      figure: { kind: 'past', label: window.label, at },
+      window,
+      reset: cardReset(window, now, at),
+      week: { ...week, used: null, approx: false, band: 'none', label: window.label, title: noReadingSinceResetTitle(at === null ? '' : relAgo(at, now)) },
+      fiveOut: false,
+    }
+  }
   return {
-    figure: { kind: 'figure', used, approx: base.approx, rag: ragFor(used), label: window.label },
+    figure: { kind: 'figure', used, approx, rag: ragFor(used), label: window.label },
     window,
     reset: cardReset(window, now),
     week,
@@ -137,11 +158,12 @@ export function cardWeek(buckets: readonly UsageBucket[], judged: UsageBucket, n
   const pie = weekly && Number.isFinite(weekly.percent) ? weekly : judged
   const fiveOut = !!five && judged.key === five.key && pie.key !== five.key
   const used = usedNow(pie, now)
-  const said = (b: UsageBucket) => shareTitle(b.label, usedNow(b, now), approx)
+  const said = (b: UsageBucket) => { const u = usedNow(b, now); return u === null ? pastWindowTitle(b.label) : shareTitle(b.label, u, approx) }
   const wide = fiveOut ? [judged, pie] : [pie]
   const perModel = shownBuckets(buckets, now, true).filter((b) => isModelBucket(b) && b.key !== pie.key)
   return {
-    week: { used, approx, band: ragFor(used), label: pie.label, title: [...wide, ...perModel].map(said).join(' · ') },
+    // A week past its reset is a grey pie with no figure (never 0%).
+    week: { used, approx: used === null ? false : approx, band: used === null ? 'none' : ragFor(used), label: pie.label, title: [...wide, ...perModel].map(said).join(' · ') },
     fiveOut,
   }
 }
@@ -162,14 +184,32 @@ export function cardRole(item: Pick<LedgerItem, 'roles'>): string | null {
  *  computer's own sign-in (main refuses it; its CLI signs it in), nor one
  *  its provider blocked (it is confirmed first), nor an archived one. Those
  *  keep their dot. */
-export function needsSignIn(item: Pick<LedgerItem, 'entry' | 'source' | 'auth' | 'registry'>, now: number): boolean {
+export function needsSignIn(item: Pick<LedgerItem, 'entry' | 'source' | 'auth' | 'registry'> & { row?: Pick<NonNullable<LedgerItem['row']>, 'signInLapsed'> }, now: number): boolean {
   const state = item.entry.state
   if (item.source !== 'profile') return state === 'sign-in' && !!item.registry && canOfferSignInAgain(item.registry)
   if (state === 'sign-in') return true
   if (state === 'parked' || state === 'off') return false
+  // A Refresh found its stored sign-in lapsed (main keeps that until a
+  // sign-in is written): Sign in is offered in Refresh's place.
+  if (item.row?.signInLapsed === true) return true
   const auth = item.auth
   if (!auth) return false
   if (auth.credentialsMissing || auth.hasRefreshToken === false) return true
   const end = auth.refreshTokenExpiresAt
   return typeof end === 'number' && Number.isFinite(end) && end > 0 && end <= now
+}
+
+/**
+ * Whether a card and its bar offer Refresh (owner, 12 Dec 2026): only in the
+ * state "No reading since reset", the window the account is judged by past
+ * its reset with no newer reading, on an account that could be read now:
+ * usable and idle (`ready`: not inactive, not off, not in use, not used up
+ * until a reset), never read before counts as nothing to refresh, and one
+ * that must sign in first offers Sign in instead. Not while its own read
+ * runs (`busy`). Main checks the same state itself before it reads.
+ */
+export function canRefresh(item: LedgerItem, now: number, busy = false): boolean {
+  if (busy || item.entry.state !== 'ready') return false
+  if (needsSignIn(item, now)) return false
+  return cardUsage(item, now, false).figure.kind === 'past'
 }

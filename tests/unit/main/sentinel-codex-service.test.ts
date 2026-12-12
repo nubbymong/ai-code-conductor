@@ -682,6 +682,27 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
     for (const a of held.usageAsks) expect(a.opts).toEqual({ read: false })
   })
 
+  // F2 (owner, 12 Dec 2026): a weekly window past its reset is not known,
+  // never 0%: Auto ranks it after every account with a known figure, for
+  // each assistant, and asks for no fresh read to find out.
+  it('Auto ranks an account whose week is past its reset after a known 96%, for each assistant', async () => {
+    claudeUpdateNotes()
+    const past = (used: number) => [{ key: 'weekly', label: 'Weekly', group: 'weekly', percent: used, resetsAt: new Date(Date.now() - 90 * 60_000).toISOString(), severity: 'normal' }]
+    claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'A', isPrimary: true }, { id: 'profile-b', accountEmail: 'B' }]
+    held.profiles = [{ profileId: 'profile-b', buckets: past(100) }, { profileId: 'profile-a', buckets: weekly(96) }]
+    svc.accounts = [codexAccount('acct-past'), codexAccount('acct-known')]
+    held.accounts = { 'acct-past': past(100), 'acct-known': weekly(96) }
+    svc.prepareAnswer = (input) => ({
+      ok: true, lease: { release: () => { svc.released++ } }, binding: { providerAccountId: input.providerAccountId, authRealmId: 'realm-1' }, realmOnly: false,
+      home: 'C:\\realms\\realm-1', executable: 'C:\\Tools\\codex.exe', env: {}, sessionsDir: 'C:\\realms\\realm-1\\sessions',
+    })
+    const s = await sentinel({ ...CLAUDE_UPDATE, lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.claude?.account).toEqual({ id: 'profile-a', auto: true })
+    expect(snap(s).harnesses?.codex?.account).toEqual({ id: 'acct-known', auto: true })
+    for (const a of held.usageAsks) expect(a.opts).toEqual({ read: false })
+  })
+
   it('an account set in Settings is used as set, whatever Auto would pick', async () => {
     claudeUpdateNotes()
     svc.pref.codex = 'off'

@@ -36,7 +36,7 @@ import {
   BAR_WIDTH_PX, CARD_GAP_PX, CARD_GRID, CARD_HEIGHT_PX, CARD_TRACKS, CARD_TRACK_GAP_PX, CARD_TWO_COLUMNS_PAGE_PX, CARD_WEEK_MIN_PX, CARD_WIDTH_PX,
   FORM_LABEL_TRACK, LIST_PAD_PX, LIST_SCROLLBAR_PX, PIE_PX, WINDOW_COLS,
 } from '../../../src/renderer/components/accounts/layout'
-import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, DROPS_TO_FREE, FIVE_HOUR_MARK, HOURS_UNIT, MACHINES, USED_PERCENT, resetAgo } from '../../../src/renderer/components/accounts/words'
+import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, DROPS_TO_FREE, FIVE_HOUR_MARK, HOURS_UNIT, MACHINES, NO_READING_SINCE_RESET, REFRESH, USED_PERCENT } from '../../../src/renderer/components/accounts/words'
 import { DOT_SIZE } from '../../../src/renderer/components/usage-dots'
 import { RIGHT_BAR_WIDTH } from '../../../src/renderer/components/RightBar'
 
@@ -82,15 +82,17 @@ const INSTEAD = ['No reading', 'Signed out', 'Off', 'No limits', 'Waiting', 'Una
 function insteadWidth(): number {
   return Math.max(...INSTEAD.map((v) => PIE_PX + PIE_GAP + font.width(v, 12, false, 400)))
 }
+/** The age a window past its reset shows where the hours sit (F2: the age
+ *  of its last reading, "23h ago"). */
+const AGE_WIDTH = Math.max(...['59m ago', '23h ago', '99d ago', 'just now'].map((a) => font.width(a, 11, false, 400)))
 /** A card's reset: "Resets", the hours (one big number, up to three
  *  figures: a weekly window's 168, a longer window's more) and "h"; or, once
- *  passed, "Reset 23h ago". */
+ *  passed, the age of the last reading. */
 function resetWidth(): number {
   let widest = 0
   for (let h = 1; h <= 999; h++) widest = Math.max(widest, font.width(String(h), 18, true, 600))
   const hours = font.width(CARD_RESETS, 11, false, 400) + LABEL_GAP + widest + UNIT_GAP + font.width(HOURS_UNIT, 11, false, 400)
-  const past = Math.max(...['59m ago', '23h ago', '99d ago', 'just now'].map((a) => font.width(resetAgo(a), 11, false, 400)))
-  return Math.max(hours, past)
+  return Math.max(hours, AGE_WIDTH)
 }
 /** "Sign-in" and its dot, or the "sign in" button (10 px bold, 8 px each side). */
 const SIGN_IN_WIDTH = Math.max(font.width(CARD_SIGN_IN, 11, false, 400) + LABEL_GAP + DOT_SIZE, font.width(CARD_SIGN_IN_NOW, 10, false, 700) + 16)
@@ -114,6 +116,14 @@ describe('a card\'s figures row, in the card\'s one width', () => {
 
   it('the week, the widest reset and the sign-in fit the card side by side', () => {
     const need = card.weekMin + resetWidth() + SIGN_IN_WIDTH + 2 * card.gap + 2
+    expect(need, `need ${need.toFixed(1)} px of ${CONTENT}`).toBeLessThanOrEqual(CONTENT)
+  })
+
+  it('No reading since reset: the grey pie and the words, the age, and the Refresh pill with its dot fit the card side by side', () => {
+    for (const t of [NO_READING_SINCE_RESET, REFRESH]) expect(font.missing(t), t).toEqual([])
+    const words = PIE_PX + PIE_GAP + font.width(NO_READING_SINCE_RESET, 12, false, 400)
+    const refresh = font.width(REFRESH, 10, false, 700) + 16 + LABEL_GAP + DOT_SIZE
+    const need = Math.max(card.weekMin, words) + AGE_WIDTH + Math.max(refresh, SIGN_IN_WIDTH) + 2 * card.gap + 2
     expect(need, `need ${need.toFixed(1)} px of ${CONTENT}`).toBeLessThanOrEqual(CONTENT)
   })
 

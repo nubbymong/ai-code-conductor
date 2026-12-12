@@ -559,7 +559,7 @@ describe('the right bar windows: a pie, "N%", hours to the reset under "Resets i
     expect(week.dataset.model).toBe('false')
   })
 
-  it('a used-up 5h window says when it is back, its pie red, the week\'s in its own band; a window past its reset reads 0% and "reset"', () => {
+  it('a used-up 5h window says when it is back, its pie red, the week\'s in its own band; the week past its reset is No reading since reset, never 0%', () => {
     draw(props(itemOf(ownerSeed(), 'Client A')))
     const back = all('accounts-reset')[0]
     expect(back.getAttribute('aria-label')).toBe('back in 5 hours')
@@ -568,10 +568,36 @@ describe('the right bar windows: a pie, "N%", hours to the reset under "Resets i
     expect(all('accounts-window-pie').map((p) => [p.dataset.used, p.dataset.band])).toEqual([['100', 'red'], ['45', 'green']])
     const family = itemOf(ownerSeed(), 'Family')
     draw(props({ ...family, row: { ...family.row!, buckets: [weekly(18, NOW - 2 * HOUR)] } }))
-    expect(all('accounts-used')[0].textContent).toMatch(/^~?0%$/)
-    expect(all('accounts-window-pie')[0].dataset.used).toBe('0')
-    expect(all('accounts-reset')[0].textContent).toBe('reset')
-    expect(all('accounts-reset')[0].getAttribute('aria-label')).toMatch(/^reset /)
+    expect(one('accounts-no-reading-since-reset')?.textContent).toBe('No reading since reset')
+    expect(all('accounts-used')).toHaveLength(0)
+    expect(all('accounts-window-pie')).toHaveLength(0)
+    expect(all('accounts-refresh')).toHaveLength(0)
+    expect(container.textContent).not.toMatch(/\b0%/)
+  })
+
+  // F2 (owner, 12 Dec 2026): the bar, in the state. Refresh is offered only
+  // where the caller says so (cards.ts canRefresh); while it runs, the
+  // pending figure; another window past its reset says the words and the age.
+  it('No reading since reset in the bar: the words and Refresh first, the pending figure while it runs, and another past window with its words and age', () => {
+    const research = itemOf(ownerSeed(), 'Research')
+    const onRefresh = vi.fn()
+    const at = NOW - 4 * DAY
+    const item = { ...research, row: { ...research.row!, fetchedAt: at, buckets: [weekly(100, NOW - HOUR), model('Opus', 40, NOW - 2 * HOUR)] } }
+    draw(props(item, { refresh: { offered: true, busy: false, onRefresh } }))
+    expect(one('accounts-no-reading-since-reset')?.textContent).toBe('No reading since reset')
+    expect(one('accounts-no-reading-since-reset')?.title).toBe('No reading since reset · 4 days ago')
+    act(() => { one('accounts-refresh')!.click() })
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+    // The week stands as the state; the per-model window past its reset says so too.
+    const past = all('accounts-window').filter((w) => w.dataset.past === 'true')
+    expect(past).toHaveLength(1)
+    expect(past[0].textContent).toContain('Opus')
+    expect(past[0].textContent).toContain('No reading since reset')
+    expect(one('accounts-window-age')?.textContent).toBe('4d ago')
+    expect(container.textContent).not.toMatch(/\b0%/)
+    draw(props(item, { refresh: { offered: false, busy: true, onRefresh } }))
+    expect(all('accounts-refresh')).toHaveLength(0)
+    expect(one('accounts-meters-pending')).not.toBeNull()
   })
 })
 

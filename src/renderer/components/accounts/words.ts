@@ -16,10 +16,6 @@ import { ACCOUNT_ACTION_WORDS, ACCOUNT_STATE_WORDS } from '../../../shared/accou
 export const CARD_RESETS = 'Resets'
 /** The unit after the hours. */
 export const HOURS_UNIT = 'h'
-/** A card whose window has reset: "Reset 22h ago". */
-export function resetAgo(ago: string): string {
-  return `Reset ${ago}`
-}
 /** A card's sign-in label, beside its dot. */
 export const CARD_SIGN_IN = 'Sign-in'
 /** A card whose sign-in has ended: its button in place of the dot (the
@@ -289,6 +285,28 @@ export function sharePill(used: number, approx: boolean): string {
 export function shareTitle(label: string, used: number, approx: boolean): string {
   return `${label} ${approx ? '~' : ''}${used}% used`
 }
+
+// F2 (owner, 12 Dec 2026): a window past its reset with no newer reading is
+// not known, never 0%. Its state, in these words and nowhere else, with the
+// age of its last reading; the one action it offers, Refresh, reads that one
+// account now.
+
+/** The state, in place of a figure (the card, the bar, the Switch hover). */
+export const NO_READING_SINCE_RESET = 'No reading since reset'
+/** The hover of the state: the words, then the age of the last reading
+ *  ("No reading since reset · 4 days ago"); the words alone with no age. */
+export function noReadingSinceResetTitle(ago: string): string {
+  return ago ? `${NO_READING_SINCE_RESET} · ${ago}` : NO_READING_SINCE_RESET
+}
+/** A window past its reset in a list of windows (the card pie's hover). */
+export function pastWindowTitle(label: string): string {
+  return `${label}: no reading since reset`
+}
+/** The state's one action: read that one account now. */
+export const REFRESH = 'Refresh'
+/** Refresh's answer when the account's stored sign-in has lapsed: nothing
+ *  was read, and Sign in is offered in its place. */
+export const SIGN_IN_LAPSED = 'Sign-in lapsed'
 /** A row with no action: why, as its hover (D54's words, from its one table). */
 export const NOT_READ = ACCOUNT_STATE_WORDS['not-read'].label
 /** A row whose folder on the tab's machine carries another install's mark

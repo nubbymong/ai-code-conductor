@@ -11,13 +11,19 @@
 // gives back.
 //
 // Every figure here is the share USED (0-100), as the meters show it. A window
-// whose reset time has passed reads 0% used: an account not used since has
-// used none of its new window, so the page projects that without a request
-// (#509). The windows are the ones the reading reports: an account with no 5h
-// window is measured by its weekly one, never pushed down for lacking one.
+// whose reset time has passed has no known figure: null, never 0 (the shared
+// rule, shared/usage-labels.ts usedNow; owner, 12 Dec 2026). Nothing read
+// since says how much of the new window is used, so it reads "No reading
+// since reset" and sorts after every known figure. The windows are the ones
+// the reading reports: an account with no 5h window is measured by its weekly
+// one, never pushed down for lacking one.
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { AccountView, ProviderAccountUsageView, ProviderId } from '../../shared/providers'
-import { bucketPastReset, isModelBucket } from '../../shared/usage-labels'
+import { bucketPastReset, isModelBucket, usedNow } from '../../shared/usage-labels'
+
+/** The shared rule (usage-labels.ts usedNow), here where the page's code
+ *  has always taken it. */
+export { usedNow }
 
 // --- A card's state ---
 
@@ -68,15 +74,9 @@ export function percentUsed(bucket: Pick<UsageBucket, 'percent'>): number {
   return Math.round(Math.min(100, Math.max(0, bucket.percent)))
 }
 
-/** The share of a bucket used now: 0 once its reset time has passed (#509:
- *  the account has used none of its new window since, as far as the page
- *  knows; nothing was read), else its reading. */
-export function usedNow(bucket: Pick<UsageBucket, 'percent' | 'resetsAt'>, now: number): number {
-  return bucketPastReset(bucket, now) ? 0 : percentUsed(bucket)
-}
-
 /** The share of a group's account-wide window used now, or null when the
- *  reading reports no such window (or an unreadable figure for it). */
+ *  reading reports no such window (or an unreadable figure for it), or when
+ *  that window is past its reset (usedNow: not known). */
 export function windowUsed(buckets: readonly UsageBucket[], group: 'session' | 'weekly', now: number): number | null {
   const b = mainWindow(buckets, group)
   if (!b || !Number.isFinite(b.percent)) return null
@@ -120,8 +120,11 @@ export function usageRowInUse(row: AccountUsage | undefined, active: boolean): b
  * the profile's active flag and its reading (`status`, `inSession`). "Sign in
  * again" is the reading's own `needs-login` verdict and nothing else: when
  * that verdict is set is decided in main (usage/account-usage.ts), not here.
- * There is no Refreshing state: the page never reads an account itself
- * (#509), so a card shows its last reading until main has a newer one.
+ * There is no Refreshing state here: the page asks for a read only through
+ * Refresh, offered on an account in the "No reading since reset" state
+ * (main decides whether it reads), and while that runs the card draws its
+ * pending figure; else a card shows its last reading until main has a newer
+ * one.
  */
 export function usageRowState(
   row: AccountUsage | undefined,
@@ -171,10 +174,15 @@ export interface UsageGridEntry {
   /** A session is open on the account now (In use), whatever its state. */
   inUse: boolean
   /** The share of the 5h window used now, 0-100; null when the reading
-   *  reports no 5h window. */
+   *  reports no 5h window, or that window is past its reset (not known). */
   fiveHourUsed: number | null
-  /** The share of the week used now; null when it reports no weekly window. */
+  /** The share of the week used now; null when it reports no weekly window,
+   *  or that window is past its reset (not known). */
   weeklyUsed: number | null
+  /** Its weekly window is there and past its reset: the week is not known
+   *  ("No reading since reset"), which is not the same as no weekly window,
+   *  so the order never falls back to the 5h window for it. Absent: not so. */
+  weeklyPastReset?: true
   /** When an `out` card's window comes back (ISO); null otherwise or unknown. */
   backAt: string | null
   /** When the soonest of its account-wide windows still to come resets (ms;
@@ -191,6 +199,7 @@ const SHOWS_RESETS: ReadonlySet<UsageCardState> = new Set<UsageCardState>(['read
 function entryOf(providerId: ProviderId, id: string, name: string, state: UsageCardState, inUse: boolean, buckets: readonly UsageBucket[] | null, now: number): UsageGridEntry {
   const used = state === 'out' && buckets ? usedUpWindow(buckets, now) : null
   const next = buckets && SHOWS_RESETS.has(state) ? soonestResetWindow(buckets, now) : null
+  const week = buckets ? mainWindow(buckets, 'weekly') : null
   return {
     key: `${providerId}:${id}`,
     providerId,
@@ -199,6 +208,7 @@ function entryOf(providerId: ProviderId, id: string, name: string, state: UsageC
     inUse,
     fiveHourUsed: buckets ? windowUsed(buckets, 'session', now) : null,
     weeklyUsed: buckets ? windowUsed(buckets, 'weekly', now) : null,
+    ...(week && Number.isFinite(week.percent) && bucketPastReset(week, now) ? { weeklyPastReset: true as const } : {}),
     backAt: used && used.resetsAt ? used.resetsAt : null,
     nextReset: next ? Date.parse(next.resetsAt) : null,
   }

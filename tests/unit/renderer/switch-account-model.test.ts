@@ -82,6 +82,24 @@ describe('the figures are the Accounts page\'s', () => {
     const rows = profileRows(data((d) => { d.profiles.usage[pid('res3arch')] = { ...d.profiles.usage[pid('res3arch')], buckets: [fiveHour(95, NOW + HOUR), weekly(12, NOW + 30 * HOUR)] } }))
     expect(rowOf(rows, 'res3arch')).toMatchObject({ used: 12, hours: 30 })
   })
+
+  // F2 (owner, 12 Dec 2026): a week past its reset with no newer reading is
+  // not known, never 0%: a dash, the words and the age as the hover, and it
+  // sorts after every account with a known figure.
+  it('a week past its reset: no share (a dash), "No reading since reset" and the age as the hover, never 0% and never its 5h window', () => {
+    const rows = profileRows(data((d) => {
+      d.profiles.usage[pid('res3arch')] = { ...d.profiles.usage[pid('res3arch')], fetchedAt: NOW - 4 * 24 * HOUR, buckets: [fiveHour(7, NOW + HOUR), weekly(100, NOW - HOUR)] }
+    }))
+    const r = rowOf(rows, 'res3arch')
+    expect(r).toMatchObject({ used: null, band: 'none', hours: null, approx: false })
+    expect(r.usedTitle).toBe('No reading since reset · 4 days ago')
+    const free = switchGroups(rows, false).find((g) => g.id === 'free')!
+    const at = names(free.rows).indexOf('Research')
+    expect(at).toBeGreaterThan(0)
+    // After every row with a known share; only rows with none come after it.
+    expect(free.rows.slice(0, at).every((x) => x.used !== null)).toBe(true)
+    expect(free.rows.slice(at).every((x) => x.used === null)).toBe(true)
+  })
 })
 
 describe('two groups, each the least used first', () => {

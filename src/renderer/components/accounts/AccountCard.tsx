@@ -33,7 +33,7 @@ import { ColourChip, titleWhenCut } from '../rows/RowParts'
 import { PROVIDER_NAMES } from '../../provider-names'
 import type { ProviderId } from '../../../shared/providers'
 import { usageSignInProblem, type UsageSignInProblem } from '../../../shared/usage-types'
-import { cardRole, cardUsage, needsSignIn, type CardReset, type CardWeek } from './cards'
+import { canRefresh, cardRole, cardUsage, needsSignIn, type CardReset, type CardWeek } from './cards'
 import { throwawayMark } from './dashboard'
 import { CARD_PAD, CARD_ROWS, CARD_TRACKS } from './layout'
 import { signInCellOf, type CellText, type LedgerItem } from './ledger'
@@ -41,7 +41,7 @@ import type { AccountKey } from './model'
 import type { LineFigure } from './UsageCell'
 import { MUTED } from './usage-parts'
 import { PendingPie, UsagePie } from './UsagePie'
-import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, FIVE_HOUR_MARK, HOURS_UNIT, INACTIVE_WORD, USED_PERCENT, cardLabel, sessionsWord, shareTitle } from './words'
+import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, FIVE_HOUR_MARK, HOURS_UNIT, INACTIVE_WORD, NO_READING_SINCE_RESET, REFRESH, USED_PERCENT, cardLabel, sessionsWord, shareTitle } from './words'
 
 /** The sign-in dot, its state in its shape as well as its colour, as the
  *  approved Accounts page v2 draws it (styles.css .signin-dot, by its
@@ -110,6 +110,16 @@ export function CardFigure({ figure, week, fiveOut = false, step = '' }: { figur
     )
   }
   if (figure.kind === 'pending') return <span className="flex items-center gap-2" data-testid="accounts-meters-pending"><PendingPie /></span>
+  if (figure.kind === 'past') {
+    // No reading since reset: a grey pie and the words, never a 0%; the age
+    // of the last reading sits where the hours do (CardResetCell).
+    return (
+      <span className="flex items-center gap-2 min-w-0" title={week?.title ?? NO_READING_SINCE_RESET} data-testid="accounts-line-past">
+        <UsagePie used={null} band="none" label={week?.title ?? NO_READING_SINCE_RESET} testId="accounts-card-pie" />
+        <span className={`${words} ${step}`} style={fade}>{NO_READING_SINCE_RESET}</span>
+      </span>
+    )
+  }
   if (figure.kind === 'none') {
     return (
       <span className="flex items-center gap-2 min-w-0" data-testid={figure.unavailable ? 'accounts-unavailable' : 'accounts-line-none'} title={figure.why}>
@@ -118,12 +128,13 @@ export function CardFigure({ figure, week, fiveOut = false, step = '' }: { figur
       </span>
     )
   }
-  const w: CardWeek = week ?? { used: figure.used, approx: figure.approx, band: figure.rag, label: figure.label, title: shareTitle(figure.label, figure.used, figure.approx) }
+  const w: CardWeek = week && week.used !== null ? week : { used: figure.used, approx: figure.approx, band: figure.rag, label: figure.label, title: shareTitle(figure.label, figure.used, figure.approx) }
+  const shown = w.used ?? figure.used
   return (
     <span className="flex items-center gap-2 min-w-0" title={w.title} data-testid="accounts-line-figure">
-      <UsagePie used={w.used} band={w.band} label={shareTitle(w.label, w.used, w.approx)} testId="accounts-card-pie" />
+      <UsagePie used={shown} band={w.band} label={shareTitle(w.label, shown, w.approx)} testId="accounts-card-pie" />
       <span className={`whitespace-nowrap tabular-nums leading-[30px] shrink-0 ${step}`} style={{ transition: STEP_MOTION }} data-testid="accounts-used">
-        <span className="text-[18px] font-semibold tracking-[-0.02em]" style={{ color: 'var(--text-primary)' }} data-testid="accounts-used-number">{`${w.approx ? '~' : ''}${w.used}`}</span>
+        <span className="text-[18px] font-semibold tracking-[-0.02em]" style={{ color: 'var(--text-primary)' }} data-testid="accounts-used-number">{`${w.approx ? '~' : ''}${shown}`}</span>
         <span className="ml-px text-[11px]" style={{ color: MUTED }}>{USED_PERCENT}</span>
       </span>
       {fiveOut && figure.kind === 'figure' && <FiveHourMark title={shareTitle(figure.label, figure.used, figure.approx)} />}
@@ -136,7 +147,8 @@ export function CardFigure({ figure, week, fiveOut = false, step = '' }: { figur
 const STEP_MOTION = 'opacity var(--m) var(--m-ease)'
 
 /** A card's reset: "Resets", then one big number of hours and "h"; or, once
- *  it has passed, "Reset 22h ago". Empty where the card shows no figure. */
+ *  it has passed (No reading since reset), the age of the window's last
+ *  reading, "4d ago". Empty where the card shows no figure. */
 function CardResetCell({ reset, step }: { reset: CardReset | null; step: string }) {
   if (!reset) return <span data-testid="accounts-card-reset" data-kind="none" />
   if (reset.kind === 'past') {
@@ -172,10 +184,36 @@ export interface AccountCardProps {
   /** The card's "sign in" button (a sign-in that has ended): today's Sign in
    *  again, with the reading's own problem where it names one. */
   onSignIn: (key: AccountKey, problem?: UsageSignInProblem | null) => void
+  /** Refresh (No reading since reset only, cards.ts canRefresh): read this
+   *  one account now. Absent: never offered. */
+  onRefresh?: (key: AccountKey) => void
+  /** A Refresh of this account runs now: the pending pie, no button. */
+  refreshing?: boolean
 }
 
-export function AccountCard({ item, now, today, theme, reading, selected, stepBack = false, nameOf, onOpen, onMenu, onSignIn }: AccountCardProps) {
-  const { figure, reset, week, fiveOut } = cardUsage(item, now, reading)
+/** A card's pill in the sign-in cell: "Sign in" (a sign-in that has ended)
+ *  or "Refresh" (No reading since reset), one shape, the press kept off the
+ *  card. */
+function CardPill({ children, onPress, testId }: { children: React.ReactNode; onPress: () => void; testId: string }) {
+  return (
+    <button
+      type="button"
+      onClick={(e) => { e.stopPropagation(); onPress() }}
+      onKeyDown={(e) => e.stopPropagation()}
+      className="h-[18px] px-2 rounded-full inline-flex items-center text-[10px] font-bold whitespace-nowrap focus-ring"
+      style={{ color: 'var(--surface-chrome)', background: 'var(--status-warning)' }}
+      data-testid={testId}
+    >
+      {children}
+    </button>
+  )
+}
+
+export function AccountCard({ item, now, today, theme, reading, selected, stepBack = false, nameOf, onOpen, onMenu, onSignIn, onRefresh, refreshing = false }: AccountCardProps) {
+  const usage = cardUsage(item, now, reading)
+  const { reset, week, fiveOut } = usage
+  const figure: LineFigure = refreshing && usage.figure.kind === 'past' ? { kind: 'pending' } : usage.figure
+  const refreshNow = !!onRefresh && canRefresh(item, now, refreshing)
   const mark = throwawayMark(item, today)
   const count = item.sessions.length
   const colour = resolveIdentityColor(item.colourKey as IdentityColorKey, theme)
@@ -254,24 +292,20 @@ export function AccountCard({ item, now, today, theme, reading, selected, stepBa
         <CardResetCell reset={reset} step={step} />
         <span className={`inline-flex items-center gap-1.5 justify-self-end ${signInNow ? '' : step}`} style={{ transition: STEP_MOTION }} title={`${CARD_SIGN_IN}: ${signIn.title ?? signIn.text}`} data-testid="accounts-card-sign-in" data-need={signInNow ? 'true' : 'false'}>
           {signInNow
-            ? (
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); onSignIn(item.account, usageSignInProblem(item.row?.signInProblem)) }}
-                onKeyDown={(e) => e.stopPropagation()}
-                className="h-[18px] px-2 rounded-full inline-flex items-center text-[10px] font-bold whitespace-nowrap focus-ring"
-                style={{ color: 'var(--surface-chrome)', background: 'var(--status-warning)' }}
-                data-testid="accounts-card-sign-in-now"
-              >
-                {CARD_SIGN_IN_NOW}
-              </button>
-            )
-            : (
-              <>
-                <span className="text-[11px] leading-4 whitespace-nowrap" style={{ color: MUTED }}>{CARD_SIGN_IN}</span>
-                <SignInDot cell={signIn} />
-              </>
-            )}
+            ? <CardPill onPress={() => onSignIn(item.account, usageSignInProblem(item.row?.signInProblem))} testId="accounts-card-sign-in-now">{CARD_SIGN_IN_NOW}</CardPill>
+            : refreshNow
+              ? (
+                <>
+                  <CardPill onPress={() => onRefresh!(item.account)} testId="accounts-card-refresh">{REFRESH}</CardPill>
+                  <SignInDot cell={signIn} />
+                </>
+              )
+              : (
+                <>
+                  <span className="text-[11px] leading-4 whitespace-nowrap" style={{ color: MUTED }}>{CARD_SIGN_IN}</span>
+                  <SignInDot cell={signIn} />
+                </>
+              )}
         </span>
       </span>
     </div>

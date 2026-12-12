@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { windowLabel, shortBucketLabel, bucketPastReset, relAgo } from '../../../src/shared/usage-labels'
+import { windowLabel, shortBucketLabel, bucketPastReset, relAgo, usedNow, noReadingSinceReset } from '../../../src/shared/usage-labels'
+import { accountBBuckets, accountABuckets, INCIDENT_NOW } from '../fixtures/past-reset-reading'
 import { shortBucketLabel as shortFromBar } from '../../../src/renderer/components/terminal/RateLimitBar'
 import { planLabelFor } from '../../../src/shared/usage-types'
 import type { UsageBucket } from '../../../src/shared/usage-types'
@@ -120,5 +121,35 @@ describe('planLabelFor', () => {
     for (const bad of ['unknown', 'platinum', '', 'PLUS', null, undefined, 3, {}, 'toString', '__proto__']) {
       expect(planLabelFor(bad as unknown)).toBeNull()
     }
+  })
+})
+
+// F2 (owner, 12 Dec 2026): a window past its reset has no known figure. The
+// one shared rule every reader takes (the Accounts cards and bar, the Switch
+// list, Sentinel Auto, the strip of a tab on another machine): never 0.
+describe('usedNow: the share used now, unknown past a reset', () => {
+  it('is null for a window past its reset (the incident reading): never 0', () => {
+    const [five, week, fable] = accountBBuckets()
+    expect(usedNow(week, INCIDENT_NOW)).toBeNull()
+    expect(usedNow(five, INCIDENT_NOW)).toBeNull()
+    // A window whose reset is still ahead reads its figure, whole and clamped.
+    expect(usedNow(fable, INCIDENT_NOW)).toBe(66)
+    expect(usedNow(accountABuckets()[0], INCIDENT_NOW)).toBe(96)
+    expect(usedNow({ percent: 140, resetsAt: '' }, INCIDENT_NOW)).toBe(100)
+    expect(usedNow({ percent: 12.4, resetsAt: 'not a time' }, INCIDENT_NOW)).toBe(12)
+  })
+
+  it('is null from the reset instant on', () => {
+    const at = Date.parse('2026-12-12T06:00:00.000Z')
+    expect(usedNow({ percent: 40, resetsAt: '2026-12-12T06:00:00.000Z' }, at - 1)).toBe(40)
+    expect(usedNow({ percent: 40, resetsAt: '2026-12-12T06:00:00.000Z' }, at)).toBeNull()
+  })
+
+  it('noReadingSinceReset: the window is past its reset; no window is not the state', () => {
+    const [, week, fable] = accountBBuckets()
+    expect(noReadingSinceReset(week, INCIDENT_NOW)).toBe(true)
+    expect(noReadingSinceReset(fable, INCIDENT_NOW)).toBe(false)
+    expect(noReadingSinceReset(null, INCIDENT_NOW)).toBe(false)
+    expect(noReadingSinceReset(undefined, INCIDENT_NOW)).toBe(false)
   })
 })

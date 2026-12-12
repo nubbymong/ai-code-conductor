@@ -302,12 +302,15 @@ describe('change 3: one big number of hours to the reset, rounded up; a past res
     expect(one('accounts-card-reset-hours', reset)?.textContent).toBe(String(Math.ceil((on(DEC, 3, 18, 40) - NOW) / HOUR)))
   })
 
-  it('a reset that has passed: "Reset 22h ago", and the window reads 0% used', async () => {
+  // F2 (owner, 12 Dec 2026): never 0% for a window past its reset.
+  it('a week past its reset: No reading since reset, a grey pie with no figure, the age of the last reading where the hours sit', async () => {
     await draw(withBuckets(seed(), 'fam1ly', [session(10, NOW + 2 * HOUR), weekly(18, NOW - 22 * HOUR - 5 * MIN)]))
     const reset = one('accounts-card-reset', card(FAMILY)!)!
     expect(reset.dataset.kind).toBe('past')
-    expect(reset.textContent).toBe('Reset 22h ago')
-    expect(one('accounts-used', card(FAMILY)!)?.textContent).toMatch(/^~?0%$/)
+    expect(reset.textContent).toBe('3h ago')
+    expect(one('accounts-used', card(FAMILY)!)).toBeNull()
+    expect(one('accounts-line-past', card(FAMILY)!)?.textContent).toBe('No reading since reset')
+    expect(card(FAMILY)!.textContent).not.toMatch(/\b0%/)
   })
 })
 

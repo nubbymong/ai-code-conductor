@@ -241,11 +241,11 @@ export interface AccountUsage {
   /** Set while a rate limit pauses the background check this idle account is
    *  due for: when the pause ends, epoch ms. The card counts down to it. */
   rateLimitedUntil?: number
-  /** True on an idle account no background check will read
-   *  (nubbymong/aicc_planning#509): its stored sign-in has lapsed, or the
-   *  service refused it. The app renews no sign-in, so the figure is its last
-   *  reading, each window past its reset read as 0% used, until a session
-   *  opens on the account and Claude Code renews it. With no reading at all
+  /** True on an idle account no background check will read: its stored
+   *  sign-in has lapsed, or the service refused it. The app renews no
+   *  sign-in, so the figure is its last reading, each window past its reset
+   *  not known ("No reading since reset", never 0%), until a session opens
+   *  on the account and Claude Code renews it. With no reading at all
    *  (USAGE_DETAIL_NO_READING) it says that the account reads when a session
    *  next opens on it, not that the background check reads it. */
   estimate?: boolean
@@ -258,4 +258,30 @@ export interface AccountUsage {
    *  treated as active by the renderer, so a main process that predates this
    *  field never greys a card. Mirrors AccountProfile.active / isAccountActive. */
   active?: boolean
+  /** A Refresh found the account's stored sign-in lapsed, and no sign-in has
+   *  been written since: nothing was read, and the card offers Sign in in
+   *  place of Refresh. Absent: not so. */
+  signInLapsed?: true
 }
+
+/** What the Accounts page asks Refresh for (ACCOUNTS_USAGE_REFRESH): one
+ *  account, by its store and id. Exact keys. */
+export interface UsageRefreshRequest {
+  source: 'profile' | 'registry'
+  id: string
+}
+
+/** What a Refresh came to: `read`, a reading was taken; any other, nothing
+ *  was read, and why: the account is not in the state (`not-in-state`), a
+ *  read of it runs now (`busy`, the answer of that read follows), one was
+ *  taken in the last minute (`too-soon`), the host is paused by a rate limit
+ *  (`paused`), its stored sign-in has lapsed (`sign-in-lapsed`), or the
+ *  account cannot be read here (`unavailable`). */
+export type UsageRefreshOutcome = 'read' | 'not-in-state' | 'busy' | 'too-soon' | 'paused' | 'sign-in-lapsed' | 'unavailable'
+
+/** Refresh's answer: the outcome, and the account's present view (an app
+ *  profile's AccountUsage, or a registry account's usage view), which the
+ *  page merges as it merges any other. A refused request carries why. */
+export type UsageRefreshResult =
+  | { ok: true; outcome: UsageRefreshOutcome; usage?: AccountUsage; view?: import('./providers').ProviderAccountUsageView }
+  | { ok: false; code: 'invalid' | 'untrusted-sender' | 'not-found'; error: string }

@@ -9,10 +9,11 @@
  * tab's start read on the host, among those of the usage source the tab's
  * provider package hands (providers/types.ts RemoteAccountUsage). For Claude
  * Code, its figure is the Account usage page's (account-usage.ts
- * accountUsageNow, never a request since nubbymong/aicc_planning#509): the
- * newest reading of an open session on the account (the tab itself is one:
- * its own 5-hour and weekly windows, helperFrameBuckets), else the last
- * reading main holds, each window past its reset read as 0% used. It is asked
+ * accountUsageNow, never a request): the newest reading of an open session
+ * on the account (the tab itself is one: its own 5-hour and weekly windows,
+ * helperFrameBuckets), else the last reading main holds. A window past its
+ * reset keeps its reset time, so the strip draws it as no reading since
+ * (the shared rule, usage-labels.ts usedNow: not known, never 0). It is asked
  * at most once per REMOTE_TAB_USAGE_MAX_AGE_MS for each account, and again
  * when the tab reports new windows (markDue), however many tabs and status
  * ticks ask, and never twice at once. For an account it does not hold,
@@ -23,7 +24,6 @@
  * (providers/types.ts RemoteAccountUsage; one reader per source).
  */
 import { canonicaliseEmail } from '../../shared/account-chip-color'
-import { bucketPastReset } from '../../shared/usage-labels'
 import type { RateLimitExtra, RemoteUsageNotShown } from '../../shared/types'
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 
@@ -53,21 +53,14 @@ function drawable(b: UsageBucket | null | undefined): b is UsageBucket {
   return !!b && typeof b.label === 'string' && b.label !== '' && typeof b.percent === 'number' && Number.isFinite(b.percent) && b.percent >= 0 && b.percent <= 100
 }
 
-/** A bucket as it stands at `now`: one whose reset time has passed reads 0%
- *  used, with no reset time (the account has used none of its new window as
- *  far as this computer knows, and when that one resets is not known yet),
- *  as the Account usage page projects it (nubbymong/aicc_planning#509). */
-function projected(b: UsageBucket, now: number): UsageBucket {
-  return bucketPastReset(b, now) ? { ...b, percent: 0, resetsAt: '' } : b
-}
-
 /**
  * What the strip shows from one usage read of a held account: its buckets
  * (session, weekly and per-model weekly, as the Account usage page has them)
  * and its extra usage, as the usual SSH status line builds that block
  * (statusline-gather.ts applyUsage: used and the monthly limit, its share of
- * it). Each window past its reset reads 0% used, as the page shows it
- * (nubbymong/aicc_planning#509). A reading marked `stale` is shown so only
+ * it). A window past its reset is handed as it was read, its reset time
+ * kept: the strip reads it past its reset and shows no figure for it, the
+ * meter it draws for no reading since (never 0%). A reading marked `stale` is shown so only
  * from a source whose stale reading is still the account's own
  * (`staleShown`, RemoteAccountUsage.staleReadingShown: Claude Code's, the
  * last one main holds of an idle account, or of one whose session has not
@@ -76,9 +69,9 @@ function projected(b: UsageBucket, now: number): UsageBucket {
  * bar for a missing reading, and the host frame's own five-hour and weekly
  * bars show beside the note.
  */
-export function usageViewOf(u: AccountUsage | null | undefined, now: number = Date.now(), staleShown = false): RemoteTabUsage {
+export function usageViewOf(u: AccountUsage | null | undefined, _now: number = Date.now(), staleShown = false): RemoteTabUsage {
   if (!u || u.status !== 'ok' || (u.stale === true && !staleShown)) return { shown: false, why: 'no-reading' }
-  const buckets = (Array.isArray(u.buckets) ? u.buckets : []).filter(drawable).map((b) => projected(b, now))
+  const buckets = (Array.isArray(u.buckets) ? u.buckets : []).filter(drawable)
   if (buckets.length === 0) return { shown: false, why: 'no-reading' }
   // Credits of an earlier fetch (creditsFetchedAt set: a running session's
   // figure carries none) are not this reading's, so no extra usage block is

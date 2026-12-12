@@ -8,7 +8,8 @@
 //    the week is not (the blocker); a per-model window never while an
 //    account-wide one is there.
 //  - The reset: one big number of hours, rounded up, the "back" of a used-up
-//    window, and "Reset 22h ago" once it has passed.
+//    window, and, once it has passed, the age of the window's last reading
+//    ("4d ago"; F2, owner 12 Dec 2026: No reading since reset, never 0%).
 //  - 2.1.3-beta.33 lane V2 (the approved mockup v2): the card's pie is the
 //    WEEK, in the one band rule's colour, whatever the judged window; the
 //    small red "5h" mark only while the 5h window blocks; the bar draws the
@@ -16,12 +17,12 @@
 // PURE: the functions over hand-made entries and buckets, and the owner's
 // seed (tests/unit/renderer/fixtures/accounts-page-seeds.ts).
 import { describe, it, expect } from 'vitest'
-import { cardReset, cardRole, cardUsage, cardWeek, judgedUsed, judgedWindow, needsSignIn, weeklyOrder } from '../../../src/renderer/components/accounts/cards'
+import { canRefresh, cardReset, cardRole, cardUsage, cardWeek, judgedUsed, judgedWindow, needsSignIn, weeklyOrder } from '../../../src/renderer/components/accounts/cards'
 import { barBuckets } from '../../../src/renderer/components/accounts/UsageCell'
 import { ledgerItems } from '../../../src/renderer/components/accounts/ledger'
 import { sortEntries, type UsageGridEntry } from '../../../src/renderer/utils/accountUsageGrid'
 import type { UsageBucket } from '../../../src/shared/usage-types'
-import { DAY, DEC, HOUR, MIN, NOW, model, on, ownerSeed, session, weekly } from './fixtures/accounts-page-seeds'
+import { DAY, DEC, HOUR, MIN, NOW, model, on, ownerSeed, pid, session, weekly } from './fixtures/accounts-page-seeds'
 
 const entry = (key: string, weeklyUsed: number | null, fiveHourUsed: number | null, state: UsageGridEntry['state'] = 'ready'): UsageGridEntry => ({
   key, providerId: 'claude', name: key, state, inUse: false, fiveHourUsed, weeklyUsed, backAt: null, nextReset: null,
@@ -49,6 +50,12 @@ describe('the weekly order (#564)', () => {
   it('the states in their order: usable, out, to sign in, inactive; within each, the week', () => {
     const es = [entry('parked', 1, null, 'parked'), entry('sign', 2, null, 'sign-in'), entry('out-b', 70, 100, 'out'), entry('out-a', 30, 100, 'out'), entry('ready', 99, 0, 'ready'), entry('in-use', 50, 0, 'in-use')]
     expect(keys(weeklyOrder(es))).toEqual(['in-use', 'ready', 'out-a', 'out-b', 'sign', 'parked'])
+  })
+
+  it('a week past its reset (not known): after every known figure in its state, never judged by its 5h window', () => {
+    const past = { ...entry('past-week', null, 7), weeklyPastReset: true as const }
+    expect(judgedUsed(past)).toBeNull()
+    expect(keys(weeklyOrder([past, entry('full', 96, 10), entry('light', 4, 90)]))).toEqual(['light', 'full', 'past-week'])
   })
 
   it('no weekly window: its 5h window\'s share; no figure at all after every figure; ties keep the order they came in', () => {
@@ -131,11 +138,12 @@ describe('a card\'s reset: one big number of hours, rounded up; a past one', () 
     expect(cardReset(w(100, 4 * HOUR + 22 * MIN), NOW)).toMatchObject({ kind: 'hours', hours: 5, back: true })
   })
 
-  it('passed: "Reset 22h ago"; "Reset 3d ago" a few days on; the exact time its title', () => {
-    const past = cardReset(w(40, -(22 * HOUR + 5 * MIN)), NOW)
-    expect(past).toMatchObject({ kind: 'past', text: 'Reset 22h ago' })
+  it('passed: the age of the window\'s last reading where the hours sit ("4d ago"), the exact reset time its title; with no reading time, nothing', () => {
+    const past = cardReset(w(40, -(22 * HOUR + 5 * MIN)), NOW, NOW - 4 * DAY - HOUR)
+    expect(past).toMatchObject({ kind: 'past', text: '4d ago' })
     expect(past!.title.length).toBeGreaterThan(0)
-    expect(cardReset(w(40, -(3 * DAY + HOUR)), NOW)).toMatchObject({ kind: 'past', text: 'Reset 3d ago' })
+    expect(cardReset(w(40, -(3 * DAY + HOUR)), NOW, NOW - 22 * HOUR)).toMatchObject({ kind: 'past', text: '22h ago' })
+    expect(cardReset(w(40, -HOUR), NOW)).toBeNull()
   })
 
   it('no reset time: nothing', () => {
@@ -172,6 +180,47 @@ describe('a card\'s figure and reset over the owner\'s seed', () => {
       expect(u.figure.kind, name).not.toBe('figure')
       expect(u.reset, name).toBeNull()
     }
+  })
+})
+
+// F2 (owner, 12 Dec 2026): the window an account is judged by past its reset
+// with no newer reading is "No reading since reset", with the age of the last
+// reading: a grey pie, never 0%, and Refresh is offered only in that state.
+describe('No reading since reset: the card', () => {
+  const itemOf = (buckets: UsageBucket[], over: Record<string, unknown> = {}, inactive = false) => {
+    const { initialOpen: _o, reloadProfiles: _r, ...data } = ownerSeed()
+    const id = pid('res3arch')
+    data.profiles.usage[id] = { ...data.profiles.usage[id], fetchedAt: NOW - 4 * DAY, stale: true, ...over, buckets }
+    if (inactive) data.profiles.list = data.profiles.list.map((p) => p.id === id ? { ...p, active: false } : p)
+    return ledgerItems({ ...data, now: NOW }).find((i) => i.name === 'Research')!
+  }
+
+  it('the week past its reset with its 5h window ahead: the state, a grey pie with no figure, the age where the hours sit; never 0% and never the 5h window', () => {
+    const u = cardUsage(itemOf([session(7, NOW + HOUR), weekly(100, NOW - HOUR)]), NOW, false)
+    expect(u.figure).toEqual({ kind: 'past', label: 'Weekly', at: NOW - 4 * DAY })
+    expect(u.week).toMatchObject({ used: null, band: 'none', approx: false })
+    expect(u.week!.title).toBe('No reading since reset · 4 days ago')
+    expect(u.reset).toMatchObject({ kind: 'past', text: '4d ago' })
+    expect(u.fiveOut).toBe(false)
+  })
+
+  it('a window kept from an older reading carries its own age', () => {
+    const kept = { ...weekly(80, NOW - HOUR), readingAt: NOW - 6 * DAY }
+    expect(cardUsage(itemOf([kept]), NOW, false).figure).toEqual({ kind: 'past', label: 'Weekly', at: NOW - 6 * DAY })
+  })
+
+  it('a 5h window alone past its reset beside a known week: the week\'s figure, not the state', () => {
+    const u = cardUsage(itemOf([session(80, NOW - HOUR), weekly(30, NOW + 2 * DAY)]), NOW, false)
+    expect(u.figure).toMatchObject({ kind: 'figure', used: 30 })
+  })
+
+  it('Refresh: offered in the state only, on an idle usable account; never with a known figure, while its read runs, inactive, or to sign in', () => {
+    expect(canRefresh(itemOf([weekly(100, NOW - HOUR)]), NOW)).toBe(true)
+    expect(canRefresh(itemOf([weekly(100, NOW - HOUR)]), NOW, true)).toBe(false)
+    expect(canRefresh(itemOf([weekly(40, NOW + DAY)]), NOW)).toBe(false)
+    expect(canRefresh(itemOf([weekly(100, NOW - HOUR)], { active: false }, true), NOW)).toBe(false)
+    expect(canRefresh(itemOf([weekly(100, NOW - HOUR)], { signInLapsed: true }), NOW)).toBe(false)
+    expect(canRefresh(itemOf([weekly(100, NOW - HOUR)], { inSession: true }), NOW)).toBe(false)
   })
 })
 

@@ -24,7 +24,7 @@
 // Its usage carries only the button that fixes it (and how old its last
 // reading is).
 import React from 'react'
-import { bucketPastReset, isModelBucket, relAgo } from '../../../shared/usage-labels'
+import { bucketPastReset, isModelBucket, noReadingSinceReset, relAgo } from '../../../shared/usage-labels'
 import {
   USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_NO_READING, USAGE_DETAIL_WRONG_ACCOUNT, usageSignInProblem, type UsageBucket, type UsageSignInProblem,
 } from '../../../shared/usage-types'
@@ -44,8 +44,8 @@ import type { AccountKey } from './model'
 import { UsagePie } from './UsagePie'
 import {
   FIGURE_NO_LIMITS, FIGURE_NO_READING, FIGURE_NO_SESSION, FIGURE_OFF, FIGURE_PER_TOKEN, FIGURE_SIGNED_OUT, FIGURE_UNAVAILABLE, FIGURE_WAITING,
-  INACTIVE_USAGE_LINE, INACTIVE_USAGE_WORD, NEXT_CHECK_LEAD, NO_LIMITS_WHY, OFF_WHY, OTHER_ACCOUNT_WORD, RESET_WORD, RESETS_IN, SAME_ACCOUNT_WORD,
-  USED_PERCENT, lastReadingAgo, liveAgo, unavailableWhy,
+  INACTIVE_USAGE_LINE, INACTIVE_USAGE_WORD, NEXT_CHECK_LEAD, NO_LIMITS_WHY, NO_READING_SINCE_RESET, OFF_WHY, OTHER_ACCOUNT_WORD, REFRESH, RESET_WORD, RESETS_IN, SAME_ACCOUNT_WORD,
+  USED_PERCENT, lastReadingAgo, liveAgo, noReadingSinceResetTitle, unavailableWhy,
 } from './words'
 
 
@@ -58,8 +58,14 @@ export function shownBuckets(buckets: readonly UsageBucket[], now: number, expan
   const wide = buckets.filter((b) => !isModelBucket(b))
   if (wide.length > 0) return wide
   let top: UsageBucket | null = null
-  for (const b of buckets) if (!top || usedNow(b, now) > usedNow(top, now)) top = b
+  for (const b of buckets) if (!top || usedMore(b, top, now)) top = b
   return top ? [top] : []
+}
+
+/** `a` is used more now than `b`: a window not known (past its reset,
+ *  usedNow) counts as less than any known figure, so it is never the worst. */
+function usedMore(a: UsageBucket, b: UsageBucket, now: number): boolean {
+  return (usedNow(a, now) ?? -1) > (usedNow(b, now) ?? -1)
 }
 
 /** The windows kept from an older reading, each with its own age ("Weekly
@@ -122,14 +128,14 @@ function resetAt(bucket: Pick<UsageBucket, 'resetsAt'>): number {
   return bucket.resetsAt ? Date.parse(bucket.resetsAt) : NaN
 }
 
-/** What a line says in the Resets column (planning #518; the owner, 4 Dec
- *  2026: resets "represented in a number of hours from now"): the time from
- *  now, "in 2h 14m", "in 42m", "in 3d 4h" (the heading says "Resets", so
- *  the cell does not); a used-up window's, when it is back, "back in 2h
- *  14m"; one projected past its reset (0% used), how long ago it reset,
- *  "reset 12m ago", "reset just now". At its reset time exactly, a window
- *  has reset (bucketPastReset). The day and time are its tooltip
- *  (resetTitle). '' for a time that cannot be read. */
+/** What a line says in the Resets column (the owner, 4 Dec 2026: resets
+ *  "represented in a number of hours from now"): the time from now, "in 2h
+ *  14m", "in 42m", "in 3d 4h" (the heading says "Resets", so the cell does
+ *  not); a used-up window's, when it is back, "back in 2h 14m"; one past its
+ *  reset (No reading since reset), how long ago it reset, "reset 12m ago",
+ *  "reset just now". At its reset time exactly, a window has reset
+ *  (bucketPastReset). The day and time are its tooltip (resetTitle). '' for
+ *  a time that cannot be read. */
 export function resetText(bucket: Pick<UsageBucket, 'resetsAt'>, now: number, usedUp: boolean): string {
   const at = resetAt(bucket)
   if (!Number.isFinite(at)) return ''
@@ -165,11 +171,13 @@ export function hoursToReset(bucket: Pick<UsageBucket, 'resetsAt'>, now: number)
 /** One window in the bar (the mockup v2's `.win`): its label; its pie in
  *  the one band rule's colour and "N%" (`.wu`), as the card draws its week;
  *  the hours to its reset as one big number ("14h"; for a used-up window,
- *  when it is back; one past its reset says "reset"), the exact day and
- *  time as its tooltip (resetTitle). `approx`: the figure is an estimate,
- *  "~36%". */
-function WindowLine({ bucket, now, usedUp, approx }: { bucket: UsageBucket; now: number; usedUp: boolean; approx: boolean }) {
+ *  when it is back), the exact day and time as its tooltip (resetTitle).
+ *  `approx`: the figure is an estimate, "~36%". A window past its reset has
+ *  no figure (usedNow): a grey pie, "No reading since reset", and the age of
+ *  its last reading (`readAt`) where the hours sit (PastWindowLine). */
+function WindowLine({ bucket, now, usedUp, approx, readAt }: { bucket: UsageBucket; now: number; usedUp: boolean; approx: boolean; readAt: number | null }) {
   const used = usedNow(bucket, now)
+  if (used === null) return <PastWindowLine bucket={bucket} now={now} readAt={readAt} />
   const hours = hoursToReset(bucket, now)
   const exact = resetTitle(bucket, now, usedUp)
   const said = hours === null ? resetText(bucket, now, usedUp) : `${usedUp ? 'back in' : 'resets in'} ${hours} ${hours === 1 ? 'hour' : 'hours'}`
@@ -208,6 +216,35 @@ function WindowLine({ bucket, now, usedUp, approx }: { bucket: UsageBucket; now:
   )
 }
 
+/** A window past its reset, in the bar: its label, a grey pie and "No
+ *  reading since reset" (no figure: the shared rule, never 0%), and the age
+ *  of its last reading where the hours sit ("4d ago"); the reset's day and
+ *  time are that age's hover. */
+function PastWindowLine({ bucket, now, readAt }: { bucket: UsageBucket; now: number; readAt: number | null }) {
+  const ago = readAt === null ? '' : agoText(Math.max(0, now - readAt))
+  const title = noReadingSinceResetTitle(readAt === null ? '' : relAgo(readAt, now))
+  return (
+    <div className={`grid ${WINDOW_COLS} gap-x-3 items-center`} style={{ height: WINDOW_ROW_PX }} data-testid="accounts-window" data-past="true">
+      <span
+        className="text-[12px] leading-5 truncate"
+        style={{ color: 'var(--text-secondary)' }}
+        onMouseEnter={titleWhenCut(bucket.label)}
+        data-testid="accounts-window-label"
+        data-model={isModelBucket(bucket) ? 'true' : 'false'}
+      >
+        {bucket.label}
+      </span>
+      <span className="flex items-center gap-2 min-w-0 whitespace-nowrap" title={`${bucket.label}: ${title}`}>
+        <UsagePie used={null} band="none" label={`${bucket.label}: ${title}`} testId="accounts-window-pie" />
+        <span className="text-[12px] leading-5 truncate min-w-0" style={{ color: MUTED }} data-testid="accounts-window-past">{NO_READING_SINCE_RESET}</span>
+      </span>
+      <span className="leading-5 tabular-nums text-right whitespace-nowrap text-[11px]" style={{ color: MUTED }} title={resetTitle(bucket, now, false) || undefined} data-testid="accounts-window-age">
+        {ago}
+      </span>
+    </div>
+  )
+}
+
 /** The window a card is judged by (#564): its 5h window while that is used
  *  up and its week is not (the blocker), else its weekly window, else the
  *  worst account-wide window it reports (a reading with none: its per-model
@@ -216,10 +253,12 @@ export function judgedWindow(buckets: readonly UsageBucket[], now: number): Usag
   const five = mainWindow(buckets, 'session')
   const week = mainWindow(buckets, 'weekly')
   const weekUsed = week && Number.isFinite(week.percent) ? usedNow(week, now) : null
-  if (five && Number.isFinite(five.percent) && usedNow(five, now) >= 100 && (weekUsed === null || weekUsed < 100)) return five
-  if (week && weekUsed !== null) return week
+  if (five && Number.isFinite(five.percent) && (usedNow(five, now) ?? 0) >= 100 && (weekUsed === null || weekUsed < 100)) return five
+  // A week past its reset is still the window it is judged by: not known
+  // (No reading since reset), never the 5h window in its place.
+  if (week && Number.isFinite(week.percent)) return week
   let worst: UsageBucket | null = null
-  for (const b of shownBuckets(buckets, now, false)) if (!worst || usedNow(b, now) > usedNow(worst, now)) worst = b
+  for (const b of shownBuckets(buckets, now, false)) if (!worst || usedMore(b, worst, now)) worst = b
   return worst
 }
 
@@ -234,9 +273,14 @@ export function barBuckets(buckets: readonly UsageBucket[], now: number): UsageB
 
 /** The windows (the mockup's `.wins`): a head row that says "Resets in"
  *  over the hours, then the windows (barBuckets), each on its own row as
- *  tall as its pie and its air. */
-function Meters({ buckets, now, approx }: { buckets: readonly UsageBucket[]; now: number; approx: boolean }) {
+ *  tall as its pie and its air. `readAt`: the reading's time, the age a
+ *  window past its reset shows (its own `readingAt` first). `skip`: the
+ *  window a Refresh row above already stands for. */
+function Meters({ buckets, now, approx, readAt, skip }: { buckets: readonly UsageBucket[]; now: number; approx: boolean; readAt: number | null; skip?: string }) {
   const out = usedUpWindow(buckets, now)
+  const shown = barBuckets(buckets, now).filter((b) => b.key !== skip)
+  // Nothing left beside the window a Refresh row stands for: no head either.
+  if (skip !== undefined && shown.length === 0) return null
   return (
     <div className="flex flex-col" data-testid="accounts-meters">
       <div className={`grid ${WINDOW_COLS} gap-x-3 items-center h-5 text-[11px] leading-5 whitespace-nowrap`} style={{ color: MUTED }} data-testid="accounts-windows-head">
@@ -244,8 +288,8 @@ function Meters({ buckets, now, approx }: { buckets: readonly UsageBucket[]; now
         <span />
         <span className="justify-self-end">{RESETS_IN}</span>
       </div>
-      {barBuckets(buckets, now).map((b) => (
-        <WindowLine key={b.key} bucket={b} now={now} usedUp={out?.key === b.key} approx={approx} />
+      {shown.map((b) => (
+        <WindowLine key={b.key} bucket={b} now={now} usedUp={out?.key === b.key} approx={approx} readAt={windowReadAt(b, readAt)} />
       ))}
     </div>
   )
@@ -287,6 +331,30 @@ export interface UsageCellProps {
   reading: boolean
   nameOf: (profileId: string) => string | undefined
   onSignInAgain: (key: AccountKey, problem?: UsageSignInProblem | null) => void
+  /** Refresh, where the caller offers it (cards.ts canRefresh: the window
+   *  the account is judged by is past its reset, and nothing else stands in
+   *  the way): the bar's row says the state and offers the one action.
+   *  `busy`: its read runs now (the pending figure, no button). */
+  refresh?: { offered: boolean; busy: boolean; onRefresh: () => void }
+}
+
+/** When a window's figure was read: its own time when it was kept from an
+ *  older reading, else the reading's. */
+export function windowReadAt(b: Pick<UsageBucket, 'readingAt'>, readAt: number | null): number | null {
+  return typeof b.readingAt === 'number' && Number.isFinite(b.readingAt) ? b.readingAt : readAt
+}
+
+/** In place of the window an account is judged by while it is past its
+ *  reset: the state (its hover, the words and the age of that window's last
+ *  reading), and Refresh at the right while it is offered (the pending
+ *  figure while its read runs). */
+function RefreshInstead({ refresh, judged, readAt, now }: { refresh: UsageCellProps['refresh']; judged: UsageBucket; readAt: number | null; now: number }) {
+  if (refresh?.busy) return <MetersPending />
+  const at = windowReadAt(judged, readAt)
+  const action = refresh?.offered
+    ? <LineButton onClick={refresh.onRefresh} testId="accounts-refresh">{REFRESH}</LineButton>
+    : undefined
+  return <Instead why={noReadingSinceResetTitle(at === null ? '' : relAgo(at, now))} action={action} testId="accounts-no-reading-since-reset">{NO_READING_SINCE_RESET}</Instead>
 }
 
 /** What an account's usage says, worked out once for the details bar's
@@ -347,7 +415,11 @@ function profileParts(p: UsageCellProps): UsageParts {
   // In place of the windows: the card's own word for the state (lineFigure
   // noFigure), its reason in the tooltip.
   let body: React.ReactNode
-  if (ok && ok.buckets.length > 0) body = <Meters buckets={ok.buckets} now={now} approx={approx} />
+  const judged = ok && ok.buckets.length > 0 ? judgedWindow(ok.buckets, now) : null
+  if (ok && judged && noReadingSinceReset(judged, now)) {
+    body = <><RefreshInstead refresh={p.refresh} judged={judged} readAt={ok.fetchedAt} now={now} /><Meters buckets={ok.buckets} now={now} approx={approx} readAt={ok.fetchedAt} skip={judged.key} /></>
+  }
+  else if (ok && ok.buckets.length > 0) body = <Meters buckets={ok.buckets} now={now} approx={approx} readAt={ok.fetchedAt} />
   else if (ok) body = <Instead why={NO_LIMITS_WHY}>{FIGURE_NO_LIMITS}</Instead>
   else if (row?.status === 'waiting') body = <Instead why={`${WAITING_FIRST_LINE}.`} testId="accounts-waiting">{FIGURE_WAITING}</Instead>
   else if (row?.status === 'error' && row.detail === USAGE_DETAIL_NO_READING) body = <Instead why={row.estimate ? NO_READING_SESSION_LINE : NO_READING_LINE} testId="accounts-no-reading">{FIGURE_NO_READING}</Instead>
@@ -385,7 +457,10 @@ function registryParts(p: UsageCellProps): UsageParts {
   const credits = balance === null ? null : { value: creditsCount(balance), muted: false, testId: 'accounts-credits' }
   const source = ok ? readingLine(ok, now) : null
   let body: React.ReactNode
-  if (ok) body = <Meters buckets={ok.buckets} now={now} approx={false} />
+  const judged = ok ? judgedWindow(ok.buckets, now) : null
+  const readAt = typeof ok?.readingAt === 'number' ? ok.readingAt : null
+  if (ok && judged && noReadingSinceReset(judged, now)) body = <><RefreshInstead refresh={p.refresh} judged={judged} readAt={readAt} now={now} /><Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} skip={judged.key} /></>
+  else if (ok) body = <Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} />
   else if (view?.status === 'no-session-yet') { const n = noSessionYet(item); body = <Instead why={n.why} testId="accounts-no-session-yet">{n.text}</Instead> }
   else if (view?.status === 'per-token') body = <Instead why={PER_TOKEN_LINE}>{FIGURE_PER_TOKEN}</Instead>
   else if (view?.status === 'ok') body = <Instead why={NO_LIMITS_WHY}>{FIGURE_NO_LIMITS}</Instead>
@@ -466,6 +541,11 @@ export function usageMoreRows(props: UsageCellProps): FormRowSpec[] {
  *  dot with why there is no figure. */
 export type LineFigure =
   | { kind: 'figure'; used: number; approx: boolean; rag: RagState; label: string }
+  /** No reading since reset: the window it stands for is past its reset,
+   *  with no newer reading (the shared rule: not known, never 0%). `at`:
+   *  when that window was last read (its own `readingAt`, else the
+   *  reading's time); null when not known. */
+  | { kind: 'past'; label: string; at: number | null }
   | { kind: 'inactive' }
   | { kind: 'pending' }
   | { kind: 'none'; text: string; why?: string; unavailable?: boolean }
@@ -486,10 +566,14 @@ export function lineFigure(item: LedgerItem, now: number, reading: boolean): Lin
     if (state === 'pending' || (reading && !(item.row ?? item.view))) return { kind: 'pending' }
     return noFigure(item)
   }
+  // The window the account is judged by past its reset, with no newer
+  // reading: the state, never a figure from another window in its place.
+  const judged = judgedWindow(buckets, now)
+  if (judged && noReadingSinceReset(judged, now)) return { kind: 'past', label: judged.label, at: windowReadAt(judged, lastReadingAt(item)) }
   let worst: UsageBucket | null = null
-  for (const b of shownBuckets(buckets, now, false)) if (!worst || usedNow(b, now) > usedNow(worst, now)) worst = b
-  if (!worst) return { kind: 'none', text: FIGURE_NO_READING }
-  const used = usedNow(worst, now)
+  for (const b of shownBuckets(buckets, now, false)) if (!worst || usedMore(b, worst, now)) worst = b
+  const used = worst ? usedNow(worst, now) : null
+  if (!worst || used === null) return { kind: 'none', text: FIGURE_NO_READING }
   const approx = item.source === 'profile' ? figuresAreEstimate(item.row?.status === 'ok' ? item.row : null, item.readingInUse) : false
   return { kind: 'figure', used, approx, rag: ragFor(used), label: worst.label }
 }

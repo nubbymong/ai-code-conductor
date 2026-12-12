@@ -10,13 +10,16 @@
  * that is used up and the week is not). Ranked as Switch account ranks its
  * rows (switch-account/model.ts switchOrder; a parity test holds the two
  * together): least used first, an account with no figure after every figure,
- * then the sooner reset, then the list's own order.
+ * then the sooner reset, then the list's own order. A window past its reset
+ * has no figure (the shared rule, usage-labels.ts usedNow; owner, 12 Dec
+ * 2026: never 0), so an account read only before its reset ranks after
+ * every account with a known figure, and stays usable.
  *
  * It reads only what the app already holds (each account's last reading):
  * the pick makes no request.
  */
 import type { UsageBucket } from './usage-types'
-import { bucketPastReset, isModelBucket } from './usage-labels'
+import { isModelBucket, usedNow } from './usage-labels'
 
 export interface SentinelPickCandidate {
   id: string
@@ -79,11 +82,6 @@ function mainWindow(buckets: readonly UsageBucket[], group: 'session' | 'weekly'
   return buckets.find((b) => b && b.group === group && !isModelBucket(b)) ?? null
 }
 
-/** A window's share used now: 0 once its reset has passed (accountUsageGrid usedNow). */
-function usedNow(b: UsageBucket, now: number): number {
-  return bucketPastReset(b, now) ? 0 : Math.round(Math.min(100, Math.max(0, b.percent)))
-}
-
 /** Hours to a window's reset, rounded up; null when it cannot be read or has
  *  passed (UsageCell hoursToReset). */
 function hoursTo(b: UsageBucket, now: number): number | null {
@@ -92,15 +90,28 @@ function hoursTo(b: UsageBucket, now: number): number | null {
   return Math.ceil((at - now) / 3_600_000)
 }
 
-/** The share an account is judged by (#564) and the hours to its reset: its
- *  5h window while that is used up and its week is not, else its week; with
- *  neither, none. */
-export function judgedShare(buckets: readonly UsageBucket[] | null | undefined, now: number): { used: number | null; hours: number | null } {
-  if (!Array.isArray(buckets)) return { used: null, hours: null }
+/** The account-wide window an account is judged by (UsageCell
+ *  judgedWindow for a reading with one): its 5h window while that is used up
+ *  and its week is not (a week past its reset is not known, so not used
+ *  up), else its weekly window, past its reset or not (then the account is
+ *  "No reading since reset", never judged by its 5h window instead); null
+ *  with neither. */
+export function judgedBucket(buckets: readonly UsageBucket[] | null | undefined, now: number): UsageBucket | null {
+  if (!Array.isArray(buckets)) return null
   const five = mainWindow(buckets, 'session')
   const week = mainWindow(buckets, 'weekly')
   const weekUsed = week && Number.isFinite(week.percent) ? usedNow(week, now) : null
-  if (five && Number.isFinite(five.percent) && usedNow(five, now) >= 100 && (weekUsed === null || weekUsed < 100)) return { used: usedNow(five, now), hours: hoursTo(five, now) }
-  if (week && weekUsed !== null) return { used: weekUsed, hours: hoursTo(week, now) }
-  return { used: null, hours: null }
+  if (five && Number.isFinite(five.percent) && (usedNow(five, now) ?? 0) >= 100 && (weekUsed === null || weekUsed < 100)) return five
+  if (week && Number.isFinite(week.percent)) return week
+  return null
+}
+
+/** The share an account is judged by and the hours to its reset
+ *  (judgedBucket): null for both with no such window, and for a window past
+ *  its reset (the shared rule, usage-labels.ts usedNow: not known, never 0),
+ *  which then ranks after every known figure. */
+export function judgedShare(buckets: readonly UsageBucket[] | null | undefined, now: number): { used: number | null; hours: number | null } {
+  const judged = judgedBucket(buckets, now)
+  if (!judged) return { used: null, hours: null }
+  return { used: usedNow(judged, now), hours: hoursTo(judged, now) }
 }

@@ -5,14 +5,17 @@
 //
 // - the reading main holds of an idle account is marked stale, and a source
 //   whose stale reading is the account's own (Claude Code's) has it shown,
-//   each window past its reset at 0% used with no reset time, as the Account
-//   usage page shows it; from any other source a stale reading is no reading;
+//   each window past its reset kept with its reset time, so the strip shows
+//   no figure for it (F2, owner 12 Dec 2026: not known, never 0%); from any
+//   other source a stale reading is no reading;
 // - the 5-hour and weekly windows a helper frame reports become the buckets
 //   the page reads (parseUsage's keys and labels), each bounded;
 // - a reading marked due (the tab reported new windows) is read again at
 //   once, also when a read was in flight as it was marked.
 import { describe, it, expect } from 'vitest'
 import { RemoteTabUsageReader, helperFrameBuckets, usageViewOf, EXTRA_USAGE_OFF } from '../../../src/main/usage/remote-tab-usage'
+import { bucketPastReset, usedNow } from '../../../src/shared/usage-labels'
+import { INCIDENT_NOW, accountBUsage } from '../fixtures/past-reset-reading'
 import type { AccountUsage, UsageBucket } from '../../../src/shared/usage-types'
 
 const NOW = Date.parse('2026-12-02T12:00:00Z')
@@ -25,10 +28,10 @@ const reading = (over: Partial<AccountUsage> = {}): AccountUsage => ({
 })
 
 describe('usageViewOf: a stale reading', () => {
-  it('from a source whose stale reading is the account\'s own: shown, each window past its reset at 0% used with no reset time', () => {
+  it('from a source whose stale reading is the account\'s own: shown, each window past its reset kept with its reset time (no figure), never 0%', () => {
     expect(usageViewOf(reading({ stale: true }), NOW, true)).toEqual({
       shown: true,
-      buckets: [b({ percent: 0, resetsAt: '' }), b({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 60 })],
+      buckets: [b({ resetsAt: PAST }), b({ key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 60 })],
       extra: EXTRA_USAGE_OFF,
     })
   })
@@ -38,9 +41,21 @@ describe('usageViewOf: a stale reading', () => {
     expect(usageViewOf(reading({ stale: true }), NOW, false)).toEqual({ shown: false, why: 'no-reading' })
   })
 
-  it('a current reading is projected too: its window past its reset reads 0%', () => {
+  it('a current reading too: its window past its reset keeps its reset time, and the strip reads it as no reading since', () => {
     const view = usageViewOf(reading(), NOW)
-    expect(view.shown && view.buckets.map((x) => [x.percent, x.resetsAt])).toEqual([[0, ''], [60, LATER]])
+    expect(view.shown && view.buckets.map((x) => [x.percent, x.resetsAt])).toEqual([[40, PAST], [60, LATER]])
+    expect(view.shown && view.buckets.map((x) => usedNow(x, NOW))).toEqual([null, 60])
+  })
+
+  it('the incident reading: every window past its reset reaches the strip past its reset, so no 0% is drawn for it', () => {
+    const view = usageViewOf(accountBUsage(), INCIDENT_NOW, true)
+    expect(view.shown).toBe(true)
+    if (!view.shown) return
+    const byKey = new Map(view.buckets.map((x) => [x.key, x]))
+    expect(bucketPastReset(byKey.get('weekly_all:')!, INCIDENT_NOW)).toBe(true)
+    expect(bucketPastReset(byKey.get('session:')!, INCIDENT_NOW)).toBe(true)
+    expect(view.buckets.some((x) => x.percent === 0 && x.resetsAt === '')).toBe(false)
+    expect(usedNow(byKey.get('weekly_scoped:Fable')!, INCIDENT_NOW)).toBe(66)
   })
 
   it('a reading that is not ok, or has nothing to draw, is no reading, shown or not', () => {
