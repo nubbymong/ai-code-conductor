@@ -73,13 +73,17 @@ function listen(end: ProcessEnd): void {
 function gracedWaiting(end: ProcessEnd): boolean { return end.closer !== null || end.leases.length > 0 || end.carry !== null }
 
 /** The process's exit: the head rows, the session's end point (when armed), the tail rows; then the grace is not needed,
- *  unless something with one still waits; then the directory hears the run's exit. */
+ *  unless something with one still waits; then the directory hears the run's exit, even when the walk throws. */
 function exited(end: ProcessEnd, exitCode: number): void {
   if (end.gone) return
   end.gone = true
-  walkProcessGone(GONE_ROWS, (g) => { end.sessionExit?.(g.exitCode as number) }, { end, exitCode })
-  if (end.grace && !gracedWaiting(end)) { clearTimeout(end.grace); end.grace = null }
-  if (end.run) runGone(end.run)
+  try {
+    walkProcessGone(GONE_ROWS, (g) => { end.sessionExit?.(g.exitCode as number) }, { end, exitCode })
+    if (end.grace && !gracedWaiting(end)) { clearTimeout(end.grace); end.grace = null }
+  } finally {
+    // Directory state only: a walk that throws still reaches the caller, and the run still leaves `ending`.
+    if (end.run) runGone(end.run)
+  }
 }
 
 /** The one grace timer: started by the first waiter with a grace; it walks the graced rows once, then the run's `ended`

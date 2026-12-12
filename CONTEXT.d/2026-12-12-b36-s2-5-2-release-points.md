@@ -172,11 +172,14 @@ listeners 6 to 1, grace timers per kill 2 to 1.
 - Before merge: the SSH multi-session smoke and the Linux and macOS unit test jobs, which ci.yml
   runs only on a pull request or a push, must be green on the aggregate pull request that
   carries this lane (this file is in the SSH status line blast radius).
-- A run whose exit is never reported and that has no grace (a killed terminal or Claude Code run
-  with an indexed window) stays in `ending`, and keeps its record, until its exit: S2.6's H2
-  decides what a grace does for every killed run.
+- A run whose exit is never walked stays in `ending`, and keeps its record, with or without a
+  grace (a grace only settles its `ended` false). The one case left: a terminal or SSH run adopted
+  and then dropped before its exit point was armed (H3), which has no exit listener. S2.6's H3 fix
+  (arming before adoption) closes it. A session end that throws during the exit walk still takes
+  the run out of `ending` (`runGone` in a `finally`). Cost: memory only; nothing in production
+  reads `ending` or `Run.ended` apart from `settle`.
 
-### ADR-009 note for #320 (each security-sensitive touch)
+### ADR-009 note for the pre-stable round (each security-sensitive touch)
 
 - PTY teardown (`pty-manager.ts`, in the SSH statusline blast radius, given to this lane by its
   scope): the gateway token and the three per-session files (each carries a token) go at the
@@ -190,4 +193,6 @@ listeners 6 to 1, grace timers per kill 2 to 1.
 - IPC: the `pty:kill` handler's one line (ipc/pty-handlers.ts:1988-1989): a close calls
   closeTab, a Restart killPty with restart; the same two strings decide it. No channel, preload
   or `webPreferences` change; no argv change.
-- No new attack surface found; recorded for the pre-stable round (#320).
+- Review round 1: the directory's run-ended record, and the grace kept for a killed run's window
+  closer. Neither changes a credential release.
+- No new attack surface found; recorded for the pre-stable round.
