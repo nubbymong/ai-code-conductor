@@ -299,6 +299,58 @@ describe('Add Codex account', () => {
     assertKeyNowhere(KEY)
   })
 
+  // The sign-in guard (owner, 12 Dec 2026): the device sign-in address opens,
+  // when clicked, through main's door for the account being set up: a
+  // private window, else the normal browser with its one short reason.
+  it('the sign-in address opens through main\'s door for the account, never straight to the system browser', async () => {
+    const api = (globalThis as any).window.electronAPI
+    const door = vi.fn(async () => ({ ok: true, via: 'private' }))
+    const openExternal = vi.fn(async () => {})
+    api.accountWeb.openRegistrySignInLink = door
+    api.shell = { ...(api.shell ?? {}), openExternal }
+    try {
+      pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
+      pa.signIn.mockImplementation(() => new Promise(() => {}))
+      render(snapshot())
+      await openAdd()
+      await click('add-account-method-device')
+      act(() => { signInOutput!({ accountId: 'acc-new', text: 'Open this link: https://auth.example.com/device\nThen enter the code ABCD-EFGH' }) })
+      await click('add-account-url')
+      expect(door).toHaveBeenCalledExactlyOnceWith('acc-new', 'https://auth.example.com/device')
+      expect(openExternal).not.toHaveBeenCalled()
+      expect(q('add-account-url-note')).toBeNull()
+
+      door.mockResolvedValueOnce({ ok: true, via: 'system', reason: 'default browser not known' } as never)
+      await click('add-account-url')
+      expect(q('add-account-url-note')?.textContent).toBe('Normal window: default browser not known')
+
+      door.mockRejectedValueOnce(new Error('gone'))
+      await click('add-account-url')
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith('https://auth.example.com/device')
+    } finally {
+      delete api.accountWeb.openRegistrySignInLink
+    }
+  })
+
+  it('an address that is not https is shown, never opened', async () => {
+    const api = (globalThis as any).window.electronAPI
+    const door = vi.fn(async () => ({ ok: true, via: 'private' }))
+    api.accountWeb.openRegistrySignInLink = door
+    try {
+      pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
+      pa.signIn.mockImplementation(() => new Promise(() => {}))
+      render(snapshot())
+      await openAdd()
+      await click('add-account-method-browser')
+      act(() => { signInOutput!({ accountId: 'acc-new', text: 'Starting local login server on http://localhost:1455' }) })
+      expect(q('add-account-url')?.getAttribute('role')).toBeNull()
+      await click('add-account-url')
+      expect(door).not.toHaveBeenCalled()
+    } finally {
+      delete api.accountWeb.openRegistrySignInLink
+    }
+  })
+
   it('shows the device code and URL from the sign-in output, and Cancel stops the sign-in and drops the setup', async () => {
     let finishSignIn: (r: unknown) => void = () => {}
     pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })

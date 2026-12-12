@@ -56,6 +56,15 @@ vi.mock('electron', () => ({
   session: { fromPartition: vi.fn(() => ({ cookies: { set: vi.fn() }, clearStorageData: vi.fn() })) },
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
+// The private window (private-window.ts): by default it cannot open here
+// (no default browser known), so the normal browser takes the link with that
+// reason; a test that wants it to open says so.
+const privateWin = vi.hoisted(() => ({ open: vi.fn(async (_u: unknown): Promise<{ ok: true; family: string } | { ok: false; reason: string }> => ({ ok: false, reason: 'default browser not known' })) }))
+vi.mock('../../src/main/account-web/private-window', () => ({
+  openPrivateWindow: (u: unknown) => privateWin.open(u),
+  PRIVATE_WINDOW_REASONS: { notStarted: 'private window did not start' },
+}))
+const NOT_KNOWN = 'default browser not known'
 vi.mock('../../src/main/account-web/sign-in', () => ({
   isClaudeWebClearing: (id: string) => clearing.has(id),
   WEB_SESSION_CLEARING_REASON: "this account's web session is being cleared",
@@ -73,6 +82,8 @@ const SIGN_IN = 'https://claude.ai/oauth/authorize?code=true&client_id=MASKED-CL
 beforeEach(() => {
   created.length = 0; openedExternal.length = 0; permissionHandlers.length = 0
   clearing.clear()
+  privateWin.open.mockClear()
+  privateWin.open.mockImplementation(async () => ({ ok: false, reason: NOT_KNOWN }))
   _resetSignInLinkWindowsForTest()
   _resetPartitionPermissionsForTest()
   vi.mocked(logInfo).mockClear()
@@ -107,7 +118,7 @@ describe('which address is the CLI\'s sign-in address', () => {
 
 describe('the sign-in address opens in its account\'s own window', () => {
   it('on THAT account\'s partition, never another\'s, and never the system browser', async () => {
-    expect(openSignInLink('profile-la1', SIGN_IN, { known: true })).toEqual({ ok: true, via: 'account' })
+    expect(await openSignInLink('profile-la1', SIGN_IN, { known: true })).toEqual({ ok: true, via: 'account' })
     await settle()
     expect(created).toHaveLength(1)
     expect(created[0].opts.webPreferences.partition).toBe(webPartitionForProfile('profile-la1'))
@@ -268,9 +279,9 @@ describe('the sign-in address opens in its account\'s own window', () => {
   })
 })
 
-describe('everything else opens in the system browser', () => {
-  it('another link from a sign-in tab', () => {
-    expect(openSignInLink('profile-lb1', 'https://docs.example.org/setup', { known: true })).toEqual({ ok: true, via: 'system' })
+describe('everything else: a private window where one opens, else the normal browser with its reason', () => {
+  it('another link from a sign-in tab', async () => {
+    expect(await openSignInLink('profile-lb1', 'https://docs.example.org/setup', { known: true })).toEqual({ ok: true, via: 'system', reason: NOT_KNOWN })
     expect(created).toHaveLength(0)
     expect(openedExternal).toEqual(['https://docs.example.org/setup'])
   })
@@ -278,41 +289,87 @@ describe('everything else opens in the system browser', () => {
   // The fixer round's MINOR 5: an embedded window cannot finish a managed
   // workstation's SSO (#209/#216), so an SSO account's address goes where its
   // claude.ai sign-in goes, the user's own browser.
-  it('the sign-in address of an account that signs in with SSO; every other method gets its window', () => {
-    expect(openSignInLink('profile-lb6', SIGN_IN, { known: true, method: 'sso' })).toEqual({ ok: true, via: 'system' })
+  it('the sign-in address of an account that signs in with SSO; every other method gets its window', async () => {
+    expect(await openSignInLink('profile-lb6', SIGN_IN, { known: true, method: 'sso' })).toEqual({ ok: true, via: 'system', reason: NOT_KNOWN })
     expect(created).toHaveLength(0)
     expect(openedExternal).toEqual([SIGN_IN])
     expect(logLines().some((l) => l.includes('signs in with SSO'))).toBe(true)
-    expect(openSignInLink('profile-lb7', SIGN_IN, { known: true, method: 'claudeai' })).toEqual({ ok: true, via: 'account' })
-    expect(openSignInLink('profile-lb8', SIGN_IN, { known: true, method: 'console' })).toEqual({ ok: true, via: 'account' })
+    expect(await openSignInLink('profile-lb7', SIGN_IN, { known: true, method: 'claudeai' })).toEqual({ ok: true, via: 'account' })
+    expect(await openSignInLink('profile-lb8', SIGN_IN, { known: true, method: 'console' })).toEqual({ ok: true, via: 'account' })
     expect(created).toHaveLength(2)
     expect(signInLinkFitsAccountWindow('sso')).toBe(false)
     for (const m of ['claudeai', 'console', undefined] as const) expect(signInLinkFitsAccountWindow(m), String(m)).toBe(true)
   })
 
-  it('the sign-in address for an account this computer does not hold', () => {
-    expect(openSignInLink('profile-lb2', SIGN_IN, { known: false })).toEqual({ ok: true, via: 'system' })
+  it('the sign-in address for an account this computer does not hold', async () => {
+    expect(await openSignInLink('profile-lb2', SIGN_IN, { known: false })).toEqual({ ok: true, via: 'system', reason: NOT_KNOWN })
     expect(created).toHaveLength(0)
     expect(openedExternal).toEqual([SIGN_IN])
   })
 
-  it('the sign-in address while its account\'s web session is being cleared', () => {
+  it('the sign-in address while its account\'s web session is being cleared', async () => {
     clearing.add('profile-lb3')
-    expect(openSignInLink('profile-lb3', SIGN_IN, { known: true })).toEqual({ ok: true, via: 'system' })
+    expect(await openSignInLink('profile-lb3', SIGN_IN, { known: true })).toEqual({ ok: true, via: 'system', reason: NOT_KNOWN })
     expect(created).toHaveLength(0)
     expect(openedExternal).toEqual([SIGN_IN])
   })
 
-  it('an id that names no partition: never a window, the system browser', () => {
-    expect(openSignInLink('../profile-lb4', SIGN_IN, { known: true })).toEqual({ ok: true, via: 'system' })
+  it('an id that names no partition: never a window, the system browser', async () => {
+    expect(await openSignInLink('../profile-lb4', SIGN_IN, { known: true })).toEqual({ ok: true, via: 'system', reason: NOT_KNOWN })
     expect(created).toHaveLength(0)
   })
 
-  it('a non-https address opens nowhere', () => {
+  it('a non-https address opens nowhere', async () => {
     for (const bad of ['http://claude.ai/oauth/authorize?x', 'file:///C:/x', 'javascript:alert(1)', '', 42]) {
-      expect(openSignInLink('profile-lb5', bad, { known: true })).toEqual({ ok: false, error: 'not an https address' })
+      expect(await openSignInLink('profile-lb5', bad, { known: true })).toEqual({ ok: false, error: 'not an https address' })
     }
     expect(created).toHaveLength(0)
     expect(openedExternal).toEqual([])
+  })
+})
+
+// The sign-in guard (owner, 12 Dec 2026): the door prefers the account's own
+// window, then a private window of the default browser, then the normal
+// browser with one short reason. A registry account has no window here.
+describe('the door: the account\'s own window, then a private window, then the normal browser', () => {
+  it('a link that is not the account window\'s opens in a private window, not the normal browser', async () => {
+    privateWin.open.mockImplementation(async () => ({ ok: true, family: 'chrome' }))
+    expect(await openSignInLink('profile-lc1', 'https://docs.example.org/setup', { known: true })).toEqual({ ok: true, via: 'private' })
+    expect(await openSignInLink('profile-lc2', SIGN_IN, { known: true, method: 'sso' })).toEqual({ ok: true, via: 'private' })
+    expect(await openSignInLink('profile-lc3', SIGN_IN, { known: false })).toEqual({ ok: true, via: 'private' })
+    expect(privateWin.open.mock.calls.map((c) => c[0])).toEqual(['https://docs.example.org/setup', SIGN_IN, SIGN_IN])
+    expect(openedExternal).toEqual([])
+    expect(created).toHaveLength(0)
+  })
+
+  it('the account\'s own window comes first: a private window is not asked', async () => {
+    privateWin.open.mockImplementation(async () => ({ ok: true, family: 'chrome' }))
+    expect(await openSignInLink('profile-lc4', SIGN_IN, { known: true })).toEqual({ ok: true, via: 'account' })
+    expect(privateWin.open).not.toHaveBeenCalled()
+  })
+
+  it('a registry account\'s link never touches a Claude partition, even a claude.ai address: a private window', async () => {
+    privateWin.open.mockImplementation(async () => ({ ok: true, family: 'firefox' }))
+    expect(await openSignInLink('acct-0123456789abcdef', 'https://auth.openai.com/oauth/authorize?x=1', { known: false, kind: 'registry' })).toEqual({ ok: true, via: 'private' })
+    expect(await openSignInLink('profile-lc5', SIGN_IN, { known: true, kind: 'registry' })).toEqual({ ok: true, via: 'private' })
+    expect(created).toHaveLength(0)
+    expect(openedExternal).toEqual([])
+  })
+
+  it('no private window: the normal browser, and the answer says why', async () => {
+    privateWin.open.mockImplementation(async () => ({ ok: false, reason: 'Safari has no private window switch' }))
+    expect(await openSignInLink('profile-lc6', 'https://docs.example.org/x', { known: true })).toEqual({ ok: true, via: 'system', reason: 'Safari has no private window switch' })
+    expect(openedExternal).toEqual(['https://docs.example.org/x'])
+  })
+
+  it('a private opener that throws still opens the link in the normal browser', async () => {
+    privateWin.open.mockImplementation(async () => { throw new Error('boom') })
+    expect(await openSignInLink('profile-lc7', 'https://docs.example.org/y', { known: true })).toEqual({ ok: true, via: 'system', reason: 'private window did not start' })
+    expect(openedExternal).toEqual(['https://docs.example.org/y'])
+  })
+
+  it('never logs the link', async () => {
+    await openSignInLink('profile-lc8', SIGN_IN, { known: false })
+    for (const l of logLines()) { expect(l).not.toContain('MASKED'); expect(l).not.toContain('oauth/authorize') }
   })
 })

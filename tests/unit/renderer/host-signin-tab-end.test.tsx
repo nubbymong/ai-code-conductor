@@ -48,6 +48,7 @@ const { markSpawned, clearSpawned, hasSpawned } = await import('../../../src/ren
 const { registryHostProviders } = await import('../../../src/renderer/utils/hostProviderAccounts')
 const { ACCOUNT_STATE_WORDS } = await import('../../../src/shared/account-state-words')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
+const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 // The app's providers, as at start (the registry kind among them).
 composeRendererProviders()
 
@@ -68,6 +69,7 @@ let notify: ((n: HostAccountNotice) => void) | null = null
 let kill: ReturnType<typeof vi.fn>
 let openExternal: ReturnType<typeof vi.fn>
 let openSignInLink: ReturnType<typeof vi.fn>
+let openRegistrySignInLink: ReturnType<typeof vi.fn>
 let container: HTMLDivElement
 let root: Root
 
@@ -112,6 +114,7 @@ beforeEach(() => {
   kill = vi.fn()
   openExternal = vi.fn(async () => {})
   openSignInLink = vi.fn(async () => ({ ok: true, via: 'account' }))
+  openRegistrySignInLink = vi.fn(async () => ({ ok: true, via: 'private' }))
   ;(window as any).electronAPI = {
     machines: { remote: {
       state: vi.fn(async () => STATE),
@@ -122,7 +125,7 @@ beforeEach(() => {
     } },
     pty: { kill },
     shell: { openExternal },
-    accountWeb: { openSignInLink },
+    accountWeb: { openSignInLink, openRegistrySignInLink },
   }
   useAccountProfilesStore.setState({ profiles: [
     { id: 'p1', name: 'Work', accountEmail: 'w@x.io', active: true } as never,
@@ -398,5 +401,65 @@ describe('L9.3: where a tab\'s link opens', () => {
     expect(signInTabProfile(tab({ profileId: 'profile-abc1' }))).toBeNull()
     expect(signInTabProfile(signInTab({ profileId: 'p2' }))).toBeNull()
     expect(signInTabProfile(undefined)).toBeNull()
+  })
+})
+
+// The sign-in guard (owner, 12 Dec 2026): every sign-in link the app opens
+// goes through main's door, which opens it in a Claude account's own window
+// or a private window of the default browser: a registry account's sign-in
+// tab (by its registry id) and a sign-in tab on this computer as well.
+describe('the sign-in guard: more sign-in tabs reach main\'s door', () => {
+  const REG = 'acct-0123456789abcdef'
+  const localSignInTab = (over: Partial<Session> = {}): Session => ({
+    id: 'local-1', label: 'Sign in: Personal', workingDirectory: '', model: '', color: '#89B4FA', status: 'idle', createdAt: 1,
+    sessionType: 'local', shellOnly: true, provider: 'claude', profileId: 'profile-loc1', needsLogin: true, ...over,
+  })
+
+  it('a registry account\'s sign-in tab on another machine: its registry id to the door, never a Claude partition', async () => {
+    const provider = registryHostProviders()[0]
+    useSessionStore.setState({ sessions: [signInTab({ id: 'reg', provider, providerAccountId: REG, profileId: undefined })] })
+    openHostTabLink('reg', 'https://auth.openai.com/device')
+    await settle()
+    expect(openRegistrySignInLink).toHaveBeenCalledExactlyOnceWith(REG, 'https://auth.openai.com/device')
+    expect(openSignInLink).not.toHaveBeenCalled()
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
+  it('a sign-in tab on this computer: its profile to the door', async () => {
+    useSessionStore.setState({ sessions: [localSignInTab()] })
+    openHostTabLink('local-1', SIGN_IN_HREF)
+    await settle()
+    expect(openSignInLink).toHaveBeenCalledExactlyOnceWith('profile-loc1', SIGN_IN_HREF)
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
+  it('the same tab once its account is detected (a plain shell again), or a plain local tab: the system browser', async () => {
+    useSessionStore.setState({ sessions: [localSignInTab({ needsLogin: false }), localSignInTab({ id: 'plain', shellOnly: false, needsLogin: undefined })] })
+    openHostTabLink('local-1', SIGN_IN_HREF)
+    openHostTabLink('plain', SIGN_IN_HREF)
+    await settle()
+    expect(openSignInLink).not.toHaveBeenCalled()
+    expect(openExternal).toHaveBeenCalledTimes(2)
+  })
+
+  it('a registry door that fails still opens the system browser', async () => {
+    openRegistrySignInLink.mockRejectedValueOnce(new Error('gone'))
+    const provider = registryHostProviders()[0]
+    useSessionStore.setState({ sessions: [signInTab({ id: 'reg', provider, providerAccountId: REG, profileId: undefined })] })
+    openHostTabLink('reg', 'https://auth.openai.com/device')
+    await settle()
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith('https://auth.openai.com/device')
+  })
+
+  it('a link main could open only in the normal browser: the tab says so in one word, with the reason', async () => {
+    openSignInLink.mockResolvedValueOnce({ ok: true, via: 'system', reason: 'Safari has no private window switch' })
+    useSessionStore.setState({ sessions: [localSignInTab()] })
+    openHostTabLink('local-1', 'https://docs.example.org/x')
+    await settle()
+    const n = usePasteHintStore.getState().notices['local-1']
+    expect(n?.text).toBe('Normal window')
+    expect(n?.title).toBe('Safari has no private window switch')
+    // Main opened it already: the renderer does not open it a second time.
+    expect(openExternal).not.toHaveBeenCalled()
   })
 })

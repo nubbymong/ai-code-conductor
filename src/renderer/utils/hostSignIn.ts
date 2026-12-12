@@ -24,11 +24,15 @@ import { registryHostAccounts, registryHostNamer, signsInByRegistry } from './ho
 import type { ProviderId } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { NOT_HELD_ACCOUNT, type HostSignInState } from '../../shared/host-accounts'
-import { PROFILE_ID_RE } from '../../shared/account-web-session'
+import { PROFILE_ID_RE, isWebSessionAccountId } from '../../shared/account-web-session'
 import { ACCOUNT_STATE_WORDS, type AccountMachineState } from '../../shared/account-state-words'
 import { closeSessionBatch } from './closeSessionBatch'
 import { reportSpawnEnd } from './spawnEndNotice'
 import { hasSpawned } from '../ptyTracker'
+import { signInTabStartsClaude } from './signInBanner'
+import { usePasteHintStore } from '../stores/pasteHintStore'
+import { TOAST_MS } from '../lib/tab-toast-words'
+import { NORMAL_WINDOW_WORD } from '../components/accounts/words'
 
 /** The account's name as the app's lists name it (its profile's name, else
  *  its alias, else its email), over the stores. Phase 5 round 5 (R5-2): by
@@ -98,39 +102,75 @@ export interface SignInTabFields {
   provider?: ProviderId
   profileId?: string
   providerAccountId?: string
+  /** A sign-in tab on this computer (signInBanner.ts signInTabStartsClaude). */
+  needsLogin?: boolean
+  shellOnly?: boolean
+  sessionType?: string
 }
 
 /**
  * Plan 2.1.3-beta.32 (L9.3): the Claude account a sign-in tab signs in (its
  * profile id), or null for every other tab. A sign-in tab of a registry
  * account (signsInByRegistry) is null too: its sign-in address is not on
- * claude.ai, so it opens in the system browser as before.
+ * claude.ai, so it never takes a Claude account's window (signInLinkDoor
+ * sends it to main's door by its registry id instead).
  */
 export function signInTabProfile(s: SignInTabFields | null | undefined): string | null {
   if (!s || s.remoteAccountSignIn !== true || signsInByRegistry(s.provider)) return null
   return typeof s.profileId === 'string' && PROFILE_ID_RE.test(s.profileId) ? s.profileId : null
 }
 
+/** Where a sign-in tab's links go: main's door, for a Claude account
+ *  profile or for an account the provider registry holds. */
+export type SignInLinkDoor = { kind: 'profile'; id: string } | { kind: 'registry'; id: string }
+
+/**
+ * The sign-in guard (owner, 12 Dec 2026): the account door a tab's links go
+ * to, or null for every other tab. A sign-in tab on another machine of a
+ * Claude account (signInTabProfile) or of a registry account (its registry
+ * id), and a sign-in tab on this computer (signInTabStartsClaude: its
+ * profile id). Main opens the CLI's sign-in address in a Claude account's
+ * own window, and any other link in a private window of the default browser.
+ */
+export function signInLinkDoor(s: SignInTabFields | null | undefined): SignInLinkDoor | null {
+  if (!s) return null
+  const profile = signInTabProfile(s)
+  if (profile) return { kind: 'profile', id: profile }
+  if (s.remoteAccountSignIn === true && signsInByRegistry(s.provider)) {
+    return isWebSessionAccountId(s.providerAccountId) ? { kind: 'registry', id: s.providerAccountId } : null
+  }
+  if (signInTabStartsClaude(s) && typeof s.profileId === 'string' && PROFILE_ID_RE.test(s.profileId)) return { kind: 'profile', id: s.profileId }
+  return null
+}
+
 /**
  * Open a link a tab's terminal shows, past the terminal's one door
  * (terminalLinks.ts openTerminalLink: https only). A sign-in tab's link goes
- * to main's account door (accountWeb.openSignInLink): the CLI's sign-in
- * address opens in that account's own window, on its own partition, so the
- * browser's session for another account cannot take the sign-in (planning
- * #550); main sends any other link to the system browser. Every other tab's
- * link opens in the system browser. A door that fails, or answers that it
- * did not open the link (a request it refused), sends it to the system
- * browser instead, so a click is never silently lost.
+ * to main's account door (signInLinkDoor): the CLI's sign-in address of a
+ * Claude account opens in that account's own window, on its own partition
+ * (planning #550), and any other link in a private window of the default
+ * browser, so the browser's session for another account cannot take the
+ * sign-in. Where main could only open the normal browser, the tab's toast
+ * says so with its one short reason. Every other tab's link opens in the
+ * system browser. A door that fails, or answers that it did not open the
+ * link (a request it refused), sends it to the system browser instead, so a
+ * click is never silently lost.
  */
 export function openHostTabLink(sessionId: string, href: string): void {
   const api = window.electronAPI
   const tab = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
-  const profileId = signInTabProfile(tab)
-  const toAccount = api?.accountWeb?.openSignInLink
-  if (profileId && typeof toAccount === 'function') {
+  const door = signInLinkDoor(tab)
+  const web = api?.accountWeb
+  const toDoor = door?.kind === 'registry' ? web?.openRegistrySignInLink : web?.openSignInLink
+  if (door && typeof toDoor === 'function') {
     const toSystem = (): void => { void api.shell.openExternal(href) }
-    void Promise.resolve(toAccount(profileId, href)).then((r) => {
-      if (r?.ok === true) return
+    void Promise.resolve(toDoor(door.id, href)).then((r) => {
+      if (r?.ok === true) {
+        if (r.via === 'system' && typeof r.reason === 'string' && r.reason) {
+          usePasteHintStore.getState().notify(sessionId, { text: NORMAL_WINDOW_WORD, hint: [r.reason], title: r.reason, tone: 'info', ms: TOAST_MS.paste })
+        }
+        return
+      }
       console.warn('[hostSignIn] the account\'s door did not open a sign-in tab\'s link; the system browser opens it')
       toSystem()
     }, toSystem)

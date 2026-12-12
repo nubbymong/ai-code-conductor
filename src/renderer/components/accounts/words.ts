@@ -207,6 +207,11 @@ export function otherAccountTitle(label: string | undefined, signedInAs: string 
   return `Labelled ${label ?? ''} but signed in as ${signedInAs ?? ''}.`
 }
 
+/** The sign-in guard (owner, 12 Dec 2026): a sign-in link opened in the
+ *  normal browser, not a private window; its one short reason follows
+ *  (main's private-window.ts PRIVATE_WINDOW_REASONS). */
+export const NORMAL_WINDOW_WORD = 'Normal window'
+
 // Review F3, second round (lane L7): the beta.31 rows the mockup does not
 // draw that still said a sentence, each cut to a state and one to three
 // words; the sentence (the store's own, where it has one) is the hover.
