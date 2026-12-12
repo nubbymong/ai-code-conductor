@@ -55,6 +55,8 @@ const h = vi.hoisted(() => {
     keptForUpdate: new Set<string>(),
     /** H3: the statement after the adoption that throws (by name), or null. */
     throwAt: null as string | null,
+    /** H1: the tabs whose set-aside token files were given back to the store (a release of the launch files, by the tab's id). */
+    forgotten: [] as string[],
     fx(name: string): void { state.journal.push(`fx ${name}`) },
     maybeThrow(at: string): void { if (state.throwAt === at) throw new Error(`injected at ${at}`) },
     make: (file: string): StandIn => {
@@ -220,6 +222,10 @@ vi.mock('../../../src/main/profile-consumers', async (importOriginal) => ({
   pendingProfileRefresh: () => null,
 }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => null }))
+vi.mock('../../../src/main/hooks/session-token-files', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/hooks/session-token-files')>()
+  return { ...real, forgetSessionTokenFiles: (id: string) => { h.forgotten.push(id); real.forgetSessionTokenFiles(id) } }
+})
 vi.mock('../../../src/main/sessions/kept-launches', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/sessions/kept-launches')>()),
   launchKeptForUpdate: (id: string) => h.keptForUpdate.has(id),
@@ -286,6 +292,7 @@ afterEach(() => {
   for (const r of h.runs) r.exit(0)
   h.runs.length = 0
   h.watched.clear()
+  h.forgotten.length = 0
 })
 
 let n = 0
@@ -771,7 +778,19 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
     expect(exitsOf(id)).toEqual([])
   })
 
-  it('two runs gone while one start is pending: the second exit, which the start does not keep, lets go of its keys then', async () => {
+  /** Every key's release, as a run that took each key again lets go of them, in the table's order. */
+  const ALL_RELEASED = [
+    'fx binderEndRun', 'fx gatewayUnregister', 'fx removeLocalSessionSettings', 'fx removeLocalSessionMcpConfig', 'fx removeLocalSessionStatusUrl',
+    'fx forgetClaudeAccountCapture', 'fx stopWatchingAccountIdentity', `fx backupProfileHomeToCanonical profile-`, 'fx syncPrimaryCredentialsWithGlobal',
+  ]
+  /** What the session's end runs by the tab's id (its rows, which leave a key a newer run holds). */
+  const SESSION_END_KEYED = [
+    'fx binderEndRun', 'fx gatewayUnregister', 'fx removeLocalSessionSettings', 'fx removeLocalSessionMcpConfig', 'fx removeLocalSessionStatusUrl',
+    'fx clearClaudeAccount', 'fx stopWatchingAccountIdentity', 'fx syncPrimaryCredentialsWithGlobal',
+  ]
+  const withId = (lines: string[], id: string): string[] => lines.map((l) => (l === 'fx backupProfileHomeToCanonical profile-' ? `${l}${id}` : l))
+
+  it('two runs gone while one start is pending: the later exit lets go of nothing then (the start has not claimed anything); the start abandoned, its keys go, then the session\'s end', async () => {
     const id = sid('h1-second-parked')
     const first = await start(id)
     killPty(id, { reason: 'restart' })
@@ -781,19 +800,50 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
     first.exit(0)
     let from = h.journal.length
     second.exit(0)
-    expect(keyed(from), 'the second run took every key again: they go at its exit').toEqual([
-      'fx binderEndRun', 'fx gatewayUnregister', 'fx removeLocalSessionSettings', 'fx removeLocalSessionMcpConfig', 'fx removeLocalSessionStatusUrl',
-      'fx forgetClaudeAccountCapture', 'fx stopWatchingAccountIdentity', `fx backupProfileHomeToCanonical profile-${id}`, 'fx syncPrimaryCredentialsWithGlobal',
-    ])
+    expect(h.forgotten, 'a later exit does not give back what the pending start set aside, by the tab\'s id').not.toContain(id)
+    expect(keyed(from), 'a later exit the start does not keep lets go of nothing while the start is pending').toEqual([])
     expect(exitsOf(id), 'the tab is told nothing yet').toEqual([])
-    // The start abandoned: the first parked exit is the session's end, and no key of the second run's is left to skip it.
+    // The start abandoned: the first parked exit is the session's end. The second run took every key again; its keys go
+    // first, so none of them is a newer holder that the end's rows would leave.
     from = h.journal.length
     prep.abandon()
-    expect(keyed(from), 'the session\'s end runs every keyed row, by id').toEqual([
-      'fx binderEndRun', 'fx gatewayUnregister', 'fx removeLocalSessionSettings', 'fx removeLocalSessionMcpConfig', 'fx removeLocalSessionStatusUrl',
-      'fx clearClaudeAccount', 'fx stopWatchingAccountIdentity', 'fx syncPrimaryCredentialsWithGlobal',
-    ])
+    expect(keyed(from), 'the later run\'s keys, then the session\'s end runs every keyed row, by id').toEqual([...withId(ALL_RELEASED, id), ...SESSION_END_KEYED])
     expect(exitsOf(id), 'told once, with the first exit').toEqual([[`pty:exit:${id}`, 0]])
+  })
+
+  it('two runs gone while one start is pending, the start landing: the later run\'s keys go with the first\'s, at the landing', async () => {
+    const id = sid('h1-second-parked-lands')
+    const first = await start(id)
+    killPty(id, { reason: 'restart' })
+    const second = await start(id)
+    killPty(id, { reason: 'restart' })
+    const prep = (await import('../../../src/main/pty-manager')).beginSpawnPreparation(win, id, null)
+    first.exit(0)
+    second.exit(0)
+    const from = h.journal.length
+    prep.spawn(KINDS.terminal() as never)
+    const released = keyed(from)
+    expect(released.slice(released.indexOf('fx binderEndRun')), 'the second run took every key again; the terminal takes none: all go as it lands').toEqual(withId(ALL_RELEASED, id))
+    expect(exitsOf(id), 'the replaced runs\' exits tell the tab nothing').toEqual([])
+    expect(heldKeys(id), 'no key left').toEqual([])
+  })
+
+  it('the newer run is the one parked (it exited first), the older one the later exit: the same, whichever way round', async () => {
+    const id = sid('h1-newer-parked')
+    const first = await start(id)
+    killPty(id, { reason: 'restart' })
+    const second = await start(id)
+    killPty(id, { reason: 'restart' })
+    const prep = (await import('../../../src/main/pty-manager')).beginSpawnPreparation(win, id, null)
+    const from = h.journal.length
+    second.exit(0)
+    first.exit(0)
+    expect(keyed(from), 'neither exit lets go of anything while the start is pending').toEqual([])
+    // Abandoned: the parked run's own keys are the session's end's rows, by id (the account watch still names its profile,
+    // so its backup runs); the older run holds none.
+    prep.abandon()
+    expect(keyed(from), 'the session\'s end alone').toEqual([...SESSION_END_KEYED.slice(0, 7), `fx backupProfileHomeToCanonical profile-${id}`, SESSION_END_KEYED[7]])
+    expect(exitsOf(id), 'told once').toEqual([[`pty:exit:${id}`, 0]])
   })
 
   it('a Restart whose start the old exit parks on, that start failing before its adoption: no claim of it is a newer holder at the parked end', async () => {

@@ -183,6 +183,12 @@ export interface Run {
 export interface ParkedEnd {
   readonly run: Run
   readonly exitCode: number
+  /** S2.6 H1: the other runs of the tab whose exits arrived while the start was still pending (the first one is the
+   *  parked end; a later one only had its code dropped before S2.6). They go with it, whichever of the two ways it
+   *  goes: the keys they still hold are let go of when the start lands, or before the session's end when it does not,
+   *  never while the start is pending (that start has not claimed anything to replace them yet, so an older run's
+   *  release of a key by the tab's id would reach what the start reserved). */
+  later?: Run[]
 }
 
 /** A spawn accepted with no process yet: a profile refresh wait, the project

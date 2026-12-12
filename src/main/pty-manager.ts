@@ -2315,7 +2315,7 @@ function deferSpawnUntil<T>(
     if (failed.sessionEnded) { writeDeferredSpawnFailureReason(win, sessionId, err); return }
     if (wait?.parkedEnd) {
       writeDeferredSpawnFailureReason(win, sessionId, err)
-      finishSession(wait.parkedEnd.run, wait.parkedEnd.exitCode)
+      finishParkedEnd(wait.parkedEnd)
     } else if (!win.isDestroyed()) {
       // ADR-009 round 3 (Codex finding 3): a FRESH deferred spawn has no
       // predecessor teardown. Its pty:spawn IPC already resolved, so without
@@ -2348,7 +2348,7 @@ function deferSpawnUntil<T>(
     // the session its predecessor's exit deferred, release the hold, and stop.
     if (win.isDestroyed()) {
       logInfo(`[profiles] session ${sessionId}: window destroyed during the wait -- not spawning`)
-      if (wait?.parkedEnd) finishSession(wait.parkedEnd.run, wait.parkedEnd.exitCode)
+      if (wait?.parkedEnd) finishParkedEnd(wait.parkedEnd)
       release()
       return
     }
@@ -2397,7 +2397,7 @@ function deferSpawnUntil<T>(
     clearPendingStart(sessionId)
     logError(`[profiles] session ${sessionId}: the wait before the spawn failed: ${(err as Error)?.message ?? err}`)
     try {
-      if (win.isDestroyed()) { if (wait?.parkedEnd) finishSession(wait.parkedEnd.run, wait.parkedEnd.exitCode) }
+      if (win.isDestroyed()) { if (wait?.parkedEnd) finishParkedEnd(wait.parkedEnd) }
       else failWithoutPty(wait, err)
     } finally {
       release()
@@ -2463,7 +2463,7 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
         dropSpawnClaims(sessionId) // S2.6 H1: a failure before the adoption leaves no claim (none after it: adopted)
         if (parked && !currentRun(sessionId) && !failed.sessionEnded) {
           logInfo(`[pty] Session ${sessionId}: the prepared spawn failed before it had a PTY -- ending the session its predecessor's exit was told to leave alone`)
-          finishSession(parked.run, parked.exitCode)
+          finishParkedEnd(parked)
         }
         throw err
       }
@@ -2472,7 +2472,7 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
       if (pendingStart(sessionId) !== entry) return
       clearPendingStart(sessionId)
       cancelled = true
-      if (entry.parkedEnd) finishSession(entry.parkedEnd.run, entry.parkedEnd.exitCode)
+      if (entry.parkedEnd) finishParkedEnd(entry.parkedEnd)
     },
   }
 }
@@ -2496,7 +2496,7 @@ export function spawnPty(win: BrowserWindow, sessionId: string, options?: SpawnP
     dropSpawnClaims(sessionId) // S2.6 H1: a failure before the adoption leaves no claim (none after it: adopted)
     if (parkedEnd && !currentRun(sessionId) && !failed.sessionEnded) { // a throw after the adoption ended it itself (H3)
       logInfo(`[pty] Session ${sessionId}: the superseding spawn failed before it had a PTY -- ending the session its predecessor's exit was told to leave alone`)
-      finishSession(parkedEnd.run, parkedEnd.exitCode)
+      finishParkedEnd(parkedEnd)
     }
     throw err
   }
@@ -6669,7 +6669,7 @@ function spawnPtyResolved(
 
     // A PTY IS RUNNING FOR THIS ID, marked last (the canvas ownership lease reads this fact, not the metadata map).
     markPtySessionAlive(sessionId)
-    if (parkedEnd) letGoOfRunKeys(parkedEnd.run) // S2.6 H1: the start landed; the replaced run's keys it did not take go
+    if (parkedEnd) letGoOfParkedKeys(parkedEnd) // S2.6 H1: the start landed; the replaced runs' keys it did not take go
   } catch (err) {
     failAdoptedRun(exiting, err)
     failed.sessionEnded = true
@@ -6711,9 +6711,10 @@ function runExited(run: Run, exitCode: number): void {
   if (pendingWait) {
     logInfo(`[pty] Exit of the replaced PTY for ${sessionId} while its respawn waits for a profile refresh -- teardown handed to the wait`)
     if (!pendingWait.parkedEnd) pendingWait.parkedEnd = { run, exitCode }
-    // S2.6 H1: a second exit the start does not keep (the first parked one is older, and is the session's end if the start
-    // does not land): its run's own keys go now, so neither the landing nor that end leaves them held.
-    else letGoOfRunKeys(run)
+    // S2.6 H1: a later exit the start does not keep (the first one parked is the session's end if the start does not land;
+    // either may be the older run). Its run's keys wait with the parked end: not let go of now (the start has not claimed
+    // anything yet, and a release of the launch files goes by the tab's id), but when the start lands, or before that end.
+    else (pendingWait.parkedEnd.later ??= []).push(run)
     return
   }
   logInfo(`[pty] Stale exit for ${sessionId} — newer PTY has taken over, skipping cleanup and exit notification`)
@@ -6936,6 +6937,22 @@ function finishSession(run: Run, exitCode: number): void {
   walkSessionEnd(SESSION_END_ROWS, CLEANUP_ROWS, { id: run.session.id, run, exitCode, exitCodeKnown, profileId: undefined })
 }
 
+/** S2.6 H1: the keys the runs a parked end carries (its own, and the later exits it did not keep) still hold, each run's
+ *  let go of by the release its claim gave: when the start they waited on landed (its own claims replaced what they
+ *  share), or just before the session's end of that parked end (a key a newer run of the carried ones holds would be
+ *  left by that end's rows). A run holds the keys of its own identity only (takeRunKeys): nothing of a newer run's. */
+function letGoOfParkedKeys(parked: ParkedEnd): void {
+  for (const run of parked.later?.splice(0) ?? []) letGoOfRunKeys(run)
+  letGoOfRunKeys(parked.run)
+}
+
+/** The session's end a start that did not land hands to its parked end (S2.5.2): its carried runs' keys first, then the
+ *  end of the run whose exit was parked, once. */
+function finishParkedEnd(parked: ParkedEnd): void {
+  for (const run of parked.later?.splice(0) ?? []) letGoOfRunKeys(run)
+  finishSession(parked.run, parked.exitCode)
+}
+
 /** P3.16a round 2 (Q5): a session a Restart killed whose next process has not
  *  started yet carries the record's Restart mark (session-directory.ts). The
  *  exit of the process it ended restarts the Services count quietly instead of
@@ -6995,7 +7012,7 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
     // The replaced PTY's exit, if it already arrived, was left to this spawn to
     // supersede; with the spawn cancelled it ends the session now (once).
     if (waiting.parkedEnd) {
-      finishSession(waiting.parkedEnd.run, waiting.parkedEnd.exitCode)
+      finishParkedEnd(waiting.parkedEnd)
     } else if (!waiting.window.isDestroyed()) {
       // ADR-009 round 2 (Lens C2): a FRESH parked wait (no predecessor PTY) has
       // no teardown to run, so nothing tells the renderer its card is done. On a
