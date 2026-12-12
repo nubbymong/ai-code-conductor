@@ -150,9 +150,12 @@ export function writeRegistry(valueName: string, value: string): boolean {
  * Runs at module scope, before app ready (index.ts). A reg.exe that did not
  * answer in its limit stops the migration where it is, for this start: no
  * further copy, no delete, and the original key is kept, as when a copy is
- * not saved; one log line says so, and the start goes on. Read as "not
- * there", the current key's answer would have had the legacy value copied
- * over it. The next start runs the migration again.
+ * not saved; one log line says so, and the start goes on. The one call that
+ * may have finished before it was stopped is the delete of the original key,
+ * and its line says it is not known whether the key was deleted (every value
+ * had been copied by then). Read as "not there", the current key's answer
+ * would have had the legacy value copied over it. The next start runs the
+ * migration again.
  */
 export function migrateRegistryKeys(): void {
   if (process.platform !== 'win32') return
@@ -160,7 +163,13 @@ export function migrateRegistryKeys(): void {
     migrateRegistryKeysOnce()
   } catch (err) {
     if (!(err instanceof RegistryTimeoutError)) throw err
-    note('warn', `[registry] Key migration skipped for this start: reg.exe ${err.call} did not answer in ${err.limitMs} ms; nothing more was copied, and the original key is kept`)
+    // A delete stopped at its limit may have finished first (every value was
+    // copied before it was asked), so for it the original key is not said to
+    // be kept.
+    const outcome = err.call.startsWith('delete ')
+      ? 'nothing more was copied, and whether the original key was deleted is not known'
+      : 'nothing more was copied, and the original key is kept'
+    note('warn', `[registry] Key migration skipped for this start: reg.exe ${err.call} did not answer in ${err.limitMs} ms; ${outcome}`)
   }
 }
 
