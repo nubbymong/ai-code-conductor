@@ -1,12 +1,16 @@
-// The release table (planning #307 phase 3; plan S2.5.1): src/main/sessions/release-table.ts.
+// The release table (planning #307 phase 3; plans S2.5.1 and S2.5.2): src/main/sessions/release-table.ts.
 //
 // The table copies the order the teardown made its calls in before it existed
 // (pty-manager.ts at c2aef4ea5: endLiveRun's head, the kill, cleanupSessionResources,
-// endLiveRun's tail). The pin below is that order: a row moved, dropped or doubled
-// fails it. The walks run each row once, in that order; a Scope lets go of what it
-// holds in the same order, once.
+// endLiveRun's tail; and at 2fe2c4b14: the order the listeners on a process's exit
+// were added in, and the session's end, finishSession). The pin below is that order:
+// a row moved, dropped or doubled fails it. The walks run each row once, in that
+// order; a Scope lets go of what it holds in the same order, once.
 import { describe, expect, it, vi } from 'vitest'
-import { RELEASE_ROWS, createScope, walkCleanup, walkRunEnd, type CleanupCalls, type RunEndCalls } from '../../../src/main/sessions/release-table'
+import {
+  RELEASE_ROWS, createScope, walkCleanup, walkGrace, walkProcessGone, walkRunEnd, walkSessionEnd, walkTabClose,
+  type CleanupCalls, type ProcessGoneCalls, type RunEndCalls, type SessionEndCalls, type TabCloseCalls,
+} from '../../../src/main/sessions/release-table'
 
 /** What a Scope wrote to the main log when a release threw (debug-logger's logError; vi.mock is hoisted above the imports). */
 const errors = vi.hoisted(() => [] as string[])
@@ -22,25 +26,62 @@ const BASE_ORDER: Array<[string, string]> = [
   ['sshFlow', 'cleanup'], ['registrations', 'cleanup'], ['watchdog', 'cleanup'],
   ['integrityEnd', 'kill-tail'], ['sshTargets', 'kill-tail'], ['tmuxFlag', 'kill-tail'], ['endMark', 'kill-tail'],
 ]
+/** S2.5.2's rows, in the order the base made these calls (2fe2c4b14): the listeners on a process's exit in the
+ *  order they were added, around the session's end, whose own calls are finishSession's, in its order. */
+const GONE_ORDER: Array<[string, string]> = [
+  ['earlyExit', 'gone-head'], ['runFolder', 'gone-head'], ['windowCloser', 'gone-head'],
+  ['flowExit', 'session-end'], ['sessionRun', 'session-end'], ['sessionMeta', 'session-end'], ['liveMark', 'session-end'],
+  ['loggingRun', 'session-end'], ['indexedRun', 'session-end'], ['transcriptBinder', 'session-end'], ['logBinder', 'session-end'],
+  ['sessionName', 'session-end'], ['servicesRecord', 'session-end'], ['launchFiles', 'session-end'], ['reviewSession', 'session-end'],
+  ['reviewUsage', 'session-end'],
+  ['accountCapture', 'session-end-tail'], ['accountWatch', 'session-end-tail'], ['profileBackup', 'session-end-tail'],
+  ['credentialSync', 'session-end-tail'], ['vision', 'session-end-tail'], ['canvasLink', 'session-end-tail'],
+  ['sessionScope', 'session-end-tail'], ['exitNotice', 'session-end-tail'],
+  ['lease', 'gone-tail'], ['runEnded', 'gone-tail'], ['quitWait', 'gone-tail'],
+  ['closeRun', 'tab-close'], ['tabScope', 'tab-close'],
+]
 const ALL = BASE_ORDER.map(([row]) => row)
 const CLEANUP = BASE_ORDER.filter(([, block]) => block === 'cleanup').map(([row]) => row)
+const rowsIn = (...blocks: string[]): string[] => GONE_ORDER.filter(([, b]) => blocks.includes(b)).map(([row]) => row)
 
-/** Calls that record each row by name, and what it was handed. */
-function recorder(): { journal: Array<[string, unknown]>; rows: RunEndCalls<{ id: string }>; cleanup: CleanupCalls } {
+/** Calls that record each row by name, and what it was handed (a process-gone row, with its grace too). */
+function recorder(): {
+  journal: Array<[string, unknown]>; rows: RunEndCalls<{ id: string }>; cleanup: CleanupCalls
+  gone: ProcessGoneCalls<{ id: string }>; session: SessionEndCalls<{ id: string }>; tab: TabCloseCalls
+} {
   const journal: Array<[string, unknown]> = []
-  const make = (block: string): Record<string, (x: unknown) => void> => Object.fromEntries(RELEASE_ROWS.filter((r) => (block === 'cleanup') === (r.block === 'cleanup')).map((r) => [r.row, (x: unknown) => { journal.push([r.row, x]) }]))
-  return { journal, rows: make('run') as unknown as RunEndCalls<{ id: string }>, cleanup: make('cleanup') as unknown as CleanupCalls }
+  const make = (block: string): Record<string, (x: unknown, grace?: unknown) => void> => Object.fromEntries(RELEASE_ROWS.filter((r) => (block === 'cleanup') === (r.block === 'cleanup')).map((r) => [r.row, (x: unknown, ...grace: unknown[]) => { journal.push(grace.length ? [r.row, [x, grace[0]]] : [r.row, x]) }]))
+  const rows = make('run')
+  return {
+    journal, cleanup: make('cleanup') as unknown as CleanupCalls,
+    rows: rows as unknown as RunEndCalls<{ id: string }>, gone: rows as unknown as ProcessGoneCalls<{ id: string }>,
+    session: rows as unknown as SessionEndCalls<{ id: string }>, tab: rows as unknown as TabCloseCalls,
+  }
 }
 
 describe('RELEASE_ROWS', () => {
   it('is the base\'s order, row by row: a row moved, dropped or doubled fails here', () => {
-    expect(RELEASE_ROWS.map((r) => [r.row, r.block])).toEqual(BASE_ORDER)
+    expect(RELEASE_ROWS.map((r) => [r.row, r.block])).toEqual([...BASE_ORDER, ...GONE_ORDER])
   })
 
-  it('names each row once, and its blocks come once each, in the order kill head, kill, cleanup, kill tail', () => {
-    expect(new Set(ALL).size).toBe(ALL.length)
+  it('names each row once, and its blocks come once each, in the order kill head, kill, cleanup, kill tail, process gone (head), session end, session end (tail), process gone (tail), tab close', () => {
+    const names = RELEASE_ROWS.map((r) => r.row)
+    expect(new Set(names).size).toBe(names.length)
     const runs = RELEASE_ROWS.map((r) => r.block).filter((b, i, all) => i === 0 || all[i - 1] !== b)
-    expect(runs).toEqual(['kill-head', 'kill', 'cleanup', 'kill-tail'])
+    expect(runs).toEqual(['kill-head', 'kill', 'cleanup', 'kill-tail', 'gone-head', 'session-end', 'session-end-tail', 'gone-tail', 'tab-close'])
+  })
+
+  it('a grace is the window closer\'s, the lease\'s and the run-ended settle\'s, and no other row\'s', () => {
+    expect(RELEASE_ROWS.filter((r) => 'grace' in r && r.grace).map((r) => r.row)).toEqual(['windowCloser', 'lease', 'runEnded'])
+  })
+
+  it('the session\'s end keeps finishSession\'s order: the logging run before the binder, the launch files before the cleanup, the canvas link after vision, the tab told last', () => {
+    const at = (row: string): number => GONE_ORDER.findIndex(([r]) => r === row)
+    expect(at('loggingRun')).toBeLessThan(at('transcriptBinder'))
+    expect(at('launchFiles')).toBeLessThan(at('reviewUsage'))
+    expect(at('reviewUsage')).toBeLessThan(at('accountCapture'))
+    expect(at('vision')).toBeLessThan(at('canvasLink'))
+    expect(rowsIn('session-end', 'session-end-tail').at(-1)).toBe('exitNotice')
   })
 
   it('the three hard pairs of the order file sit in this order (the token before the kill, the kill before the cleanup, the registrations before the Watchdog)', () => {
@@ -65,6 +106,66 @@ describe('walkRunEnd: the end of a run', () => {
     const cleanup = { ...r.cleanup, pastes: () => { throw new Error('pastes broke') } } as CleanupCalls
     expect(() => walkRunEnd(r.rows, cleanup, { id: 'walk-2' })).toThrow('pastes broke')
     expect(r.journal.map(([row]) => row)).toEqual(ALL.slice(0, ALL.indexOf('pastes')))
+  })
+})
+
+describe('walkRunEnd runs its four blocks and no row of S2.5.2\'s', () => {
+  it('no process-gone, session-end or tab-close row', () => {
+    const r = recorder()
+    walkRunEnd(r.rows, r.cleanup, { id: 'walk-0' })
+    expect(r.journal.map(([row]) => row)).toEqual(ALL)
+  })
+})
+
+describe('walkProcessGone: a process\'s reported exit', () => {
+  it('the head rows, then the session\'s end point, then the tail rows, each once, with no grace', () => {
+    const r = recorder()
+    const gone = { id: 'gone-1' }
+    walkProcessGone(r.gone, (g) => { r.journal.push(['sessionEnd', g]) }, gone)
+    expect(r.journal.map(([row]) => row)).toEqual([...rowsIn('gone-head'), 'sessionEnd', ...rowsIn('gone-tail')])
+    for (const [row, given] of r.journal) expect(given, row).toEqual(row === 'sessionEnd' ? gone : [gone, false])
+  })
+
+  it('a throw in the session\'s end reaches the caller and stops the tail rows, as a throwing listener stopped those added after it', () => {
+    const r = recorder()
+    expect(() => walkProcessGone(r.gone, () => { throw new Error('the end broke') }, { id: 'gone-2' })).toThrow('the end broke')
+    expect(r.journal.map(([row]) => row)).toEqual(rowsIn('gone-head'))
+  })
+})
+
+describe('walkGrace: a killed process\'s grace with no exit reported', () => {
+  it('the rows with a grace, in the table\'s order, once, each told it is the grace', () => {
+    const r = recorder()
+    const gone = { id: 'grace-1' }
+    walkGrace(r.gone, gone)
+    expect(r.journal).toEqual([['windowCloser', [gone, true]], ['lease', [gone, true]], ['runEnded', [gone, true]]])
+  })
+})
+
+describe('walkSessionEnd: the session\'s end (T5)', () => {
+  it('its rows in order, the cleanup block walked again at T3\'s place, the tab told last and once', () => {
+    const r = recorder()
+    const end = { id: 'end-1' }
+    walkSessionEnd(r.session, r.cleanup, end)
+    expect(r.journal.map(([row]) => row)).toEqual([...rowsIn('session-end'), ...CLEANUP, ...rowsIn('session-end-tail')])
+    for (const [row, given] of r.journal) expect(given, row).toBe(CLEANUP.includes(row) ? 'end-1' : end)
+    expect(r.journal.filter(([row]) => row === 'exitNotice')).toHaveLength(1)
+  })
+
+  it('a throw reaches the caller and stops the rows after it', () => {
+    const r = recorder()
+    const session = { ...r.session, launchFiles: () => { throw new Error('files broke') } } as SessionEndCalls<{ id: string }>
+    expect(() => walkSessionEnd(session, r.cleanup, { id: 'end-2' })).toThrow('files broke')
+    const rows = rowsIn('session-end')
+    expect(r.journal.map(([row]) => row)).toEqual(rows.slice(0, rows.indexOf('launchFiles')))
+  })
+})
+
+describe('walkTabClose: the tab\'s close', () => {
+  it('its run ends as a close, then its scope lets go, once each', () => {
+    const r = recorder()
+    walkTabClose(r.tab, 'tab-1')
+    expect(r.journal).toEqual([['closeRun', 'tab-1'], ['tabScope', 'tab-1']])
   })
 })
 

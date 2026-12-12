@@ -134,7 +134,9 @@ const { restartPending } = await import('../../../src/main/sessions/session-dire
 const { registerProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { createClaudePackage } = await import('../../../src/main/providers/claude')
 
-const ALL = RELEASE_ROWS.map((r) => r.row as string)
+/** A run's end walks the table's first four blocks (S2.5.2's process-gone, session-end and tab-close rows are walked by their own points). */
+const RUN_END_BLOCKS: readonly string[] = ['kill-head', 'kill', 'cleanup', 'kill-tail']
+const ALL = RELEASE_ROWS.filter((r) => RUN_END_BLOCKS.includes(r.block)).map((r) => r.row as string)
 const CLEANUP = RELEASE_ROWS.filter((r) => r.block === 'cleanup').map((r) => r.row as string)
 const win = { webContents: { send: (ch: string) => { h.sent.push(ch) } }, isDestroyed: () => false } as never
 const ids: string[] = []
