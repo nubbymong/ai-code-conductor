@@ -658,6 +658,31 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
     expect(exitsOf(id)).toEqual([])
   })
 
+  it('two runs gone while one start is pending: the second exit, which the start does not keep, lets go of its keys then', async () => {
+    const id = sid('h1-second-parked')
+    const first = await start(id)
+    killPty(id, { reason: 'restart' })
+    const second = await start(id)
+    killPty(id, { reason: 'restart' })
+    const prep = (await import('../../../src/main/pty-manager')).beginSpawnPreparation(win, id, null)
+    first.exit(0)
+    let from = h.journal.length
+    second.exit(0)
+    expect(keyed(from), 'the second run took every key again: they go at its exit').toEqual([
+      'fx binderEndRun', 'fx gatewayUnregister', 'fx removeLocalSessionSettings', 'fx removeLocalSessionMcpConfig', 'fx removeLocalSessionStatusUrl',
+      'fx forgetClaudeAccountCapture', 'fx stopWatchingAccountIdentity', `fx backupProfileHomeToCanonical profile-${id}`, 'fx syncPrimaryCredentialsWithGlobal',
+    ])
+    expect(exitsOf(id), 'the tab is told nothing yet').toEqual([])
+    // The start abandoned: the first parked exit is the session's end, and no key of the second run's is left to skip it.
+    from = h.journal.length
+    prep.abandon()
+    expect(keyed(from), 'the session\'s end runs every keyed row, by id').toEqual([
+      'fx binderEndRun', 'fx gatewayUnregister', 'fx removeLocalSessionSettings', 'fx removeLocalSessionMcpConfig', 'fx removeLocalSessionStatusUrl',
+      'fx clearClaudeAccount', 'fx stopWatchingAccountIdentity', 'fx syncPrimaryCredentialsWithGlobal',
+    ])
+    expect(exitsOf(id), 'told once, with the first exit').toEqual([[`pty:exit:${id}`, 0]])
+  })
+
   it('a Restart whose start the old exit parks on, that start failing before its adoption: no claim of it is a newer holder at the parked end', async () => {
     const id = sid('h1-failed-landing')
     const old = await start(id)

@@ -6711,6 +6711,9 @@ function runExited(run: Run, exitCode: number): void {
   if (pendingWait) {
     logInfo(`[pty] Exit of the replaced PTY for ${sessionId} while its respawn waits for a profile refresh -- teardown handed to the wait`)
     if (!pendingWait.parkedEnd) pendingWait.parkedEnd = { run, exitCode }
+    // S2.6 H1: a second exit the start does not keep (the first parked one is older, and is the session's end if the start
+    // does not land): its run's own keys go now, so neither the landing nor that end leaves them held.
+    else letGoOfRunKeys(run)
     return
   }
   logInfo(`[pty] Stale exit for ${sessionId} — newer PTY has taken over, skipping cleanup and exit notification`)
