@@ -328,6 +328,11 @@ describe('ConductorServicesPanel: the App section', () => {
     expect(counterValue(r.container, 'tokenomics', 'CPU')).toBe('1.3%')
     expect(counterValue(r.container, 'tokenomics', 'Files')).toBe('340')
     expect(counterValue(r.container, 'tokenomics', 'Measured')).toMatch(/^1[2-4]s$/)
+    // Measured takes two of the four cells, so its figure is not cut (UX review of the shots, 12 Dec): it alone.
+    const wide = (id: string) => [...row(r.container, id).querySelectorAll('.svc-kv-i[data-wide] .svc-k')].map((e) => e.textContent)
+    expect(wide('tokenomics')).toEqual(['Measured'])
+    expect(wide('logging')).toEqual(['Measured'])
+    expect(SERVICES_CSS).toContain('.svc-kv-i[data-wide] { grid-column: span 2; }')
     expect(counterLabels(r.container, 'logging')?.slice(-2)).toEqual(['Files', 'Measured'])
     expect(counterLabels(r.container, 'logging')).not.toContain('CPU')
   })

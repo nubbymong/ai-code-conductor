@@ -140,7 +140,8 @@ const COUNTERS_KEPT: Record<ServiceId, readonly Counter[]> = {
   helper: [],
 }
 
-export interface Figure { k: string; v: string; title: string; hot?: boolean }
+/** `wide`: a key as long as Measured, with a value of two digits and a unit, takes two cells of the counters' four, so its value is not cut. */
+export interface Figure { k: string; v: string; title: string; hot?: boolean; wide?: boolean }
 
 /** A row's counters for its fold: what it keeps, then the main loop's stalls
  *  (with the child's, where its child reports them), then its measured cost. */
@@ -166,7 +167,7 @@ export function serviceFigures(s: ServiceHealth, now: number): Figure[] {
     if (typeof m.cpuPercent === 'number' && Number.isFinite(m.cpuPercent)) cells.push({ k: 'CPU', v: `${m.cpuPercent.toFixed(1)}%`, title: 'Measured CPU' })
     if (typeof m.filesTouchedLastScan === 'number' && Number.isFinite(m.filesTouchedLastScan)) cells.push({ k: 'Files', v: String(m.filesTouchedLastScan), title: 'Files the last scan touched' })
     if (cells.length > 0 && typeof m.sampledAt === 'number' && Number.isFinite(m.sampledAt) && m.sampledAt > 0) {
-      cells.push({ k: 'Measured', v: spanText((now - m.sampledAt) / 1000), title: 'Since it was measured' })
+      cells.push({ k: 'Measured', v: spanText((now - m.sampledAt) / 1000), title: 'Since it was measured', wide: true })
     }
     out.push(...cells)
   }
