@@ -53,6 +53,10 @@ removes the one mechanism found, and makes a next loss readable.
 - The live file: E12's kill reads the tree again just before; the control is ended from the list
   it read; E11's holder family walks the same way. reg.exe's three calls end at 30 s and fail by
   name (spawnSync held the process with no limit); a tab's end, or its End, is awaited within 60 s.
+- The restart check (tests/live/remote-restart.live.ts cliUnder) is a fourth tree reader. The
+  lane's first CI run, 49022983150, failed it on windows-arm64 (job 150788788943: "a process id is
+  a positive whole number, not undefined" at readTree, its root not passed); it walks from its
+  holder now, and a unit test reads every file of tests/live for tree reads without a root.
 - .github/workflows/ci.yml, that step only: the base commit 0bb580717 (the investigator's, reviewed
   with this lane) ends it at 20 min and starts a watcher printing a block each 60 s; this lane adds
   one [ancestry] line at the step's start: from the step's PowerShell up, each process's name, id
