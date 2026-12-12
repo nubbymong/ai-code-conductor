@@ -73,6 +73,8 @@ vi.mock('../../../src/main/sessions/release-table', async (importOriginal) => {
     ...real,
     walkRunEnd: ((rows, cleanup, end) => real.walkRunEnd(tap(rows, 'end', String((end as { why?: unknown }).why), end.id), tap(cleanup, 'end', String((end as { why?: unknown }).why), end.id), end)) as typeof real.walkRunEnd,
     walkCleanup: ((cleanup, id) => real.walkCleanup(tap(cleanup, 'cleanup', '-', id), id)) as typeof real.walkCleanup,
+    // S2.5.2: the session's end walks its own rows with the cleanup block between them (recorded as the cleanup walk).
+    walkSessionEnd: ((rows, cleanup, end) => real.walkSessionEnd(rows, tap(cleanup, 'cleanup', '-', end.id), end)) as typeof real.walkSessionEnd,
   }
 })
 vi.mock('../../../src/main/watchdog/watchdog-manager', async (importOriginal) => ({
@@ -134,7 +136,9 @@ const { restartPending } = await import('../../../src/main/sessions/session-dire
 const { registerProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { createClaudePackage } = await import('../../../src/main/providers/claude')
 
-const ALL = RELEASE_ROWS.map((r) => r.row as string)
+/** A run's end walks the table's first four blocks (S2.5.2's process-gone, session-end and tab-close rows are walked by their own points). */
+const RUN_END_BLOCKS: readonly string[] = ['kill-head', 'kill', 'cleanup', 'kill-tail']
+const ALL = RELEASE_ROWS.filter((r) => RUN_END_BLOCKS.includes(r.block)).map((r) => r.row as string)
 const CLEANUP = RELEASE_ROWS.filter((r) => r.block === 'cleanup').map((r) => r.row as string)
 const win = { webContents: { send: (ch: string) => { h.sent.push(ch) } }, isDestroyed: () => false } as never
 const ids: string[] = []

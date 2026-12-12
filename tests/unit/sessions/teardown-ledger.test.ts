@@ -1038,7 +1038,10 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
   // session directory's record (src/main/sessions/session-directory.ts).
   // 32 since beta.34 S2.4: launchPendingSessions, pendingWrites and recentWrites are
   // the input of the record's run (session-directory.ts RunInput).
-  const RATCHET = 32
+  // 29 since S2.5.2: the agent runs' folders, the window closers on exit and the ending
+  // runs are fields of the processes' end records and of the tab's record
+  // (session-directory.ts ProcessEnd).
+  const RATCHET = 29
   const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'pty-manager.ts'), 'utf8')
   const stores = moduleStores(source)
 

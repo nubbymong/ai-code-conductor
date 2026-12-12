@@ -28,11 +28,13 @@ describe('a record exists only while it holds something', () => {
     dir.setSessionLive(id, true)
     const record = dir.session(id)
     expect(record?.id).toBe(id)
-    dir.adoptRun(id, { ptyProcess: proc(1), window: win, agent: null, appStartedCli: false })
+    const run = dir.adoptRun(id, { ptyProcess: proc(1), window: win, agent: null, appStartedCli: false })
     expect(dir.session(id), 'one record for the tab').toBe(record)
     dir.dropRun(id, 'ending')
     expect(dir.session(id), 'still live: kept').toBe(record)
     dir.setSessionLive(id, false)
+    expect(dir.session(id), 'its killed run has not reported its exit: kept (plan 2.1)').toBe(record)
+    dir.runGone(run)
     expect(dir.session(id), 'nothing held: gone').toBeUndefined()
   })
 
@@ -195,13 +197,14 @@ describe('the pending start', () => {
     expect(dir.isLiveOrStarting(id)).toBe(false)
   })
 
-  it('its parked session end can be set on it after it was registered (the first one is kept by its caller)', () => {
+  it('its parked session end can be set on it after it was registered (the first one is kept by its caller): data, the run and its exit code', () => {
     const id = fresh()
-    const s = start() as { abandonedTeardown?: () => void }
-    dir.setPendingStart(id, s as never)
-    const end = (): void => {}
-    dir.pendingStart(id)!.abandonedTeardown = end
-    expect(dir.pendingStart(id)?.abandonedTeardown).toBe(end)
+    dir.setPendingStart(id, start())
+    const run = dir.adoptRun(fresh(), { ptyProcess: proc(59), window: win, agent: null, appStartedCli: false })
+    const end = { run, exitCode: 3 }
+    dir.pendingStart(id)!.parkedEnd = end
+    expect(dir.pendingStart(id)?.parkedEnd).toBe(end)
+    expect(Object.keys(end)).toEqual(['run', 'exitCode'])
     dir.clearPendingStart(id)
   })
 })
@@ -246,7 +249,7 @@ describe('the run\'s input (plan S2.4)', () => {
     const text = readFileSync(resolve(__dirname, '..', '..', '..', 'src', 'main', 'sessions', 'session-directory.ts'), 'utf8').replace(/\r\n/g, '\n')
     const body = /export interface PendingStart \{\n([\s\S]*?)\n\}/.exec(text)?.[1] ?? ''
     const names = [...body.matchAll(/^ {2}(?:readonly )?(\w+)\??:/gm)].map((m) => m[1])
-    expect(names).toEqual(['cancel', 'abandonedTeardown', 'window', 'agent'])
+    expect(names).toEqual(['cancel', 'parkedEnd', 'window', 'agent'])
   })
 })
 
@@ -287,6 +290,156 @@ describe('the live mark and the launch\'s provider', () => {
     dir.setLaunchProvider(id, null)
     expect(dir.launchProviderOf(id)).toBeNull()
     expect(dir.session(id)).toBeUndefined()
+  })
+})
+
+describe('what waits on a process\'s end (plan S2.5.2)', () => {
+  const fields = (p: object) => ({ ptyProcess: p as never, window: win, agent: null, appStartedCli: false })
+
+  it('one end record per process: made by the first thing that waits on it, and the one its run carries when adopted', () => {
+    const id = fresh()
+    const p = proc(60)
+    const early = dir.processEnd(p)
+    expect(dir.processEnd(p)).toBe(early)
+    expect(early).toMatchObject({ sessionId: null, run: null, gone: false, listening: false, sessionExit: null, folder: null, early: null, closer: null, carry: null, grace: null })
+    const run = dir.adoptRun(id, fields(p))
+    expect(run.end).toBe(early)
+    expect(early.sessionId).toBe(id)
+    expect(early.run).toBe(run)
+    expect(run.logSup, 'not bound yet').toBeNull()
+    expect(run.ended, 'its end, made at the adoption').toBeInstanceOf(Promise)
+    // A process nothing waited on before gets its record at the adoption.
+    const q = proc(61)
+    expect(dir.processEndOf(q)).toBeUndefined()
+    expect(dir.adoptRun(fresh(), fields(q)).end).toBe(dir.processEndOf(q))
+  })
+
+  it('the runs\' folders are listed in the order each was first held, and go when let go of', () => {
+    const [a, b] = [dir.processEnd(proc(62)), dir.processEnd(proc(63))]
+    const before = dir.runFolders().length
+    dir.setRunFolder(a, '/a')
+    dir.setRunFolder(b, '/b')
+    dir.setRunFolder(a, '/a')
+    expect(dir.runFolders().slice(before)).toEqual([a, b])
+    expect(a.folder).toBe('/a')
+    dir.setRunFolder(a, null)
+    expect(a.folder).toBeNull()
+    expect(dir.runFolders().slice(before)).toEqual([b])
+    dir.setRunFolder(b, null)
+  })
+
+  it('the end a carry waits for keeps its record until it settles; the newest kill\'s is the one waited for', () => {
+    const id = fresh()
+    const a = dir.adoptRun(id, fields(proc(64)))
+    const ended = Promise.resolve(true)
+    dir.awaitRunEnd(a, ended)
+    dir.dropRun(id, 'ending')
+    expect(dir.awaitedEndOf(id)).toEqual({ run: a, ended })
+    expect(dir.awaitedEndOf(id)?.ended, 'the wait\'s own end, not the run\'s').not.toBe(a.ended)
+    const b = dir.adoptRun(id, fields(proc(65)))
+    dir.awaitRunEnd(b, Promise.resolve(false))
+    dir.dropRun(id, 'ending')
+    expect(dir.awaitedEndOf(id)?.run).toBe(b)
+    dir.runGone(a)
+    dir.runGone(b)
+    expect(dir.session(id), 'kept while its end is waited for').toBeDefined()
+    dir.runEndSettled(a)
+    expect(dir.awaitedEndOf(id)?.run, 'an older end settling leaves the newer one waited for').toBe(b)
+    dir.runEndSettled(b)
+    expect(dir.awaitedEndOf(id)).toBeNull()
+    expect(dir.session(id), 'and then the record holds nothing').toBeUndefined()
+  })
+
+  it('a run whose process\'s exit was walked is ended, unless it is still its session\'s', () => {
+    const id = fresh()
+    const a = dir.adoptRun(id, fields(proc(66)))
+    dir.runGone(a)
+    expect(a.phase, 'still current').toBe('live')
+    const b = dir.adoptRun(fresh(), fields(proc(69)))
+    dir.dropRun(b.session.id, 'ending')
+    dir.runGone(b)
+    expect(b.phase).toBe('ended')
+    dir.dropRun(id, 'ended')
+  })
+
+  it('ending (plan 2.1): a killed, a detached and a replaced run wait in their record until their exit is walked; a run that ended with its session never does', () => {
+    for (const how of ['ending', 'detached', 'replaced'] as const) {
+      const id = fresh()
+      const run = dir.adoptRun(id, fields(proc(70)))
+      dir.setSessionLive(id, true)
+      if (how === 'replaced') dir.adoptRun(id, fields(proc(71)))
+      else dir.dropRun(id, how)
+      expect(dir.endingRuns(id), how).toEqual([run])
+      expect(dir.session(id)?.ending.has(run), how).toBe(true)
+      expect(run.phase, how).toBe(how === 'detached' ? 'detached' : 'ending')
+      if (how === 'replaced') dir.dropRun(id, 'ended')
+      dir.setSessionLive(id, false)
+      expect(dir.session(id), `${how}: its exit not reported, the record is kept`).toBeDefined()
+      dir.runGone(run)
+      expect(run.phase, how).toBe('ended')
+      expect(dir.endingRuns(id), how).toEqual([])
+      expect(dir.session(id), `${how}: its exit walked, nothing held: gone`).toBeUndefined()
+    }
+    const id = fresh()
+    const run = dir.adoptRun(id, fields(proc(72)))
+    dir.dropRun(id, 'ended')
+    expect(dir.endingRuns(id)).toEqual([])
+    expect(run.phase).toBe('ended')
+  })
+
+  it('a run whose exit was walked while it was still current (no session\'s end armed: plan 1.5 H3) is ended when it is dropped, and never ending', () => {
+    const id = fresh()
+    const p = proc(73)
+    const run = dir.adoptRun(id, fields(p))
+    dir.processEnd(p).gone = true
+    dir.runGone(run)
+    dir.dropRun(id, 'ending')
+    expect(run.phase).toBe('ended')
+    expect(dir.endingRuns(id)).toEqual([])
+    expect(dir.session(id)).toBeUndefined()
+  })
+
+  it('a run\'s ended: true at its walked exit, false at its grace, settled once', async () => {
+    const settled = async (run: { ended: Promise<boolean> }): Promise<boolean | 'pending'> => Promise.race([run.ended, new Promise<'pending'>((r) => setTimeout(() => r('pending'), 0))])
+    const a = dir.adoptRun(fresh(), fields(proc(74)))
+    expect(await settled(a), 'nothing reported yet').toBe('pending')
+    dir.runGone(a)
+    dir.settleRunEnded(a, false)
+    expect(await settled(a), 'its exit first').toBe(true)
+    const b = dir.adoptRun(fresh(), fields(proc(75)))
+    dir.dropRun(b.session.id, 'ending')
+    dir.settleRunEnded(b, false)
+    expect(dir.endingRuns(b.session.id), 'the grace does not take it out of ending').toEqual([b])
+    dir.runGone(b)
+    expect(await settled(b), 'its grace first').toBe(false)
+    expect(dir.endingRuns(b.session.id), 'its exit does').toEqual([])
+    dir.dropRun(a.session.id, 'ended')
+  })
+
+  it('the session\'s and the tab\'s scopes open with a run, let go of once each; one that holds something keeps its record', () => {
+    const id = fresh()
+    dir.openScopes(id, () => { throw new Error('no record: no scope') })
+    dir.adoptRun(id, fields(proc(67)))
+    let made = 0
+    const out: string[] = []
+    dir.openScopes(id, () => { made++; return { add: () => true, held: () => [], release: () => { out.push(`scope ${made}`) } } })
+    dir.openScopes(id, () => { throw new Error('an open scope is kept') })
+    expect(made).toBe(2)
+    expect(dir.session(id)?.sessionScope).not.toBeNull()
+    dir.releaseSessionScope(id)
+    dir.releaseSessionScope(id)
+    expect(dir.session(id)?.sessionScope).toBeNull()
+    dir.releaseTabScope(id)
+    dir.releaseTabScope(id)
+    expect(out).toHaveLength(2)
+    const other = fresh()
+    dir.adoptRun(other, fields(proc(68)))
+    dir.openScopes(other, () => ({ add: () => true, held: () => ['kill'], release: () => {} }))
+    dir.dropRun(other, 'ended')
+    expect(dir.session(other), 'a scope that holds something keeps its record').toBeDefined()
+    dir.releaseSessionScope(other)
+    dir.releaseTabScope(other)
+    expect(dir.session(other)).toBeUndefined()
   })
 })
 
