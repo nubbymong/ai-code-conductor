@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.37] - 2026-12-12
+
+### Fixed
+- Menus that open from a button or a line, such as the three-dot menus on the Machines and Accounts pages and the Accounts page's right-click menu, no longer close by themselves when something else in the window scrolls (the tab strip bringing a tab into view, for one). They move with the button or line they opened from, and still close when you scroll with the wheel or a touch drag, click elsewhere or press Escape.
+
 ## [2.1.3-beta.36] - 2026-12-11
 
 ### Warnings
@@ -2892,6 +2897,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.37]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.37
 [2.1.3-beta.36]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.36
 [2.1.3-beta.35]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.35
 [2.1.3-beta.34]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.34
