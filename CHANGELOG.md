@@ -19,11 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Refresh, on the card and in the details bar of an account in that state, reads that one account now, at most once a minute and never while a rate limit pauses its host. If its sign-in has lapsed, or Anthropic refused it, it says so and offers Sign in: nothing renews a sign-in, and a refused one is not sent again until the account is signed in again.
 - A throwaway account becomes inactive on its day. Making it active again in Accounts sticks, and a later day arms it again. The primary and the last active account are never changed, and a running session is left alone.
+- A sign-in link the app opens for you opens in a private window of your default browser, so it cannot sign in as whoever that browser is already signed in as: Chrome, Chromium and Brave in an incognito window, Edge in an InPrivate window, Firefox in a private window. This covers a link clicked in a sign-in tab on this computer or on another machine, the sign-in link of a Claude account this computer does not hold or that signs in with SSO, and the address a Codex sign-in shows in Accounts. A Claude account's own sign-in window is unchanged.
+- On Linux, a Codex browser sign-in on this computer opens in that private window too. Elsewhere it opens your normal browser, as before.
+
+### Changed
+- Where no private window can open (another default browser, or one the app cannot find), the link opens in your normal browser and the tab or dialog says Normal window, with the reason on hover.
 
 ### Fixed
 - A usage window past its reset with no newer reading shows No reading since reset and the age of its last reading, never 0%, on the Accounts cards and bar and in Switch account. Such an account sorts after every account with a known figure, there and in Sentinel Auto.
 - A tab through the session helper no longer files another account's usage under its own. A reading whose windows disagree with the account's held reading is refused, a start on another account does not replay the earlier account's figures, and an attach to a kept session files its usage under the account the session was launched on.
 - What earlier betas filed under the wrong account is repaired once. An account's first full reading clears the other account's points and the false reset from its weekly history, and the readings of removed accounts are dropped at start. Removing an account now drops its readings too.
+- A sign-in on this computer that ends as another account than the one it was for is caught at once: the account keeps its name, its card shows Other account with Sign in instead of a reading, and its tab says Other account and stays open for a sign-in as the right account.
 
 ## [2.1.3-beta.36] - 2026-12-11
 

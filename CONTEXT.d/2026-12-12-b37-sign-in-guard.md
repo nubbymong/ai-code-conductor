@@ -1,0 +1,59 @@
+## 2026-12-12 -- beta.37 (built ahead): the sign-in guard; sign-in links open in a private window, and a sign-in here is checked against its account
+
+Branch fix/b37-sign-in-guard, base ffcfde301 (PR 1's tip, fix/b37-account-usage). PR 2 of two.
+Decision record: ADR-043.
+
+### What changed
+
+- One main-side opener (account-web/private-window.ts): the default browser's private window
+  (Chrome, Chromium, Brave --incognito; Edge --inprivate; Firefox -private-window), found through
+  Electron's default https handler (Linux: its desktop name and browser-paths.ts
+  getLinuxPrivateBrowserPaths). spawn with no shell, the link one whole last argument, detached,
+  nothing piped; https only; the link never logged. Anything else: the normal browser and one
+  short reason (PRIVATE_WINDOW_REASONS), shown as Normal window with the reason on hover.
+- Every sign-in link the app opens goes through it: the Claude door's fall-back (sign-in-link.ts:
+  the account's own window first, then private, then normal), a link clicked in a sign-in tab
+  here or on another machine (hostSignIn.ts signInLinkDoor; the one IPC door now also takes a
+  registry account id, strictly), and the address a running Codex sign-in shows in Accounts
+  (AddProviderAccountDialog.tsx). A Claude account's own sign-in window is unchanged.
+- CI conformance (claude-conformance and codex-conformance jobs): the CLI's sign-in starts in a
+  scratch home with BROWSER set to a recorder in the app's form (browser-recorder-lib.ts), is
+  ended after a bounded few seconds, and the answer must be the table's: CODEX_LOGIN_BROWSER_PROVEN
+  (cli-env.ts, Linux) and CLAUDE_SIGN_IN_BROWSER_PROVEN (claude-conformance-lib.mjs, none).
+- Where proven, the Codex browser sign-in here gets the app's own BROWSER (codexLoginBrowserEnv,
+  for the login-browser operation alone; the inherited BROWSER still dropped), through a lookup
+  main registers at start (setCodexLoginBrowserSource). A Claude sign-in tab gets none.
+- A sign-in here that ends as another account than the account's label: the identity refresh keeps
+  the label, backs nothing up, and answers otherAccount (account-auth-info.ts signedInAsOther);
+  the card reads Other account with Sign in at once (signInProblemOf, wrong-account); the tab says
+  Other account and keeps watching for a sign-in as the right account (useReauthAccount.ts).
+
+### Left as it is
+
+- A non-shell Claude session started on a home signed in as another account still reports through
+  its status line; refusing that launch was left out by the owner's default.
+- macOS: the private window is built from the table and not tried on a Mac (a Feature Guide
+  known issue).
+
+### ADR-009 surfaces for the pre-stable security round (not attacked in this lane)
+
+- The opener (account-web/private-window.ts): the program it starts comes from the default https
+  handler; its family and switch from fixed tables; the link as one argument. Attack: a handler
+  path that is a share, a lookalike or a relative path; a link shaped like a switch; a link with
+  quotes or control characters; a start that hangs or fails.
+- The sign-in link door and its IPC (sign-in-link.ts, account-web-handlers.ts, preload/index.ts,
+  electron.d.ts, renderer hostSignIn.ts and AddProviderAccountDialog.tsx): the strict union of a
+  profile id or a registry account id, the trusted-sender check, the link never logged. Attack: a
+  foreign sender, an extra key, a registry id reaching a Claude partition, a non-https link, a
+  failed door that loses the click or opens twice.
+- The BROWSER allow-list boundary (providers/codex/cli-env.ts codexLoginBrowserValue and
+  codexLoginBrowserEnv; auth-operations.ts loginBrowserCommand and run): only the app's fixed
+  value, only for the login-browser operation, only on a proven system. Attack: a program path the
+  CLI would split or expand (space, colon, percent), a switch off the list, an inherited BROWSER
+  surviving, the value reaching another operation, a lookup that never answers.
+- The sign-in line in pty-manager.ts and local-sign-in-tab.ts: unchanged here (no BROWSER for a
+  Claude sign-in tab); listed so the round confirms no inherited BROWSER reaches it.
+- The identity check (account-auth-info.ts signedInAsOther, account-profiles-handlers.ts
+  refreshIdentity, claude-account-identity.ts): the label kept, no backup over the account's own
+  copy. Attack: a case or spelling variant of the same address, an empty label, a home that
+  cannot be read, a sign-in that flips back.

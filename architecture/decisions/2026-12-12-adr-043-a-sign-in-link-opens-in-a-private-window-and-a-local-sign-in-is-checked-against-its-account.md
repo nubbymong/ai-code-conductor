@@ -1,0 +1,72 @@
+# ADR-043: A sign-in link opens in a private window, and a sign-in on this computer is checked against its account
+
+- Status: Accepted (owner decisions, 12 Dec 2026). Built ahead for
+  2.1.3-beta.37.
+- Date: 2026-12-12
+- Related: ADR-009 (adversarial review; tabled to the round before stable),
+  ADR-042 (an account's reading is filed only where it fits)
+
+## Context
+
+A sign-in that runs in the user's own browser takes whatever session that
+browser already holds. A Claude account's own in-app window keeps each
+account apart, but every other sign-in link the app opened went to the
+system browser: the link of an SSO account or of one this computer does not
+hold, a link clicked in a sign-in tab here or on another machine, and the
+address a Codex sign-in shows. A sign-in there could complete as the
+browser's account, and on this computer the identity refresh then relabelled
+the account with whatever its home said, so the mix-up was erased rather than
+shown.
+
+## Decision
+
+1. **One opener for every sign-in link the app opens** (main,
+   `account-web/private-window.ts`). It opens a private window of the default
+   browser where the browser is known: Chrome, Chromium and Brave with
+   `--incognito`, Edge with `--inprivate`, Firefox with `-private-window`.
+   The default browser comes from Electron (`getApplicationInfoForProtocol`
+   on Windows and macOS, `getApplicationNameForProtocol` and
+   `browser-paths.ts` on Linux). The program starts with no shell, the link
+   as one whole last argument, detached, nothing piped; https only. Anything
+   else falls back to the normal browser with one short reason, which the
+   tab or dialog shows as Normal window with the reason on hover. The link
+   is never logged. A Claude account's own window keeps first place for its
+   own sign-in links (`account-web/sign-in-link.ts`).
+2. **Every sign-in link the app opens goes through it**: the fall-back of
+   the Claude sign-in link door, a link clicked in a sign-in tab here or on
+   another machine (`utils/hostSignIn.ts`, through the one IPC door, which
+   now also takes a registry account id), and the address a running Codex
+   sign-in shows in Accounts.
+3. **Where the CLI opens the browser itself**, the app gives it its own
+   BROWSER (the default browser's program and its switch) only where CI's
+   conformance case proves the CLI runs BROWSER in that form. The case runs
+   in the `claude-conformance` and `codex-conformance` jobs on every system
+   and asserts a table: `CODEX_LOGIN_BROWSER_PROVEN` (Linux) in
+   `providers/codex/cli-env.ts`, and `CLAUDE_SIGN_IN_BROWSER_PROVEN` (no
+   system) in `claude-conformance-lib.mjs`. For Codex the inherited BROWSER
+   is still dropped; the app's fixed value is added for the browser sign-in
+   alone (`codexLoginBrowserEnv`, used by `auth-operations.ts`). A Claude
+   sign-in tab gets no BROWSER of its own. Elsewhere the identity check is
+   the guard.
+4. **A sign-in on this computer is checked against its account when it
+   ends.** If the account already has a label and its home now says another
+   account, the identity refresh keeps the label and backs nothing up over
+   the account's own copy, and answers `otherAccount`. The card reads Other
+   account with Sign in at once (`signInProblemOf`, wrong-account), with no
+   reading; the sign-in tab says Other account and stays open, so a sign-in
+   as the right account completes it as usual.
+
+## Consequences
+
+- A private window is the answer to "which account", not a browser profile
+  per account; a browser outside the table opens a normal window and says
+  why.
+- On macOS the private window is built from the table and has not been tried
+  on a Mac; the Feature Guide lists it as a known issue with its workaround.
+- Nothing signs anyone out, ends a session or refuses a launch: an account
+  signed in as another stays usable for whatever it is signed in as, and its
+  card says so. A running non-shell Claude session on such a home still
+  reports through its status line; refusing that launch was left out.
+- The opener, the IPC door, the BROWSER allow-list boundary, and the
+  identity check are security-sensitive (ADR-009) and are listed for the
+  round before stable.
