@@ -27,3 +27,31 @@ Red, then green, on a Windows PC: a temporary copy of the old test with the valu
 made (posix `path.join`, and the module-scope values from the `/` root) failed the same 3 tests at
 the same lines, :160, :240 and :259, as CI did. The fixed file with `full()` built the posix way
 failed 5. The fixed file passes 22 of 22. The file was put back byte for byte after each run.
+
+### 2. sentinel-codex-service.test.ts on macOS only: cause PROVEN, a test defect
+
+"Auto picks the account with the most weekly room from the readings held" failed on the macOS
+runner alone: `expected [ 'profile-a', 'profile-a' ] to include 'profile-b'` (:675).
+
+The cause, from the code: src/main/sentinel/index.ts (claudeAccountChoice, about :260) passes
+`primaryOnly: process.platform === 'darwin'` to the Auto order, so on a Mac Claude Code's Auto is
+the primary sign-in only. That is on purpose: on macOS a profile's headless home is not
+redirected (account-profiles.ts returns null there, for the keychain reason it documents), so a
+headless run can only use the primary sign-in, and the next case in the suite pins exactly that
+rule. The failing case is about the ranking off a Mac, but it never said which platform it ran on:
+on the macOS runner it ran under the Mac rule, Auto had only profile-a, and both homes asked for
+were profile-a's. Nothing else on that case's path tells a Mac from Linux (the path compare tells
+Windows from the rest; the runs folder's POSIX checks follow process.getuid), and the same message
+comes back on a Windows PC from the platform reading darwin alone, so no other macOS difference
+was involved.
+
+Not a product defect: a real Mac user gets the primary sign-in under Auto, as designed.
+
+The fix (test only): the ranking case runs off a Mac on every runner. On a macOS runner it runs as
+Linux, the other POSIX platform, so the Mac rule is the only thing that changes; on Windows and
+Linux it runs on the runner's own platform, as it already did. A new case runs the same body with
+the platform reading darwin first, as on the macOS runner.
+
+Red, then green, on a Windows PC: the new case, added before the fix, failed with the same message
+CI gave, `expected [ 'profile-a', 'profile-a' ] to include 'profile-b'`. With the fix the file
+passes 114 of 114, the new case included.
