@@ -43,6 +43,13 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.37',
+    date: '2026-12-12',
+    changes: [
+      { type: 'fix', description: 'A change to the terminal font, Font Size or Line Height in Settings now reaches the terminals already open, not only the ones opened after it. Each keeps its scrollback and its cursor, and a terminal on a tab not on screen takes the new size when it is shown.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.36',
     date: '2026-12-11',
     highlights: 'In the Services overlay\'s Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine\'s helper and sessions. Nothing reads usage in the background. Sentinel opens beside Services, one row for each assistant you use, and its result shows on that assistant\'s group in the title bar; it never opens by itself.',
