@@ -1445,7 +1445,7 @@ describe('status and sign-in say who signed in (CODEXID)', () => {
     return { homes, signInIdentity: async (home: string) => { homes.push(home); return who as never } }
   }
 
-  it.fails('a ChatGPT sign-in\'s status carries the person, the ChatGPT account and the email as its label', async () => {
+  it('a ChatGPT sign-in\'s status carries the person, the ChatGPT account and the email as its label', async () => {
     const r = reader()
     const w = world({ signInIdentity: r.signInIdentity })
     w.signedIn.set(HOME_A, 'chatgpt')
@@ -1457,7 +1457,7 @@ describe('status and sign-in say who signed in (CODEXID)', () => {
     expect(r.homes).toEqual([HOME_A])
   })
 
-  it.fails('a sign-in that ends signed in carries them too, read in its own realm', async () => {
+  it('a sign-in that ends signed in carries them too, read in its own realm', async () => {
     const r = reader()
     const w = world({ signInIdentity: r.signInIdentity })
     expect(await w.ops.login(MANAGED_B, 'browser')).toEqual({ ...SIGNED_IN_ACCOUNT, providerSubject: PERSON_1.subject, providerAuthorityId: PERSON_1.authority, providerLabel: PERSON_1.email })
@@ -1475,7 +1475,7 @@ describe('status and sign-in say who signed in (CODEXID)', () => {
     expect(await anyway.ops.login(MANAGED, 'browser')).toMatchObject({ ok: false, code: 'provider-refused', state: 'signed-in', providerSubject: PERSON_1.subject, providerAuthorityId: PERSON_1.authority })
   })
 
-  it.fails('names nobody, and still reads the state, for an API key, the external home, no reader, a reader that throws, or one with no identity', async () => {
+  it('names nobody, and still reads the state, for an API key, the external home, no reader, a reader that throws, or one with no identity', async () => {
     const keyReader = reader()
     const key = world({ signInIdentity: keyReader.signInIdentity })
     key.signedIn.set(HOME_A, 'api-key')
@@ -1505,14 +1505,14 @@ describe('status and sign-in say who signed in (CODEXID)', () => {
     expect(asked).toBe(odd.length)
   })
 
-  it.fails('an email longer than a label holds is not a label (it would be cut), and the person and account are still said', async () => {
+  it('an email longer than a label holds is not a label (it would be cut), and the person and account are still said', async () => {
     const long = `${'p'.repeat(110)}@mail.example`
     const w = world({ signInIdentity: reader({ ...PERSON_1, email: long }).signInIdentity })
     w.signedIn.set(HOME_A, 'chatgpt')
     expect(await w.ops.status(MANAGED)).toEqual({ ...SIGNED_IN_ACCOUNT, providerSubject: PERSON_1.subject, providerAuthorityId: PERSON_1.authority })
   })
 
-  it.fails('a reader that does not answer is bounded: the status answers without it', async () => {
+  it('a reader that does not answer is bounded: the status answers without it', async () => {
     vi.useFakeTimers()
     try {
       let asked = 0

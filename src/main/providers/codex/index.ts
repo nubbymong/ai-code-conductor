@@ -41,7 +41,7 @@ import { codexRemoteLaunch } from './remote-launch'
 import { createCodexBackgroundOperations } from './agent-run'
 import { createCodexInsightsOperations } from './insights-exec'
 import type { CodexAuthDeps, CodexAuthOperations } from './auth-operations'
-import { createCodexRealmFolders, createCodexRealmLocks, resolveCodexRealmRoots } from './realm-folders'
+import { createCodexRealmFolders, createCodexRealmLocks, resolveCodexRealmRoots, readCodexSignInFile, readCodexSignInIdentity } from './realm-folders'
 import { carryCodexRollout } from './conversation-carry'
 import type { CodexConversationCarry } from './conversation-carry'
 import { codexExternalDefaultHome, codexHomeDisplay, codexManagedRealmSkillsDir } from './realm-paths'
@@ -741,7 +741,7 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
     pricing: CODEX_PRICING,
     ...(source && realmFs ? {
       ...withRealms(
-        createCodexAuthOperations({ ...realAuthDeps({ lookupRealm, takeSecret: deps.auth?.takeSecret }, realmFs), ...testAuthPorts(deps.authPorts), locks, proven: () => proven }),
+        createCodexAuthOperations({ ...realAuthDeps({ lookupRealm, takeSecret: deps.auth?.takeSecret }, realmFs, !deps.realmFs), ...testAuthPorts(deps.authPorts), locks, proven: () => proven }),
         deps.usageFs ?? realCodexUsageFsPort(realmFs.platform),
         liveUsage,
         () => proven,
@@ -856,6 +856,7 @@ function testAuthPorts(ports: CodexPackageDeps['authPorts']): Partial<CodexAuthD
   if (ports.baseEnv) out.baseEnv = ports.baseEnv
   if (ports.run) out.run = ports.run
   if (ports.envFilePresent) out.envFilePresent = ports.envFilePresent
+  if (ports.signInIdentity) out.signInIdentity = ports.signInIdentity
   return out
 }
 
@@ -879,8 +880,11 @@ function realExecutablePorts(platform: NodeJS.Platform): Pick<CodexDiscoveryDeps
   }
 }
 
-/** The real ports behind the auth operations. */
-function realAuthDeps(injected: Pick<CodexAuthDeps, 'lookupRealm' | 'takeSecret'>, realmFs: CodexRealmFsPort): Omit<CodexAuthDeps, 'proven'> {
+/** The real ports behind the auth operations. `realFolders`: the realm
+ *  folders are the real file system's (no test's folder tree), so the
+ *  identity read reads the real sign-in file (CODEXID, 2.1.3-beta.37); with a
+ *  test's tree none is read unless the test gives its own. */
+function realAuthDeps(injected: Pick<CodexAuthDeps, 'lookupRealm' | 'takeSecret'>, realmFs: CodexRealmFsPort, realFolders: boolean): Omit<CodexAuthDeps, 'proven'> {
   const platform = process.platform
   const takeSecret = injected.takeSecret
   return {
@@ -893,6 +897,7 @@ function realAuthDeps(injected: Pick<CodexAuthDeps, 'lookupRealm' | 'takeSecret'
       return { canonical, dev: e.dev, ino: e.ino, isDirectory: e.kind === 'dir' }
     },
     ...(takeSecret ? { takeSecret: (handle: string) => takeSecret(handle) } : {}),
+    ...(realFolders ? { signInIdentity: (home: string) => readCodexSignInIdentity(home, platform, readCodexSignInFile) } : {}),
     executablePorts: realExecutablePorts(platform),
     baseEnv: () => codexOperationBaseEnv(process.env, platform),
     // Built per run, never at compose time: composing the providers must not

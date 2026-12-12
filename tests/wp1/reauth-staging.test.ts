@@ -125,7 +125,7 @@ describe('deciding who signed in (design 9.2, WP1.52, WP1.53)', () => {
     expect(decideReauth(doc, acct(9), pair('user-1\u0007'), true)).toEqual({ ok: true, decision: 'separate' })
   })
 
-  it('with no reliable subject to compare, the user\'s answer decides (Codex today: none is exposed)', () => {
+  it('with no reliable subject to compare, the user\'s answer decides (a Codex API key sign-in, or one whose ID token does not read)', () => {
     for (const doc of [staged(), staged(oneAccount({ subject: 'user-1' }))]) {
       expect(decideReauth(doc, acct(9), {}, true)).toEqual({ ok: true, decision: 'rebind' })
       expect(decideReauth(doc, acct(9), {}, false)).toEqual({ ok: true, decision: 'separate' })
@@ -1650,14 +1650,14 @@ async function withFiles() {
 }
 
 describe('a Codex sign-in names its account (CODEXID)', () => {
-  it.fails('a new account records who signed in: the person, the ChatGPT account and the email', async () => {
+  it('a new account records who signed in: the person, the ChatGPT account and the email', async () => {
     const { h } = await withFiles()
     const a = await addCodexAccount(h, 'A')
     expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), operationalState: 'ready' })
     expect(checkRegistryInvariants(h.doc())).toEqual([])
   })
 
-  it.fails('Sign in again as the same ChatGPT account keeps the account on its new sign-in', async () => {
+  it('Sign in again as the same ChatGPT account keeps the account on its new sign-in', async () => {
     const { h } = await withFiles()
     const a = await addCodexAccount(h, 'A')
     const oldRealm = realmIdOf(h, a)
@@ -1666,7 +1666,7 @@ describe('a Codex sign-in names its account (CODEXID)', () => {
     expect(findAccount(h.doc(), a)).toMatchObject(recorded(P1))
   })
 
-  it.fails('Sign in again as another ChatGPT account (another person, or the same person in another ChatGPT account) is a separate account: this one keeps its own sign-in', async () => {
+  it('Sign in again as another ChatGPT account (another person, or the same person in another ChatGPT account) is a separate account: this one keeps its own sign-in', async () => {
     for (const other of [P2, P1_TEAM]) {
       const { f, h } = await withFiles()
       const a = await addCodexAccount(h, 'A')
@@ -1683,7 +1683,7 @@ describe('a Codex sign-in names its account (CODEXID)', () => {
     }
   })
 
-  it.fails('Sign in again as a ChatGPT account another account here already is: refused, removed, nothing changed', async () => {
+  it('Sign in again as a ChatGPT account another account here already is: refused, removed, nothing changed', async () => {
     const { f, h } = await withFiles()
     const a = await addCodexAccount(h, 'A')
     f.next.as = P2
@@ -1700,7 +1700,7 @@ describe('a Codex sign-in names its account (CODEXID)', () => {
     await expect(addCodexAccount(h, 'C')).rejects.toThrow(/complete: subject-conflict/)
   })
 
-  it.fails('a lapsed sign-in signed in again in its own folder as another ChatGPT account is held until it is confirmed', async () => {
+  it('a lapsed sign-in signed in again in its own folder as another ChatGPT account is held until it is confirmed', async () => {
     const { f, h } = await withFiles()
     const a = await addCodexAccount(h, 'A')
     expect(await h.service.logout({ accountId: a })).toEqual({ ok: true, state: 'signed-out' })
@@ -1713,7 +1713,7 @@ describe('a Codex sign-in names its account (CODEXID)', () => {
     expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P2), operationalState: 'ready' })
   })
 
-  it.fails('the same lapsed sign-in signed in again as the same ChatGPT account is not held', async () => {
+  it('the same lapsed sign-in signed in again as the same ChatGPT account is not held', async () => {
     const { h } = await withFiles()
     const a = await addCodexAccount(h, 'A')
     expect(await h.service.logout({ accountId: a })).toEqual({ ok: true, state: 'signed-out' })
@@ -1721,7 +1721,7 @@ describe('a Codex sign-in names its account (CODEXID)', () => {
     expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), operationalState: 'ready' })
   })
 
-  it.fails('two accounts an earlier build set up on one ChatGPT sign-in: the first checked records it, the second is held (WP1.45: one sign-in is never two accounts)', async () => {
+  it('two accounts an earlier build set up on one ChatGPT sign-in: the first checked records it, the second is held (WP1.45: one sign-in is never two accounts)', async () => {
     const { f, h } = await withFiles()
     f.next.readable = false
     const a = await addCodexAccount(h, 'A')

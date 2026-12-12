@@ -3,7 +3,10 @@
 // executable setup proved, re-verified before EVERY run and never resolved a
 // second time -- under the allowlisted environment with CODEX_HOME set to the
 // realm, and is judged only by `codex login status` and exit codes. auth.json
-// is never opened.
+// is opened by one read alone, which the realm folders own (CODEXID,
+// 2.1.3-beta.37: realm-folders.ts readCodexSignInIdentity): once a status run
+// says a managed realm is signed in with ChatGPT, who its ID token names is
+// read, bounded, and carried in the result. Never a token.
 //
 // What this package does NOT own is injected: the realm RECORD behind an
 // opaque reference (the composition root looks it up in the registry, so the
@@ -46,6 +49,13 @@
 //   display-only, redacted per stream line by line, and a partial line left
 //   by a failed or cut-off run is dropped rather than shown.
 // - nothing throws: every odd port answer fails closed with a code.
+// - a result that says a managed realm is signed in with ChatGPT names who
+//   (providerSubject: the person; providerAuthorityId: the ChatGPT account;
+//   providerLabel: the email), when the identity read gives both ids within
+//   SIGN_IN_IDENTITY_MS; otherwise it names nobody, as before. An API key
+//   sign-in and the external home (another client's) are never read. The
+//   accounts service compares them as it compares any provider's
+//   (decideReauth, recordAuthCheck): no decision is made here.
 import path from 'node:path'
 import type { AuthMethod, AuthRealm, KnownAuthState, RealmOwnership, RealmUse } from '../../../shared/providers'
 import type {
@@ -61,7 +71,7 @@ import {
   createAppServerUsageClient, APP_SERVER_READ_DEADLINE_MS, APP_SERVER_INITIALIZE_TIMEOUT_MS, APP_SERVER_EXIT_GRACE_MS, APP_SERVER_MAX_LINE,
 } from './app-server-client'
 import type { AppServerVerdict } from './app-server-client'
-import type { CodexLoginVia } from './cli-contract'
+import type { CodexLoginVia, CodexSignInIdentity } from './cli-contract'
 import { codexCommandLine, codexShellEnv } from './cli-runner'
 import type { CodexCliOperation, CodexCommand, CodexRunOptions, CodexRunResult, CodexStdinWriter } from './cli-runner'
 import { codexCliEnv, codexLoginBrowserEnv, CODEX_LOGIN_BROWSER_PROVEN } from './cli-env'
@@ -115,10 +125,21 @@ export interface CodexAuthDeps {
    *  decides whether it is used). Absent: the lookup main registered at
    *  start (account-web/private-window-source.ts), else none. */
   loginBrowser?(): Promise<PrivateWindowProgram | null>
+  /** CODEXID (2.1.3-beta.37): who the ChatGPT sign-in in a managed realm's
+   *  home names (realm-folders.ts readCodexSignInIdentity), or null. Asked
+   *  under the realm's hold, right after a status run said signed in with
+   *  ChatGPT, and never waited for past SIGN_IN_IDENTITY_MS. Absent: none is
+   *  read (a test's folder tree reads none unless it gives its own). */
+  signInIdentity?(home: string): Promise<CodexSignInIdentity | null>
 }
 
 /** How long the browser sign-in waits for the lookup before it starts without it. */
 const LOGIN_BROWSER_LOOKUP_MS = 3_000
+/** How long a result waits for the identity read before it names nobody. */
+const SIGN_IN_IDENTITY_MS = 3_000
+/** The longest label the registry keeps whole (registry.ts LABEL_MAX): an
+ *  email longer than it would be cut, so it is no label. */
+const ACCOUNT_LABEL_MAX = 120
 
 /** The private-window command for this browser sign-in, or null: never
  *  throws, never waits past LOGIN_BROWSER_LOOKUP_MS. */
@@ -345,6 +366,28 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
       return out && typeof out === 'object' && !isRefusal(out) ? out : refuse('not-started')
     } catch {
       return refuse('not-started')
+    }
+  }
+
+  /** CODEXID (2.1.3-beta.37): who a realm's ChatGPT sign-in names, as a
+   *  result carries it, or nothing: only for a managed realm signed in with
+   *  ChatGPT, only both ids together (with the email as the label when the
+   *  registry keeps it whole), and never waiting past SIGN_IN_IDENTITY_MS.
+   *  Never throws; nothing read is logged. */
+  async function whoSignedIn(r: Ready, via: CodexLoginVia | undefined): Promise<Pick<AuthOperationResult, 'providerSubject' | 'providerAuthorityId' | 'providerLabel'>> {
+    if (via !== 'chatgpt' || r.ownership !== 'conductor-managed' || typeof deps.signInIdentity !== 'function') return {}
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const bound = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SIGN_IN_IDENTITY_MS) })
+      const who: unknown = await Promise.race([Promise.resolve().then(() => deps.signInIdentity!(r.home)), bound])
+      if (!who || typeof who !== 'object') return {}
+      const { subject, authority, email } = who as { subject?: unknown; authority?: unknown; email?: unknown }
+      if (typeof subject !== 'string' || typeof authority !== 'string') return {}
+      return { providerSubject: subject, providerAuthorityId: authority, ...(typeof email === 'string' && email.length <= ACCOUNT_LABEL_MAX ? { providerLabel: email } : {}) }
+    } catch {
+      return {}
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
     }
   }
 
@@ -643,7 +686,7 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
         try {
           const s = await readStatus(r, opts?.signal)
           if (s.state === 'error') return s
-          return s.state === 'signed-in' ? { ok: true, state: s.state, credential: credentialOf(s.via) } : { ok: true, state: s.state }
+          return s.state === 'signed-in' ? { ok: true, state: s.state, credential: credentialOf(s.via), ...await whoSignedIn(r, s.via) } : { ok: true, state: s.state }
         } finally {
           releaseAfterKills(r, release)
         }
@@ -719,7 +762,7 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
         try {
           if (!mayStart()) return refuse('not-started')
           const before = await readStatus(r, undefined, mayStart)
-          if (before.state === 'signed-in') return { ...refuse('already-signed-in'), state: 'signed-in', credential: credentialOf(before.via) }
+          if (before.state === 'signed-in') return { ...refuse('already-signed-in'), state: 'signed-in', credential: credentialOf(before.via), ...await whoSignedIn(r, before.via) }
           if (before.state !== 'signed-out') return refuse(before.code, before.message)
           if (!mayStart()) return refuse('not-started')
           // The sign-in guard: the private-window lookup for the browser
@@ -750,16 +793,16 @@ export function createCodexAuthOperations(deps: CodexAuthDeps): CodexAuthOperati
           else if (out.exitCode !== 0) failure = refuse('provider-refused')
           const after = await readStatus(r)
           if (!failure) {
-            if (after.state === 'signed-in' && after.via === spec.expect) return { ok: true, state: 'signed-in', credential: credentialOf(after.via) }
+            if (after.state === 'signed-in' && after.via === spec.expect) return { ok: true, state: 'signed-in', credential: credentialOf(after.via), ...await whoSignedIn(r, after.via) }
             // A check that could not run says why; one that ran and disagrees says so,
             // and when the realm is signed in, how (another kind of sign-in than
             // the one asked for is what the caller must record and compare).
             if (after.state === 'error') return refuse(after.code, after.message)
             return after.state === 'signed-in'
-              ? { ...refuse('not-confirmed'), state: 'signed-in', credential: credentialOf(after.via) }
+              ? { ...refuse('not-confirmed'), state: 'signed-in', credential: credentialOf(after.via), ...await whoSignedIn(r, after.via) }
               : { ...refuse('not-confirmed'), state: after.state }
           }
-          if (after.state === 'signed-in') return { ...failure, message: `${failure.message} ${SIGNED_IN_ANYWAY}`, state: 'signed-in', credential: credentialOf(after.via) }
+          if (after.state === 'signed-in') return { ...failure, message: `${failure.message} ${SIGNED_IN_ANYWAY}`, state: 'signed-in', credential: credentialOf(after.via), ...await whoSignedIn(r, after.via) }
           return after.state === 'signed-out' ? { ...failure, state: 'signed-out' } : failure
         } finally {
           display.stdout.discard()
