@@ -7,7 +7,9 @@
 //    It is a session-end row now.
 //  - H3: a launch that threw after its process was adopted left that process running with no
 //    exit handler and its session live. The run ends as `failed` (killed, its rows let go), then
-//    the session's end, then the throw goes on to the caller.
+//    the session's end, then the throw goes on to the caller. The one session end that does not
+//    wait for its process to be gone (H2): the tab is told (-1), the account backed up and the
+//    credentials synced at the kill, since the start failed and its tab is told now.
 //  - H2: a killed process whose exit was never reported never reached the session's end. At its
 //    grace the process table is asked: gone, the session ends (the tab told, the account backed
 //    up); still there, it is asked again, slowly and a bounded number of times, then one line
@@ -66,9 +68,14 @@ const h = vi.hoisted(() => {
       const io = (): void => { if (rec.failWith) throw Object.assign(new Error('broken pipe'), { code: rec.failWith }) }
       rec.handle = {
         pid: state.nextPid++, cols: 80, rows: 24, process: file,
-        // H3: the debug capture's listener is the one added after the adoption (the output route's came before it). H1: the
-        // output route's is the last statement of a launch before its adoption, after its claims.
-        onData: (cb: (d: string) => void) => { state.maybeThrow(dataCbs.length > 0 ? 'debug onData' : 'output onData'); dataCbs.push(cb); return { dispose() {} } },
+        // H3: the debug capture's listener, added after the adoption, known by what it calls (a launch may add another
+        // before it: the second provider's watch of a bundled console on Windows). H1: the first listener, the output
+        // route's, the last statement of a launch before its adoption, after its claims.
+        onData: (cb: (d: string) => void) => {
+          state.maybeThrow(String(cb).includes('isDebugModeEnabled') ? 'debug onData' : dataCbs.length === 0 ? 'output onData' : 'onData')
+          dataCbs.push(cb)
+          return { dispose() {} }
+        },
         onExit: (cb: (e: { exitCode: number }) => void) => { state.maybeThrow('onExit'); exitCbs.push(cb); return { dispose() {} } },
         write: io, resize: io, pause() {}, resume() {}, clear() {}, on() {}, kill() { state.fx(`kill ${file}`) },
         _agent: { inSocket: { on() {} } },
@@ -221,8 +228,9 @@ vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled:
 vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
 
 const { spawnPty, killPty, killAllPty, isSessionWritable, writePty, resizePty } = await import('../../../src/main/pty-manager')
-const { currentRun, endingRuns, session } = await import('../../../src/main/sessions/session-directory')
+const { currentRun, endingRuns, session, heldKeys } = await import('../../../src/main/sessions/session-directory')
 const { RELEASE_ROWS, RUN_KEYS } = await import('../../../src/main/sessions/release-table')
+const launchBindings = await import('../../../src/main/sessions/launch-bindings') as unknown as Record<string, unknown>
 const { isPtySessionLive } = await import('../../../src/main/session-registry')
 const { isSessionLiveOrStarting } = await import('../../../src/main/pty-manager')
 const { ptyDataChannel } = await import('../../../src/shared/ipc-channels')
@@ -250,7 +258,15 @@ beforeAll(() => {
   for (const pkg of real) {
     const own = pkg.id === DEFAULT_PROVIDER_ID
       ? { resolveBinary: () => ({ cmd: 'claude', args: [] }), buildSpawnCommand: () => ({ cmd: 'stand-in-shell', args: [], env: {} }), ingestSessionTelemetry: () => ({ stop() {} }) }
-      : {}
+      // The second provider's, as teardown-ledger-part-2.test.ts has them: its hook file and its command, nothing written.
+      : {
+        resolveBinary: () => ({ cmd: 'stand-in-agent', args: [] }),
+        prepareSessionHooks: (sessionId: string) => ({ hookFile: path.join(h.root, 'hooks', sessionId, 'hook.json'), dispose() {} }),
+        buildSpawnCommand: (o: Record<string, unknown>) => ({
+          cmd: 'stand-in-agent', args: [], env: { ...((o.realmLaunch as { env?: Record<string, string> } | undefined)?.env ?? {}) }, hooksInstalled: !!o[`${SECOND}Hooks`],
+        }),
+        ingestSessionTelemetry: () => ({ stop() {} }),
+      }
     const session = Object.assign(Object.create(Object.getPrototypeOf(pkg.session) as object), pkg.session, own)
     registerProviderPackage({ ...pkg, session, capabilities: { ...pkg.capabilities, 'session.launch': { state: 'supported' } } } as never)
   }
@@ -283,6 +299,19 @@ const KINDS = {
 type Kind = keyof typeof KINDS
 /** A legacy SSH tab (node-pty runs ssh). */
 const SSH = { username: 'dev', host: 'box.example.com', port: 2222, remotePath: '~' }
+const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
+/** An account lease the second provider's launch holds (its account is its lease). */
+const lease = () => ({ id: 1, accountId: 'acct-holes', providerId: SECOND, kind: 'session', ownerId: 'holes', released: false, releases: 0, release() { this.releases++ } })
+/** H1 and H3 on the other kinds of this computer's node-pty: legacy SSH (a Claude Code tab on another machine; it
+ *  holds no run key: no run of the logs is registered for it, and it writes no file, mints no token and captures no
+ *  account here) and the second provider's own tab (its gateway token its one key, with logging off). The tabs through
+ *  the session helper, here and on another machine: teardown-ledger-helpers.test.ts (RUN_KEYS_HELD, restartedAsTerminal,
+ *  throwsAfterAdoption). */
+const MORE = {
+  ssh: () => ({ ssh: SSH }),
+  second: () => ({ cwd: project, provider: SECOND, [`${SECOND}Launch`]: { lease: lease(), executable: path.join(h.root, 'bin', 'agent'), env: { PATH: '/usr/bin' }, sessionsDir: path.join(h.root, 'realm', 'sessions') } }),
+} as const
+type More = keyof typeof MORE
 async function start(id: string, kind: Kind = 'agent'): Promise<StandIn> {
   h.settings = { loggingEnabled: true }
   spawnPty(win, id, KINDS[kind]() as never)
@@ -415,9 +444,13 @@ describe('H4: a write or resize error ends the run through the release table', (
 
 describe('H3: a launch that throws after its process was adopted ends that process and the session', () => {
   /** The statements between the adoption and the exit point that can throw, by the tab kinds that reach each. */
-  const AT: Record<Kind, string[]> = {
+  const AT: Record<Kind | More, string[]> = {
     agent: ['onExit', 'noteLaunchProvider', 'guardSessionPty', 'updateSessionMeta', 'startWatchdog', 'bindLoggingRun', 'registerRun', 'debug onData', 'markPtySessionAlive'],
     terminal: ['onExit', 'guardSessionPty', 'updateSessionMeta', 'bindLoggingRun', 'debug onData', 'markPtySessionAlive'],
+    // Legacy SSH: no launch provider here, its Watchdog arms later, in its flow, and no run of the logs is registered.
+    ssh: ['onExit', 'guardSessionPty', 'updateSessionMeta', 'bindLoggingRun', 'debug onData', 'markPtySessionAlive'],
+    // The second provider's tab: its own log binder (off here), not the transcript binder's run.
+    second: ['onExit', 'noteLaunchProvider', 'guardSessionPty', 'updateSessionMeta', 'startWatchdog', 'bindLoggingRun', 'debug onData', 'markPtySessionAlive'],
   }
   const RUN_END = RELEASE_ROWS.filter((r) => ['kill-head', 'kill', 'cleanup', 'kill-tail'].includes(r.block)).map((r) => `row ${r.row}`)
   const SESSION_END = RELEASE_ROWS.filter((r) => ['session-end', 'session-end-tail'].includes(r.block)).map((r) => `row ${r.row}`)
@@ -425,15 +458,17 @@ describe('H3: a launch that throws after its process was adopted ends that proce
   /** The session's end as walked: its rows, the cleanup rows again at T3's place, its tail rows. */
   const T5 = [...rowsOf('session-end'), ...rowsOf('cleanup'), ...rowsOf('session-end-tail')]
 
-  for (const kind of Object.keys(KINDS) as Kind[]) {
+  for (const kind of [...Object.keys(KINDS), ...Object.keys(MORE)] as Array<Kind | More>) {
     for (const at of AT[kind]) {
       it(`${kind}, a throw at ${at}: killed, its run's end and the session's end walked once, nothing live, the error to the caller`, () => {
         const id = sid(`h3-${kind}-${at.replace(/\s/g, '-')}`)
         h.settings = { loggingEnabled: true }
         h.throwAt = at
         const from = h.journal.length
-        expect(() => spawnPty(win, id, KINDS[kind]() as never), 'the error reaches the caller').toThrow(`injected at ${at}`)
+        const options = kind in KINDS ? KINDS[kind as Kind]() : MORE[kind as More]()
+        expect(() => spawnPty(win, id, options as never), 'the error reaches the caller').toThrow(`injected at ${at}`)
         h.throwAt = null
+        if (at === 'onExit') expect(session(id), 'no exit can be heard: nothing of it is kept, at once').toBeUndefined()
         const seen = h.journal.slice(from)
         const run = h.runs[h.runs.length - 1]
         expect(seen.filter((l) => l.startsWith('fx kill ')), 'the process is killed, once').toHaveLength(1)
@@ -449,7 +484,9 @@ describe('H3: a launch that throws after its process was adopted ends that proce
         run.exit(0)
         expect(h.journal.slice(later).filter((l) => SESSION_END.includes(l)), 'no second session end').toEqual([])
         expect(h.sent.filter(([ch]) => ch === `pty:exit:${id}`), 'still told once').toHaveLength(1)
-        if (at !== 'onExit') expect(session(id), 'nothing of it is kept after its exit').toBeUndefined()
+        // Its record goes at its exit; with a throw at the exit listener's own registration no exit can be heard, so the
+        // session's end lets go of the run at once (process-gone.ts sessionEndedBeforeExit) and the record is gone already.
+        expect(session(id), 'nothing of it is kept after its exit').toBeUndefined()
       })
     }
   }
@@ -627,6 +664,60 @@ describe('H1: an older run whose process is gone lets go of the keys still its o
     // clears it too). The doors (a served token, files kept for an update) are asked by both and shut here.
     expect(atKey, 'the same calls, in the same order').toEqual(atEnd.map((l) => (l === 'fx clearClaudeAccount' ? 'fx forgetClaudeAccountCapture' : l)))
     expect(atEnd, 'and every key is let go of').toHaveLength(9)
+  })
+
+  it('legacy SSH: a Claude Code tab holds no run key, so a Restart to an agent tab and its old exit leave the new run\'s keys', async () => {
+    const id = sid('h1-ssh')
+    h.settings = { loggingEnabled: true }
+    spawnPty(win, id, MORE.ssh() as never)
+    const old = h.runs[h.runs.length - 1]
+    expect(heldKeys(id), 'no key: nothing of a run is acquired here for it').toEqual([])
+    killPty(id, { reason: 'restart' })
+    await start(id)
+    const keys = heldKeys(id)
+    expect(keys.length, 'the agent run\'s keys').toBeGreaterThan(0)
+    const from = h.journal.length
+    old.exit(0)
+    expect(keyed(from), 'nothing let go of').toEqual([])
+    expect(heldKeys(id), 'the new run\'s keys stay').toEqual(keys)
+    expect(exitsOf(id), 'still stale: the tab is told nothing').toEqual([])
+  })
+
+  const holdsToken = (id: string): boolean => (launchBindings[`holds${SECOND[0].toUpperCase()}${SECOND.slice(1)}GatewayToken`] as (sid: string) => boolean)(id)
+  const startSecond = async (id: string): Promise<StandIn> => {
+    h.settings = { loggingEnabled: true }
+    spawnPty(win, id, MORE.second() as never)
+    await started(id)
+    return h.runs[h.runs.length - 1]
+  }
+
+  it('the second provider\'s tab Restarted as a terminal, its old exit stale: its one key, the gateway token, goes', async () => {
+    const id = sid('h1-second')
+    const old = await startSecond(id)
+    expect(holdsToken(id), 'its launch minted the session\'s token').toBe(true)
+    expect(heldKeys(id), 'its one key').toEqual(['gatewayToken'])
+    killPty(id, { reason: 'restart' })
+    await start(id, 'terminal')
+    const from = h.journal.length
+    old.exit(0)
+    // (The kill's own rows let go of the token first, as before; the key's release is one call more, a token already gone.)
+    expect(keyed(from), 'the token\'s release, through its port').toEqual(['fx gatewayUnregister'])
+    expect(holdsToken(id), 'no token record').toBe(false)
+    expect(heldKeys(id), 'no key left').toEqual([])
+    expect(exitsOf(id), 'still stale: the tab is told nothing').toEqual([])
+  })
+
+  it('the second provider\'s tab Restarted as itself, its old exit stale: the newer run\'s token stays', async () => {
+    const id = sid('h1-second-again')
+    const old = await startSecond(id)
+    killPty(id, { reason: 'restart' })
+    await startSecond(id)
+    expect(holdsToken(id), 'the newer launch minted its own').toBe(true)
+    const from = h.journal.length
+    old.exit(0)
+    expect(keyed(from), 'nothing let go of').toEqual([])
+    expect(holdsToken(id), 'the newer run\'s token stays').toBe(true)
+    expect(heldKeys(id), 'the newer run\'s key').toEqual(['gatewayToken'])
   })
 
   it('a Restart to another kind keeps what is not a key: a pinned vision target, a pending name, a review used, a canvas link', async () => {

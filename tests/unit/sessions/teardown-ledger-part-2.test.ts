@@ -834,7 +834,8 @@ async function drive(kind: Kind, kindNo: number, ending: Ending): Promise<void> 
     case 'P4.1':
     case 'P4.1x': {
       // P3.1: a Restart, the old exit after the new process. P4.1: a Switch account, the spawn straight through (no renderer
-      // kill, no T1). P4.1x: the same Switch, to another kind (the Claude Code tab becomes a terminal): hole H1.
+      // kill, no T1). P4.1x: the same Switch, to another kind (the Claude Code tab becomes a terminal): the old run's stale
+      // exit lets go of the keys still its own (H1, closed by S2.6), and leaves the rest as after the respawn.
       if (ending === 'P3.1') ipcKill(id, 'restart')
       const nextKind = ending === 'P4.1x' ? kinds()[0] : kind
       if (ending === 'P4.1x') { spawnPty(win, id, nextKind.options() as never); await started(id) } else await kind.start(id)
@@ -1058,7 +1059,7 @@ function endAll(): void {
 
 /** The kind-by-ending cells this file does not drive, each with why (the matrix the guard prints). */
 const NOT_DRIVEN: Array<{ kinds: (k: Kind) => boolean; ending: Ending; why: string }> = [
-  { kinds: (k) => k.name !== 'Claude Code', ending: 'P4.1x', why: 'the Switch to another kind is driven from the Claude Code tab, whose account capture the next kind does not take again (hole H1); any other kind\'s Switch is P4.1' },
+  { kinds: (k) => k.name !== 'Claude Code', ending: 'P4.1x', why: 'the Switch to another kind is driven from the Claude Code tab, the kind whose run holds the keys the terminal it becomes does not take again (S2.6 H1 lets go of them at the old exit); any other kind\'s Switch is P4.1, and holes.test.ts drives a Restart to another kind for the second provider\'s tab and legacy SSH, and the helpers file for the helper kinds' },
   { kinds: (k) => !!k.second, ending: 'P4.2', why: 'its account is its lease, not a profile: no profile refresh parks it' },
   { kinds: (k) => !!k.ssh, ending: 'P4.2', why: 'a profile refresh parks only a launch on this computer (pty-manager.ts deferSpawnUntil is called in the local branch alone)' },
 ]

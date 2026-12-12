@@ -57,6 +57,8 @@ const h = vi.hoisted(() => {
     tabCalls: [] as string[],
     otherChildren: [] as string[],
     marks: new Map<string, boolean>(),
+    /** S2.6 H3: the tab whose mark as live throws (the last statement of a start after its adoption), or null. */
+    throwAlive: null as string | null,
     gateway: null as unknown,
     nextPid: 7_000_001,
     byPid: new Map<number, StandIn>(),
@@ -198,7 +200,7 @@ vi.mock('../../../src/main/session-registry', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/main/session-registry')>()
   return {
     ...real,
-    markPtySessionAlive: (id: string) => { h.marks.set(id, true); return real.markPtySessionAlive(id) },
+    markPtySessionAlive: (id: string) => { if (h.throwAlive === id) throw new Error('injected at markPtySessionAlive'); h.marks.set(id, true); return real.markPtySessionAlive(id) },
     markPtySessionGone: (id: string) => { h.marks.set(id, false); return real.markPtySessionGone(id) },
   }
 })
@@ -215,6 +217,7 @@ const pm = await import('../../../src/main/pty-manager')
 const { spawnPty, killAllPty, gracefulExitAllPty, beginSpawnPreparation, writePty, endAgentRunsInFolder, isSessionWritable, isSessionLiveOrStarting, getActivePtySessionIds } = pm
 const { isPtySessionLive } = await import('../../../src/main/session-registry')
 const { sessionStoresForTest, sessionRunForTest, SESSION_STORE_NAMES } = await import('../../../src/main/sessions/launch-bindings')
+const { heldKeys } = await import('../../../src/main/sessions/session-directory')
 type Fact = keyof typeof SESSION_STORE_NAMES
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { SessionHelperManager, setSessionHelper } = await import('../../../src/main/session-helper/manager')
@@ -708,11 +711,62 @@ interface Hole { id: string; row: string; why: string }
 const HOLES: Hole[] = []
 const holesSeen = new Set<string>()
 
+/** S2.6 H1: the run keys a start of each kind holds (session-directory.ts; a launch through the helper on this computer
+ *  is a launch here, and takes the same keys as one through node-pty). */
+const RUN_KEYS_HELD: Record<string, string[]> = {
+  'helper-here terminal': [],
+  'helper-here Claude Code': ['accountCapture', 'accountWatch', 'launchFiles', 'gatewayToken'],
+  'helper-here second provider': ['gatewayToken'],
+  'remote Claude Code': [], 'remote second provider': [], 'remote terminal': [],
+}
+
+/** S2.6 H1 through the helper on this computer: an agent tab Restarted as a terminal (another kind, which takes none of
+ *  its keys again). The old run's exit, after the terminal's start, lets go of the keys still its own. */
+async function restartedAsTerminal(kind: Kind): Promise<void> {
+  const id = sid(1, 'H1')
+  const run = await kind.start(id)
+  expect(heldKeys(id), 'its keys').toEqual(RUN_KEYS_HELD[kind.name])
+  ipcKill(id, 'restart')
+  const terminal = hereKinds()[0]
+  savedTab(id)
+  const next = terminal.again(id, (o) => { spawnPty(win, id, o as never) })
+  run.exit()
+  await until(() => run.exits() > 0, `${id}'s old exit`)
+  await next.landed()
+  expect(heldKeys(id), 'the old run\'s keys are let go of; the terminal takes none').toEqual([])
+  expect(h.sent.filter(([ch]) => ch === `pty:exit:${id}`), 'a stale exit tells the tab nothing').toEqual([])
+}
+
+/** S2.6 H3 through the helper: a start that throws after its process was adopted (here at its last statement, its mark
+ *  as live) ends that process and the session (pty-manager.ts failAdoptedRun, the same catch as a node-pty start's:
+ *  holes.test.ts drives every statement there). The error reaches the caller; the tab is told once; nothing of the
+ *  session stays live, and its holder's session ends. */
+async function throwsAfterAdoption(kind: Kind, k: number): Promise<void> {
+  const id = sid(k, 'H3')
+  if (kind.family === 'here') savedTab(id)
+  else newHolder(id)
+  h.throwAlive = id
+  try {
+    expect(() => spawnPty(win, id, kind.options() as never), 'the error reaches the caller').toThrow('injected at markPtySessionAlive')
+  } finally { h.throwAlive = null }
+  expect(isSessionLiveOrStarting(id), 'main holds no run and no start of it').toBe(false)
+  expect(isPtySessionLive(id), 'the session is not live').toBe(false)
+  expect(h.sent.filter(([ch]) => ch === `pty:exit:${id}`).map(([, d]) => d), 'the tab is told once').toEqual([-1])
+  expect(heldKeys(id), 'no key').toEqual([])
+  await until(() => { const r = kind.fam.read(id); return !r.live && !r.endings && !r.sessionEndings }, `${id}'s holder to end`)
+  expect(h.sent.filter(([ch]) => ch === `pty:exit:${id}`), 'still told once').toHaveLength(1)
+}
+
 async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
   const id = sid(k, ending)
   h.tabCalls.length = 0
   const profiled = ending === 'P4.2'
   let run = await kind.start(id, { profiled })
+  // S2.6 H1: the run keys each kind holds (RUN_KEYS_HELD). A tab on another machine holds none: its start breaks out of
+  // the SSH branch (pty-manager.ts sshBranch) before a launch here acquires any; what its run holds is the helper's
+  // own, let go of by its ending (forgetRemoteHelperTab), the cells below.
+  const keysHeld = heldKeys(id)
+  expect(keysHeld, `${kind.name}: its run keys`).toEqual(RUN_KEYS_HELD[kind.name])
   let before = snap(id, run.keys, kind.fam)
   for (const f of [...kind.holds, ...(profiled ? kind.profiledHolds ?? [] : [])]) expect(before[f], `${kind.name} holds ${f} before ${ending}`).toBe(true)
   const at = (fired: Point[], o: Partial<At> = {}): At => ({ fired: new Set(fired), close: false, t1: false, ...o })
@@ -765,6 +819,7 @@ async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
         expect(stale[f], `${kind.name} ${ending} stale: ${f} reads as after the respawn`).toBe(respawned[f])
       }
       expect(exitSent(), `${kind.name} ${ending}: a stale exit tells the tab nothing`).toEqual([])
+      expect(heldKeys(id), `${kind.name} ${ending} stale: S2.6 H1, the respawn's keys stay`).toEqual(keysHeld)
       // Its own timer now: the launch line is written and its hold let go, as the respawn goes on.
       launchLine.release()
       // A Switch has no renderer kill: no T1 (a start on another machine resets its own per-start marks, promptsSeen,
@@ -1009,6 +1064,8 @@ describe('the session helper on this computer: the real manager', () => {
     expect(h.otherChildren).toEqual([])
   })
   cellsFor(hereKinds(), 0)
+  for (const kind of hereKinds()) it(`S2.6 H3: ${kind.name}, a throw after its adoption ends its process and the session`, () => throwsAfterAdoption(kind, 0))
+  for (const kind of hereKinds().slice(1)) it(`S2.6 H1: ${kind.name} Restarted as a terminal: its old exit lets go of its keys`, () => restartedAsTerminal(kind), 20_000)
 })
 
 describe('the session helper on another machine: the remote helper\'s marks', () => {
@@ -1024,6 +1081,7 @@ describe('the session helper on another machine: the remote helper\'s marks', ()
     expect(h.otherChildren).toEqual([])
   })
   cellsFor(remoteKinds(), 10)
+  for (const kind of remoteKinds()) it(`S2.6 H3: ${kind.name}, a throw after its adoption ends its process and the session`, () => throwsAfterAdoption(kind, 10))
 })
 
 describe('a helper tab re-attaches to the session kept for it (plan 2.5)', () => {
