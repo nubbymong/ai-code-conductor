@@ -8,7 +8,7 @@
  * is reverted. It also pins that the retired `enableCodexReview` is NOT copied.
  */
 import React from 'react'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 
@@ -36,6 +36,8 @@ vi.mock('../../../src/renderer/utils/resumePicker', () => ({
 import { useLaunchConfig, buildLaunchSession } from '../../../src/renderer/hooks/useLaunchConfig'
 import { useConfigAccountsStore, _resetConfigAccountsStoreForTest } from '../../../src/renderer/stores/configAccountsStore'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
+import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
+import { composeRendererProviders } from '../../../src/renderer/providers'
 
 function launchWith(config: any): any {
   let captured: any = null
@@ -157,5 +159,52 @@ describe('useLaunchConfig: a fresh start takes the account the config last ran o
     expect(buildLaunchSession(Z as any, { sessionId: 'kept1' })!.providerAccountId).toBe(ACCT_A)
     useProviderAccountsStore.setState({ snapshot: { accounts: [active(ACCT_A), { ...active(ACCT_B), lifecycle: 'archived' }], revision: 2 } as never })
     expect(buildLaunchSession(Z as any)!.providerAccountId).toBe(ACCT_A)
+  })
+})
+
+// Review round 1, MAJOR 2: after Don't open no tab runs on a machine, so
+// nothing had read the added machines when the first fresh start of a config
+// there was built: the record had no place to be read against, and the start
+// named the config's own account (which main then wrote over the record).
+// The record asks for the machines once it names one, so the start finds it.
+describe('useLaunchConfig: a fresh start on a machine finds its record with no tab open there (MAJOR 2)', () => {
+  const DID = '0123456789abcdef0123456789abcdef'
+  const ACCT_A = 'acct-0123456789abcdef'
+  const ACCT_B = 'acct-fedcba9876543210'
+  const M = {
+    id: 'cfgM', label: 'm', workingDirectory: '~/work', color: '#fff', sessionType: 'ssh' as const, provider: 'codex' as const, providerAccountId: ACCT_A,
+    sshConfig: { host: 'rocky.lan', port: 22, username: 'dev', detachable: true },
+  }
+  const active = (id: string) => ({ id, providerId: 'codex', lifecycle: 'active', operationalState: 'ready', external: false })
+  const api = window.electronAPI as unknown as Record<string, unknown>
+  const accountsBefore = api.accounts
+  const machinesBefore = api.machines
+  beforeEach(() => {
+    composeRendererProviders()
+    _resetConfigAccountsStoreForTest()
+    useHostAccountsStore.setState({ machines: [], loaded: false })
+    useProviderAccountsStore.setState({ snapshot: { accounts: [active(ACCT_A), active(ACCT_B)], revision: 1 } as never })
+    api.accounts = {
+      ...(accountsBefore as object),
+      configAccounts: vi.fn(async () => [{ configId: 'cfgM', providerId: 'codex', accountId: ACCT_B, machineId: DID }]),
+      onConfigAccountsChanged: vi.fn(() => () => {}),
+    }
+    api.machines = {
+      remote: {
+        state: vi.fn(async () => ({ available: true, switchOn: false, machines: [{ did: DID, name: 'Rocky', label: 'Rocky', target: 'dev@rocky.lan:22' }], candidates: [] })),
+        accounts: vi.fn(async () => ({ machines: [] })),
+      },
+    }
+  })
+  afterEach(() => {
+    api.accounts = accountsBefore
+    api.machines = machinesBefore
+    useHostAccountsStore.setState({ machines: [], loaded: false })
+  })
+
+  it('the record is hydrated at start, the machines are read for it, and the start takes the recorded account', async () => {
+    await useConfigAccountsStore.getState().hydrate()
+    await vi.waitFor(() => expect(useHostAccountsStore.getState().loaded).toBe(true))
+    expect(buildLaunchSession(M as any)!.providerAccountId).toBe(ACCT_B)
   })
 })

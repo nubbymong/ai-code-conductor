@@ -7,7 +7,10 @@
 //  - Only well-formed entries are kept; a preload without the members (an
 //    older build) answers as no record.
 //  - forgetConfigAccount drops the config's entries here at once and asks
-//    main; it never throws.
+//    main; a push main sent before it took the forget does not bring them
+//    back; it never throws.
+//  - A record that names a machine asks for the added machines once, so a
+//    fresh start of a config there finds its place after Don't open too.
 //  - lastAccountFor: the entry for the config at its place (This computer,
 //    or the added machine its target is) and its provider, while that
 //    account can start a session there now.
@@ -16,10 +19,14 @@ import type { ConfigAccountEntry } from '../../../src/shared/account-types'
 import type { AccountsSnapshot } from '../../../src/shared/providers/accounts-view'
 import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import {
-  useConfigAccountsStore, forgetConfigAccount, lastAccountForNow, _resetConfigAccountsStoreForTest,
+  useConfigAccountsStore, forgetConfigAccount, lastAccountFieldsNow, _resetConfigAccountsStoreForTest,
 } from '../../../src/renderer/stores/configAccountsStore'
 import { lastAccountFor, lastAccountFields, configMachineId, type ConfigAccountContext } from '../../../src/renderer/utils/configAccount'
 import { useAccountProfilesStore } from '../../../src/renderer/stores/accountProfilesStore'
+import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
+import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
+import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
+import { composeRendererProviders } from '../../../src/renderer/providers'
 
 const [PROFILES, REGISTRY] = PROVIDER_IDS
 const DID = '0123456789abcdef0123456789abcdef'
@@ -29,12 +36,16 @@ const entry = (over: Partial<ConfigAccountEntry> = {}): ConfigAccountEntry => ({
 
 const api = window.electronAPI as unknown as Record<string, unknown>
 const before = api.accounts
+const machinesBefore = api.machines
 let pushTo: ((list: ConfigAccountEntry[]) => void) | null
-afterEach(() => { api.accounts = before })
+afterEach(() => { api.accounts = before; api.machines = machinesBefore })
 beforeEach(() => {
   _resetConfigAccountsStoreForTest()
   pushTo = null
 })
+composeRendererProviders()
+/** The switch (Settings: remote sessions through the session helper). */
+const switchTo = (on: boolean) => useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, remoteSessionsThroughHelper: on } })
 
 function bridge(over: Record<string, unknown> = {}): Record<string, ReturnType<typeof vi.fn>> {
   const b = {
@@ -100,6 +111,23 @@ describe('forgetConfigAccount', () => {
     expect(useConfigAccountsStore.getState().entries).toEqual([entry({ configId: 'cfgY' })])
   })
 
+  // Review round 1, NIT 2: a push main sent before it took the forget (from
+  // a launch, say) must not bring the dropped entry back; once the forget has
+  // answered, main's pushes are taken whole again.
+  it('a push sent before main took the forget does not bring the entry back', async () => {
+    let answer: (v: boolean) => void = () => {}
+    bridge({ forgetConfigAccount: vi.fn(() => new Promise<boolean>((r) => { answer = r })) })
+    await useConfigAccountsStore.getState().hydrate()
+    const forgot = forgetConfigAccount('cfgX', PROFILES)
+    expect(useConfigAccountsStore.getState().entries).toEqual([])
+    pushTo!([entry(), entry({ configId: 'cfgY' })])
+    expect(useConfigAccountsStore.getState().entries).toEqual([entry({ configId: 'cfgY' })])
+    answer(true)
+    await forgot
+    pushTo!([entry({ accountId: 'profile-a' })])
+    expect(useConfigAccountsStore.getState().entries).toEqual([entry({ accountId: 'profile-a' })])
+  })
+
   it('never throws: no bridge, or one that fails, answers false', async () => {
     api.accounts = undefined
     await expect(forgetConfigAccount('cfgX')).resolves.toBe(false)
@@ -153,6 +181,13 @@ describe('lastAccountFor', () => {
     expect(lastAccountFor(cfg, ctx({ entries, snapshot: snapshot([account(ACCT_A, { external: true })]) }))).toBeUndefined()
   })
 
+  it('on a machine, only while a start there goes through the session helper (viaHelper)', () => {
+    const entries = [entry(), entry({ machineId: DID, accountId: 'profile-a' })]
+    expect(lastAccountFor(remote, ctx({ entries, viaHelper: () => true }))).toBe('profile-a')
+    expect(lastAccountFor(remote, ctx({ entries, viaHelper: () => false }))).toBeUndefined()
+    expect(lastAccountFor(local, ctx({ entries, viaHelper: () => false }))).toBe('profile-b')
+  })
+
   it('lastAccountFields names it in the field its provider starts on', () => {
     expect(lastAccountFields(local, ctx({ entries: [entry()] }))).toEqual({ profileId: 'profile-b' })
     expect(lastAccountFields({ ...local, provider: REGISTRY }, ctx({ entries: [entry({ providerId: REGISTRY, accountId: ACCT_B })] }))).toEqual({ providerAccountId: ACCT_B })
@@ -170,12 +205,66 @@ describe('lastAccountFor', () => {
   })
 })
 
-describe('lastAccountForNow', () => {
+describe('lastAccountFieldsNow', () => {
   it('reads the stores as they stand', () => {
     useAccountProfilesStore.setState({ profiles: [{ id: 'profile-b', name: 'B', accountEmail: '', active: true, createdAt: 1 }] as never })
     useConfigAccountsStore.getState().receive([entry()])
-    expect(lastAccountForNow({ id: 'cfgX' })).toBe('profile-b')
+    expect(lastAccountFieldsNow({ id: 'cfgX' })).toEqual({ profileId: 'profile-b' })
     useConfigAccountsStore.getState().dropConfig('cfgX')
-    expect(lastAccountForNow({ id: 'cfgX' })).toBeUndefined()
+    expect(lastAccountFieldsNow({ id: 'cfgX' })).toEqual({})
+  })
+})
+
+// Review round 1, MAJOR 2: nothing else reads the added machines at start-up
+// when no tab runs on one (after Don't open), so a record that names a
+// machine asks for them, once; a fresh start of a config there then finds
+// its place.
+describe('a record that names a machine', () => {
+  const view = { did: DID, name: 'Rocky', label: 'Rocky', target: 'dev@rocky.lan:22' }
+  const remote = { id: 'cfgX', sessionType: 'ssh' as const, sshConfig: { host: 'rocky.lan', port: 22, username: 'dev' } }
+  let state: ReturnType<typeof vi.fn>
+  beforeEach(() => {
+    useHostAccountsStore.setState({ machines: [], loaded: false })
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-a', name: 'A', accountEmail: '', active: true, createdAt: 1 }] as never })
+    switchTo(true)
+    state = vi.fn(async () => ({ available: true, switchOn: true, machines: [view], candidates: [] }))
+    api.machines = { remote: { state, accounts: vi.fn(async () => ({ machines: [] })) } }
+  })
+  afterEach(() => { switchTo(false); useHostAccountsStore.setState({ machines: [], loaded: false }) })
+
+  it('asks for the added machines once, and a start there then finds its record', async () => {
+    bridge({ configAccounts: vi.fn(async () => [entry({ machineId: DID, accountId: 'profile-a' })]) })
+    expect(lastAccountFieldsNow(remote), 'no machines read yet: no place').toEqual({})
+    await useConfigAccountsStore.getState().hydrate()
+    await vi.waitFor(() => expect(useHostAccountsStore.getState().loaded).toBe(true))
+    expect(lastAccountFieldsNow(remote)).toEqual({ profileId: 'profile-a' })
+    pushTo!([entry({ machineId: DID, accountId: 'profile-a' })])
+    expect(state).toHaveBeenCalledTimes(1)
+  })
+
+  it('a record with no machine asks for none', async () => {
+    bridge()
+    await useConfigAccountsStore.getState().hydrate()
+    pushTo!([entry()])
+    expect(state).not.toHaveBeenCalled()
+  })
+
+  // Review round 1, NIT 3: on the usual SSH path the machine's own sign-in
+  // runs the tab, so a machine's record is read only while a start there goes
+  // through the session helper: the switch on, or a provider that runs there
+  // through the helper only.
+  it('is read only while a start there goes through the session helper', () => {
+    useHostAccountsStore.setState({ machines: [view as never], loaded: true })
+    useProviderAccountsStore.setState({ snapshot: null })
+    useConfigAccountsStore.getState().receive([
+      entry({ machineId: DID, accountId: 'profile-a' }),
+      entry({ machineId: DID, providerId: REGISTRY, accountId: ACCT_A }),
+      entry({ accountId: 'profile-a' }),
+    ])
+    expect(lastAccountFieldsNow(remote)).toEqual({ profileId: 'profile-a' })
+    switchTo(false)
+    expect(lastAccountFieldsNow(remote), 'the usual SSH path').toEqual({})
+    expect(lastAccountFieldsNow({ id: 'cfgX' }), 'This computer reads its own as before').toEqual({ profileId: 'profile-a' })
+    expect(lastAccountFieldsNow({ ...remote, provider: REGISTRY }), 'a provider through the helper only').toEqual({ providerAccountId: ACCT_A })
   })
 })

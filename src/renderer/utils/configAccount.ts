@@ -38,6 +38,12 @@ export interface ConfigAccountContext {
   /** The provider whose accounts are the app's own profiles; every other
    *  provider's are registry accounts. The default provider's, unless said. */
   profileProvider?: ProviderId
+  /** Whether a fresh start of a config of `providerId` on an added machine
+   *  goes through the session helper now (the switch on, or a provider that
+   *  runs on other machines through the helper only). A machine's record is
+   *  read only then: on the usual SSH path the machine's own sign-in runs the
+   *  tab. Absent: it does. */
+  viaHelper?: (providerId: ProviderId) => boolean
 }
 
 /** Where a config starts: This computer (`{ machineId: undefined }`), the
@@ -57,7 +63,9 @@ export function configMachineId(config: Pick<ConfigForAccount, 'sessionType' | '
  * default, as before). A profile counts while it exists and is active; a
  * registry account while it is active and not blocked (on a machine: one the
  * machine's lists offer). While the registry's list has not arrived, its
- * account is returned as it is: main still checks it at the launch.
+ * account is returned as it is: main still checks it at the launch. On a
+ * machine, only while a start there goes through the session helper
+ * (`viaHelper`): the usual SSH path runs on the machine's own sign-in.
  */
 export function lastAccountFor(config: ConfigForAccount, ctx: ConfigAccountContext): string | undefined {
   return recordedAccount(config, ctx)?.accountId
@@ -76,6 +84,7 @@ function recordedAccount(config: ConfigForAccount, ctx: ConfigAccountContext): {
   const place = configMachineId(config, ctx.machines)
   if (!place) return undefined
   const providerId = config.provider ?? DEFAULT_PROVIDER_ID
+  if (place.machineId !== undefined && ctx.viaHelper && !ctx.viaHelper(providerId)) return undefined
   const entry = ctx.entries.find((e) => e.configId === config.id && e.providerId === providerId && e.machineId === place.machineId)
   if (!entry) return undefined
   const profileProvider = ctx.profileProvider ?? DEFAULT_PROVIDER_ID
