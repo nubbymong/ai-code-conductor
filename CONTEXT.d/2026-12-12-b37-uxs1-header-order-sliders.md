@@ -97,6 +97,10 @@ its own.
   Local against Local-Persistent on the wrong fact. Local: "an app update or a crash ends it". Local-Persistent:
   "it outlives an app update or a crash (a quit ends it), and a dropped link waits for Reconnect". A test pins
   both strings and that neither hover sets a quit as the difference.
+- Recheck: the Local-Persistent hover claimed the session outlives a crash, which is false for an agent
+  session (the helper ends it at a crash). It now claims only what holds for every kept tab: "held by the
+  session helper on this computer; a dropped link waits for Reconnect, and a quit ends it". A test pins that
+  it makes no survival claim.
 - The Feature Guide said the Local group "reads Local-Persistent"; what is drawn is the word Local with a link
   mark, in green, and Local-Persistent is the group's name and the first words of its hover. The Feature Guide now
   says that, and a test ties the sentence to what the header draws.

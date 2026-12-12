@@ -508,7 +508,7 @@ describe('the Local group (2.1.3-beta.37, UXS1)', () => {
     render(makeSession())
     act(() => { held.heldLinkWord({ sessionId: 's1', link: 'up', terminal: 1 }) })
     expect(pill()?.getAttribute('aria-label')).toBe('Local-Persistent')
-    expect(pill()?.getAttribute('title')).toBe('Local-Persistent: held by the session helper on this computer; it outlives an app update or a crash (a quit ends it), and a dropped link waits for Reconnect.')
+    expect(pill()?.getAttribute('title')).toBe('Local-Persistent: held by the session helper on this computer; a dropped link waits for Reconnect, and a quit ends it.')
     expect(kind()?.getAttribute('data-conn')).toBe('plocal')
     expect(kind()?.textContent).toBe('Local')
     expect(kind()?.querySelectorAll('svg')).toHaveLength(2)
@@ -523,19 +523,20 @@ describe('the Local group (2.1.3-beta.37, UXS1)', () => {
     expect(kind()?.getAttribute('data-conn')).toBe('local')
   })
 
-  it('the two hovers say what the helper really changes: it outlives an app update or a crash, and a quit ends the session in both states', () => {
+  it('the kept hover claims only what holds for every kept tab: a dropped link waits for Reconnect and a quit ends it, with no survival claim', () => {
     // SessionHelperManager.shutdown() ends every terminal through the helper at a
-    // normal quit, so a hover that sets "quitting ends it" against Local-Persistent
-    // would be false (review finding, round 1).
+    // normal quit (review finding, round 1), and an agent session is ended at a
+    // crash (session-helper/manager.ts), so the kept hover may not say it
+    // outlives a crash or an update (recheck finding).
     render(makeSession())
     const plain = pill()?.getAttribute('title') ?? ''
     expect(plain).toMatch(/app update or a crash ends it/)
     expect(plain, 'the plain hover must not claim a quit as the difference').not.toMatch(/quit/i)
     act(() => { held.heldLinkWord({ sessionId: 's1', link: 'up', terminal: 1 }) })
     const kept = pill()?.getAttribute('title') ?? ''
-    expect(kept).toMatch(/outlives an app update or a crash/)
-    expect(kept).toMatch(/\(a quit ends it\)/)
-    expect(kept, 'the kept hover must not say it survives a quit').not.toMatch(/(outlives|survives?|outlast\w*) (an? )?quit/i)
+    expect(kept).toMatch(/a dropped link waits for Reconnect/)
+    expect(kept).toMatch(/a quit ends it\.$/)
+    expect(kept, 'the kept hover must make no survival claim').not.toMatch(/outlives|survives?|outlast/i)
   })
 
   it('another tab kept does not make this one kept', () => {

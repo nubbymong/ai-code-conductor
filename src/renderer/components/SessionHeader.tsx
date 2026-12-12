@@ -382,12 +382,14 @@ function SshGroup({ session }: { session: Session }) {
 }
 
 /**
- * A local tab's group while the session helper on this computer holds it. What
- * the helper changes is an app update or a crash, which the session outlives
- * (it is taken over again); a normal quit ends it in both states
- * (SessionHelperManager.shutdown ends every terminal through the helper).
+ * A local tab's group while the session helper on this computer holds it. It
+ * says only what holds for every kept tab: what survives differs by kind (an
+ * agent session is ended at a crash, session-helper/manager.ts, and an app
+ * update keeps it for its tab only where that is wired), so no survival claim.
+ * A normal quit ends it (SessionHelperManager.shutdown ends every terminal
+ * through the helper).
  */
-const LOCAL_PERSISTENT_TITLE = 'Local-Persistent: held by the session helper on this computer; it outlives an app update or a crash (a quit ends it), and a dropped link waits for Reconnect.'
+const LOCAL_PERSISTENT_TITLE = 'Local-Persistent: held by the session helper on this computer; a dropped link waits for Reconnect, and a quit ends it.'
 /** A local tab's group otherwise. */
 const LOCAL_TITLE = 'Local session on this computer; an app update or a crash ends it.'
 
