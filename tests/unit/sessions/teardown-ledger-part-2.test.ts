@@ -1195,6 +1195,24 @@ describe('the take-over and kept starts (plan 2.5) on this computer', () => {
     checked.byState.add('served unseenServed')
   })
 
+  it('S2.6 H1: a run\'s key goes through the served-token door first: a served session\'s token is not a run\'s to let go of', () => {
+    h.mcpPort = 51235
+    h.settings = { ...WATCHED }
+    const id = sid(33, 'SD')
+    const hookFolder = path.join(h.root, 'kept-hooks', id)
+    fs.mkdirSync(hookFolder, { recursive: true })
+    expect(serveKeptLaunchUnseen({ sessionId: id, provider: SECOND as never, hookFolder, folder: project }, project)).toBe(true)
+    lb.releaseRunToken(id)
+    expect(gw().storesForTest(id).secrets, 'served (unseenServed): its token stays').toBe(true)
+    // The kill before a launch of the tab keeps it (keepServedToken): still not a run's.
+    expect(lb.keepServedToken(id)).toBe(true)
+    lb.releaseRunToken(id)
+    expect(gw().storesForTest(id).secrets, 'kept (servedTokens): its token stays').toBe(true)
+    // Its own door lets it go.
+    lb.unserveKeptLaunchUnseen(id)
+    expect(gw().storesForTest(id).secrets, 'unserved: gone').toBe(false)
+  })
+
   it('a session kept for an update keeps its three files through a sweep', async () => {
     vi.useFakeTimers()
     const [, claude] = kinds()
