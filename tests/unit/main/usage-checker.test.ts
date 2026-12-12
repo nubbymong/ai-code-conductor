@@ -401,3 +401,38 @@ describe('stop', () => {
     expect(r.starts).toHaveLength(1)
   })
 })
+
+// Owner, 12 Dec 2026: a Refresh is told as a check (noteCheck), and each
+// turn is told first (the throwaway expiry looks at the day there).
+describe('a read made outside the turns, and the turn hook', () => {
+  it('a Refresh told as a check: the account is not read again inside its interval; one refused waits for its sign-in', () => {
+    const r = rig(['a', 'b'])
+    r.checker.noteCheck('a', 'ok', T0)
+    expect(r.checker.dueAt('a')).toBe(T0 + IDLE_CHECK_INTERVAL_MS)
+    r.checker.noteCheck('b', 'refused', T0)
+    expect(r.checker.dueAt('b')).toBe(Infinity)
+    // Nothing went out: nothing counted.
+    r.checker.noteCheck('a', 'skipped', T0 + HOUR)
+    expect(r.checker.dueAt('a')).toBe(T0 + IDLE_CHECK_INTERVAL_MS)
+  })
+
+  it('each turn tells its hook before anything is checked; a hook that throws stops nothing', async () => {
+    const told: number[] = []
+    let throwIt = true
+    const starts: string[] = []
+    const checker = new UsageChecker({
+      candidates: () => ['a'],
+      lastReadingAt: () => null,
+      pausedUntil: () => null,
+      check: async (id) => { starts.push(id); return 'ok' },
+      turned: () => { told.push(starts.length); if (throwIt) { throwIt = false; throw new Error('boom') } },
+    })
+    checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(told).toEqual([0])
+    expect(starts).toEqual(['a'])
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
+    expect(told).toEqual([0, 1])
+    checker.stop()
+  })
+})

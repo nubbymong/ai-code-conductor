@@ -253,7 +253,10 @@ export function dashboardFieldsOf(raw: unknown): AccountDashboardFields | null {
     }
   } else if (o.throwawayUntil !== undefined) return null
   if (o.nameIsDefault === true) out.nameIsDefault = true
-  return out.throwaway || out.nameIsDefault ? out : null
+  // Owner, 12 Dec 2026: the day an expiry applied for (throwaway-expiry.ts);
+  // one that is not a calendar day is dropped, the rest kept.
+  if (isCalendarDay(o.throwawayExpiredOn)) out.throwawayExpiredOn = o.throwawayExpiredOn
+  return out.throwaway || out.nameIsDefault || out.throwawayExpiredOn ? out : null
 }
 
 /** account-dashboard.json: the three fields of each registry account that has
@@ -370,6 +373,16 @@ export function setRegistryThrowaway(accountId: string, mark: ThrowawayMark): { 
   if (!ok) return { ok: false, error: 'The change could not be saved. Try again.' }
   if (svc instanceof DashboardAccountsService) svc.dashboardChanged()
   return { ok: true }
+}
+
+/** A registry account's throwaway expiry applied for `day` (owner, 12 Dec
+ *  2026; throwaway-expiry.ts): the day kept beside its other fields, so the
+ *  user's Make active sticks. False when it could not be written. */
+export function markRegistryThrowawayExpired(accountId: string, day: string): boolean {
+  if (!isOpaqueId(accountId, 'account') || !isCalendarDay(day)) return false
+  const ok = registryDashboardFields().update(accountId, (prev) => ({ ...prev, throwawayExpiredOn: day }))
+  if (ok && service instanceof DashboardAccountsService) service.dashboardChanged()
+  return ok
 }
 
 /**

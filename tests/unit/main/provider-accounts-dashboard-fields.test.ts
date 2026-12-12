@@ -30,7 +30,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi
 
 import {
   DashboardAccountsService, RegistryDashboardFields, dashboardFieldsOf, setRegistryThrowaway,
-  _setAccountsServiceForTest, _setRegistryDashboardFieldsForTest,
+  _setAccountsServiceForTest, _setRegistryDashboardFieldsForTest, markRegistryThrowawayExpired,
 } from '../../../src/main/provider-accounts'
 import { AccountsService } from '../../../src/main/providers/core'
 import type { AccountsServiceDeps } from '../../../src/main/providers/core'
@@ -96,6 +96,11 @@ describe("a registry account's three fields, as they are kept", () => {
     expect(dashboardFieldsOf({ throwaway: true, throwawayUntil: '2026-02-31' })).toBeNull()
     expect(dashboardFieldsOf({ nameIsDefault: true, token: 'x' })).toEqual({ nameIsDefault: true })
     expect(dashboardFieldsOf({ throwaway: false })).toBeNull()
+    // Owner, 12 Dec 2026: the day a throwaway expiry applied for; a day no
+    // calendar has is dropped, the rest kept.
+    expect(dashboardFieldsOf({ throwaway: true, throwawayUntil: '2026-12-09', throwawayExpiredOn: '2026-12-09' })).toEqual({ throwaway: true, throwawayUntil: '2026-12-09', throwawayExpiredOn: '2026-12-09' })
+    expect(dashboardFieldsOf({ throwawayExpiredOn: '2026-12-09' })).toEqual({ throwawayExpiredOn: '2026-12-09' })
+    expect(dashboardFieldsOf({ throwaway: true, throwawayExpiredOn: '2026-02-31' })).toEqual({ throwaway: true })
   })
 
   it('are written to account-dashboard.json, read back by the next start, and an account the registry no longer lists goes', () => {
@@ -154,6 +159,19 @@ describe('the throwaway write for a registry account (accounts:set-throwaway)', 
 
   it('refuses while the accounts are not ready', () => {
     expect(setRegistryThrowaway(A1, { throwaway: true })).toMatchObject({ ok: false })
+  })
+
+  // Owner, 12 Dec 2026: the expiry keeps its day beside the other fields;
+  // a new day the user enters keeps it (a later day re-arms the rule).
+  it('the day an expiry applied for is kept, on the snapshot, and stays when the day is changed', () => {
+    const svc = service()
+    _setAccountsServiceForTest(svc)
+    expect(setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-09' })).toEqual({ ok: true })
+    expect(markRegistryThrowawayExpired(A1, '2026-12-09')).toBe(true)
+    expect(svc.snapshot().accounts.find((a) => a.id === A1)).toMatchObject({ throwawayUntil: '2026-12-09', throwawayExpiredOn: '2026-12-09' })
+    expect(setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-20' })).toEqual({ ok: true })
+    expect(fields.get(A1)).toEqual({ throwaway: true, throwawayUntil: '2026-12-20', throwawayExpiredOn: '2026-12-09' })
+    expect(markRegistryThrowawayExpired(A1, 'not-a-day')).toBe(false)
   })
 })
 

@@ -74,6 +74,9 @@ export interface UsageCheckerDeps {
   now?(): number
   setTimer?(fn: () => void, ms: number): unknown
   clearTimer?(timer: unknown): void
+  /** Told at each turn, before anything is checked (the throwaway expiry
+   *  looks at the day: throwaway-expiry.ts). A throw is ignored. */
+  turned?(): void
 }
 
 interface Attempt {
@@ -183,6 +186,7 @@ export class UsageChecker {
    */
   async turn(): Promise<void> {
     if (!this.started || this.running) return
+    try { this.deps.turned?.() } catch { /* a listener never stops a turn */ }
     const now = this.now()
     if (this.lastStartAt !== null && now - this.lastStartAt < CHECK_SPACING_MS) {
       this.schedule(this.lastStartAt + CHECK_SPACING_MS - now)

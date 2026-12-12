@@ -1497,6 +1497,13 @@ async function checkProviderOne(accountId: string): Promise<CheckOutcome> {
 }
 
 let checker: UsageChecker | null = null
+/** Told at each checker turn (main wires the throwaway expiry here). */
+let checkerTurnHook: (() => void) | null = null
+
+/** Main: what each background checker turn also does (null: nothing). */
+export function setUsageCheckerTurnHook(hook: (() => void) | null): void {
+  checkerTurnHook = hook
+}
 
 function checkerOf(): UsageChecker {
   if (!checker) {
@@ -1511,6 +1518,7 @@ function checkerOf(): UsageChecker {
       // Every Claude Code account reads from one host, and another
       // provider's from its own: each pause holds only its own accounts.
       pausedUntil: (id) => usageHostPauses.pausedUntil(isProviderEntry(id) ? PROVIDER_USAGE_HOST : USAGE_HOST),
+      turned: () => { checkerTurnHook?.() },
     })
   }
   return checker

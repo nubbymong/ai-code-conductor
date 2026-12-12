@@ -34,13 +34,15 @@ import {
 } from './canvas/ccc-ux-protocol'
 
 import { startStatuslineWatcher, setTranscriptPathSink, setStatuslineUsageSink, healGlobalStatusline } from './statusline-watcher'
-import { pruneRemovedAccountsUsage, recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, setUsageRepairBuild, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
+import { pruneRemovedAccountsUsage, recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, setUsageCheckerTurnHook, setUsageRepairBuild, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
+import { throwawayExpiryTurn, type ThrowawayExpiryDeps, type ThrowawayRegistryAccount } from './throwaway-expiry'
+import { localDay } from '../shared/account-types'
 import { readClaudeSignInProblem, readClaudeSignInProblems } from './account-auth-info'
 import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-settings'
 import { getProvider, providerMembers, tryGetProvider } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
-import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId } from './provider-accounts'
+import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired } from './provider-accounts'
 import { probeClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
 import { startClaudeProfileRead } from './login-env'
@@ -81,7 +83,7 @@ import { registerVisionHandlers } from './ipc/vision-handlers'
 import { registerConfigHandlers } from './ipc/config-handlers'
 import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers'
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
-import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
+import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId, updateProfilesStrict } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
 import { initTabLaunchAccounts, TAB_LAUNCH_ACCOUNTS_FILE } from './remote-helper/tab-launch-account'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
@@ -1470,6 +1472,25 @@ if (!gotTheLock) {
     // each account's first whole reading repairs its weekly history.
     setUsageRepairBuild(runningBuild())
     pruneRemovedAccountsUsage()
+    // Owner, 12 Dec 2026: a throwaway account becomes inactive on its day:
+    // at start (an account already past it, once), then at a checker turn
+    // once this computer's day has changed.
+    const throwawayDeps: ThrowawayExpiryDeps = {
+      today: () => localDay(Date.now()),
+      editProfiles: (edit) => updateProfilesStrict(edit),
+      registryAccounts: () => {
+        const snap = getAccountsService()?.snapshot()
+        return snap && snap.registry.mode === 'ready' ? (snap.accounts as readonly ThrowawayRegistryAccount[]) : null
+      },
+      setRegistryInactive: async (id) => {
+        const r = await getAccountsService()?.setLifecycle({ accountId: id, lifecycle: 'inactive' })
+        return !!r && r.ok === true
+      },
+      markRegistry: (id, day) => markRegistryThrowawayExpired(id, day),
+      log: (m) => logInfo(m),
+    }
+    setUsageCheckerTurnHook(() => { void throwawayExpiryTurn(throwawayDeps) })
+    void throwawayExpiryTurn(throwawayDeps)
     startAccountUsageChecker()
     startStatuslineWatcher(getWindow)
 
