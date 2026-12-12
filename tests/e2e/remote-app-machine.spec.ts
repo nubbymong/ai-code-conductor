@@ -1255,6 +1255,8 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     // E6 opened the machine's partner: the menu says so.
     await expect(menu.locator('[data-testid="partner-menu-machine"]')).toContainText('open')
     await expect(menu.locator('[data-testid="partner-menu-this-computer"]')).not.toContainText('open')
+    // Photographed beside the approved Command buttons v1 (the window is this suite's own size).
+    if (OUT) await menu.screenshot({ path: path.join(OUT, 'partner-menu.png') })
     await menu.locator('[data-testid="partner-menu-this-computer"]').click()
     await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
     const head = page.locator('[data-testid="partner-header"]:visible')
@@ -1269,6 +1271,9 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     // long; either form, its letters in either case.
     if (IS_WIN) await shows(page, here, new RegExp(`HERE:${escape(user)}:(${escape(appHome)}|${escape(fs.realpathSync.native(appHome))})\\\\?$`, 'mi'), 'E17-here')
     else await shows(page, here, `HERE:42:${user}:${fs.realpathSync(appHome)}`, 'E17-here')
+    // The header with this computer's partner in view, and the tool that is green while a partner is.
+    if (OUT) await head.screenshot({ path: path.join(OUT, 'partner-header-here.png') })
+    if (OUT) await page.locator('[data-testid="partner-toggle"]').screenshot({ path: path.join(OUT, 'partner-tool-in-view.png') })
     // Both stay open: each its own terminal, each switch's dot filled.
     await expect(page.locator(`[data-terminal-session="${partner}"]`)).toHaveCount(1)
     await expect(page.locator(`[data-terminal-session="${here}"]`)).toHaveCount(1)
@@ -1278,6 +1283,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await head.locator('[data-testid="partner-switch-machine"]').click()
     await expect(page.locator(`[data-terminal-session="${partner}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
     await expect(head.locator('[data-testid="partner-switch-machine"]')).toHaveAttribute('aria-pressed', 'true')
+    if (OUT) await head.screenshot({ path: path.join(OUT, 'partner-header-machine.png') })
     await head.locator('[data-testid="partner-switch-this-computer"]').click()
     await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
     // And back to the agent, both left open.
