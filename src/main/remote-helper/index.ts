@@ -105,7 +105,7 @@ export type { RemoteSignalDeps } from './signals'
 
 /** S2.6 H4 (plan 2.6): a helper tab's output reaches its tab while its terminal is its session's current run, the one
  *  answer every output site gives (isCurrent); before, each route asked its own `over`, which a write error never set. */
-const currentTerminal = (pty: IPty): boolean => isCurrent(processEndOf(pty)?.run)
+const currentTerminal = (terminal: Parameters<typeof processEndOf>[0]): boolean => isCurrent(processEndOf(terminal)?.run)
 
 export interface RemoteHelperDeps {
   platform: NodeJS.Platform
