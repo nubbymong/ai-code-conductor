@@ -793,6 +793,25 @@ describe('launch or attach: the account a tab\'s usage is filed under', () => {
     expect(tabLaunchRecord('tab-remote')).toBeUndefined()
   })
 
+  it('a kept session only let go of (its link stayed down) keeps its launch: the Restart\'s attach files under the launch\'s account', async () => {
+    answer = async () => usageOk({ buckets: BUCKETS })
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
+    noteHelperStart('tab-remote', 'launch', DID)
+    await settle()
+    // The link stayed down: the holder runs on there.
+    endHelperAccount('tab-remote', true)
+    expect(tabLaunchRecord('tab-remote')).toMatchObject({ machineId: DID, profileId: 'profile-work' })
+    // Restart attaches again; the machine's CLI signed in as home since.
+    setHelperAccount('tab-remote', { account: 'home@example.com' }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    expect(filesOnAgreement('tab-remote')).toBe(false)
+    landed = []
+    dispatchHelperStatus('tab-remote', frame(9))
+    await settle()
+    expect(landed).toEqual([['reading', 'profile-work', 2]])
+  })
+
   it('the tab\'s signals tell the start\'s kind with the machine, and only with one', () => {
     const told: unknown[][] = []
     const deps = { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {}, started: (...a: unknown[]) => { told.push(a) } }

@@ -29,7 +29,8 @@
  * tool streams it kept back. A status or an event whose `seq` this tab has
  * had already is not delivered twice.
  *
- * The tab's end (./session.ts RemoteDriver.ending, once its holder ended):
+ * The tab's end (./session.ts RemoteDriver.ending, once its holder ended, or
+ * once the tab let go of a session kept until it is ended, which runs on):
  * the app's hook state for the tab's id goes (`ended`), as a held session's
  * on this computer does, so a Restart, which reuses the tab's id, starts
  * with an empty Hooks feed and its overflow and lost-event notices armed.
@@ -74,8 +75,12 @@ export interface RemoteSignalDeps {
   started?(appPtyId: string, kind: 'launch' | 'attach', machineId: string): void
   /** The tab's session is over and its holder ended: its hook state goes
    *  (session-signals/hooks.ts endHelperHooks: its feed ring, and its overflow
-   *  and lost-event marks). Once per run, before a Restart's run starts. */
-  ended(appPtyId: string): void
+   *  and lost-event marks). Once per run, before a Restart's run starts.
+   *  `runsOn`: the tab only let go of a session kept until it is ended (its
+   *  link stayed down, or another connection took it), whose holder runs on
+   *  there and which a Restart attaches to again; absent or false: its
+   *  holder ended. */
+  ended(appPtyId: string, runsOn?: boolean): void
 }
 
 /** What of a launch its signals are routed by: its keep-lists, and the hook

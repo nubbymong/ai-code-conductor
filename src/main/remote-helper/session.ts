@@ -2589,8 +2589,10 @@ export class RemoteDriver implements HelperPtyDriver {
     // planning #489: an anchored hold's exec closes last, once the holder
     // ended and its folder went (closed sooner, the machine's logind could
     // end the holder before it dropped its record).
+    // A kept session only let go of runs on, and a Restart attaches to it
+    // again: the app is told so (the account its launch was on stays kept).
     const whole = done.catch(() => { /* ended either way */ })
-      .then(() => { try { this.o.signals?.ended(this.o.appPtyId) } catch { /* the app's own */ } })
+      .then(() => { try { this.o.signals?.ended(this.o.appPtyId, this.keepsRunning() && !this.keptGone) } catch { /* the app's own */ } })
       .then(() => (this.filesSent && !this.keepsRunning() ? this.removeFolder(sid) : undefined))
       .finally(() => this.closeAnchor())
     endings.set(sid, whole)

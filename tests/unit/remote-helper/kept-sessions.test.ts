@@ -80,6 +80,8 @@ function signals() {
   const events: Array<[string, HookEventFrame]> = []
   const served: Array<{ id: string; link: HelperToolLink }> = []
   const ended: string[] = []
+  /** Each end with whether its holder runs on (a kept session let go of). */
+  const endings: Array<[string, boolean]> = []
   const accounts: Array<[string, HostAccountRead]> = []
   const starts: Array<[string, string, string]> = []
   const deps: RemoteSignalDeps = {
@@ -87,11 +89,11 @@ function signals() {
     status: (id, line) => { status.push([id, line]) },
     event: (id, e) => { events.push([id, e]) },
     serve: (id, _p, link) => { served.push({ id, link }); return true },
-    ended: (id) => { ended.push(id) },
+    ended: (id, runsOn) => { ended.push(id); endings.push([id, runsOn === true]) },
     account: (id, read) => { accounts.push([id, read]) },
     started: (id, kind, machineId) => { starts.push([id, kind, machineId]) },
   }
-  return { deps, status, events, served, ended, accounts, starts }
+  return { deps, status, events, served, ended, endings, accounts, starts }
 }
 
 function plugIn(deps: RemoteSignalDeps, machine: RemoteMachineRecord = MACHINE): void {
@@ -373,9 +375,10 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     forgetRemoteHelperTab(id)
   })
 
-  it('a link that stays down past every try lets go of it: no term.end, even when the link is back for the end', async () => {
+  it('a link that stays down past every try lets go of it: no term.end, even when the link is back for the end; the app is told its holder runs on', async () => {
     const id = 'kept-lost'
     const holder = holderFor(id)
+    const s = signals()
     let bridges = 0
     const ssh2 = new FakeSsh({
       answer: (c) => {
@@ -389,7 +392,7 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
       bridgeCut: () => { bridges++; return bridges >= 2 && bridges <= 4 ? { code: 255 } : undefined },
     })
     const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh2, spec, kind: 'until-ended', log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh2, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
     let exit: number | null = null
     let shown = ''
     let shownAtExit = ''
@@ -406,6 +409,9 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     await new Promise((r) => setTimeout(r, 100))
     expect(holder.endsAsked).toBe(0)
     expect(holder.ended).toBe(false)
+    // The account its launch was on stays kept for the Restart's attach.
+    await until('the tab\'s end told', () => s.endings.length > 0)
+    expect(s.endings).toEqual([[id, true]])
   })
 
   // Fix round 2: an attach again that finds no holder (the bridge's exit 3)
@@ -415,6 +421,7 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
   it('an attach again that finds no holder says the session is over, never that it runs on there', async () => {
     const id = 'kept-gone'
     const holder = holderFor(id)
+    const s = signals()
     let bridges = 0
     const ssh2 = new FakeSsh({
       answer: (c) => {
@@ -426,7 +433,7 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
       bridge: () => (++bridges === 1 ? holder.connect() : null),
     })
     const spec = remoteLaunchSpec(MACHINE, { program: MACHINE.claudePath!, args: [], env: {} }, {}, '~', 100, 30)
-    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh2, spec, kind: 'until-ended', log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh2, spec, kind: 'until-ended', signals: s.deps, log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
     let exit: number | null = null
     let shown = ''
     let shownAtExit = ''
@@ -440,6 +447,9 @@ describe('an SSH Persistent tab through the session helper, kept until it is end
     expect(shownAtExit).not.toContain('The session runs on there')
     expect(bridges).toBeGreaterThanOrEqual(2)
     expect(holder.endsAsked).toBe(0)
+    // Over on the machine: its launch is not kept.
+    await until('the tab\'s end told', () => s.endings.length > 0)
+    expect(s.endings).toEqual([[id, false]])
   })
 
   // Fix round 2: --continue only for a marked tab that has a conversation of

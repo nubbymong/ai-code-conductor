@@ -95,8 +95,9 @@ const remoteSignals: RemoteSignalDeps = {
   started: (appPtyId, kind, machineId) => noteHelperStart(appPtyId, kind, machineId),
   // The tab's run is over: its hook state goes, as a held session's does
   // (session-helper/app-wiring.ts), so a Restart's feed starts empty; and its
-  // account and usage source.
-  ended: (appPtyId) => { endHelperHooks(appPtyId); endHelperAccount(appPtyId) },
+  // account and usage source (the account its launch was on stays kept while
+  // its holder runs on, for a Restart's attach).
+  ended: (appPtyId, runsOn) => { endHelperHooks(appPtyId); endHelperAccount(appPtyId, runsOn === true) },
 }
 
 /** How long main waits on each door: an Add uploads a file of a few MB and
