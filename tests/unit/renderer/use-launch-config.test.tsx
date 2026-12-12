@@ -33,7 +33,9 @@ vi.mock('../../../src/renderer/utils/resumePicker', () => ({
   markSessionForResumePicker: vi.fn(),
 }))
 
-import { useLaunchConfig } from '../../../src/renderer/hooks/useLaunchConfig'
+import { useLaunchConfig, buildLaunchSession } from '../../../src/renderer/hooks/useLaunchConfig'
+import { useConfigAccountsStore, _resetConfigAccountsStoreForTest } from '../../../src/renderer/stores/configAccountsStore'
+import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
 
 function launchWith(config: any): any {
   let captured: any = null
@@ -125,5 +127,35 @@ describe('useLaunchConfig SSH persistence fields (items 1/3)', () => {
     const session = launchWith({ ...sshBase })
     expect(session.sshConfig.detachable).toBeUndefined()
     expect(session.sshConfig.remoteOs).toBeUndefined()
+  })
+})
+
+// 2.1.3-beta.37 (crash recovery, phase 2), R4: a Codex config switched to
+// another account starts on it next time. Its record (main's config accounts
+// record; the renderer's copy in stores/configAccountsStore.ts) names the
+// account it last ran on, and a fresh start takes that before the config's
+// own; a reattach keeps the account its session has.
+describe('useLaunchConfig: a fresh start takes the account the config last ran on (R4)', () => {
+  const ACCT_A = 'acct-0123456789abcdef'
+  const ACCT_B = 'acct-fedcba9876543210'
+  const Z = { id: 'cfgZ', label: 'z', workingDirectory: 'C:\\proj', color: '#fff', sessionType: 'local' as const, provider: 'codex' as const, providerAccountId: ACCT_A }
+  const active = (id: string) => ({ id, providerId: 'codex', lifecycle: 'active', operationalState: 'ready', external: false })
+  beforeEach(() => {
+    _resetConfigAccountsStoreForTest()
+    useProviderAccountsStore.setState({ snapshot: { accounts: [active(ACCT_A), active(ACCT_B)], revision: 1 } as never })
+  })
+
+  it('a switched Codex config starts on its new account', () => {
+    expect(buildLaunchSession(Z as any)!.providerAccountId).toBe(ACCT_A)
+    useConfigAccountsStore.getState().receive([{ configId: 'cfgZ', providerId: 'codex', accountId: ACCT_B }])
+    expect(buildLaunchSession(Z as any)!.providerAccountId).toBe(ACCT_B)
+    expect(buildLaunchSession(Z as any)!.profileId).toBeUndefined()
+  })
+
+  it('a reattach keeps its own; an account archived since is not taken', () => {
+    useConfigAccountsStore.getState().receive([{ configId: 'cfgZ', providerId: 'codex', accountId: ACCT_B }])
+    expect(buildLaunchSession(Z as any, { sessionId: 'kept1' })!.providerAccountId).toBe(ACCT_A)
+    useProviderAccountsStore.setState({ snapshot: { accounts: [active(ACCT_A), { ...active(ACCT_B), lifecycle: 'archived' }], revision: 2 } as never })
+    expect(buildLaunchSession(Z as any)!.providerAccountId).toBe(ACCT_A)
   })
 })

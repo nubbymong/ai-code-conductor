@@ -8,6 +8,8 @@ import { isClaudeOff, CLAUDE_OFF_LAUNCH_REASON } from '../lib/claudeOff'
 import { providerOffMessage, providerNotSetUpMessage, refusedTabText } from '../../shared/providers'
 import { isOneAtATimeBlocked, alreadyRunningCopy } from '../../shared/multi-spawn-rule'
 import { codexPreference } from '../onboarding/provider-choice'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+import { lastAccountForNow } from '../stores/configAccountsStore'
 
 /** What the launch rule reads of a config. */
 export type LaunchGateConfig = Pick<TerminalConfig, 'provider' | 'shellOnly'>
@@ -200,6 +202,13 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
   // launch-all included): a Codex config never spawns while Codex is off,
   // nor a Claude one while Claude Code is off.
   if (isConfigLaunchBlocked(config)) return null
+  // 2.1.3-beta.37 (crash recovery, phase 2): a fresh start takes the account
+  // the config last ran on at its place (its own record, config-accounts.ts),
+  // while that account can still start a session; else the config's own, as
+  // before. A reattach (a reused id) keeps the account its session has.
+  const recorded = opts?.sessionId ? undefined : lastAccountForNow(config)
+  const recordedProfile = recorded && (config.provider ?? DEFAULT_PROVIDER_ID) === DEFAULT_PROVIDER_ID ? recorded : undefined
+  const recordedRegistry = recorded && !recordedProfile ? recorded : undefined
   const session: Session = {
     id: opts?.sessionId ?? generateId(),
     configId: config.id,
@@ -247,12 +256,12 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
     // P3.12: a Codex config carries its own opt-out (codexOptions).
     loggingEnabled: config.provider === 'codex' ? config.codexOptions?.loggingEnabled : config.claudeOptions?.loggingEnabled,
     provider: config.provider,
-    profileId: config.profileId,
+    profileId: recordedProfile ?? config.profileId,
     codexOptions: config.codexOptions,
     // WP2: the account a Codex session runs under rides from the config to
     // the spawn (TerminalView sends it as `providerAccountId`). Codex only:
     // main refuses the field on any other provider's spawn.
-    providerAccountId: config.provider === 'codex' ? config.providerAccountId : undefined,
+    providerAccountId: config.provider === 'codex' ? (recordedRegistry ?? config.providerAccountId) : undefined,
     githubIntegration: config.githubIntegration,
   }
   // SSH Persistent (Phase 3): a reattach spawns with reconnect set. TerminalView

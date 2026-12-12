@@ -7,13 +7,20 @@
 // reads them through this one accessor, typed from the shared types, and
 // treats a bridge without them (an older preload, a test) as "nothing kept".
 import type {
-  AccountUsageHistory, SessionAccountEntry, SetThrowawayRequest, SetThrowawayResult,
+  AccountUsageHistory, ConfigAccountEntry, ForgetConfigAccountRequest, SessionAccountEntry, SetThrowawayRequest, SetThrowawayResult,
 } from '../../../shared/account-types'
 
 export interface AccountsBridge {
   usageHistory: () => Promise<AccountUsageHistory[]>
   setThrowaway: (req: SetThrowawayRequest) => Promise<SetThrowawayResult>
   sessions: () => Promise<SessionAccountEntry[]>
+  /** 2.1.3-beta.37: each saved config's record of the account it last ran
+   *  on. Optional: an older preload has none, and answers as none. */
+  configAccounts?: () => Promise<ConfigAccountEntry[]>
+  /** Let a config's record go (the config dialog's edit of its account). */
+  forgetConfigAccount?: (req: ForgetConfigAccountRequest) => Promise<boolean>
+  /** The record after each change; returns the way to stop. */
+  onConfigAccountsChanged?: (cb: (list: ConfigAccountEntry[]) => void) => () => void
 }
 
 /** The bridge's accounts channels, or null when this preload has none. */
@@ -21,4 +28,16 @@ export function accountsBridge(): AccountsBridge | null {
   const api = (window as unknown as { electronAPI?: { accounts?: Partial<AccountsBridge> } }).electronAPI?.accounts
   if (!api || typeof api.usageHistory !== 'function' || typeof api.setThrowaway !== 'function' || typeof api.sessions !== 'function') return null
   return api as AccountsBridge
+}
+
+/** 2.1.3-beta.37: the config accounts record's members of the bridge, each
+ *  present only when this preload has it (none at all: an empty object). */
+export function configAccountsBridge(): Pick<AccountsBridge, 'configAccounts' | 'forgetConfigAccount' | 'onConfigAccountsChanged'> {
+  const api = (window as unknown as { electronAPI?: { accounts?: Partial<AccountsBridge> } }).electronAPI?.accounts
+  if (!api) return {}
+  return {
+    ...(typeof api.configAccounts === 'function' ? { configAccounts: api.configAccounts } : {}),
+    ...(typeof api.forgetConfigAccount === 'function' ? { forgetConfigAccount: api.forgetConfigAccount } : {}),
+    ...(typeof api.onConfigAccountsChanged === 'function' ? { onConfigAccountsChanged: api.onConfigAccountsChanged } : {}),
+  }
 }
