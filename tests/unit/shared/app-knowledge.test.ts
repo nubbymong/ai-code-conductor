@@ -4318,3 +4318,31 @@ describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
     expect(body('statusline')).toContain('the warning says newer than tested beside it')
   })
 })
+
+// 2.1.3-beta.36 (lane SVS), Sentinel beside Services: the account each
+// assistant is checked on is its own, and a row that could not be checked
+// can still carry a count.
+describe('Sentinel: its account and its counts (2.1.3-beta.36)', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+
+  it('Ask Conductor\'s choice is Ask Conductor\'s alone: no surface says Sentinel follows it', () => {
+    expect(body('ask-conductor')).toContain('turning one of them off never changes what it is set to. While both are on')
+    const surfaces = [
+      ...APP_KNOWLEDGE_SECTIONS.map((x) => x.body),
+      ...TIPS_LIBRARY.flatMap((x) => Object.values(x.variants).map((v) => v.body)),
+      ...trainingSteps.map((x) => JSON.stringify(x)),
+    ].join('\n')
+    expect(surfaces).not.toMatch(/Sentinel's analysis follows/)
+    expect(surfaces).not.toMatch(/Sentinel follows (the same choice|it)/)
+  })
+
+  it('a row that says not checked can still carry a count and a mark, and says why', () => {
+    expect(body('sentinel')).toContain('A row that says not checked can still carry a count and a mark: a finding that reaches your setup')
+    expect(body('sentinel')).toContain('stays listed and counted when a later check could not run, so it keeps its colour.')
+  })
+
+  it('the Sentinel tip names the title bar as well as Settings', () => {
+    const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.sentinel')!.variants.primary
+    expect(tip.focusHint).toBe('Title bar -- Sentinel; Settings > General -- under Sentinel')
+  })
+})

@@ -1021,7 +1021,7 @@ export const TIPS_LIBRARY: Tip[] = [
         body: '**Sentinel** checks a new version of the assistants you use, Claude Code, Codex or both, for changes that could affect your setup; nothing changes on its own.\n\nIt is **off by default**, because each assistant is checked on its own account and spends that assistant\'s usage. Turn it on in **Settings > General**, under **Sentinel**, which takes effect after a restart; each assistant has an **Account** there, **Auto** by default. At start it analyses only a version newer than the newest one it has checked.\n\nPress **Sentinel** in the title bar to open it beside Services: one row for each assistant, with its result.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
-        focusHint: 'Settings > General -- under Sentinel',
+        focusHint: 'Title bar -- Sentinel; Settings > General -- under Sentinel',
       },
     },
   },

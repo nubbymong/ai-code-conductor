@@ -1,6 +1,6 @@
 import { useSettingsStore } from '../stores/settingsStore'
 import { usesClaude, usesCodex, type ProviderChoiceView } from '../onboarding/provider-choice'
-import { sentinelAnalysisProvider, type AskConductorProvider } from '../../shared/ask-conductor-provider'
+import { askConductorProviderFor, type AskConductorProvider } from '../../shared/ask-conductor-provider'
 
 /**
  * Whether Ask Conductor can open, and on which assistant. Kept apart from
@@ -11,9 +11,8 @@ import { sentinelAnalysisProvider, type AskConductorProvider } from '../../share
  * Ask runs on the assistant that is on; with Claude Code and Codex both on, on
  * the one Settings, General, "Ask Conductor runs on" names, Claude Code by
  * default (owner decision 2026-09-27, OD27 M4, option B; WP2 PR 4, P4.3).
- * That is the one reading of the saved choice Sentinel's analysis follows too
- * (shared/ask-conductor-provider.ts), and turning a provider off never
- * rewrites it. Ask cannot open only while neither is on. Deliberately free of
+ * That is the one reading of the saved choice (shared/ask-conductor-provider.ts;
+ * Sentinel does not follow it), and turning a provider off never rewrites it. Ask cannot open only while neither is on. Deliberately free of
  * the launch hooks, so the launcher never imports the resume picker.
  */
 
@@ -27,7 +26,7 @@ export const ASK_CLAUDE_OFF = 'Ask Conductor runs on Claude Code or Codex, and b
 /** The assistant Ask Conductor starts on now: the one that is on; with both
  *  on, the saved choice. Null while neither is on. */
 export function askConductorProviderNow(settings: AskProviderView = useSettingsStore.getState().settings): AskConductorProvider | null {
-  return sentinelAnalysisProvider(usesClaude(settings), usesCodex(settings), settings)
+  return askConductorProviderFor(usesClaude(settings), usesCodex(settings), settings)
 }
 
 /** True while both assistants are on: the only time there is a choice, so
