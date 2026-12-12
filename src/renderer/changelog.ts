@@ -77,6 +77,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'A session whose input or output breaks (a broken pipe or an I/O error) is now ended and cleaned up, instead of left running with nothing able to reach it.' },
       { type: 'fix', description: 'A session\'s effort level is now forgotten when the session ends mid-turn, so it can no longer carry over to the next session in the same tab.' },
       { type: 'fix', description: 'A session\'s canvas capture timing is now released when the session ends.' },
+      { type: 'fix', description: 'On Windows the app no longer waits for good at start, with no window, when the registry does not answer (an antivirus scan, for one): each registry call now has a time limit. When the registry still does not answer where your data is, the app says so and closes, and never shows first-run setup in its place.' },
     ],
   },
   {
