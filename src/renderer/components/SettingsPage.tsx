@@ -1433,6 +1433,7 @@ function FontSizeTab({ settings, save }: {
               step={0.05}
               value={typography.globalScale}
               onCommit={(v) => setGlobal({ globalScale: v })}
+              ariaLabel="Size"
               onDraft={setGlobalDraft}
               format={asPercent}
               className="w-32"
@@ -1480,6 +1481,7 @@ function FontSizeTab({ settings, save }: {
                   step={0.05}
                   value={scale}
                   onCommit={(v) => setRegion(r.key, { scale: v })}
+                  ariaLabel={`${r.label} size`}
                   format={asPercent}
                   className="w-28"
                   labelClassName="text-sm text-subtext0 tabular-nums w-10"
@@ -1513,6 +1515,7 @@ function FontSizeTab({ settings, save }: {
           <div className="flex items-center gap-3">
             <SettingsRange
               min={11}
+              ariaLabel="Font Size"
               max={20}
               value={terminal.fontSize}
               onCommit={(v) => {
@@ -1529,6 +1532,7 @@ function FontSizeTab({ settings, save }: {
           <div className="flex items-center gap-3">
             <SettingsRange
               min={10}
+              ariaLabel="Line Height"
               max={16}
               value={Math.round(terminal.lineHeight * 10)}
               onCommit={(v) => save({ terminal: { ...terminal, lineHeight: Math.round(v) / 10 } })}

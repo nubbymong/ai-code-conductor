@@ -131,6 +131,12 @@ describe('Settings, Font & Size: the size sliders commit once on release', () =>
     expect(labelOf(lineHeight())).toBe('1.2')
   })
 
+  it('every range has an accessible name (the page draws seven)', () => {
+    expect(ranges().map((r) => r.getAttribute('aria-label'))).toEqual([
+      'Size', 'Status bars size', 'Sidebar size', 'Session header + tabs size', 'Panels size', 'Font Size', 'Line Height',
+    ])
+  })
+
   it('the global Size: a drag of five steps writes the settings once and rescales the app once, on release', () => {
     const rootBefore = document.documentElement.style.fontSize
     drag(globalSize(), [1.05, 1.1, 1.15, 1.2, 1.25], 'none')
