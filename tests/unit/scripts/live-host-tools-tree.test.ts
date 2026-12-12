@@ -14,11 +14,14 @@
  * The product's own walk counts a child only when it was made at or after
  * its parent (helper/src/start.rs made_under, `parent_made <= child_made`).
  *
- * The fixture's ids, parent ids and names are that run's reading
- * (std-cmd-kept-tree in its windows-host-readings.json). The reading keeps no
- * creation times: the ones here are in the order the run implies (vctip.exe
- * started during the cargo build, minutes before the live file started the
- * helper), not read from the run.
+ * The fixture's ids, parent ids and names for 7288, 2092, 8124 and 6260 are
+ * that run's reading (std-cmd-kept-tree in its windows-host-readings.json).
+ * Row 3416 (sshd-session.exe, parent 900) is not in it: the reading gives
+ * 3416 only as 7288's parent id, so that row's name and its parent are added
+ * for context (no case's answer holds it). The reading keeps no creation times: the
+ * ones here are in the order the run implies (vctip.exe started during the
+ * cargo build, minutes before the live file started the helper), not read
+ * from the run.
  *
  * Red before lane HOSTKILL step 2: treeOf was the parent-id walk (step 1
  * moved it to TS as the PowerShell ran it), so every case below whose
@@ -245,6 +248,23 @@ describe('the live file ends a tree only as readTree walked it', () => {
     expect(live).toContain('expect(ended.status, ended.err).toBe(0)\n')
   })
 
+  // Review of lane HOSTKILL, finding 2: killTree's re-check holds an id to the
+  // walk it is given, and E12 makes two walks (the holder's family, then
+  // `fresh`). Had the holder ended between them and its id passed to a new
+  // process, the second walk's root would be that process, and it would be
+  // ended while E12 still passed (the holder gone, nothing left).
+  it('E12 checks that the second read\'s root is the process the first read found, before it ends anything', () => {
+    const found = live.indexOf('const found = family.find((p) => p.pid === victim)\n')
+    const same = live.search(/expect\(doomed\[0\]\?\.created, [^\n]*\)\.toBe\(found!\.created\)\n/)
+    expect(found).toBeGreaterThan(-1)
+    expect(same).toBeGreaterThan(-1)
+    expect(live.indexOf('const doomed = TOOLS.readTree(fresh.out, victim)\n')).toBeLessThan(found)
+    expect(found).toBeLessThan(same)
+    expect(same).toBeLessThan(live.indexOf('const killed = onHost(account(\'administrator\'), TOOLS.killTree(doomed))\n'))
+    // The first read must have given the root a creation time, or the compare says nothing.
+    expect(live).toMatch(/expect\(found\?\.created, [^\n]*\)\.toBeTruthy\(\)\n/)
+  })
+
   // Run 49022983150 (windows-arm64, job 150788788943): the restart check's
   // cliUnder still called readTree with no root ("a process id is a positive
   // whole number, not undefined"). Every live file is read here, not one.
@@ -284,5 +304,27 @@ describe('the live file waits for nothing with no limit (lane HOSTKILL step 3)',
     expect(live.match(/within\([\w!.]+\.pty\.(?:ended|end\(\)), TAB_END_MS, /g)).toHaveLength(4)
     expect(live).toContain('const TAB_END_MS = 60_000\n')
     expect(live).toContain('reject(new Error(`timed out after ${ms / 1000} s waiting for ${what}`)), ms)')
+  })
+
+  // Review of lane HOSTKILL, finding 1: before the lane an End that never
+  // settled in the kept round's cleanup hung until vitest's 300 s test limit
+  // and failed the round; a limit that only noted it made the round pass. A
+  // late End is noted always, and fails the round when the round itself
+  // passed; over the round's own failure it is only noted (it would hide it).
+  // The throw comes last, after the cleanup's own lines ran.
+  it('a late End in the kept round\'s cleanup fails the round that passed, and is only noted over one that failed', () => {
+    const at = (s: string): number => live.indexOf(s)
+    expect(live).not.toMatch(/\.catch\(\(e: Error\) => note\(/)
+    expect(at('let roundOk = false\n')).toBeGreaterThan(-1)
+    expect(at('let endLate: Error | undefined\n')).toBeGreaterThan(-1)
+    expect(live).toMatch(/\n {4}ran\('E12', r\.name\)\n {4}roundOk = true\n {2}\} finally \{\n/)
+    expect(live).toMatch(/try \{ await within\(second\.pty\.end\(\), TAB_END_MS, [^\n]*\) \} catch \(e\) \{ endLate = e as Error \}\n/)
+    const tail = live.slice(at('roundOk = true\n'))
+    const throws = tail.indexOf('if (roundOk) throw endLate\n')
+    expect(throws).toBeGreaterThan(-1)
+    expect(tail.indexOf('note(`${id}-end-in-cleanup`, endLate.message)\n')).toBeGreaterThan(-1)
+    expect(tail.indexOf('note(`${id}-end-in-cleanup`, endLate.message)\n')).toBeLessThan(throws)
+    expect(tail.indexOf('inUse = 0\n')).toBeLessThan(throws)
+    expect(tail.indexOf('fs.writeFileSync(path.join(OUT, `${id}.txt`)')).toBeLessThan(throws)
   })
 })

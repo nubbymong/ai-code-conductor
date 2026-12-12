@@ -651,6 +651,8 @@ async function keptTabOn(r: Round): Promise<void> {
   inUse = 1
   const first = watch(new RemoteHelperPty({ appPtyId: id, machine: m, installId: r.machines.installId(), runner, spec: plan.spec, plan, log, kind: 'until-ended' }))
   let second: Tab | undefined
+  // Set as the try's last line: the finally throws a late End only after a round that passed.
+  let roundOk = false
   try {
     await until(`${id}'s banner`, () => first.text().includes('FAKE-CLI READY'))
     first.pty.write('before\r')
@@ -712,6 +714,13 @@ async function keptTabOn(r: Round): Promise<void> {
     const fresh = onHost(account('administrator'), TOOLS.tree(victim))
     expect(fresh.status, fresh.err).toBe(0)
     const doomed = TOOLS.readTree(fresh.out, victim)
+    // The root of this second walk must be the process the first one found:
+    // killTree's re-check holds an id to the walk it is given, so a holder
+    // that ended between the two reads, its id passed to a new process, would
+    // otherwise be ended here as the holder (and E12 would still pass).
+    const found = family.find((p) => p.pid === victim)
+    expect(found?.created, `the first read gave process ${victim} no creation time: ${JSON.stringify(found ?? null)}`).toBeTruthy()
+    expect(doomed[0]?.created, `the second read's root ${victim} is not the process the first read found (its id was taken by another one?): ${JSON.stringify(doomed[0] ?? null)} against ${JSON.stringify(found)}`).toBe(found!.created)
     const killed = onHost(account('administrator'), TOOLS.killTree(doomed))
     const tree = TOOLS.readKillTree(killed.out)
     note(`${r.name}-kept-killed`, { status: killed.status, ...tree, walked: doomed.map((p) => ({ pid: p.pid, name: p.name, created: p.created })), err: killed.err })
@@ -723,13 +732,23 @@ async function keptTabOn(r: Round): Promise<void> {
     // At its first try: no link was tried again.
     expect(logs.slice(logsBefore).filter((l) => l.includes(`${sid}: the link to`))).toEqual([])
     ran('E12', r.name)
+    roundOk = true
   } finally {
     first.pty.kill()
-    // Bounded too (lane HOSTKILL); in a finally a late end is kept in the
-    // readings, never thrown over the round's own failure.
-    if (second) await within(second.pty.end(), TAB_END_MS, `${id}'s second tab's End`).catch((e: Error) => note(`${id}-end-in-cleanup`, e.message))
+    // Bounded too (lane HOSTKILL). A late End is always kept in the readings,
+    // and it fails the round when the round itself passed (before the limit
+    // an End that never settled hung to vitest's 300 s and failed it); over
+    // the round's own failure it is only noted, never thrown over that one.
+    let endLate: Error | undefined
+    if (second) {
+      try { await within(second.pty.end(), TAB_END_MS, `${id}'s second tab's End`) } catch (e) { endLate = e as Error }
+    }
     inUse = 0
     if (OUT) fs.writeFileSync(path.join(OUT, `${id}.txt`), `${first.text()}\n-----\n${second?.text() ?? ''}`)
+    if (endLate) {
+      note(`${id}-end-in-cleanup`, endLate.message)
+      if (roundOk) throw endLate
+    }
   }
   const listed = await listKept({ runner, installId: r.machines.installId(), log }, r.m)
   expect(listed.ok && !listed.sessions.some((s) => s.session === sid)).toBe(true)
