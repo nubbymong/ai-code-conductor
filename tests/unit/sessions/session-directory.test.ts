@@ -290,6 +290,98 @@ describe('the live mark and the launch\'s provider', () => {
   })
 })
 
+describe('what waits on a process\'s end (plan S2.5.2)', () => {
+  const fields = (p: object) => ({ ptyProcess: p as never, window: win, agent: null, appStartedCli: false })
+
+  it('one end record per process: made by the first thing that waits on it, and the one its run carries when adopted', () => {
+    const id = fresh()
+    const p = proc(60)
+    const early = dir.processEnd(p)
+    expect(dir.processEnd(p)).toBe(early)
+    expect(early).toMatchObject({ sessionId: null, run: null, gone: false, listening: false, sessionArmed: false, folder: null, early: null, closer: null, carry: null, grace: null })
+    const run = dir.adoptRun(id, fields(p))
+    expect(run.end).toBe(early)
+    expect(early.sessionId).toBe(id)
+    expect(early.run).toBe(run)
+    expect(run.logSup, 'not bound yet').toBeNull()
+    expect(run.ended, 'nothing waits on its end yet').toBeNull()
+    // A process nothing waited on before gets its record at the adoption.
+    const q = proc(61)
+    expect(dir.processEndOf(q)).toBeUndefined()
+    expect(dir.adoptRun(fresh(), fields(q)).end).toBe(dir.processEndOf(q))
+  })
+
+  it('the runs\' folders are listed in the order each was first held, and go when let go of', () => {
+    const [a, b] = [dir.processEnd(proc(62)), dir.processEnd(proc(63))]
+    const before = dir.runFolders().length
+    dir.setRunFolder(a, '/a')
+    dir.setRunFolder(b, '/b')
+    dir.setRunFolder(a, '/a')
+    expect(dir.runFolders().slice(before)).toEqual([a, b])
+    expect(a.folder).toBe('/a')
+    dir.setRunFolder(a, null)
+    expect(a.folder).toBeNull()
+    expect(dir.runFolders().slice(before)).toEqual([b])
+    dir.setRunFolder(b, null)
+  })
+
+  it('the end a carry waits for keeps its record until it settles; the newest kill\'s is the one waited for', () => {
+    const id = fresh()
+    const a = dir.adoptRun(id, fields(proc(64)))
+    const ended = Promise.resolve(true)
+    dir.awaitRunEnd(a, ended)
+    dir.dropRun(id, 'ending')
+    expect(a.ended).toBe(ended)
+    expect(dir.endingRun(id)).toBe(a)
+    expect(dir.session(id), 'kept while its end is waited for').toBeDefined()
+    const b = dir.adoptRun(id, fields(proc(65)))
+    dir.awaitRunEnd(b, Promise.resolve(false))
+    dir.dropRun(id, 'ending')
+    expect(dir.endingRun(id)).toBe(b)
+    dir.runEndSettled(a)
+    expect(dir.endingRun(id), 'an older end settling leaves the newer one waited for').toBe(b)
+    dir.runEndSettled(b)
+    expect(dir.endingRun(id)).toBeNull()
+    expect(dir.session(id), 'and then the record holds nothing').toBeUndefined()
+  })
+
+  it('a run whose process\'s exit was walked is ended, unless it is still its session\'s', () => {
+    const id = fresh()
+    const a = dir.adoptRun(id, fields(proc(66)))
+    dir.markRunGone(a)
+    expect(a.phase, 'still current').toBe('live')
+    dir.dropRun(id, 'ending')
+    dir.markRunGone(a)
+    expect(a.phase).toBe('ended')
+  })
+
+  it('the session\'s and the tab\'s scopes open with a run, let go of once each; one that holds something keeps its record', () => {
+    const id = fresh()
+    dir.openScopes(id, () => { throw new Error('no record: no scope') })
+    dir.adoptRun(id, fields(proc(67)))
+    let made = 0
+    const out: string[] = []
+    dir.openScopes(id, () => { made++; return { add: () => true, held: () => [], release: () => { out.push(`scope ${made}`) } } })
+    dir.openScopes(id, () => { throw new Error('an open scope is kept') })
+    expect(made).toBe(2)
+    expect(dir.session(id)?.sessionScope).not.toBeNull()
+    dir.releaseSessionScope(id)
+    dir.releaseSessionScope(id)
+    expect(dir.session(id)?.sessionScope).toBeNull()
+    dir.releaseTabScope(id)
+    dir.releaseTabScope(id)
+    expect(out).toHaveLength(2)
+    const other = fresh()
+    dir.adoptRun(other, fields(proc(68)))
+    dir.openScopes(other, () => ({ add: () => true, held: () => ['kill'], release: () => {} }))
+    dir.dropRun(other, 'ended')
+    expect(dir.session(other), 'a scope that holds something keeps its record').toBeDefined()
+    dir.releaseSessionScope(other)
+    dir.releaseTabScope(other)
+    expect(dir.session(other)).toBeUndefined()
+  })
+})
+
 describe('read as text: who writes the live mark, and what the directory names', () => {
   // The fact has two writers in pty-manager.ts (session-registry's markPtySessionAlive and markPtySessionGone); the
   // directory's setter is theirs alone. The directory names no provider (plan 2.2). Read as text over src/main;
