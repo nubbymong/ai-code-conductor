@@ -614,6 +614,38 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
   })
 })
 
+// S2.7, second part: a run, its tab's record and its run part each name the provider the run is: the run's agent, the
+// record's launch provider and the part's id agree, after a launch's adoption and after a take-over's, for either
+// provider (each provider's part is made by its own launch's bind).
+describe('one provider, named three ways: the run\'s agent, the record\'s launch provider and the run part\'s id agree', () => {
+  const named = async (sid: string): Promise<Array<string | null>> => {
+    const dir = await import('../../../src/main/sessions/session-directory')
+    return [dir.currentRun(sid)?.agent ?? null, dir.launchProviderOf(sid), dir.partOf(sid)?.id ?? null]
+  }
+
+  it('the default provider: a launch adopted, then a take-over of its tab', async () => {
+    keepFor('cl0000000000000000000099')
+    spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)
+    expect(kept).toBeNull()
+    expect(await named(CLAUDE_SID)).toEqual(['claude', 'claude', 'claude'])
+    keepFor(CLAUDE_SID)
+    spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)
+    expect(kept).not.toBeNull()
+    expect(await named(CLAUDE_SID)).toEqual(['claude', 'claude', 'claude'])
+  })
+
+  it('the second provider: a launch adopted, then a take-over of its tab', async () => {
+    keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-other' })
+    spawnPty(fakeWin, CODEX_SID, { cwd: os.tmpdir(), provider: 'codex', codexOptions: { permissionsPreset: 'read-only' }, codexLaunch: codexLaunch() } as never)
+    expect(kept).toBeNull()
+    expect(await named(CODEX_SID)).toEqual(['codex', 'codex', 'codex'])
+    keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-b1' })
+    spawnPty(fakeWin, CODEX_SID, { cwd: os.tmpdir(), provider: 'codex', codexOptions: { permissionsPreset: 'read-only' }, codexLaunch: codexLaunch() } as never)
+    expect(kept).not.toBeNull()
+    expect(await named(CODEX_SID)).toEqual(['codex', 'codex', 'codex'])
+  })
+})
+
 /**
  * aicc_planning#423, B1d (review:B1c findings 1 and 2): while its restored
  * tab is not shown, the session kept for it is served its Conductor tool
