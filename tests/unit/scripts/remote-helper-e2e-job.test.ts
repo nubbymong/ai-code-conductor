@@ -1990,7 +1990,10 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // Part 2e's fix round (review NIT 6): the longest run so far named too, 17 min 27 s in run 47655196861
     // (and 17 min 23 s in run 47657288154), checked against CI's job start and end times.
     expect(read('.github/workflows/ci.yml')).toContain('    # 15 min 49 s (arm64); the longest of the runs up to 47657288154: the x64\n    # job of run 47655196861, 17 min 27 s (the build 32 s, the app machine\n    # check 71 s; arm64 12 min 38 s), and 17 min 23 s in run 47657288154.\n')
-    for (const s of win.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
+    // Beta.36: one step has a limit of its own, the Windows host live file's
+    // (20 min; it takes 5 to 10 when well), so a hang ends the step while the
+    // runner lives and its log is kept. Every other step has none.
+    for (const s of win.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBe(s === winStep('Run the Windows host live file') ? 20 : undefined)
     // The one input names it (plan section 5: one dispatch input for all legs).
     expect(String((ci.on.workflow_dispatch.inputs.remote_helper_e2e as { description?: string }).description)).toContain('remote-helper-e2e-windows, one per Windows host system')
     // Placed directly after the macOS job and before the Helper job.
@@ -2052,7 +2055,19 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // Lane L7 part 2b: the helper the job built, and the fake CLI's folder the accounts step put on each throwaway account's Path.
     expect(String(winStep('Build the helper and the fake CLI (debug)').run)).toContain('./target/debug/aicc-helper.exe version')
     expect(live.env?.REMOTE_HELPER_FAKE_CLI_DIR).toBe(winStep('Sign in as each account').env?.ACCOUNT_BIN)
-    expect(String(live.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host.json"')
+    // Beta.36: the live file's command is the same line, run once, its exit
+    // code the step's; a watcher started first prints a block each 60 s and
+    // ends with the step (a stop file, the step's PowerShell gone, or 1230 s),
+    // and its own failure is only a warning.
+    const vitestLine = 'npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host.json"'
+    const liveLines = linesOf(live)
+    expect(liveLines.filter((l) => /\bvitest\b/.test(l) && !l.startsWith('#'))).toEqual([vitestLine])
+    expect(liveLines[liveLines.indexOf(vitestLine) + 1]).toBe('$code = $LASTEXITCODE')
+    expect(liveLines[liveLines.length - 1]).toBe('exit $code')
+    expect(liveLines.filter((l) => /^exit\b/.test(l))).toEqual(['exit $code'])
+    expect(String(live.run)).toContain("\"`\"$watchStop`\"\", 1230)")
+    expect(String(live.run)).toContain("} catch { Write-Host \"::warning::the step's watcher did not start: $($_.Exception.Message)\" }")
+    expect(String(live.run)).toContain("if ($watcher -and -not $watcher.WaitForExit(30000)) { Stop-Process -Id $watcher.Id -Force -ErrorAction SilentlyContinue }")
     const ran = winStep('Fail the Windows host live file')
     expect(win.steps.indexOf(ran)).toBe(win.steps.indexOf(live) + 1)
     expect(ran.if).toBe('${{ !cancelled() }}')
