@@ -31,7 +31,7 @@ import { usesClaude, usesCodex } from '../onboarding/provider-choice'
 import { ProviderMark } from './sidebar/Badges'
 import { askConductorProviderChoice } from '../../shared/ask-conductor-provider'
 import { askConductorChoiceShown } from '../lib/askConductorGate'
-import { useSentinelInUse } from './sentinel/SentinelDot'
+import { useSentinelInUse } from './sentinel/useSentinelInUse'
 import { SENTINEL_ACCOUNT_SETTING, SENTINEL_HARNESS_NAME, type SentinelProvider } from '../../shared/sentinel-types'
 import { useProviderAccountsStore, sentinelCodexAccountChoices, accountDisplayName } from '../stores/providerAccountsStore'
 import { FOOTER_BARE_LABEL_PROVIDER, footerHiddenLabelsFor } from '../../shared/usage-labels'
@@ -289,7 +289,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                 {/* P4.3 (OD27 M4, option B): which assistant Ask Conductor runs
                     on. Shown only while both are on (askConductorChoiceShown);
                     Claude Code by default; turning a provider off never rewrites
-                    the saved choice. Sentinel's analysis follows it. */}
+                    the saved choice. Only Ask Conductor reads it. */}
                 {askConductorChoiceShown(settings) && (
                   <div data-ux-id="settings-ask-conductor-runs-on" className="mt-2">
                     <Field label="Ask Conductor runs on">

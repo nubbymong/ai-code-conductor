@@ -1,10 +1,9 @@
 import React from 'react'
 import { useSentinelStore } from '../../stores/sentinelStore'
-import { useSettingsStore, type AppSettings } from '../../stores/settingsStore'
+import { useSettingsStore } from '../../stores/settingsStore'
 import { isSentinelEnabled } from '../../../shared/sentinel-enabled'
-import { SENTINEL_PROVIDERS, isSentinelProvider, type SentinelProvider } from '../../../shared/sentinel-types'
 import { sentinelDot } from '../../../shared/sentinel-result'
-import { usesClaude, usesCodex } from '../../onboarding/provider-choice'
+import { useSentinelInUse } from './useSentinelInUse'
 
 // 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4, canvas
 // 2db7e0ab91292cecba6c3577): Sentinel, the last part of the title bar's AI
@@ -14,17 +13,6 @@ import { usesClaude, usesCodex } from '../../onboarding/provider-choice'
 // N breaking, one not checked, N warnings, one untested, N info, no
 // issues). A press opens and closes its overlay (SentinelPanel.tsx), beside
 // the Services one, never both. It never opens itself.
-
-/** Whether each assistant is in use, by the settings' own rule. */
-const IN_USE: Readonly<Record<SentinelProvider, (settings: AppSettings) => boolean>> = { claude: usesClaude, codex: usesCodex }
-
-/** The assistants in use, in the title bar's order: Sentinel's rows, its
- *  dot and its marks read these. */
-export function useSentinelInUse(): SentinelProvider[] {
-  // One string, so the list is a new array only when it changes.
-  const key = useSettingsStore((s) => SENTINEL_PROVIDERS.filter((h) => IN_USE[h](s.settings)).join(' '))
-  return React.useMemo(() => key.split(' ').filter(isSentinelProvider), [key])
-}
 
 export default function SentinelDot({ buttonRef }: { buttonRef?: React.Ref<HTMLButtonElement> }) {
   const snap = useSentinelStore((s) => s.snap)

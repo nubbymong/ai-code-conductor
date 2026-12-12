@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useIsDev } from '../hooks/useIsDev'
 import ThemeToggle from './ThemeToggle'
@@ -6,10 +6,10 @@ import { BrandMark } from './BrandMark'
 import ConductorHealthPill from './ConductorHealthPill'
 import ConductorServicesPanel from './ConductorServicesPanel'
 import SentinelDot from './sentinel/SentinelDot'
+import { useSentinelInUse } from './sentinel/useSentinelInUse'
 import SentinelPanel from './sentinel/SentinelPanel'
 import HarnessMark from './sentinel/HarnessMark'
 import { useSentinelStore } from '../stores/sentinelStore'
-import { SENTINEL_PROVIDERS } from '../../shared/sentinel-types'
 import { WindowControls } from './WindowControls'
 import { PrereleaseChip } from './PrereleaseChip'
 import { usesClaude, usesCodex } from '../onboarding/provider-choice'
@@ -194,9 +194,9 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   // off is neither shown nor counted in the tint.
   const claudeOn = useSettingsStore((s) => usesClaude(s.settings))
   const codexOn = useSettingsStore((s) => usesCodex(s.settings))
-  // Sentinel's rows: the assistants in use, by the same rule (SentinelDot
-  // useSentinelInUse reads it for the part's dot).
-  const sentinelInUse = useMemo(() => SENTINEL_PROVIDERS.filter((h) => ({ claude: claudeOn, codex: codexOn })[h]), [claudeOn, codexOn])
+  // Sentinel's rows: the assistants in use, by the one rule its dot and
+  // Settings read too.
+  const sentinelInUse = useSentinelInUse()
   const claudeReadAt = claudeOn ? serviceStatus?.claudeReadAt ?? null : null
   const codexReadAt = codexOn ? serviceStatus?.codexReadAt ?? null : null
   const apiStatus = serviceStatus?.api?.status
