@@ -114,7 +114,7 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
   })
 
   it('Claude Code\'s pick: the persisted target, else the self-captured one, consumed first either way', () => {
-    expect(mgr).toMatch(/clearLastResumeTarget\(sessionId\)\s*const effectiveTarget = resumableTarget\(sessionId, resumeUnlessFresh\(options, persistedTarget \?\? selfCapturedTarget\)\)/)
+    expect(mgr).toMatch(/const selfCapturedTarget = takeLastResumeTarget\(sessionId\)\s*const effectiveTarget = resumableTarget\(sessionId, resumeUnlessFresh\(options, persistedTarget \?\? selfCapturedTarget\)\)/)
   })
 
   it('pty-manager reads the option nowhere else (the two picks only)', () => {

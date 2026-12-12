@@ -345,7 +345,7 @@ const holeAt = (kind: string, ending: string, point: string, fact: Fact): Hole |
 
 /** Facts no kind of part 1 holds at an ending, each with why (the acquisition guard). */
 const NOT_HELD: Partial<Record<Fact, string>> = {
-  lastResumeTarget: 'consumed by the Claude Code launch that follows its capture (pty-manager.ts getLastResumeTarget at the launch); never held at an ending of part 1\'s kinds',
+  lastResumeTarget: 'consumed by the Claude Code launch that follows its capture (pty-manager.ts takeLastResumeTarget at the launch); never held at an ending of part 1\'s kinds',
 }
 
 type Snap = Record<Fact, boolean | null>

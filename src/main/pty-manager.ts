@@ -852,13 +852,14 @@ export async function codexRunEnded(sessionId: string, timeoutMs: number): Promi
 // spawn. Fail-open: a null/missing entry => unchanged existing resume behaviour.
 // S2.7, second part: the target is the Claude Code tab slot's (providers/claude/session-part.ts), through the launch
 // bindings' doors, at the same three moments: kept after the spawn's own kill, read and let go of by the launch that
-// follows (clearLastResumeTarget: the spawn under way still holds the tab's record), let go of at every later kill
-// (the cleanup's resumeTarget row) and by a start that asks for a new conversation (dropLastResumeTarget).
+// follows (takeLastResumeTarget: one lookup that returns the target and lets go of it; the spawn under way still holds
+// the tab's record, so the record is not settled), let go of at every later kill (the cleanup's resumeTarget row) and
+// by a start that asks for a new conversation (dropLastResumeTarget: lets go of it and settles the record).
 function getLastResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined {
   return resumeTargetOf(sessionId)
 }
 
-function clearLastResumeTarget(sessionId: string): void { resumeTargetTaken(sessionId) }
+function takeLastResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined { return resumeTargetTaken(sessionId) }
 function dropLastResumeTarget(sessionId: string): void { resumeTargetDropped(sessionId) }
 onFreshStart(dropLastResumeTarget) // planning #533: a new conversation lets go of the captured target, even when its start is refused
 
@@ -5962,8 +5963,7 @@ function spawnPtyResolved(
       // Precedence: the app-relaunch persisted target, else the self-captured one (consumed
       // unconditionally, never for a later spawn of this id); a new conversation (#533) resumes neither.
       const persistedTarget = options?.resume
-      const selfCapturedTarget = getLastResumeTarget(sessionId)
-      clearLastResumeTarget(sessionId)
+      const selfCapturedTarget = takeLastResumeTarget(sessionId)
       const effectiveTarget = resumableTarget(sessionId, resumeUnlessFresh(options, persistedTarget ?? selfCapturedTarget)) // aicc_planning#235: never a conversation another live tab is on
       // FIX 3: `discoveryOn` (binder present == logging on) gates ONLY the
       // self-captured path — that path's target ORIGINATES from the binder, so
