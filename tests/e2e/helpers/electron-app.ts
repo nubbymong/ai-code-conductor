@@ -207,13 +207,13 @@ export async function launchIsolatedApp(opts?: {
   }
   reach('seeded')
   try {
-    // P3.16 (M7): a home of its own inside dataDir, so a session's files under
-    // the home never land in the runner's real one (isolated-env.ts).
-    const env = isolatedLaunchEnv(dataDir, opts?.env?.(dataDir) ?? {})
     reach('launch')
     const app = await electron.launch({
       args: [APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
-      env,
+      // P3.16 (M7): a home of its own inside dataDir, so a session's files under
+      // the home never land in the runner's real one (isolated-env.ts). Written
+      // in the call itself, where tests/unit/e2e-isolated-env.test.ts reads it.
+      env: isolatedLaunchEnv(dataDir, opts?.env?.(dataDir) ?? {}),
       ...(probe?.launchTimeoutMs !== undefined ? { timeout: probe.launchTimeoutMs } : {}),
     })
     reach('launched')
