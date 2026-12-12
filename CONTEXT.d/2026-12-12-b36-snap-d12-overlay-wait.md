@@ -98,7 +98,7 @@ So the scaled wait stays as a bound, and a red overlay wait now says what main d
 
 ### Open
 
-What run 48962568028's sixth press at the 20 came to is still not known; the next red says which of
+What run 48962568028's fifth press at the 20 (x20-rectangle-3) came to is still not known; the next red says which of
 these it was:
 
 - late: the overlay came, after the wait. On a green press it shows as a long menuOverlayMs; on a red
