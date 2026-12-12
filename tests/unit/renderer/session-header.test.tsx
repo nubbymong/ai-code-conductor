@@ -10,6 +10,7 @@ import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { readFileSync } from 'node:fs'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { resolve } from 'node:path'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -494,7 +495,7 @@ describe('the Local group (2.1.3-beta.37, UXS1)', () => {
   it('not kept: Local, this computer\'s mark, one part This computer with a green dot; no link mark', () => {
     render(makeSession())
     expect(pill()?.getAttribute('aria-label')).toBe('Local')
-    expect(pill()?.getAttribute('title')).toBe('Local session on this computer; quitting the app ends it.')
+    expect(pill()?.getAttribute('title')).toBe('Local session on this computer; an app update or a crash ends it.')
     expect(kind()?.getAttribute('data-conn')).toBe('local')
     expect(kind()?.textContent).toBe('Local')
     expect(kind()?.querySelectorAll('svg')).toHaveLength(1)
@@ -507,7 +508,7 @@ describe('the Local group (2.1.3-beta.37, UXS1)', () => {
     render(makeSession())
     act(() => { held.heldLinkWord({ sessionId: 's1', link: 'up', terminal: 1 }) })
     expect(pill()?.getAttribute('aria-label')).toBe('Local-Persistent')
-    expect(pill()?.getAttribute('title')).toBe('Local-Persistent: held by the session helper on this computer, so it runs outside the app; a dropped link waits for Reconnect.')
+    expect(pill()?.getAttribute('title')).toBe('Local-Persistent: held by the session helper on this computer; it outlives an app update or a crash (a quit ends it), and a dropped link waits for Reconnect.')
     expect(kind()?.getAttribute('data-conn')).toBe('plocal')
     expect(kind()?.textContent).toBe('Local')
     expect(kind()?.querySelectorAll('svg')).toHaveLength(2)
@@ -520,6 +521,21 @@ describe('the Local group (2.1.3-beta.37, UXS1)', () => {
     act(() => { held.heldLinkWord({ sessionId: 's1', link: 'none', terminal: 1 }) })
     expect(pill()?.getAttribute('aria-label')).toBe('Local')
     expect(kind()?.getAttribute('data-conn')).toBe('local')
+  })
+
+  it('the two hovers say what the helper really changes: it outlives an app update or a crash, and a quit ends the session in both states', () => {
+    // SessionHelperManager.shutdown() ends every terminal through the helper at a
+    // normal quit, so a hover that sets "quitting ends it" against Local-Persistent
+    // would be false (review finding, round 1).
+    render(makeSession())
+    const plain = pill()?.getAttribute('title') ?? ''
+    expect(plain).toMatch(/app update or a crash ends it/)
+    expect(plain, 'the plain hover must not claim a quit as the difference').not.toMatch(/quit/i)
+    act(() => { held.heldLinkWord({ sessionId: 's1', link: 'up', terminal: 1 }) })
+    const kept = pill()?.getAttribute('title') ?? ''
+    expect(kept).toMatch(/outlives an app update or a crash/)
+    expect(kept).toMatch(/\(a quit ends it\)/)
+    expect(kept, 'the kept hover must not say it survives a quit').not.toMatch(/(outlives|survives?|outlast\w*) (an? )?quit/i)
   })
 
   it('another tab kept does not make this one kept', () => {
@@ -559,6 +575,18 @@ describe('the Local group (2.1.3-beta.37, UXS1)', () => {
     expect(pill()?.getAttribute('aria-label')).toBe('Local')
     act(() => { held.heldLinkWord({ sessionId: 's1', link: 'up', terminal: 1 }) })
     expect(pill()?.getAttribute('aria-label')).toBe('Local-Persistent')
+  })
+
+  it('the Feature Guide describes what is drawn: the logo reads Local, turns green with a link mark when kept, and Local-Persistent is on the hover', () => {
+    render(makeSession())
+    act(() => { held.heldLinkWord({ sessionId: 's1', link: 'up', terminal: 1 }) })
+    // Drawn: the word Local (not Local-Persistent) with a second mark; the long word is the group's name and its hover.
+    expect(kind()?.textContent).toBe('Local')
+    expect(pill()?.getAttribute('aria-label')).toBe('Local-Persistent')
+    const body = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'sessions')!.body
+    expect(body, 'it must not say the group reads Local-Persistent: that word is on its hover').not.toMatch(/which reads Local-Persistent/)
+    expect(body).toMatch(/Local, with This computer, which turns green with a link mark/)
+    expect(body).toMatch(/Local-Persistent on its hover/)
   })
 
   it('the cap logo of each Local kind has its own colour in styles.css', () => {

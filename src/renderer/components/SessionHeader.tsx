@@ -381,10 +381,15 @@ function SshGroup({ session }: { session: Session }) {
   return legacyHook ? <span className="contents" data-testid={legacyHook}>{group}</span> : group
 }
 
-/** A local tab's group while the session helper on this computer holds it. */
-const LOCAL_PERSISTENT_TITLE = 'Local-Persistent: held by the session helper on this computer, so it runs outside the app; a dropped link waits for Reconnect.'
+/**
+ * A local tab's group while the session helper on this computer holds it. What
+ * the helper changes is an app update or a crash, which the session outlives
+ * (it is taken over again); a normal quit ends it in both states
+ * (SessionHelperManager.shutdown ends every terminal through the helper).
+ */
+const LOCAL_PERSISTENT_TITLE = 'Local-Persistent: held by the session helper on this computer; it outlives an app update or a crash (a quit ends it), and a dropped link waits for Reconnect.'
 /** A local tab's group otherwise. */
-const LOCAL_TITLE = 'Local session on this computer; quitting the app ends it.'
+const LOCAL_TITLE = 'Local session on this computer; an app update or a crash ends it.'
 
 /**
  * 2.1.3-beta.37 (UXS1): the Local group, a local tab's connection group,
