@@ -118,8 +118,8 @@ The following are in scope:
   in the product. (The updater checks each download against the SHA-256 digest in the
   release's `CHECKSUMS.txt` and refuses it on a mismatch or a missing entry. That file
   is published with the release and is not itself signed, so the check catches a
-  corrupted or partly replaced download, not a change to the whole release. Reports are
-  welcome, but that limit is already known.)
+  corrupted download or an installer replaced on its own, not a release whose files were
+  all replaced. Reports are welcome, but that limit is already known.)
 - **Credential storage and handling** — OS credential store usage, and any place a token
   or secret is written to disk or handed to a child process
 - **Account isolation** — a session or review signing in as a different Claude or Codex
