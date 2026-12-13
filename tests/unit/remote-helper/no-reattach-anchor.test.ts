@@ -277,10 +277,9 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
     const tab = await started('nr-fresh')
     tab.pty.kill()
     forgetRemoteHelperTab('nr-fresh')
-    // A tab of the config started on the usual path this run (the switch off then).
-    switchOn = false
-    expect(rhPty(win, 'nr-usual', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
-    switchOn = true
+    // A tab of the config started on the usual path this run (in a container,
+    // on the NOT-YET list; the switch off until 2.1.3-beta.38).
+    expect(rhPty(win, 'nr-usual', { ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } }, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
     logs = []
     expect(rhPty(win, 'nr-after', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
     expect(logs).toContain(`[remote-helper] nr-after: the usual SSH path, because ${ROUTE_WHY.configUnderTmux}`)

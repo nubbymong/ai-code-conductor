@@ -202,9 +202,10 @@ describe('what writes nothing', () => {
     expect(configAccountEntries()).toEqual([])
   })
 
-  it('the usual SSH path (the switch off: nothing through the helper)', () => {
-    switchOn = false
-    expect(start('t1', HELPER_TAB, { configId: CFG, profileId: 'profile-a' })).toBeNull()
+  // 2.1.3-beta.38 (the remote cutover): reached through a config in a
+  // container (on the NOT-YET list), as the switch off reached it until then.
+  it('the usual SSH path (a config in a container: nothing through the helper)', () => {
+    expect(start('t1', { ...HELPER_TAB, runtime: { type: 'container', container: 'dev' } }, { configId: CFG, profileId: 'profile-a' })).toBeNull()
     expect(configAccountEntries()).toEqual([])
   })
 })

@@ -530,10 +530,12 @@ describe('a Windows machine: no session there is under tmux', () => {
     expect(fake.calls).toHaveLength(2)
   })
 
-  it('a Restart of a tab started on the usual path (the switch off) is not kept there for a tmux session once the switch is on', () => {
+  // 2.1.3-beta.38 (the remote cutover): its first start reaches the usual
+  // path in a container (on the NOT-YET list), as the switch off did until then.
+  it('a Restart of a tab started on the usual path (in a container) is not kept there for a tmux session', () => {
     forgetRemoteHelperTab('psr-win-restart')
-    plugIn(false, WINDOWS)
-    expect(spawnSsh('psr-win-restart', PERSISTENT, { configId: 'cfg-win' })).not.toBeNull()
+    plugIn(true, WINDOWS)
+    expect(spawnSsh('psr-win-restart', { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } }, { configId: 'cfg-win' })).not.toBeNull()
     forgetRemoteHelperTab('psr-win-restart', true)
     plugIn(true, WINDOWS)
     registry = [tmuxEntry({ configId: 'cfg-win', sessionId: 'left-win' })]

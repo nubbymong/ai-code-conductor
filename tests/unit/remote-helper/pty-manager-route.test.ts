@@ -639,9 +639,9 @@ describe('pty-manager SSH branch: a tab that goes through the session helper', (
     // Over, and still no SSH flow: the overlay's catch-up reads 'through-helper', not 'connecting'.
     expect(getSshFlow(id)).toBeUndefined()
     expect(isRemoteHelperTab(id)).toBe(true)
-    // Started again on the usual path (the switch off): forgotten.
-    plugIn(false)
-    expect(spawnSsh(id, SSH_TAB)).not.toBeNull()
+    // Started again on the usual path (in a container, on the NOT-YET list;
+    // the switch off until 2.1.3-beta.38): forgotten.
+    expect(spawnSsh(id, { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } })).not.toBeNull()
     expect(isRemoteHelperTab(id)).toBe(false)
     // Closed (the kill door forgets it; killPty does not reach a terminal that is over).
     plugIn(true)
@@ -1244,11 +1244,14 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal holds no config under 
     return { nodePty, underTmux }
   }
 
-  it('a Terminal only tab of an SSH Persistent config on the usual path (the switch off) puts its config under tmux for no other tab', () => {
+  // 2.1.3-beta.38 (the remote cutover): on the usual path through its
+  // post-connect command on a login shell outside the sh family (on the
+  // NOT-YET list), as the switch off put it there until then.
+  it('a Terminal only tab of an SSH Persistent config on the usual path (a post-connect command on fish) puts its config under tmux for no other tab', () => {
     const id = 'route-plain-usual'
     forgetRemoteHelperTab(id)
-    plugIn(false, KEEPS)
-    expect(spawnSsh(id, PERSISTENT, { shellOnly: true, configId: 'cfg-plain-usual' }), 'the usual path reached node-pty').not.toBeNull()
+    plugIn(true, { ...KEEPS, shell: '/usr/bin/fish', shellIsSh: false })
+    expect(spawnSsh(id, { ...PERSISTENT, postCommand: 'cd /srv' }, { shellOnly: true, configId: 'cfg-plain-usual' }), 'the usual path reached node-pty').not.toBeNull()
     expect(claudeTabOf('cfg-plain-usual', 'route-plain-usual-cc')).toEqual({ nodePty: null, underTmux: false })
     forgetRemoteHelperTab(id)
   })
