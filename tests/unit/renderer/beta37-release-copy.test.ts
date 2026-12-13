@@ -4,8 +4,11 @@
 // beta.37 sweep added on top of the lanes' own surface changes:
 //   - the top entry: highlights that name every user-facing lane, and
 //     beta.36's warnings carried in the entry's last warning;
-//   - the sign-in read: the guide, a tip, the README and PRIVACY.md no longer
-//     say the app never reads an assistant's sign-in, and say what it reads;
+//   - the sign-in read: the guide, a tip, the README, PRIVACY.md and the user
+//     guide no longer say the app never reads an assistant's sign-in, nor that
+//     it reads no token (it reads that file whole and decodes its ID token):
+//     they say it decodes who that ID token names and keeps and sends no
+//     token;
 //   - the tray icon on Windows and the private-window sign-in, each with a tip
 //     and a Feature Guide card line, in the words the source uses;
 //   - the cards, tips and README lines brought up to date (No reading since
@@ -78,12 +81,18 @@ describe('the 2.1.3-beta.37 changelog entry', () => {
 })
 
 describe('what the app reads of a ChatGPT sign-in', () => {
-  it('the guide says what it reads, and no longer that it never reads it', () => {
+  // The app reads that sign-in file whole (its tokens are in it) and decodes
+  // the ID token in it, so "reads no token" is false: each surface says it
+  // decodes who the ID token names and keeps and sends no token.
+  const READS_NO_TOKEN = ['reads no token', 'names, never a token', 'email address, never a token', 'email address), never a token']
+
+  it('the guide says what it decodes, and no longer that it never reads it or reads no token', () => {
     expect(knowledge).not.toContain('this app never reads it')
     expect(knowledge).not.toContain('the app never reads it')
-    expect(knowledge).toContain('The app reads no token from it: once')
-    expect(knowledge).toContain('the app reads who that sign-in names (the ChatGPT user, the ChatGPT account and the email address) and keeps those with the account on this computer, to tell whether a later sign-in is the same account.')
-    expect(knowledge).toContain('the app reads from it only who a ChatGPT sign-in names (the ChatGPT user, the ChatGPT account and the email address), never a token')
+    for (const s of READS_NO_TOKEN) expect(knowledge, s).not.toContain(s)
+    expect(knowledge).toContain('The app keeps and sends no token from it: once')
+    expect(knowledge).toContain('the app opens that sign-in, which holds its tokens too, only to decode who its ChatGPT ID token names (the ChatGPT user, the ChatGPT account and the email address), keeps those with the account on this computer, to tell whether a later sign-in is the same account, and logs nothing from it.')
+    expect(knowledge).toContain('the app decodes from it only who a ChatGPT sign-in\'s ID token names (the ChatGPT user, the ChatGPT account and the email address) and keeps and sends no token')
   })
 
   it('the resources folder tip says the same on every system', () => {
@@ -91,26 +100,34 @@ describe('what the app reads of a ChatGPT sign-in', () => {
     expect(bodies).toHaveLength(3)
     for (const b of bodies) {
       expect(b).not.toContain('the app never reads it')
-      expect(b).toContain('and the app reads from it only who a ChatGPT sign-in names, never a token')
+      for (const s of READS_NO_TOKEN) expect(b, s).not.toContain(s)
+      expect(b).toContain('the app decodes from it only who a ChatGPT sign-in\'s ID token names, and keeps and sends no token')
     }
   })
 
   it('the README, PRIVACY.md and the user guide say the same', () => {
     const readme = source('README.md')
     expect(readme).not.toContain('the app never reads the sign-in')
+    for (const s of READS_NO_TOKEN) expect(readme, s).not.toContain(s)
     // The accounts bullet and the Account isolation row.
-    expect(readme.split('the app reads only who a ChatGPT sign-in names').length - 1).toBe(2)
-    expect(readme).toContain('the app reads only who a ChatGPT sign-in names (the ChatGPT user, the ChatGPT account and the email address, never a token)')
+    expect(readme.split('the app decodes only who a ChatGPT sign-in\'s ID token names').length - 1).toBe(2)
+    expect(readme).toContain('the app decodes only who a ChatGPT sign-in\'s ID token names (the ChatGPT user, the ChatGPT account and the email address) and keeps and sends no token')
     const privacy = source('PRIVACY.md')
     expect(privacy).not.toContain('reads no sign-in file at all')
     expect(privacy).not.toContain('never opens or reads the sign-in')
     expect(privacy).not.toContain('learns no email address')
-    expect(privacy).toContain('It reads no token there.')
-    expect(privacy).toContain('and sends them nowhere.')
-    expect(privacy).toContain('reads the email address, the plan and the expiry of a')
+    for (const s of READS_NO_TOKEN) expect(privacy, s).not.toContain(s)
+    expect(privacy).not.toContain('It reads nothing else there')
+    expect(privacy).toContain('which holds that sign-in\'s tokens too, only to decode who the ChatGPT ID token in it names: the ChatGPT user, the ChatGPT account and the email address.')
+    expect(privacy).toContain('and sends them nowhere. It keeps and sends no token, and logs nothing from that file.')
+    expect(privacy).toContain('the app keeps and sends no token: it decodes only who a ChatGPT sign-in\'s ID token names')
+    // The helper on a machine decodes that ID token too, and gives back three claims.
+    expect(privacy).not.toContain('reads the email address, the plan and the expiry of a')
+    expect(privacy).toContain('the session helper there gives this computer only the email address, the plan and the expiry from the ID token of a')
     const guide = source('docs/USER_GUIDE.md')
     expect(guide).not.toContain('CCC never reads the sign-in')
-    expect(guide).toContain('reads only who it names (the ChatGPT user, the ChatGPT account and the email address)')
+    for (const s of READS_NO_TOKEN) expect(guide, s).not.toContain(s)
+    expect(guide).toContain('opens that file, which holds its tokens too, only to decode who its ID token names (the ChatGPT user, the ChatGPT account and the email address)')
   })
 })
 
