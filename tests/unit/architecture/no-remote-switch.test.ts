@@ -81,3 +81,42 @@ describe('no remote sessions switch', () => {
     expect(declared.text.split(DECLARATION).length - 1).toBe(1)
   })
 })
+
+// The cutover's fix round (review MAJOR 1, MINOR 5 and 6): the words a user
+// reads say what the app does with no switch. A line that names the switch's
+// state (on, off, turned off), or a tab that keeps the usual SSH path for a
+// reason that goes through the session helper all the same since the
+// cutover (a saved sudo password, a machine whose logind gave the Check no
+// answer), fails here. "A preview" as a maturity label is not the switch's
+// state and is not read here; the history in the changelog is not either.
+describe('no surface a user reads names the switch, or a fallback the cutover took away', () => {
+  const SURFACES = ['src/shared/app-knowledge.ts', 'src/renderer/tips-library.ts', 'src/renderer/training-steps.ts', 'README.md', 'docs/USER_GUIDE.md']
+  const STALE = [
+    'the remote sessions setting off',
+    'turn the preview off',
+    'remote sessions through the session helper on (',
+    'ssh persistent tabs keep the usual ssh path, where tmux keeps them',
+    'the usual ssh path types the saved password',
+    'remove the saved sudo password or the post-connect command',
+  ]
+  const flatText = (rel: string): string => readFileSync(resolve(ROOT, rel), 'utf8').replace(/\\'/g, '\'').replace(/\s+/g, ' ').toLowerCase()
+
+  it('none of the stale lines is in the Feature Guide, the tips, the tour, the README or the user guide', () => {
+    const found: string[] = []
+    for (const rel of SURFACES) {
+      const text = flatText(rel)
+      for (const s of STALE) if (text.includes(s)) found.push(`${rel}: ${s}`)
+    }
+    expect(found).toEqual([])
+  })
+
+  it('the remote sessions tip opens the Machines page, not Settings, where the switch stood', () => {
+    const tips = readFileSync(resolve(ROOT, 'src/renderer/tips-library.ts'), 'utf8')
+    const at = tips.indexOf('id: \'tip.remote-sessions-helper\'')
+    const next = tips.indexOf('\n  {', at + 1)
+    const tip = tips.slice(at, next < 0 ? undefined : next)
+    expect(at).toBeGreaterThan(0)
+    expect(tip).toContain('actionTarget: \'machines\'')
+    expect(tip).not.toContain('Settings -- General, under Terminal')
+  })
+})

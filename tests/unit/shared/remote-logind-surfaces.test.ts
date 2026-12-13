@@ -8,9 +8,11 @@
 // so it is a known issue.
 //
 // planning #489's review: a machine whose logind gave the Check no answer
-// keeps SSH Persistent on the usual SSH path, as before (a Codex session there
-// is not kept), and the Check reads logind's own settings, not the ssh login's
-// session, so no surface names an sshd setting (UsePAM) as a workaround.
+// kept SSH Persistent on the usual SSH path (a Codex session there was not
+// kept); from 2.1.3-beta.38 (the remote cutover) every SSH Persistent tab there
+// goes through the helper not kept. The Check reads logind's own settings, not
+// the ssh login's session, so no surface names an sshd setting (UsePAM) as a
+// workaround.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -36,15 +38,19 @@ describe('SSH Persistent where logind ends your processes at logout: what the su
     expect(m).not.toContain('goes through the helper only on a machine whose last Check read that logind does not end your processes')
   })
 
-  it('a known issue names the gap and its workaround: KillUserProcesses=no or KillExcludeUsers; where logind gave no answer, the usual path, a Codex session not kept, and no sshd setting', () => {
+  it('a known issue names the gap and its workaround: KillUserProcesses=no or KillExcludeUsers; where logind gave no answer, every SSH Persistent tab not kept, and no sshd setting', () => {
     const k = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n').map(flat).find((p) => p.startsWith(KNOWN))
     expect(k).toBeDefined()
     expect(k).toContain('a tab through the helper lasts only as long as its connection: an SSH Persistent tab there is not kept (no re-attach)')
     expect(k).toContain('Its next start carries on with the conversation it was on, but not with what was running in it.')
     expect(k).toContain('Turning linger on for your user does not change this.')
     expect(k).toContain('Workaround: ask that machine\'s administrator to set KillUserProcesses=no in its logind settings, or to add your user to KillExcludeUsers, then press Check on the Machines page')
-    expect(k).toContain('On a machine whose logind gave the Check no answer (no loginctl there, or no logind, as on one that does not run systemd), SSH Persistent tabs keep the usual SSH path, where tmux keeps them, and a Codex session, which has no usual SSH path, goes through the helper not kept:')
-    expect(k).toContain('The Check reads logind\'s own settings, so no setting of the machine\'s ssh server changes that answer; there is no workaround for a Codex session there yet.')
+    // 2.1.3-beta.38 fix round (the remote cutover's review, MAJOR): no tab
+    // there keeps the usual SSH path any longer, as the Not kept entry says.
+    expect(k).toContain('On a machine whose logind gave the Check no answer (no loginctl there, or no logind, as on one that does not run systemd), an SSH Persistent tab goes through the helper not kept, a Claude Code tab and a Codex session alike, and its tab says Not kept:')
+    expect(k).toContain('The Check reads logind\'s own settings, so no setting of the machine\'s ssh server changes that answer (see the Not kept entry below for its workaround).')
+    expect(k).not.toContain('keep the usual SSH path')
+    expect(k).not.toContain('where tmux keeps them')
     expect(k).not.toContain(EM_DASH)
   })
 

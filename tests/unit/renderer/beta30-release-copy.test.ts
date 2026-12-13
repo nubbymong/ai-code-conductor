@@ -318,7 +318,10 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
   it('names the Windows tabs that keep the usual SSH path, why, and what to change, in the route\'s own steps', () => {
     const i = issue('on a Windows machine you added, a few tabs keep the usual SSH path')
     for (const part of [
-      'a config that saves a sudo password and has a post-connect command (the session helper answers no sudo prompt there; the usual SSH path types the saved password)',
+      // 2.1.3-beta.38 fix round (the remote cutover's review, MAJOR): a saved
+      // sudo password goes through the helper all the same; its sudo asks in
+      // the terminal (the sudo entry), so it is no longer one of these tabs.
+      'A config that saves a sudo password and has a post-connect command goes through the session helper all the same (from 2.1.3-beta.38), and its sudo asks in the terminal (Sudo asks in terminal; see the entry on the saved sudo password above).',
       'a config in a container',
       'with a post-connect command when the machine\'s SSH shell is Git Bash, or, when it is cmd.exe, one whose command holds %, rem, if, for, a label or more than one line, or leaves a quote or bracket open',
       'Workaround: do what the line says.',
@@ -328,6 +331,8 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
       'a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), since the session helper starts the assistant only after that command ends;',
       'make a command that opens a shell one that ends (a cd, or an environment set up), or remove it;',
     ]) expect(i, part).toContain(part)
+    expect(i).not.toContain('the usual SSH path types the saved password')
+    expect(i).not.toContain('Remove the saved sudo password')
     expect(section('machines')).toContain('and a post-connect command that opens a shell or a session of its own (cmd /k, powershell -NoExit or Enter-PSSession, for example), which the session helper would run to its end before the assistant starts.')
     expect(read('src/shared/post-connect-shape.ts')).toContain('PowerShell\'s interactive')
     expect(read('src/main/remote-helper/route.ts')).toContain('windowsCommandOpensShell(own, runsIn))) return today(\'postCommandOpens\')')
