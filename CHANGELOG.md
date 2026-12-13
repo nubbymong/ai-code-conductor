@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.38] - 2026-12-13
+
+### Added
+- On Windows, after a crash, or when the app is ended in Task Manager, each assistant tab the session helper holds on this computer comes back running at the next start, on its own account, with nothing asked: the same session, not a resumed one. A held session now waits 30 minutes for the app, not 2. A tab whose session ended in the meantime is offered in Resume, as before.
+
 ## [2.1.3-beta.37] - 2026-12-13
 
 ### Warnings
@@ -2942,6 +2947,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.38]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.38
 [2.1.3-beta.37]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.37
 [2.1.3-beta.36]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.36
 [2.1.3-beta.35]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.35
