@@ -152,7 +152,9 @@ changes.
    is not held for it, unless another live account holds that reading.
    Sign in again on such an account, while it is
    still signed in, first runs a status check in its own realm and records
-   that reading, so the decision compares against who the account is.
+   that reading (one another live account holds records nothing, and the
+   new sign-in decides), so the decision compares against who the account
+   is.
 7. **On another machine, by email only.** A sign-in tab there that ends as
    another email than the one recorded for the account reads Other
    account. No email recorded means the folder decides, as before. A Codex

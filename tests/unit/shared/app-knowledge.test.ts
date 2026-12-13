@@ -4474,6 +4474,7 @@ describe('a Codex account held because its sign-in is already another account he
   const guide = () => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
   const tip = () => TIPS_LIBRARY.find((x) => x.id === 'tip.codex-check-sign-in')!.variants.primary.body
   const step = () => trainingSteps.find((s) => s.id === 'provider-accounts')!.highlights!.join('\n')
+  const adr = () => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'architecture', 'decisions', '2026-12-12-adr-043-a-sign-in-link-opens-in-a-private-window-and-a-local-sign-in-is-checked-against-its-account.md'), 'utf8').replace(/\s+/g, ' ')
   const row = () => changelog.find((e) => e.version === '2.1.3-beta.37')!.changes.map((c) => c.description)
     .find((d) => d.startsWith('A Codex sign-in is now checked against its account by the ChatGPT account it names'))!
 
@@ -4491,7 +4492,7 @@ describe('a Codex account held because its sign-in is already another account he
     expect(all()).toContain('which checks it again and records the new sign-in, unless that sign-in is already another account here (see Known issues and workarounds).')
     const private_ = issue('A private window does not always start a sign-in afresh.')
     expect(private_).toContain('until you press Still my account, unless that sign-in is already another account here (see the entry below on a Codex account whose sign-in is already another account here);')
-    expect(private_).toContain('or a Sign in again while it is signed in; unless it is already another account here, when it is held)')
+    expect(private_).toContain('or a Sign in again while it is signed in; unless it is already another account here, when it is held (a Sign in again while it is signed in refuses it))')
   })
 
   it('the tip, the training step, the guide and the changelog say the same', () => {
@@ -4499,7 +4500,12 @@ describe('a Codex account held because its sign-in is already another account he
     expect(step()).toContain('checks it again and confirms it, unless that sign-in is already another account here (see Known issues in the Feature Guide)')
     expect(guide()).toContain('records the new sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the way out is under *Known issues and workarounds* in the Feature Guide).')
     expect(row()).toContain('is held until you confirm it (a sign-in that is already another account here cannot be confirmed: see Known issues in the Feature Guide).')
-    expect(row()).toContain('that first reading is taken as the account, or held when it is already another account here.')
+    expect(row()).toContain('that first reading is taken as the account, unless it is already another account here: Check sign-in then holds the account, and Sign in again goes by the new sign-in.')
+    expect(row()).not.toContain('or held when it is already another account here')
+  })
+
+  it('ADR-043 says a first reading another live account holds is recorded by no Sign in again', () => {
+    expect(adr()).toContain('first runs a status check in its own realm and records that reading (one another live account holds records nothing, and the new sign-in decides), so the decision compares against who the account is.')
   })
 
   it('the guide\'s still-signed-in bullet of Sign in again names what a sign-in as another ChatGPT account does', () => {
