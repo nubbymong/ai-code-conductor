@@ -257,6 +257,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const commandButtons = slots('tests/e2e/command-buttons.spec.ts')
     expect({ hooks: commandButtons.hooks, tests: commandButtons.tests, own: commandButtons.own }, 'the command button spec: its start hook, then its three tests at the config timeout, as its close hook is').toEqual({ hooks: 2, tests: 3, own: [150_000] })
     expect(commandButtons.ms / MIN).toBe(4.5)
+    // 2.1.3-beta.37, Cloud Agents retired: the page check, two hooks and
+    // three tests, all at the config timeout.
+    const cloudAgents = slots('tests/e2e/cloud-agents.spec.ts')
+    expect({ hooks: cloudAgents.hooks, tests: cloudAgents.tests, own: cloudAgents.own }, 'the Cloud Agents spec: two hooks and three tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 3, own: [] })
+    expect(cloudAgents.ms / MIN).toBe(2.5)
 
     // Part three (the paste part) is read from snap-windows.spec.ts: its
     // constants, and the expressions that use them, which must still be there.
@@ -286,12 +291,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 1_920_000])
 
     const build = 45 * MIN
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms
-    expect(checks / MIN).toBe(40.5)
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms
+    expect(checks / MIN).toBe(43)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([86, 118, 118])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([88, 121, 120])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
