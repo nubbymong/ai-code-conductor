@@ -207,6 +207,33 @@ One bullet per item, each with what changed.
   with); the note skipped by position; the wait without its length. A mutant that writes
   the 20 in place of HOLD_TIMEOUT_MS / 1000 is equivalent while the value is 20_000.
 
+- No orphan holder after the app's own wait (item 5; pre-existing, fixed here, not
+  ticketed). When `HOLD_TIMEOUT_MS` ends `hold --detach`, execFile kills that one process
+  and the holder it had already started runs on: the helper ends its holder itself only on
+  its own deadline path (`child.kill` at the end of `detached`), which a killed
+  `hold --detach` never reaches. The start then fell back to the usual way with a holder of
+  that session still running, until its away clock (120 s, store.rs:36) or the next start's
+  "left" clean-up. Now `hold()` (manager.ts), when `hold --detach` ended with no exit code,
+  ends the holder whose record appeared for the session, the way the "left" clean-up does
+  (`endStoredHolder`, now shared by both; the old path logs the same words). What a user
+  sees: nothing new. The tab starts the usual way after the same wait, with its not-held
+  line as before, and no holder of that session stays behind, so a later crash recovery or
+  restart finds no half-started holder for that tab. A holder that does not answer its end
+  is named in the log (`the holder the timed-out start left running did not answer its end
+  (<why>); its away clock ends it`) and the start goes on. Limit, said plainly: a holder
+  whose record is not written yet when the store is read is not seen, so a holder slower
+  than the app's 20 s ends by its away clock or at the next start's clean-up, as before.
+  Tests (red first: 2 red of 167; green with the not-held-line file: 176 of 176), through
+  the fake helper (`holdTimesOut`: its `hold` starts the holder, which writes its record,
+  then ends with no exit code and the note alone): the holder that appeared is asked to end
+  once, is ended and its record gone before the usual start begins, and another session's
+  holder is left alone; a holder that does not answer is named and the usual start still
+  begins. Mutants, each red: no sweep; the sweep after the throw; a sweep that reads the
+  record and ends nothing; a sweep of the first record of the store whatever its session
+  (25 red, it also breaks the "left" path); a failed end not named. A sweep on every failed
+  exit code instead of no exit code stays green, and is equivalent here: a helper that exited
+  with a code ended its own holder and left no record.
+
 ### How to read the new failure line
 
 `aicc-helper: <what>; the wait lasted N ms, the longest gap between two checks was G ms,

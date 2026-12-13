@@ -863,6 +863,8 @@ export class FakeHelper {
   insideJob = false
   /** Set: a `hold` that arrives fails with this exit code and standard error, and starts no holder (a start that did not come ready). */
   holdFails: { code: number; stderr: string } | null = null
+  /** Set: a `hold` that arrives starts its holder, which writes its record, and then the app's own wait ends `hold --detach`: no exit code (execFile killed it), nothing on standard output, this standard error. The holder keeps running, as a holder does that its starter was killed after it started it. */
+  holdTimesOut: { stderr: string } | null = null
   /** Set: a `hold` that arrives waits for it before its holder starts (a slow start). */
   holdGate: Promise<void> | null = null
   /** Set: a `list` that arrives waits for it, then lists the holders as they are then (a slow listing). */
@@ -910,6 +912,7 @@ export class FakeHelper {
       h.writeRecord()
       this.holders.set(sid, h)
       this.made.push(h)
+      if (this.holdTimesOut) return { code: null, stdout: '', stderr: this.holdTimesOut.stderr }
       const note = this.insideJob ? "aicc-helper: note: this process's job does not let a process leave it, so the holder runs inside the job and ends when the job does\n" : ''
       return { code: 0, stdout: `${JSON.stringify(h.record())}\n`, stderr: note }
     }

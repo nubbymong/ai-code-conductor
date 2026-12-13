@@ -2259,14 +2259,7 @@ export class SessionHelperManager implements MachinesSource {
     // A holder of this session nobody is taking over (a terminal this run
     // could not end): ended first, so the new one can start. One that does not
     // answer is gone, and `hold` replaces its record.
-    const left = this.readStoreRecords().find((r) => r.session === sid)
-    if (left) {
-      try {
-        await this.endRecord(left)
-      } catch (err) {
-        this.deps.log(`[session-helper] ${sid}: the holder left for this terminal did not answer (${message(err)}); starting a new one`)
-      }
-    }
+    await this.endStoredHolder(sid, (why) => `the holder left for this terminal did not answer (${why}); starting a new one`)
     // Nothing is started for a terminal no longer wanted: one its tab ended
     // (a Restart, a close) while it waited above, which would otherwise start
     // a holder beside the next start's, or one a quit ended. Checked after
@@ -2274,6 +2267,15 @@ export class SessionHelperManager implements MachinesSource {
     if (abandoned()) throw new NothingStartedError('it was ended before its holder started')
     if (this.quitting) throw new Error('the app is quitting')
     const r = await this.deps.exec(exe, ['hold', '--store', this.store, '--session', sid, '--label', label, '--detach'], HOLD_TIMEOUT_MS)
+    // No exit code: the app's own wait (HOLD_TIMEOUT_MS) or a signal ended
+    // `hold --detach`, and the holder it started is not ended with it (only
+    // the helper's own deadline ends that one). The start falls back to the
+    // usual way below, so the holder that appeared for this session meanwhile
+    // is ended the way a left one is above, and nothing of this session runs
+    // on beside the terminal that follows. One whose record is not there yet
+    // is not seen by this: it ends by its away clock, or at the next start's
+    // clean-up above.
+    if (r.code === null) await this.endStoredHolder(sid, (why) => `the holder the timed-out start left running did not answer its end (${why}); its away clock ends it`)
     if (r.code === EXIT_ALREADY_RUNNING) {
       // A holder of this session runs already: the app connects to it (section 15).
       const running = this.readStoreRecords().find((x) => x.session === sid)
@@ -2468,6 +2470,19 @@ export class SessionHelperManager implements MachinesSource {
       // One kept for its tab to take over (S16 step 5; ended from the
       // Machines page, say): no longer kept, and its record and files go.
       this.forgetKeptForTab(record.session)
+    }
+  }
+
+  /** End the holder the store has a record for under this session id, if
+   *  any. One that does not answer is named in the log by `noAnswer`, and the
+   *  caller goes on: it ends by its away clock. */
+  private async endStoredHolder(sid: string, noAnswer: (why: string) => string): Promise<void> {
+    const stored = this.readStoreRecords().find((r) => r.session === sid)
+    if (!stored) return
+    try {
+      await this.endRecord(stored)
+    } catch (err) {
+      this.deps.log(`[session-helper] ${sid}: ${noAnswer(message(err))}`)
     }
   }
 

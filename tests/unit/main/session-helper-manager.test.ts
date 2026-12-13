@@ -984,6 +984,68 @@ describe('which terminals, and the hold step', () => {
     expect(helper.holders.size).toBe(0)
   })
 
+  // When the app's own wait (HOLD_TIMEOUT_MS) ends `hold --detach`, execFile kills
+  // it, and the holder it already started keeps running: only the helper's own
+  // deadline ends the holder it started. The start then falls back to the usual
+  // way, so a holder of the session must not outlive that start.
+  describe('a hold --detach the app\'s own wait ended', () => {
+    const NOTE_ONLY = `${JOB_NOTE}\n`
+
+    it('ends the holder that appeared meanwhile, with its record, before the usual start begins, and no other session\'s', async () => {
+      const m = await started(makeManager())
+      setSessionHelper(m)
+      // A holder of another session, up before: it is not this start's to end.
+      const other = 'ptother0123456789abcdef0123456789'
+      await helper.exec(bundled, ['hold', '--store', join(root, 'store'), '--session', other, '--label', 'other', '--detach'])
+      helper.holdTimesOut = { stderr: NOTE_ONLY }
+      const logs: string[] = []
+      ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+      const endedWhenTheUsualStartBegan: boolean[] = []
+      ptySpawn.mockImplementation(() => {
+        endedWhenTheUsualStartBegan.push(helper.made[1]?.ended ?? false)
+        return fakeDirect()
+      })
+      const app = 'abcdef0123456789abcdef48'
+      const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+      await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+      expect((p as HelperPty).throughHelper).toBe(false)
+      expect(helper.made).toHaveLength(2)
+      const holder = helper.made[1]
+      expect(holder.sid).toBe(heldSessionId(app))
+      expect(helper.holders.get(other)?.endsAsked).toBe(0)
+      expect(helper.holders.get(other)?.ended).toBe(false)
+      expect(existsSync(join(root, 'store', `${other}.json`))).toBe(true)
+      expect(holder.endsAsked).toBe(1)
+      expect(holder.ended).toBe(true)
+      expect(endedWhenTheUsualStartBegan).toEqual([true])
+      expect(existsSync(join(root, 'store', `${heldSessionId(app)}.json`))).toBe(false)
+      expect(helper.holds()).toBe(2)
+      expect([...helper.holders.values()].filter((h) => !h.ended && !h.gone).map((h) => h.sid)).toEqual([other])
+      // The reason is the wait, as item 2 says; the tab's start is not held.
+      expect(logs.find((l) => l.includes('because the helper could not hold it'))).toContain("the helper did not answer within the app's wait")
+    })
+
+    it('a holder that does not answer its end is named in the log, and the usual start still begins', async () => {
+      helper.holdTimesOut = { stderr: NOTE_ONLY }
+      const m = await started(makeManager())
+      setSessionHelper(m)
+      const logs: string[] = []
+      ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+      // The holder is up and its record is there, but nothing can connect to it.
+      const origOpen = helper.openStream
+      helper.openStream = async () => { throw new Error('no holder at that endpoint') }
+      const app = 'abcdef0123456789abcdef49'
+      const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+      await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+      helper.openStream = origOpen
+      expect((p as HelperPty).throughHelper).toBe(false)
+      const said = logs.find((l) => l.includes('the timed-out start left'))
+      expect(said).toContain(heldSessionId(app))
+      expect(said).toContain('did not answer its end')
+      expect(said).toContain('no holder at that endpoint')
+    })
+  })
+
   describe('holdFailureReason', () => {
     it('skips the job note by its text, wherever it stands, and names the line that says why the start failed', () => {
       const why = 'aicc-helper: the holder (process 1528) did not write its record in 15 seconds'
