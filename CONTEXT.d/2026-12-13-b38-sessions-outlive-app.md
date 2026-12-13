@@ -198,6 +198,13 @@ session-helper-crash-keep.
   case asserts that the session was held before the kill (a helper store
   record exists), then that the tab is offered and comes back on its own
   account.
+- A follow-up the merge into the aggregate does, in one commit:
+  `src/main/sessions/launch-bindings.ts` (line 516 here) words the take-over's
+  log line "took over the session the last update kept running" for every
+  take-over, so a crash take-over still says it. It is left alone here (another
+  beta.38 lane edits that file); the follow-up words that line by the kept
+  entry's `afterCrash` flag, as the manager's own take-over line already does
+  (session-helper/manager.ts, "the last run held when it did not quit").
 - **A Snap e2e start whose first Escape press is not answered: cause
   UNPROVEN.** Recorded so a repeat is read against it; no test was changed
   for it (no retry, no longer limit, no skip). CI run 49162577795 on
@@ -258,8 +265,8 @@ session-helper-crash-keep.
   descriptors were not read). On macOS libuv spawns with
   POSIX_SPAWN_CLOEXEC_DEFAULT, so nothing is inherited. The same holds for a
   real CLI: after a crash on Linux, a session started before the vision
-  browser runs on, unseen, until that browser ends. Fix directions for the
-  backlog: start the vision browser through a launcher that closes
+  browser runs on, unseen, until that browser ends. Fix directions (it is fixed in
+  its own beta.38 lane): start the vision browser through a launcher that closes
   descriptors above 2, or set FD_CLOEXEC on node-pty's master in the parent
   (a dependency patch). The e2e sweep still takes the picker, by its
   data-folder command line, and the vision browser by its port; the CLI
