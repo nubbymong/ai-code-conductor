@@ -70,8 +70,10 @@ const PLAN: Record<MachineReasonCode, { text: string; state?: string; action?: s
   'wsl': { text: 'Sessions: End with WSL' },
   'persistent-off': { text: 'SSH Persistent: Off' },
   'persistent-kept': { text: 'SSH Persistent: Kept' },
-  'persistent-usual-path': { text: 'SSH Persistent: Usual path' },
-  'persistent-unknown': { text: 'SSH Persistent: Usual path', action: 'Check' },
+  // 2.1.3-beta.38 (the remote cutover): the route states' words (Not kept:
+  // through the helper not kept; Not checked: nothing until a Check).
+  'persistent-usual-path': { text: 'SSH Persistent: Not kept' },
+  'persistent-unknown': { text: 'SSH Persistent: Not checked', action: 'Check' },
   'sessions-not-listed': { text: 'Sessions: Not listed' },
   'helper-updating': { text: 'Updating helper' },
   'helper-update-failed': { text: 'Helper update failed', action: 'Retry' },

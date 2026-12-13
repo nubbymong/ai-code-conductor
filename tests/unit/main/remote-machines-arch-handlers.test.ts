@@ -195,7 +195,7 @@ describe('a Mac Intel record is compared with its own row\'s entry, never the Li
     for (const holding of [sha(MAC), sha(X64)]) {
       const [m] = machinesOf(holding)
       // 2.1.3-beta.38 (the remote cutover): the usual path until then; nothing starts now.
-      expect(route(m, bundledSha256), holding.slice(0, 12)).toEqual({ via: 'nothing', why: ROUTE_WHY.noHelper, step: HELPER_ONLY_STEP.noHelper })
+      expect(route(m, bundledSha256), holding.slice(0, 12)).toEqual({ via: 'nothing', reason: 'noHelper', why: ROUTE_WHY.noHelper, step: HELPER_ONLY_STEP.noHelper })
     }
   })
 })

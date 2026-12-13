@@ -18,7 +18,7 @@
  * any provider.
  */
 import { describe, it, expect } from 'vitest'
-import { CONTAINER_LEFT, HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { CONTAINER_LEFT, HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type RouteInput, type RouteReason } from '../../../src/main/remote-helper/route'
 import { persistentTab } from '../../../src/shared/ssh-persistent'
 import { HOLDER_LAUNCH_FAILED, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, SUDO_STEP, forgetOnBash, heldLaunchFailed, postConnectStopGuard, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
 import { plainTerminalLaunchOf, plainTerminalOf } from '../../../src/main/remote-helper'
@@ -26,6 +26,10 @@ import { checkLaunch } from '../../../src/main/session-helper/protocol'
 import { HolderError } from '../../../src/main/session-helper/connection'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
+
+/** 2.1.3-beta.38 (the remote cutover): the key of a reason's words (with any
+ *  detail after a colon), as the route now carries it beside them. */
+const keyOf = (why: string): RouteReason => (Object.keys(ROUTE_WHY) as RouteReason[]).find((k) => why === ROUTE_WHY[k] || why.startsWith(`${ROUTE_WHY[k]}: `))!
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -71,7 +75,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
   it('a saved mark (a forged or stale remoteVia) does not make it kept: the helper not taking it starts nothing with an unmarked tab\'s step, never a kept one\'s', () => {
     const marked: PersistentStanding = { ...NEW, marked: true }
     expect(shellTab({ standing: marked })).toEqual(AWAY)
-    expect(shellTab({ standing: marked, machine: undefined })).toEqual({ via: 'nothing', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
+    expect(shellTab({ standing: marked, machine: undefined })).toEqual({ via: 'nothing', reason: 'notAdded', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
   })
 
   it('persistentTab: SSH Persistent only for a tab that is not a plain terminal', () => {
@@ -103,7 +107,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', engine: 'podman', container: 'dev', mode: 'start' } } })).toEqual(AWAY)
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: 'sudo docker exec -it dev bash' } })).toEqual(AWAY)
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual(AWAY)
-    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } }, machine: FISH })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
+    expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } }, machine: FISH })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
     expect(Object.keys(PLAIN_WHY)).toEqual([])
   })
 
@@ -156,7 +160,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
   // 2.1.3-beta.38 (the remote cutover): the usual path refused it, saying
   // why, until then; now nothing starts, and the tab says so (Edit config).
   it('a Runtime the app does not compose starts nothing and says why', () => {
-    const unread = { via: 'nothing', why: ROUTE_WHY.containerUnread, step: HELPER_ONLY_STEP.containerUnread }
+    const unread = { via: 'nothing', reason: 'containerUnread', why: ROUTE_WHY.containerUnread, step: HELPER_ONLY_STEP.containerUnread }
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev; rm -rf ~' } } })).toEqual(unread)
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container' } } })).toEqual(unread)
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev', containerDir: '/srv/my app' } } })).toEqual(unread)
@@ -167,7 +171,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
   })
 
   it('a post-connect command on a machine whose login shell is not of the sh family keeps the usual path; a plain terminal there goes through', () => {
-    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
+    expect(shellTab({ ssh: { ...PERSISTENT, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
     expect(shellTab({ machine: FISH })).toEqual({ ...AWAY, machine: FISH })
     // A command of spaces only is no command, as on the usual path.
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: '   ' }, machine: FISH })).toEqual({ ...AWAY, machine: FISH })
@@ -181,7 +185,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
   ]
   for (const [name, over, why] of usual) {
     it(`${name}: the usual path, saying why`, () => {
-      expect(shellTab(over)).toEqual({ via: 'today', why })
+      expect(shellTab(over)).toEqual({ via: 'today', reason: keyOf(why), why })
     })
   }
 
@@ -196,7 +200,7 @@ describe('route: a plain terminal goes through the session helper, never kept', 
   ]
   for (const [name, over, reason] of nothing) {
     it(`${name}: nothing starts, saying why and the step`, () => {
-      expect(shellTab(over)).toEqual({ via: 'nothing', why: ROUTE_WHY[reason], step: HELPER_ONLY_STEP[reason] })
+      expect(shellTab(over)).toEqual({ via: 'nothing', reason, why: ROUTE_WHY[reason], step: HELPER_ONLY_STEP[reason] })
     })
   }
 
@@ -219,15 +223,15 @@ describe('route: a Claude Code tab', () => {
   it('its post-connect command goes through the helper (D8), a saved sudo password for it included (planning #488); a login shell outside the sh family keeps the usual path with that reason; so does an attach', () => {
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'cd /srv && source .venv/bin/activate' } })).toEqual(AWAY)
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo -v && cd /srv', sudoPassword: 'pw' } })).toEqual(AWAY)
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandOpens })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
     expect(shellTab({ ssh: { ...PLAIN, postCommand: ATTACH } })).toEqual(AWAY)
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH, sudoPassword: 'pw' } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandOpens })
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH, sudoPassword: 'pw' } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
     expect(Object.keys(ROUTE_WHY)).not.toContain('postCommand')
   })
 
   it('a container keeps the usual path, named in its own words (its CLI would run where the helper is not), and a sudo password with no command changes nothing', () => {
-    expect(claudeTab({ ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', why: ROUTE_WHY.container })
+    expect(claudeTab({ ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', reason: 'container', why: ROUTE_WHY.container })
     expect(ROUTE_WHY.container).toMatch(/^it runs Claude Code in a container, where the session helper does not run/)
     expect(claudeTab({ ssh: { ...PLAIN, sudoPassword: 'pw' } })).toEqual(AWAY)
   })
@@ -259,9 +263,9 @@ describe('route: a plain terminal of a helper-only (Codex) config', () => {
 
   it('where the helper cannot take it, nothing starts and the step that mends it is said', () => {
     expect(codexShell({ ssh: { ...PERSISTENT, postCommand: 'sudo -i', sudoPassword: 'pw' } })).toEqual(AWAY)
-    expect(codexShell({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'bad name' } } })).toEqual({ via: 'nothing', why: HELPER_ONLY_WHY.containerUnread, step: HELPER_ONLY_STEP.containerUnread })
-    expect(codexShell({ ssh: { ...PERSISTENT, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'nothing', why: ROUTE_WHY.postCommandShell, step: HELPER_ONLY_STEP.postCommandShell })
-    expect(codexShell({ machine: undefined })).toEqual({ via: 'nothing', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
+    expect(codexShell({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'bad name' } } })).toEqual({ via: 'nothing', reason: 'containerUnread', why: HELPER_ONLY_WHY.containerUnread, step: HELPER_ONLY_STEP.containerUnread })
+    expect(codexShell({ ssh: { ...PERSISTENT, postCommand: ATTACH }, machine: FISH })).toEqual({ via: 'nothing', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell, step: HELPER_ONLY_STEP.postCommandShell })
+    expect(codexShell({ machine: undefined })).toEqual({ via: 'nothing', reason: 'notAdded', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
   })
 })
 

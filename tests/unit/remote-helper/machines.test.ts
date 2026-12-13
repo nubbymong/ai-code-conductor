@@ -701,7 +701,7 @@ describe('remote machines: Add', () => {
     const [rec] = m.list()
     expect(rec.check).toMatchObject({ ok: false, detail: 'its self-test failed (pty)' })
     const route = routeSshTab({ platform: 'win32', ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: false, machine: m.findByTarget({ host: 'rocky.lan', port: 22, username: 'dev' }), bundledSha256: () => SHA })
-    expect(route).toEqual({ via: 'nothing', why: ROUTE_WHY.notChecked, step: HELPER_ONLY_STEP.notChecked })
+    expect(route).toEqual({ via: 'nothing', reason: 'notChecked', why: ROUTE_WHY.notChecked, step: HELPER_ONLY_STEP.notChecked })
   })
 
   // 2.1.3-beta.29 (plan step L4.1): a Mac has a row now; a build that carries no file for it refuses it.

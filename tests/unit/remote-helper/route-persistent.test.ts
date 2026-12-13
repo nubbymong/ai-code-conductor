@@ -16,9 +16,13 @@
  * usual path (`cleanUpUnread`), any other the one-shot hold.
  */
 import { describe, it, expect } from 'vitest'
-import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput, type RouteReason } from '../../../src/main/remote-helper/route'
 import { logoutCleanUp, persistentNote, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
+
+/** 2.1.3-beta.38 (the remote cutover): the key of a reason's words (with any
+ *  detail after a colon), as the route now carries it beside them. */
+const keyOf = (why: string): RouteReason => (Object.keys(ROUTE_WHY) as RouteReason[]).find((k) => why === ROUTE_WHY[k] || why.startsWith(`${ROUTE_WHY[k]}: `))!
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -60,13 +64,13 @@ describe('route: an SSH Persistent tab, switch on', () => {
   ]
   for (const [name, over, why] of today) {
     it(`keeps today's path when ${name}, saying why`, () => {
-      expect(route(over)).toEqual({ via: 'today', why })
+      expect(route(over)).toEqual({ via: 'today', reason: keyOf(why), why })
     })
   }
 
   // 2.1.3-beta.38 (the remote cutover): kept today's path until then; now nothing starts (Not checked, Check).
   it('starts nothing when a record no Check of this build wrote (no logind at all), saying why and the Check', () => {
-    expect(route({ machine: { ...MACHINE, logind: undefined } })).toEqual({ via: 'nothing', why: ROUTE_WHY.cleanUpUnknown, step: HELPER_ONLY_STEP.cleanUpUnknown })
+    expect(route({ machine: { ...MACHINE, logind: undefined } })).toEqual({ via: 'nothing', reason: 'cleanUpUnknown', why: ROUTE_WHY.cleanUpUnknown, step: HELPER_ONLY_STEP.cleanUpUnknown })
   })
 
   it('the reason for a tab under tmux names the step', () => {
@@ -119,12 +123,12 @@ describe('route: an SSH Persistent tab its machine cannot keep (planning #489; P
 
   it('a restored tab with no mark goes through the helper where logind reads on (no tmux session there outlived its connection), and is held to tmux where it gave no answer', () => {
     expect(route({ machine: ON, standing: { ...NEW, restoredUnmarked: true } })).toMatchObject({ via: 'helper', kind: 'away', noReattach: true })
-    expect(route({ machine: UNREAD, standing: { ...NEW, restoredUnmarked: true } })).toEqual({ via: 'today', why: ROUTE_WHY.restoredUnmarked })
+    expect(route({ machine: UNREAD, standing: { ...NEW, restoredUnmarked: true } })).toEqual({ via: 'today', reason: 'restoredUnmarked', why: ROUTE_WHY.restoredUnmarked })
   })
 
   it('a session started on the usual path this run, or one of its config\'s, still holds it there, on any machine', () => {
-    expect(route({ machine: ON, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'today', why: ROUTE_WHY.sessionUnderTmux })
-    expect(route({ machine: ON, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'today', why: ROUTE_WHY.configUnderTmux })
+    expect(route({ machine: ON, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'today', reason: 'sessionUnderTmux', why: ROUTE_WHY.sessionUnderTmux })
+    expect(route({ machine: ON, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'today', reason: 'configUnderTmux', why: ROUTE_WHY.configUnderTmux })
   })
 
   it('a marked tab there is attached to as before: kept until it is ended, with no anchor', () => {
@@ -169,7 +173,7 @@ describe('route: a marked tab never takes the usual path', () => {
   })
   for (const [name, over, why, step] of nothing) {
     it(`${name}: nothing starts, and the step is named`, () => {
-      expect(route({ standing: MARKED, ...over })).toEqual({ via: 'nothing', why, step })
+      expect(route({ standing: MARKED, ...over })).toEqual({ via: 'nothing', reason: keyOf(why), why, step })
     })
   }
 
@@ -189,7 +193,7 @@ describe('route: a marked tab never takes the usual path', () => {
     expect(MARKED_STEP.removed).not.toContain(':')
     expect(MARKED_STEP.removed).toMatch(/choose End/)
     // 2.1.3-beta.38 (the remote cutover): an unmarked tab starts nothing too, with the step that adds it (the tab says Needs helper, Install).
-    expect(route({ machine: undefined })).toEqual({ via: 'nothing', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
+    expect(route({ machine: undefined })).toEqual({ via: 'nothing', reason: 'notAdded', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
   })
 
 })

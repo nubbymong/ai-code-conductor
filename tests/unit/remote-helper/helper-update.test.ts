@@ -84,7 +84,7 @@ describe('the route: another helper file there', () => {
 
   // 2.1.3-beta.38 (the remote cutover): it sent an unmarked tab the usual way until then.
   it('a failed update starts an unmarked tab nothing, saying why with Restart (Retry) as its one step', () => {
-    expect(routeSshTab(input(BETA31, { otherHelperFailed: true }))).toEqual({ via: 'nothing', why: ROUTE_WHY.oldHelper, step: HELPER_ONLY_STEP.oldHelper })
+    expect(routeSshTab(input(BETA31, { otherHelperFailed: true }))).toEqual({ via: 'nothing', reason: 'oldHelper', why: ROUTE_WHY.oldHelper, step: HELPER_ONLY_STEP.oldHelper })
     expect(HELPER_ONLY_STEP.oldHelper).toBe('Restart')
     expect(ROUTE_WHY.oldHelper).not.toMatch(/press|Check/)
     // A flag left on a machine that has this build's helper changes nothing.
@@ -106,15 +106,15 @@ describe('the route: another helper file there', () => {
     expect(routeSshTab(input(rec, PLAIN))).toMatchObject({ via: 'helper', otherHelper: true })
     expect(routeSshTab(input(rec, { helperOnly: true }))).toMatchObject({ via: 'helper', otherHelper: true })
     // Its update failing starts an unmarked tab nothing, as for any machine (2.1.3-beta.38: the usual way until then).
-    expect(routeSshTab(input(rec, { ...PLAIN, otherHelperFailed: true }))).toEqual({ via: 'nothing', why: ROUTE_WHY.oldHelper, step: HELPER_ONLY_STEP.oldHelper })
+    expect(routeSshTab(input(rec, { ...PLAIN, otherHelperFailed: true }))).toEqual({ via: 'nothing', reason: 'oldHelper', why: ROUTE_WHY.oldHelper, step: HELPER_ONLY_STEP.oldHelper })
   })
 
   // 2.1.3-beta.38 (the remote cutover): an unmarked tab took the usual path at notChecked until then; it starts nothing now.
   it('any other failed Check still stops at notChecked, and so does an unreachable one with nothing to update', () => {
     const refused = { ...BETA31, check: REFUSED }
-    const stop = { via: 'nothing', why: ROUTE_WHY.notChecked, step: HELPER_ONLY_STEP.notChecked }
+    const stop = { via: 'nothing', reason: 'notChecked', why: ROUTE_WHY.notChecked, step: HELPER_ONLY_STEP.notChecked }
     expect(routeSshTab(input(refused))).toEqual(stop)
-    expect(routeSshTab(input(refused, MARKED_TAB))).toMatchObject({ via: 'nothing', why: ROUTE_WHY.notChecked })
+    expect(routeSshTab(input(refused, MARKED_TAB))).toMatchObject({ via: 'nothing', reason: 'notChecked', why: ROUTE_WHY.notChecked })
     // Unreachable with this build's helper there: nothing an update would do.
     expect(routeSshTab(input({ ...CURRENT, check: UNREACHABLE }))).toEqual(stop)
     // Unreachable and no helper of this build's for the machine: as before.
@@ -123,8 +123,8 @@ describe('the route: another helper file there', () => {
 
   // 2.1.3-beta.38 (the remote cutover): no machine added kept the usual path until then; it starts nothing now (Needs helper).
   it('the legacy starting point: no machine added starts nothing, and a session kept under tmux there keeps the usual path; neither waits for anything', () => {
-    expect(routeSshTab(input(undefined))).toEqual({ via: 'nothing', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
-    expect(routeSshTab(input(BETA31, { standing: { marked: false, sessionUnderTmux: true, configUnderTmux: false } }))).toEqual({ via: 'today', why: ROUTE_WHY.sessionUnderTmux })
+    expect(routeSshTab(input(undefined))).toEqual({ via: 'nothing', reason: 'notAdded', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
+    expect(routeSshTab(input(BETA31, { standing: { marked: false, sessionUnderTmux: true, configUnderTmux: false } }))).toEqual({ via: 'today', reason: 'sessionUnderTmux', why: ROUTE_WHY.sessionUnderTmux })
   })
 })
 
@@ -617,7 +617,7 @@ describe('the machine: the Check\'s own install, run by a tab\'s start', () => {
       // An unmarked tab (a plain SSH one: this record read no logind, so an SSH Persistent one keeps the usual path).
       const PLAIN = { ssh: { ...SSH_TAB, detachable: false } }
       expect(ROUTE(after, PLAIN)).toMatchObject({ via: 'helper', otherHelper: true })
-      expect(ROUTE(after, { ...PLAIN, otherHelperFailed: true })).toEqual({ via: 'nothing', why: ROUTE_WHY.oldHelper, step: HELPER_ONLY_STEP.oldHelper })
+      expect(ROUTE(after, { ...PLAIN, otherHelperFailed: true })).toEqual({ via: 'nothing', reason: 'oldHelper', why: ROUTE_WHY.oldHelper, step: HELPER_ONLY_STEP.oldHelper })
       // The next connection (or Retry): the install runs again, and passes.
       ssh.host = good
       ssh.calls.length = 0

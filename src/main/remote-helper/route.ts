@@ -202,10 +202,14 @@ export type Route =
        *  machine has this build's. */
       otherHelper?: true
     }
-  | { via: 'today'; why: string }
-  /** A marked tab, or a helper-only one (RouteInput.helperOnly), the helper
-   *  cannot take now: nothing starts, and the tab says `step`. */
-  | { via: 'nothing'; why: string; step: string }
+  /** 2.1.3-beta.38 (the remote cutover): `reason` is the key (of class
+   *  `notYet`), which the tab's state is read by (shared/remote-machines.ts
+   *  REMOTE_ROUTE_STATES), never `why`'s words. */
+  | { via: 'today'; reason: RouteReason; why: string }
+  /** A tab the helper cannot take now: nothing starts, and the tab says its
+   *  state (`reason`'s, REMOTE_ROUTE_STATES), or for a marked or helper-only
+   *  tab (RouteInput.helperOnly), `step`. */
+  | { via: 'nothing'; reason: RouteReason; why: string; step: string }
 
 /** An SSH Persistent tab's standing (2.1.3-beta.19 section 1.2). */
 export interface PersistentStanding {
@@ -415,27 +419,10 @@ export const PLAIN_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = {}
 /** A route's reason, by its key (ROUTE_WHY's). */
 export type RouteReason = keyof typeof ROUTE_WHY
 
-/**
- * 2.1.3-beta.34 (lane UH; planning #532): the key of the reason a usual-path
- * or start-nothing route gives (its `why`, as routeOf words it for a tab
- * that is not a plain terminal: HELPER_ONLY_WHY's words for a helper-only
- * tab, else ROUTE_WHY's, with any detail after a colon), or null when no
- * reason gives it. The restore notice after an update says the reason as a
- * state of its own. The longest words that fit win, so one reason's words
- * that begin another's cannot take its place. Reads only.
- */
-export function routeReasonOf(why: string, helperOnly: boolean): RouteReason | null {
-  let best: RouteReason | null = null
-  let fit = -1
-  for (const k of Object.keys(ROUTE_WHY) as RouteReason[]) {
-    const words = (helperOnly ? HELPER_ONLY_WHY[k] : undefined) ?? ROUTE_WHY[k]
-    if ((why === words || why.startsWith(`${words}: `)) && words.length > fit) {
-      best = k
-      fit = words.length
-    }
-  }
-  return best
-}
+// 2.1.3-beta.38 (the remote cutover): routeReasonOf, which read a reason's
+// key back from its words, is gone; a today or nothing route carries its key
+// (Route.reason), and every reader reads that.
+
 
 /** 2.1.3-beta.25 phase 2 (decided Q1): the step a helper-only tab's note
  *  names, by why the helper cannot take it, for a tab not kept by the helper
@@ -538,9 +525,9 @@ function routeOf(i: RouteInput): Route {
   const today = (reason: keyof typeof ROUTE_WHY, step: string = MARKED_STEP.end, detail?: string): Route => {
     const words = (helperOnly ? HELPER_ONLY_WHY[reason] : i.shellOnly ? PLAIN_WHY[reason] : undefined) ?? ROUTE_WHY[reason]
     const why = detail ? `${words}: ${detail}` : words
-    if (marked) return { via: 'nothing', why, step }
-    if (helperOnly) return { via: 'nothing', why, step: HELPER_ONLY_STEP[reason] }
-    return REMOTE_ROUTE_REASONS[reason].class === 'notYet' ? { via: 'today', why } : { via: 'nothing', why, step: HELPER_ONLY_STEP[reason] }
+    if (marked) return { via: 'nothing', reason, why, step }
+    if (helperOnly) return { via: 'nothing', reason, why, step: HELPER_ONLY_STEP[reason] }
+    return REMOTE_ROUTE_REASONS[reason].class === 'notYet' ? { via: 'today', reason, why } : { via: 'nothing', reason, why, step: HELPER_ONLY_STEP[reason] }
   }
   // 2.1.3-beta.38 (the remote cutover): the remote sessions switch is gone
   // (its value saved by an earlier build is never read), so no rule reads

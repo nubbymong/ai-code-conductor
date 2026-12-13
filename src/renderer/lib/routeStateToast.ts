@@ -1,0 +1,122 @@
+/**
+ * 2.1.3-beta.38 (the remote cutover, ADR-045): an SSH tab's route state as
+ * its toast, from main's note (shared/remote-machines.ts routeNoteOf: the
+ * reason's KEY, then its sentence). The state and its one action come from
+ * the one closed map by key (REMOTE_ROUTE_STATES), never from the sentence,
+ * which is only the toast's title (and stays in main's log). The approved
+ * Notices and dialogs v1: a state, a 1 to 3 word action, the whole reason on
+ * hover.
+ *
+ * Each action is wired, through doors the app already has:
+ * - Install: the Machines page opens its Add panel filled with the tab's
+ *   config (useMachineFocus OPEN_MACHINES_EVENT). Nothing connects until the
+ *   user presses Connect there, and nothing is installed until they press
+ *   Install in its consent (the add flow, ADR-030 S24).
+ * - Check: its machine's Check (the Machines page's own call), then the
+ *   tab's Restart, which routes the tab again.
+ * - Retry: the tab's Restart, which tries the helper update again (main's
+ *   retry press, helper-update.ts retryNextStart).
+ * - End: the tab's session under tmux is ended and the tab closes, as the
+ *   close dialog's End does (sshCloseStore endRemoteAndClose).
+ * - Edit config: the config's editor, through the sidebar's one door
+ *   (EDIT_CONFIG_EVENT: its guard for a config with a live session first).
+ */
+import { REMOTE_ROUTE_ACTION_WORDS, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES, routeNoteFrom, type RemoteActionResult, type RemoteRouteAction } from '../../shared/remote-machines'
+import { parentOfPartnerPtyId, partnerPlaceOfPtyId } from '../../shared/multi-spawn-rule'
+import { usePasteHintStore, type TabNoticeInput } from '../stores/pasteHintStore'
+import { useSessionStore, type Session } from '../stores/sessionStore'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { restartPartnerNow, restartSessionNow } from '../hooks/useRestartSession'
+import { endRemoteAndClose } from '../stores/sshCloseStore'
+import { sessionMachine } from '../utils/hostAccounts'
+import { OPEN_MACHINES_EVENT, type OpenMachinesDetail } from '../components/machines/useMachineFocus'
+import { tabRunStamp } from '../components/TabToast'
+import { LAUNCH_NOTE_MS } from './tab-toast-words'
+import { terminalNoteLine } from '../utils/launchNote'
+
+/** The sidebar's door to a config's editor (Sidebar requestEditConfig). */
+export const EDIT_CONFIG_EVENT = 'app:editConfig'
+
+/** What the actions reach, given by the app (and by tests). */
+export interface RouteActionDeps {
+  getSession: (id: string) => Session | undefined
+  /** The added machine a tab runs on (utils/hostAccounts.ts sessionMachine), or none. */
+  machineOf: (session: Session) => string | undefined
+  check: (did: string) => Promise<RemoteActionResult | undefined>
+  /** Terminal `ptyId` (a tab's, or its partner's) starts again by its own Restart. */
+  restart: (ptyId: string) => boolean
+  /** The tab's session under tmux ended, and the tab closed. */
+  end: (tabId: string) => Promise<void>
+  openMachines: (detail: OpenMachinesDetail) => void
+  editConfig: (configId: string) => void
+}
+
+export function appRouteActionDeps(): RouteActionDeps {
+  return {
+    getSession: (id) => useSessionStore.getState().getSession(id),
+    machineOf: (session) => sessionMachine(session, useHostAccountsStore.getState().machines)?.did,
+    check: async (did) => window.electronAPI?.machines?.remote?.check?.(did),
+    restart: (ptyId) => {
+      const parent = parentOfPartnerPtyId(ptyId)
+      const tab = useSessionStore.getState().getSession(parent ?? ptyId)
+      if (!tab) return false
+      return parent ? restartPartnerNow(tab, undefined, { place: partnerPlaceOfPtyId(ptyId) ?? 'session' }) : restartSessionNow(tab, undefined, { keepPartner: true })
+    },
+    end: (tabId) => endRemoteAndClose(tabId),
+    openMachines: (detail) => { window.dispatchEvent(new CustomEvent(OPEN_MACHINES_EVENT, { detail })) },
+    editConfig: (configId) => { window.dispatchEvent(new CustomEvent(EDIT_CONFIG_EVENT, { detail: { configId } })) },
+  }
+}
+
+/** What pressing `action` on terminal `ptyId`'s toast does. */
+export function routeActionRun(action: RemoteRouteAction, ptyId: string, deps: RouteActionDeps): () => void {
+  const tabId = parentOfPartnerPtyId(ptyId) ?? ptyId
+  return () => {
+    const tab = deps.getSession(tabId)
+    if (!tab) return
+    usePasteHintStore.getState().resolve(tabId, routeNoteOrigin(ptyId))
+    if (action === 'install') { deps.openMachines(tab.configId ? { addConfig: tab.configId } : {}); return }
+    if (action === 'editConfig') { if (tab.configId) deps.editConfig(tab.configId); return }
+    if (action === 'retry') { deps.restart(ptyId); return }
+    if (action === 'end') { void deps.end(tabId).catch(() => {}); return }
+    // Check: its machine's, then the tab's Restart; a tab no added machine is
+    // found for opens the Machines page, where Check is.
+    const did = deps.machineOf(tab)
+    if (!did) { deps.openMachines({}); return }
+    void deps.check(did).catch(() => undefined).then(() => { deps.restart(ptyId) })
+  }
+}
+
+/** The giver of a terminal's route note: the start note's, so a newer note of
+ *  the same terminal takes its place. */
+export const routeNoteOrigin = (ptyId: string): string => `start:${ptyId}`
+
+/**
+ * Main's route note for terminal `ptyId` (a tab's or its partner's), raised as
+ * its tab's toast. A NOT-YET start (the usual SSH path) is an info note that
+ * goes once it has been seen; a tab that started nothing keeps its toast
+ * until a Restart of the tab resolves it. False for a note that does not lead
+ * with a reason key, which the caller says as a plain start note.
+ */
+export function sayRouteNote(ptyId: string, note: string, deps: RouteActionDeps = appRouteActionDeps()): boolean {
+  const read = routeNoteFrom(note)
+  if (!read) return false
+  const tabId = parentOfPartnerPtyId(ptyId) ?? ptyId
+  const tab = deps.getSession(tabId)
+  if (!tab) return true
+  const { state, action } = REMOTE_ROUTE_STATES[read.reason]
+  const notYet = REMOTE_ROUTE_REASONS[read.reason].class === 'notYet'
+  const title = terminalNoteLine(read.sentence)
+  const notice: TabNoticeInput = {
+    text: state,
+    ...(title ? { title } : {}),
+    tone: notYet ? 'info' : 'needs',
+    ms: notYet ? LAUNCH_NOTE_MS : null,
+    origin: routeNoteOrigin(ptyId),
+    run: tabRunStamp(tab),
+    ...(notYet ? { queue: true, untilSeen: true } : {}),
+    ...(action ? { action: { label: REMOTE_ROUTE_ACTION_WORDS[action], run: routeActionRun(action, ptyId, deps) } } : {}),
+  }
+  usePasteHintStore.getState().notify(tabId, notice)
+  return true
+}

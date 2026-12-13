@@ -185,13 +185,15 @@ describe('a machine\'s kept sessions', () => {
     expect(visible($('machines-bar-running-empty'))).toBe('No sessions')
   })
 
-  it('SSH Persistent on a machine whose logind ends your processes: SSH Persistent, Usual path, the note its hover', async () => {
+  // 2.1.3-beta.38 (the remote cutover): the row reads Not kept (the route
+  // state's words), where it read Usual path.
+  it('SSH Persistent on a machine whose logind gave no answer: SSH Persistent, Not kept, the note its hover', async () => {
     const note = 'SSH Persistent tabs keep the usual SSH path here: its logind ends your processes when you log out (KillUserProcesses yes, Linger no).'
     const pi = { ...PI, persistentCode: 'persistent-usual-path' as const, persistentNote: note, persistentTone: 'warn' as const }
     setUp({ machines: [pi] })
     await mount(page())
     await openBar()
-    expect(visible($('machines-bar-connection-persistent-usual-path'))).toBe('SSH Persistent Usual path')
+    expect(visible($('machines-bar-connection-persistent-usual-path'))).toBe('SSH Persistent Not kept')
     expect($('machines-bar-connection-persistent-usual-path')?.querySelector('[title]')?.getAttribute('title')).toBe(note)
   })
 

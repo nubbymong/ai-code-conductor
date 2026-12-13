@@ -78,6 +78,7 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
+import { EDIT_CONFIG_EVENT } from '../lib/routeStateToast'
 
 interface Props {
   currentView: ViewType
@@ -597,6 +598,21 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     if (needsGuard) setEditGuardConfig(config)
     else setEditingConfig(config)
   }
+  // 2.1.3-beta.38 (the remote cutover): a tab's Edit config (its Runtime
+  // or its saved password, lib/routeStateToast.ts) opens its editor through
+  // this same door, the guard first. Held in a ref, so the listener reads
+  // the latest door.
+  const editDoor = useRef(requestEditConfig)
+  editDoor.current = requestEditConfig
+  useEffect(() => {
+    const onEdit = (e: Event) => {
+      const id = ((e as CustomEvent).detail as { configId?: unknown } | undefined)?.configId
+      const config = typeof id === 'string' ? useConfigStore.getState().configs.find((c) => c.id === id) : undefined
+      if (config) editDoor.current(config)
+    }
+    window.addEventListener(EDIT_CONFIG_EVENT, onEdit)
+    return () => window.removeEventListener(EDIT_CONFIG_EVENT, onEdit)
+  }, [])
 
   const handleDeleteConfig = async (configId: string) => {
     removeConfig(configId)

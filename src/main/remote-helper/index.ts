@@ -65,7 +65,7 @@
  */
 import type { IPty } from 'node-pty'
 import { IPC, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
-import { SSH_THROUGH_HELPER, usualPathNoteOf, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
+import { SSH_THROUGH_HELPER, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
 import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SessionSandboxState, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
@@ -73,7 +73,7 @@ import { tryGetProvider } from '../providers'
 import { colorFgBgValue, resolveHostColorScheme } from '../providers/host-color-scheme'
 import type { HeldScreenRows, PasteKey, ProviderRemoteLaunch, RemoteAccounts, RemoteHelperCommands, RemoteHostFile, RemoteLaunchOptions, SessionProvider } from '../providers/types'
 import type { SSHOptions } from '../ssh-options'
-import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeReasonOf, routeSshTab, type PersistentStanding, type Route, type RouteReason } from './route'
+import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type Route, type RouteReason } from './route'
 import { persistentTab } from '../../shared/ssh-persistent'
 import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
@@ -552,7 +552,8 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
   }
   if (route.via === 'helper') return marked ? 'reattach' : route.noReattach === true ? 'notKeptThere' : 'notKept'
   if (route.via === 'today' && !windows) return 'reattach'
-  return routeReasonOf(route.why, helperOnly) ?? 'notKept'
+  // 2.1.3-beta.38 (the remote cutover): the route's own key, never its words.
+  return route.reason
 }
 
 /** planning #489's review (MINOR): how the helper holds each tab's session
@@ -917,12 +918,18 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
         : `[remote-helper] ${sessionId}: nothing started, because ${r.why}`)
     // 2.1.3-beta.38: a tab its machine's failed helper update holds (route
     // reason oldHelper) tries the update again at its next start (Retry).
-    if (!marked && !helperOnly && routeReasonOf(r.why, false) === 'oldHelper') retryNextStart(sessionId)
+    if (!marked && !helperOnly && r.reason === 'oldHelper') retryNextStart(sessionId)
+    // 2.1.3-beta.38 (the remote cutover, ADR-045): any other tab's terminal
+    // says its state and its action (routeStateLine: "Needs helper:
+    // Install"), and its toast says them with the action's button and the
+    // whole reason on its title (sayRouteNote). A kept tab and a helper-only
+    // one say their step, as before.
     const note = new NoticePty(marked
       ? `This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${r.why}. Next: ${r.step}.`
       : helperOnly
         ? `This tab runs on its machine through the session helper only, and it cannot start now: ${r.why}. Next: ${r.step}.`
-        : `This tab cannot start through the session helper now: ${r.why}. Next: ${r.step}.`, cols, rows)
+        : routeStateLine(r.reason), cols, rows)
+    if (!marked && !helperOnly) sayRouteNote(win, sessionId, r.reason, r.why)
     startedThroughHelper.set(sessionId, note)
     // Its note reaches the tab as a helper tab's output does (counted the
     // same way), through the one output pipeline (noteOutput).
@@ -930,7 +937,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
     return note
   }
-  const usualPath = (why: string): IPty | null => {
+  const usualPath = (reason: RouteReason, why: string): IPty | null => {
     // Lane L7 part 2f: a tab the usual path cannot take starts nothing, so
     // nothing of a start on that path is recorded for it: not for its folder
     // (part 2f), nor for a login name its ssh refuses (part 2g, item G; its
@@ -945,16 +952,18 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       lastPath.set(sessionId, 'today')
       todayTabs.set(sessionId, options.configId)
     }
-    // 2.1.3-beta.30 (planning #531): the tab says why above its terminal as
-    // well as in the log (sayUsualPath). 2.1.3-beta.38 (the remote
-    // cutover): every time, with no switch to gate it.
-    sayUsualPath(win, sessionId, why)
+    // 2.1.3-beta.30 (planning #531): the tab says why on the tab as well as
+    // in the log (sayRouteNote). 2.1.3-beta.38 (the remote cutover): every
+    // time, with no switch to gate it, as its state (Usual SSH path).
+    sayRouteNote(win, sessionId, reason, why)
     return usual(why)
   }
-  /** Where the helper cannot take the tab for `why`: it starts nothing and
-   *  says `step`. From 2.1.3-beta.38 (the remote cutover) no tab takes the
-   *  usual path for it: only a route on the NOT-YET list does (usualPath). */
-  const cannotTake = (why: string, step: string): IPty | null => startsNothing({ via: 'nothing', why, step })
+  /** Where the helper cannot take the tab for `why` (its launch could not be
+   *  made: reason `launch`): it starts nothing and says its state, or a kept
+   *  or helper-only tab `step`. From 2.1.3-beta.38 (the remote cutover) no
+   *  tab takes the usual path for it: only a route on the NOT-YET list does
+   *  (usualPath). These two are the only ways in to the old code's choice. */
+  const cannotTake = (why: string, step: string): IPty | null => startsNothing({ via: 'nothing', reason: 'launch', why, step })
   // 2.1.3-beta.38 (the remote cutover): the remote sessions switch, read
   // here first until then, is gone; a value an earlier build saved is never
   // read (settings are read above for the launch's scheme and aliases only).
@@ -1002,7 +1011,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   }
   if (route.via === 'nothing') return startsNothing(route)
   // 2.1.3-beta.38 (the remote cutover): only a reason on the NOT-YET list.
-  if (route.via === 'today') return usualPath(route.why)
+  if (route.via === 'today') return usualPath(route.reason, route.why)
   // 2.1.3-beta.32 (lane L15; planning #566): another helper file there. The
   // tab waits while the app installs this build's, with no user step, then
   // starts again by its own Restart (helper-update.ts), which attaches a kept
@@ -1631,21 +1640,21 @@ function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string,
 // ── 2.1.3-beta.20 section 3: Sign in on this machine ──────────────────────
 
 /**
- * 2.1.3-beta.30 (plan step L5.8; planning #531): the one line an SSH tab's
- * view shows above its terminal when its start takes the usual SSH path,
- * with the route's reason
- * (shared/remote-machines.ts usualPathNoteOf), on the tab's own
- * pty:usualPathNote channel. Owner, 5 Dec 2026: "THe ux was prety bad
- * doesnt tell you what was happening", and the rule from it: a fallback the
- * app makes for a tab says why on the tab or on the machine's card, not only
- * in the log. Sent before the usual path starts (pty-manager.ts takes null
- * as that path, unchanged), so it reaches the view before any of its output.
- * 2.1.3-beta.38 (the remote cutover): every time (it was never sent while
- * the remote sessions switch was off, which is gone).
+ * 2.1.3-beta.30 (plan step L5.8; planning #531): the note an SSH tab gets
+ * when its start takes the usual SSH path, with the route's reason, on the
+ * tab's own pty:usualPathNote channel. Owner, 5 Dec 2026: "THe ux was prety
+ * bad doesnt tell you what was happening", and the rule from it: a fallback
+ * the app makes for a tab says why on the tab or on the machine's card, not
+ * only in the log. Sent before the usual path starts (pty-manager.ts takes
+ * null as that path, unchanged), so it reaches the view before any of its
+ * output. 2.1.3-beta.38 (the remote cutover, ADR-045): every time, and for a
+ * tab that started nothing too, led by the reason's key
+ * (shared/remote-machines.ts routeNoteOf), which the window reads the
+ * tab's state and action by (REMOTE_ROUTE_STATES).
  */
-function sayUsualPath(win: OutputWindow, sessionId: string, why: string): void {
+function sayRouteNote(win: OutputWindow, sessionId: string, reason: RouteReason, why: string): void {
   if (win.isDestroyed()) return
-  try { win.webContents.send(ptyUsualPathNoteChannel(sessionId), usualPathNoteOf(why)) } catch { /* the window is going */ }
+  try { win.webContents.send(ptyUsualPathNoteChannel(sessionId), routeNoteOf(reason, why)) } catch { /* the window is going */ }
 }
 
 /** A helper tab's account notice, to the renderer (REMOTE_ACCOUNT_NOTICE). */

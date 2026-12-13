@@ -76,7 +76,7 @@ describe('the notice (handoverNotice)', () => {
       title: '8 tabs back',
       stopped: [],
       kept: 3,
-      ssh: [{ id: 's1', name: 'nightly-sync', state: 'Machine not added' }, { id: 's2', name: 'edge-box', state: 'Password sign-in' }],
+      ssh: [{ id: 's1', name: 'nightly-sync', state: 'Needs helper' }, { id: 's2', name: 'edge-box', state: 'Password sign-in' }],
       terminals: 2,
       resume: 1,
       rest: ['s1', 's2', 't1', 't2', 'm1'],
@@ -188,7 +188,7 @@ describe('the notice on screen (UpdateHandoverNotice)', () => {
     expect(q('update-handover-title')!.textContent).toBe('8 tabs back')
     expect(q('update-handover-kept')!.textContent).toBe('3 kept running')
     expect(q('update-handover-ssh-line')!.textContent).toBe('2 SSH tabs wait for a click')
-    expect(q('update-handover-ssh')!.textContent).toBe('nightly-syncMachine not addededge-boxPassword sign-in')
+    expect(q('update-handover-ssh')!.textContent).toBe('nightly-syncNeeds helperedge-boxPassword sign-in')
     expect(q('update-handover-go-s1')!.getAttribute('title')).toBe('Go to nightly-sync')
     expect(q('update-handover-terminals')!.textContent).toBe('2 terminals start on open')
     expect(q('update-handover-resume')!.textContent).toBe('1 session resumes on open')

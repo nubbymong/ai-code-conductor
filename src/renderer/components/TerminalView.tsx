@@ -37,6 +37,7 @@ import { remoteSpawnAccount } from '../utils/hostProviderAccounts'
 import { listenForSpawnEnd, reportSpawnEnd } from '../utils/spawnEndNotice'
 import { forgetLostExit, listenForLostTerminals, takeLostExit } from '../utils/heldTerminalLost'
 import { listenForHelperUpdates } from '../utils/helperUpdate'
+import { sayRouteNote } from '../lib/routeStateToast'
 import { listenForHeldLinks } from '../utils/heldLink'
 import { heldBackStyle, isStartAwaited, linkAtStart, noteOutputBeforeLanding, noteStartAnswered, noteStartIssued, useTabLinkStore } from '../stores/tabLinkStore'
 import { carryNote, terminalNoteLine } from '../utils/launchNote'
@@ -2177,13 +2178,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         })
       }
       // 2.1.3-beta.30 (planning #531): an SSH tab whose start took the usual
-      // SSH path while the session helper switch is on says why in the same
-      // place, above the terminal and outside its buffer (a tmux screen or a
-      // CLI's first frame would hide a line written into it). Main sends it
+      // SSH path says why in its toast, outside its buffer (a tmux screen or
+      // a CLI's first frame would hide a line written into it). Main sends it
       // before the usual path starts, so this listens from the view's start.
+      // 2.1.3-beta.38 (the remote cutover, ADR-045): a tab that started
+      // nothing gets one too; each is its reason key's state and action
+      // (lib/routeStateToast.ts), the sentence on the toast's title.
       if (ssh && typeof window.electronAPI.pty.onUsualPathNote === 'function') {
         unsubUsualPathNote = window.electronAPI.pty.onUsualPathNote(sessionId, (note) => {
-          if (!disposed) sayStartNote(sessionId, note)
+          if (!disposed && !sayRouteNote(sessionId, note)) sayStartNote(sessionId, note)
         })
       }
       unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {

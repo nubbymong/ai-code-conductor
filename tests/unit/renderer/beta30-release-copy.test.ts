@@ -189,7 +189,8 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
   it('says a tab on the usual path names why, in the words the app uses', () => {
     const l = line('a tab that takes the usual SSH path for any reason now says why in one line above its terminal')
     expect(l).toContain('This tab took the usual SSH path, not the session helper, because')
-    expect(read('src/shared/remote-machines.ts')).toContain('This tab took the usual SSH path, not the session helper, because ${reason}.')
+    // 2.1.3-beta.38 (the remote cutover): the same words, after the reason's key (routeNoteOf).
+    expect(read('src/shared/remote-machines.ts')).toContain('This tab took the usual SSH path, not the session helper, because ${said}.')
   })
 
   it('has a fix line for a config with no saved password and one for a console host left running', () => {

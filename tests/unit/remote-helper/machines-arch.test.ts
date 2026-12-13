@@ -430,7 +430,7 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     expect(route(rec, bundledFor([X64, ARM]))).toEqual({ via: 'helper', machine: rec, kind: 'away' })
     expect(route({ ...rec, helper: { ...rec.helper, sha256: ARM_SHA } }, bundledFor([X64, ARM]))).toMatchObject({ via: 'helper', otherHelper: true })
     // A build with no helper for that architecture starts nothing (2.1.3-beta.38, the remote cutover: the usual way until then).
-    expect(route(rec, bundledFor([ARM]))).toEqual({ via: 'nothing', why: ROUTE_WHY.noHelper, step: HELPER_ONLY_STEP.noHelper })
+    expect(route(rec, bundledFor([ARM]))).toEqual({ via: 'nothing', reason: 'noHelper', why: ROUTE_WHY.noHelper, step: HELPER_ONLY_STEP.noHelper })
   })
 
   it('Check of an aarch64 machine holding another helper installs the arm64 file first; holding this build\'s, it uploads nothing', async () => {

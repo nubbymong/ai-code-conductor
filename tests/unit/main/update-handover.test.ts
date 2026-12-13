@@ -2,7 +2,7 @@
  * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
  * mockup v1, frames b and c): main's answer to the restore notice
  * (src/main/update-handover.ts) and where an SSH tab stands before it starts
- * (remote-helper/index.ts restoredTabStanding, route.ts routeReasonOf).
+ * (remote-helper/index.ts restoredTabStanding, the route's own reason key).
  *
  * Each tab kind's outcome: a local tab kept, stopped (its holder ended while
  * the app was closed), a Terminal only tab that starts a terminal when opened,
@@ -15,7 +15,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { handoverOutcomes, handoverReasonOf, holdersGone, readOnce, savedSshOf, HANDOVER_LIVENESS_MS, ROUTE_REASON_STATE, type HandoverDeps, type MachineLiveness } from '../../../src/main/update-handover'
-import { HELPER_ONLY_WHY, ROUTE_WHY, routeReasonOf, type RouteReason } from '../../../src/main/remote-helper/route'
+import { ROUTE_WHY, type RouteReason } from '../../../src/main/remote-helper/route'
 import { noteRestoredRemoteTabs, restoredTabStanding, setRemoteHelperDeps, forgetRemoteHelperTab } from '../../../src/main/remote-helper'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { registerProvider } from '../../../src/main/providers'
@@ -28,29 +28,8 @@ import type { SSHOptions } from '../../../src/main/ssh-options'
 
 const PERSISTENT: SSHOptions = { host: 'box.example', port: 22, username: 'dev', remotePath: '~/work' }
 
-describe('routeReasonOf: each route reason read back from the words the route gives', () => {
-  const keys = Object.keys(ROUTE_WHY) as RouteReason[]
-
-  it('every reason, its words alone or with the detail the route adds', () => {
-    for (const k of keys) {
-      expect(routeReasonOf(ROUTE_WHY[k], false), k).toBe(k)
-      expect(routeReasonOf(`${ROUTE_WHY[k]}: some detail`, false), k).toBe(k)
-    }
-  })
-
-  it('a provider that runs there through the session helper only: its own words where it has them', () => {
-    for (const k of keys) {
-      const words = HELPER_ONLY_WHY[k] ?? ROUTE_WHY[k]
-      expect(routeReasonOf(words, true), k).toBe(k)
-    }
-  })
-
-  it('words no reason gives read as none', () => {
-    expect(routeReasonOf('', false)).toBeNull()
-    expect(routeReasonOf('something else', false)).toBeNull()
-    expect(routeReasonOf(`x${ROUTE_WHY.notAdded}`, false)).toBeNull()
-  })
-})
+// 2.1.3-beta.38 (the remote cutover): routeReasonOf's three cases went with
+// it (a route carries its reason's key: Route.reason).
 
 describe('each route reason as the notice\'s state', () => {
   it('every route reason has a state, and each state is one the renderer words', () => {

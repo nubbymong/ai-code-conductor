@@ -139,32 +139,130 @@ export function isRemoteRouteReason(v: unknown): v is RemoteRouteReason {
  *  order: the list the old path's deletion waits on, until it is empty. */
 export const REMOTE_NOT_YET: readonly RemoteRouteReason[] = Object.freeze((Object.keys(REMOTE_ROUTE_REASONS) as RemoteRouteReason[]).filter((k) => REMOTE_ROUTE_REASONS[k].class === 'notYet'))
 
-/** The most UTF-16 units a usual-path note may hold (usualPathNoteOf; the
+/** 2.1.3-beta.38 (the remote cutover, ADR-045): what a tab's state offers,
+ *  each wired in the window (TerminalView routeNoteToast): Install opens the
+ *  Machines page's Add panel filled with the tab's config, where nothing
+ *  connects until the user presses Connect and nothing is installed until
+ *  they press Install there (the add flow's consent); Check runs its
+ *  machine's Check, then the tab's Restart; Retry is the tab's Restart, which
+ *  tries the helper update again; End ends the tab's session under tmux and
+ *  closes the tab, as the close dialog's End does; Edit config opens the
+ *  tab's config. */
+export type RemoteRouteAction = 'install' | 'check' | 'retry' | 'end' | 'editConfig'
+
+/** Each action's words, one to three words. */
+export const REMOTE_ROUTE_ACTION_WORDS: Readonly<Record<RemoteRouteAction, string>> = Object.freeze({
+  install: 'Install',
+  check: 'Check',
+  retry: 'Retry',
+  end: 'End',
+  editConfig: 'Edit config',
+})
+
+/** A reason's state on the tab: a state's words (no sentence, no full stop)
+ *  and at most one action. */
+export interface RemoteRouteState {
+  state: string
+  action: RemoteRouteAction | null
+}
+
+/** The state shared by every NOT-YET reason: the tab started on the usual
+ *  SSH path (the old code), and says so every time. */
+export const REMOTE_USUAL_PATH_STATE = 'Usual SSH path'
+
+/**
+ * 2.1.3-beta.38 (the remote cutover, ADR-045): the ONE closed map from a
+ * route reason's key to the state its tab shows, never read from a sentence.
+ * It feeds the tab's toast (state, action button, the full reason on its
+ * title), the line in the terminal of a tab that started nothing
+ * (routeStateLine), the update hand-over notice's states and the Machines
+ * page's SSH Persistent row where they name the same state
+ * (machine-reason-words.ts, renderer/lib/update-handover.ts). One state has
+ * one wording and one action (tests/unit/remote-helper/route-states.test.ts).
+ * A `helper` reason is given by no rule (its tab goes through the helper all
+ * the same); its state is for the surfaces that name the difference.
+ */
+export const REMOTE_ROUTE_STATES: Readonly<Record<RemoteRouteReason, Readonly<RemoteRouteState>>> = Object.freeze({
+  notAdded: { state: 'Needs helper', action: 'install' },
+  notChecked: { state: 'Not checked', action: 'check' },
+  cleanUpUnknown: { state: 'Not checked', action: 'check' },
+  noHelper: { state: 'No helper build', action: null },
+  oldHelper: { state: 'Helper update failed', action: 'retry' },
+  passwordSaved: { state: 'Saved password not usable', action: 'editConfig' },
+  windowsShell: { state: 'Shell not supported', action: 'check' },
+  launch: { state: 'Launch not made', action: 'check' },
+  sudoNotByName: { state: 'Sudo asks in terminal', action: null },
+  windowsSudo: { state: 'Sudo asks in terminal', action: null },
+  cleanUpUnread: { state: 'Not kept', action: null },
+  containerUnread: { state: 'Runtime not valid', action: 'editConfig' },
+  container: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  windowsContainer: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  postCommandShell: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  windowsPostCommandShell: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  windowsGitBashCli: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  windowsCmdLine: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  windowsCmdPercent: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  postCommandOpens: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  password: { state: REMOTE_USUAL_PATH_STATE, action: null },
+  // This tab's own session under tmux: End it, and its next start moves.
+  sessionUnderTmux: { state: REMOTE_USUAL_PATH_STATE, action: 'end' },
+  restoredUnmarked: { state: REMOTE_USUAL_PATH_STATE, action: 'end' },
+  // Another tab's, or a left-running, session under tmux: ended where it is
+  // (its own tab's End, or the Remote resumable list's), not from this tab.
+  configUnderTmux: { state: REMOTE_USUAL_PATH_STATE, action: null },
+} satisfies Record<RemoteRouteReason, RemoteRouteState>)
+
+/** The line in the terminal of a tab that started nothing: its state, then
+ *  its action's words ("Needs helper: Install"), or the state alone. */
+export function routeStateLine(reason: RemoteRouteReason): string {
+  const s = REMOTE_ROUTE_STATES[reason]
+  return s.action ? `${s.state}: ${REMOTE_ROUTE_ACTION_WORDS[s.action]}` : s.state
+}
+
+/** The most UTF-16 units a route note may hold (routeNoteOf; the
  *  preload drops a longer one). */
 export const REMOTE_USUAL_PATH_NOTE_MAX = 1000
 
+/** The sentence a reason's note carries (its toast's title): the usual SSH
+ *  path's, for a NOT-YET start; a start-nothing one's otherwise. */
+function routeSentenceOf(reason: RemoteRouteReason, why: string): string {
+  const said = String(why ?? '').trim().replace(/[\s.]+$/, '') || 'the session helper could not take it'
+  return REMOTE_ROUTE_REASONS[reason].class === 'notYet'
+    ? `This tab took the usual SSH path, not the session helper, because ${said}.`
+    : `This tab cannot start through the session helper now: ${said}.`
+}
+
 /**
- * 2.1.3-beta.30 (plan step L5.8; planning #531): the one line above an SSH
- * tab's terminal when its start took the usual SSH path while "Remote
- * sessions through the session helper" is on (remote-helper/index.ts sends
- * it on pty:usualPathNote; TerminalView shows it where a Switch account's
- * note goes). The owner, 5 Dec 2026, on a Claude Code tab that fell back to
- * tmux with its reason only in the log: "THe ux was prety bad doesnt tell
- * you what was happening". `why` is the route's reason as its log line says
- * it (route.ts ROUTE_WHY, or why a launch could not be made, such as a
- * machine whose Check found no Claude Code). Bounded to
- * REMOTE_USUAL_PATH_NOTE_MAX, never cutting a character in two. Its lead
- * says which path the tab took, never that it started: the usual path
- * refuses some tabs too (ROUTE_WHY.containerUnread), and says why itself.
+ * 2.1.3-beta.30 (plan step L5.8; planning #531): the one note an SSH tab gets
+ * when its start took the usual SSH path (remote-helper/index.ts sends it on
+ * pty:usualPathNote; TerminalView raises it as the tab's toast). The owner,
+ * 5 Dec 2026, on a Claude Code tab that fell back to tmux with its reason
+ * only in the log: "THe ux was prety bad doesnt tell you what was
+ * happening". 2.1.3-beta.38 (the remote cutover, ADR-045): every NOT-YET
+ * start, and every start that started nothing (but a kept tab's and a
+ * helper-only one's, which say their step in the terminal), gets it, led by
+ * its reason's KEY: `<key>: <sentence>`. The window reads the key
+ * (routeNoteFrom) for the state and the action (REMOTE_ROUTE_STATES), never
+ * the sentence, which is only the toast's title. `why` is the route's reason
+ * as its log line says it. Bounded to REMOTE_USUAL_PATH_NOTE_MAX, never
+ * cutting a character in two.
  */
-export function usualPathNoteOf(why: string): string {
-  const reason = String(why ?? '').trim().replace(/[\s.]+$/, '') || 'the session helper could not take it'
-  const line = `This tab took the usual SSH path, not the session helper, because ${reason}.`
+export function routeNoteOf(reason: RemoteRouteReason, why: string): string {
+  const line = `${reason}: ${routeSentenceOf(reason, why)}`
   if (line.length <= REMOTE_USUAL_PATH_NOTE_MAX) return line
   let cut = REMOTE_USUAL_PATH_NOTE_MAX - 3
   const last = line.charCodeAt(cut - 1)
   if (last >= 0xd800 && last <= 0xdbff) cut -= 1
   return `${line.slice(0, cut)}...`
+}
+
+/** A note main sent (routeNoteOf), read: its reason key and its sentence;
+ *  null for a note that does not lead with a reason key. */
+export function routeNoteFrom(note: unknown): { reason: RemoteRouteReason; sentence: string } | null {
+  if (typeof note !== 'string') return null
+  const m = /^([A-Za-z]{1,40}): ([\s\S]+)$/.exec(note)
+  if (!m || !isRemoteRouteReason(m[1])) return null
+  return { reason: m[1], sentence: m[2] }
 }
 
 /** One added machine, for its card. */

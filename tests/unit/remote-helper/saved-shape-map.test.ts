@@ -26,7 +26,7 @@ import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { forgetRemoteHelperTab, remoteHelperFlowState, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
-import { ROUTE_WHY, routeReasonOf, routeSshTab, type PersistentStanding, type Route, type RouteInput } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_WHY, ROUTE_WHY, routeSshTab, type PersistentStanding, type Route, type RouteInput } from '../../../src/main/remote-helper/route'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { ASKPASS_TEXT } from '../../../src/main/remote-helper/askpass'
 import { savedSshOf } from '../../../src/main/update-handover'
@@ -402,9 +402,12 @@ function outcomeOf(route: Route, helperOnly: boolean): Want {
       ...(route.otherHelper ? { otherHelper: true as const } : {}),
     }
   }
-  const reason = routeReasonOf(route.why, helperOnly)
-  if (reason === null) throw new Error(`a reason no key words: ${route.why}`)
-  return { via: route.via, reason }
+  // 2.1.3-beta.38 (the remote cutover): the route carries its key; its words
+  // are that key's (a helper-only tab's own where it has them), with any
+  // detail after a colon.
+  const words = (helperOnly ? HELPER_ONLY_WHY[route.reason] : undefined) ?? ROUTE_WHY[route.reason]
+  if (route.why !== words && !route.why.startsWith(`${words}: `)) throw new Error(`a reason whose words are not its key's: ${route.reason}: ${route.why}`)
+  return { via: route.via, reason: route.reason }
 }
 
 /** The outcome a sign-in tab reads: it never takes the old path, so a route that would starts nothing. */

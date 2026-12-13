@@ -81,7 +81,9 @@ function openAccounts(account?: { provider: ProviderId; id: string }) {
 }
 
 /** The bar: This computer's, another machine's, or Add a machine. */
-type Bar = { kind: 'this' } | { kind: 'remote'; did: string } | { kind: 'add' }
+// 2.1.3-beta.38 (the remote cutover): the Add panel may open filled with a
+// saved config (a tab's Install: its `config`).
+type Bar = { kind: 'this' } | { kind: 'remote'; did: string } | { kind: 'add'; config?: string }
 
 /** A tab of this app that runs on no machine's helper list. */
 function liveTab(s: Session): boolean {
@@ -342,7 +344,15 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const focused = useRef<number | null>(null)
   useEffect(() => {
     if (!focusMachine || focused.current === focusMachine.seq) return
-    const { did } = focusMachine
+    const { did, addConfig } = focusMachine
+    // 2.1.3-beta.38 (the remote cutover): a tab's Install opens the Add panel
+    // filled with its config, once the list (and so its Add list) is read.
+    if (addConfig) {
+      if (!state && remote.door && !remote.readFailed) return
+      focused.current = focusMachine.seq
+      openBar({ kind: 'add', config: addConfig })
+      return
+    }
     if (did !== null) {
       // The list is still being read: wait for it, so a machine not held is told from one not loaded yet.
       if (!state && remote.door && !remote.readFailed) return
@@ -498,10 +508,13 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     )
   } else if (bar?.kind === 'add' && state) {
     const openConfigIds = new Set(openSessions.map((s) => s.configId).filter((x): x is string => !!x))
+    const fill = fillItems(state.addMachines, openConfigIds)
+    const filledFrom = bar.config ? fill.find((f) => f.configId === bar.config) : undefined
     barNode = (
       <RightBar mode="add-machine" title={MACHINE_ACTIONS.addMachine} onClose={closeAdd} testId="machines-bar">
         <AddMachinePanel
-          fill={fillItems(state.addMachines, openConfigIds)}
+          fill={fill}
+          {...(filledFrom ? { initial: filledFrom } : {})}
           passwordConfigs={new Set(configs.filter((c) => c.sshConfig?.hasPassword).map((c) => c.id))}
           addedAt={(host, user, port) => addedAt(state.machines, host, user, port)}
           nameOf={(did) => { const m = state.machines.find((x) => x.did === did); return m ? machineLabel(m) : undefined }}
