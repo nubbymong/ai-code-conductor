@@ -763,7 +763,7 @@ const LOGO_177 = [
 const CAPTURED_177: Record<string, ScreenLine[]> = {
   // ubuntu-latest, job 150925949905: the F6 start note's screen.
   'linux ready': [...LOGO_177, RULE, EMPTY, RULE, plain(`  GPT-5.5 default ${DOT} ${LINUX_TEMP}/work`), AGENTS],
-  // macos-latest, job 150925949877: the footer wrapped inside the folder (#582).
+  // macos-latest, job 150925949877: the footer wrapped inside the folder (the 2.1.3-beta.35 folder-wrap rule).
   'macos ready': [
     plain('  >_ OpenAI Codex (v0.177.1)'), plain(`     ${MAC_TEMP}/work`),
     RULE, EMPTY, RULE, plain(`  GPT-5.5 default ${DOT} ${MAC_TEMP}/`), plain('  work'), AGENTS,
@@ -922,7 +922,7 @@ const CAPTURED_177_FIX: Record<string, { screen: ScreenLine[]; text: string; dra
   'linux a': { screen: [...HEAD_177(LINUX_TEMP), RULE, ...A_ROWS, RULE, LINUX_FOOTER], text: A_TEXT, draft: 'p11probeann-plain-lf-1firstlinesecondline', rows: 2 },
   'linux b': { screen: [...HEAD_177(LINUX_TEMP), ...A_ROWS, ...REPLY_177('04:51'), RULE, ...B_ROWS, RULE, LINUX_TITLED], text: B_TEXT, draft: 'p11probeann-paste-lf-1firstlinesecondline', rows: 2 },
   'linux c': { screen: [...A_ROWS, ...REPLY_177('04:51'), ...B_ROWS, ...REPLY_177('04:51'), RULE, C_ROW, RULE, LINUX_TITLED], text: C_TEXT, draft: `p11probeann-paste-emoji-1party${PARTY}done`, rows: 1 },
-  // macos-latest, job 150936620895 (log lines 434, 437, 440): the footer wrapped inside the folder (#582).
+  // macos-latest, job 150936620895 (log lines 434, 437, 440): the footer wrapped inside the folder (the 2.1.3-beta.35 folder-wrap rule).
   'macos a': { screen: [...HEAD_177(MAC_TEMP), RULE, ...A_ROWS, RULE, ...MAC_FOOTER], text: A_TEXT, draft: 'p11probeann-plain-lf-1firstlinesecondline', rows: 2 },
   'macos b': { screen: [...HEAD_177(MAC_TEMP), ...A_ROWS, ...REPLY_177('4:51 AM'), RULE, ...B_ROWS, RULE, ...MAC_TITLED], text: B_TEXT, draft: 'p11probeann-paste-lf-1firstlinesecondline', rows: 2 },
   'macos c': { screen: [A_ROWS[1], ...REPLY_177('4:51 AM'), ...B_ROWS, ...REPLY_177('4:51 AM'), RULE, C_ROW, RULE, ...MAC_TITLED], text: C_TEXT, draft: `p11probeann-paste-emoji-1party${PARTY}done`, rows: 1 },

@@ -2206,9 +2206,9 @@ describe('2.1.1: the stable entry and its known issues', () => {
     const k = knownIssues()
     expect(k.indexOf("If Codex cannot check a closed account's allowance")).toBeGreaterThan(k.indexOf('This release is tested with Codex up to version'))
     expect(row).toContain('such as GPT-6.1-Sol, and Sentinel then says it is not in the model picker: choose Default: follows Codex in the config')
-    // aicc_planning#347 put GPT-6.1-Sol in the picker, so the entry names no
+    // An earlier fix put GPT-6.1-Sol in the picker, so the entry names no
     // example any more; the 2.1.1 row above is history and keeps it. From
-    // aicc_planning#362 the picker lists the installed Codex's own models, so
+    // the model-list fix the picker lists the installed Codex's own models, so
     // a newer Codex's model is no longer missing from it.
     expect(entry).toContain("A model a newer Codex adds shows up in the model picker by itself: the picker lists the installed Codex's own models.")
     expect(entry).not.toContain('Sentinel then says that model is not in the picker')

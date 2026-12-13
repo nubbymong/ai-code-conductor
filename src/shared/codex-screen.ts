@@ -724,7 +724,7 @@ function composerIndex(lines: ScreenLine[]): number {
  *  them on Linux and macOS: a rule, the composer row (and the rows Codex wraps
  *  a draft onto), a rule, then the footer. */
 const COMPOSER_RULE_RE = new RegExp(`^${String.fromCharCode(0x2500)}+$`)
-/** The footer row of any model with no folder after its dot (#582). */
+/** The footer row of any model with no folder after its dot (the 2.1.3-beta.35 folder-wrap rule). */
 const ANY_FOOTER_NO_FOLDER_RE = footerNoFolderRe(ANY_FOOTER_RE)
 
 /** CODEX177: the rows of the live screen that are not blank, less the pair of
