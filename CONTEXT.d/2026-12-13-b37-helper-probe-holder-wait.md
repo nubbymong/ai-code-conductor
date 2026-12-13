@@ -54,24 +54,28 @@ wait is longer.
   before that call differs from the other tests' holder starts but the folder and session
   names (temp_dir "store-slow", session probe-0009, away 60), which share nothing with any
   other test.
-- What the 15 s message covers (helper/src/main.rs:477 to :502): the loop prints it when
+- What the 15 s message covers (helper/src/main.rs at base e9de5c9b6, :477 to :502, before
+  round 2 replaced that loop; every main.rs line number in this list is a base line): the
+  loop prints it when
   the deadline passed (`while Instant::now() < deadline`, :478) and its last pass had read
   no record with the holder's process id and seen no exit. That folds four states:
   1. no record file yet;
   2. a record file that did not read (`store::read` gave `Some(Err)`, store.rs:316);
   3. a wait that failed (`try_wait` gave `Err`, skipped by the `if let Ok(Some(..))` at
-     main.rs:491); this needs a bad process handle, which the code does not make
-     (detach.rs:345 to :347, held until the end);
+     main.rs:491 at base; round 2 records it, and the line then says `a check of the
+     holder's process failed`); this needs a bad process handle, which the code does not
+     make (detach.rs:345 to :347, held until the end);
   4. the process running `hold --detach` was not running for the last of the 15 s: the
      loop (read, `try_wait`, sleep 25 ms) makes NO read after the deadline, so a poller
      held for 15 s or more (or a runner paused as a whole) wakes past the deadline, kills
      the holder (:501) and prints the same line, even when the holder wrote a good record
-     in the meantime.
+     in the meantime (at base; since round 2 one more read follows the loop and each state
+     prints its own line, see "How to read the new failure line").
   States 1, 2 and 4 cannot be told apart from the log.
 - The holder's path to its record (serve.rs:3280 to :3321) has one wait in it, the store's
   lock (store.rs:265, LOCK_WAIT 10 s, store.rs:45). A lock that timed out ends the holder
   with an error, which `hold --detach` reports as "exited before it was ready"
-  (main.rs:491 to :497), not as this message; the store folder was new and only this holder
+  (main.rs:491 to :497 at base, :510 to :517 at the tip), not as this message; the store folder was new and only this holder
   used it. The rest (store prepare, record read, the pipe's bind with its user-only
   descriptor, 16 random bytes, the record's write with sync_all and rename) has no wait
   that could reach 15 s by itself.
@@ -116,18 +120,20 @@ wait is longer.
   That is consistent with an outside stall of the holder (for example the system holding
   its start or its file write), with a stall of the waiting `hold --detach` process or of
   the whole runner (state 4 above), and equally with a rare holder hang; none is proven.
-- What a user sees if it happens: the same `hold --detach` is how the app starts every
+- What a user sees if it happens (the manager.ts line numbers here and in Round 2 are at
+  the tip of round 3; helper-pty.ts and the remote scripts are untouched by this lane):
+  the same `hold --detach` is how the app starts every
   session's holder, under the same 15 s DETACH_WAIT of the helper itself: the local start
-  (src/main/session-helper/manager.ts:2268, with its own 20 s HOLD_TIMEOUT_MS at :665),
+  (src/main/session-helper/manager.ts:2269, with its own 20 s HOLD_TIMEOUT_MS at :665),
   the remote Unix start (src/main/remote-helper/scripts.ts:939, :940, :961) and the remote
   Windows start (src/main/remote-helper/scripts-windows.ts:1091, and :1130 for the
   anchor). For the LOCAL start a failed `hold --detach` does not fail the start: its throw
-  (manager.ts:2275) is caught in HelperPty.runLaunch (helper-pty.ts:822-825), and fallBack
+  (manager.ts:2285) is caught in HelperPty.runLaunch (helper-pty.ts:822-825), and fallBack
   (helper-pty.ts:1815) starts the terminal the usual way, without a holder, through
-  driver.direct() (:1835). A tab (notHeldNote, set at manager.ts:1470 and :1580) waits the
+  driver.direct() (:1835). A tab (notHeldNote, set at manager.ts:1478 and :1588) waits the
   15 s, then runs and shows one not-held line before its program's output
   (helper-pty.ts:1845); an app's own run (ctx.run, no notHeldNote) starts the same way and
-  shows no line. Only a kept-session take-over (manager.ts:1650, startsNothing) starts
+  shows no line. Only a kept-session take-over (manager.ts:1658, startsNothing) starts
   nothing. Either way the session has no holder, so a later crash recovery has nothing to
   reattach to; that is why the open evidence below matters for the owner's "it should be
   able to recover". The reason goes to the log line fallBack writes; the tab's line stays
@@ -143,16 +149,17 @@ wait is longer.
 
 Two changes, both to what a failed `hold --detach` REPORTS, none to what it does:
 
-- Its real reason reaches the app's log. `hold --detach` prints its job note (main.rs:458
-  to :460) BEFORE it waits, so inside a job that forbids leaving it every failed start began
+- Its real reason reaches the app's log. `hold --detach` prints its job note (main.rs:463
+  to :465 at the tip, the eprintln at :464) BEFORE it waits, so inside a job that forbids leaving it every failed start began
   with the note, and the app, which kept only the first line of standard error, gave the
   note as the reason of "did not write its record in 15 seconds" and of "exited before it
   was ready (...)" alike. `holdFailureReason` (src/main/session-helper/manager.ts, after
   `firstLine`) now takes the first line that is not the note, matched by the note's fixed
   words and never by position, and falls back to the first line when the note is all there
-  is (round 3 replaced that fallback, see below). It replaces `firstLine` at the throw of the local hold (manager.ts:2275). The two
-  `list` throws (:2475, :3561) are not hit by the note (only `hold --detach` prints it)
-  and keep `firstLine`; so does the success path's log of the note (:2279). Test first,
+  is (round 3 replaced that fallback, see below). It replaces `firstLine` at the throw of
+  the local hold (manager.ts:2285). The two
+  `list` throws (:2498, :3584) are not hit by the note (only `hold --detach` prints it)
+  and keep `firstLine`; so does the success path's log of the note (:2289). Test first,
   red: a failed start in a job gave the note in the log line (5 red, 158 green in
   session-helper-manager.test.ts); a mutant that reads the first line again, and one that
   skips the first line by position, go red; the tab's not-held line reads the same bare
@@ -233,6 +240,18 @@ One bullet per item, each with what changed.
   (25 red, it also breaks the "left" path); a failed end not named. A sweep on every failed
   exit code instead of no exit code stays green, and is equivalent here: a helper that exited
   with a code ended its own holder and left no record.
+
+- Line numbers (item 4). The note's `eprintln` is at main.rs:464 at the tip (the module
+  doc comment gained lines; it stood at :460 at base). The round 1 references to
+  main.rs in "What the 15 s message covers" are base lines of a loop that round 2
+  replaced, and are labelled so there: `try_wait` errors are now recorded (state 3 names its
+  error), one more read follows the loop, and each of the four states prints its own
+  line, where at base they all printed one. The manager.ts numbers in the verdict section
+  and in Round 2 are moved to the tip.
+- The made-up times (item 3). The comment on the test facts in main.rs said they were the
+  wait of run 49079356442. Only the holder's process id (1528) came from that run; the old
+  binary recorded no gaps, so the 15003 ms and the 27 ms (now 25 ms for the last check) are
+  made up, and the comment now says so.
 
 ### How to read the new failure line
 
