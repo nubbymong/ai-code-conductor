@@ -1,0 +1,349 @@
+/**
+ * Crash recovery phase 3, PR 1 (2.1.3-beta.38, "Sessions outlive the app"):
+ * the app keeps and takes back, in the built app (out/main, not packaged).
+ *
+ * On the Windows runner (the dispatched Snap e2e job), with agent sessions
+ * through the session helper and the fake CLI this commit built
+ * (helper/target/release/aicc-fake-cli.exe, AICC_FAKE_CLI_AS=claude) copied
+ * as claude.exe first on the app's PATH, two Claude Code tabs on two accounts
+ * (A and B) are resumed and shown, each through its holder, and each with
+ * its record (`<data>/helper/kept/<session>.json`: its tab entry and its
+ * account). Then the app's main process is ended with `taskkill /T /F` (a
+ * crash, not a quit), 150 s pass (the helper's own away clock is 120 s, so a
+ * holder still running is on the agent hold's 30-minute clock), and the app
+ * starts again at the same data folder:
+ *
+ * - both holders are the same processes, still running, each tab takes its
+ *   session over with no new CLI (the fake CLI's log has no second start),
+ *   each on its account, and no Resume prompt is shown;
+ * - the same with the saved file (and its .bak) deleted: the session load
+ *   answers both tabs from the records;
+ * - one holder ended beside a live one: the live one is taken over, the
+ *   prompt offers the other alone.
+ *
+ * On macOS and Linux (the dispatched Paste e2e job), the guard: two tabs
+ * resumed and shown, the app killed with SIGKILL, and the next start's Resume
+ * prompt offers each tab.
+ *
+ * Each reading is one `[crash-keepers]` line and is kept in
+ * crash-keepers-readings.json under CRASH_E2E_OUT (default
+ * test-results/crash-keepers). No pull request or push runs it.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+import { isolatedLaunchEnv } from './helpers/isolated-env'
+
+const IS_WIN = process.platform === 'win32'
+const OUT = process.env.CRASH_E2E_OUT ?? path.resolve(__dirname, '../../test-results/crash-keepers')
+const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
+const FAKE_CLI = path.resolve(__dirname, '../../helper/target/release/aicc-fake-cli.exe')
+/** What the fake CLI's Claude Code mode answers to `--version`. */
+const VERSION_LINE = '2.1.332 (Claude Code)'
+/** The helper's own away clock is 120 s: a holder still running after this is on the agent hold's clock. */
+const AWAY_WAIT_MS = 150_000
+const SYSTEM_ROOT = process.env.SystemRoot ?? 'C:\\Windows'
+const TAB_A = 'crash-keepers-a'
+const TAB_B = 'crash-keepers-b'
+const ACCOUNT_A = 'profile-e2e-crash-a'
+const ACCOUNT_B = 'profile-e2e-crash-b'
+const LABEL = { [TAB_A]: 'Keeper A', [TAB_B]: 'Keeper B' } as Record<string, string>
+
+const readings: Record<string, unknown> = {}
+function record(key: string, value: unknown): void {
+  readings[key] = value
+  console.log(`[crash-keepers] ${key} ${JSON.stringify(value)}`)
+  fs.mkdirSync(OUT, { recursive: true })
+  fs.writeFileSync(path.join(OUT, 'crash-keepers-readings.json'), JSON.stringify(readings, null, 2))
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+async function until<T>(what: string, ms: number, get: () => T | null | undefined | false | Promise<T | null | undefined | false>): Promise<T> {
+  const end = Date.now() + ms
+  for (;;) {
+    const v = await get()
+    if (v) return v
+    if (Date.now() > end) throw new Error(`waited ${ms} ms for ${what}`)
+    await sleep(250)
+  }
+}
+
+const readJson = (file: string): Record<string, unknown> | null => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return null } }
+const jsonIn = (dir: string): Array<Record<string, unknown>> => {
+  let names: string[] = []
+  try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.json')) } catch { return [] }
+  return names.map((n) => readJson(path.join(dir, n))).filter((r): r is Record<string, unknown> => r !== null)
+}
+const keptRecords = (dataDir: string) => jsonIn(path.join(dataDir, 'helper', 'kept'))
+const storeRecords = (dataDir: string) => jsonIn(path.join(dataDir, 'helper', 'store'))
+const appLog = (dataDir: string): string => { try { return fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8') } catch { return '' } }
+const sessionLines = (dataDir: string): string[] => appLog(dataDir).split('\n').filter((l) => l.includes('[session-helper]')).slice(-200)
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+
+/** The fake CLI's starts, from its log (one JSON object a line). */
+function cliStarts(log: string): Array<{ pid: number; at: number; cwd: string }> {
+  let text = ''
+  try { text = fs.readFileSync(log, 'utf8') } catch { return [] }
+  return text.split('\n').filter((l) => l.trim()).map((l) => { try { return JSON.parse(l) } catch { return null } })
+    .filter((r): r is { t: string; pid: number; at: number; cwd: string } => !!r && r.t === 'start')
+}
+
+/** Kill a process and its tree (Windows) or the process (elsewhere). */
+function kill(pid: number | undefined): void {
+  if (!pid) return
+  if (IS_WIN) spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 })
+  else { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+}
+const pidOf = (app: ElectronApplication | undefined): number | undefined => { try { return app?.process().pid } catch { return undefined } }
+
+/** A start at the same data folder (after a crash), with a user data folder of its own as a relaunch has. No key is pressed, so the Resume prompt, if any, stays. */
+async function launchAt(dataDir: string, tag: string, env: Record<string, string | undefined>): Promise<{ app: ElectronApplication; page: Page }> {
+  const app = await electron.launch({
+    args: [APP_PATH, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`],
+    env: isolatedLaunchEnv(dataDir, env),
+  })
+  const page = await app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await page.waitForSelector('[data-tour="new-config"]', { timeout: 30_000 })
+  return { app, page }
+}
+
+/** The two tabs to resume, each on its account, and the two accounts (no sign-in: the fake CLI reads none). */
+function seed(dataDir: string, agentsThroughHelper: boolean): void {
+  const work = path.join(dataDir, 'work')
+  fs.mkdirSync(work, { recursive: true })
+  const resources = path.join(dataDir, 'resources')
+  const config = path.join(resources, 'CONFIG')
+  const profiles = path.join(resources, 'account-profiles')
+  fs.mkdirSync(profiles, { recursive: true })
+  fs.writeFileSync(path.join(profiles, 'profiles.json'), JSON.stringify({
+    profiles: [
+      { id: ACCOUNT_A, name: 'Account A', isPrimary: true },
+      { id: ACCOUNT_B, name: 'Account B' },
+    ],
+  }, null, 2))
+  // Each account's own folder, with no sign-in in it.
+  for (const id of [ACCOUNT_A, ACCOUNT_B]) fs.mkdirSync(path.join(profiles, id, '.claude'), { recursive: true })
+  const settingsFile = path.join(config, 'settings.json')
+  const settings = readJson(settingsFile) ?? {}
+  // The Settings switch for agent sessions through the session helper (session-helper/app-wiring.ts).
+  fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, ...(agentsThroughHelper ? { agentSessionsThroughHelper: true } : {}) }, null, 2))
+  const sessions = [[TAB_A, ACCOUNT_A, '#89b4fa'], [TAB_B, ACCOUNT_B, '#a6e3a1']].map(([id, profileId, color]) => ({
+    id, label: LABEL[id], workingDirectory: work, color, sessionType: 'local', provider: 'claude', profileId,
+  }))
+  fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TAB_A, savedAt: Date.now() }, null, 2))
+}
+
+/** Windows: the fake CLI as claude.exe in its own folder; answers the folder to put first on PATH. */
+function fakeCliBin(dataDir: string): string {
+  const bin = path.join(dataDir, 'bin')
+  fs.mkdirSync(bin, { recursive: true })
+  fs.copyFileSync(FAKE_CLI, path.join(bin, 'claude.exe'))
+  return bin
+}
+
+/** macOS and Linux: a stand-in for Claude Code that answers its version and waits. */
+function standInBin(dataDir: string): string {
+  const bin = path.join(dataDir, 'bin')
+  fs.mkdirSync(bin, { recursive: true })
+  fs.writeFileSync(path.join(bin, 'claude'), [
+    '#!/bin/sh',
+    `case "$1" in --version|-v) echo "${VERSION_LINE}"; exit 0;; esac`,
+    'echo "Crash keepers stand-in: ready"',
+    'exec sleep 3600',
+    '',
+  ].join('\n'), { mode: 0o755 })
+  return bin
+}
+
+const resumePrompt = (page: Page) => page.getByRole('dialog', { name: /Resume previous sessions/i })
+
+/** Show each tab, so each starts (a restored tab starts, or takes its kept session over, once shown). */
+async function showEach(page: Page, ids: string[]): Promise<void> {
+  await page.locator('[data-testid="panel-tab-running"]').click()
+  for (const id of ids) {
+    await expect(page.locator(`[data-session-id="${id}"]`)).toHaveCount(1, { timeout: 45_000 })
+    await page.locator(`[data-session-id="${id}"]`).click()
+    await expect(page.locator(`[data-terminal-session="${id}"] .xterm`)).toHaveCount(1, { timeout: 30_000 })
+  }
+}
+
+/** Resume the seeded tabs and show each. */
+async function resumeAndShow(page: Page): Promise<void> {
+  const prompt = resumePrompt(page)
+  await expect(prompt).toBeVisible({ timeout: 30_000 })
+  await prompt.getByRole('button', { name: 'Resume' }).click()
+  await showEach(page, [TAB_A, TAB_B])
+}
+
+type Keeper = { tab: string; session: string; holderPid: number; account: unknown; tabEntry: unknown }
+
+/** Each tab's holder and record, once both records carry their tab entry (written at the session save). */
+async function keepersOf(dataDir: string, ms: number): Promise<Keeper[]> {
+  return until('both records with their tab entries, and both holders', ms, () => {
+    const kept = keptRecords(dataDir)
+    const store = storeRecords(dataDir)
+    const out: Keeper[] = []
+    for (const tab of [TAB_A, TAB_B]) {
+      const r = kept.find((k) => k.label === tab)
+      const h = r && store.find((s) => s.session === r.session)
+      if (!r || !r.tab || !h || typeof h.pid !== 'number') return null
+      out.push({ tab, session: String(r.session), holderPid: h.pid, account: r.account, tabEntry: r.tab })
+    }
+    return out
+  })
+}
+
+const tookOver = (dataDir: string, tab: string) => sessionLines(dataDir).some((l) => l.includes(`tab ${tab} takes over the claude session`))
+
+let current: { ctx?: IsolatedApp; next?: { app: ElectronApplication; page: Page }; holders: number[] } = { holders: [] }
+
+async function cleanUp(): Promise<void> {
+  const { ctx, next, holders } = current
+  current = { holders: [] }
+  kill(pidOf(next?.app))
+  const dataDir = ctx?.dataDir
+  for (const pid of [...holders, ...(dataDir ? storeRecords(dataDir).map((s) => Number(s.pid)).filter((p) => p > 0) : [])]) kill(pid)
+  await closeIsolatedApp(ctx)
+}
+
+/** Run 1: the two tabs resumed and shown, each held with its record; answers the keepers and the CLI log. */
+async function firstRun(): Promise<{ dataDir: string; keepers: Keeper[]; log: string; env: Record<string, string> }> {
+  if (!fs.existsSync(FAKE_CLI)) throw new Error(`the fake CLI is not where the job builds it: ${FAKE_CLI}`)
+  const version = spawnSync(FAKE_CLI, ['--version'], { encoding: 'utf8', timeout: 30_000, input: '', env: { AICC_FAKE_CLI_AS: 'claude', PATH: process.env.PATH ?? '', SystemRoot: SYSTEM_ROOT } })
+  expect(String(version.stdout ?? '').trim(), 'the fake CLI the job built has a Claude Code mode').toBe(VERSION_LINE)
+  let env: Record<string, string> = {}
+  let log = ''
+  const ctx = await launchIsolatedApp({
+    seedExtra: (dir) => seed(dir, true),
+    env: (dir) => {
+      log = path.join(dir, 'fake-cli.jsonl')
+      env = { PATH: `${fakeCliBin(dir)}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: log }
+      return env
+    },
+  })
+  current.ctx = ctx
+  await resumeAndShow(ctx.page)
+  const keepers = await keepersOf(ctx.dataDir, 60_000)
+  current.holders = keepers.map((k) => k.holderPid)
+  await until('both CLIs started', 30_000, () => cliStarts(log).length >= 2)
+  return { dataDir: ctx.dataDir, keepers, log, env }
+}
+
+/** The crash: the app's main process and its tree ended, then the wait. */
+async function crashAndWait(keepers: Keeper[]): Promise<void> {
+  kill(pidOf(current.ctx?.app))
+  await sleep(AWAY_WAIT_MS)
+  for (const k of keepers) expect(alive(k.holderPid), `tab ${k.tab}'s holder ${k.holderPid} still runs ${AWAY_WAIT_MS / 1000} s after the crash`).toBe(true)
+}
+
+test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)', () => {
+  test.skip(!IS_WIN, 'the dispatched Snap e2e job runs it on the Windows runner (the session helper takes over on Windows)')
+
+  test('two sessions on two accounts: the same holders run 150 s after a crash, and each tab takes its own back with no new CLI and no prompt', async () => {
+    test.setTimeout(480_000)
+    try {
+      const run = await firstRun()
+      record('first-run', run.keepers)
+      expect(run.keepers.map((k) => [k.tab, k.account])).toEqual([[TAB_A, ACCOUNT_A], [TAB_B, ACCOUNT_B]])
+      const starts = cliStarts(run.log).length
+      await crashAndWait(run.keepers)
+      current.next = await launchAt(run.dataDir, 'next', run.env)
+      // Restored at once, with nothing asked: no prompt, both tabs there.
+      await showEach(current.next.page, [TAB_A, TAB_B])
+      await expect(resumePrompt(current.next.page)).toHaveCount(0)
+      await until('both take-overs', 90_000, () => tookOver(run.dataDir, TAB_A) && tookOver(run.dataDir, TAB_B))
+      const after = await keepersOf(run.dataDir, 30_000)
+      record('after-restart', { keepers: after, cliStarts: cliStarts(run.log).length, lines: sessionLines(run.dataDir).slice(-40) })
+      expect(after.map((k) => [k.tab, k.holderPid, k.account])).toEqual(run.keepers.map((k) => [k.tab, k.holderPid, k.account]))
+      for (const k of after) expect(alive(k.holderPid)).toBe(true)
+      expect(cliStarts(run.log).length, 'no new CLI was started').toBe(starts)
+    } finally {
+      await cleanUp()
+    }
+  })
+
+  test('the saved file deleted: the load answers both tabs from the records, and both are taken back', async () => {
+    test.setTimeout(480_000)
+    try {
+      const run = await firstRun()
+      const starts = cliStarts(run.log).length
+      await crashAndWait(run.keepers)
+      const config = path.join(run.dataDir, 'resources', 'CONFIG')
+      for (const f of ['session-state.json', 'session-state.json.bak']) fs.rmSync(path.join(config, f), { force: true })
+      current.next = await launchAt(run.dataDir, 'next', run.env)
+      await showEach(current.next.page, [TAB_A, TAB_B])
+      await until('both take-overs', 90_000, () => tookOver(run.dataDir, TAB_A) && tookOver(run.dataDir, TAB_B))
+      const lines = sessionLines(run.dataDir)
+      record('saved-file-deleted', { lines: lines.slice(-40), cliStarts: cliStarts(run.log).length })
+      expect(appLog(run.dataDir)).toContain('the saved tabs file is missing or did not read, so the session load answers the 2 tab(s)')
+      await expect(resumePrompt(current.next.page)).toHaveCount(0)
+      const after = await keepersOf(run.dataDir, 30_000)
+      expect(after.map((k) => [k.tab, k.holderPid, k.account])).toEqual(run.keepers.map((k) => [k.tab, k.holderPid, k.account]))
+      expect(cliStarts(run.log).length, 'no new CLI was started').toBe(starts)
+    } finally {
+      await cleanUp()
+    }
+  })
+
+  test('one holder ended beside a live one: the live one is taken back, the prompt offers the other alone', async () => {
+    test.setTimeout(480_000)
+    try {
+      const run = await firstRun()
+      await crashAndWait(run.keepers)
+      const [live, gone] = run.keepers
+      kill(gone.holderPid)
+      await until('the ended holder to be gone', 30_000, () => !alive(gone.holderPid))
+      current.next = await launchAt(run.dataDir, 'next', run.env)
+      // The prompt offers the ended one alone; the live one is restored behind it.
+      const prompt = resumePrompt(current.next.page)
+      await expect(prompt).toBeVisible({ timeout: 30_000 })
+      await expect(prompt).toContainText(LABEL[gone.tab])
+      await expect(prompt).not.toContainText(LABEL[live.tab])
+      // Don't open ends no live session: the live tab is still there, and takes its session back once shown.
+      await current.next.page.getByTestId('resume-sessions-dont-open').click()
+      await expect(prompt).toHaveCount(0, { timeout: 15_000 })
+      await showEach(current.next.page, [live.tab])
+      await until('the live one\'s take-over', 90_000, () => tookOver(run.dataDir, live.tab))
+      record('one-ended', { live: live.tab, ended: gone.tab, lines: sessionLines(run.dataDir).slice(-40) })
+      expect(alive(live.holderPid)).toBe(true)
+      expect(tookOver(run.dataDir, gone.tab)).toBe(false)
+      await expect(current.next.page.locator(`[data-session-id="${gone.tab}"]`)).toHaveCount(0)
+    } finally {
+      await cleanUp()
+    }
+  })
+})
+
+test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
+  test.skip(IS_WIN, 'the dispatched Paste e2e job runs it on its macOS and Linux runners')
+
+  test('two tabs resumed and shown, the app killed with SIGKILL: the next start\'s prompt offers each tab', async () => {
+    test.setTimeout(240_000)
+    try {
+      let env: Record<string, string> = {}
+      const ctx = await launchIsolatedApp({
+        seedExtra: (dir) => seed(dir, false),
+        env: (dir) => { env = { PATH: `${standInBin(dir)}${path.delimiter}${process.env.PATH ?? ''}` }; return env },
+      })
+      current.ctx = ctx
+      await resumeAndShow(ctx.page)
+      // The set saved with both tabs (the restore saves it at once).
+      await until('the saved set with both tabs', 30_000, () => {
+        const saved = readJson(path.join(ctx.dataDir, 'resources', 'CONFIG', 'session-state.json'))
+        const ids = Array.isArray(saved?.sessions) ? (saved.sessions as Array<{ id?: string }>).map((s) => s.id) : []
+        return ids.includes(TAB_A) && ids.includes(TAB_B)
+      })
+      kill(pidOf(ctx.app))
+      current.next = await launchAt(ctx.dataDir, 'next', env)
+      const prompt = resumePrompt(current.next.page)
+      await expect(prompt).toBeVisible({ timeout: 30_000 })
+      for (const id of [TAB_A, TAB_B]) await expect(prompt).toContainText(LABEL[id])
+      record(`resumed-${process.platform}`, { offered: [LABEL[TAB_A], LABEL[TAB_B]] })
+    } finally {
+      await cleanUp()
+    }
+  })
+})
