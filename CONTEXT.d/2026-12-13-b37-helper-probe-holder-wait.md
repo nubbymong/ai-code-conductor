@@ -8,7 +8,10 @@ three runs read below (one, the away-clock test, 7.38 to 7.42 s, by its own desi
 own 15 s DETACH_WAIT. The occurrence itself is recorded in
 2026-12-13-b37-hang-record.md. Outcome: the 10 s is the test's design, proven; the red's
 cause is NOT proven (and the log cannot say whether the holder or the process waiting for
-it was held), and nothing was changed.
+it was held). Round 1 changed nothing. Round 2 changed how a failed start is reported
+(see "Round 2" below): the app gives the helper's real reason, and `hold --detach` names
+the state it found, how long its wait lasted and the longest gap between two checks. No
+wait is longer.
 
 ### The green 10 s: by design, not a slow holder start
 
@@ -133,12 +136,85 @@ it was held), and nothing was changed.
   in this lane: the line numbers above only say that they run the same command. The green
   10 s touches no start a user sees: it is the test's own wait for the holder's frame
   limit.
-- Nothing changed: no code, no test, no wait. A longer DETACH_WAIT would only hide it.
+- Round 1 changed nothing. A longer DETACH_WAIT would only hide the red, so no wait was
+  changed in round 2 either; what changed is the report (next section).
+
+### Round 2: a failed start says why
+
+Two changes, both to what a failed `hold --detach` REPORTS, none to what it does:
+
+- Its real reason reaches the app's log. `hold --detach` prints its job note (main.rs:458
+  to :460) BEFORE it waits, so inside a job that forbids leaving it every failed start began
+  with the note, and the app, which kept only the first line of standard error, gave the
+  note as the reason of "did not write its record in 15 seconds" and of "exited before it
+  was ready (...)" alike. `holdFailureReason` (src/main/session-helper/manager.ts, after
+  `firstLine`) now takes the first line that is not the note, matched by the note's fixed
+  words and never by position, and falls back to the first line when the note is all there
+  is. It replaces `firstLine` at the throw of the local hold (manager.ts:2275). The two
+  `list` throws (:2475, :3561) are not hit by the note (only `hold --detach` prints it)
+  and keep `firstLine`; so does the success path's log of the note (:2279). Test first,
+  red: a failed start in a job gave the note in the log line (5 red, 158 green in
+  session-helper-manager.test.ts); a mutant that reads the first line again, and one that
+  skips the first line by position, go red; the tab's not-held line reads the same bare
+  line for the new reason (a reason that begins "aicc-helper:" is not plain words).
+- `hold --detach` (helper/src/main.rs, `detached`) keeps what the red lacked: the longest
+  gap between the starts of two checks of its loop (the last one counted to the end of the
+  wait), the last error of a check of the holder's process, and, after the deadline and
+  before the holder is ended, one more read of the record. `holder_wait_failure` turns
+  those into the failure line (pure, unit-tested in main.rs). Nothing waits longer, the
+  holder is still ended and the start still fails whatever the last read found: a record
+  that reads back only then is NAMED, not accepted. Accepting it would be a behaviour
+  change (a start that succeeds after its wait), which needs the owner's word. The tests
+  were written first against a stand-in that gave the old single sentence; cargo was not
+  run on this PC (no toolchain here), so their red and green are CI's to show.
+
+### How to read the new failure line
+
+`aicc-helper: <what>; the wait lasted N ms, the longest gap between two checks was G ms`,
+with `; a check of the holder's process failed: <why>` added when one did. Checks start
+about 25 ms apart (the loop sleeps 25 ms), so G in the tens of ms means the waiting process
+ran throughout, and G in seconds means it, or the whole runner, was held that long. N far
+above 15000 says the same. `<what>`:
+
+- `the holder (process P) did not write its record in 15 seconds: no record file was there
+  when the wait ended` (state 1): nothing of the holder's was in the store at the end.
+- `... a record file was there when the wait ended but did not read (<why>)` (state 2).
+- `... the record there when the wait ended was another process's (process Q), not its
+  own`: an earlier holder's record the new holder never replaced; it did not get to its
+  write.
+- `the holder (process P) wrote its record, but the checks of the 15 second wait did not
+  see it: it read back only when read once more after the wait ended`: the record was
+  good at the end. With a large G, the waiting process was held (state 4); with G near
+  25 ms, the holder itself was about 15 s late (its record came in the last check's
+  interval).
+- `a check of the holder's process failed: <why>` (state 3): a bad process handle.
+
+No record (or an unreadable one) with a small G points at the holder itself: a stall of it
+alone or a hang, not told apart by this line. No record with a large G says the waiting
+process was held and the holder had still written nothing when it woke, so the holder was
+held too (a runner paused as a whole) or was hung. The holder's creation time and CPU time
+stay untaken (Open).
 
 ### ADR-009 note (for the pre-stable round)
 
-No file on the ADR-009 path table was touched by this lane: no PTY argv, no credential
-custody, no IPC or preload. This fragment is the lane's only change.
+No row of the ADR-009 path table matches a file of this lane by path (IPC and preload, the
+Conductor MCP server, `src/main/pty*` and argv construction, credential code, the updater,
+signing, `webPreferences`, a runtime dependency's major version). Two files sit beside the
+holder start path, and are listed so the pre-stable round can look at them (unsure: fail
+closed):
+
+- helper/src/main.rs, `hold --detach` (the process that starts and ends the holder): after
+  the wait, one more read of the session's record through the same `store::read`, and a
+  failure line built from facts the loop already held (the holder's process id, times, a
+  record's process id or its read error, a check's error). No new input, no change to the
+  holder's argv, no new path read, no new wait; the holder is ended as before. The line
+  prints a read error (the store's own fixed words, or an operating-system error text) and
+  another process's id; both are readable to the same user in the same store folder.
+- src/main/session-helper/manager.ts: which line of a failed `hold --detach`'s standard
+  error is the reason. The `hold` argv is untouched. The reason reaches the log, and the
+  tab's not-held line only if it is plain words (notHeldLine), as before.
+
+The test files carry no security surface.
 
 ### Open
 
