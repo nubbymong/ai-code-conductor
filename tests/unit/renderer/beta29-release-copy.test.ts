@@ -304,10 +304,14 @@ describe('the 2.1.3-beta.29 release cut', () => {
       .toContain('did not answer the account read or the machine refused to start it (a Check on the Machines page then says why)')
   })
 
-  // The zsh window in the post-connect wrapper ships with a live workaround (AGENTS.md: a known issue for it).
-  it('names the missed Ctrl-C on a zsh host as a known issue, with pressing it again as the workaround', () => {
-    const ctrlC = issue('Remote sessions through the session helper (preview): on a Mac you added, or another machine whose login shell is zsh')
-    expect(ctrlC).toContain('a Ctrl-C you press just as a config\'s After connecting, run command starts a program can be missed')
+  // The missed Ctrl-C ships with a live workaround (AGENTS.md: a known issue for it).
+  // 2.1.3-beta.37 release sweep: it is said as seen (on a Mac, whose login
+  // shell is zsh), not with a mechanism: that zsh holds the Ctrl-C back was
+  // an inference, and the device check read bash machines the same way.
+  it('names the missed Ctrl-C seen on a zsh host as a known issue, with pressing it again as the workaround', () => {
+    const ctrlC = issue('Remote sessions through the session helper (preview): a Ctrl-C you press just as')
+    expect(ctrlC).toContain('a Ctrl-C you press just as a config\'s After connecting, run command starts a program can be missed (seen on a Mac, whose login shell is zsh), so the program runs on as if no Ctrl-C was pressed.')
+    expect(ctrlC).not.toContain('zsh holds it back')
     expect(ctrlC).toContain('A Ctrl-C pressed once the program is running stops it as usual.')
     expect(ctrlC.endsWith('Workaround: press Ctrl-C again.')).toBe(true)
     expect(ctrlC).not.toMatch(/#\d|planning/)
