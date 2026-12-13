@@ -6,9 +6,15 @@
 // session gets, never runs for it. Instead, once the partner reaches its first
 // shell prompt, pty-manager types this one line into it.
 //
+// 2.1.3-beta.37 (the remote Terminal-only folder report; the owner's parity
+// rule): a Terminal only SSH tab gets the same line on the same rules, so it
+// opens in its config's folder as a Terminal only tab on this computer does
+// (it opened at home before). One with a post-connect command gets none:
+// pty-manager types that command at the first prompt instead.
+//
 // What keeps it safe to type:
-//   - only for a partner (the `<session id>-partner` PTY id, shell-only); a
-//     terminal-only SSH session opens at home, as it always has;
+//   - only for a shell-only session (a partner, or a Terminal only tab),
+//     where nothing else is typed at that prompt;
 //   - the folder is the saved config's for a config-bound partner (main binds
 //     the partner's block to the saved config before it spawns,
 //     spawn-credential-binding.ts), and on every spawn path it is limited to
@@ -30,7 +36,6 @@
 // anything into the partner: their first key (isPartnerUserInput) gives the
 // line up for that connection, so it never lands on a line they are typing
 // and the partner stays where they are.
-import { isPartnerPtyId } from '../shared/multi-spawn-rule'
 import { posixFolderOperand, remoteFolderProblem } from '../shared/remote-names'
 import { stripAnsiForSentinel } from './ansi-strip'
 
@@ -172,14 +177,17 @@ export function isPartnerUserInput(data: string): boolean {
   return data.replace(PARTNER_TERMINAL_REPLY_RE, '') !== ''
 }
 
-/** The line to type into an SSH session's partner shell at its first prompt,
- *  Enter included, or null when nothing is typed. */
+/** The line to type into a shell-only SSH session at its first prompt (a
+ *  session's partner shell, or a Terminal only tab: 2.1.3-beta.37, the remote
+ *  Terminal-only folder report), Enter included, or null when nothing is
+ *  typed. pty-manager types it only where no post-connect command is typed
+ *  at that prompt. `_sessionId` is the PTY id, a partner's or a tab's alike. */
 export function partnerFolderLine(
-  sessionId: string,
+  _sessionId: string,
   opts: { shellOnly?: boolean } | undefined,
   ssh: { remotePath?: string; remoteOs?: string },
 ): string | null {
-  if (opts?.shellOnly !== true || !isPartnerPtyId(sessionId)) return null
+  if (opts?.shellOnly !== true) return null
   if (ssh.remoteOs === 'windows') return null
   const path = typeof ssh.remotePath === 'string' ? ssh.remotePath : ''
   if (path === '' || path === '~' || path === '~/') return null
