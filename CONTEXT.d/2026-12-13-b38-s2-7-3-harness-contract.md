@@ -67,8 +67,8 @@ declares (`firstParty: true`, `src/shared/providers/harness.ts`
 is in `PROVIDER_IDS`, so an id test could never refuse a package that can
 register. The judge refuses a built-in row in any claim that does not declare
 it, the conformance test pins the set of claims that do (`FIRST_PARTY`), and a
-count ceiling on the closed list (`BUILT_IN_CEILING`, 18) shows a row added as a
-changed number. The list itself could not live in `core/harness.ts`: the legacy
+count ceiling on the closed list (`BUILT_IN_CEILING`, 18, which the count must
+equal) shows a row added or taken out as a changed number. The list itself could not live in `core/harness.ts`: the legacy
 gate (P14 in `scripts/wp1/legacy-codex-manifest.mjs`) matches any new main-side
 source file that names the second provider, and its ledger is not this lane's
 to edit.
@@ -93,7 +93,12 @@ Two classification calls, recorded:
   the runner that analyses an update on Codex's own account, per ADR-039
   (`review`, :727). The check itself (`codexVersionFindings`) is the app's
   code, as Claude Code's `minVersionFindings` is. Claude Code's package has
-  neither member, so its cell stays built in. An earlier version of this
+  no `setup.supportedVersions`. Its `review` is the reviewer for Codex
+  sessions (`src/main/providers/claude/index.ts:407`), which Sentinel does
+  not call for Claude Code. Sentinel reads only
+  `managedLaunch.transportSettingsEnv` from it
+  (`src/main/sentinel/sentinel-analysis.ts:119`), so the check and the
+  runner are app code and the cell stays built in. An earlier version of this
   lane listed Codex's as two built-in rows (20 in all); that missed the
   members.
 - **Claude Code tab at helperHere is built in (`spawnPty`), though its package
