@@ -1322,6 +1322,35 @@ describe('CODEX177 round 4: a command that opens a picker, checked after its Ent
     expect(s.now - s.writes[1].at).toBeLessThan(500)
   })
 
+  // The round 4 recheck (MINOR): a prompt on screen ends a command's wait as
+  // delivered only while no readable read after its Enter has held the text.
+  // Here every readable read held it (Codex took the Enter as a line break)
+  // and the last read showed an approval prompt: the command never ran, and
+  // the last readable reading decides. Red first: answered delivered on the
+  // lane tip 8d3a37b84. typed: the text is still in the composer, nothing
+  // taken back (a5b01dc55's answer for a prompt after the write).
+  it('a command held on every readable read after its Enter, then a prompt: not delivered, no key past the Enter', async () => {
+    const s = sim({ enterBreaksLine: true })
+    let enterAt = -1
+    const approval: ScreenLine[] = [
+      plain('  Tip: New Build faster with Codex.'),
+      plain('  Allow the conductor MCP server to run tool "canvas_render"?'),
+      plain(`  ${P} 1. Allow`),
+      plain('  enter to submit | esc to cancel'),
+    ]
+    const deps: ComposerSubmitDeps = {
+      ...s.deps,
+      write: (data) => { s.deps.write(data); if (data === ENTER && enterAt < 0) enterAt = s.now },
+      readScreen: () => (enterAt >= 0 && s.now - enterAt >= 1_950 ? approval : s.deps.readScreen()),
+    }
+    const logs: string[] = []
+    const r = await submitToCodexComposer('/model', { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000, command: true })
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.submitted).toEqual([])
+    expect(s.writes.map((w) => w.data)).toEqual(['/model', ENTER])
+    expect(logs.some((m) => /opened a picker or a question/.test(m))).toBe(false)
+  })
+
   it('a command taken as a line break still holds the text: not delivered, not cut short by the picker rule', async () => {
     const s = sim({ enterBreaksLine: true })
     const r = await submitToCodexComposer('/model', s.deps, { readyWaitMs: 10_000, command: true })

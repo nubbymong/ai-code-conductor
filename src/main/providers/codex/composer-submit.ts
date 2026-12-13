@@ -405,8 +405,10 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  *    decide whether any key goes. A command (`command`) is delivered at the
  *    first read that shows Codex's own picker or a question of its own in
  *    place of the composer (codexPickerShown, a blocked screen): the command
- *    ran. The reads after the Enter use `readScreenAfterEnter` when the deps
- *    give one (the clipboard paste's sentence: the raw screen).
+ *    ran. A question counts only while no readable read after the Enter has
+ *    held the text; after one did, the last readable reading decides, as for
+ *    a plain text. The reads after the Enter use `readScreenAfterEnter` when
+ *    the deps give one (the clipboard paste's sentence: the raw screen).
  * 6. Neither mode confirmed: it takes the text back with Ctrl+U, only after
  *    the ingestion window, only in the same run, only on a screen it can read
  *    and never while a prompt is up (an unreadable screen: nothing taken back,
@@ -585,9 +587,12 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       if (draft !== null) {
         if (!stillHolds(draft, own, folded)) return sent
         lastDraft = draft
-      } else if (opts.command === true && shot.lines && (readyState(shot, models) === 'blocked' || codexPickerShown(shot.lines))) {
+      } else if (opts.command === true && shot.lines && ((lastDraft === null && readyState(shot, models) === 'blocked') || codexPickerShown(shot.lines))) {
         // A command's own picker (or a question of Codex's) in place of the
-        // composer: the command ran (round 4).
+        // composer: the command ran (round 4). A question counts only while no
+        // readable read after the Enter has held the text (the round 4
+        // recheck): after one did, the last readable reading decides, as for
+        // a plain text. Codex's picker opens only when the command ran.
         log('the command opened a picker or a question of Codex\'s; delivered')
         return sent
       }
