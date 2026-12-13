@@ -141,8 +141,9 @@ answered here.
    descriptor 105 to 109 ns (was 120 to 140).
 6. The quit guard also counts a drive that answers but has held a job a quarter second or
    more (the worker keeps `late` in shared memory beside `stuck`; the log drive being late
-   suppresses the guard's app.log line as being stuck does). Only a job that stuck in the
-   last quarter second before the quit is left out.
+   suppresses the guard's app.log line as being stuck does). Only a job in flight under
+   about half a second (LATE_MS plus one look), or on an io worker still starting, is left
+   out.
 7. `hangWatchState` and the worker's 'ready' message were used by a test alone: removed
    (the test reads the first heartbeat instead).
 8. The e2e spec: the quit bound is the plan's 5 s (was 10 s); the control quit is taken

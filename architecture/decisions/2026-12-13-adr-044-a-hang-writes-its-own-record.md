@@ -83,9 +83,10 @@ the app starts, a word to the user that it happened.
    worker keeps that count in shared memory too, so a drive that is only now
    stopping is seen), the app appends one line to app.log (unless the log
    folder's own drive is one of them) and ends its own process. With every
-   drive answering it does nothing. A job that stuck in the last quarter
-   second before the quit is the one window left. CONTEXT.d/2026-12-13-b37-hang-record.md
-   has the readings.
+   drive answering it does nothing. A job in flight under about half a
+   second (LATE_MS plus one look), or on an io worker still starting, is the
+   one window left. CONTEXT.d/2026-12-13-b37-hang-record.md has the
+   readings.
 
 ## Consequences
 
