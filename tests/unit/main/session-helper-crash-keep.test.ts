@@ -342,10 +342,12 @@ describe('a start after a crash keeps the live sessions and their tabs take them
   it('a provider with no take-over: its session is ended, its tab offered resumed, the reason logged', async () => {
     const { hc, ho } = await crashedWithTwo()
     logs.length = 0
-    await startedWith(makeManager({ takeOver: 'claude' }))
+    const m2 = await startedWith(makeManager({ takeOver: 'claude' }))
     expect(logs.some(endedLine(otherSid, 'a take-over of this provider\'s sessions is not built'))).toBe(true)
     await until(() => ho.ended, 'its session to end')
     expect(hc.ended).toBe(false)
+    // Fix round 3 (recheck NIT): ended by this start's own rule, said as notKept.
+    expect([...await m2.handoverOutcomes([{ id: OTHER_TAB, terminal: false }], 50)]).toEqual([[OTHER_TAB, 'notKept']])
     // Its reason is logged once: the sweep of record-less sessions does not name it again.
     expect(logs.filter((l) => l.startsWith(`[session-helper] ${otherSid}: `) && l.includes('it is ended'))).toHaveLength(1)
   })
@@ -450,6 +452,7 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     void m2.start(ON_AGENTS)
     expect(logs.some(endedLine(claudeSid, 'it is not on Windows'))).toBe(true)
     expect(logs.some(endedLine(otherSid, 'it is not on Windows'))).toBe(true)
+    expect([...await m2.handoverOutcomes([{ id: OTHER_TAB, terminal: false }], 50)]).toEqual([[OTHER_TAB, 'notKept']])
   })
 
   it('a record of an older shape (beta.37\'s, written at an update, no tab) still reads; one that does not read, or is over the size cap, is removed with a log line', async () => {
