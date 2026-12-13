@@ -350,7 +350,8 @@ fn the_next_start_keeps_the_sessions_only_after_an_update_by_the_mark_beside_the
     assert_eq!(tray::next_start_of(Some(br#"{"v":1,"pid":4321,"at":1765600000000}"#)), NextStart::Ends, "a crash's mark");
     assert_eq!(tray::next_start_of(Some(br#"{"v":1,"pid":4321,"at":1765600000000,"reason":"update"}"#)), NextStart::Keeps, "an update's mark");
     assert_eq!(tray::next_start_of(Some(br#"{"v":1,"pid":4321,"at":1765600000000,"reason":"kept"}"#)), NextStart::Ends, "a crash while an update's session waited");
-    for bad in [&b"not json"[..], b"", br#"{"reason":"Update"}"#, br#"["update"]"#, br#""update""#, br#"{"reason":["update"]}"#] {
+    let unread: [&[u8]; 6] = [b"not json", b"", br#"{"reason":"Update"}"#, br#"["update"]"#, br#""update""#, br#"{"reason":["update"]}"#];
+    for bad in unread {
         assert_eq!(tray::next_start_of(Some(bad)), NextStart::Ends, "{}", String::from_utf8_lossy(bad));
     }
     // Read from the store's parent folder, where the app keeps it.
