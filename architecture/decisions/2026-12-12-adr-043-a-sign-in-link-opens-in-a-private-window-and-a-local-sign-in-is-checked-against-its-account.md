@@ -169,8 +169,9 @@ changes.
   keyring store), and a read that takes longer than 3 s. It also covers an
   account set up before this version that is signed out when it is signed
   in again. In all of these, the sign-in is taken as the account and its
-  reading is recorded from then on, except one that names a ChatGPT account
-  already here, which is held. The Feature Guide says so.
+  reading is recorded from then on, except, in the last case, one that
+  names a ChatGPT account already here, which is held. The Feature Guide
+  says so.
 - Two accounts that an earlier build set up on one ChatGPT sign-in cannot
   both stay live (WP1.45). The first one checked keeps the sign-in, and the
   other is held, as is an account signed in again in its own folder as

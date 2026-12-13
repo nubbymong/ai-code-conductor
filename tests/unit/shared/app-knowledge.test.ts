@@ -4508,6 +4508,10 @@ describe('a Codex account held because its sign-in is already another account he
     expect(adr()).toContain('first runs a status check in its own realm and records that reading (one another live account holds records nothing, and the new sign-in decides), so the decision compares against who the account is.')
   })
 
+  it('ADR-043 holds a sign-in it cannot check only in the one case that can name an account already here', () => {
+    expect(adr()).toContain('In all of these, the sign-in is taken as the account and its reading is recorded from then on, except, in the last case, one that names a ChatGPT account already here, which is held.')
+  })
+
   it('the guide\'s still-signed-in bullet of Sign in again names what a sign-in as another ChatGPT account does', () => {
     expect(guide()).toContain('A sign-in that fails or is cancelled leaves the account with the sign-in it had; so does one that turns out to be another ChatGPT account, which is added as a new account for you to name, or refused when it is already another account here.')
   })
