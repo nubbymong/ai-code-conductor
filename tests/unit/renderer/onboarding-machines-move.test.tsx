@@ -192,6 +192,17 @@ describe('the page', () => {
     expect(left.querySelector('[data-testid="machines-move-sudo"]')!.textContent).toBe("sudo docker exec web sh -c 'x'")
   })
 
+  it.each(['moved', 'refused'] as const)('End answered %s (nothing ran): Not available, and no End offered again', async (kind) => {
+    api.answer.mockImplementationOnce(async () => ({ kind }))
+    mount()
+    await click(q('[data-testid="machines-move-end"]'))
+    const left = q('[data-testid="machines-move-left-row"]')!
+    expect(left.dataset.state).toBe('unavailable')
+    expect(left.querySelector('[data-testid="machines-move-state"]')!.textContent).toBe('Not available')
+    expect(left.querySelector('button')).toBeNull()
+    expect(left.querySelector('[data-testid="machines-move-reason"]')).toBeNull()
+  })
+
   it('Continue records the page (unanswered rows are skipped by main), is not due again, and ends the run when last', async () => {
     mount(PLAN, true)
     await click(q('[data-testid="machines-move-continue"]'))
@@ -233,6 +244,7 @@ describe('the closed maps', () => {
       ended: ['Ended'],
       notReached: ['Not reachable', 'End'],
       needsSudo: ['Needs sudo'],
+      unavailable: ['Not available'],
     })
   })
 
