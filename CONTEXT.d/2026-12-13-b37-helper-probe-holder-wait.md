@@ -2,8 +2,8 @@
 
 Lane HELPERPROBE (branch fix/b37-helper-probe-holder-wait, base e9de5c9b6). The question:
 why probe_transport's a_frame_sent_a_byte_at_a_time_must_still_come_whole_in_time takes
-about 10 s when green while the other tests in the file take 0.01 to 1.11 s each (one,
-the away-clock test, 7.38 s, by its own design: a 4 s sleep and away clocks of 1 s and 2 s,
+about 10 s when green while the other tests in the file take 0.01 to 1.12 s each in the
+three runs read below (one, the away-clock test, 7.38 to 7.42 s, by its own design: a 4 s sleep and away clocks of 1 s and 2 s,
 :556 to :572), and why on run 49079356442 its holder wrote no record within the helper's
 own 15 s DETACH_WAIT. The occurrence itself is recorded in
 2026-12-13-b37-hang-record.md. Outcome: the 10 s is the test's design, proven; the red's
@@ -23,8 +23,10 @@ it was held), and nothing was changed.
 - The record wait does not overlap the byte feed: `hold` returns once the record is read,
   before the first byte is sent. The start is not slow: in the green runs everything this
   test does besides waiting out the 10 s limit (store folder, holder start, connect, end)
-  fits in the 0.10 s left over, and each other test, holder start included, ran 0.01 to
-  1.11 s in all (away-clock test aside, 7.38 s). The tests in this file take one lock
+  fits in the 0.10 s left over. Start times were not measured one by one: the bound is each
+  whole test's time, and every other test of the file ran 0.01 to 1.12 s in all in the
+  three runs (0.01 to 1.11 s on windows-2025; not every one of them starts a holder; the
+  away-clock test, 7.38 to 7.42 s, aside). The tests in this file take one lock
   (`one_at_a_time`, :39), so the time between two result lines is one test's own time.
 - Measured, Test step, previous test's line to this test's line: run 49075192862 Helper
   (windows-2025) job 150957486340, 06:13:50.4654 to 06:14:00.5652 = 10.10 s; run
@@ -99,9 +101,10 @@ it was held), and nothing was changed.
 ### Verdict and what changed
 
 - Not the test's byte-at-a-time sending: it starts after the record was read.
-- Not a slow holder start specific to this test: the call is the one every test makes;
-  every other test in the run took 0.01 to 1.11 s in all, start included (the away-clock
-  test, 7.38 s, waits by design), and this test's own start fits in the 0.10 s it has left
+- Not a slow holder start specific to this test: the call is the one the other holder
+  tests make; every other test in the run took 0.01 to 1.12 s in all, whatever start it
+  includes (start times were not measured one by one; the away-clock test, 7.38 to
+  7.42 s, waits by design), and this test's own start fits in the 0.10 s it has left
   beyond the 10 s limit in the green runs.
 - A real holder defect a user could hit: not shown. One `hold --detach` in one run, on a
   runner at normal speed before and after, ended with no record seen for 15 s, and the
