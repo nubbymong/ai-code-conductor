@@ -7,7 +7,10 @@ Codex half of the sign-in guard (CONTEXT.d/2026-12-12-b37-sign-in-guard.md left 
 
 - A pure reader of who a ChatGPT sign-in names (cli-contract.ts parseCodexSignInIdentity): the
   ID token in the CLI's sign-in file (tokens.id_token), its middle part strict base64url JSON.
-  The person (`sub`) is the subject; the ChatGPT account it acts in
+  The person is the subject: the OpenAI user id in `https://api.openai.com/auth`,
+  `chatgpt_user_id` else `user_id`, as the CLI itself reads it (codex-rs login token_data.rs
+  parse_chatgpt_jwt_claims; review round F3: `sub`, which names the login method, was the first
+  build's choice and is never read now). The ChatGPT account it acts in
   (`https://api.openai.com/auth`.chatgpt_account_id, the account id the CLI keeps beside its
   tokens) is the authority; the `email` claim is taken only as one clean address, for the label
   and the machines' compare. Both ids or nothing (a subject alone would hold recorded accounts).
@@ -40,7 +43,8 @@ Codex half of the sign-in guard (CONTEXT.d/2026-12-12-b37-sign-in-guard.md left 
 - Remote: codexHostProfiles (remote-launch.ts) gives each account the email its sign-in here
   recorded (its label, only when one clean address), so signInStateOf compares it: a folder
   signed in as another email reads someone-else (Other account), never this account. No email
-  recorded: taken by its folder, as before (folderMatch 'folder').
+  recorded: taken by its folder, as before (folderMatch 'folder'). A folder-matched account
+  never takes the machine's own sign-in (review round F5).
 - Guide (app-knowledge.ts): the "not checked" sentences replaced.
   Changelog: one line in 2.1.3-beta.37.
 
@@ -62,18 +66,57 @@ Codex half of the sign-in guard (CONTEXT.d/2026-12-12-b37-sign-in-guard.md left 
   parseCodexSignInIdentity (directly or through a join); every other use is still flagged, with
   synthetic cases. This replaces "auth.json is never opened" (design 9.2) for the identity read.
 
+### Review round (one round, every finding)
+
+- F1 (MAJOR): an account an earlier build set up had no subject until something read it, and
+  nothing reads it at start, so Sign in again took the user's answer and rebound it to another
+  ChatGPT account's sign-in. accounts-service.ts recordFirstSignInReading: under the sign-in
+  lease, before anything is staged, an account signed in with no subject on record has its own
+  realm's status read and recorded by recordAuthCheck (first reading adopted, never a
+  mismatch). The decision then compares with it. A reading that holds it (the sign-in is
+  already another account here) refuses before any sign-in runs. A reading naming nobody
+  changes nothing. The staging test that pinned "nothing ran in the old folder" now allows that
+  one status run; an account with a subject on record gets none.
+- F2 (MAJOR): the guide said the checks without their condition. It now says when the app knows
+  who an account is, what is taken as the account until then (an earlier-build account signed
+  out and signed in again included), and that an API key account or an unreadable sign-in is not
+  checked this way. The beta.37 changelog line matches.
+- F3: `sub` replaced by the CLI's own person claim (above). Proof: the CLI's source, read as
+  published (names only; no real sign-in was read). Fixtures carry the user id, and a pin shows
+  one person signing in another way is the same account.
+- F4: realAuthDepsForTests (index.ts) and two wiring cases (a made-up file in a temp folder read
+  through the real ports; the package's one call passing the real-folders flag). Both go red
+  with the wiring line removed and the flag forced off.
+- F5: signInStateOf never takes the machine's own sign-in for a folder-matched provider, so a
+  Codex account never reads Machine's own (as before this lane); the email still tells a folder
+  that is someone else's. The guide's Machine's own sentence stays right as it is.
+- F6: ADR-043 amended (decisions 5 to 7): the bounded identity read and its limits, the
+  registry's part, the remote compare, and the guard's tie to the read's parameter name.
+- F7: a Feature Guide known issue for two earlier-build accounts on one ChatGPT sign-in, with
+  its way out (Sign out of Codex, Still my account, Sign in again as the right ChatGPT
+  account; or archive the duplicate), pinned through the service. Sign in again on an account
+  held only by a subject conflict was considered and left out: it needs new decision code in
+  beginAccountReauth, rebindAccountRealm and the sticky block (design 5.5).
+- F8: the registry exports REGISTRY_LABEL_MAX and REGISTRY_SUBJECT_MAX; the adapter and parser
+  use them.
+- F9: the Codex Sign in again and Needs attention texts in the guide, the tip and the tour say
+  another ChatGPT account too.
+
+Credential paths touched in the review round (for #320): accounts-service.ts
+recordFirstSignInReading and its call in signInAgain; cli-contract.ts parseCodexSignInIdentity
+(person claims) and CLAIM_ID_MAX; auth-operations.ts ACCOUNT_LABEL_MAX; index.ts
+realAuthDepsForTests; remote-helper/host-accounts.ts signInStateOf; providers/types.ts
+folderMatch (doc); shared/providers/registry.ts bound exports.
+
 ### Open points
 
-- An ADR for the design change (auth.json read for identity, not only probed) is not written in
-  this lane. The ledger's WP1.57 evidence text still says the constant is used only by the
-  probe; the orchestrator owns the ledger.
-- The claim names (sub, chatgpt_account_id, email) come from the CLI's code and the helper's
-  claims read; no real sign-in was read on this computer. If `sub` differs by sign-in method for
-  one person, the account is held once and This is still my account clears it.
-- Two accounts an earlier build set up on one ChatGPT sign-in: the first checked records it, the
-  second is held (WP1.45: one sign-in is never two live accounts). Pinned, unchanged.
+- The ledger's WP1.57 evidence text still says CODEX_AUTH_FILE is used only by the probe; the
+  orchestrator owns the ledger. The guard amendment in tests/wp1/legacy-codex-retired.test.ts
+  needs the orchestrator's sanction (ADR-043 decision 5 and its consequences record it).
+- The claim names are from the CLI's published source; no real sign-in was read here. If a
+  token ever lacks both user id claims, the sign-in names nobody and is not checked.
 - On a machine the compare is by email alone (the helper reads no subject): the same person's
-  two ChatGPT accounts share an email there, and the machine's own sign-in as that email is now
-  taken for a Codex account (Machine's own), as for a Claude Code account. The guide's Machine's
-  own sentence still names Claude Code alone (tests/unit/renderer/machines-nav.test.tsx pins its
-  words; not this lane's file).
+  two ChatGPT workspaces share an email there and are not told apart.
+- The Accounts card's hover for a held Codex account still says "signed in a different way than
+  before" (renderer ledger cell, pinned in tests/unit/renderer/accounts-ledger.test.ts), also
+  when the cause is another ChatGPT account; not this lane's file.

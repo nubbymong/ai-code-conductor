@@ -94,3 +94,88 @@ shown.
 - The opener, the IPC door, the BROWSER allow-list boundary, and the
   identity check are security-sensitive (ADR-009) and are listed for the
   round before stable.
+
+## Amendment (12 Dec 2026, 2.1.3-beta.37): a Codex sign-in is checked by the ChatGPT account it names
+
+Decision 4 covered a Claude sign-in only. A Codex account carried no
+identity, so a sign-in as another ChatGPT account was taken as the account.
+This amendment records how the Codex half works, and the one design rule it
+changes.
+
+### Decision
+
+5. **One bounded read of a managed Codex realm's sign-in file, for identity
+   only.** Design 9.2 said the app never opens a realm's auth.json. That
+   still holds for everything except this read
+   (`realm-folders.ts readCodexSignInFile` and `readCodexSignInIdentity`,
+   parsed by `cli-contract.ts parseCodexSignInIdentity`). The limits:
+   - The file is checked with lstat first: it must be a plain file, not a
+     link, of 64 KiB or less. It is then opened without following a link
+     and read whole only if it is the same device and file id the check
+     saw. The ID token is read only up to 16 KiB, and its middle part must
+     be strict base64url, decoded as fatal UTF-8 JSON.
+   - Three claims are taken. The person is the OpenAI user id in the
+     `https://api.openai.com/auth` claim: `chatgpt_user_id`, else
+     `user_id`. This is exactly what the CLI itself reads
+     (codex-rs login, token_data.rs `parse_chatgpt_jwt_claims`). The CLI
+     never reads `sub`, which names the login method (google-oauth2|...,
+     auth0|...), so `sub` is never compared. The ChatGPT account is
+     `chatgpt_account_id` in the same claim. The email is used only as the
+     account's label and for the machines' compare.
+   - Both ids are taken, or neither. Each must be 1 to 256 characters (the
+     registry's own bound, `REGISTRY_SUBJECT_MAX`), with no control, format
+     or spoofing character and no space at either end. If a person claim
+     does not read cleanly, the whole sign-in is refused; the next claim is
+     never tried instead. An email that is not one clean address refuses the
+     whole sign-in too.
+   - The read happens only after `codex login status` says a
+     conductor-managed realm is signed in with ChatGPT, and the result
+     waits for it for 3 s at most. It never happens for an API key sign-in
+     or for this computer's own Codex home. It never throws, keeps nothing,
+     and logs nothing it read.
+   - The real read is wired only for the real file system
+     (`index.ts realAuthDeps`, pinned by a wiring test).
+6. **The registry decides, with no new decision code.** The subject pair is
+   carried on status and on every sign-in result that leaves the realm
+   signed in. `decideReauth` and `recordAuthCheck` compare it exactly as for
+   any provider: Sign in again as another ChatGPT account is separate, one
+   another live account holds is a conflict, and an in-place sign-in as
+   another account is held. An account with no subject on record (any
+   account an earlier build set up) adopts its first reliable reading and
+   is never held for it. Sign in again on such an account, while it is
+   still signed in, first runs a status check in its own realm and records
+   that reading, so the decision compares against who the account is.
+7. **On another machine, by email only.** A sign-in tab there that ends as
+   another email than the one recorded for the account reads Other
+   account. No email recorded means the folder decides, as before. A Codex
+   account never takes the machine's own sign-in (`folderMatch` 'folder'),
+   because the same person's other ChatGPT workspace shares the email and
+   spends a different pool.
+
+### Consequences
+
+- Some sign-ins are still not checked. This covers an API key account, a
+  ChatGPT sign-in that Codex keeps where this read cannot reach it (a
+  keyring store), and a read that takes longer than 3 s. It also covers an
+  account set up before this version that is signed out when it is signed
+  in again. In all of these, the sign-in is taken as the account and its
+  reading is recorded from then on. The Feature Guide says so.
+- Two accounts that an earlier build set up on one ChatGPT sign-in cannot
+  both stay live (WP1.45). The first one checked keeps the sign-in, and the
+  other is held. Still my account cannot clear that hold. The way out is
+  Sign out of Codex, then Still my account, then Sign in again as the right
+  ChatGPT account, or archiving the duplicate. This is a Feature Guide
+  known issue, pinned by a test.
+- The WP1.57 guard (`tests/wp1/legacy-codex-retired.test.ts`) still flags
+  every use of `CODEX_AUTH_FILE` except two: the absence probe's path, and
+  the first argument of an awaited `readSignInFile(...)` call that is itself
+  an argument of `parseCodexSignInIdentity(...)` (directly, or through a
+  path join). The allowance is tied to the NAME of the read's parameter in
+  `realm-folders.ts`. The meaning behind the name is that the file's text
+  goes straight to the pure parser and nowhere else. Renaming the parameter
+  or the parser means changing the guard in the same commit. The WP1.57
+  ledger evidence still describes only the probe; the WP1 ledger's owner
+  updates it.
+- The identity read, the remote email compare, and the pre-read on Sign in
+  again are security-sensitive (ADR-009). They are listed for the round
+  before stable.
