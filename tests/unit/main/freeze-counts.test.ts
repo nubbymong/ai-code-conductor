@@ -88,6 +88,40 @@ describe('G6: the counts', () => {
     expect(other?.[3]).toBe(10)
   })
 
+  it('a line is whole: 200 rows of long names shrink to fit MAX_LINE_CHARS, the lightest summed into the other row', () => {
+    C.setSyncCountsOn(true, 0)
+    // 200 distinct 72-character names with no hex or digit run to fold: the full 200 rows run past 16 KB.
+    const name = (i: number) => `${'s'.repeat(70)}${String.fromCharCode(103 + (i % 20))}${String.fromCharCode(103 + Math.floor(i / 20))}`
+    for (let i = 0; i < 200; i++) C.noteSyncCall('readFileSync', name(i), 'F:', 300 - i)
+    const probe = JSON.stringify(Array.from({ length: 200 }, (_, i) => ['readFileSync', name(i), 'F:', 1, 300 - i, 300 - i]))
+    expect(probe.length).toBeGreaterThan(C.MAX_LINE_CHARS)
+    const text = C.takeSyncCountsLine('2.1.3-beta.37', 3_600_000)!
+    expect(text.length).toBeLessThanOrEqual(C.MAX_LINE_CHARS)
+    const line = JSON.parse(text) as { v: number; hourMs: number; rows: Array<[string, string, string, number, number, number]> }
+    expect(line.v).toBe(1)
+    // The heaviest are kept, in order; the rest are one 'other' row; no call is lost.
+    expect(line.rows[0][1]).toBe(name(0))
+    expect(line.rows[0][4]).toBe(300)
+    const other = line.rows[line.rows.length - 1]
+    expect(other.slice(0, 3)).toEqual(['other', 'other', 'other'])
+    expect(line.rows.reduce((n, r) => n + r[3], 0)).toBe(200)
+    expect(line.rows.length).toBeLessThan(200)
+    // Whole again at the cap: the same names, fewer of them, fit as they are.
+    C.setSyncCountsOn(true, 0)
+    for (let i = 0; i < 20; i++) C.noteSyncCall('readFileSync', name(i), 'F:', 300 - i)
+    const small = JSON.parse(C.takeSyncCountsLine('2.1.3-beta.37', 3_600_000)!)
+    expect(small.rows).toHaveLength(20)
+    expect(small.rows.some((r: string[]) => r[0] === 'other')).toBe(false)
+  })
+
+  it('the cap is per hour: after a take, a new file is a row of its own again', () => {
+    C.setSyncCountsOn(true)
+    for (let i = 0; i < C.MAX_KEYS + 10; i++) C.noteSyncCall('statSync', `n${String.fromCharCode(97 + (i % 26))}${i.toString(36)}z`, 'C:', 1)
+    C.takeSyncCounts()
+    C.noteSyncCall('statSync', 'fresh.json', 'C:', 1)
+    expect(C.takeSyncCounts().rows).toEqual([['statSync', 'fresh.json', 'C:', 1, 1, 1]])
+  })
+
   it('a stable build counts nothing', () => {
     const fs = { readFileSync: (_p: string) => { now += 3; return '' } }
     T.installMainThreadTiming({ fs, platform: 'win32' })
