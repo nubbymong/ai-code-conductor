@@ -346,6 +346,12 @@ export function pushAgentUrlToWebview(win: BrowserWindow | null, sessionId: stri
   }
 }
 
+/** S2.9: whether a browser view is open under `id`, for the by-moment table and the teardown ledger only
+ *  (tests/unit/sessions/holds-by-moment.test.ts). Reads; never writes. */
+export function webviewOpenForTest(id: string): boolean {
+  return views.has(id)
+}
+
 export function closeWebview(sessionId: string): boolean {
   const entry = views.get(sessionId)
   if (!entry) return false
