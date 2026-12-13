@@ -86,13 +86,29 @@ the remote Terminal-only folder report and the zsh Ctrl-C report.
   (MONITOR) is on, so a program in its own foreground group gets the terminal's SIGINT and
   zsh does not, and TRAPS_ASYNC changes nothing for a program that takes Ctrl-C itself (a
   REPL, psql). It acts only in the hand-over window, where it would start the new shell while
-  the program just started still owns the terminal. The device check's reading above shows
-  the groups and when the stop runs, on zsh and bash, wrapper and interactive shell alike;
-  read it before any fix. Where the interactive shell also keeps its program running, the
-  lost first Ctrl-C is the shell's own hand-over window (parity with the usual path and a
-  local tab), not the wrapper's.
+  the program just started still owns the terminal. What the device check's reading showed
+  in CI run 49088052016 (at d2da4cc1e), alike on zsh (macos-arm64, macos-x64) and on bash
+  (linux-x64, linux-arm64): the program has its own process group and holds the terminal
+  (its pgid is the terminal's foreground group: pgid = tpgid); a SIGINT to the shell alone
+  does not stop it at once (stopAtOnce false); the program runs on, at the wrapper and at
+  the interactive shell after it; the shell answered a terminal Ctrl-C about 1 s later. The
+  hand-over window itself was NOT timed: the interactive half sends SIGINT straight to the
+  shell's pid, which a terminal Ctrl-C reaches only inside that window. So parity (the lost
+  first Ctrl-C is the shell's own hand-over window, as on the usual path and a local tab, not
+  the wrapper's) is still an inference, not a reading. The report stays open: not in beta,
+  not labelled in-beta, and the roadmap item is not done.
 - `partnerFolderLine`'s `_sessionId` is unused; drop it the next time pty-manager.ts is open.
   pty-manager's log lines for the line still say "partner".
+
+### CI
+
+- Lane run 49083088145 at 86988cd21: green.
+- Fix-round run 49088052016 at the tip d2da4cc1e: red on one leg only, Remote helper e2e
+  (windows-x64), tests/e2e/remote-app-machine.spec.ts:2083 (the saved password test): the
+  first Insights click after a relaunch got no answer in 30 s. Not re-run, and not counted as
+  green anywhere: the tip has no fully green run. Its reading is a dated sighting in the start
+  stall fragment (CONTEXT.d/2026-12-13-b37-start-stall-evidence.md). The CI decision for this
+  lane is that reading together with the beta.37 aggregate's own CI run after the merge.
 
 ### ADR-009 note (for the pre-stable round)
 
