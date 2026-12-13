@@ -20,8 +20,9 @@
  * readings, in place of a test that runs out its whole limit.
  *
  * Bounded means raced: a call that blocks this process's own thread (a
- * synchronous read) is not cut short by it. Every call given here is
- * asynchronous; the process list's child is also stopped at the limit.
+ * synchronous read or write) is not cut short by it. Every call given here is
+ * asynchronous, the keep's file write too (fs.promises, in electron-app.ts);
+ * the process list's child is also stopped at the limit.
  *
  * No Playwright import, so the unit suite reads this directly
  * (tests/unit/e2e-launch-stall.test.ts): every call it makes is given to it.
@@ -72,9 +73,9 @@ export interface StallReadings {
   readingLimitMs: number
   /** When the press was found not to answer. */
   at: string
-  /** Does main answer (Playwright's evaluate in the main process). */
+  /** Does main answer (Playwright's evaluate in the main process), and what it says of its windows: `{ windows: [{ visible, minimized, focused }] }` (windowWords). */
   main: Reading<unknown>
-  /** Does the renderer answer (Playwright's evaluate in the page). */
+  /** Does the renderer answer (Playwright's evaluate in the page), and what the page says of itself: `{ visibility, focused }` (pageWords). */
   renderer: Reading<unknown>
   processes: Reading<AppProcess[]>
   /** The last lines of the app's own log, scrubbed; null when it has none. */
@@ -141,16 +142,46 @@ export async function bounded<T>(call: () => Promise<T> | T, limitMs: number, sc
   }
 }
 
-/** One reading in the summary's words. */
-const said = (name: string, r: Reading<unknown>): string =>
-  r.outcome === 'answered' ? `${name} answered in ${r.ms} ms` : r.outcome === 'threw' ? `${name} threw in ${r.ms} ms (${r.error.slice(0, 120)})` : `${name} no answer in ${r.ms} ms`
+/** One reading in the summary's words; an answer's state (windowWords, pageWords), when it has one, in brackets. */
+const said = (name: string, r: Reading<unknown>, state = ''): string =>
+  r.outcome === 'answered' ? `${name} answered in ${r.ms} ms${state ? ` (${state})` : ''}` : r.outcome === 'threw' ? `${name} threw in ${r.ms} ms (${r.error.slice(0, 120)})` : `${name} no answer in ${r.ms} ms`
+
+/** How many windows windowWords names; the rest are counted. */
+const WINDOWS_NAMED = 4
+
+/** What main says of its windows (`{ windows: [{ visible, minimized, focused }] }`) in words: `1 window: visible, not focused`; '' for an answer of another shape.
+ *  A key press is answered through the window's browser side, once the page has acknowledged the event; a window that is hidden, minimized or not
+ *  focused is one place it could be held while main and the renderer both still answer. That it is the cause is not known; the reading only says which state the window was in. */
+export function windowWords(value: unknown): string {
+  const windows = (value as { windows?: unknown } | null | undefined)?.windows
+  if (!Array.isArray(windows)) return ''
+  if (windows.length === 0) return 'no window'
+  const one = (w: unknown): string => {
+    if (typeof w !== 'object' || w === null) return '?'
+    const s = w as { visible?: unknown; minimized?: unknown; focused?: unknown }
+    return [s.visible === true ? 'visible' : 'hidden', s.minimized === true ? 'minimized' : null, s.focused === true ? 'focused' : 'not focused'].filter(Boolean).join(', ')
+  }
+  const named = windows.slice(0, WINDOWS_NAMED).map(one).join(' | ')
+  const more = windows.length > WINDOWS_NAMED ? ` | ${windows.length - WINDOWS_NAMED} more` : ''
+  return `${windows.length} window${windows.length === 1 ? '' : 's'}: ${named}${more}`
+}
+
+/** What the page says of itself (`{ visibility, focused }`: document.visibilityState and document.hasFocus()) in words: `page visible, focused`; '' for an answer of another shape. */
+export function pageWords(value: unknown): string {
+  const page = value as { visibility?: unknown; focused?: unknown } | null | undefined
+  if (typeof page?.visibility !== 'string' || typeof page.focused !== 'boolean') return ''
+  return `page ${page.visibility}, ${page.focused ? 'focused' : 'not focused'}`
+}
 
 /** How many processes the summary names; the rest are counted. */
 const SUMMARY_PROCESSES = 12
 
-/** The readings on one line: whether main and the renderer answered, the app's processes by kind and state, how much of its log was read. No log text. */
+/** The readings on one line: whether main and the renderer answered, with the state of main's windows and of the page, the app's processes by kind and state, how much of its log was read. No log text. */
 export function stallSummary(r: StallReadings): string {
-  const parts = [said('main', r.main), said('renderer', r.renderer)]
+  const parts = [
+    said('main', r.main, r.main.outcome === 'answered' ? windowWords(r.main.value) : ''),
+    said('renderer', r.renderer, r.renderer.outcome === 'answered' ? pageWords(r.renderer.value) : ''),
+  ]
   if (r.processes.outcome === 'answered') {
     const list = r.processes.value
     const named = list.slice(0, SUMMARY_PROCESSES).map((p) => (p.state ? `${p.kind} ${p.state}` : p.kind))

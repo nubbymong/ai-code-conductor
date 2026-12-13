@@ -192,18 +192,21 @@ function seedCleanConfig(dataDir: string): void {
   )
 }
 
-/** Where a start whose Escape press did not answer keeps its readings: the running test's output folder (test-results, which the
- *  Remote helper e2e jobs upload), or test-results itself outside a test; named by the start's data dir, so two starts in one test keep both. */
-function keepStallReadings(dataDir: string, readings: StallReadings): string {
+/** Where a start whose Escape press did not answer keeps its readings: the running test's output folder (test-results, whose launch-stall files the
+ *  Remote helper e2e jobs upload), or test-results itself outside a test; named by the start's data dir, so two starts in one test keep both. Written
+ *  with fs.promises, so that pressOrRead's limit can cut it short (a synchronous write could not be), and from outputDir, not outputPath: Playwright's
+ *  outputPath makes the folder with a synchronous mkdir of its own. */
+async function keepStallReadings(dataDir: string, readings: StallReadings): Promise<string> {
   const name = `launch-stall-${path.basename(dataDir)}.json`
-  let file: string
+  let dir: string
   try {
-    file = test.info().outputPath(name)
+    dir = test.info().outputDir
   } catch {
-    file = path.join(REPO_ROOT, 'test-results', name)
+    dir = path.join(REPO_ROOT, 'test-results')
   }
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, JSON.stringify(readings, null, 2))
+  await fs.promises.mkdir(dir, { recursive: true })
+  const file = path.join(dir, name)
+  await fs.promises.writeFile(file, JSON.stringify(readings, null, 2))
   return file
 }
 
@@ -214,8 +217,10 @@ function stallCalls(app: ElectronApplication, page: Page, dataDir: string, reach
   const clean = (s: string): string => scrubEvidence(s, scrub)
   return {
     press: () => page.keyboard.press('Escape'),
-    main: () => app.evaluate(() => 1),
-    renderer: () => page.evaluate(() => 1),
+    // Not a bare 1: when both answer and the press still does not, the windows' state (and the page's) is what is left to tell whether the key
+    // event was never acknowledged (a window hidden, minimized or not focused) or lost further in.
+    main: () => app.evaluate(({ BrowserWindow }) => ({ windows: BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), minimized: w.isMinimized(), focused: w.isFocused() })) })),
+    renderer: () => page.evaluate(() => ({ visibility: document.visibilityState, focused: document.hasFocus() })),
     processes: () => appProcesses(app.process().pid, READING_LIMIT_MS, clean),
     appLog: () => appLogTail(path.join(dataDir, 'debug', 'app.log'), clean),
     keep: (readings) => keepStallReadings(dataDir, readings),
