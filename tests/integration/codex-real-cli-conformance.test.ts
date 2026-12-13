@@ -91,7 +91,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
@@ -576,6 +576,9 @@ describe.skipIf(LIVE)('the real Codex CLI, no sign-in', () => {
 // composer drops it, sent without it, both lines whole, and the answer counts
 // it (plan D24); from 0.175.0 on Windows too, with it (CODEX177). Prove-red (the dispatch input): the door's cases expect the text
 // with its second line missing, so the job goes red with each case named.
+// CODEX177 round 3, recorded and not asserted: (f) a plain write and (g) a
+// bracketed paste, each with Enter at the first read that shows it, read
+// against Codex's paste-burst Enter window.
 const F6_COLS = 120
 const F6_ROWS = 36
 const F6_READY_MS = 120_000
@@ -801,6 +804,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       live: () => exited === null,
       now: () => Date.now(),
       sleep,
+      // CODEX177 round 3: the door's own lines, in the job's log.
+      log: (msg) => note(`F6 door: ${msg}`),
     }
     return submitToCodexComposer(text, deps, { readyWaitMs: 20_000, paste: true })
   }
@@ -879,6 +884,42 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     expect(drafts[drafts.length - 1], PROVE_RED ? WRONG : 'the composer is empty').toBe(PROVE_RED ? WRONG : '')
     expect(got).toBeNull()
     await clean()
+  }, F6_CASE_MS)
+
+  /** CODEX177 round 3 (2.1.3-beta.37): Codex's paste-burst Enter window
+   *  (codex-rs/tui/src/bottom_pane/paste_burst.rs at rust-v0.177.1:
+   *  PASTE_ENTER_SUPPRESS_WINDOW, 120 ms after a burst's last key; since
+   *  openai/codex PR 63785, in 0.174.0, it outlives the burst's draw). One
+   *  write, then Enter at the first read that shows the whole text (read
+   *  every 10 ms), and where it went: a turn, or the text left in the
+   *  composer. Recorded, not asserted: the measured side of the door's Enter
+   *  wait (composer-submit.ts, SUBMIT_ENTER_AFTER_SHOWN_MS). */
+  async function enterAtOnce(name: string, run: string, data: string, text: string): Promise<void> {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await clean()
+    const wroteAt = Date.now()
+    write(data)
+    let shownAt: number | null = null
+    while (Date.now() - wroteAt < 5_000 && exited === null) {
+      await settled()
+      if (codexTextTyped(screen(), text, null, title)) { shownAt = Date.now(); break }
+      await sleep(10)
+    }
+    if (shownAt !== null) write('\r')
+    const got = await turnText(run, 10_000)
+    await settled()
+    record({ case: name, shownAfterMs: shownAt === null ? null : shownAt - wroteAt, turn: got, composerAfter: codexComposerDraft(screen(), null) })
+    await clean()
+  }
+
+  it('reading (f): a plain one-line write (keys on every system), Enter at the first read that shows it', async () => {
+    const text = 'p11 probe ann-enter-plain-1 one line'
+    await enterAtOnce('f: plain write, Enter at once', 'ann-enter-plain-1', text, text)
+  }, F6_CASE_MS)
+
+  it('reading (g): a bracketed paste (keys on Windows without framed paste), Enter at the first read that shows it', async () => {
+    const text = `p11 probe ann-enter-paste-1 first line${LF}second line`
+    await enterAtOnce('g: bracketed paste, Enter at once', 'ann-enter-paste-1', `${PASTE_START}${text}${PASTE_END}`, text)
   }, F6_CASE_MS)
 })
 
