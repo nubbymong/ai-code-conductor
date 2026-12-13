@@ -29,7 +29,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import type { SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
-import { harnessLabel, sentinelDot } from '../../../src/shared/sentinel-result'
+import { harnessLabel, harnessResult, sentinelDot } from '../../../src/shared/sentinel-result'
 
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() },
@@ -280,17 +280,56 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     expect(fetchCodexReleaseNotes).not.toHaveBeenCalled()
   })
 
-  it('a version newer than tested, or too old, is a finding; one inside the range is not', async () => {
+  it('2.1.3-beta.37 (SENTVER): a version newer than tested raises nothing, as a newer Claude Code raises nothing; too old is a finding; one inside the range is not', async () => {
     svc.installation = { discoveryState: 'found', version: '0.157.1', compatibility: 'too-new' }
     const s = await sentinel()
     await s.sentinelStartupCheck()
-    expect(ids(s)).toContain('codex-version:too-new:0.157.1')
+    expect(ids(s).filter((i) => i.startsWith('codex-version:'))).toEqual([])
+    // The Checks line still shows it against the newest tested, and calm.
+    expect(s.getSentinelState()!.snapshot().harnesses?.codex).toMatchObject({ installed: '0.157.1', tested: '0.156.1', versionState: 'newer' })
+    expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ state: 'ok', warn: 0, high: 0 })
     svc.installation = { discoveryState: 'found', version: '0.150.0', compatibility: 'too-old' }
     await s.sentinelStartupCheck()
-    expect(ids(s)).toContain('codex-version:too-old:0.150.0')
+    expect(ids(s).filter((i) => i.startsWith('codex-version:'))).toEqual(['codex-version:too-old:0.150.0'])
     const old = s.getSentinelState()!.snapshot().findings.find((x) => x.id === 'codex-version:too-old:0.150.0')!
-    expect(old.evidence).toContain('AI Code Conductor supports Codex 0.153.4 to 0.156.1.')
-    expect(ids(s).filter((i) => i.startsWith('codex-version:'))).toHaveLength(2)
+    expect(old).toMatchObject({ severity: 'high', provider: 'codex', status: 'open' })
+    expect(old.evidence).toContain('AI Code Conductor needs Codex 0.153.4 or newer.')
+  })
+
+  // 2.1.3-beta.37 (SENTVER): a newer-than-tested finding an earlier version
+  // stored (beta and stable upgraders share the one state file) is closed at
+  // the next start, before any check, and on disk; the user's own choice on
+  // one (muted, dismissed) is kept, and nothing raises one again.
+  const storedNewer = (version: string, status: string) => ({
+    id: `codex-version:too-new:${version}`, kind: 'compat', severity: 'warn', provider: 'codex', status, createdAt: 1,
+    title: `Codex ${version} is newer than AI Code Conductor was tested with`, affectedFeature: 'sessions',
+    evidence: `The installed Codex CLI reports version ${version}. AI Code Conductor was tested with Codex up to 0.172.0.`, badgeText: `Tested up to Codex 0.172.0, currently ${version}`,
+  })
+  const versionStatuses = (s: Awaited<ReturnType<typeof sentinel>>) => Object.fromEntries(s.getSentinelState()!.snapshot().findings.filter((f) => f.id.startsWith('codex-version:')).map((f) => [f.id, f.status]))
+  const onDisk = () => (JSON.parse(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')) as SentinelStateSnapshot).findings.map((f) => `${f.id} ${f.status}`)
+
+  it('upgrade: an open newer-than-tested finding an earlier version stored is gone after the next run; a muted one stays muted, a dismissed one dismissed', async () => {
+    svc.installation = { discoveryState: 'found', version: '0.177.1', compatibility: 'too-new' }
+    const s = await sentinel({ lastSeenCodexVersion: '0.177.1', highestCheckedCodexVersion: '0.177.1', findings: [storedNewer('0.177.1', 'open'), storedNewer('0.176.0', 'muted'), storedNewer('0.175.0', 'dismissed')] })
+    const kept = { 'codex-version:too-new:0.176.0': 'muted', 'codex-version:too-new:0.175.0': 'dismissed' }
+    expect(versionStatuses(s)).toEqual(kept)
+    expect(onDisk()).toEqual(['codex-version:too-new:0.176.0 muted', 'codex-version:too-new:0.175.0 dismissed'])
+    await s.sentinelStartupCheck()
+    expect(versionStatuses(s)).toEqual(kept)
+    await s.sentinelRerun('codex')
+    expect(versionStatuses(s)).toEqual(kept)
+    // Codex's row counts nothing for them: the muted one is listed, dimmed, not counted.
+    expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ high: 0, warn: 0 })
+  })
+
+  it('upgrade: the start closes it whether or not Codex is on (no Codex check needed), and a later start finds nothing to close', async () => {
+    svc.pref.codex = 'off'
+    const s = await sentinel({ findings: [storedNewer('0.177.1', 'open'), storedNewer('0.176.0', 'muted')] })
+    expect(versionStatuses(s)).toEqual({ 'codex-version:too-new:0.176.0': 'muted' })
+    const before = fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')
+    const again = await sentinel()
+    expect(versionStatuses(again)).toEqual({ 'codex-version:too-new:0.176.0': 'muted' })
+    expect(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')).toBe(before)
   })
 
   it('a live read that fails falls back to the shipped list (nothing about gpt-5.2, which the shipped list keeps)', async () => {
