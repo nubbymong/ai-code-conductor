@@ -121,8 +121,9 @@ fixes nothing: it makes the next sighting say which it is.
   scrubValue. tests/unit/e2e-launch-evidence.test.ts (33) gains the scrubText and scrubValue
   cases. A later recheck added one more: a scrub that itself throws leaves `[scrub failed]` and
   none of the path (a mutant that keeps the cut message in that branch fails exactly it).
-- tests/unit/scripts/remote-helper-e2e-job.test.ts: the three upload paths (no test-results
-  line but the launch-stall files, no exclusion), one Playwright run per job into the default
+- tests/unit/scripts/remote-helper-e2e-job.test.ts: the three upload paths, each job's whole list
+  (no test-results line but the launch-stall files, no exclusion; the macOS job's list was held
+  only by its equality with the Linux job's, and is now pinned itself), one Playwright run per job into the default
   folder before the upload, and where the readings are written.
 - Every file under tests/e2e (48 with the two unit files) typechecks with a strict config: clean
   at the base and after each step (CI does not typecheck tests).

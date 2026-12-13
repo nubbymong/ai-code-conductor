@@ -3710,14 +3710,16 @@ describe('ci.yml: the journals script\'s real-shell rows on every Linux and Mac 
 // same. A list of what to leave out is safe only until the next setting
 // nobody thought of; a list of what to keep is safe whatever Playwright writes.
 describe('ci.yml: each Remote helper e2e job uploads the stall readings from the app check\'s Playwright folder, and nothing else of it', () => {
+  // Each job's whole upload list: the two programs (and the manifest), the run's own folder, and the stall readings by name.
+  const READINGS = 'test-results/**/launch-stall-*.json'
   const UPLOADS = {
-    'remote-helper-e2e': 'Upload the two programs, the manifest and the readings',
-    'remote-helper-e2e-macos': 'Upload the two programs, the manifest and the readings',
-    'remote-helper-e2e-windows': 'Upload the two programs and the readings',
+    'remote-helper-e2e': { name: 'Upload the two programs, the manifest and the readings', paths: ['helper/target/remote-helper-e2e', '${{ runner.temp }}/remote-helper-e2e', READINGS] },
+    'remote-helper-e2e-macos': { name: 'Upload the two programs, the manifest and the readings', paths: ['helper/target/remote-helper-e2e', '${{ runner.temp }}/remote-helper-e2e', READINGS] },
+    'remote-helper-e2e-windows': { name: 'Upload the two programs and the readings', paths: ['helper/target/debug/aicc-helper.exe', 'helper/target/debug/aicc-fake-cli.exe', WIN_OUT, READINGS] },
   } as const
 
   it('runs the app check as the job\'s one Playwright run, into the default folder, before the upload; the upload is the job\'s last step, whatever happened', () => {
-    for (const [id, name] of Object.entries(UPLOADS)) {
+    for (const [id, { name }] of Object.entries(UPLOADS)) {
       const j = ci.jobs[id]
       const runs = j.steps.filter((s) => /\bplaywright test\b/.test(String(s.run ?? '')))
       expect(runs.map((s) => String(s.name)), id).toHaveLength(1)
@@ -3736,9 +3738,11 @@ describe('ci.yml: each Remote helper e2e job uploads the stall readings from the
   })
 
   it('names the readings\' files and nothing else of test-results: no bare folder, no wildcard that takes more, no exclusion list that a new Playwright setting could outgrow', () => {
-    for (const [id, name] of Object.entries(UPLOADS)) {
+    for (const [id, { name, paths: expected }] of Object.entries(UPLOADS)) {
       const upload = ci.jobs[id].steps.find((s) => s.name === name)
       const paths = String(upload!.with?.path).split('\n').map((l) => l.trim()).filter(Boolean)
+      // The whole list, on each of the three jobs (the Linux and Windows jobs pin theirs above as well): a line added to any of them fails here.
+      expect(paths, id).toEqual(expected)
       expect(paths.filter((p) => /^!?(\.\/)?test-results/.test(p)), id).toEqual(['test-results/**/launch-stall-*.json'])
       expect(paths.filter((p) => p.startsWith('!')), id).toEqual([])
     }
