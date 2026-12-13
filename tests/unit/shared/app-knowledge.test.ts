@@ -1657,6 +1657,21 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     expect(k).toContain('say it in chat ("I approved version 4", or "I sent version 4 back, there are 3 notes")')
   })
 
+  // 2.1.3-beta.37 (canvas merge check NIT): an approval that was a mistake is
+  // undone from chat (canvas_version_verdict reopen with the completed
+  // canvas's id, canvas-mcp-tool.ts reopenCompleted); with another canvas of
+  // the session open, the agent refuses and names Reopen, then Open, on the
+  // canvas's row in the Library (reopenRefusal), the page's own name.
+  it('the Agent Canvas card says how to undo an approval that was a mistake, from chat or from the Library', () => {
+    const m = body('canvas-review-model')
+    const signOff = m.indexOf('approving signs the artefact off and it moves to the project Library, where other sessions can view it read-only.')
+    const undo = m.indexOf('If the approval was a mistake, tell the agent in chat which version to go back to: it brings the canvas back with that version open for review. With another canvas of the session open, bring it back yourself with Reopen on its row in the Library, then Open, and tell the agent again.')
+    expect(signOff).toBeGreaterThan(-1)
+    expect(undo).toBeGreaterThan(signOff)
+    // The card's rule on notes and rounds still holds beside it.
+    expect(m).toContain('only you can reopen a note or a whole round, never the agent.')
+  })
+
   it('Compact, model and effort: the screens on which nothing is typed, and vim mode in the Claude controls known issue', () => {
     expect(body('statusline')).toContain("or the screen is one the app does not recognise (for example an earlier Claude Code screen left above a shell, or vim mode's visual mode), nothing is typed")
     const k = body('known-issues')
