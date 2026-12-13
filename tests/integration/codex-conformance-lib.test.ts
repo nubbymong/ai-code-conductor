@@ -341,7 +341,7 @@ describe('the -c control key: on no legacy list, refused from 0.177.0 and taken 
 })
 
 describe('stderrSaid: the CLI\'s stderr for the log, its known PATH-alias line left out', () => {
-  const A = 'WARNING: proceeding, even though we could not create PATH aliases: Cannot create Codex helper binaries because CODEX_HOME resolves to "/tmp/ccc-vitest-27e3424a-vQokSs/ccc-conformance-home-jjKMpJ" under the system temporary directory "/tmp/ccc-vitest-27e3424a-vQokSs". Set CODEX_HOME to an existing writable directory outside the system temporary directory.'
+  const A = 'WARNING: proceeding, even though we could not create PATH aliases: Cannot create helper binaries because the home folder resolves to "/tmp/ccc-vitest-27e3424a-vQokSs/ccc-conformance-home-jjKMpJ" under the system temporary directory "/tmp/ccc-vitest-27e3424a-vQokSs". Set the home folder to an existing writable directory outside the system temporary directory, so the CLI can make its helper binaries there and put them on the path.'
   const B = 'WARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir "/tmp/ccc-vitest-249a1cbc-bTpv1K" (codex_home: AbsolutePathBuf("/tmp/ccc-vitest-249a1cbc-bTpv1K/ccc-conformance-home-nU9s0R"))'
   it('that line, in either form it takes, is not said, and the line after it is', () => {
     expect(A.length).toBeGreaterThan(300)
