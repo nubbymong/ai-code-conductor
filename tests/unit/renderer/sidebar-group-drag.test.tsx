@@ -19,6 +19,8 @@ import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import fs from 'node:fs'
+import path from 'node:path'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const saveConfigNow = vi.fn(async () => true)
@@ -182,6 +184,17 @@ describe('the Running tab: a group drags by its header among its groups, carryin
     for (const h of Array.from(sideBox.querySelectorAll('[data-testid="running-tab"] .grp-head:not([draggable="true"])'))) {
       expect(h.closest('[data-group-id]'), 'a header that is not draggable is not a group\'s').toBeNull()
     }
+  })
+
+  it('a header that drags shows the grab pointer, and grabbing while held; its fold and actions keep their own', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
+    expect(css).toMatch(/^\.grp-head\[draggable="true"\] \{ cursor: grab; \}$/m)
+    expect(css).toMatch(/^\.grp-head\[draggable="true"\]:active \{ cursor: grabbing; \}$/m)
+    // Only a header that drags shows it: Ungrouped, a section, Quick Start and
+    // a header being renamed carry no draggable attribute (GroupHead).
+    expect(css).not.toMatch(/^\.grp-head \{[^}]*cursor/m)
+    expect(css).toMatch(/^\.grp-tw \{[^}]*cursor: pointer;/m)
+    expect(css).toMatch(/^\.grp-act \{[^}]*cursor: pointer;/m)
   })
 
   it('the one-card group moves above another group: its card goes with it, and the tabs follow', () => {

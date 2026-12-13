@@ -1217,6 +1217,10 @@ button.grp-tw:hover { color: var(--text-primary); }
    it (.cd-drop, the card's), and the group a drop or Alt+Up/Down moved
    settles into its place. --m is 0 under reduced motion; none there too. */
 .grp-block { position: relative; }
+/* The pointer says a header drags (only a header that does: GroupHead sets
+   the attribute); the fold and the actions keep their own pointer. */
+.grp-head[draggable="true"] { cursor: grab; }
+.grp-head[draggable="true"]:active { cursor: grabbing; }
 .grp-block[data-settle] { animation: grp-settle calc(var(--m) * 1.4) var(--m-ease); }
 @keyframes grp-settle { from { opacity: .45; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .grp-block[data-settle] { animation: none; } }
