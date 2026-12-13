@@ -158,6 +158,32 @@ base's WP1 gate red. Then the recheck's three findings:
 - NIT: the beta.37 line for a session that sends no turn events now names the decision within
   the line.
 
+### Round 5 (the recheck of round 4, 13 Dec)
+
+- MINOR (older than the lane, found in the round 4 sweep): the Codex composer door answered
+  prompt-on-screen the same way for a question that was up before anything was written and for
+  one that came up after the line was already in the input box (the re-read after the write, a
+  poll before the text was confirmed, the read before the take-back). The delivery could not
+  tell them apart: in a session whose turn events are heard both were held for the next Stop
+  and the record's words promised the next turn's end. For the second the line stays in the
+  box, so the next Stop found the box holding the first copy (waiting, busy again after two
+  minutes), and a user who answered the question and submitted the leftover line got the
+  decision to the agent once, while the record still had it waiting and wrote it again at the
+  next Stop: twice, against the lane's exactly-once rule. The door now marks the three
+  post-write answers typed (an optional flag on the not-delivered answer, true only there; the
+  other callers read the reason and ignore it). writeThrough treats a prompt-on-screen answer
+  with typed like not-drawn: kept under not-drawn ("If it is still there, send it or clear it
+  in the session"), told to the canvas as not drawn, never written again at a Stop, in a
+  session heard from or not. Send again and canvas_inbox remain. A question that was up before
+  the write is unchanged (it carries no flag and still waits for the next Stop under
+  question-turn-end). Red first (8 tests red in 4 files: the three post-write answers and the
+  take-back one in the composer rule, the session screen's door, and 3 delivery tests); mutant,
+  red: the typed check in writeThrough dropped (3 red). The pre-write answers are pinned as
+  strictly equal with no flag. One changelog line (the not-drawn and too-tall line now names
+  this case) and one sentence in the known-issues entry.
+- NIT: the first beta.37 Codex line ended with the busy action only. It now ends "or to clear
+  the input box or answer the question, then press Send again" (CHANGELOG.md regenerated).
+
 ### Open points
 
 - The trigger of the 6 Dec live report stays unknown; the record, canvas_inbox and the notices
@@ -177,6 +203,10 @@ base's WP1 gate red. Then the recheck's three findings:
   lane.
 - The record's gateway route is not reachable in production, and the record has no
   conversation identity, so a /clear in the session is not seen by it.
+- A question that came up after the line was typed is kept and told as not drawn ("the app
+  could not confirm it in the agent's prompt"), which is true but does not name the question. A
+  reason of its own, with words that name it, is the follow-up; it would touch every table keyed
+  by the not-delivered reasons.
 
 ### ADR-009 note for #320
 
@@ -188,5 +218,7 @@ it), and the writes of a decision line into the session's terminal, by the typin
 the composer door (this lane only removed a report from each; the recheck round only narrowed
 when the composer door writes a line again: in a session heard from, and never a line its notice
 handed to the user; round 4 changed only the record's words and reasons for a held decision and
-added a read-only run check, the PTY manager's writable-run answer, to a hook-event guard). No
-attack pass was run now.
+added a read-only run check, the PTY manager's writable-run answer, to a hook-event guard;
+round 5 added an optional flag to what the composer door tells its caller after it has written
+(typed, set only on a question seen after the write) and made the delivery never write such a
+line again, so it only removes a write). No attack pass was run now.
