@@ -246,6 +246,19 @@ describe('Claude Code on a named profile, on this computer', () => {
     expect(read(id), 'the close').toEqual(NOTHING)
   })
 
+  it('Switch account whose old process is gone before the new launch: the session\'s end came between them', () => {
+    const id = fresh('switch-gone')
+    const first = claudeOn(id, P1)
+    killPty(id, { reason: 'restart' })
+    exitOf(first)
+    expect(read(id), 'Switch, the old process gone, the new launch not started: the session ended').toEqual(NOTHING)
+    const second = claudeOn(id, P2)
+    expect(read(id), 'the new launch').toEqual(onProfile(P2, E2))
+    closeTab(id)
+    exitOf(second)
+    expect(read(id)).toEqual(NOTHING)
+  })
+
   it('a Restart on the same profile keeps the first reading; a close while its process still ends', () => {
     const id = fresh('restart')
     const first = claudeOn(id, P1)
@@ -324,6 +337,21 @@ describe('the second provider, on this computer', () => {
     exitOf(second)
     expect(read(id), 'the session\'s end').toEqual(NOTHING)
     expect(keptSourceOf(id)?.accountId, 'a tab fact: kept after the end').toBe('acct-b')
+  })
+
+  it('Switch whose old process is gone before the new launch (a carry waits for that end): the session ended between them', () => {
+    const id = fresh('second-gone')
+    const U3 = '1b2c3d4e-0000-4000-8000-0000000a0003'
+    const first = secondOn(id, 'acct-a')
+    claimFor(id, U3)
+    killPty(id, { reason: 'restart' })
+    exitOf(first)
+    expect(read(id), 'the old process gone, the new launch not started').toEqual(NOTHING)
+    expect(keptSourceOf(id)?.accountId, 'the carry\'s source').toBe('acct-a')
+    const second = secondOn(id, 'acct-b')
+    expect(read(id), 'the new launch on acct-b').toEqual({ ...NOTHING, described: 'acct-b' })
+    closeTab(id)
+    exitOf(second)
   })
 
   it('a tab whose next launch is Claude Code: its kept conversation stays under the second provider\'s account, the tab runs on P1', () => {
@@ -497,12 +525,13 @@ describe('session-accounts.json: the window\'s saved tab, whatever main holds', 
 // are unchanged by them.
 // ---------------------------------------------------------------------------
 const dir = await import('../../../src/main/sessions/session-directory')
+const { createScope } = await import('../../../src/main/sessions/release-table')
 const { recordLiveUsageForSession, _resetLiveUsageForTest } = await import('../../../src/main/usage/account-usage')
 const { recheckSessionIdentity } = identity
 const { markPtySessionGone } = await import('../../../src/main/session-registry')
 
 describe('the field: written by each launch, kept across a run\'s end, never by the old run\'s late end', () => {
-  it('Claude Code on a named profile: its capture writes it; Switch\'s relaunch is the write; the session\'s end lets the record go', () => {
+  it('Claude Code on a named profile: its capture writes it; Switch\'s relaunch is the write; kept from the session\'s end to the close', () => {
     const id = fresh('field-switch')
     const first = claudeOn(id, P1)
     expect(dir.accountOf(id), 'a launch').toEqual({ provider: W.DEFAULT, id: P1 })
@@ -513,9 +542,36 @@ describe('the field: written by each launch, kept across a run\'s end, never by 
     exitOf(first)
     expect(dir.accountOf(id), 'the old run\'s late end neither writes nor clears it').toEqual({ provider: W.DEFAULT, id: P2 })
     exitOf(second)
-    expect(dir.accountOf(id), 'the session\'s end: nothing of the tab is left, its record goes').toBeNull()
+    expect(dir.accountOf(id), 'the session\'s end: the tab is still open, its account kept').toEqual({ provider: W.DEFAULT, id: P2 })
+    closeTab(id)
+    expect(dir.accountOf(id), 'the close').toBeNull()
+    expect(dir.session(id), 'nothing of the tab is left').toBeUndefined()
+  })
+
+  it('Switch whose old process is gone before the new launch: the field names the old account in the gap, the readers nothing', () => {
+    const id = fresh('field-switch-gone')
+    const first = claudeOn(id, P1)
+    killPty(id, { reason: 'restart' })
+    exitOf(first)
+    expect(read(id), 'the session ended (the table\'s row)').toEqual(NOTHING)
+    expect(dir.accountOf(id), 'Switch\'s gap: the old account').toEqual({ provider: W.DEFAULT, id: P1 })
+    const second = claudeOn(id, P2)
+    expect(dir.accountOf(id), 'the new launch').toEqual({ provider: W.DEFAULT, id: P2 })
     closeTab(id)
     expect(dir.accountOf(id)).toBeNull()
+    exitOf(second)
+    expect(dir.session(id)).toBeUndefined()
+  })
+
+  it('a close while the run\'s process still ends lets go of the field at once; the readers keep the ending run\'s capture to its end', () => {
+    const id = fresh('field-close')
+    const run = claudeOn(id, P1)
+    closeTab(id)
+    expect(dir.accountOf(id), 'the close').toBeNull()
+    expect(read(id), 'held until its end (the table\'s row)').toEqual(onProfile(P1, E1))
+    exitOf(run)
+    expect(read(id)).toEqual(NOTHING)
+    expect(dir.session(id), 'nothing of the tab is left').toBeUndefined()
   })
 
   it('the default account is an account (an id of null), never none', () => {
@@ -547,7 +603,23 @@ describe('the field: written by each launch, kept across a run\'s end, never by 
     exitOf(first)
     expect(dir.accountOf(id)).toEqual({ provider: W.id, id: 'acct-b' })
     exitOf(second)
+    expect(dir.accountOf(id), 'the session\'s end: kept to the close').toEqual({ provider: W.id, id: 'acct-b' })
+    closeTab(id)
     expect(dir.accountOf(id)).toBeNull()
+  })
+
+  it('the second provider\'s Switch whose old process is gone first (a carry waits for that end): the old account in the gap', () => {
+    const id = fresh('field-second-gone')
+    const first = secondOn(id, 'acct-a')
+    claimFor(id, '1b2c3d4e-0000-4000-8000-0000000a0004')
+    killPty(id, { reason: 'restart' })
+    exitOf(first)
+    expect(dir.accountOf(id), 'Switch\'s gap').toEqual({ provider: W.id, id: 'acct-a' })
+    expect(keptSourceOf(id)?.accountId, 'the carry\'s source, a fact of its own').toBe('acct-a')
+    const second = secondOn(id, 'acct-b')
+    expect(dir.accountOf(id), 'the new launch\'s lease').toEqual({ provider: W.id, id: 'acct-b' })
+    closeTab(id)
+    exitOf(second)
   })
 
   it('a plain shell on a profile writes it under its tab\'s provider; with no profile, no account is known', () => {
@@ -581,10 +653,10 @@ describe('the field: a tab through the session helper, and a legacy SSH tab', ()
   const M1 = '0123456789abcdef0123456789abcdef'
   const source = { profiles: async () => [{ id: P1, accountEmail: E1 }, { id: P2, accountEmail: E2 }], usage: async () => null, tabSession: async () => {} }
   const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); for (let i = 0; i < 20; i++) await Promise.resolve() }
-  /** A tab with a run of the default provider in the directory, as its launch leaves it. */
-  const tabRun = (id: string): void => { markPtySessionAlive(id); dir.adoptRun(id, { ptyProcess: { pid: 1 } as never, window: win as never, agent: W.DEFAULT, appStartedCli: false }) }
-  /** Its run gone and its session ended: nothing of the tab is left. */
-  const done = (id: string): void => { dir.dropRun(id, 'ended'); markPtySessionGone(id) }
+  /** A tab with a run of the default provider in the directory, as its launch leaves it (its scopes open). */
+  const tabRun = (id: string): void => { dir.openScopes(id, createScope); markPtySessionAlive(id); dir.adoptRun(id, { ptyProcess: { pid: 1 } as never, window: win as never, agent: W.DEFAULT, appStartedCli: false }) }
+  /** Its run gone, its session ended and the tab closed: nothing of the tab is left. */
+  const done = (id: string): void => { dir.dropRun(id, 'ended'); markPtySessionGone(id); dir.releaseSessionScope(id); dir.releaseTabScope(id); expect(dir.session(id)).toBeUndefined() }
   beforeEach(() => { tabLaunch.initTabLaunchAccounts({ file: () => path.join(h.root, 'tab-launch-accounts.json') }) })
   afterEach(() => { _resetLiveUsageForTest() })
 
@@ -662,26 +734,30 @@ describe('rows 7 and 10, different facts: a helper start\'s account, and the acc
   const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); for (let i = 0; i < 20; i++) await Promise.resolve() }
   beforeEach(() => { told.length = 0; tabLaunch.initTabLaunchAccounts({ file: () => path.join(h.root, 'tab-launch-accounts.json') }) })
 
-  it('the helper\'s end comes after the tab\'s record went: the start\'s own account still tells its usage source the session ended', async () => {
+  it('the helper\'s end comes after the tab\'s close: the start\'s own account still tells its usage source the session ended', async () => {
     const tab = fresh('row7')
+    dir.openScopes(tab, createScope)
     markPtySessionAlive(tab)
     dir.adoptRun(tab, { ptyProcess: { pid: 1 } as never, window: win as never, agent: W.DEFAULT, appStartedCli: false })
     setHelperAccount(tab, { account: E1 }, source as never)
     noteHelperStart(tab, 'launch', M1)
     await settle()
     expect(dir.accountOf(tab)).toEqual({ provider: W.DEFAULT, id: P1 })
-    // The tab's session ended here first (its record let go of), then the helper says its holder ended.
+    // The tab's session ended here and the tab closed first, then the helper says its holder ended.
     dir.dropRun(tab, 'ended')
     markPtySessionGone(tab)
-    expect(dir.accountOf(tab), 'the field went with the record').toBeNull()
+    dir.releaseSessionScope(tab)
+    dir.releaseTabScope(tab)
+    expect(dir.accountOf(tab), 'the field went with the tab\'s close').toBeNull()
     told.length = 0
     endHelperAccount(tab, false)
     await settle()
     expect(told, 'the start\'s own account is what told the source').toEqual([[tab, null]])
   })
 
-  it('the account kept for a launch outlives the tab\'s record (and the app), so an attach takes it while the field knows none', async () => {
+  it('the account kept for a launch outlives the tab\'s close (and the app), so an attach takes it while the field knows none', async () => {
     const tab = fresh('row10')
+    dir.openScopes(tab, createScope)
     markPtySessionAlive(tab)
     dir.adoptRun(tab, { ptyProcess: { pid: 1 } as never, window: win as never, agent: W.DEFAULT, appStartedCli: false })
     setHelperAccount(tab, { account: E2 }, source as never)
@@ -691,6 +767,9 @@ describe('rows 7 and 10, different facts: a helper start\'s account, and the acc
     await settle()
     dir.dropRun(tab, 'ended')
     markPtySessionGone(tab)
+    dir.releaseSessionScope(tab)
+    expect(dir.accountOf(tab), 'the session\'s end: the tab\'s, until its close').toEqual({ provider: W.DEFAULT, id: P2 })
+    dir.releaseTabScope(tab)
     expect(dir.accountOf(tab)).toBeNull()
     expect(tabLaunch.tabLaunchRecord(tab), 'kept in tab-launch-accounts.json').toMatchObject({ machineId: M1, profileId: P2 })
     endHelperAccount(tab, false)

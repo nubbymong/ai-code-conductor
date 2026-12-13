@@ -245,10 +245,12 @@ export function getWatchedProfileId(sessionId: string): string | undefined {
 /** S2.7.4: the profile the session's Claude Code run here is on: the tab's
  *  account (session-directory.ts accountOf) while it is this run's (its
  *  capture's provider, and the tab's run now is of that provider or there is
- *  none), the default account being no profile. Else the home its watch polls:
- *  a launch of another kind is the tab's run while this one still ends (a
- *  tab's kind is fixed by the app, so main alone is asked that), or the tab
- *  keeps no record. */
+ *  none), the default account being no profile. Else the home its watch polls
+ *  (the same profile, both taken at the launch's bind): the tab was closed
+ *  while this run still ends (the close lets go of the field), a launch of
+ *  another kind is the tab's run while this one still ends (a tab's kind is
+ *  fixed by the app, so main alone is asked that), or the tab keeps no
+ *  record. */
 function runProfile(sessionId: string): string | undefined {
   const account = accountOf(sessionId)
   const kind = captured.get(sessionId)

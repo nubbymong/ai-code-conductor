@@ -22,8 +22,9 @@
  *
  * Who writes it: only pty-manager.ts (the run, the pending start, the Restart
  * mark), the session registry (the live mark, for pty-manager.ts's two
- * writers) and the launch bindings (the launch's provider). Everyone else
- * reads. The directory names no provider (it holds a ProviderId as a value),
+ * writers) and the launch bindings (the launch's provider), and for the tab's
+ * account (S2.7.4, below) the writers of each moment that names it. Everyone
+ * else reads. The directory names no provider (it holds a ProviderId as a value),
  * and it imports nothing at run time.
  *
  * What waits on a process's end (plan S2.5.2) is here too: one end record
@@ -55,11 +56,14 @@
  * start, when the tab has no run. A record holding either is kept.
  *
  * A tab's record keeps which account it runs on (S2.7.4): one field, written
- * by the launch that names it (and by a start through the helper, and by a
- * status line on another machine), read by every store that held a copy. It
- * lives on the record: kept across a run's end (a kill, an exit, a Restart, a
- * Switch's gap), gone with the record (the tab's close, or the session's end
- * when nothing of the tab is left). It keeps no record by itself: whether a
+ * by the launch that names it (the account identity module's capture, the
+ * launch bindings' lease bind, pty-manager.ts for a plain shell) and by a
+ * start through the helper or a status line on another machine
+ * (statusline-watcher.ts, the account identity module), read
+ * by every store that held a copy. A fact of the tab: kept across a run's end
+ * (a kill, an exit, a Restart, a Switch's gap, the session's end), which it
+ * keeps the record for, and let go of by the tab's close (releaseTabScope),
+ * after which nothing writes it until a spawn opens the tab again. Whether a
  * run is on it now is the record's own facts, or the reader's.
  *
  * Not here yet (each comes with its own step of the plan): what a run
@@ -346,8 +350,10 @@ type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionR
    *  map it replaces kept a key's; let go of and held again it is the newest); the not-indexed mark. */
   indexed: IndexedRun | null; indexedOrder: number
   notIndexed: NotIndexedMark | null
-  /** S2.7.4: which account the tab runs on (accountOf). Not counted by settle. */
-  account: TabAccount | null
+  /** S2.7.4: which account the tab runs on (accountOf): the tab's, from its write to the tab's close, and it keeps the
+   *  record (settle). `closed`: the tab's close let go of it while something else still holds the record (a run still
+   *  ending, a tab fact); no account is written then, until a spawn opens the tab again (openScopes). */
+  account: TabAccount | null; closed: boolean
 }
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
@@ -357,7 +363,7 @@ let clock = 0
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, closed: false }
     records.set(id, r)
   }
   return r
@@ -370,7 +376,7 @@ function slots(id: string): Slots {
 function settle(r: Slots): void {
   if (r.live || r.starting || r.run || r.restartMark !== 0 || r.launchProvider || r.ending.size > 0 || r.awaitedEnd) return
   if (r.spawnPart || (r.tab?.size ?? 0) > 0) return
-  if (r.indexed || r.notIndexed) return
+  if (r.indexed || r.notIndexed || r.account) return
   if ((r.sessionScope?.held().length ?? 0) > 0 || (r.tabScope?.held().length ?? 0) > 0) return
   if (records.get(r.id) === r) records.delete(r.id)
 }
@@ -622,6 +628,7 @@ export function settleRunEnded(run: Run, reported: boolean): void {
  *  record's key table (S2.6 H1). A scope still open is kept. */
 export function openScopes(id: string, create: (keys?: KeyClaims) => Scope): void {
   const r = slots(id)
+  r.closed = false
   r.sessionScope ??= create({ claim: (key, release) => { r.keys.set(key, { seq: r.spawnSeq ?? r.run?.seq ?? (r.spawnSeq = ++r.seqs), release }) } })
   r.tabScope ??= create()
 }
@@ -689,13 +696,19 @@ export function takeRunKeys(run: Run): Array<[RunKey, () => void]> {
   for (const [key, held] of keys) if (held.seq === run.seq) { keys.delete(key); own.push([key, held.release]) }
   return own
 }
-/** The tab's close lets go of what the tab's scope holds. */
+/** The tab's close lets go of what the tab's scope holds, and of the tab's
+ *  account (S2.7.4: a fact of the tab, written no more until a spawn opens
+ *  the tab again). */
 export function releaseTabScope(id: string): void {
   const r = records.get(id)
-  const scope = r?.tabScope
-  if (!r || !scope) return
-  r.tabScope = null
-  scope.release()
+  if (!r) return
+  r.account = null
+  r.closed = true
+  const scope = r.tabScope
+  if (scope) {
+    r.tabScope = null
+    scope.release()
+  }
   settle(r)
 }
 
@@ -882,18 +895,20 @@ export function notIndexedOf(id: string): NotIndexedMark | null { return records
 
 /** The tab runs on `account` (null: none known). Written on the tab's record
  *  only: a tab with no record (a served session with no run, a report for a
- *  tab main does not hold) makes none. */
+ *  tab main does not hold) makes none, and a closed tab's record takes none
+ *  until a spawn opens the tab again, so nothing keeps a closed tab's record.
+ *  None known keeps nothing. */
 export function setAccount(id: string, account: TabAccount | null): void {
   const r = records.get(id)
-  if (r) r.account = account
+  if (!r || r.closed) return
+  r.account = account
+  if (account === null) settle(r)
 }
 
-/** The account the tab runs on, or null. While a walk of a run's end runs
- *  (finishSession's), after the session's end let the record go, the walked
- *  run's record answers, as partOf's part does. */
+/** The account the tab runs on, or null: kept from the session's end to the
+ *  tab's close, so a walk of a run's end reads it on the record. */
 export function accountOf(id: string): TabAccount | null {
-  const r = records.get(id) ?? (walked?.session.id === id ? (walked.session as Slots) : undefined)
-  return r?.account ?? null
+  return records.get(id)?.account ?? null
 }
 
 /** S2.7.4: `run`, a plain shell on a profile, holds that profile for its life
