@@ -49,9 +49,10 @@ it maakes sense to".
 
 ### Words
 
-- Feature Guide (app-knowledge.ts): Sentinel says a newer version of either assistant raises
-  nothing by itself, the analysis of its release notes judging it, and a Codex older than the app
-  supports is a breaking finding. Providers drops "with a note saying so". The known-issues entry
+- Feature Guide (app-knowledge.ts): Sentinel says a newer version of either assistant raises no
+  finding by itself (not "nothing": an analysis that could not run still reads untested), the
+  analysis of its release notes judging it, and a Codex older than the app supports is a breaking
+  finding that closes once Codex is updated and Sentinel checks again. Providers drops "with a note saying so". The known-issues entry
   keeps its workaround and says a newer Codex runs with no notice, as a newer Claude Code does,
   with what Sentinel's version check reads. One line in the 2.1.3-beta.37 changelog entry.
 
@@ -64,6 +65,31 @@ it maakes sense to".
   dismissed; a later start rewrites nothing. The Providers card and Set up Codex cases moved to
   ready and Version supported.
 
+### Review round (an independent review of the lane, all five findings handled)
+
+- A too-old finding never closed (its id names the version). Now closed: staleCodexVersionFindingIds
+  (sentinel-codex.ts) from the version found and read, handed to retireOpen by both Codex checks
+  (start-up and Re-run, index.ts runCodexChecks): at or above the minimum every too-old finding
+  goes; still too old, those that named another version go; not found, no readable version or an
+  unknown reading closes nothing; a muted or dismissed one stays. The same gap in Claude Code's
+  minimum findings (`minver:<entry id>`, which name an entry and not a version) is closed the same
+  way by staleMinVersionFindingIds (sentinel-version.ts), after the start-up check reads the
+  version. The shipped manifest carries no minimum, so none fires today; the test uses stored ones.
+- Words that no longer matched: docs/USER_GUIDE.md (a newer Codex "still runs, with a note saying
+  so"), the npm update recipe's note ("checked against the tested range afterwards") and the
+  program-update-handlers.ts header ("warns at launch"). Corrected, pinned in the app-knowledge
+  test.
+- The guide said a newer version "raises nothing"; now "raises no finding", as an analysis that
+  could not run still reads untested (amber, in both rows).
+- A muted newer-than-tested finding an earlier version stored, unmuted by the user, was open again
+  until the next start. The Codex check path now closes it too, at the next Re-run.
+- The Restart warning's "newer than tested" chip: no change, kept as decided above. It is the one
+  surface where the two assistants still differ (only Codex declares a newest tested release, so
+  only a Codex update past 0.172.0 shows it); see Open.
+- Tests red first (a754e70d2: 9 failed), green after (95a3095f2, dbe1271cc); the two guards
+  that nothing is closed when nothing can be told were killed by a mutant (guard removed: both
+  red).
+
 ### ADR-009 (#320)
 
 No security-sensitive path is touched: no IPC or preload, no Conductor MCP server, no PTY argv,
@@ -72,11 +98,11 @@ dependency. No adversarial pass is required for this lane.
 
 ### Open
 
-- A too-old finding is never closed once Codex is updated past the minimum (nothing retires a
-  `codex-version:too-old:<v>` of another version), and Claude Code's minimum findings
-  (`minver:`) are not either; none fires for Claude Code today (no manifest entry has a minimum).
-  Not changed here.
-- docs/USER_GUIDE.md still says a newer Codex "still runs, with a note saying so"; the install
-  recipe note (install-recipes.ts) says the version "is checked against the tested range"; the
-  program-update-handlers.ts header says the supported range "warns at launch". Not given to
-  this lane.
+- The Restart warning's "newer than tested" chip stays for a Codex update past the newest tested
+  release, and never shows for Claude Code (its package declares no newest tested). With Codex
+  releases well ahead of the tested one it will show on most Codex updates. It is a state word at
+  the one place the user acts (Restart or Restart without update), not a finding; whether to drop
+  it for the same reason as the finding is the owner's call.
+- Codex's Tested value is the package's newest tested release, while Claude Code's is the highest
+  version Sentinel has checked, so a Codex at or below 0.172.0 whose notes were never analysed reads
+  in range where Claude Code would read untested. Left alone (the analysis is not touched).
