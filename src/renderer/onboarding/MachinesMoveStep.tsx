@@ -133,7 +133,7 @@ export function MachinesMoveStep({ onNext, isLast }: { onNext: () => void; isLas
   return (
     <>
       <div className="p2">
-        <div className="p2-inner" style={{ width: 'min(760px, 95vw)' }}>
+        <div className="p2-inner">
           <h2 className="h2" data-ux-id="machines-move-heading">{MOVE_PAGE_WORDS.heading}</h2>
           <div className="flex flex-col gap-1.5 mt-4" data-testid="machines-move-rows">
             {rows.map((v) => {
