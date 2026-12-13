@@ -15,7 +15,7 @@ const dir = await import('../../../src/main/sessions/session-directory')
 type Calls = Record<string, (x: unknown) => void>
 
 /** The rows marked held, in the table's order (each lands with its feature's registration). */
-const HELD: string[] = []
+const HELD = ['pastes']
 const heldNames = RELEASE_ROWS.filter((r) => 'held' in r && r.held).map((r) => r.row)
 const blockOf = (row: string): string => RELEASE_ROWS.find((r) => r.row === row)!.block
 
@@ -35,12 +35,14 @@ const walks = (journal: string[]) => {
 }
 let n = 0
 const tab = (): string => `hold-tab-${++n}`
-/** One release per row, as a site writes it: a named function, never a closure made per call. */
+/** One release per row, as a site writes it: one function, never a closure made per call (the row keeps the first it
+ *  is given). Each test says what it does through `sink`. */
 const released: string[] = []
-const release = (row: string) => (id: string): void => { released.push(`${row} ${id}`) }
-const RELEASES = Object.fromEntries(HELD.map((row) => [row, release(row)]))
+const recordRelease = (row: string, id: string): void => { released.push(`${row} ${id}`) }
+const sink = { on: recordRelease }
+const RELEASES: Record<string, (id: string) => void> = Object.fromEntries(HELD.map((row) => [row, (id: string): void => sink.on(row, id)]))
 
-afterEach(() => { released.length = 0; errors.length = 0 })
+afterEach(() => { released.length = 0; errors.length = 0; sink.on = recordRelease })
 
 describe('the held rows: a closed list in the table', () => {
   it('the rows marked held are the ones whose feature registers, and each sits in a block walked by the tab\'s id', () => {
@@ -64,7 +66,14 @@ describe('point 2: one holding per row per tab', () => {
       hold(id, row as never, RELEASES[row])
       hold(id, row as never, other)
       for (let i = 0; i < 10_000; i++) hold(id, row as never, RELEASES[row])
+      // Another tab's hold with a second function: held, and the row keeps its one release (the other is logged).
+      hold(`${id}-other`, row as never, other)
+      expect(errors.filter((x) => x.includes(`row ${row} was given a second release function`)), row).toHaveLength(1)
     }
+    walks([]).sessionEnd(`${id}-other`)
+    walks([]).tabClose(`${id}-other`)
+    expect(released.sort(), 'the row\'s one release, for the other tab').toEqual(HELD.map((row) => `${row} ${id}-other`).sort())
+    released.length = 0
     expect(heldRows(id)).toEqual(HELD)
     walks([]).sessionEnd(id)
     walks([]).tabClose(id)
@@ -96,7 +105,8 @@ describe('point 3: each row is let go of when its block says, at the row\'s own 
       const id = tab()
       const journal: string[] = []
       // Registered before everything: still let go of at its place.
-      hold(id, row as never, (x) => { journal.push(`${row} (held)`); void x })
+      sink.on = (r) => { journal.push(`${r} (held)`) }
+      hold(id, row as never, RELEASES[row])
       const w = walks(journal)
       if (blockOf(row) === 'cleanup') w.cleanup(id)
       else if (blockOf(row) === 'tab-close') w.tabClose(id)
@@ -184,7 +194,8 @@ describe('point 6: each release is its own try, logged by the row\'s name', () =
     for (const row of HELD) {
       const id = tab()
       const journal: string[] = []
-      hold(id, row as never, () => { throw new Error(`${row} broke`) })
+      sink.on = (r) => { throw new Error(`${r} broke`) }
+      hold(id, row as never, RELEASES[row])
       const w = walks(journal)
       w.runEnd(id); w.sessionEnd(id); w.tabClose(id)
       expect(errors.some((e) => e.includes(`row ${row}`) && e.includes(`${row} broke`)), `${row}: logged by name`).toBe(true)
@@ -197,8 +208,8 @@ describe('point 6: each release is its own try, logged by the row\'s name', () =
     for (const row of HELD.filter((r) => blockOf(r) === 'cleanup')) {
       const id = tab()
       let again = true
-      const retaking = (x: string): void => { released.push(`${row} ${x}`); if (again) { again = false; hold(x, row as never, retaking) } }
-      hold(id, row as never, retaking)
+      sink.on = (r, x) => { recordRelease(r, x); if (again) { again = false; hold(x, r as never, RELEASES[r]) } }
+      hold(id, row as never, RELEASES[row])
       walks([]).cleanup(id)
       expect(released).toEqual([`${row} ${id}`])
       expect(heldRows(id), 'taken again while it was let go of').toEqual([row])
@@ -206,6 +217,7 @@ describe('point 6: each release is its own try, logged by the row\'s name', () =
       expect(released).toEqual([`${row} ${id}`, `${row} ${id}`])
       expect(heldRows(id)).toEqual([])
       released.length = 0
+      sink.on = recordRelease
     }
   })
 })

@@ -106,6 +106,7 @@ import type { SubmitTextResult, AskConductorNotice, PromptButtonResult } from '.
 import { MARKER_FALLBACK_FLUSH_MS } from '../canvas/canvas-marker-queue'
 import { logInfo } from '../debug-logger'
 import { PasteQueue } from '../paste-queue'
+import { hold } from '../sessions/release-table'
 import { runChunkedWrite, WRITE_CHUNK_SIZE, WRITE_CHUNK_DELAY } from '../pty-chunked-write'
 import { isRemoteHelperTab, remoteTabScreen } from '../remote-helper'
 import type { OwedWritesRun } from '../remote-helper/session'
@@ -823,14 +824,18 @@ function writeEnvelopeChunked(sessionId: string, data: string): Promise<void> {
 export function pasteEnvelope(sessionId: string, envelope: string): number {
   port()
   let q = pasteQueues.get(sessionId)
-  if (!q) { q = new PasteQueue((d) => writeEnvelopeChunked(sessionId, d), 16); pasteQueues.set(sessionId, q) }
+  if (!q) {
+    q = new PasteQueue((d) => writeEnvelopeChunked(sessionId, d), 16)
+    pasteQueues.set(sessionId, q)
+    hold(sessionId, 'pastes', cancelPastes) // S2.9: let go of at the tab's every cleanup walk (release-table.ts)
+  }
   return q.enqueue(envelope)
 }
 
-/** The session's paste queue stopped and dropped, with the PTY manager's other
- *  per-session state when its terminal goes (cleanupSessionResources): what
- *  waits is dropped, and an envelope in flight stops at its next slice, its
- *  terminal no longer the session's. */
+/** The session's paste queue stopped and dropped, at the release table's
+ *  pastes row (held since S2.9: every cleanup walk of a tab that holds one):
+ *  what waits is dropped, and an envelope in flight stops at its next slice,
+ *  its terminal no longer the session's. */
 export function cancelPastes(sessionId: string): void {
   pasteQueues.get(sessionId)?.cancel() // stop draining + drop pending before dropping the ref (P1.5)
   pasteQueues.delete(sessionId)

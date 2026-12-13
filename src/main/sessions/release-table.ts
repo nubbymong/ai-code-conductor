@@ -108,8 +108,9 @@ export const RELEASE_ROWS = [
   { row: 'nonce', block: 'cleanup' },
   /** The container entry attempt's nonce (its test mirror). */
   { row: 'entryNonce', block: 'cleanup' },
-  /** The channel paste queue: stop draining, drop what is pending (P1.5). */
-  { row: 'pastes', block: 'cleanup' },
+  /** The channel paste queue: stop draining, drop what is pending (P1.5). Held: the queue's maker says so
+   *  (session-input/index.ts pasteEnvelope). */
+  { row: 'pastes', block: 'cleanup', held: true },
   /** The status file, so the watcher's poll fan-out stays bounded. */
   { row: 'statusFile', block: 'cleanup' },
   /** The background context (sub-agent depth, main transcript anchor). */

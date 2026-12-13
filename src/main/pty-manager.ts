@@ -23,7 +23,7 @@ import { isProviderId, type RealmOwnership, type ProviderId } from '../shared/pr
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
 import type { SSHOptions } from './ssh-options'
 import { remoteHelperPty } from './remote-helper'
-import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, cancelPastes, sendExitKeys } from './session-input'
+import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, sendExitKeys } from './session-input'
 import { resolveRunningClaudeInfo } from '../shared/ssh-tmux-persistence'
 import { buildTmuxStageCommand, type TmuxStageTarget } from './ssh-tmux-stage'
 import { buildTmuxPushCommand, buildArchProbeCommandBracketed, parseArchProbeSentinel, PUSH_ACCUMULATOR_VAR } from './ssh-tmux-push'
@@ -6631,7 +6631,8 @@ export function resizePty(sessionId: string, cols: number, rows: number): void {
 /** The cleanup rows (T3) of the release table (sessions/release-table.ts, where each row's why is written): what a run held,
  *  by session id. Walked at every kill, again at the session's end, and by a local spawn that fails after its process
  *  started; each call is a no-op when there is nothing to release. Not here on purpose: the SSH targets and the tmux flag
- *  (the kill tail's), which a natural exit (a transient drop) keeps for a later End (adversarial review 2026-08-18). */
+ *  (the kill tail's), which a natural exit (a transient drop) keeps for a later End (adversarial review 2026-08-18); nor
+ *  the held rows (S2.9), whose features say what a tab holds where they take it (release-table.ts hold). */
 const CLEANUP_ROWS: CleanupCalls = {
   profileHold: (id) => { takeProfileHold(id)?.() },
   launchProvider: (id) => unbindLaunchProvider(id),
@@ -6640,7 +6641,6 @@ const CLEANUP_ROWS: CleanupCalls = {
   sentinelBuffers: (id) => clearAllSshLineBuffers(id),
   nonce: (id) => { sshNonceBySession.delete(id) },
   entryNonce: (id) => { sshEntryNonceBySession.delete(id) },
-  pastes: (id) => cancelPastes(id),
   statusFile: (id) => cleanupStatusFile(id),
   backgroundContext: (id) => forgetSession(id),
   resumeTarget: (id) => dropLastResumeTarget(id),

@@ -136,10 +136,12 @@ const { restartPending } = await import('../../../src/main/sessions/session-dire
 const { registerProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { createClaudePackage } = await import('../../../src/main/providers/claude')
 
-/** A run's end walks the table's first four blocks (S2.5.2's process-gone, session-end and tab-close rows are walked by their own points). */
+/** A run's end walks the table's first four blocks (S2.5.2's process-gone, session-end and tab-close rows are walked by their own points).
+ *  A held row (S2.9) is handed no call: its walk lets go of what a tab holds under it (hold.test.ts), so it is not recorded here. */
 const RUN_END_BLOCKS: readonly string[] = ['kill-head', 'kill', 'cleanup', 'kill-tail']
-const ALL = RELEASE_ROWS.filter((r) => RUN_END_BLOCKS.includes(r.block)).map((r) => r.row as string)
-const CLEANUP = RELEASE_ROWS.filter((r) => r.block === 'cleanup').map((r) => r.row as string)
+const called = RELEASE_ROWS.filter((r) => !('held' in r && r.held))
+const ALL = called.filter((r) => RUN_END_BLOCKS.includes(r.block)).map((r) => r.row as string)
+const CLEANUP = called.filter((r) => r.block === 'cleanup').map((r) => r.row as string)
 const win = { webContents: { send: (ch: string) => { h.sent.push(ch) } }, isDestroyed: () => false } as never
 const ids: string[] = []
 let project = ''
@@ -339,7 +341,7 @@ describe('pty-manager.ts: the rows are the only teardown of their kind', () => {
   it('each cleanup release is made once in the file, in the row that is named for it: no caller does that work of its own', () => {
     const calls: Array<[row: string, call: string]> = [
       ['launchProvider', 'unbindLaunchProvider('], ['sentinelBuffers', 'clearAllSshLineBuffers('], ['nonce', 'sshNonceBySession.delete('],
-      ['pastes', 'cancelPastes('], ['statusFile', 'cleanupStatusFile('], ['backgroundContext', 'forgetSession('],
+      ['statusFile', 'cleanupStatusFile('], ['backgroundContext', 'forgetSession('],
       ['telemetry', 'unbindLaunchTelemetry('], ['registrations', 'unbindLaunchRegistrations('], ['watchdog', 'stopWatchdog('],
       // S2.7.4: the hold is the run's, taken out of it by the row (session-directory.ts takeProfileHold).
       ['profileHold', 'takeProfileHold('],
@@ -347,6 +349,14 @@ describe('pty-manager.ts: the rows are the only teardown of their kind', () => {
     for (const [row, call] of calls) {
       expect(src.split(call).length - 1, `${call} in the file`).toBe(1)
       expect(rowText('CLEANUP_ROWS', row).includes(call), `${call} in the ${row} row`).toBe(true)
+    }
+  })
+
+  it('S2.9: a held row\'s release is never called here: its feature registers it where it takes the thing (release-table.ts hold)', () => {
+    const held: Array<[row: string, call: string]> = [['pastes', 'cancelPastes(']]
+    for (const [row, call] of held) {
+      expect(RELEASE_ROWS.find((r) => r.row === row), `${row} is held`).toMatchObject({ held: true })
+      expect(src.split(call).length - 1, `${call} in pty-manager.ts`).toBe(0)
     }
   })
 

@@ -36,6 +36,11 @@
  *    session end (its own describe: a live inbox changes marker delivery),
  *    and the Restart's kept resume target (keptByRestart).
  *
+ * S2.9: a neighbour a feature registers (release-table.ts hold) carries its
+ * held row beside its class, and every read checks three things of it:
+ * stored means held; after the row's walk, neither stored nor held; and a tab
+ * that never used it holds no row of it.
+ *
  * Expectations are written by lifetime class, never recorded. A hole is an
  * exception row carrying its id (H10; S2.6 flipped H7, H9, H2 and H1); an exception with no id
  * fails. A fact the reader cannot answer fails. A row asserted through a
@@ -290,6 +295,7 @@ const guidance = await import(/* @vite-ignore */ `../../../src/main/canvas/${SEC
 const secondScreen = await import(/* @vite-ignore */ `../../../src/main/providers/${SECOND}/session-screen`) as Record<string, (...a: unknown[]) => unknown>
 const idle = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-idle-attention`) as Record<string, Map<string, unknown>>
 const logBinders = await import(/* @vite-ignore */ `../../../src/main/logging/${SECOND}-log-binder`) as Record<string, (...a: unknown[]) => unknown>
+const { heldRows } = await import('../../../src/main/sessions/release-table')
 
 /** The transcript binder, stood in (logging/transcript-binder.ts): its registerRun is gated on the log supervisor, off here,
  *  so the run it would hold is opened by the test (seedNeighbours); its endRun is recorded; it names an exact transcript
@@ -339,8 +345,9 @@ const CORE: Record<Fact, Klass> = {
 }
 const CORE_FACTS = Object.keys(SESSION_STORE_NAMES) as Fact[]
 
-/** A neighbour's fact: the store (file:line at the lane base), its class, and how it is read. `call`: through a stand-in. */
-interface Neighbour { store: string; klass: Klass; how: 'state' | 'call'; read(id: string): boolean | null }
+/** A neighbour's fact: the store (file:line at the lane base), its class, and how it is read. `call`: through a stand-in.
+ *  `held`: S2.9, the release table's held row its feature registers it under (release-table.ts hold). */
+interface Neighbour { store: string; klass: Klass; how: 'state' | 'call'; read(id: string): boolean | null; held?: string }
 const gw = (): { storesForTest(id: string): Record<string, boolean> } => h.gateway as never
 let watchdog: InstanceType<typeof WatchdogManager>
 let carries: ReturnType<typeof makeLocalJournalCarries>
@@ -379,7 +386,7 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'background namesAgentsBySession': { store: 'background-context.ts:75', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).namesAgentsBySession },
   'effort lastBySession': { store: 'effort-tracker.ts:37', klass: 'end', how: 'state', read: (id) => effortHeldForTest(id) },
   // Input and screens
-  'input pasteQueues': { store: 'session-input/index.ts:794', klass: 'run', how: 'state', read: (id) => inputStoresForTest(id).pasteQueues },
+  'input pasteQueues': { store: 'session-input/index.ts:794', klass: 'run', how: 'state', read: (id) => inputStoresForTest(id).pasteQueues, held: 'pastes' },
   'markers queue': { store: 'canvas/canvas-marker-queue.ts:158', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).queue },
   'markers awaiting': { store: 'canvas/canvas-marker-delivery.ts:254', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).awaiting },
   'markers again': { store: 'canvas/canvas-marker-delivery.ts:152', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).again },
@@ -415,6 +422,12 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'transcript binder run': { store: 'logging/transcript-binder.ts:185-197 (stood in): its endRun (pty-manager.ts:6808)', klass: 'end', how: 'call', read: (id) => h.binderOpen.has(id) },
 }
 const N_FACTS = Object.keys(NEIGHBOURS)
+/** S2.9: each held row and the neighbours registered under it, in the table's order of first mention. */
+const HELD_FACTS = new Map<string, string[]>()
+for (const f of N_FACTS) { const row = NEIGHBOURS[f].held; if (row) HELD_FACTS.set(row, [...(HELD_FACTS.get(row) ?? []), f]) }
+/** S2.9: the held rows each tab was seen storing something under, and the three checks made. */
+const usedRows = new Map<string, Set<string>>()
+const heldChecked = { storedHeld: 0, walkedNotHeld: 0, unusedNotHeld: 0 }
 /** Neighbour stores read here that no kind of this file holds at an ending, each with why (the acquisition guard). */
 const N_NOT_HELD: Record<string, string> = {}
 
@@ -528,6 +541,22 @@ function snap(id: string, keys: Keys): Snap {
     s[f] = v
     if (v) seenHeld.add(f)
   }
+  // S2.9: stored means held, and a tab that never used a held thing holds no row of it.
+  const holds: string[] = heldRows(id)
+  const used = usedRows.get(id) ?? new Set<string>()
+  usedRows.set(id, used)
+  for (const [row, facts] of HELD_FACTS) {
+    const held = holds.includes(row)
+    s[`held ${row}`] = held
+    if (facts.some((f) => s[f])) {
+      expect(held, `${facts.join(', ')}: stored, so the tab holds row ${row} (stored means held)`).toBe(true)
+      used.add(row)
+      heldChecked.storedHeld++
+    } else if (!used.has(row)) {
+      expect(held, `${facts.join(', ')}: never used by this tab, so it holds no row ${row}`).toBe(false)
+      heldChecked.unusedNotHeld++
+    }
+  }
   expect(isSessionWritable(id), 'isSessionWritable').toBe(s.ptySessions)
   expect(isSessionLiveOrStarting(id), 'isSessionLiveOrStarting').toBe(s.ptySessions === true || s.refreshWaitSpawns === true)
   expect(getActivePtySessionIds().includes(id), 'getActivePtySessionIds').toBe(s.ptySessions)
@@ -555,6 +584,12 @@ function expectLedger(kind: string, ending: string, point: string, before: Snap,
     } else if (before[f]) {
       expect(now[f], `${label} must survive this ending`).toBe(true)
     }
+  }
+  // S2.9: after a held row's walk, nothing is held under it.
+  for (const [row, facts] of HELD_FACTS) {
+    if (!releases(NEIGHBOURS[facts[0]].klass, at, before) || facts.some((f) => holeAt(kind, ending, point, f))) continue
+    expect(now[`held ${row}`], `${kind} ${ending} ${point}: row ${row} was walked, so nothing is held under it`).toBe(false)
+    heldChecked.walkedNotHeld++
   }
 }
 
@@ -1529,5 +1564,8 @@ describe('the acquisition guard, part 2', () => {
       + `(${N_FACTS.filter((f) => NEIGHBOURS[f].how === 'state').length} read as state, ${N_FACTS.filter((f) => NEIGHBOURS[f].how === 'call').length} through a stand-in); `
       + `${stateFacts.length} proved by state, ${byCall.size} by call; exceptions by id: ${[...new Set(HOLES.map((x) => x.id))].map((hid) => `${hid} ${[...holesSeen].filter((x) => x.id === hid).length}`).join(', ')}; `
       + `never held ${Object.keys(NOT_HELD).length + Object.keys(N_NOT_HELD).length}; neighbour stores out of this file ${Object.keys(OUT).length} (${Object.values(OUT).filter((w) => w === HELPERS).length} of them in the helpers file)\n`)
+    process.stderr.write(`[teardown-ledger part 2] held rows ${HELD_FACTS.size} (${[...HELD_FACTS].map(([row, facts]) => `${row}: ${facts.join(', ')}`).join('; ')}); `
+      + `checks: stored means held ${heldChecked.storedHeld}, walked so not held ${heldChecked.walkedNotHeld}, never used so not held ${heldChecked.unusedNotHeld}\n`)
+    for (const [row] of HELD_FACTS) expect(heldChecked.storedHeld > 0 && heldChecked.walkedNotHeld > 0, `row ${row}: its checks ran`).toBe(true)
   })
 })
