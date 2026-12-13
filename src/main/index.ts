@@ -146,7 +146,7 @@ import { cleanupStaleHookEntries, cleanupStaleMcpConfigs } from './hooks/boot-cl
 import { isSentinelEnabled } from '../shared/sentinel-enabled'
 import { resolveHooksPort } from './hooks/hooks-types'
 import { fetchModelPricing } from './tokenomics/tk-pricing'
-import { killAllAgents, stopBackgroundAgentRuns, reloadCloudAgentsFromConfig } from './cloud-agent-manager'
+import { killAllAgents, stopBackgroundAgentRuns } from './cloud-agent-manager'
 import { startServiceStatusPoller, stopServiceStatusPoller, registerServiceStatusHandlers, refreshServiceStatus } from './service-status'
 import { initUpdateWatcher, stopUpdateWatcher, getProjectRootPath, isPackagedApp } from './update-watcher'
 import { startUpdateServer, stopUpdateServer } from './update-server'
@@ -550,10 +550,12 @@ if (!gotTheLock) {
     // session an earlier build wrote to the default folder after the user
     // chose another is copied into the chosen one (only what it lacks). Then,
     // when first-run setup chooses the folder during this run, what start-up
-    // wrote to the default CONFIG is carried over, and the cloud agent list,
-    // read at start from the old folder, is read again from the new one.
+    // wrote to the default CONFIG is carried over. (The cloud agent list was
+    // read again from the new folder here, and its stuck runs swept, until
+    // cloud agents was retired in 2.1.3: the list is now left as it is, for
+    // 2.2 to take over.)
     recoverFirstRunConfig()
-    followResourcesDirectoryChanges(() => reloadCloudAgentsFromConfig())
+    followResourcesDirectoryChanges()
 
     // Refresh the help workspace at boot (#586), not only on Ask launch: the
     // installed helper skill's body POINTS at help/app-knowledge.md, so the
@@ -1025,7 +1027,9 @@ if (!gotTheLock) {
     registerExeHandlers()
     registerChannelHandlers()
     startRulesEngine()
-    registerCloudAgentHandlers(getWindow)
+    // Cloud agents is retired in 2.1.3 (replaced in 2.2): its channels answer
+    // with the retirement words and start nothing.
+    registerCloudAgentHandlers()
     registerLegacyVersionHandlers(getWindow)
     // WP2 PR 4, P4.4 (row 55): each account's own memories beside Claude's
     // store, and every memory channel answering only the app window.

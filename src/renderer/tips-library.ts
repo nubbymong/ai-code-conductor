@@ -212,7 +212,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Shift+click a Global prompt to send it to many sessions',
         title: 'Send One Prompt to Many Sessions',
-        body: '**Shift+click** a Global prompt button and the app asks where to send that one press: **All** sends it to every open Claude Code and Codex session, SSH and background tabs included; **Choose sessions** lists them with every one ticked, so you untick the ones to skip and press **Send**. Enter picks All, and **Cancel** or Escape sends nothing.\n\nWant a button that asks this on a plain click? Edit it and tick **Send to every open session**; it then carries a small **all** pill.\n\nOnly a prompt with no arguments can do this. Terminal-only tabs and Ask Conductor are never listed, and each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
+        body: '**Shift+click** a Global prompt button and the app asks where to send that one press: **All** sends it to every open Claude Code and Codex session, SSH and background tabs included; **Choose sessions** lists them with every one ticked, so you untick the ones to skip and press **Send**. Enter picks All, and **Cancel** or Escape sends nothing.\n\nWant a button that asks this on a plain click? Edit it and turn on **Send to all**, under **More**; it then carries a small **all** pill.\n\nOnly a prompt with no arguments can do this. Terminal-only tabs and Ask Conductor are never listed, and each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
         focusHint: 'Command bar -- your Global prompt buttons',
       },
     },
@@ -640,25 +640,6 @@ export const TIPS_LIBRARY: Tip[] = [
         body: 'The status line at the bottom of the screen shows session metrics -- model, context %, tokens, cost, lines changed, duration, and rate limits. You can toggle each one individually.\n\nGo to **Settings > Status Line** and enable just the metrics you care about. Minimalists can hide everything but model + cost. Power users can show all seven fields.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
-      },
-    },
-  },
-
-  // ── Agents ──────────────────────────────────────────────────────────────
-
-  {
-    id: 'tip.cloud-agents',
-    category: 'agents',
-    complexity: 'intermediate',
-    priority: 40,
-    excludes: ['agents.cloud-agent-dispatch'],
-    variants: {
-      primary: {
-        shortText: 'Dispatch an agent to work in the background',
-        title: 'Cloud agents',
-        body: '**Cloud Agents** runs headless agents on Claude Code or Codex in the background (with both on, **New agent** asks which). You give them a task, they run, you come back later for the result.\n\nPerfect for:\n• Running tests across a large codebase\n• Generating documentation for every file\n• Security audits\n• Long refactors\n\nClick the **Cloud Agents icon** in the sidebar and press "New Agent". Monitor progress from the dashboard: status, elapsed time, token usage, and output for each.',
-        actionLabel: 'Open Cloud Agents',
-        actionTarget: 'cloud-agents',
       },
     },
   },

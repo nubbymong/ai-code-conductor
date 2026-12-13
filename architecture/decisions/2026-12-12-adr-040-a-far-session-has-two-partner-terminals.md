@@ -10,8 +10,8 @@
   and 2, the second partner and its view).
 - Date: 2026-12-12
 - Related: ADR-009 (adversarial review; tabled to the round before stable),
-  #86 (a session's partner runs where the session runs), #188 (a partner is
-  mounted only once it is opened)
+  the rule that a session's partner runs where the session runs, and the rule
+  that a partner is mounted only once it is opened
 
 ## Context
 

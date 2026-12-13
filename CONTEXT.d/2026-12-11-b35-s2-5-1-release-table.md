@@ -1,10 +1,10 @@
-## 2026-12-11 -- beta.35 lane S251: the release table, ending a run (S2.5.1, planning #307 phase 3)
+## 2026-12-11 -- beta.35 lane S251: the release table, ending a run (S2.5.1)
 
 Plan S2 step S2.5.1, on lane base c2aef4ea5 (the beta.34 integration tip), branch
 feat/b35-s2-5-1-release-table. The kill's teardown (T2, the kill, T3, T4) is one ordered table
 of named rows, walked by one function. No behaviour change: every row is the call it was, in the
 order it was made, by session id, with no dedupe and no keys. No UI, no provider part, no
-transport part, no adoption or migration surface (#520). No changelog line.
+transport part, no adoption or migration surface. No changelog line.
 
 ### What changed, in commit order
 
@@ -149,7 +149,7 @@ by putting c2aef4ea5's pty-manager.ts in place for its run.
 - The SSH live matrix is retired by the owner and was not run; CI's remote-helper legs run on
   this lane's dispatch.
 
-### ADR-009 note for #320 (each security-sensitive touch)
+### ADR-009 note (for the pre-stable round; each security-sensitive touch)
 
 - PTY teardown (`pty-manager.ts`, in the SSH statusline blast radius, given to this lane by its
   scope): the kill, the cleanup and the SSH kill tail are the same calls in the same order,
@@ -165,4 +165,4 @@ by putting c2aef4ea5's pty-manager.ts in place for its run.
 - IPC: `KillPtyOptions` gains `quit`, used inside the main process only; the `pty:kill` handler
   still passes only `restart` or `close` (ipc/pty-handlers.ts). No channel added or removed; no
   preload or `webPreferences` change.
-- No new attack surface found; recorded for the pre-stable round (#320).
+- No new attack surface found; recorded for the pre-stable round.

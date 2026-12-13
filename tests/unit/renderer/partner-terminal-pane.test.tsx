@@ -2,7 +2,7 @@
 /**
  * The partner terminals of a session and their header.
  *
- * #86: the partner of an SSH session runs where the session runs: a plain
+ * The partner of an SSH session runs where the session runs: a plain
  * shell on the session's own host, its ssh block the session's own as a plain
  * connection (no post-connect command, no container runtime, persistence
  * off); main takes it to the config's remote folder there. A local session's
@@ -152,7 +152,7 @@ describe('the header of a far tab: the switch between its two partners', () => {
     expect(lastViewOf('s1-partner')).toBeUndefined() // not opened: not mounted
   })
 
-  it('the session\'s machine\'s partner connects to the session\'s own host as a plain connection (#86)', () => {
+  it('the session\'s machine\'s partner connects to the session\'s own host as a plain connection', () => {
     render(ssh)
     const view = lastViewOf('s1-partner')!
     expect(view).toMatchObject({ sessionId: 's1-partner', configId: 'cfg-ssh', shellOnly: true })

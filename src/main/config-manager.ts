@@ -59,9 +59,27 @@ const SECRET_CONFIG_KEYS = new Set<ConfigKey>(['conductorSecret', 'sshCredential
 const SECRET_FILE_MODE = 0o600
 
 /**
+ * Config keys that main keeps for a feature the app no longer runs, and that
+ * the renderer therefore neither reads nor writes.
+ *
+ * `cloudAgents`: cloud agents is retired in 2.1.3 and replaced in 2.2 with new
+ * features. The saved list is kept byte for byte for 2.2 to take over, and
+ * nothing in the app reads it: the page shows one line and main answers every
+ * request with the retirement words. So `config:loadAll` does not read it (an
+ * unreadable copy no longer locks every config write, and its saved output is
+ * not sent to a renderer that drops it) and `config:save` refuses it. It stays
+ * in CONFIG_FILES, so main can still read it by name and a CONFIG holding only
+ * it is not "empty" (no first-run migration runs over it). The folder move
+ * (config-dir-follow.ts) and the daily backup copy every .json in CONFIG, this
+ * one included.
+ */
+const RETIRED_CONFIG_KEYS = new Set<ConfigKey>(['cloudAgents'])
+
+/**
  * The config keys the RENDERER may read and write -- every key except the
- * secret ones. The renderer is the less-trusted process (contextIsolation and
- * the sandbox exist so a renderer compromise is not a main-process compromise),
+ * secret ones and the retired ones (RETIRED_CONFIG_KEYS). The renderer is the
+ * less-trusted process (contextIsolation and the sandbox exist so a renderer
+ * compromise is not a main-process compromise),
  * and it has no reader for either secret: `conductorSecret` is consumed by
  * install-secret.ts in main, `sshCredentials` only by the legacy migration. So
  * `config:loadAll` hands over these keys only, and `config:save` accepts these
@@ -69,10 +87,11 @@ const SECRET_FILE_MODE = 0o600
  * Main-process code that needs a secret uses readConfig/saveConfig directly.
  */
 export const RENDERER_CONFIG_KEYS: readonly ConfigKey[] = (Object.keys(CONFIG_FILES) as ConfigKey[])
-  .filter((k) => !SECRET_CONFIG_KEYS.has(k))
+  .filter((k) => !SECRET_CONFIG_KEYS.has(k) && !RETIRED_CONFIG_KEYS.has(k))
 
 /** True when `key` is a config key the renderer is allowed to touch. A string
- *  from IPC is untrusted: unregistered keys AND the secret keys are both false. */
+ *  from IPC is untrusted: unregistered keys, the secret keys and the retired
+ *  keys are all false. */
 export function isRendererConfigKey(key: unknown): key is ConfigKey {
   return typeof key === 'string' && (RENDERER_CONFIG_KEYS as readonly string[]).includes(key)
 }

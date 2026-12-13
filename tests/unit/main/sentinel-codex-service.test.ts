@@ -658,7 +658,33 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
   const usageLimit = () => ({ ok: false, code: 'failed', message: "Codex exited with code 1: You've hit your usage limit." })
   const snap = (s: Awaited<ReturnType<typeof sentinel>>) => s.getSentinelState()!.snapshot()
 
-  it('Auto picks the account with the most weekly room from the readings held, for each assistant, and never asks for a fresh read', async () => {
+  /** Runs `fn` with process.platform reading `platform`, then puts the real one back. */
+  async function asPlatform(platform: NodeJS.Platform, fn: () => Promise<void>): Promise<void> {
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+    try { await fn() } finally { Object.defineProperty(process, 'platform', real) }
+  }
+  /** Runs `fn` off a Mac. On a Mac, Claude Code's Auto is the primary sign-in
+   *  only (sentinel/index.ts; the Mac case below): a headless run there cannot
+   *  use another profile's sign-in. A case about Auto's ranking by weekly room
+   *  is a case off a Mac, so it says so: on a macOS runner it runs as Linux,
+   *  the other POSIX platform, so the Mac rule is the only thing that changes
+   *  (whether the runs folder is checked the POSIX way follows
+   *  process.getuid, not the platform's name). Before, it took the runner's
+   *  platform, and the macOS leg ran it under the Mac rule. */
+  const offAMac = (fn: () => Promise<void>): Promise<void> => asPlatform(process.platform === 'darwin' ? 'linux' : process.platform, fn)
+
+  /** The ranking case, whole: its check run off a Mac. The Mac case below
+   *  runs this same function, so it checks the ranking case's own use of
+   *  offAMac, not the helper alone: take offAMac out of here and the Mac
+   *  case fails on every runner. */
+  const rankingCase = (): Promise<void> => offAMac(autoPicksByRoom)
+
+  it('Auto picks the account with the most weekly room from the readings held, for each assistant, and never asks for a fresh read', () => rankingCase())
+
+  it('the same when the tests run on a Mac: the case says which platform it runs on, never the runner\'s', () => asPlatform('darwin', rankingCase))
+
+  async function autoPicksByRoom(): Promise<void> {
     claudeUpdateNotes()
     claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'A', isPrimary: true }, { id: 'profile-b', accountEmail: 'B' }]
     held.profiles = [{ profileId: 'profile-a', buckets: weekly(80) }, { profileId: 'profile-b', buckets: weekly(10) }]
@@ -680,12 +706,12 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
     // The held readings only: every ask says not to read afresh.
     expect(held.usageAsks.length).toBeGreaterThan(0)
     for (const a of held.usageAsks) expect(a.opts).toEqual({ read: false })
-  })
+  }
 
   // F2 (owner, 12 Dec 2026): a weekly window past its reset is not known,
   // never 0%: Auto ranks it after every account with a known figure, for
   // each assistant, and asks for no fresh read to find out.
-  it('Auto ranks an account whose week is past its reset after a known 96%, for each assistant', async () => {
+  it('Auto ranks an account whose week is past its reset after a known 96%, for each assistant', () => offAMac(async () => {
     claudeUpdateNotes()
     const past = (used: number) => [{ key: 'weekly', label: 'Weekly', group: 'weekly', percent: used, resetsAt: new Date(Date.now() - 90 * 60_000).toISOString(), severity: 'normal' }]
     claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'A', isPrimary: true }, { id: 'profile-b', accountEmail: 'B' }]
@@ -701,7 +727,7 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
     expect(snap(s).harnesses?.claude?.account).toEqual({ id: 'profile-a', auto: true })
     expect(snap(s).harnesses?.codex?.account).toEqual({ id: 'acct-known', auto: true })
     for (const a of held.usageAsks) expect(a.opts).toEqual({ read: false })
-  })
+  }))
 
   it('an account set in Settings is used as set, whatever Auto would pick', async () => {
     claudeUpdateNotes()

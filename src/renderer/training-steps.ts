@@ -435,61 +435,6 @@ export const trainingSteps: TrainingStep[] = [
     screenshotFilename: 'step-vision.jpg',
   },
   {
-    // The owner's 2026-10-04 answer: Cloud Agents has had no card since the
-    // Agent Hub's left with #443. For both assistants; a Codex agent's
-    // permission tick runs Codex's Auto preset (section 10, question 7, answer
-    // A: confined to the project, the account's config.toml untouched).
-    // Pinned at 2.1.1 for the reason given on the Providers and Accounts card.
-    id: 'cloud-agents',
-    title: 'Cloud Agents',
-    sinceVersion: '2.1.1',
-    section: 'integrations',
-    summary:
-      'Hand a task to an agent that runs in the background, on Claude Code or on Codex, and come back for the result. Each run is a headless agent in the project you pick; the Cloud Agents page shows its status, elapsed time, tokens and output while you keep working, and its cost when it is known.',
-    highlights: [
-      'With Claude Code and Codex both on, **New agent** asks which one runs the agent; a Codex agent runs on the Codex account you pick',
-      'Each agent shows its **status**, **elapsed time** and **tokens**, with its **Output** and a **Summary**, and its **cost** when it is known: a Codex agent shows one only when the config it was started from names a model',
-      '**Stop** a running agent; **Retry** or **Remove** one that has finished',
-      'A **Claude Code** agent asks before editing files or running commands unless you tick **Skip permission prompts for this run**; a headless run has no one to answer, so it may pause',
-      'A **Codex** agent runs read-only unless you tick **Auto** for that run (workspace writes, no prompts). That is Codex\'s Auto preset, not a skip of every prompt: the agent edits files inside its project only, and the Codex account\'s settings (its config.toml) are left as they are',
-      'On Windows, a Codex agent on **Auto** runs in the sandbox the app picks for its Codex account, and with the non-admin sandbox its edits and commands can fail',
-    ],
-    howToTrigger: [
-      { label: 'Open', value: 'Click  Cloud Agents  in the sidebar nav' },
-      { label: 'Dispatch', value: 'Cloud Agents -> New agent' },
-    ],
-    proTip:
-      'Leave the permission tick off for a first run on a new project: a Claude Code agent then asks before it changes anything, and a Codex agent only reads the project and reports.',
-    bullets: [
-      '**Background agents** on Claude Code or Codex, one task each',
-      'Status, elapsed time, tokens, output and, when known, cost on the **Cloud Agents** page',
-      'A Codex agent writes only with **Auto** ticked, and then only inside its project',
-    ],
-    // Codex alone: Cloud Agents runs Codex agents only.
-    withoutClaude: {
-      summary:
-        'Hand a task to an agent that runs in the background on Codex, and come back for the result. Each run is a headless Codex agent in the project you pick, on the Codex account you choose; the Cloud Agents page shows its status, elapsed time, tokens and output while you keep working, and its cost when the config it was started from names a model.',
-      highlights: [
-        '**New agent** lists your Codex accounts; the agent runs on the one you pick',
-        'Each agent shows its **status**, **elapsed time** and **tokens**, with its **Output** and a **Summary**, and its **cost** when the config it was started from names a model',
-        '**Stop** a running agent; **Retry** or **Remove** one that has finished',
-        'An agent runs read-only unless you tick **Auto** for that run (workspace writes, no prompts). That is Codex\'s Auto preset, not a skip of every prompt: the agent edits files inside its project only, and the Codex account\'s settings (its config.toml) are left as they are',
-        'On Windows, a Codex agent on **Auto** runs in the sandbox the app picks for its Codex account, and with the non-admin sandbox its edits and commands can fail',
-      ],
-      proTip:
-        'Leave Auto off for a first run on a new project: the agent then only reads the project and reports.',
-      bullets: [
-        '**Background agents** on Codex, one task each',
-        'Status, elapsed time, tokens and output on the **Cloud Agents** page, and cost when the config names a model',
-        'An agent writes only with **Auto** ticked, and then only inside its project',
-      ],
-    },
-    // No capture of the Cloud Agents page exists yet; the shell shot is the
-    // neutral stand-in the other uncaptured cards use. The VM recapture
-    // produces step-cloud-agents.jpg for this card.
-    screenshotFilename: 'v2-shell-hero.jpg',
-  },
-  {
     id: 'agent-canvas',
     title: 'Agent Canvas',
     sinceVersion: '2.1.0',
@@ -569,20 +514,20 @@ export const trainingSteps: TrainingStep[] = [
     highlights: [
       'Pinned to the same session -- pane state survives tab switches',
       'Address bar, back/forward, favourites, a home page per config, and open-in-your-real-browser',
-      'A command can "watch for a page" or simply "open a page" -- the one button that types nothing',
+      'A command can watch for a page (**Page watch**, under **More** in its dialog), or be a **Page** button -- the one button that types nothing',
       'Status pulse: green when reachable, red when the URL fails to load',
       'Freeze + Excalidraw -- capture a frame and draw over it without leaving the session',
       'Esc closes the pane back to terminal-only view',
     ],
     howToTrigger: [
-      { label: 'Open', value: 'Session toolbar → Web (visible when a webview command exists)' },
-      { label: 'Pin URL', value: 'Custom command → enable webview + URL field' },
+      { label: 'Open', value: 'Browser in the command bar, on every session but Ask Conductor' },
+      { label: 'Pin URL', value: 'New button → Page and its address, or a Command → More → Page watch' },
       { label: 'Freeze', value: 'Web pane header → Freeze (opens Excalidraw on the snapshot)' },
     ],
     proTip:
       'Wire your dev server URL into a custom command -- every session for that config gets a one-click in-app preview without ever leaving the keyboard.',
     bullets: [
-      '**Embed any URL** in the session pane via webview-enabled custom commands',
+      '**Open any URL** in the session pane, from its address bar or a **Page** button',
       '**Freeze** the current frame and annotate it in Excalidraw',
       'Status indicator turns **green when reachable, red when broken**',
       'Closes with **Esc** or the toolbar button toggle',
@@ -904,7 +849,7 @@ export const trainingSteps: TrainingStep[] = [
       'Status Line -- toggle each element of the in-terminal status bar + font + size',
       'Shortcuts -- rebind every keyboard shortcut',
       'GitHub -- sign in (OAuth / PAT / gh CLI) and configure per-session integration',
-      'Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**, which leaves its text for you to send with Enter; **Announce** follows the same choice',
+      'Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**, which leaves its text for you to send with Enter; **Announce** follows the same choice. Each button\'s row gives its kind, where it runs and where it shows',
       'About -- version, build time, replay training, view What\'s New',
       'Services -- **Services**, beside Sentinel in the title bar\'s first group, opens the Services overlay: a row for each background service (hooks gateway, session logging, Tokenomics, Watchdog, MCP server) with its real state and a Restart where one makes sense, and a card for the session helper on every machine, with **Open machine** in its menu. **Simple** or **Advanced**, as you chose last; on a beta, Advanced also lists today\'s freezes, and a freeze of 5 s or more shows **Froze** on your tab, with **Copy report**. In Advanced, the **chevron** on the App head, or beside a machine\'s name, reads its CPU and memory once: the app\'s main, window and GPU, or a machine\'s helper and its sessions. Its dot turns amber, with no word, while the helper on a machine you added needs you',
     ],
@@ -917,7 +862,7 @@ export const trainingSteps: TrainingStep[] = [
     proTip:
       'Settings is also where you pick Stable or Beta updates, rebind every shortcut, choose which statusline metrics show, and toggle local log indexing -- all without leaving the app.',
     bullets: [
-      '**Disable dynamic workflows** globally, or skip permission prompts for headless agents',
+      '**Disable dynamic workflows** globally',
       '**Sandbox enabled** -- renderer runs in a sandboxed process',
       'Choose **Stable or Beta** update channel for app updates',
       'Customize **keyboard shortcuts**, terminal font size, and status line metrics',

@@ -180,7 +180,7 @@ function newRunFields(merged: Session, status: 'idle' | 'working'): Partial<Sess
  *  A main tab whose launch started nothing is not touched either, so the
  *  partner restarts and the main tab never becomes a second copy. The session
  *  record is read live (an SSH partner pane's Retry holds a snapshot that can
- *  be minutes old, #86). False when the tab is gone. */
+ *  be minutes old). False when the tab is gone. */
 export function restartPartnerNow(session: Session, overrides?: Partial<Session>, options?: { place?: PartnerPlace }): boolean {
   const place: PartnerPlace = options?.place ?? 'session'
   const partnerPtyId = partnerPtyIdOf(session.id, place)

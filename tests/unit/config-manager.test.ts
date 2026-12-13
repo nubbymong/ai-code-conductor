@@ -222,7 +222,36 @@ describe('config-manager', () => {
       expect(data).toHaveProperty('commands')
       expect(data).toHaveProperty('configs')
       expect(data).toHaveProperty('settings')
-      expect(data).toHaveProperty('cloudAgents')
+      // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2); see below.
+      expect(data).not.toHaveProperty('cloudAgents')
+    })
+
+    it('2.1.3-beta.37: the saved cloud agents are neither read nor handed to the renderer, and the renderer cannot write them', () => {
+      // Cloud agents is retired and replaced in 2.2, and the saved list is kept
+      // as it is for 2.2 to take over. Nothing in the app reads it, so the bulk
+      // load does not: an unreadable file is not a reason to stop every
+      // config write (the read-failure lock), and up to 500 KB of output per
+      // agent is not sent to a page that drops it. config:save refuses the
+      // key, so the renderer cannot rewrite the list either.
+      mockedFs.existsSync.mockReturnValue(true)
+      mockedFs.readdirSync.mockReturnValue(['cloud-agents.json'] as any)
+      const read: string[] = []
+      mockedFs.readFileSync.mockImplementation((p: any) => {
+        read.push(String(p))
+        if (typeof p === 'string' && p.includes('cloud-agents')) return '[{"id": "ca-1", '
+        return 'null'
+      })
+      const r = loadAllConfig()
+      expect(r.data).not.toHaveProperty('cloudAgents')
+      expect(r.failedKeys).toEqual([])
+      expect(read.filter((p) => p.includes('cloud-agents'))).toEqual([])
+      expect(configManagerModule.isRendererConfigKey('cloudAgents')).toBe(false)
+      expect(configManagerModule.RENDERER_CONFIG_KEYS).not.toContain('cloudAgents')
+      // Still a config file main knows: a CONFIG holding only it is not empty
+      // (no first-run migration over it).
+      expect(configHasData()).toBe(true)
+      expect(mockedFs.writeFileSync).not.toHaveBeenCalled()
+      expect(mockedFs.renameSync).not.toHaveBeenCalled()
     })
 
     it('#443: the retired agent-hub keys are NOT part of the config set', () => {

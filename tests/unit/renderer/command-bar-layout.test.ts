@@ -139,7 +139,7 @@ describe('chip title = menu header, one string', () => {
     for (const caps of [local, codex, ssh]) expect(chipTitle(fix, caps)).not.toMatch(/claude|codex/i)
     expect(chipTitle(cmd({ id: 'D', label: 'Docs', kind: 'page', pageUrl: 'https://d/' }), local)).toBe('Docs — Page · https://d/ · Global')
   })
-  it('a broadcast button says Send to all (#413); the same record without the option does not (#399)', () => {
+  it('a broadcast button says Send to all; the same record without the option does not', () => {
     const base = { id: 'Review', label: 'Review all', kind: 'prompt', target: 'claude' } as const
     const on = chipTitle(cmd({ ...base, broadcast: true }), local)
     expect(on).toBe('Review all — Prompt · Agent · Global · Send to all')

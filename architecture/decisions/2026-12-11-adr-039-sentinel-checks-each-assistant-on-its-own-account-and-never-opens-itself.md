@@ -9,8 +9,7 @@
   the brief: Sentinel's main side and its overlay).
 - Date: 2026-12-11
 - Related: ADR-038 (the Services overlay's usage reads, PR 1 of the same
-  brief), ADR-009 (adversarial review; tabled to the round before stable,
-  #320)
+  brief), ADR-009 (adversarial review; tabled to the round before stable)
 
 ## Context
 

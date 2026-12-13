@@ -70,16 +70,19 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'A canvas decision a Claude session is still waiting to take, two minutes after you filed it, no longer shows on the canvas as one the agent did not get, with a suggestion to type it in yourself. It was never dropped: it still goes in on its own as soon as the prompt reads ready, and typing it as well made the agent get it twice. The canvas and the tab say it is still waiting.' },
       { type: 'fix', description: 'After you approve a canvas, which completes it, telling the agent in chat that the approval was a mistake and to go back to a version now works: the agent brings that canvas back with the version open for review. With another canvas of the session open, the agent says to use Reopen on its row in the Canvas library instead.' },
       { type: 'fix', description: 'A canvas decision a Codex session could not take because it was busy or showing a question no longer shows on the canvas as one the agent did not get, with a suggestion to type it in yourself. The app writes it again when the session\'s turn ends, and typing it as well made the agent get it twice. The canvas and the tab say it is still waiting.' },
+      { type: 'improvement', description: 'Cloud agents is being replaced in 2.2 with new features. The Cloud Agents page now says so and nothing else, and no cloud agent starts. An agent that was running when you updated is not resumed. The agents you saved are kept as they are, for 2.2.' },
     ],
   },
   {
     version: '2.1.3-beta.36',
-    date: '2026-12-11',
-    highlights: 'In the Services overlay\'s Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine\'s helper and sessions. Nothing reads usage in the background. Sentinel opens beside Services, one row for each assistant you use, and its result shows on that assistant\'s group in the title bar; it never opens by itself.',
+    date: '2026-12-12',
+    highlights: 'In the Services overlay\'s Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine\'s helper and sessions. Nothing reads usage in the background. Sentinel opens beside Services, one row for each assistant you use, and its result shows on that assistant\'s group in the title bar; it never opens by itself. A session on another machine has a second partner terminal, on This computer, and a command button runs where its short dialog says: on that machine or on This computer. A session is now ended and cleaned up where it was left running or kept what it held: a start that fails after its process launched, a broken input or output, and a process that ends without reporting it. On Windows a registry that does not answer no longer holds the app\'s start for good.',
     warnings: [
       'A session on a machine whose session helper is older than this version shows a line of dashes in that machine\'s Usage, and Sessions adds up only the sessions that answered. Restart that tab to start it on this version\'s helper.',
       'Going back to 2.1.3-beta.35 runs a command button set to This computer in the partner on the session\'s machine, as every partner button ran there before: that version does not know where a button runs. On a session on another machine, a button with a secret set to This computer is greyed there.',
       'A Sentinel account you never chose now means Auto: each assistant is checked on its usable account with the most weekly allowance left, where before Sentinel used the primary account for Claude Code and the review account for Codex. Choose an Account for each in Settings, General, under Sentinel, to keep one.',
+      'The warnings of 2.1.3-beta.35 still apply.',
+      'To go back to 2.1.3-beta.35, download its installer from the GitHub releases page and run it over this version.',
     ],
     changes: [
       { type: 'feature', description: 'In the Services overlay\'s Advanced view, the chevron after App (its whole line) reads the app itself on this computer, once: the AICC app\'s total, then main (the main process and its services), window and GPU, each with its CPU and memory and the time it was read. Press it again to close it; opening it again reads again.' },

@@ -25,7 +25,6 @@ const baseProps = {
   onViewChange: () => {},
   insightsStatus: null,
   insightsMessage: null,
-  cloudAgentRunning: 0,
   onShowHelp: () => {},
 }
 

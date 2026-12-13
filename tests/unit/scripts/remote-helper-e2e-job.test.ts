@@ -1990,7 +1990,10 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // Part 2e's fix round (review NIT 6): the longest run so far named too, 17 min 27 s in run 47655196861
     // (and 17 min 23 s in run 47657288154), checked against CI's job start and end times.
     expect(read('.github/workflows/ci.yml')).toContain('    # 15 min 49 s (arm64); the longest of the runs up to 47657288154: the x64\n    # job of run 47655196861, 17 min 27 s (the build 32 s, the app machine\n    # check 71 s; arm64 12 min 38 s), and 17 min 23 s in run 47657288154.\n')
-    for (const s of win.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
+    // Beta.36: one step has a limit of its own, the Windows host live file's
+    // (20 min; it takes 5 to 10 when well), so a hang ends the step while the
+    // runner lives and its log is kept. Every other step has none.
+    for (const s of win.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBe(s === winStep('Run the Windows host live file') ? 20 : undefined)
     // The one input names it (plan section 5: one dispatch input for all legs).
     expect(String((ci.on.workflow_dispatch.inputs.remote_helper_e2e as { description?: string }).description)).toContain('remote-helper-e2e-windows, one per Windows host system')
     // Placed directly after the macOS job and before the Helper job.
@@ -2052,7 +2055,46 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     // Lane L7 part 2b: the helper the job built, and the fake CLI's folder the accounts step put on each throwaway account's Path.
     expect(String(winStep('Build the helper and the fake CLI (debug)').run)).toContain('./target/debug/aicc-helper.exe version')
     expect(live.env?.REMOTE_HELPER_FAKE_CLI_DIR).toBe(winStep('Sign in as each account').env?.ACCOUNT_BIN)
-    expect(String(live.run).trim()).toBe('npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host.json"')
+    // Beta.36: the live file's command is the same line, run once, its exit
+    // code the step's; a watcher started first prints a block each 60 s and
+    // ends with the step (a stop file, the step's PowerShell gone, or 1230 s),
+    // and its own failure is only a warning.
+    const vitestLine = 'npx vitest run --config vitest.live.config.ts tests/live/remote-windows-host.live.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$env:REMOTE_HELPER_OUT/vitest-windows-host.json"'
+    const liveLines = linesOf(live)
+    expect(liveLines.filter((l) => /\bvitest\b/.test(l) && !l.startsWith('#'))).toEqual([vitestLine])
+    expect(liveLines[liveLines.indexOf(vitestLine) + 1]).toBe('$code = $LASTEXITCODE')
+    expect(liveLines[liveLines.length - 1]).toBe('exit $code')
+    expect(liveLines.filter((l) => /^exit\b/.test(l))).toEqual(['exit $code'])
+    expect(String(live.run)).toContain("\"`\"$watchStop`\"\", 1230)")
+    expect(String(live.run)).toContain("} catch { Write-Host \"::warning::the step's watcher did not start: $($_.Exception.Message)\" }")
+    expect(String(live.run)).toContain("if ($watcher -and -not $watcher.WaitForExit(30000)) { Stop-Process -Id $watcher.Id -Force -ErrorAction SilentlyContinue }")
+    // Lane HOSTKILL, review round: the step waits 30 s for the watcher to
+    // print its end block, and a block makes three CIM calls, each of which
+    // could wait its own 20 s on a stuck WMI (60 s), so the end block was
+    // lost in exactly the case it is for. A block takes its CIM wait as a
+    // parameter: 20 s for the start and each tick as before, 5 s for the end
+    // block (15 s at most, after the 5 s the watcher sleeps between looks).
+    expect(liveLines).toContain('function Write-Block([string]$why, [int]$CimSeconds = 20) {')
+    expect(liveLines).toContain("if (Test-Path -LiteralPath $StopFile) { Write-Block 'end' 5; return }")
+    expect(liveLines).toContain("Write-Block 'start'")
+    expect(liveLines).toContain("if (((Get-Date) - $script:lastAt).TotalSeconds -ge 60) { Write-Block 'tick' }")
+    const timeouts = liveLines.flatMap((l) => l.match(/-OperationTimeoutSec (?:\$CimSeconds|\d+)/g) ?? [])
+    // Three in the block (its process list, memory, CPU) and the ancestry's one at 20.
+    expect(timeouts.filter((t) => t === '-OperationTimeoutSec $CimSeconds')).toHaveLength(3)
+    expect(timeouts.filter((t) => t === '-OperationTimeoutSec 20')).toHaveLength(1)
+    expect(timeouts).toHaveLength(4)
+    // Lane HOSTKILL: the runner's ancestry, printed once before anything
+    // else: a bounded read (20 s, at most 24 processes up), each process's
+    // name, id and alive, ending at a gone or reused parent id; its failure
+    // is a warning only.
+    expect(liveLines.slice(0, 2)).toEqual(['try {', '$ancRows = @{}'])
+    expect(liveLines.indexOf("Write-Host ('[ancestry] ' + ($ancLine -join ' < '))")).toBeLessThan(liveLines.indexOf("$watchDir = Join-Path $env:RUNNER_TEMP 'host-live-watch'"))
+    expect(liveLines).toContain("foreach ($w in (Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate -OperationTimeoutSec 20)) { $ancRows[[int]$w.ProcessId] = $w }")
+    expect(liveLines).toContain('for ($i = 0; $i -lt 24; $i++) {')
+    expect(liveLines).toContain('if ($null -eq $w) { $ancLine.Add("$ancId gone"); break }')
+    expect(liveLines).toContain('if ($null -ne $ancChild -and $w.CreationDate -gt $ancChild.CreationDate) { $ancLine.Add("$ancId reused: now $($w.Name), made after its child"); break }')
+    expect(liveLines).toContain('$ancLine.Add("$($w.Name) $ancId alive")')
+    expect(liveLines).toContain("} catch { Write-Host \"::warning::the runner's ancestry was not read: $($_.Exception.Message)\" }")
     const ran = winStep('Fail the Windows host live file')
     expect(win.steps.indexOf(ran)).toBe(win.steps.indexOf(live) + 1)
     expect(ran.if).toBe('${{ !cancelled() }}')

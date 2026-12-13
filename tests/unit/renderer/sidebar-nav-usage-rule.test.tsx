@@ -54,7 +54,7 @@ function draw(o: { claudeOn: boolean; answer: 'on' | 'off' | 'not set up'; claud
   useAccountProfilesStore.setState({ profiles: Array.from({ length: o.claude }, (_, i) => profile(`profile-${i}`)) })
   useProviderAccountsStore.setState({ snapshot: snapshotOf(o.codexAccounts), loaded: true })
   act(() => root.render(React.createElement(SidebarNav, {
-    currentView: 'sessions', onViewChange, insightsStatus: null, insightsMessage: null, cloudAgentRunning: 0,
+    currentView: 'sessions', onViewChange, insightsStatus: null, insightsMessage: null,
   } as React.ComponentProps<typeof SidebarNav>)))
   return container.querySelector('[data-tour="nav-accounts"]') as HTMLButtonElement | null
 }

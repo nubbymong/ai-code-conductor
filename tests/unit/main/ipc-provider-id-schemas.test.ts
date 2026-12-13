@@ -1,10 +1,11 @@
 // The IPC schemas that take a provider id take exactly the app's own list.
 //
-// Three requests from the renderer name a provider: a session spawn
-// (pty:spawn), a Cloud Agent dispatch, and a usage filter. Each holds that
-// field to one shared schema built from PROVIDER_IDS, the list the provider
-// registry is keyed by, so a provider added to (or taken off) that list is
-// accepted (or refused) by all three at once and none restates the names.
+// Two requests from the renderer name a provider: a session spawn
+// (pty:spawn) and a usage filter. Each holds that field to one shared schema
+// built from PROVIDER_IDS, the list the provider registry is keyed by, so a
+// provider added to (or taken off) that list is accepted (or refused) by both
+// at once and neither restates the names. (A Cloud Agent dispatch named one
+// too, until cloud agents was retired in 2.1.3: its request now reads nothing.)
 //
 // The shipped schemas are imported, not mirrored: each one's `provider` field
 // is read out of it and asked directly.
@@ -12,7 +13,6 @@ import { describe, it, expect, vi } from 'vitest'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { providerIdSchema } from '../../../src/main/ipc/provider-id-schema'
 import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
-import { dispatchSchema } from '../../../src/main/ipc/cloud-agent-handlers'
 import { filterSchema } from '../../../src/main/ipc/tokenomics2-handlers'
 
 /** A `provider` field as each schema declares it: optional, over one inner schema. */
@@ -20,7 +20,6 @@ type ProviderField = { safeParse: (v: unknown) => { success: boolean }; unwrap: 
 const fields: Array<[string, ProviderField]> = [
   // (pty:spawn's options are themselves optional: the object is one level in.)
   ['pty:spawn options', spawnOptionsSchema.unwrap().shape.provider as unknown as ProviderField],
-  ['a Cloud Agent dispatch', dispatchSchema.shape.provider as unknown as ProviderField],
   ['a usage filter', filterSchema.shape.provider as unknown as ProviderField],
 ]
 /** Values that are not a provider id, spellings near one included. */
@@ -38,7 +37,7 @@ describe('the shared provider id schema', () => {
 })
 
 // Mutation to prove this can fail: write the names out again in one of the
-// three schemas (the same two names: every value is still answered the same,
+// two schemas (the same two names: every value is still answered the same,
 // and the schema no longer follows the list).
 describe.each(fields)('the provider named in %s', (_what, field) => {
   it('is the shared schema, not a list of its own', () => {
@@ -59,7 +58,7 @@ describe.each(fields)('the provider named in %s', (_what, field) => {
 // that wrote the same names out again would pass too. This one changes the
 // list: the module the app's provider ids live in is stood in for by itself
 // plus one more id, and everything else is the app's own, imported afresh
-// over it. The shared schema and each of the three requests then accept the
+// over it. The shared schema and each of the two requests then accept the
 // added id, which only a schema built from the list does.
 // Mutation to prove this can fail: write the two names out in the shared
 // schema (it lists the same two, so every case above still passes).
@@ -67,7 +66,7 @@ describe('with one more id on the app\'s list of providers', () => {
   const THIRD = 'third'
   const IDS = '../../../src/shared/providers/ids'
 
-  it('the shared schema and all three requests accept it, and still refuse anything that is not on the list', async () => {
+  it('the shared schema and both requests accept it, and still refuse anything that is not on the list', async () => {
     vi.resetModules()
     vi.doMock(IDS, async (importOriginal) => {
       const real = await importOriginal<typeof import('../../../src/shared/providers/ids')>()
@@ -79,7 +78,6 @@ describe('with one more id on the app\'s list of providers', () => {
       expect(listed, 'the list the schemas are built from holds the added id').toEqual([...PROVIDER_IDS, THIRD])
       const shared = (await import('../../../src/main/ipc/provider-id-schema')).providerIdSchema
       const spawn = (await import('../../../src/main/ipc/pty-handlers')).spawnOptionsSchema
-      const dispatch = (await import('../../../src/main/ipc/cloud-agent-handlers')).dispatchSchema
       const filter = (await import('../../../src/main/ipc/tokenomics2-handlers')).filterSchema
       expect(shared, 'the schema was built again, over the widened list').not.toBe(providerIdSchema)
       expect(shared.options).toEqual(listed)
@@ -87,7 +85,6 @@ describe('with one more id on the app\'s list of providers', () => {
 
       const widenedFields: Array<[string, ProviderField]> = [
         ['pty:spawn options', spawn.unwrap().shape.provider as unknown as ProviderField],
-        ['a Cloud Agent dispatch', dispatch.shape.provider as unknown as ProviderField],
         ['a usage filter', filter.shape.provider as unknown as ProviderField],
       ]
       for (const [what, field] of widenedFields) {
@@ -97,10 +94,8 @@ describe('with one more id on the app\'s list of providers', () => {
       }
       // And as whole requests.
       expect(spawn.safeParse({ provider: THIRD }).success).toBe(true)
-      expect(dispatch.safeParse({ name: 'n', description: 'd', projectPath: '/p', provider: THIRD }).success).toBe(true)
       expect(filter.safeParse({ provider: THIRD }).success).toBe(true)
       expect(spawn.safeParse({ provider: 'elsewhere' }).success).toBe(false)
-      expect(dispatch.safeParse({ name: 'n', description: 'd', projectPath: '/p', provider: 'elsewhere' }).success).toBe(false)
       expect(filter.safeParse({ provider: 'elsewhere' }).success).toBe(false)
     } finally {
       vi.doUnmock(IDS)
@@ -118,7 +113,6 @@ describe('with one more id on the app\'s list of providers', () => {
 describe('a whole request that names a provider the app does not know', () => {
   it('is refused by each schema', () => {
     expect(spawnOptionsSchema.safeParse({ provider: 'elsewhere' }).success).toBe(false)
-    expect(dispatchSchema.safeParse({ name: 'n', description: 'd', projectPath: '/p', provider: 'elsewhere' }).success).toBe(false)
     expect(filterSchema.safeParse({ provider: 'elsewhere' }).success).toBe(false)
   })
 
@@ -126,8 +120,6 @@ describe('a whole request that names a provider the app does not know', () => {
     const [first] = PROVIDER_IDS
     expect(spawnOptionsSchema.safeParse({ provider: first }).success).toBe(true)
     expect(spawnOptionsSchema.safeParse({}).success).toBe(true)
-    expect(dispatchSchema.safeParse({ name: 'n', description: 'd', projectPath: '/p', provider: first }).success).toBe(true)
-    expect(dispatchSchema.safeParse({ name: 'n', description: 'd', projectPath: '/p' }).success).toBe(true)
     expect(filterSchema.safeParse({ provider: first }).success).toBe(true)
     expect(filterSchema.safeParse({}).success).toBe(true)
   })

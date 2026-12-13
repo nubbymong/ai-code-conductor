@@ -77,7 +77,6 @@ describe('Logs disabled states — SidebarNav', () => {
         onViewChange={onViewChange}
         insightsStatus={null}
         insightsMessage={null}
-        cloudAgentRunning={0}
       />
     )
     unmount = u

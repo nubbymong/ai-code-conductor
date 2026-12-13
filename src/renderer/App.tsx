@@ -103,7 +103,6 @@ import StageEmptyState from './components/StageEmptyState'
 import { flushPendingConfigSaves } from './utils/config-saver'
 import { gatherLocalStorageData, clearMigratedLocalStorage, hydrateStores, applyConfigColourMigration, retireAskConfig, readFailureLockReason } from './utils/configHydration'
 import { isGitHubOnboardingDue as isGitHubOnboardingDuePredicate } from './utils/githubOnboarding'
-import { setupCloudAgentListener } from './stores/cloudAgentStore'
 import { setupInsightsListener } from './stores/insightsStore'
 import { setupConductorMcpListener, useConductorMcpStore } from './stores/conductorMcpStore'
 import { setupGitHubListener, useGitHubStore } from './stores/githubStore'
@@ -819,9 +818,8 @@ export default function App() {
         // state is unknown and a zero-session close must not clear it.
       }
 
-      // Start cloud agent IPC listener early so status updates are
-      // never missed (previously only started when CloudAgentsPage mounted)
-      setupCloudAgentListener()
+      // Cloud agents is retired in 2.1.3 (replaced in 2.2): main sends no
+      // agent's status or output, so nothing listens for one here.
       setupInsightsListener()
       setupConductorMcpListener()
       setupGitHubListener()
@@ -1202,7 +1200,7 @@ export default function App() {
             {sessions.map((session) => {
               // Partner terminal is permanent for every config type (2 Aug):
               // no per-config opt-in. A local session's opens on this computer
-              // in its working directory; an SSH session's (#86) is a plain
+              // in its working directory; an SSH session's is a plain
               // shell on the session's own host, its own plain connection, in
               // the config's remote folder; a session on another machine has a
               // second, on this computer (Command buttons v1, ADR-040). Each is
@@ -1313,7 +1311,7 @@ export default function App() {
                         style={terminalPaneStyle({ shown: isShowingPartner && !altPaneShowing, startsBehind: partnerStartsBehind })}
                         data-ux-id="cb-partner"
                       >
-                        {/* The partner header (which terminal, and #86 WHERE it
+                        {/* The partner header (which terminal, and WHERE it
                             runs: the session's machine or This computer, the
                             switch between them, its folder, the way back) and
                             each open partner's shell: PartnerTerminalPane. */}

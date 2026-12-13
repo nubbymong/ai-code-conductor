@@ -23,7 +23,7 @@ const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
 const { APP_KNOWLEDGE_SECTIONS } = await import('../../../src/shared/app-knowledge')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 
-const props = { currentView: 'sessions' as any, insightsStatus: null, insightsMessage: null, cloudAgentRunning: 0 }
+const props = { currentView: 'sessions' as any, insightsStatus: null, insightsMessage: null }
 
 let container: HTMLDivElement
 let root: Root
@@ -186,9 +186,9 @@ describe('the expanded rail fits the sidebar (Machines made it one button longer
     expect(icon(SIDEBAR_WIDTH_MIN, smallRoot)).toBeCloseTo(16.92, 5)
   })
 
-  it('the Insights and Cloud Agents status dots belong to the button, so they stay on the pill corner while the icon shrinks', () => {
-    act(() => root.render(React.createElement(SidebarNav, { ...props, insightsStatus: 'running', insightsMessage: 'Working', cloudAgentRunning: 2, onViewChange: () => {} } as any)))
-    for (const view of ['nav-insights', 'nav-cloud-agents']) {
+  it('the Insights status dot belongs to the button, so it stays on the pill corner while the icon shrinks', () => {
+    act(() => root.render(React.createElement(SidebarNav, { ...props, insightsStatus: 'running', insightsMessage: 'Working', onViewChange: () => {} } as any)))
+    for (const view of ['nav-insights']) {
       const b = container.querySelector(`[data-tour="${view}"]`)!
       expect(tokens(b), view).toContain('relative')
       const dots = Array.from(b.children).filter((c) => tokens(c).includes('-right-0.5') && tokens(c).includes('-top-0.5'))
@@ -196,6 +196,21 @@ describe('the expanded rail fits the sidebar (Machines made it one button longer
       // A child of the button, a sibling of the icon wrapper, not inside it.
       expect(dots[0].contains(b.querySelector('svg')), view).toBe(false)
       expect(b.querySelector('svg')!.parentElement!.contains(dots[0]), view).toBe(false)
+    }
+  })
+
+  // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2). Nothing runs, so
+  // the rail's Cloud Agents button carries no running dot, no blue and no count,
+  // even when a caller still hands it one (the prop a build before this had).
+  it('the Cloud Agents button shows no agent running, whatever it is handed', () => {
+    for (const collapsed of [false, true]) {
+      act(() => root.render(React.createElement(SidebarNav, { ...props, cloudAgentRunning: 2, onViewChange: () => {}, collapsed } as any)))
+      const b = container.querySelector('[data-tour="nav-cloud-agents"]')!
+      expect(b, String(collapsed)).not.toBeNull()
+      expect(b.getAttribute('aria-label'), String(collapsed)).toBe('Cloud Agents')
+      expect(b.textContent, String(collapsed)).not.toMatch(/running/)
+      expect(tokens(b), String(collapsed)).not.toContain('text-blue')
+      expect(Array.from(b.children).filter((c) => tokens(c).includes('-right-0.5')).length, String(collapsed)).toBe(0)
     }
   })
 

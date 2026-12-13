@@ -734,15 +734,18 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(tip('tip.vision-system').body).not.toMatch(/gives Claude a real browser|that Claude can drive|showing Claude/)
     // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory, on every machine.
     expect(tip('tip.memory-visualiser').shortText).toBe('See what Claude Code remembers, on every machine')
-    expect(tip('tip.cloud-agents').shortText).toBe('Dispatch an agent to work in the background')
     expect(TIPS_LIBRARY.find((t) => t.variants.primary.title === 'Codex Sessions')!.variants.primary.body).toMatch(/The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too./)
-    expect(tip('tip.cloud-agents').body).toMatch(/runs headless agents on Claude Code or Codex in the background/)
+    // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), and its tip with it.
+    expect(TIPS_LIBRARY.filter((t) => t.id === 'tip.cloud-agents' || /Cloud Agents|cloud-agents/.test(JSON.stringify(t))).map((t) => t.id)).toEqual([])
     expect(tip('tip.transparency.vision-mcp').body).toMatch(/is offered the same vision, browser push, host screenshot and canvas tools, with `claude_review` in place of `codex_review`/)
   })
 
   it('the README says what PR 3 and PR 4 made true', () => {
     expect(readme).not.toMatch(/Ask Conductor, Cloud Agents and Insights are unavailable/)
-    expect(readme).toMatch(/With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on Codex, Cloud Agents runs Codex agents only/)
+    // 2.1.3-beta.37: cloud agents is retired, and replaced in 2.2.
+    expect(readme).toMatch(/With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on Codex, and Terminal only configs still run/)
+    expect(readme).not.toMatch(/Cloud Agents runs Codex agents only|dispatch headless agents|cloud-agent dispatch/)
+    expect(readme).toMatch(/\*\*Cloud Agents\*\* \S+ being replaced in 2\.2 with new features\. In 2\.1\.3 its page says so, no agent starts, and the agents you saved are kept for 2\.2\./)
     expect(readme).not.toMatch(/Insights is unavailable/)
     expect(readme).toMatch(/Ask Conductor opens a real session, on Claude Code or Codex,/)
     expect(readme).not.toMatch(/review what Claude built|giving Claude eighteen|dispatch headless Claude|notices when Claude Code updates|straight into Claude|sends a prompt to Claude|driven by Claude's own hooks/)
@@ -756,12 +759,16 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
 
   it('the user guide: what runs with Claude Code off, and the Codex known issues PR 4 ships with', () => {
     expect(guide).not.toMatch(/Ask Conductor, Cloud Agents and Insights are\s+unavailable/)
-    expect(guide).toMatch(/With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on\s+Codex, and Cloud Agents runs Codex agents only/)
+    // 2.1.3-beta.37: cloud agents is retired, and replaced in 2.2.
+    expect(guide).toMatch(/With Claude Code off, Insights runs for Codex accounts only and Ask Conductor runs\s+on Codex\. \*\*Terminal only\*\* configs still run\./)
+    expect(guide).not.toMatch(/Cloud Agents runs Codex agents only|its cloud agents, a code review/)
+    expect(guide.replace(/\s+/g, ' ')).toMatch(/\*\*Cloud Agents\*\* is being replaced in 2\.2 with new features: in this version no agent starts, and the agents you saved are kept\./)
     expect(guide).not.toMatch(/for Claude Code also Insights|Insights is unavailable/)
     expect(guide).not.toMatch(/for Claude Code also cloud agents and Insights/)
     // The guide wraps its lines, so a phrase is matched across a line break.
     const known = guide.slice(guide.indexOf('## Known issues with Codex'), guide.indexOf('## Logs & transcript viewer')).replace(/\s+/g, ' ')
-    for (const said of [/On the Auto preset, Codex refuses the app's own tools/, /CCC copies its three canvas skills into your own Codex skills folder/, /cannot pass on emoji/, /documentation folder cannot be rebuilt/, /A Codex cloud agent run takes its sandbox by the same rule/]) expect(known).toMatch(said)
+    for (const said of [/On the Auto preset, Codex refuses the app's own tools/, /CCC copies its three canvas skills into your own Codex skills folder/, /cannot pass on emoji/, /documentation folder cannot be rebuilt/]) expect(known).toMatch(said)
+    expect(known).not.toMatch(/cloud agent/i)
     // 2.1.3-beta.35 (CXSB fix round, review MINOR): the old advice to choose
     // Codex's administrator setup is gone from the guide.
     expect(known).not.toMatch(/choose \*1\. Set up default sandbox\*/)
@@ -782,7 +789,9 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(said).toMatch(/never a note's name or a file's text/)
     expect(said).toMatch(/the time the Memory page last read each machine/)
     expect(said).not.toMatch(/Memory page's recent sessions|The Memory page and Debug Logging|memory files Codex keeps/)
-    expect(privacy).toMatch(/A cloud agent works the same way/)
+    // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), so none runs.
+    expect(said).toMatch(/Cloud agents is being replaced in 2\.2 with new features, and no cloud agent runs in this version\./)
+    expect(said).not.toMatch(/A cloud agent works the same way|`codex exec` run/)
   })
 })
 

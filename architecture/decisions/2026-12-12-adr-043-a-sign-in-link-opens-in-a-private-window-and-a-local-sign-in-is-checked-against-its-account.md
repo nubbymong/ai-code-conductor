@@ -61,8 +61,10 @@ shown.
    account with Sign in at once (`signInProblemOf`, wrong-account), with no
    reading; the sign-in tab says Other account and stays open, so a sign-in
    as the right account completes it as usual. A Codex sign-in is not
-   checked: the Codex adapter reports no subject and this computer keeps no
-   email for a Codex account, so a Codex sign-in that ends as another account
+   checked: the Codex adapter reports no subject, and the account's record
+   holds no email of its Codex sign-in to compare (the chatgpt.com view's
+   email belongs to that view and is never compared), so a Codex sign-in
+   that ends as another account
    is taken as the account and keeps its name, here and on another machine.
    The Feature Guide lists it as a known issue; a Codex identity check is
    open work.

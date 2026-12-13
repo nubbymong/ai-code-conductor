@@ -27,7 +27,9 @@ describe('training-steps', () => {
       // (the owner's 2026-10-04 answer; 23 -> 24). The Machines page
       // (2.1.3-beta.6) got a card of its own (24 -> 25), and so did the
       // Accounts page (2.1.3-beta.27, aicc_planning#499; 25 -> 26).
-      expect(trainingSteps).toHaveLength(26)
+      // Cloud agents was retired in 2.1.3-beta.37 (replaced in 2.2), and its
+      // card left with it (26 -> 25).
+      expect(trainingSteps).toHaveLength(25)
     })
 
     it('every step has required fields', () => {
@@ -113,11 +115,12 @@ describe('training-steps', () => {
       // the cohort that already has the feature is never shown it (#372).
       // Equally only the 2.1.1 cards may be re-surfaced -- the new surfaces'
       // cards are a proportionate interruption, replaying the 2.1 set is not.
-      // Cloud Agents joined them (the owner's 2026-10-04 answer). The 2.1.3
+      // Cloud Agents joined them (the owner's 2026-10-04 answer) and left with
+      // its retirement in 2.1.3-beta.37 (replaced in 2.2). The 2.1.3
       // Accounts and Machines cards join them too: they are newer than 2.1.0, and nothing opens
       // the tour by itself after an update (see the comment on the Providers and
       // Accounts card), so a pin above 2.1.1 interrupts no one.
-      expect(getNewSteps('2.1.0').map((s) => s.id)).toEqual(['provider-accounts', 'accounts', 'ask-conductor', 'code-review', 'cloud-agents', 'machines'])
+      expect(getNewSteps('2.1.0').map((s) => s.id)).toEqual(['provider-accounts', 'accounts', 'ask-conductor', 'code-review', 'machines'])
       // Users arriving from 2.0.x get it as part of the normal backlog.
       expect(getNewSteps('2.0.0').map((s) => s.id)).toContain('ask-conductor')
     })

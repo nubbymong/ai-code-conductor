@@ -148,7 +148,7 @@ describe('b. a session on another machine names it, and offers this computer', (
     expect(rowNames()).toEqual(['Agent'])
   })
 
-  // #86: the partner shell of an SSH session runs on the host. Command
+  // The partner shell of an SSH session runs on the host. Command
   // buttons v1: a command can run there, or in a partner on this computer.
   it('a command: the machine by its name with its connection mark, then This computer with the here mark; the machine is chosen', () => {
     const { onConfirm } = render({ capabilities: sshClaude, configId: 'cfg' })
