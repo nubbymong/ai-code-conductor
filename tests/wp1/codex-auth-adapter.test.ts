@@ -24,6 +24,10 @@ import type { CodexAuthDeps, CodexDiscovery, CodexDiscoveryDeps, CodexCommand, C
 import type { RealmUse } from '../../src/shared/providers'
 import type { FolderCheckFs } from '../../src/main/utils/path-validator'
 import { setPrivateWindowSource } from '../../src/main/account-web/private-window-source'
+import { realAuthDepsForTests } from '../../src/main/providers/codex'
+import nodeFs from 'node:fs'
+import nodeOs from 'node:os'
+import nodePath from 'node:path'
 
 describe('codex login status', () => {
   it('classifies the pinned CLI outputs, on either stream', () => {
@@ -1469,6 +1473,33 @@ describe('the bounded read of the sign-in file (CODEXID)', () => {
     const small = signInFs()
     expect(await readCodexSignInFile(`${HOME_A}\\auth.json`, 10, small.fs)).toBeNull()
     expect(small.flags).toEqual([])
+  })
+})
+
+// Review round F4: the real read is wired into the real ports, and only for
+// the real file system. The one case in this file that touches a disk: a
+// made-up sign-in file in a temp folder it makes and removes.
+describe('the real identity read is wired only for the real file system (CODEXID)', () => {
+  let tmp = ''
+  beforeEach(() => { tmp = nodeFs.realpathSync.native(nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'ccc-identity-wiring-'))) })
+  afterEach(() => { nodeFs.rmSync(tmp, { recursive: true, force: true }) })
+  const injected = { lookupRealm: async () => ({ ok: false as const }) }
+  const noFolders = {} as CodexRealmFsPort
+
+  it('the real folders: the sign-in file in the home is read and who it names comes back; a test folder tree: none is read', async () => {
+    const real = realAuthDepsForTests(injected, noFolders, true)
+    expect(typeof real.signInIdentity).toBe('function')
+    expect(await real.signInIdentity!(tmp)).toBeNull()
+    nodeFs.writeFileSync(nodePath.join(tmp, 'auth.json'), fileOf())
+    expect(await real.signInIdentity!(tmp)).toEqual(PERSON_1)
+    expect(realAuthDepsForTests(injected, noFolders, false).signInIdentity).toBeUndefined()
+  })
+
+  it('the package gives the real folders\' read only when no test folder tree is given', () => {
+    const src = nodeFs.readFileSync(nodePath.join(__dirname, '..', '..', 'src', 'main', 'providers', 'codex', 'index.ts'), 'utf8')
+    // The definition and its one call: the call says whether the folders are real.
+    expect(src.match(/\brealAuthDeps\(/g)).toHaveLength(2)
+    expect(src).toMatch(/\.\.\.realAuthDeps\(\{ lookupRealm, takeSecret: deps\.auth\?\.takeSecret \}, realmFs, !deps\.realmFs\)/)
   })
 })
 

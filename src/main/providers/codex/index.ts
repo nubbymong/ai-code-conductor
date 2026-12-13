@@ -916,6 +916,11 @@ function realAuthDeps(injected: Pick<CodexAuthDeps, 'lookupRealm' | 'takeSecret'
   }
 }
 
+/** For tests only (CODEXID review round, F4): the real auth ports, so a test
+ *  pins that the real identity read is wired for the real file system and
+ *  for no test folder tree. */
+export const realAuthDepsForTests = realAuthDeps
+
 /** The real ports behind the model catalogue read (P3.9): the session
  *  resolver and the filesystem to re-verify the executable, the operation
  *  environment, the runner, and a fresh empty home under the temp folder,
