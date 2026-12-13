@@ -29,7 +29,12 @@
 //!
 //! `hold` runs one holder (protocol section 15). With `--detach` it starts the
 //! holder as a process of its own, in the store folder, waits until it has
-//! written its record, prints that record as one JSON line and exits. `hold`
+//! written its record, prints that record as one JSON line and exits. After 15
+//! seconds without it, it kills the holder and fails with one line that says
+//! which state the last read found (no record file, one that did not read,
+//! another process's, or its own seen only by that read), how long the wait
+//! lasted, the longest gap between two checks and how long before the end of
+//! the wait the last check began. `hold`
 //! exits 3 when a holder for the session is already running, with or without
 //! `--detach`. With `--until-ended` (from 2.1.3-beta.19; not with `--away`)
 //! the holder has no away clock: it ends with its program, at `term.end`, or
@@ -474,8 +479,20 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
         drop(read);
     }
     let pid = child.id();
-    let deadline = Instant::now() + DETACH_WAIT;
+    let wait_began = Instant::now();
+    let deadline = wait_began + DETACH_WAIT;
+    // The facts the failure below names (it cannot tell its states apart
+    // without them): when each check began, and the last error a check of
+    // the holder's process gave.
+    let mut last_check: Option<Instant> = None;
+    let mut longest_gap = Duration::ZERO;
+    let mut wait_error: Option<String> = None;
     while Instant::now() < deadline {
+        let check = Instant::now();
+        if let Some(before) = last_check {
+            longest_gap = longest_gap.max(check.duration_since(before));
+        }
+        last_check = Some(check);
         if let Some(Ok(rec)) = store::read(&store_dir, sid) {
             if rec.pid == pid {
                 println!("{}", rec.to_json());
@@ -488,18 +505,106 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
                 return ExitCode::SUCCESS;
             }
         }
-        if let Ok(Some(status)) = child.try_wait() {
-            let text = said.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
-            let text = String::from_utf8_lossy(&text);
-            let why = text.trim();
-            let why = if why.is_empty() { String::new() } else { format!(": {why}") };
-            eprintln!("aicc-helper: the holder (process {pid}) exited before it was ready ({status}){why}");
-            return if status.code() == Some(i32::from(EXIT_ALREADY_RUNNING)) { ExitCode::from(EXIT_ALREADY_RUNNING) } else { ExitCode::from(1) };
+        match child.try_wait() {
+            Ok(None) => {}
+            Err(e) => wait_error = Some(e.to_string()),
+            Ok(Some(status)) => {
+                let text = said.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
+                let text = String::from_utf8_lossy(&text);
+                let why = text.trim();
+                let why = if why.is_empty() { String::new() } else { format!(": {why}") };
+                eprintln!("aicc-helper: the holder (process {pid}) exited before it was ready ({status}){why}");
+                return if status.code() == Some(i32::from(EXIT_ALREADY_RUNNING)) { ExitCode::from(EXIT_ALREADY_RUNNING) } else { ExitCode::from(1) };
+            }
         }
         std::thread::sleep(Duration::from_millis(25));
     }
+    // The wait is over, and what the line below says is read now: the last
+    // gap (from the start of the last check to here) counts like the others
+    // and is named on its own (a record only the read below sees was written
+    // inside it), and the record is read once more, before the holder is
+    // ended, so a record written after the last check is told from none.
+    // Nothing waits longer for it, and the start still fails as it did.
+    let waited = wait_began.elapsed();
+    let last_gap = last_check.map(|before| Instant::now().duration_since(before));
+    if let Some(gap) = last_gap {
+        longest_gap = longest_gap.max(gap);
+    }
+    let record = match store::read(&store_dir, sid) {
+        None => RecordSeen::NoFile,
+        Some(Err(why)) => RecordSeen::Unreadable(why),
+        Some(Ok(rec)) if rec.pid == pid => RecordSeen::Holders,
+        Some(Ok(rec)) => RecordSeen::OtherProcess(rec.pid),
+    };
     let _ = child.kill();
-    fail(&format!("the holder (process {pid}) did not write its record in 15 seconds"))
+    fail(&holder_wait_failure(&WaitFacts { pid, waited_ms: waited.as_millis(), longest_gap_ms: longest_gap.as_millis(), last_check_ms: last_gap.map(|gap| gap.as_millis()), record, wait_error }))
+}
+
+/// What the last read of the holder's record gave, once `hold --detach` had
+/// stopped waiting for it.
+enum RecordSeen {
+    /// There was no record file.
+    NoFile,
+    /// A record file was there and did not read; why.
+    Unreadable(String),
+    /// A record that reads, of another process: one the holder had not replaced.
+    OtherProcess(u32),
+    /// A record that reads, with the holder's own process id.
+    Holders,
+}
+
+/// What `hold --detach` knows when its wait for the holder's record ends
+/// without the record having been seen.
+struct WaitFacts {
+    pid: u32,
+    /// From the start of the wait to its end, in milliseconds.
+    waited_ms: u128,
+    /// The longest time between the starts of two checks of the wait, the
+    /// last one counted up to the end of the wait, in milliseconds.
+    longest_gap_ms: u128,
+    /// From the start of the last check to the end of the wait, in
+    /// milliseconds: the last gap. A record the checks did not see, and the
+    /// last read did, was written inside it. None when no check ran.
+    last_check_ms: Option<u128>,
+    record: RecordSeen,
+    /// The last error a check of the holder's process gave.
+    wait_error: Option<String>,
+}
+
+/// The one line `hold --detach` fails with when the wait ends: the facts it
+/// has, so a next sighting says which of the states it was (no record file; a
+/// record file that did not read; a record of another process; the holder's
+/// own record, seen only by the last read), how long the wait lasted, the
+/// longest gap between two checks and how long before the end of the wait the
+/// last check began. A gap far above the sleep between checks (25 ms) says this
+/// process, or the machine, was held, or that a check itself blocked (a
+/// record read, a check of the holder's process): the line does not tell those
+/// apart. Where the holder did not write its record in time the line begins as
+/// it always did.
+fn holder_wait_failure(f: &WaitFacts) -> String {
+    let pid = f.pid;
+    let secs = DETACH_WAIT.as_secs();
+    let what = match &f.record {
+        RecordSeen::NoFile => format!("the holder (process {pid}) did not write its record in {secs} seconds: no record file was there when the wait ended"),
+        RecordSeen::Unreadable(why) => format!("the holder (process {pid}) did not write its record in {secs} seconds: a record file was there when the wait ended but did not read ({})", one_line(why)),
+        RecordSeen::OtherProcess(other) => format!("the holder (process {pid}) did not write its record in {secs} seconds: the record there when the wait ended was another process's (process {other}), not its own"),
+        RecordSeen::Holders => format!("the holder (process {pid}) wrote its record, but the checks of the {secs} second wait did not see it: it read back only when read once more after the wait ended"),
+    };
+    let mut line = format!("{what}; the wait lasted {} ms, the longest gap between two checks was {} ms", f.waited_ms, f.longest_gap_ms);
+    match f.last_check_ms {
+        Some(ms) => line.push_str(&format!(", the last check began {ms} ms before the wait ended")),
+        None => line.push_str(", no check ran"),
+    }
+    if let Some(e) = &f.wait_error {
+        line.push_str(&format!("; a check of the holder's process failed: {}", one_line(e)));
+    }
+    line
+}
+
+/// `text` as one line: its lines trimmed, the empty ones left out, joined by
+/// one space (an error's words may run over several lines).
+fn one_line(text: &str) -> String {
+    text.split(['\r', '\n']).map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 /// Close every descriptor from 3 up the way named (`best` is the holder's
@@ -720,6 +825,117 @@ fn cmd_list(args: &[String]) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use super::{holder_wait_failure, RecordSeen, WaitFacts};
+
+    /// Shaped like the wait of run 49079356442 (the holder's process 1528).
+    /// The times are made up: that run recorded none.
+    fn facts(record: RecordSeen) -> WaitFacts {
+        WaitFacts { pid: 1528, waited_ms: 15003, longest_gap_ms: 27, last_check_ms: Some(25), record, wait_error: None }
+    }
+
+    #[test]
+    fn a_wait_that_saw_no_record_file_says_so() {
+        let line = holder_wait_failure(&facts(RecordSeen::NoFile));
+        assert!(line.starts_with("the holder (process 1528) did not write its record in 15 seconds"), "{line}");
+        assert!(line.contains("no record file was there when the wait ended"), "{line}");
+    }
+
+    #[test]
+    fn a_wait_that_found_a_record_that_would_not_read_names_why() {
+        let line = holder_wait_failure(&facts(RecordSeen::Unreadable("not JSON".to_string())));
+        assert!(line.starts_with("the holder (process 1528) did not write its record in 15 seconds"), "{line}");
+        assert!(line.contains("a record file was there when the wait ended but did not read (not JSON)"), "{line}");
+    }
+
+    #[test]
+    fn a_wait_that_found_another_processs_record_names_that_process() {
+        let line = holder_wait_failure(&facts(RecordSeen::OtherProcess(99)));
+        assert!(line.starts_with("the holder (process 1528) did not write its record in 15 seconds"), "{line}");
+        assert!(line.contains("another process's (process 99)"), "{line}");
+    }
+
+    #[test]
+    fn a_record_that_read_back_only_after_the_wait_is_not_called_unwritten() {
+        let line = holder_wait_failure(&facts(RecordSeen::Holders));
+        assert!(line.starts_with("the holder (process 1528) wrote its record"), "{line}");
+        assert!(line.contains("read back only when read once more after the wait ended"), "{line}");
+        assert!(!line.contains("did not write"), "{line}");
+    }
+
+    #[test]
+    fn the_four_states_read_differently_with_the_same_numbers() {
+        let lines = [
+            holder_wait_failure(&facts(RecordSeen::NoFile)),
+            holder_wait_failure(&facts(RecordSeen::Unreadable("not JSON".to_string()))),
+            holder_wait_failure(&facts(RecordSeen::OtherProcess(99))),
+            holder_wait_failure(&facts(RecordSeen::Holders)),
+        ];
+        for i in 0..lines.len() {
+            for j in (i + 1)..lines.len() {
+                assert_ne!(lines[i], lines[j], "states {i} and {j} read the same");
+            }
+        }
+    }
+
+    #[test]
+    fn the_length_of_the_wait_and_its_longest_gap_are_in_the_line_in_milliseconds() {
+        let held = WaitFacts { pid: 1528, waited_ms: 29000, longest_gap_ms: 14000, last_check_ms: Some(14000), record: RecordSeen::NoFile, wait_error: None };
+        let line = holder_wait_failure(&held);
+        assert!(line.contains("the wait lasted 29000 ms"), "{line}");
+        assert!(line.contains("the longest gap between two checks was 14000 ms"), "{line}");
+        let line = holder_wait_failure(&facts(RecordSeen::NoFile));
+        assert!(line.contains("the wait lasted 15003 ms"), "{line}");
+        assert!(line.contains("the longest gap between two checks was 27 ms"), "{line}");
+    }
+
+    /// A record the checks did not see and the last read did was written
+    /// inside the last gap, so the last gap decides whose failure that was:
+    /// the same wait length and the same longest gap read differently with
+    /// a quick last check (the holder was about 15 s late) and a held one
+    /// (the waiting process was held at the end, and whether the holder was
+    /// late too is not told).
+    #[test]
+    fn the_last_check_is_in_the_line_apart_from_the_longest_gap() {
+        let held_in_the_middle = WaitFacts { waited_ms: 15025, longest_gap_ms: 10000, last_check_ms: Some(25), ..facts(RecordSeen::Holders) };
+        let held_at_the_end = WaitFacts { waited_ms: 15025, longest_gap_ms: 10000, last_check_ms: Some(10000), ..facts(RecordSeen::Holders) };
+        let early = holder_wait_failure(&held_in_the_middle);
+        let late = holder_wait_failure(&held_at_the_end);
+        assert!(early.contains("the longest gap between two checks was 10000 ms"), "{early}");
+        assert!(early.contains("the last check began 25 ms before the wait ended"), "{early}");
+        assert!(late.contains("the longest gap between two checks was 10000 ms"), "{late}");
+        assert!(late.contains("the last check began 10000 ms before the wait ended"), "{late}");
+        assert_ne!(early, late);
+    }
+
+    #[test]
+    fn a_wait_in_which_no_check_ran_says_so_and_names_no_last_check() {
+        let none = WaitFacts { last_check_ms: None, ..facts(RecordSeen::NoFile) };
+        let line = holder_wait_failure(&none);
+        assert!(line.contains("no check ran"), "{line}");
+        assert!(!line.contains("the last check began"), "{line}");
+        let line = holder_wait_failure(&facts(RecordSeen::NoFile));
+        assert!(!line.contains("no check ran"), "{line}");
+    }
+
+    #[test]
+    fn a_failed_check_of_the_holders_process_is_named_and_none_is_not_mentioned() {
+        let line = holder_wait_failure(&facts(RecordSeen::NoFile));
+        assert!(!line.contains("failed"), "{line}");
+        let with_error = WaitFacts { wait_error: Some("access denied".to_string()), ..facts(RecordSeen::NoFile) };
+        let line = holder_wait_failure(&with_error);
+        assert!(line.contains("a check of the holder's process failed: access denied"), "{line}");
+    }
+
+    #[test]
+    fn the_line_is_one_line_whatever_the_reasons_hold() {
+        let record = RecordSeen::Unreadable("first\r\nsecond".to_string());
+        let with_error = WaitFacts { wait_error: Some("one\ntwo".to_string()), ..facts(record) };
+        let line = holder_wait_failure(&with_error);
+        assert!(!line.contains('\n') && !line.contains('\r'), "{line:?}");
+        assert!(line.contains("did not read (first second)"), "{line}");
+        assert!(line.contains("a check of the holder's process failed: one two"), "{line}");
+    }
+
     /// Every command of the usage line keeps its own meaning when ssh's
     /// askpass token is set (askpass.rs HELPER_COMMANDS), and so does each
     /// command main takes that the usage line leaves out.
