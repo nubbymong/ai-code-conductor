@@ -79,4 +79,18 @@ describe('handoverOutcomesFrom (the renderer reads main\'s answer)', () => {
     ], asked)).toEqual([{ id: 'c', outcome: 'kept' }])
     for (const raw of [undefined, null, {}, 'answer']) expect(handoverOutcomesFrom(raw, asked)).toEqual([])
   })
+
+  // 2.1.3-beta.38 (the remote cutover, ADR-045; its fix round, review NIT 8):
+  // the remote sessions switch is gone, so no reason names it. The answer is
+  // worked out live by this build (main's update-handover.ts, from the tab's
+  // standing now), never read from a record an earlier build wrote, so a wait
+  // that names helperOff is one no main of this build gives: it is dropped,
+  // as any reason the notice does not know.
+  it('a wait that names helperOff, the switch an earlier build had, is dropped: the reason is not one of this build\'s', () => {
+    expect(HANDOVER_REASONS as readonly string[]).not.toContain('helperOff')
+    expect(handoverOutcomesFrom([
+      { id: 'a', outcome: 'sshWaits', reason: 'helperOff' },
+      { id: 'b', outcome: 'sshWaits', reason: 'machineNotAdded' },
+    ], asked)).toEqual([{ id: 'b', outcome: 'sshWaits', reason: 'machineNotAdded' }])
+  })
 })
