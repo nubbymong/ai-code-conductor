@@ -242,20 +242,23 @@ describe('stallSummary: what main\'s and the renderer\'s answers say about the i
     expect(windowWords({ windows: six })).toBe(`6 windows: ${Array(4).fill('visible, not focused').join(' | ')} | 2 more`)
   })
 
-  it('words a page\'s state: its visibility and whether it has focus', () => {
-    expect(pageWords({ visibility: 'visible', focused: true })).toBe('page visible, focused')
-    expect(pageWords({ visibility: 'hidden', focused: false })).toBe('page hidden, not focused')
+  it('words a page\'s state by its visibility alone: Playwright emulates the page\'s focus, so a focus reading says nothing and is left out', () => {
+    expect(pageWords({ visibility: 'visible' })).toBe('page visible')
+    expect(pageWords({ visibility: 'hidden' })).toBe('page hidden')
+    // An answer that still carries a focus field is worded without it, never as `focused` or `not focused`.
+    expect(pageWords({ visibility: 'visible', focused: true })).toBe('page visible')
+    expect(pageWords({ visibility: 'visible', focused: false })).toBe('page visible')
   })
 
   it('says nothing for an answer of another shape, and never throws on one', () => {
     for (const v of [1, null, undefined, 'x', [], { windows: 'x' }, {}]) expect(windowWords(v), String(v)).toBe('')
     expect(windowWords({ windows: [null, 5] })).toBe('2 windows: ? | ?')
-    for (const v of [1, null, undefined, 'x', {}, { visibility: 5, focused: true }, { visibility: 'visible' }]) expect(pageWords(v), String(v)).toBe('')
+    for (const v of [1, null, undefined, 'x', {}, { visibility: 5 }, { visibility: 5, focused: true }, { focused: true }]) expect(pageWords(v), String(v)).toBe('')
   })
 
   it('puts both in the one-line summary, beside whether each answered, so an input that was not acknowledged can be told apart', () => {
-    const line = stallSummary(readingsOf({ windows: [{ visible: false, minimized: true, focused: false }] }, { visibility: 'hidden', focused: false }))
-    expect(line).toBe('main answered in 3 ms (1 window: hidden, minimized, not focused); renderer answered in 2 ms (page hidden, not focused); 3 processes: main responding, renderer, gpu-process; no app log')
+    const line = stallSummary(readingsOf({ windows: [{ visible: false, minimized: true, focused: false }] }, { visibility: 'hidden' }))
+    expect(line).toBe('main answered in 3 ms (1 window: hidden, minimized, not focused); renderer answered in 2 ms (page hidden); 3 processes: main responding, renderer, gpu-process; no app log')
     // An answer with no state in it reads as before.
     expect(stallSummary(readingsOf(1, 1))).toBe('main answered in 3 ms; renderer answered in 2 ms; 3 processes: main responding, renderer, gpu-process; no app log')
   })
@@ -375,9 +378,11 @@ describe('tests/e2e/helpers/electron-app.ts: every Escape press of a start goes 
 
   it('gives it the press, main\'s and the renderer\'s answer with their state, the app\'s processes and log, the scrub, and the probe\'s step', () => {
     expect(helper).toContain("press: () => page.keyboard.press('Escape'),")
-    // Main's window state and the page's, not a bare 1: an input that was not acknowledged while both answer can then be told apart.
+    // Main's window state and the page's visibility, not a bare 1: a window hidden or minimized, or a page that is not visible, can then be told apart.
     expect(helper).toMatch(/main: \(\) => app\.evaluate\(\(\{ BrowserWindow \}\) => \(\{[^}]*isVisible\(\)[^}]*isMinimized\(\)[^}]*isFocused\(\)/)
-    expect(helper).toMatch(/renderer: \(\) => page\.evaluate\(\(\) => \(\{[^}]*document\.visibilityState[^}]*document\.hasFocus\(\)/)
+    expect(helper).toMatch(/renderer: \(\) => page\.evaluate\(\(\) => \(\{ visibility: document\.visibilityState \}\)\),/)
+    // Not the page's focus: Playwright turns focus emulation on for every page it drives, so it reads true whatever the window's focus is.
+    expect(helper).not.toMatch(/hasFocus/)
     expect(helper).not.toContain('app.evaluate(() => 1)')
     expect(helper).not.toContain('page.evaluate(() => 1)')
     expect(helper).toContain('processes: () => appProcesses(app.process().pid, READING_LIMIT_MS, clean),')

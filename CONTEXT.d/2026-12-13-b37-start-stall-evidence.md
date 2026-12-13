@@ -39,8 +39,8 @@ fixes nothing: it makes the next sighting say which it is.
   - records the probe step `escape unanswered` (then the helper's own `escape unanswered threw`);
   - takes four readings side by side, each raced against 5 s: does main answer, and what state
     are its windows in (an evaluate in the main process: each window's visible, minimized and
-    focused), does the renderer answer, and what state is the page in (an evaluate in the page:
-    document.visibilityState and document.hasFocus()), the app's processes
+    focused), does the renderer answer, and whether the page is visible (an evaluate in the page:
+    document.visibilityState; its focus is not read, see How to read it), the app's processes
     (main and every process under it: its kind by Electron's --type, its id and parent's, and
     its state: on Windows its threads by state, `suspended` when every thread is, and
     `responding` or `not responding` for one with a window; ps's STAT on Linux and macOS), and
@@ -49,7 +49,7 @@ fixes nothing: it makes the next sighting say which it is.
     (test-results/<test>/), with fs.promises, bounded too;
   - throws LaunchStallError, whose one line reads, for example: `launch step "escape unanswered" (Escape 2 of
     3: no answer in 10000 ms): main answered in 4 ms (1 window: visible, not focused); renderer
-    answered in 3 ms (page visible, not focused); 6 processes: main responding, renderer,
+    answered in 3 ms (page visible); 6 processes: main responding, renderer,
     gpu-process, utility network.mojom.NetworkService, ...; app log 200 lines read; readings in <file>`.
   The error is built within about 20 s of the press (10 s for the press, up to 5 s for the
   readings, up to 5 s to keep them). The test then fails once the start has been read and closed:
@@ -84,10 +84,15 @@ fixes nothing: it makes the next sighting say which it is.
   process's input routing, the window's state, or a page whose input is held while evaluate
   still runs. Main's answer comes through its Node inspector, which can answer while main's own
   JavaScript is busy, so `main answered` does not show its message loop is free. What the two
-  states add: a window `hidden`, `minimized` or `not focused`, or a page whose visibility is not
-  `visible`, is a candidate for where the event was held; `1 window: visible, focused` with
-  `page visible, focused` rules that one out and leaves the rest open. They are readings, not a
-  cause.
+  states add: a window `hidden` or `minimized`, or a page whose visibility is not `visible`
+  (hidden, or occluded), is a candidate for where the event was held; `1 window: visible` with
+  `page visible` rules that one out and leaves the rest open. A window `not focused` is no
+  candidate on its own: it is expected on a runner, where it may be the state of every healthy
+  start, and no healthy start's baseline is recorded to compare it with. The page's focus is
+  not read at all: Playwright turns on focus emulation for every page it drives
+  (Emulation.setFocusEmulationEnabled, in its core bundle, unless the browser was opened with
+  noDefaults, which its Electron launch does not), so document.hasFocus() reads true whatever
+  the window's focus is and would carry no information. They are readings, not a cause.
 - The file: test-results/<test folder>/launch-stall-ccc-e2e-<id>.json in the leg's artifact.
   Each reading has its outcome (`answered`, `threw` with its message, `no answer`) and its time.
   A `no answer` is itself a reading: its 5 s ran out (the Windows process list takes about 2 s

@@ -217,10 +217,12 @@ function stallCalls(app: ElectronApplication, page: Page, dataDir: string, reach
   const clean = (s: string): string => scrubEvidence(s, scrub)
   return {
     press: () => page.keyboard.press('Escape'),
-    // Not a bare 1: when both answer and the press still does not, the windows' state (and the page's) is what is left to tell whether the key
-    // event was never acknowledged (a window hidden, minimized or not focused) or lost further in.
+    // Not a bare 1: when both answer and the press still does not, the windows' state and the page's visibility are what is left to name a
+    // candidate (a window hidden or minimized, a page that is not visible). A window not focused is no candidate on its own (on a runner it may
+    // be the state of every healthy start; no baseline is recorded) and the page's focus is not read: Playwright emulates it, so it reads true
+    // whatever the window's.
     main: () => app.evaluate(({ BrowserWindow }) => ({ windows: BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), minimized: w.isMinimized(), focused: w.isFocused() })) })),
-    renderer: () => page.evaluate(() => ({ visibility: document.visibilityState, focused: document.hasFocus() })),
+    renderer: () => page.evaluate(() => ({ visibility: document.visibilityState })),
     processes: () => appProcesses(app.process().pid, READING_LIMIT_MS, clean),
     appLog: () => appLogTail(path.join(dataDir, 'debug', 'app.log'), clean),
     keep: (readings) => keepStallReadings(dataDir, readings),

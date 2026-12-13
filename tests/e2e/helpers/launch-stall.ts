@@ -75,7 +75,7 @@ export interface StallReadings {
   at: string
   /** Does main answer (Playwright's evaluate in the main process), and what it says of its windows: `{ windows: [{ visible, minimized, focused }] }` (windowWords). */
   main: Reading<unknown>
-  /** Does the renderer answer (Playwright's evaluate in the page), and what the page says of itself: `{ visibility, focused }` (pageWords). */
+  /** Does the renderer answer (Playwright's evaluate in the page), and what the page says of itself: `{ visibility }` (pageWords). */
   renderer: Reading<unknown>
   processes: Reading<AppProcess[]>
   /** The last lines of the app's own log, scrubbed; null when it has none. */
@@ -150,8 +150,10 @@ const said = (name: string, r: Reading<unknown>, state = ''): string =>
 const WINDOWS_NAMED = 4
 
 /** What main says of its windows (`{ windows: [{ visible, minimized, focused }] }`) in words: `1 window: visible, not focused`; '' for an answer of another shape.
- *  A key press is answered through the window's browser side, once the page has acknowledged the event; a window that is hidden, minimized or not
- *  focused is one place it could be held while main and the renderer both still answer. That it is the cause is not known; the reading only says which state the window was in. */
+ *  A key press is answered through the window's browser side, once the page has acknowledged the event; a window that is hidden or minimized is
+ *  one place it could be held while main and the renderer both still answer. A window not focused is no candidate on its own: Playwright
+ *  emulates the page's focus, and on a runner a window not focused may be the state of every healthy start (no baseline is recorded). That
+ *  any state is the cause is not known; the reading only says which state the window was in. */
 export function windowWords(value: unknown): string {
   const windows = (value as { windows?: unknown } | null | undefined)?.windows
   if (!Array.isArray(windows)) return ''
@@ -166,11 +168,13 @@ export function windowWords(value: unknown): string {
   return `${windows.length} window${windows.length === 1 ? '' : 's'}: ${named}${more}`
 }
 
-/** What the page says of itself (`{ visibility, focused }`: document.visibilityState and document.hasFocus()) in words: `page visible, focused`; '' for an answer of another shape. */
+/** What the page says of itself (`{ visibility }`: document.visibilityState) in words: `page visible`; '' for an answer of another shape. Its focus is not
+ *  worded: Playwright turns focus emulation on for every page it drives (Emulation.setFocusEmulationEnabled), so document.hasFocus() reads true
+ *  whatever the window's focus is and says nothing. A page that is not `visible` (hidden, or occluded) can name a candidate. */
 export function pageWords(value: unknown): string {
-  const page = value as { visibility?: unknown; focused?: unknown } | null | undefined
-  if (typeof page?.visibility !== 'string' || typeof page.focused !== 'boolean') return ''
-  return `page ${page.visibility}, ${page.focused ? 'focused' : 'not focused'}`
+  const page = value as { visibility?: unknown } | null | undefined
+  if (typeof page?.visibility !== 'string') return ''
+  return `page ${page.visibility}`
 }
 
 /** How many processes the summary names; the rest are counted. */
