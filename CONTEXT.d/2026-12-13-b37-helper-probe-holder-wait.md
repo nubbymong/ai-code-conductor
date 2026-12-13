@@ -128,19 +128,19 @@ longer.
   its start or its file write), with a stall of the waiting `hold --detach` process or of
   the whole runner (state 4 above), and equally with a rare holder hang; none is proven.
 - What a user sees if it happens (the manager.ts line numbers here and in Round 2 are at
-  the tip of round 3; helper-pty.ts and the remote scripts are untouched by this lane):
+  the tip of round 4; helper-pty.ts and the remote scripts are untouched by this lane):
   the same `hold --detach` is how the app starts every
   session's holder, under the same 15 s DETACH_WAIT of the helper itself: the local start
-  (src/main/session-helper/manager.ts:2269, with its own 20 s HOLD_TIMEOUT_MS at :665),
+  (src/main/session-helper/manager.ts:2321, with its own 20 s HOLD_TIMEOUT_MS at :670),
   the remote Unix start (src/main/remote-helper/scripts.ts:939, :940, :961) and the remote
   Windows start (src/main/remote-helper/scripts-windows.ts:1091, and :1130 for the
   anchor). For the LOCAL start a failed `hold --detach` does not fail the start: its throw
-  (manager.ts:2285) is caught in HelperPty.runLaunch (helper-pty.ts:822-825), and fallBack
+  (manager.ts:2343) is caught in HelperPty.runLaunch (helper-pty.ts:822-825), and fallBack
   (helper-pty.ts:1815) starts the terminal the usual way, without a holder, through
-  driver.direct() (:1835). A tab (notHeldNote, set at manager.ts:1478 and :1588) waits the
+  driver.direct() (:1835). A tab (notHeldNote, set at manager.ts:1523 and :1633) waits the
   15 s, then runs and shows one not-held line before its program's output
   (helper-pty.ts:1845); an app's own run (ctx.run, no notHeldNote) starts the same way and
-  shows no line. Only a kept-session take-over (manager.ts:1658, startsNothing) starts
+  shows no line. Only a kept-session take-over (manager.ts:1703, startsNothing) starts
   nothing. Either way the session has no holder, so a later crash recovery has nothing to
   reattach to; that is why the open evidence below matters for the owner's "it should be
   able to recover". The reason goes to the log line fallBack writes; the tab's line stays
@@ -166,9 +166,9 @@ Two changes, both to what a failed `hold --detach` REPORTS, none to what it does
   `firstLine`) now takes the first line that is not the note, matched by the note's fixed
   words and never by position, and falls back to the first line when the note is all there
   is (round 3 replaced that fallback, see below). It replaces `firstLine` at the throw of
-  the local hold (manager.ts:2285). The two
-  `list` throws (:2498, :3584) are not hit by the note (only `hold --detach` prints it)
-  and keep `firstLine`; so does the success path's log of the note (:2289). Test first,
+  the local hold (manager.ts:2343). The two
+  `list` throws (:2594, :3680) are not hit by the note (only `hold --detach` prints it)
+  and keep `firstLine`; so does the success path's log of the note (:2347). Test first,
   red: a failed start in a job gave the note in the log line (5 red, 158 green in
   session-helper-manager.test.ts); a mutant that reads the first line again, and one that
   skips the first line by position, go red; the tab's not-held line reads the same bare
@@ -205,7 +205,7 @@ One bullet per item, each with what changed.
 
 - The job note is never the reason (item 2). Round 2's `holdFailureReason` gave the note as
   the reason when it was the only line of standard error. That is exactly what the app's
-  own wait leaves: `HOLD_TIMEOUT_MS` is 20 s (manager.ts:665, now exported for the test),
+  own wait leaves: `HOLD_TIMEOUT_MS` is 20 s (manager.ts:670 at the tip of round 4, now exported for the test),
   the helper's own wait is 15 s plus the start, and when a start runs past the app's 20 s,
   execFile kills `hold --detach` with no exit code and standard error holding the note
   alone (the note is printed before the wait, the helper's failure line only at its end).
@@ -215,7 +215,7 @@ One bullet per item, each with what changed.
   number is HOLD_TIMEOUT_MS / 1000); else `the helper exited with N`. The throw's own
   `|| the helper exited with` moved inside. A caveat: no exit code is also what a helper
   that could not be started at all leaves (a spawn error), and it reads the same, since
-  the exec result carries no flag for a timeout. Tests (red first against round 2's
+  the exec result carries no flag for a timeout (round 4 separates them: item 3 below). Tests (red first against round 2's
   fallback: 3 red of 165; green with the not-held-line file: 174 of 174): the function's
   three outcomes, and a start through the fake helper whose `hold` ends with no exit code
   and the note alone (the log line names the wait, not the note). Five mutants, each red
@@ -230,7 +230,8 @@ One bullet per item, each with what changed.
   `hold --detach` never reaches. The start then fell back to the usual way with a holder of
   that session still running, until its away clock (120 s, store.rs:36) or the next start's
   "left" clean-up. Now `hold()` (manager.ts), when `hold --detach` ended with no exit code,
-  ends the holder whose record appeared for the session, the way the "left" clean-up does
+  ends the holder whose record appeared for the session (round 4: only after the app's own
+  wait, and only a holder that start could have started: items 1 and 3 below), the way the "left" clean-up does
   (`endStoredHolder`, now shared by both; the old path logs the same words). What a user
   sees: nothing new. The tab starts the usual way after the same wait, with its not-held
   line as before, and no holder of that session stays behind, so a later crash recovery or
@@ -264,6 +265,70 @@ One bullet per item, each with what changed.
 
 ### Round 4: what the recheck of round 3 left
 
+One bullet per item, each with what changed. The manager.ts line numbers in this section
+are at the tip of round 4.
+
+- Only a holder this start could have started (item 1, MAJOR; a regression of round 3
+  item 5). The sweep reads the store by session id, because a killed `hold --detach`
+  printed no record, so by itself it could not tell its own holder from another start's.
+  A plain or partner terminal's Restart while that exec is still out starts the same id
+  again: the next start waits at most ENDING_WAIT_MS (5 s, manager.ts:675; the wait at
+  :2294) for the first to end, then runs its clean-up and its own hold. When the first
+  exec then timed out at 20 s, the round 3 sweep ended the next start's holder, or the
+  late holder its hold found running (exit 3) and it connected to: the restarted tab lost
+  its session (it fell back unheld, or was ended), and with it its crash recovery. It
+  also tried again a left holder the clean-up before the start could not end, and logged
+  that as "the holder the timed-out start left running", which was untrue. Now each start
+  sets a mark for its id just before its exec (`holdStarts`), and a later start of the
+  id replaces it; `endTimedOutHolder` (manager.ts:2566, called at :2336) sweeps only
+  while the start still holds its mark, and never the holder the clean-up before the
+  start found (`endStoredHolder`, :2538, now answers that record; compared by process,
+  endpoint and nonce). Each skip is logged in its own words: `the holder the store has
+  for it after the timed-out start is not ended: a later start of this terminal began
+  meanwhile, and it is that start's`, or `...: it is the one the clean-up before that
+  start found, not one that start started`. A later start still before its own exec (in
+  its 5 s wait, or in its clean-up) has started no holder yet, so the sweep may still end
+  what the store has then: this start's own, or a left one. Agent sessions were not
+  exposed (clearAgent waits for an earlier end with no cap); the mark changes nothing for
+  them. Tests through the fake helper, red first (3 red of 179 before the fix; green with
+  the not-held-line file: 189 of 189): the next start's own holder, up while the first
+  exec was out, is not asked to end, its record stays and its tab stays held; the late
+  holder the next start connected to is not asked to end; the left holder the clean-up
+  could not reach is tried once, not twice, and not called the timed-out start's. Two
+  more guard the guards (green before the fix, by design): a start of another session
+  during the exec does not stop the sweep of the start's own holder; a left holder the
+  clean-up ended does not spare the start's own. Mutants, each red: no same-id guard (2);
+  the mark under one key for every id, the guard on the wrong id (1); no left guard (1);
+  the left guard by session alone (1); round 3's sweep (3). The two round 3 sweep tests
+  stay green.
+- The app's own wait, from Node's mark (item 3). No exit code was read as the app's wait
+  whatever the cause, and the sweep ran on it; a spawn error (ENOENT, EACCES) and a stop
+  for printing past maxBuffer leave no exit code too, after no wait. `execResultOf`
+  (manager.ts:871) now reads execHelper's end: Node's execFile marks its own timeout with
+  `killed` and the kill signal (execHelper now names that signal, SIGTERM, its default),
+  and only that sets `timedOut`; otherwise `failure` carries the error's code, or the
+  signal another program sent. `holdFailureReason` (:920) gives the wait only when
+  `timedOut` is set; else the exit code; else `the helper could not be run (ENOENT)`,
+  `the app stopped the helper: it printed more than the app reads
+  (ERR_CHILD_PROCESS_STDIO_MAXBUFFER)`, `the helper was ended by SIGKILL`, or `the
+  helper ended with no exit code`. The sweep runs only when `timedOut` is set. Tests, red
+  first (8 red of 175; green with the not-held-line file: 184 of 184): `execResultOf` on
+  errors shaped as Node gives them (timeout, spawn error, maxBuffer, signal, exit code);
+  the words per case; a start through the fake helper that gives ENOENT, and one that
+  gives ERR_CHILD_PROCESS_STDIO_MAXBUFFER, each after its holder came up (the fake's
+  `holdStopped`, a stand-in: such starts leave no holder in fact): logged in its own
+  words, and that holder is not asked to end. Mutants, each red: the sweep on no exit
+  code (2); no timeout mark (1); the wait for every missing code (3); maxBuffer worded as
+  not run (2). The marks on each system are checked by a new CI-only test
+  (tests/unit/main/session-helper-exec-marks.test.ts, host quarantined because it starts
+  real node processes; execHelper is exported for it): a real timeout gives `timedOut`,
+  a file that is not there ENOENT, 5 MiB of output ERR_CHILD_PROCESS_STDIO_MAXBUFFER, and
+  an exit code itself. Its result is CI's to show (not run on this PC).
+- Line numbers (item 4): main.rs:459 at base for the note, and :511 to :518 at the tip
+  (:491 to :498 at base) for the "exited before it was ready" arm.
+- The outcome paragraph (item 2) now says what rounds 3 and 4 change in what the app does.
+- The fake's type (item 5): `holdFails` takes `code: number | null` (and `timedOut`,
+  `failure`), as its no-exit-code test uses it.
 - The remote starts (item 6; pre-existing; traced, nothing changed). Both remote starts
   run `hold --detach` through ssh under the app's own exec limit, EXEC_TIMEOUT_MS 60 s
   (src/main/remote-helper/ssh-exec.ts:462, its timer at :764; `holdExec` gives no other,
@@ -285,8 +350,9 @@ One bullet per item, each with what changed.
   store::DEFAULT_AWAY_SECS 120, helper/src/store.rs:36). A Restart within those 120 s
   meets it in its own hold, which answers 3: the start lists it and ends it before it
   holds again (session.ts:2255 to :2272; an until-ended one with nothing launched,
-  `child` 'waiting', is ended, never attached). That is already the order item 1 gives
-  the local sweep: only the next start of the id ends what an earlier start of it left.
+  `child` 'waiting', is ended, never attached). That is item 1's rule for the local
+  sweep too: once a later start of the id has begun, that start deals with what an
+  earlier start of it left.
   A sweep from the timed-out remote start itself would take two more execs (list, then
   end) over the link that had just not answered for 60 s. So no remote file changed,
   and remote_helper_e2e was not dispatched.
@@ -348,17 +414,23 @@ closed):
   another process's id; both are readable to the same user in the same store folder.
 - src/main/session-helper/manager.ts: which line of a failed `hold --detach`'s standard
   error is the reason (the note is never it, even when it is all there is: with no exit
-  code the reason is the app's own wait). The `hold` argv is untouched. The reason
+  code the reason is the app's own wait when Node marked its timeout, else its cause).
+  The `hold` argv is untouched. The reason
   reaches the log, and the tab's not-held line only if it is plain words (notHeldLine), as
-  before. And, new in round 3, when `hold --detach` ended with no exit code, the record
-  the store has under the session id just started is ended through `endRecord`
-  (`endStoredHolder`, the same call and the same connection checks the "left" holder's end
-  already uses, now shared by both). No new input and no new kind of call; what it adds is
+  before. And, new in round 3 and narrowed in round 4, when the app's own wait ended
+  `hold --detach` (Node's mark of its timeout, `execResultOf`), the record the store has
+  under the session id just started is ended through `endRecord`, only while no later
+  start of that id began its own `hold --detach` and never the record the clean-up before
+  the start found (`endTimedOutHolder`: the same call and the same connection checks the
+  "left" holder's end in `endStoredHolder` uses). No new input and no new kind of call; what it adds is
   one more time that call is made, on a record in the user-only store folder that
   `readStoreRecords` reads strictly. A record another process of the same user wrote
-  there would be ended as the "left" path would end it.
+  there would be ended as the "left" path would end it. Round 4 also names execFile's
+  killSignal (SIGTERM, the default it already used) and reads the marks of its error;
+  execHelper is exported for a test. No new input, and no command or argv changed.
 
-The test files carry no security surface.
+The test files carry no security surface (the new CI-only test starts node itself, with
+nothing of the app's).
 
 ### Open
 
@@ -401,9 +473,17 @@ The test files carry no security surface.
   slower than the app's 20 s writes its record after the store was read and is not ended
   by it; it ends by its away clock (120 s) or at the next start's "left" clean-up, as before
   this round. Nothing waits longer to catch it.
-- A start that left no exit code reads `the helper did not answer within the app's wait of
-  20 seconds`, and so does a helper that could not be started at all (a spawn error also
-  leaves no exit code): the exec result has no flag for a timeout. Not separated here.
+- No exit code for another reason than the app's own wait is now worded by its cause and
+  sweeps nothing (round 4, item 3). That includes a `hold --detach` another program
+  ended with a signal after its holder came up: that holder ends by its away clock or at
+  the next start's clean-up, as before round 3. Only the app's own wait is swept.
+- The sweep and a later start's clean-up can meet on one holder: when a later start of
+  the id is in its clean-up at the moment the first exec times out, both end the same
+  holder (a holder answers every connection that asked for its end: serve.rs `enders`,
+  :2000 and :2060). If the later start's end comes first, the
+  sweep's end can fail and its log says that holder did not answer, though it was ended.
+  It needs the first start's holder to have written its record and that start's exec to
+  return within the few milliseconds of the other's end; log words only, nothing more.
 - The ticket this lane routed in round 1 (the app keeping only the first line of standard
   error) is done in round 2 and needs no follow-up for `hold --detach`; the `list` and
   selftest reads of `firstLine` were not hit by it.
