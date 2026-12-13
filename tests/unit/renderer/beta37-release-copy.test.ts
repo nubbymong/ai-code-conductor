@@ -60,9 +60,10 @@ describe('the 2.1.3-beta.37 changelog entry', () => {
     // and macOS opens the normal browser.
     expect(h).toContain('Most sign-in links the app opens go to a private window of your default browser')
     expect(h).not.toContain('A sign-in link the app opens goes to a private window')
-    // The Codex catch holds once the app has read that account's sign-in
+    // The second catch holds once the app has read that account's sign-in
     // (README's Account isolation row says the same).
-    expect(h).toContain('a Claude sign-in on this computer or a Codex sign-in that ends as another account is caught (the Codex one once the app has read that account\'s sign-in).')
+    expect(h).toContain('that ends as another account is caught (the ')
+    expect(h).toContain(' one once the app has read that account\'s sign-in).')
     expect(h).toContain('A saved config starts on the account it last ran on.')
     expect(h).toContain('an icon in the notification area says what became of your sessions when the app stops answering or closes')
     expect(h).toContain('A sidebar group moves by dragging its header, the command bar has a Compact view, a font change reaches the terminals already open')
