@@ -588,6 +588,35 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   and removes copies in running containers, the device record with its pins
   and the device's saved secrets, any copy under an older key included. An
   unreachable host is marked removed, with the command to clean it by hand.
+- **The update flow's machines page** (2.1.3-beta.38, the upgrade migration,
+  as built). Consent is asked in a second place: once per computer, straight
+  after the notes, a page offers every machine an old SSH config reaches. Its
+  rows reach no machine. A row's Install is a press, never a prompt: it runs
+  the Add panel's own PREPARE for one of that machine's configs, then shows
+  the Add panel's consent (its words and details unchanged), and only that
+  consent's Install runs the Add panel's own ADD; the other system's answer
+  asks again. Install all asks each consent in turn, never two at once, and
+  never adds on one answer. No password is typed on the page: a saved one
+  signs in through the askpass as for Add, and a key's passphrase is asked
+  in the sign-in dialog, which opens over the onboarding pages.
+  The page's two channels (`upgrade:move:plan`, `upgrade:move:answer`) answer
+  the app window only, their request schema-checked; they add no machine of
+  their own. Its mark (`upgrade-move.json`, beside the machines file) holds
+  the version, the time, whether it asked and the targets by `user@host:port`;
+  no password, key or command. Nothing an older build saved is rewritten,
+  but for End: a session it ended leaves the saved registry of left-running
+  sessions (the renderer saves session-state.json again without that entry),
+  as the Machines page's End does.
+- **End on that page** ends a session an older build left under tmux without
+  the old session code: on the user's press, for an entry whose saved
+  destination still matches its config, it runs over the app's own ssh the
+  clean-up the old code ran (the tmux session by its sanitised id, its
+  files; in a container `sudo -n` only). It signs in as Add does: the press
+  is the user's own (a key's passphrase is asked in the sign-in dialog), and
+  a config that keeps a password signs in with it through the askpass, read
+  from the credential store at the ssh, never typed or on a command line.
+  It reads no sudo password: where sudo would ask, the page shows the
+  command to run on the machine.
 
 ### 3.10 Supply chain of the Rust build
 

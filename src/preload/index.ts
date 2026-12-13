@@ -1063,6 +1063,11 @@ export interface ElectronAPI {
       rename: (did: string, name: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
     }
   }
+  /** 2.1.3-beta.38 (the upgrade migration): the update flow's machines page; machines are added by machines.remote.prepare/add. */
+  upgradeMove: {
+    plan: () => Promise<import('../shared/upgrade/move-types').UpgradeMovePlan>
+    answer: (req: import('../shared/upgrade/move-types').UpgradeMoveRequest) => Promise<import('../shared/upgrade/move-types').UpgradeMoveResult>
+  }
   cli: {
     check: () => Promise<boolean>
     path: () => Promise<string | null>
@@ -1757,6 +1762,10 @@ const electronAPI: ElectronAPI = {
       rename: (did: string, name: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_RENAME, did, name),
     },
+  },
+  upgradeMove: {
+    plan: () => ipcRenderer.invoke(IPC.UPGRADE_MOVE_PLAN),
+    answer: (req: import('../shared/upgrade/move-types').UpgradeMoveRequest) => ipcRenderer.invoke(IPC.UPGRADE_MOVE_ANSWER, req),
   },
   cli: {
     check: () => ipcRenderer.invoke(IPC.CLI_CHECK),

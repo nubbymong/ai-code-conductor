@@ -124,9 +124,9 @@ export const REMOTE_ROUTE_REASONS = Object.freeze({
   windowsCmdPercent: { class: 'notYet', lift: 'WINPC: a cmd.exe command with % expanded as typed' },
   postCommandOpens: { class: 'notYet', lift: 'OPENS: the CLI started inside the shell its post-connect command opens' },
   password: { class: 'notYet', lift: 'ASKP: a password sign-in where the app\'s own askpass cannot run (an ssh older than 8.4, a folder name the Windows ssh cannot start)' },
-  sessionUnderTmux: { class: 'notYet', lift: 'MIG38: a left-running tmux session ended without the old code; until then it moves when its session ends' },
-  restoredUnmarked: { class: 'notYet', lift: 'MIG38: a left-running tmux session ended without the old code; until then it moves when its session ends' },
-  configUnderTmux: { class: 'notYet', lift: 'MIG38: a left-running tmux session ended without the old code; until then it moves when its session ends' },
+  sessionUnderTmux: { class: 'notYet', lift: 'DEL39: the old session code deleted; until then the update flow\'s machines page ends a left-running tmux session (End), and it moves when its session ends' },
+  restoredUnmarked: { class: 'notYet', lift: 'DEL39: the old session code deleted; until then the update flow\'s machines page ends a left-running tmux session (End), and it moves when its session ends' },
+  configUnderTmux: { class: 'notYet', lift: 'DEL39: the old session code deleted; until then the update flow\'s machines page ends a left-running tmux session (End), and it moves when its session ends' },
 } as const satisfies Record<string, RemoteRouteReasonRow>)
 
 /** A reason a remote tab's route gives (REMOTE_ROUTE_REASONS' keys). */

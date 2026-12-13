@@ -128,7 +128,8 @@ export interface LaunchProbe {
 
 // Pre-seed a clean, setup-complete CONFIG so the first-run boot gates
 // (pickBootGate priority chain in src/renderer/utils/bootGates.ts) don't block.
-function seedCleanConfig(dataDir: string): void {
+// Exported for a spec that seeds an older build's data on top (upgrade-migration.spec.ts).
+export function seedCleanConfig(dataDir: string): void {
   const resources = path.join(dataDir, 'resources')
   // Resources subdirs the app expects (mirrors setResourcesDirectory()).
   for (const sub of ['CONFIG', 'insights', 'screenshots', 'skills', 'scripts', 'status']) {

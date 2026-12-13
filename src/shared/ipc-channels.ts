@@ -281,6 +281,9 @@ export const IPC = {
   MACHINES_REMOTE_STATE: 'machines:remote:state',      // -> RemoteMachinesState
   MACHINES_REMOTE_PREPARE: 'machines:remote:prepare',  // (configId: string) -> RemoteConsent; nothing is sent
   MACHINES_REMOTE_ADD: 'machines:remote:add',          // (token: string) -> RemoteActionResult
+  // 2.1.3-beta.38 (the upgrade migration): the update flow's machines page, asked once per computer.
+  UPGRADE_MOVE_PLAN: 'upgrade:move:plan',              // -> UpgradeMovePlan; not due when it cannot be read
+  UPGRADE_MOVE_ANSWER: 'upgrade:move:answer',          // (UpgradeMoveRequest) -> UpgradeMoveResult
   MACHINES_REMOTE_CHECK: 'machines:remote:check',      // (did: string) -> RemoteActionResult
   MACHINES_REMOTE_REMOVE: 'machines:remote:remove',    // (did: string) -> RemoteActionResult
   // 2.1.3-beta.34 (lane MB): the Memory page's reading of one machine, through its session helper's

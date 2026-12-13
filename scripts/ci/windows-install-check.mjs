@@ -60,6 +60,11 @@
 // new installer are the same file, the new build over itself stands in for a
 // later build (none exists when this one is made), and the line says so. A
 // session kept across the update is not held by this job; its reading says so.
+// With --seed <folder> (2.1.3-beta.38, the upgrade migration), the old app is
+// started once on a data folder seeded from that folder, then the updated app
+// on the SAME folder (not a fresh one): its counts line of the old configs is
+// read and the saved configs, tabs and left-running sessions must all still
+// be there. The update's Machines page is not driven there; its line says so.
 //
 // Exit 0: every check passed. Exit 1: one failed; each failure is printed.
 // Exit 2: the arguments are not ones it takes.
@@ -82,6 +87,9 @@ export const ARCHS = Object.freeze(['x64', 'arm64'])
 export const SCOPES = Object.freeze(['per-user', 'per-machine'])
 /** The folder under dist/ electron-builder packs each app of the one installer from. */
 export const APP_DIRS = Object.freeze({ x64: 'win-unpacked', arm64: 'win-arm64-unpacked' })
+/** 2.1.3-beta.38 (the upgrade migration): the published 2.1.2 and 2.1.3-beta.37 installers the seeded update entries start from, by their pinned SHA-256. */
+export const STABLE212 = Object.freeze({ version: '2.1.2', file: 'AI-Code-Conductor-2.1.2.exe', sha256: 'bde4e97c9282891ddae3d1070bcc0d6950207c6858c9d242ff14b9f68c2e2049' })
+export const BETA37 = Object.freeze({ version: '2.1.3-beta.37', file: 'AI-Code-Conductor-2.1.3-beta.37.exe', sha256: '4ee37924f32d3faf94099a560baa2a4b694581f96adbc6bdf85269393d51b633' })
 /** The last build before the two-architecture installer (2.1.3-beta.29): its installer's name, size and SHA-256 (fact F23's baseline). */
 export const BETA29 = Object.freeze({ version: '2.1.3-beta.29', file: 'AI-Code-Conductor-2.1.3-beta.29.exe', bytes: 197430704, sha256: '9a429b84d3862c1e395378dcdc79d4354aba424affaefb0d2639cb788f4c6df5' })
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'latin1')
@@ -91,7 +99,7 @@ export const ENV_KEEP = Object.freeze(['SystemRoot', 'SystemDrive', 'windir', 'C
 const USAGE = [
   'usage: node scripts/ci/windows-install-check.mjs files --dist <dist> --out <json>',
   '       node scripts/ci/windows-install-check.mjs install --installer <exe> --arch x64|arm64 --scope per-user|per-machine --files <json>',
-  '       node scripts/ci/windows-install-check.mjs update --from <old.exe> --from-sha256 <hex> --to <new.exe> --before x64|arm64 --arch x64|arm64 --files <json>',
+  '       node scripts/ci/windows-install-check.mjs update --from <old.exe> --from-sha256 <hex> --to <new.exe> --before x64|arm64 --arch x64|arm64 --files <json> [--seed <folder>]',
 ].join('\n')
 
 /** The arguments of one command; `{ problem }` for any it does not take. */
@@ -100,7 +108,7 @@ export function parseArgs(argv) {
   const takes = {
     files: { values: ['dist', 'out'], flags: [] },
     install: { values: ['installer', 'arch', 'scope', 'files'], flags: [] },
-    update: { values: ['from', 'from-sha256', 'to', 'before', 'arch', 'files'], flags: [] },
+    update: { values: ['from', 'from-sha256', 'to', 'before', 'arch', 'files'], flags: [], optional: ['seed'] },
   }[command]
   if (!takes) return { problem: `the command is files, install or update, not ${JSON.stringify(command ?? null)}` }
   const out = { command }
@@ -112,7 +120,7 @@ export function parseArgs(argv) {
       out[key] = true
       continue
     }
-    if (!key || !takes.values.includes(key)) return { problem: `${command} takes no argument ${JSON.stringify(a)}` }
+    if (!key || !(takes.values.includes(key) || (takes.optional ?? []).includes(key))) return { problem: `${command} takes no argument ${JSON.stringify(a)}` }
     if (key in out) return { problem: `${a} is given more than once` }
     const v = rest[++i]
     if (v === undefined || v.startsWith('--')) return { problem: `${a} needs a value` }
@@ -154,6 +162,70 @@ export function folderOfUninstallString(s) {
 /** The installed files' machine-type check: the package's rules, with the NSIS uninstaller x86. */
 export function installedMachineProblems(installDir, arch, opts = {}) {
   return packageMachineProblems(installDir, arch, { x86Files: [ELEVATE, UNINSTALLER], ...opts })
+}
+
+/** 2.1.3-beta.38 (the upgrade migration): a seed folder's config files, read where the app keeps them (resources/CONFIG). */
+export const SEED_CONFIG_FILES = Object.freeze(['app-meta.json', 'configs.json', 'session-state.json', 'settings.json'])
+/** The machines file, in the data root beside the mark (session-helper/install.ts instanceRecordPath). */
+export const SEED_MACHINES_FILE = 'remote-machines.json'
+
+/** Where each file of the seed folder `seed` goes in the data folder `data`, by name; a file of no other name is not copied. */
+export function seedCopies(seed, data) {
+  const out = []
+  for (const name of readdirSync(seed).sort()) {
+    if (SEED_CONFIG_FILES.includes(name)) out.push({ from: join(seed, name), to: win32.join(data, 'resources', 'CONFIG', name) })
+    else if (name === SEED_MACHINES_FILE) out.push({ from: join(seed, name), to: win32.join(data, name) })
+  }
+  return out
+}
+
+/** A JSON file's value, or null when it is not there or does not parse. */
+function readJsonOrNull(file) {
+  try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return null }
+}
+
+/** The ids of the entries of `list` that name one under `key`, sorted. */
+const idsOf = (list, key) => (Array.isArray(list) ? list : []).map((e) => (e && typeof e === 'object' ? e[key] : undefined)).filter((v) => typeof v === 'string' && v.length > 0).sort()
+
+/** What a data folder holds, by id: its saved configs, its saved tabs and its left-running sessions. */
+export function inventoryOf(data) {
+  const config = join(data, 'resources', 'CONFIG')
+  const state = readJsonOrNull(join(config, 'session-state.json'))
+  return {
+    configs: idsOf(readJsonOrNull(join(config, 'configs.json')), 'id'),
+    tabs: idsOf(state?.sessions, 'id'),
+    leftRunning: idsOf(state?.detachedRemotes, 'sessionId'),
+  }
+}
+
+/** An inventory by count (the log names no id). */
+const sizesOf = (inv) => ({ configs: inv.configs.length, tabs: inv.tabs.length, leftRunning: inv.leftRunning.length })
+
+/** Each kind of entry the update dropped (one there before and not after). */
+export function inventoryProblems(before, after) {
+  const problems = []
+  for (const [key, what] of [['configs', 'saved configs'], ['tabs', 'saved tabs'], ['leftRunning', 'left-running sessions']]) {
+    const gone = before[key].filter((id) => !after[key].includes(id))
+    if (gone.length > 0) problems.push(`the update dropped ${what}: ${gone.join(', ')}`)
+  }
+  return problems
+}
+
+/** The app's counts line of the old configs (src/main/upgrade/move-record.ts moveCountsLine), from its log text, or null. */
+export const COUNTS_LINE_START = '[upgrade] old configs:'
+export function countsLineOf(text) {
+  for (const l of String(text ?? '').split(/\r?\n/)) {
+    const at = l.indexOf(COUNTS_LINE_START)
+    if (at >= 0) return l.slice(at).trim()
+  }
+  return null
+}
+
+/** The counts line is there, and names no host, user or address (it counts, it never lists). */
+export function countsLineProblems(line) {
+  if (line === null) return [`the updated app wrote no counts line (${COUNTS_LINE_START}) to its log`]
+  if (/@|\d+\.\d+\.\d+\.\d+|[a-z0-9-]+\.[a-z]{2,}/i.test(line)) return [`the counts line names a host, a user or an address: ${line}`]
+  return []
 }
 
 /** Whether `p` is a full Windows path (a drive and a backslash): a root this check never guesses at. */
@@ -480,8 +552,13 @@ function checkProbe(installDir, arch, log) {
 }
 
 /** Check 6: the app starts, says its version and architecture, and opens its log database. */
-async function checkAppStarts(installDir, arch, version, log) {
-  const data = mkdtempSync(join(tmpdir(), 'aicc-install-data-'))
+/**
+ * `seeded` (2.1.3-beta.38, the upgrade migration): the app starts on that
+ * data folder instead of a fresh one, which is kept, and once it is up its
+ * counts line of the old configs is read from its log (`seeded.counts`).
+ */
+async function checkAppStarts(installDir, arch, version, log, seeded = null) {
+  const data = seeded ? seeded.data : mkdtempSync(join(tmpdir(), 'aicc-install-data-'))
   const appLog = join(data, 'debug', 'app.log')
   const db = join(data, 'transcripts.db')
   const want = bootLine(version, arch)
@@ -495,6 +572,13 @@ async function checkAppStarts(installDir, arch, version, log) {
     await new Promise((r) => setTimeout(r, 2000))
     if (!line && existsSync(appLog)) line = readFileSync(appLog, 'utf8').split(/\r?\n/).find((l) => l.includes(want)) ?? null
     if (!dbOk && existsSync(db)) { try { dbOk = isSqliteHeader(readFileSync(db).subarray(0, 16)) } catch { dbOk = false } }
+  }
+  if (seeded && line && exited === null) {
+    while (Date.now() - started < 270_000 && exited === null && seeded.counts === null) {
+      await new Promise((r) => setTimeout(r, 2000))
+      try { seeded.counts = countsLineOf(readFileSync(appLog, 'utf8')) } catch { seeded.counts = null }
+    }
+    log(`app: the counts line: ${seeded.counts ?? 'none'}`)
   }
   const seconds = Math.round((Date.now() - started) / 1000)
   log(`app: ${line ? `app.log says: ${line.trim()}` : `no line "${want}" in ${appLog}`} (after ${seconds} s)`)
@@ -513,7 +597,34 @@ async function checkAppStarts(installDir, arch, version, log) {
     log(`app: stopping ${p} (${pid}), left after the app`)
     stopTree(pid)
   }
-  rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 })
+  if (!seeded) rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 })
+  return problems
+}
+
+/**
+ * 2.1.3-beta.38 (the upgrade migration): the old install started once on
+ * the seeded data folder `data`, as its user would have run it before
+ * updating, then stopped. It writes what it writes; nothing is judged but
+ * that it started and did not exit by itself.
+ */
+async function startOld(installDir, data, version, log) {
+  const appLog = join(data, 'debug', 'app.log')
+  const child = spawn(join(installDir, APP_EXE), [], { stdio: 'ignore', windowsHide: false, env: cleanEnv(process.env, { CCC_E2E_DATA_DIR: data }) })
+  let exited = null
+  child.on('exit', (code) => { exited = code })
+  const started = Date.now()
+  while (Date.now() - started < 120_000 && exited === null && !(Date.now() - started > 30_000 && existsSync(appLog))) {
+    await new Promise((r) => setTimeout(r, 2000))
+  }
+  const seconds = Math.round((Date.now() - started) / 1000)
+  log(`old app: ${version} started on the seeded data folder; ${existsSync(appLog) ? 'its app.log is there' : 'no app.log'} after ${seconds} s`)
+  const problems = exited !== null ? [`the old app (${version}) exited ${exited} within ${seconds} s on the seeded data folder`] : []
+  if (exited === null) stopTree(child.pid)
+  await new Promise((r) => setTimeout(r, 3000))
+  for (const [pid, p] of processesUnder(installDir)) {
+    log(`old app: stopping ${p} (${pid}), left after the app`)
+    stopTree(pid)
+  }
   return problems
 }
 
@@ -570,8 +681,22 @@ async function install({ installer, arch, scope, files: listFile }, root, log) {
   return problems
 }
 
+/** 2.1.3-beta.38 (the upgrade migration): what a seeded entry does not show. */
+export const MACHINES_PAGE_NOT_SHOWN = 'machines page: NOT SHOWN. The updated app is started on the seeded folder and its counts line read; the page is not driven here.'
+
+/** The settings line: whether the update left the file planted in the app's
+ *  default data folder as it was. The updated app starts on a data folder of
+ *  its own (a fresh one, or the seeded one when `seeded`), so whether it
+ *  reads that file is not shown either way. */
+export function settingsLine(file, same, exists, seeded) {
+  const start = seeded
+    ? 'the updated app starts on the seeded data folder below, not on this file\'s'
+    : 'the updated app starts on a fresh data folder below'
+  return `settings: ${file} ${same ? `is still there, unchanged by the update (${start}, so whether it reads this file is not shown)` : exists ? 'was CHANGED by the update' : 'is GONE after the update'}`
+}
+
 /** One install over the one before: the record, the package's files, the architecture of every file, the settings, the start. */
-async function updateOnto(file, arch, listed, planted, log) {
+async function updateOnto(file, arch, listed, planted, log, seeded = null) {
   const version = versionOfInstaller(file)
   const status = runInstaller(file, log)
   if (status !== 0) return [`the installer ${basename(file)} exited ${status}`]
@@ -583,12 +708,13 @@ async function updateOnto(file, arch, listed, planted, log) {
   problems.push(...checkComplete(record.folder, arch, listed, log))
   problems.push(...checkFiles(record.folder, arch, log))
   // Only that the update did not delete or change it: no installer writes
-  // there, and the updated app below starts on a fresh data folder
-  // (CCC_E2E_DATA_DIR), so it never reads this file.
+  // there, and the updated app below starts on a data folder of its own
+  // (CCC_E2E_DATA_DIR: a fresh one, or with --seed the seeded one), so it
+  // never reads this file.
   const same = existsSync(planted.file) && readFileSync(planted.file).equals(planted.bytes)
-  log(`settings: ${planted.file} ${same ? 'is still there, unchanged by the update (the updated app starts on a fresh data folder below, so whether it reads this file is not shown)' : existsSync(planted.file) ? 'was CHANGED by the update' : 'is GONE after the update'}`)
+  log(settingsLine(planted.file, same, existsSync(planted.file), seeded !== null))
   if (!same) problems.push(`the settings file ${planted.file} did not stay as it was`)
-  problems.push(...(await checkAppStarts(record.folder, arch, version, log)))
+  problems.push(...(await checkAppStarts(record.folder, arch, version, log, seeded)))
   return problems
 }
 
@@ -618,7 +744,30 @@ async function update(args, log) {
   log(`settings: planted ${file} (${bytes.length} bytes)`)
   const planted = { file, bytes }
   if (sha256Of(args.to) === sum) log(`later build: ${basename(args.to)} is installed over itself, standing in for a later build (none exists when this one is made)`)
-  problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log)))
+  // 2.1.3-beta.38 (the upgrade migration): a data folder as the old build left it, the old app started on it once,
+  // then the updated app on the SAME folder: its counts line of the old configs, and every config, tab and
+  // left-running session still there.
+  let seeded = null
+  if (args.seed) {
+    const seedDir = resolve(args.seed)
+    if (!existsSync(seedDir)) return [`the seed folder ${args.seed} is not there`]
+    const data = mkdtempSync(join(tmpdir(), 'aicc-update-seed-'))
+    const copies = seedCopies(seedDir, data)
+    for (const c of copies) { mkdirSync(dirname(c.to), { recursive: true }); writeFileSync(c.to, readFileSync(c.from)) }
+    log(`seed: ${args.seed}, ${copies.length} files: ${copies.map((c) => basename(c.from)).join(', ')}`)
+    problems.push(...(await startOld(before.folder, data, versionOfInstaller(from), log)))
+    seeded = { data, before: inventoryOf(data), counts: null }
+    log(`inventory before the update: ${JSON.stringify(sizesOf(seeded.before))}`)
+  }
+  problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log, seeded)))
+  if (seeded) {
+    log(MACHINES_PAGE_NOT_SHOWN)
+    const after = inventoryOf(seeded.data)
+    log(`inventory after the update: ${JSON.stringify(sizesOf(after))}`)
+    problems.push(...inventoryProblems(seeded.before, after))
+    problems.push(...countsLineProblems(seeded.counts))
+    rmSync(seeded.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 })
+  }
   log('kept session: NOT SHOWN. This job holds no session across the update: no terminal is kept by the session helper while the installer runs, so whether one survives is not read here.')
   return problems
 }

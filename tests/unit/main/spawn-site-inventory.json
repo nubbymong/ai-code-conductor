@@ -351,7 +351,7 @@
   "src/main/remote-helper/ssh-exec.ts :: nodeSpawn(file": {
    "count": 1,
    "how": "not-a-process",
-   "reason": "nodeSshRunner's spawn: child_process.spawn handed on as the runner's own spawn, whose calls are the two runner.spawn(runner.sshPath() sites listed beside it; it starts only the file they give."
+   "reason": "nodeSshRunner's spawn: child_process.spawn handed on as the runner's own spawn, whose calls are the two runner.spawn(runner.sshPath() sites listed beside it and the upgrade ender's (src/main/upgrade/end-left-tmux.ts); it starts only the file they give."
   },
   "src/main/remote-helper/ssh-exec.ts :: runner.spawn(runner.sshPath()": {
    "count": 2,
@@ -402,6 +402,11 @@
    "count": 1,
    "how": "app-path",
    "reason": "Electron's utility process running the app's own bundled script (tokenomics-worker.js beside this module)."
+  },
+  "src/main/upgrade/end-left-tmux.ts :: runner.spawn(runner.sshPath()": {
+   "count": 1,
+   "how": "full-path",
+   "reason": "ssh for End on the update flow's machines page, which ends a session an older build left under tmux (2.1.3-beta.38, the upgrade migration): the runner's sshPath(), as for ssh-exec.ts's two sites (sshProgram(): on Windows ssh.exe by the full path found in PATH's fully qualified folders; elsewhere ssh by name). Arguments as a list with no shell, built by ssh-exec.ts execArgv: its fixed options, the askpass options of a saved-password sign-in, a machine's own key file as there, -p, -l, --, the target and one command made from the session id through safeSid (letters, digits, _ and - only) and, in a container, its Runtime as the old clean-up built it (sudo -n only). Run only on the user's End, for an entry whose saved destination matches its config."
   },
   "src/main/vision-browser-owner.ts :: execFileSync(file": {
    "count": 1,

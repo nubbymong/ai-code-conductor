@@ -48,7 +48,9 @@ function Question({ ask, onDone }: { ask: Queued; onDone: () => void }) {
   }, [ask.id, ask.arrivedAt, ask.waitMs, onDone])
   const canSend = value !== '' && problem === null
   return (
-    <DialogOverlay z="z-[70]" dim={0.5} testId="remote-sign-in">
+    // Over the onboarding pages too (.ob-root is z-index 100; the dialogs opened over
+    // them are z-[110]): the update flow's machines page asks a passphrase here (2.1.3-beta.38).
+    <DialogOverlay z="z-[110]" dim={0.5} testId="remote-sign-in">
       <DialogPanel width="w-[440px]" ariaLabel={words.title}>
         <DialogHeader title={words.title} subtitle={ask.machine} />
         <DialogBody>

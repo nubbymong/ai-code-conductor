@@ -321,6 +321,18 @@ are listed.
   for an SSH Persistent tab runs on through it. If the update fails, the tab
   says **Helper update failed**, with **Retry**. Until a tab starts there,
   the machine reads **Needs Check**, and **Check** does the same install.
+- **Your saved SSH configs after an update** (from 2.1.3-beta.38). Once, at
+  the first start after an update from 2.1.2 or an earlier beta, a
+  **Machines** page follows the release notes, listing each machine your
+  saved SSH configs reach, with its configs beside it. Nothing connects to a
+  machine until you press its **Install**, which asks **Install helper on**
+  the machine, with **Details**, as Add a machine does; **Install all** asks
+  for each machine in turn. **Skip** leaves a machine for its tabs' own
+  **Install**. Under **Sessions**, a session an older version left running
+  under tmux has **End**. **Continue** records what you did not answer as
+  skipped, and the page is not shown again on this computer. Nothing an
+  older version saved is rewritten, except that **End** removes the session
+  it ended from the saved list of running sessions.
 - **Accounts on a machine.** An account signs in on a machine from the
   **Accounts** page: open it, and choose **Sign in on** the machine in its
   **Machines** row's menu. The tab that runs the sign-in closes itself once

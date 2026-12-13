@@ -41,6 +41,7 @@ import { shouldShowWhatsNew, seenVersionOf } from './onboarding/whats-new-gate'
 import AccountLaunchGate from './components/AccountLaunchGate'
 import HostSignInNotice from './components/HostSignInNotice'
 import RemoteSignInDialog from './components/RemoteSignInDialog'
+import { useUpgradeMoveStore } from './stores/upgradeMoveStore'
 import { AskAppStatePublisher } from './components/AskAppStatePublisher'
 import LaunchAckConfirm from './components/LaunchAckConfirm'
 import { grantLaunchAcknowledgement } from './stores/launchAckStore'
@@ -601,6 +602,10 @@ export default function App() {
       } else {
         hydrateStores(await prepare(result.data))
       }
+
+      // 2.1.3-beta.38 (the upgrade migration): the update flow's machines page,
+      // read with the config load, before the launch decision fixes the pages.
+      if (!readFailure) await useUpgradeMoveStore.getState().load()
 
       setConfigLoaded(true)
     } catch (err) {
