@@ -5,14 +5,18 @@
  * store, this app's process and the installed app the tray's menu opens (none
  * in a dev run). At a normal quit, once the quit's terminals have ended, it
  * asks that tray to end (`tray --end`); the tray itself declines while agent
- * sessions are held (`AICC-TRAY kept`, helper/src/tray.rs). No tray on macOS
+ * sessions are held (`AICC-TRAY kept`, helper/src/tray.rs). A tray the app's
+ * job did not let leave it says `inside-job` after its pid, and is up all the
+ * same. The tray reads the app's running mark beside the store by the name the
+ * manager writes it, and only its "update" reason as a start that keeps the
+ * held agent sessions (helper/src/tray.rs MARK, next_start). No tray on macOS
  * or Linux, with both settings off, or with no `tray` given: the manager's
  * other tests give none, and run exactly as before.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
-import { join } from 'path'
+import { dirname, join, resolve } from 'path'
 import type { IPty } from 'node-pty'
 
 const ptySpawn = vi.hoisted(() => vi.fn())
@@ -180,6 +184,27 @@ describe('the tray icon starts once the helper is ready on Windows', () => {
     await until(() => none.serviceState().state === 'ready', 'the helper to be ready')
     expect(trayCalls).toHaveLength(0)
     expect(none.shutdown()).toBeNull()
+  })
+
+  it('a tray the app\'s job keeps (`inside-job`) is up all the same: logged in the helper\'s words, and asked to end at the quit', async () => {
+    trayAnswer = (args) => ({ code: 0, stdout: args.includes('--end') ? 'AICC-TRAY end asked\n' : 'AICC-TRAY started 777 inside-job\n', stderr: '' })
+    const m = makeManager()
+    await m.start({ atStartup: true, plain: true })
+    expect(logs).toContain('[session-helper] tray: started 777 inside-job')
+    await m.shutdown()
+    expect(trayCalls.map((c) => c.args.includes('--end'))).toEqual([false, true])
+  })
+
+  it('the tray reads the running mark by the name the manager writes it, beside the store, and "update" as an update writes it', async () => {
+    const mark = /pub const MARK: &str = "([^"]+)";/.exec(readFileSync(resolve(__dirname, '../../../helper/src/tray.rs'), 'utf8'))?.[1]
+    expect(mark).toBe('app-running.json')
+    const m = makeManager()
+    await m.start({ atStartup: true, plain: true })
+    const markPath = join(dirname(listing().store), mark!)
+    expect(existsSync(markPath)).toBe(true)
+    expect(JSON.parse(readFileSync(markPath, 'utf8')).reason).toBeUndefined()
+    m.releaseForUpdate(new Set())
+    expect(JSON.parse(readFileSync(markPath, 'utf8')).reason).toBe('update')
   })
 
   it('a start that fails is logged with the helper\'s own words, and the quit asks no tray to end', async () => {
