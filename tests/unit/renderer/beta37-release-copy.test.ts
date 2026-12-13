@@ -233,9 +233,11 @@ describe('the lines brought up to date', () => {
   it('where a Terminal only SSH tab opens: the tip, and the guide on every system', () => {
     const body = tip('tip.terminal-only-ssh')!.variants.primary.body
     expect(body).toContain('It opens in the config\'s remote folder there, or in your home folder when the config has an **After connecting, run** command')
-    expect(body).toContain('goes through the helper instead, in the config\'s remote folder there (your home folder when that folder is not on the machine)')
+    // 2.1.3-beta.38 (the remote cutover, ADR-046): no remote sessions setting, so the words below are the cutover's.
+    expect(body).toContain('goes through the session helper instead (a preview, with no setting from 2.1.3-beta.38), in the config\'s remote folder there (your home folder when that folder is not on the machine)')
     expect(knowledge).not.toContain('With the remote sessions preview on (Windows; see The Machines page)')
-    expect(knowledge).toContain('With the remote sessions preview on (see The Machines page), a Terminal only tab')
+    expect(knowledge).not.toContain('(Windows; see The Machines page), a Terminal only tab')
+    expect(knowledge).toContain('From 2.1.3-beta.38 (see The Machines page), a Terminal only tab')
   })
 
   it('a throwaway account becomes inactive on its day, with the exceptions: the tip', () => {

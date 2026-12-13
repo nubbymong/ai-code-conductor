@@ -25,6 +25,10 @@
  *   opens may be asked a passphrase, and Retry is the user's press; a tab
  *   with the usual path started soon after a failure takes it with no new
  *   attempt; a sweep running there is waited for, not answered busy;
+ * - 2.1.3-beta.38 (the remote cutover): no tab takes the usual path after a
+ *   failed update (the `usual-path` notice is gone): it says the failure,
+ *   with Retry, and a tab started soon after one starts nothing until its
+ *   Retry; a machine not added starts nothing (no update either);
  * - the second review round: an update that could not reach the machine is
  *   not held (its next connection tries again); a sweep whose records do not
  *   read is a logged rejection, never a throw out of its timer; a machine
@@ -34,7 +38,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { readHelperUpdateNotice, helperUpdateReason, type HelperUpdateNotice } from '../../../src/shared/helper-update'
-import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { forgetRemoteHelperTab, noteRestoredRemoteTabs, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
 import { HelperUpdateWait, UPDATE_FAILED_HOLD_MS, resetHelperUpdates, sweepEarlierSoon, updateFailedLately, updateHelperOnce, type HelperUpdateDeps } from '../../../src/main/remote-helper/helper-update'
 import type { SshSignIn } from '../../../src/main/remote-helper/askpass'
@@ -68,7 +72,7 @@ beforeEach(() => { logs = []; sent = []; resetHelperUpdates() })
 afterEach(() => { resetHelperUpdates(); vi.useRealTimers() })
 
 describe('the route: another helper file there', () => {
-  const input = (machine: RemoteMachineRecord | undefined, over: Partial<Parameters<typeof routeSshTab>[0]> = {}) => ({ platform: 'win32' as const, switchOn: true, ssh: SSH_TAB, shellOnly: false, machine, bundledSha256: () => NEW, ...over })
+  const input = (machine: RemoteMachineRecord | undefined, over: Partial<Parameters<typeof routeSshTab>[0]> = {}) => ({ platform: 'win32' as const, ssh: SSH_TAB, shellOnly: false, machine, bundledSha256: () => NEW, ...over })
 
   it('a tab the helper takes waits for the update (not the usual path, as before #566)', () => {
     expect(routeSshTab(input(BETA31))).toEqual({ via: 'helper', machine: BETA31, kind: 'until-ended', otherHelper: true })
@@ -78,8 +82,10 @@ describe('the route: another helper file there', () => {
     expect(routeSshTab(input(CURRENT))).toEqual({ via: 'helper', machine: CURRENT, kind: 'until-ended' })
   })
 
-  it('a failed update sends an unmarked tab the usual way, saying why with no step for the user', () => {
-    expect(routeSshTab(input(BETA31, { otherHelperFailed: true }))).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+  // 2.1.3-beta.38 (the remote cutover): it sent an unmarked tab the usual way until then.
+  it('a failed update starts an unmarked tab nothing, saying why with Restart (Retry) as its one step', () => {
+    expect(routeSshTab(input(BETA31, { otherHelperFailed: true }))).toEqual({ via: 'nothing', reason: 'oldHelper', why: ROUTE_WHY.oldHelper, step: HELPER_ONLY_STEP.oldHelper })
+    expect(HELPER_ONLY_STEP.oldHelper).toBe('Restart')
     expect(ROUTE_WHY.oldHelper).not.toMatch(/press|Check/)
     // A flag left on a machine that has this build's helper changes nothing.
     expect(routeSshTab(input(CURRENT, { otherHelperFailed: true }))).toEqual({ via: 'helper', machine: CURRENT, kind: 'until-ended' })
@@ -99,23 +105,26 @@ describe('the route: another helper file there', () => {
     expect(routeSshTab(input(rec, MARKED_TAB))).toEqual({ via: 'helper', machine: rec, kind: 'until-ended', otherHelper: true })
     expect(routeSshTab(input(rec, PLAIN))).toMatchObject({ via: 'helper', otherHelper: true })
     expect(routeSshTab(input(rec, { helperOnly: true }))).toMatchObject({ via: 'helper', otherHelper: true })
-    // Its update failing sends an unmarked tab the usual way, as for any machine.
-    expect(routeSshTab(input(rec, { ...PLAIN, otherHelperFailed: true }))).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+    // Its update failing starts an unmarked tab nothing, as for any machine (2.1.3-beta.38: the usual way until then).
+    expect(routeSshTab(input(rec, { ...PLAIN, otherHelperFailed: true }))).toEqual({ via: 'nothing', reason: 'oldHelper', why: ROUTE_WHY.oldHelper, step: HELPER_ONLY_STEP.oldHelper })
   })
 
+  // 2.1.3-beta.38 (the remote cutover): an unmarked tab took the usual path at notChecked until then; it starts nothing now.
   it('any other failed Check still stops at notChecked, and so does an unreachable one with nothing to update', () => {
     const refused = { ...BETA31, check: REFUSED }
-    expect(routeSshTab(input(refused))).toEqual({ via: 'today', why: ROUTE_WHY.notChecked })
-    expect(routeSshTab(input(refused, MARKED_TAB))).toMatchObject({ via: 'nothing', why: ROUTE_WHY.notChecked })
+    const stop = { via: 'nothing', reason: 'notChecked', why: ROUTE_WHY.notChecked, step: HELPER_ONLY_STEP.notChecked }
+    expect(routeSshTab(input(refused))).toEqual(stop)
+    expect(routeSshTab(input(refused, MARKED_TAB))).toMatchObject({ via: 'nothing', reason: 'notChecked', why: ROUTE_WHY.notChecked })
     // Unreachable with this build's helper there: nothing an update would do.
-    expect(routeSshTab(input({ ...CURRENT, check: UNREACHABLE }))).toEqual({ via: 'today', why: ROUTE_WHY.notChecked })
+    expect(routeSshTab(input({ ...CURRENT, check: UNREACHABLE }))).toEqual(stop)
     // Unreachable and no helper of this build's for the machine: as before.
-    expect(routeSshTab(input({ ...BETA31, check: UNREACHABLE }, { bundledSha256: () => null }))).toEqual({ via: 'today', why: ROUTE_WHY.notChecked })
+    expect(routeSshTab(input({ ...BETA31, check: UNREACHABLE }, { bundledSha256: () => null }))).toEqual(stop)
   })
 
-  it('the legacy starting point: no machine added, or a session kept under tmux there, keeps the usual path and waits for nothing', () => {
-    expect(routeSshTab(input(undefined))).toEqual({ via: 'today', why: ROUTE_WHY.notAdded })
-    expect(routeSshTab(input(BETA31, { standing: { marked: false, sessionUnderTmux: true, configUnderTmux: false } }))).toEqual({ via: 'today', why: ROUTE_WHY.sessionUnderTmux })
+  // 2.1.3-beta.38 (the remote cutover): no machine added kept the usual path until then; it starts nothing now (Needs helper).
+  it('the legacy starting point: no machine added starts nothing, and a session kept under tmux there keeps the usual path; neither waits for anything', () => {
+    expect(routeSshTab(input(undefined))).toEqual({ via: 'nothing', reason: 'notAdded', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
+    expect(routeSshTab(input(BETA31, { standing: { marked: false, sessionUnderTmux: true, configUnderTmux: false } }))).toEqual({ via: 'today', reason: 'sessionUnderTmux', why: ROUTE_WHY.sessionUnderTmux })
   })
 })
 
@@ -139,7 +148,7 @@ function plugIn(machines: unknown, signIn?: SshSignIn): void {
   if (signIn) runner.signIn = signIn
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: true }),
+    settings: () => ({}),
     machines: machines as never,
     runner,
     bundledSha256: () => NEW,
@@ -173,7 +182,7 @@ describe('a tab on a machine with another helper: updated with no user step, the
     expect(notices()).toEqual([{ sessionId: 'kept-1', state: 'updating' }, { sessionId: 'kept-1', state: 'updated' }])
     expect(shown).toEqual([])
     // The tab's Restart: the record is this build's now, so it starts through the helper, waiting for nothing.
-    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: SSH_TAB, shellOnly: false, machine: rec, bundledSha256: () => NEW, standing: { marked: true, sessionUnderTmux: false, configUnderTmux: false } })).toEqual({ via: 'helper', machine: CURRENT, kind: 'until-ended' })
+    expect(routeSshTab({ platform: 'win32', ssh: SSH_TAB, shellOnly: false, machine: rec, bundledSha256: () => NEW, standing: { marked: true, sessionUnderTmux: false, configUnderTmux: false } })).toEqual({ via: 'helper', machine: CURRENT, kind: 'until-ended' })
     pty!.kill()
     expect(logs.some((l) => l.includes('kept-1: waits while the session helper on dev@rocky.lan:22'))).toBe(true)
   })
@@ -234,61 +243,80 @@ describe('a tab on a machine with another helper: updated with no user step, the
     again!.kill()
   })
 
-  it('a failed update: a tab with the usual path starts again there (once, saying why), and its next start tries the update again', async () => {
+  // 2.1.3-beta.38 (the remote cutover): a tab with the usual path started
+  // again there after a failed update (once, saying why) until then; now it
+  // says the failure with Retry, as a kept tab does, and never takes it.
+  it('a failed update: a plain tab says Helper update failed with Retry, as a kept one does; Retry runs the update again; another tab soon after starts nothing until its Retry', async () => {
     const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, code: 'self-test-failed', data: 'frames' }))
     plugIn(machines)
     // A tab that is not SSH Persistent: each start takes the route afresh.
     const plain = { ssh: { ...SSH_TAB, detachable: false } }
     const pty = open('fail-plain', plain)
     await flush()
-    expect(notices().map((n) => n.state)).toEqual(['updating', 'usual-path'])
+    expect(notices().map((n) => n.state)).toEqual(['updating', 'failed'])
     pty!.kill()
-    // The Restart the renderer runs: the usual path, with the reason on screen.
-    expect(open('fail-plain', plain)).toBeNull()
-    expect(logs.some((l) => l.includes(`fail-plain: the usual SSH path, because ${ROUTE_WHY.oldHelper}`))).toBe(true)
-    expect(sent.some(([ch, d]) => ch.includes('fail-plain') && typeof d === 'string' && d.includes(ROUTE_WHY.oldHelper))).toBe(true)
-    // Lane L15 review (MINOR): its next start soon after takes the usual
-    // path at once, with no new attempt (each is several ssh round trips).
-    expect(updateFailedLately(DID)).toBe(true)
-    expect(open('fail-plain', plain)).toBeNull()
-    expect(calls.update).toEqual([DID])
-    // Past the hold: the update again.
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(Date.now() + UPDATE_FAILED_HOLD_MS + 1)
-    const third = open('fail-plain', plain)
-    expect(third).toBeInstanceOf(HelperUpdateWait)
+    // Retry (the tab's Restart): the update again, never the usual path.
+    const again = open('fail-plain', plain)
+    expect(again).toBeInstanceOf(HelperUpdateWait)
     await flush()
     expect(calls.update).toEqual([DID, DID])
+    again!.kill()
+    // Lane L15 review (MINOR): another tab soon after makes no new attempt
+    // (each is several ssh round trips): it starts nothing, saying why.
+    expect(updateFailedLately(DID)).toBe(true)
+    const other = open('fail-plain-2', plain)
+    expect(other).not.toBeNull()
+    expect(other).not.toBeInstanceOf(HelperUpdateWait)
+    expect(logs.some((l) => l.includes(`fail-plain-2: nothing started, because ${ROUTE_WHY.oldHelper}`))).toBe(true)
+    expect(calls.update).toEqual([DID, DID])
+    other!.kill()
+    // Its Restart is its Retry: the update again.
+    const retried = open('fail-plain-2', plain)
+    expect(retried).toBeInstanceOf(HelperUpdateWait)
+    await flush()
+    expect(calls.update).toEqual([DID, DID, DID])
+    retried!.kill()
+    // Past the hold: a new tab runs the update again.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.now() + UPDATE_FAILED_HOLD_MS + 1)
+    const third = open('fail-plain-3', plain)
+    expect(third).toBeInstanceOf(HelperUpdateWait)
+    await flush()
+    expect(calls.update).toEqual([DID, DID, DID, DID])
     third!.kill()
+    expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
   })
 
-  it('soon after a failed update a kept tab still tries (and shows the failure with Retry); only a tab with the usual path skips it', async () => {
+  // 2.1.3-beta.38 (the remote cutover): a tab with the usual path skipped it (taking that path) until then.
+  it('soon after a failed update a kept tab still tries (and shows the failure with Retry); a tab that is not kept starts nothing, saying why', async () => {
     const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, code: 'self-test-failed' }))
     plugIn(machines)
     const plain = { ssh: { ...SSH_TAB, detachable: false } }
     const first = open('hold-plain', plain)
     await flush()
     first!.kill()
-    expect(open('hold-plain', plain)).toBeNull()
-    expect(open('hold-plain-2', plain)).toBeNull()
+    const second = open('hold-plain-2', plain)
+    expect(second).not.toBeNull()
+    expect(second).not.toBeInstanceOf(HelperUpdateWait)
+    expect(logs.some((l) => l.includes(`hold-plain-2: nothing started, because ${ROUTE_WHY.oldHelper}`))).toBe(true)
     const kept = open('hold-kept', { remoteVia: 'helper' })
     expect(kept).toBeInstanceOf(HelperUpdateWait)
     await flush()
     expect(calls.update).toEqual([DID, DID])
     expect(notices().filter((n) => n.sessionId === 'hold-kept').map((n) => n.state)).toEqual(['updating', 'failed'])
     kept!.kill()
+    second!.kill()
   })
 
-  it('an update that could not reach the machine holds nothing: the next tab with the usual path to start there runs the update again (planning #566 item 5)', async () => {
+  // 2.1.3-beta.38 (the remote cutover): the tab's Restart took the usual path once, saying why, until then.
+  it('an update that could not reach the machine holds nothing: the tab says so, and its next start and the next tab to start there run the update again (planning #566 item 5)', async () => {
     const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
     plugIn(machines)
     const plain = { ssh: { ...SSH_TAB, detachable: false } }
     const first = open('unr-plain', plain)
     await flush()
-    expect(notices().map((n) => n.state)).toEqual(['updating', 'usual-path'])
+    expect(notices().map((n) => n.state)).toEqual(['updating', 'failed'])
     first!.kill()
-    // The Restart the renderer runs: the usual path, once, with the reason on screen.
-    expect(open('unr-plain', plain)).toBeNull()
     expect(updateFailedLately(DID)).toBe(false)
     // The machine answers now (the VPN is up): the tab's next start, and a
     // tab opened beside it, run the update again.
@@ -340,15 +368,20 @@ describe('a tab on a machine with another helper: updated with no user step, the
     expect(order.filter((o) => o.startsWith('retry'))).toHaveLength(1)
   })
 
-  it('a failed update: an SSH Persistent tab that took the usual path stays there (under tmux), as a tab keeps the path it started on', async () => {
+  // 2.1.3-beta.38 (the remote cutover): it took the usual path and stayed there (under tmux) until then.
+  it('a failed update: an SSH Persistent tab says so with Retry, and its Retry runs the update again; it never takes the usual path', async () => {
     const { machines, calls } = machinesWith(() => BETA31, async () => ({ ok: false, unreachable: true }))
     plugIn(machines)
     const pty = open('fail-tmux')
     await flush()
     pty!.kill()
-    expect(open('fail-tmux')).toBeNull()
-    expect(open('fail-tmux')).toBeNull()
-    expect(calls.update).toEqual([DID])
+    expect(notices().map((n) => n.state)).toEqual(['updating', 'failed'])
+    const again = open('fail-tmux')
+    expect(again).toBeInstanceOf(HelperUpdateWait)
+    await flush()
+    again!.kill()
+    expect(calls.update).toEqual([DID, DID])
+    expect(logs.some((l) => l.includes('the usual SSH path'))).toBe(false)
   })
 
   it('a tab closed while it waits hears nothing more', async () => {
@@ -362,10 +395,14 @@ describe('a tab on a machine with another helper: updated with no user step, the
     expect(notices().map((n) => n.state)).toEqual(['updating'])
   })
 
-  it('the legacy starting point: a tab whose machine is not added takes the usual path and runs no update', () => {
+  // 2.1.3-beta.38 (the remote cutover): it took the usual path until then.
+  it('the legacy starting point: a tab whose machine is not added starts nothing and runs no update', () => {
     const { machines, calls } = machinesWith(() => undefined, async () => ({ ok: true, installed: true }))
     plugIn(machines)
-    expect(open('legacy-1')).toBeNull()
+    const pty = open('legacy-1')
+    expect(pty).not.toBeNull()
+    expect(pty).not.toBeInstanceOf(HelperUpdateWait)
+    pty!.kill()
     expect(calls.update).toEqual([])
     expect(notices()).toEqual([])
   })
@@ -556,13 +593,14 @@ describe('the machine: the Check\'s own install, run by a tab\'s start', () => {
   // Lane L15 review (BLOCKER): a failed update must not turn a passing Check
   // into a failed one, or the route stops at notChecked ("press Check") and
   // neither Retry nor the next connection runs the update again.
-  const ROUTE = (rec: RemoteMachineRecord, over: Partial<Parameters<typeof routeSshTab>[0]> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: SSH_TAB, shellOnly: false, machine: rec, bundledSha256: () => NEW, ...over })
+  const ROUTE = (rec: RemoteMachineRecord, over: Partial<Parameters<typeof routeSshTab>[0]> = {}) => routeSshTab({ platform: 'win32', ssh: SSH_TAB, shellOnly: false, machine: rec, bundledSha256: () => NEW, ...over })
   const MARKED = { standing: { marked: true, sessionUnderTmux: false, configUnderTmux: false } }
   for (const [name, fail] of [
     ['it cannot be reached', (base: FakeHost) => ({ answer: () => ({ code: 255, stderr: 'ssh: connect to host rocky.lan port 22: Connection refused' }) }) as FakeHost],
     ['its self-test fails', (base: FakeHost) => ({ answer: (c: ExecCall) => (c.script === 'selftest' ? { stdout: `AICC-HASH ${c.values[0]} ok ${NEW}\nAICC-RESULT ${c.values[0]} {"ok":false,"helper":"0.2.0","checks":[{"name":"frames","ok":false}]}\n` } : base.answer(c)) }) as FakeHost],
   ] as const) {
-    it(`an update that fails because ${name} leaves the machine checked: a kept tab waits for the update again, an unmarked one takes the usual path, and the next update installs`, async () => {
+    // 2.1.3-beta.38 (the remote cutover): an unmarked one took the usual path until then.
+    it(`an update that fails because ${name} leaves the machine checked: a kept tab waits for the update again, an unmarked one starts nothing (Retry), and the next update installs`, async () => {
       const { m, did, ssh } = await beta31Machine()
       const checked = m.list()[0].check
       const good = ssh.host
@@ -579,7 +617,7 @@ describe('the machine: the Check\'s own install, run by a tab\'s start', () => {
       // An unmarked tab (a plain SSH one: this record read no logind, so an SSH Persistent one keeps the usual path).
       const PLAIN = { ssh: { ...SSH_TAB, detachable: false } }
       expect(ROUTE(after, PLAIN)).toMatchObject({ via: 'helper', otherHelper: true })
-      expect(ROUTE(after, { ...PLAIN, otherHelperFailed: true })).toEqual({ via: 'today', why: ROUTE_WHY.oldHelper })
+      expect(ROUTE(after, { ...PLAIN, otherHelperFailed: true })).toEqual({ via: 'nothing', reason: 'oldHelper', why: ROUTE_WHY.oldHelper, step: HELPER_ONLY_STEP.oldHelper })
       // The next connection (or Retry): the install runs again, and passes.
       ssh.host = good
       ssh.calls.length = 0

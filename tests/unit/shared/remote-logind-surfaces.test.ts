@@ -8,13 +8,15 @@
 // so it is a known issue.
 //
 // planning #489's review: a machine whose logind gave the Check no answer
-// keeps SSH Persistent on the usual SSH path, as before (a Codex session there
-// is not kept), and the Check reads logind's own settings, not the ssh login's
-// session, so no surface names an sshd setting (UsePAM) as a workaround.
+// kept SSH Persistent on the usual SSH path (a Codex session there was not
+// kept); from 2.1.3-beta.38 (the remote cutover) every SSH Persistent tab there
+// goes through the helper not kept. The Check reads logind's own settings, not
+// the ssh login's session, so no surface names an sshd setting (UsePAM) as a
+// workaround.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { REMOTE_SWITCH_TEXT, REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 
@@ -30,31 +32,35 @@ describe('SSH Persistent where logind ends your processes at logout: what the su
     expect(m).toContain('An SSH Persistent tab (the default for a config that never chose a Connection) goes through the helper too. On a machine whose last Check read that logind does not end your processes when you log out, it is kept there until you end it:')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
     expect(m).toContain('On a machine whose logind ends your processes when you log out, it is not kept (no re-attach; the machine\'s bar says so under Connection, and so do the tab\'s SSH pill in its header and its config\'s SSH Persistent chip when you point at them): its session ends when you close the tab, quit the app or lose the connection, and its next start carries on with the conversation it was on, by that conversation\'s own id, never another tab\'s in the same folder; a tab with no message sent yet carries on with the newest conversation in its folder (see Known issues).')
-    expect(m).toContain('On a Linux machine whose logind gave the Check no answer (no loginctl there, or no logind), it keeps the usual SSH path, where tmux keeps it, and a Codex session there, which has no usual SSH path, goes through the helper not kept.')
-    expect(m).toContain('A machine last checked by an older version of the app, which did not read logind, keeps such tabs on the usual SSH path until you press Check.')
+    // 2.1.3-beta.38 (the remote cutover, ADR-046): no answer goes through the helper not kept; an older Check starts nothing.
+    expect(m).toContain('On a Linux machine whose logind gave the Check no answer (no loginctl there, or no logind), it goes through the helper not kept, as a Codex session there does, and its tab says Not kept (see Known issues).')
+    expect(m).toContain('A machine last checked by an older version of the app, which did not read logind, starts no such tab until you press Check: the tab says Not checked, with Check.')
     expect(m).not.toContain('goes through the helper only on a machine whose last Check read that logind does not end your processes')
   })
 
-  it('a known issue names the gap and its workaround: KillUserProcesses=no or KillExcludeUsers; where logind gave no answer, the usual path, a Codex session not kept, and no sshd setting', () => {
+  it('a known issue names the gap and its workaround: KillUserProcesses=no or KillExcludeUsers; where logind gave no answer, every SSH Persistent tab not kept, and no sshd setting', () => {
     const k = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n').map(flat).find((p) => p.startsWith(KNOWN))
     expect(k).toBeDefined()
     expect(k).toContain('a tab through the helper lasts only as long as its connection: an SSH Persistent tab there is not kept (no re-attach)')
     expect(k).toContain('Its next start carries on with the conversation it was on, but not with what was running in it.')
     expect(k).toContain('Turning linger on for your user does not change this.')
     expect(k).toContain('Workaround: ask that machine\'s administrator to set KillUserProcesses=no in its logind settings, or to add your user to KillExcludeUsers, then press Check on the Machines page')
-    expect(k).toContain('On a machine whose logind gave the Check no answer (no loginctl there, or no logind, as on one that does not run systemd), SSH Persistent tabs keep the usual SSH path, where tmux keeps them, and a Codex session, which has no usual SSH path, goes through the helper not kept:')
-    expect(k).toContain('The Check reads logind\'s own settings, so no setting of the machine\'s ssh server changes that answer; there is no workaround for a Codex session there yet.')
+    // 2.1.3-beta.38 fix round (the remote cutover's review, MAJOR): no tab
+    // there keeps the usual SSH path any longer, as the Not kept entry says.
+    expect(k).toContain('On a machine whose logind gave the Check no answer (no loginctl there, or no logind, as on one that does not run systemd), an SSH Persistent tab goes through the helper not kept, a Claude Code tab and a Codex session alike, and its tab says Not kept:')
+    expect(k).toContain('The Check reads logind\'s own settings, so no setting of the machine\'s ssh server changes that answer (see the Not kept entry below for its workaround).')
+    expect(k).not.toContain('keep the usual SSH path')
+    expect(k).not.toContain('where tmux keeps them')
     expect(k).not.toContain(EM_DASH)
   })
 
-  it('the Settings switch text and How remote tabs work say it is not kept there, and how it ends', () => {
-    const sw = flat(REMOTE_SWITCH_TEXT)
-    expect(sw).toContain('An SSH Persistent tab (the default for a config that never chose a Connection) runs through the helper too. On a machine whose logind does not end your processes when you log out, it is kept there until you end it:')
-    expect(sw).toContain('On a machine whose logind ends them, it is not kept (its card says so): it ends when you close it, quit or lose the connection, and its next start carries on with its conversation. On one whose logind gave the Check no answer, it keeps the usual SSH path, and a Codex session there is not kept.')
-    expect(sw).not.toContain('runs through the helper too, on a machine whose logind does not end your processes when you log out, and is kept there')
+  // 2.1.3-beta.38 (the remote cutover): the Settings switch text went with
+  // the switch; where logind gave no answer a tab goes through the helper
+  // not kept, and where no Check of this build read it, nothing starts.
+  it('How remote tabs work says it is not kept there, and how it ends', () => {
     const points = REMOTE_ROUTE_POINTS.map(flat).join(' ')
-    expect(points).toContain('Not on a machine whose logind ends your processes when you log out (its card says SSH Persistent tabs are not kept there): it ends when you close it, quit or lose the connection, and its next start carries on with its conversation. On one whose logind gave the Check no answer, it keeps the usual SSH path, and a Codex session there is not kept.')
-    expect(sw + points).not.toContain(EM_DASH)
+    expect(points).toContain('Not on a machine whose logind ends your processes when you log out (its card says SSH Persistent tabs are not kept there): it ends when you close it, quit or lose the connection, and its next start carries on with its conversation. On one whose logind gave the Check no answer, it goes through the helper not kept; on one whose logind no Check of this build read, it starts nothing until you press Check.')
+    expect(points).not.toContain(EM_DASH)
   })
 
   it('the tip and the user guide say the same', () => {
@@ -69,7 +75,7 @@ describe('SSH Persistent where logind ends your processes at logout: what the su
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
     expect(guide).toContain('the machine\'s bar says SSH Persistent tabs are not kept there, under Connection (no re-attach), as do the tab\'s SSH pill and its config\'s SSH Persistent chip when you point at them: the tab\'s session ends when you close it, quit the app or lose the connection, and its next start carries on with the conversation it was on, by that conversation\'s own id, never another tab\'s in the same folder; a tab with no message sent yet carries on with the newest conversation in its folder.')
     expect(guide).toContain('ask the machine\'s administrator to set `KillUserProcesses=no` in its logind settings, or to add your user to `KillExcludeUsers`, then press Check.')
-    expect(guide).toContain('On a Linux machine where the Check got no answer from logind (no loginctl there, or no logind), SSH Persistent tabs keep the usual SSH path, where tmux keeps them, and a Codex session, which has no usual SSH path, goes through the helper not kept; the Check reads logind\'s own settings, so no setting of the machine\'s ssh server changes that answer.')
+    expect(guide).toContain('On a Linux machine where the Check got no answer from logind (no loginctl there, or no logind), SSH Persistent tabs go through the helper not kept, as a Codex session there does, and the tab says *Not kept* (before 2.1.3-beta.38 they took the usual SSH path, where tmux kept them); the Check reads logind\'s own settings, so no setting of the machine\'s ssh server changes that answer.')
   })
 
   // planning #489's review (MAJOR): the Check reads the logind manager's own
@@ -80,7 +86,6 @@ describe('SSH Persistent where logind ends your processes at logout: what the su
   it('no surface names UsePAM, or a login that is no logind session, as a cause or a workaround', () => {
     const texts: Array<[string, string]> = [
       ['the Feature Guide', APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join(' ')],
-      ['the Settings switch text', flat(REMOTE_SWITCH_TEXT)],
       ['How remote tabs work', REMOTE_ROUTE_POINTS.map(flat).join(' ')],
       ['the tips', TIPS_LIBRARY.map((t) => flat(JSON.stringify(t))).join(' ')],
       ['the user guide', flat(readFileSync(resolve(ROOT, 'docs/USER_GUIDE.md'), 'utf8'))],

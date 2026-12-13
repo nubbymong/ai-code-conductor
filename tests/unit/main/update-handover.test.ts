@@ -2,7 +2,7 @@
  * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
  * mockup v1, frames b and c): main's answer to the restore notice
  * (src/main/update-handover.ts) and where an SSH tab stands before it starts
- * (remote-helper/index.ts restoredTabStanding, route.ts routeReasonOf).
+ * (remote-helper/index.ts restoredTabStanding, the route's own reason key).
  *
  * Each tab kind's outcome: a local tab kept, stopped (its holder ended while
  * the app was closed), a Terminal only tab that starts a terminal when opened,
@@ -15,7 +15,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { handoverOutcomes, handoverReasonOf, holdersGone, readOnce, savedSshOf, HANDOVER_LIVENESS_MS, ROUTE_REASON_STATE, type HandoverDeps, type MachineLiveness } from '../../../src/main/update-handover'
-import { HELPER_ONLY_WHY, ROUTE_WHY, routeReasonOf, type RouteReason } from '../../../src/main/remote-helper/route'
+import { ROUTE_WHY, type RouteReason } from '../../../src/main/remote-helper/route'
 import { noteRestoredRemoteTabs, restoredTabStanding, setRemoteHelperDeps, forgetRemoteHelperTab } from '../../../src/main/remote-helper'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { registerProvider } from '../../../src/main/providers'
@@ -28,29 +28,8 @@ import type { SSHOptions } from '../../../src/main/ssh-options'
 
 const PERSISTENT: SSHOptions = { host: 'box.example', port: 22, username: 'dev', remotePath: '~/work' }
 
-describe('routeReasonOf: each route reason read back from the words the route gives', () => {
-  const keys = Object.keys(ROUTE_WHY) as RouteReason[]
-
-  it('every reason, its words alone or with the detail the route adds', () => {
-    for (const k of keys) {
-      expect(routeReasonOf(ROUTE_WHY[k], false), k).toBe(k)
-      expect(routeReasonOf(`${ROUTE_WHY[k]}: some detail`, false), k).toBe(k)
-    }
-  })
-
-  it('a provider that runs there through the session helper only: its own words where it has them', () => {
-    for (const k of keys) {
-      const words = HELPER_ONLY_WHY[k] ?? ROUTE_WHY[k]
-      expect(routeReasonOf(words, true), k).toBe(k)
-    }
-  })
-
-  it('words no reason gives read as none', () => {
-    expect(routeReasonOf('', false)).toBeNull()
-    expect(routeReasonOf('something else', false)).toBeNull()
-    expect(routeReasonOf(`x${ROUTE_WHY.notAdded}`, false)).toBeNull()
-  })
-})
+// 2.1.3-beta.38 (the remote cutover): routeReasonOf's three cases went with
+// it (a route carries its reason's key: Route.reason).
 
 describe('each route reason as the notice\'s state', () => {
   it('every route reason has a state, and each state is one the renderer words', () => {
@@ -59,7 +38,6 @@ describe('each route reason as the notice\'s state', () => {
   })
 
   it('as the notice says them', () => {
-    expect(handoverReasonOf('off')).toBe('helperOff')
     expect(handoverReasonOf('notAdded')).toBe('machineNotAdded')
     expect(handoverReasonOf('notChecked')).toBe('notChecked')
     expect(handoverReasonOf('cleanUpUnknown')).toBe('notChecked')
@@ -298,13 +276,12 @@ describe('restoredTabStanding: where a restored SSH tab stands before it starts,
   }
   const CLEANS_UP: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }
   let machine: RemoteMachineRecord | undefined
-  let switchOn: boolean
   const ID = 'abcdef0123456789abcdee31'
 
   function plugIn(): void {
     setRemoteHelperDeps({
       platform: 'win32',
-      settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+      settings: () => ({}),
       machines: { findByTarget: () => machine, get: () => machine, list: () => (machine ? [machine] : []), installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
       runner: { run: () => { throw new Error('nothing runs here') } } as never,
       bundledSha256: () => SHA,
@@ -317,7 +294,6 @@ describe('restoredTabStanding: where a restored SSH tab stands before it starts,
 
   beforeEach(() => {
     machine = MACHINE
-    switchOn = true
     plugIn()
   })
   afterEach(() => {
@@ -327,20 +303,11 @@ describe('restoredTabStanding: where a restored SSH tab stands before it starts,
 
   it('an SSH Connection (not persistent): nothing keeps it', () => {
     expect(standing({ detachable: false })).toBe('notPersistent')
-    switchOn = false
-    expect(standing({ detachable: false })).toBe('notPersistent')
   })
 
   it('no deps plugged in: not kept', () => {
     setRemoteHelperDeps(null)
     expect(standing()).toBe('notKept')
-  })
-
-  it('the switch off: tmux keeps it on a machine that is not a Windows one; a Windows one, or a tab with the mark, waits with Helper off', () => {
-    switchOn = false
-    expect(standing()).toBe('reattach')
-    expect(standing({ remoteOs: 'windows' })).toBe('off')
-    expect(standing({}, true)).toBe('off')
   })
 
   it('the switch on: a tab with the mark goes back to its holder', () => {
@@ -357,14 +324,18 @@ describe('restoredTabStanding: where a restored SSH tab stands before it starts,
     expect(standing()).toBe('notKeptThere')
   })
 
-  it('a machine not added: tmux keeps it on a POSIX machine; to a Windows one it waits with the machine not added', () => {
+  // 2.1.3-beta.38 (the remote cutover): tmux kept it on a POSIX machine
+  // until then; a machine not added makes no exec now, so it waits with the
+  // machine not added on every machine.
+  it('a machine not added: it waits with the machine not added, on a POSIX machine as on a Windows one', () => {
     machine = undefined
-    expect(standing()).toBe('reattach')
+    expect(standing()).toBe('notAdded')
     expect(standing({ remoteOs: 'windows' })).toBe('notAdded')
   })
 
+  // 2.1.3-beta.38: a machine not added is the route's first rule now, so the
+  // config's machine is added here (an expected value unchanged).
   it('a password the helper cannot use, to a Windows machine: Password sign-in', () => {
-    machine = undefined
     expect(standing({ remoteOs: 'windows', password: 'saved' })).toBe('password')
   })
 
@@ -377,7 +348,5 @@ describe('restoredTabStanding: where a restored SSH tab stands before it starts,
     } as unknown as SessionProvider)
     machine = undefined
     expect(standing({}, false, other)).toBe('notAdded')
-    switchOn = false
-    expect(standing({}, false, other)).toBe('off')
   })
 })

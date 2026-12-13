@@ -23,7 +23,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createHash } from 'crypto'
 import { RemoteMachines, MACHINE_TEXT, consentDetails, type BundledHelpers, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, hostHelperRow, type BundledHostHelper, type HostPair, type HostRowId } from '../../../src/main/remote-helper/manifest'
-import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { LOGIND_READS, SCRIPT_NAMES, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
@@ -311,7 +311,7 @@ describe('a row is both of the host\'s answers, and Add takes every row of the t
     // Its card and tab read the hash of the row its own two answers name: with no system read as Linux there is none.
     expect(m.views(bundledFor(all()))[0]).toMatchObject({ checked: true, os: 'Linux', arch: 'x86-64' })
     const tab = { host: 'old.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
-    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: tab, shellOnly: false, machine: rec, bundledSha256: bundledFor(all()) })).toMatchObject({ via: 'helper', kind: 'away' })
+    expect(routeSshTab({ platform: 'win32', ssh: tab, shellOnly: false, machine: rec, bundledSha256: bundledFor(all()) })).toMatchObject({ via: 'helper', kind: 'away' })
   })
 
   it('a record saved with the Mac Intel file named keeps it; one with no file named reads the row of its own two answers', () => {
@@ -403,7 +403,7 @@ describe('the question names both files, and its token holds both hashes', () =>
 describe('Check, the cards and the routing use the entry of the machine\'s own architecture', () => {
   const tab = { host: 'arm.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
   const route = (machine: RemoteMachineRecord, bundledSha256: (host: HostPair) => string | null) =>
-    routeSshTab({ platform: 'win32', switchOn: true, ssh: tab, shellOnly: false, machine, bundledSha256 })
+    routeSshTab({ platform: 'win32', ssh: tab, shellOnly: false, machine, bundledSha256 })
 
   it('an aarch64 machine holding the arm64 entry\'s hash routes through the helper and its card reads this build\'s helper; holding the x86-64 entry\'s it reads another helper', async () => {
     const ssh = new FakeSsh(host('aarch64'))
@@ -429,8 +429,8 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     const rec = { did: 'a'.repeat(32), host: 'arm.lan', port: 22, user: 'dev', label: 'x', addedAt: 1, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude', path: '/usr/bin', lang: null, helper: { path: X64.path, version: '0.1.0', sha256: X64_SHA, folder: X64.folder }, check: { at: 1, ok: true } }
     expect(route(rec, bundledFor([X64, ARM]))).toEqual({ via: 'helper', machine: rec, kind: 'away' })
     expect(route({ ...rec, helper: { ...rec.helper, sha256: ARM_SHA } }, bundledFor([X64, ARM]))).toMatchObject({ via: 'helper', otherHelper: true })
-    // A build with no helper for that architecture sends the tab the usual way.
-    expect(route(rec, bundledFor([ARM]))).toEqual({ via: 'today', why: ROUTE_WHY.noHelper })
+    // A build with no helper for that architecture starts nothing (2.1.3-beta.38, the remote cutover: the usual way until then).
+    expect(route(rec, bundledFor([ARM]))).toEqual({ via: 'nothing', reason: 'noHelper', why: ROUTE_WHY.noHelper, step: HELPER_ONLY_STEP.noHelper })
   })
 
   it('Check of an aarch64 machine holding another helper installs the arm64 file first; holding this build\'s, it uploads nothing', async () => {

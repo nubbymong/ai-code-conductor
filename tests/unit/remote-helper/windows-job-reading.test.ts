@@ -54,7 +54,7 @@ const INSTALL = 'f'.repeat(32)
 const CLI = { program: 'C:\\Users\\ops\\.local\\bin\\claude.exe', args: [], env: {} }
 
 describe('the route: a Windows machine keeps a session through a quit by its record\'s job reading', () => {
-  const route = (machine: RemoteMachineRecord, ssh: SSHOptions) => routeSshTab({ platform: 'win32', switchOn: true, ssh, shellOnly: false, machine, bundledSha256: () => SHA })
+  const route = (machine: RemoteMachineRecord, ssh: SSHOptions) => routeSshTab({ platform: 'win32', ssh, shellOnly: false, machine, bundledSha256: () => SHA })
 
   it('left: an SSH Persistent tab is kept until it is ended (re-attached after a quit); any other tab is held by the away clock', () => {
     expect(route(WINDOWS, PERSISTENT)).toEqual({ via: 'helper', machine: WINDOWS, kind: 'until-ended' })
@@ -213,7 +213,7 @@ describe('a hold that disagrees with the record corrects the record', () => {
       return { code: 0 }
     }
     const ssh = new FakeWindowsSsh({ answer, bridge: () => holder.connect() })
-    setRemoteHelperDeps({ platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }), machines, runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, log: (l) => logs.push(l) })
+    setRemoteHelperDeps({ platform: 'win32', settings: () => ({}), machines, runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, log: (l) => logs.push(l) })
     forgetRemoteHelperTab(id)
     const pty = remoteHelperPty(win as never, id, { ssh: PLAIN, shellOnly: true }, 100, 30)
     expect(pty, 'the Terminal only tab goes through the helper').not.toBeNull()
@@ -230,7 +230,7 @@ describe('a hold that disagrees with the record corrects the record', () => {
       expect(card.persistentNote).toBe(WINDOWS_NOT_KEPT_NOTE)
       expect(card.persistentNote).not.toBe(WINDOWS_KEPT_NOTE)
       // The next start routes by it: held from an exec kept open, not kept.
-      expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: PERSISTENT, shellOnly: false, machine: now, bundledSha256: () => SHA })).toEqual({ via: 'helper', machine: now, kind: 'away', anchored: true, noReattach: true })
+      expect(routeSshTab({ platform: 'win32', ssh: PERSISTENT, shellOnly: false, machine: now, bundledSha256: () => SHA })).toEqual({ via: 'helper', machine: now, kind: 'away', anchored: true, noReattach: true })
     } finally {
       pty!.kill()
       forgetRemoteHelperTab(id)

@@ -128,7 +128,6 @@ describe('where a launch starts in the conversation', () => {
 
 let store = ''
 let ssh: FakeSsh
-let switchOn = true
 const logs: string[] = []
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 /** Each hook event the tab's signals passed on, by kind: core has read it for the conversation by then. */
@@ -139,7 +138,7 @@ function plugIn(): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+    settings: () => ({}),
     machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
@@ -204,7 +203,6 @@ async function closed(id: string, t: Tab): Promise<void> {
 
 beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-claude-resume-'))
-  switchOn = true
   logs.length = 0
   seen.length = 0
   registerProvider(provider)
@@ -318,11 +316,12 @@ describe('a Claude Code tab through the session helper on its machine', () => {
     const t = await started(helperId, SSH_TAB, { resume: { uuid: ONE, cwd: '/home/dev/work' } })
     expect(remoteTabResumeTarget(helperId)).toEqual({ uuid: ONE, cwd: '/home/dev/work' })
     await closed(helperId, t)
-    // The switch off: the usual SSH path, where no hook event of the helper's names what it is on.
-    switchOn = false
+    // The usual SSH path, where no hook event of the helper's names what it is
+    // on: reached through a config in a container (on the NOT-YET list; the
+    // switch off reached it until 2.1.3-beta.38).
     const usualId = 'cl-resume-usual'
     forgetRemoteHelperTab(usualId)
-    expect(remoteHelperPty(win, usualId, { ssh: SSH_TAB, resume: { uuid: ONE, cwd: '/home/dev/work' } }, 100, 30)).toBeNull()
+    expect(remoteHelperPty(win, usualId, { ssh: { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, resume: { uuid: ONE, cwd: '/home/dev/work' } }, 100, 30)).toBeNull()
     expect(remoteTabResumeTarget(usualId)).toBeUndefined()
     forgetRemoteHelperTab(usualId)
   })

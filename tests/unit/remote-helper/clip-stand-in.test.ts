@@ -242,7 +242,7 @@ function plugIn(machine: RemoteMachineRecord): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: true }),
+    settings: () => ({}),
     machines: { findByTarget: () => machine, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,

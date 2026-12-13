@@ -133,18 +133,9 @@ describe('the other machines\' cards', () => {
     expect(cards().map((c) => c.dataset.did)).toEqual([CHECK.did])
   })
 
-  it('remote sessions off: Remote sessions off, with Turn on; none added: No other machines; not in this build: Not available, with its line', async () => {
-    const update = vi.fn(async () => {})
-    const was = useSettingsStore.getState().updateSettings
-    useSettingsStore.setState({ updateSettings: update } as never)
-    install({ remote: remoteState([ONE], { switchOn: false }) })
-    await mount(page())
-    expect(visible($('remote-off'))).toBe('Remote sessions off Turn on')
-    expect(($('remote-add') as HTMLButtonElement).disabled).toBe(true)
-    await click($('remote-turn-on'))
-    expect(update).toHaveBeenCalledWith({ remoteSessionsThroughHelper: true })
-    useSettingsStore.setState({ updateSettings: was } as never)
-    unmount()
+  // 2.1.3-beta.38 (the remote cutover): its first part, Remote sessions off
+  // with Turn on, went with the switch.
+  it('none added: No other machines; not in this build: Not available, with its line', async () => {
     install({ remote: remoteState([]) })
     await mount(page())
     expect(visible($('remote-none'))).toBe('No other machines')
@@ -187,11 +178,7 @@ describe('Other machines\' "..." menu', () => {
     }
   })
 
-  it('there too when the list could not be read, or remote sessions are off', async () => {
-    install({ remote: remoteState([ONE], { switchOn: false }) })
-    await mount(page())
-    expect($('remote-machines-more')).not.toBeNull()
-    unmount()
+  it('there too when the list could not be read', async () => {
     // The list could not be read at all: the head still has its menu.
     const f = install()
     f.remote.state.mockImplementation(async () => { throw new Error('x') })
@@ -635,10 +622,9 @@ describe('what the bar reads of a machine', () => {
     expect(harnessesOf({})).toEqual([])
   })
 
-  it('Connection: SSH Persistent, a WSL distribution\'s sessions, and sessions not listed; nothing while remote sessions are off', () => {
+  it('Connection: SSH Persistent, a WSL distribution\'s sessions, and sessions not listed', () => {
     const m = { persistentCode: 'persistent-kept' as const, persistentTone: 'none' as const, wslNote: 'x' }
-    expect(connectionRowsOf(m, true, { did: 'd', ok: false, why: 'timed out' }).map((r) => [r.code, r.warn ?? false])).toEqual([['persistent-kept', false], ['wsl', false], ['sessions-not-listed', true]])
-    expect(connectionRowsOf(m, false, undefined)).toEqual([])
+    expect(connectionRowsOf(m, { did: 'd', ok: false, why: 'timed out' }).map((r) => [r.code, r.warn ?? false])).toEqual([['persistent-kept', false], ['wsl', false], ['sessions-not-listed', true]])
   })
 
   it('why it needs a Check: its last Check\'s code and data, else its detail as data; none while it is reachable', () => {

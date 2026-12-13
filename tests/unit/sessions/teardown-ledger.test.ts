@@ -852,7 +852,7 @@ function plugInRemote(): void {
   const ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: process.platform,
-    settings: () => ({ remoteSessionsThroughHelper: true }),
+    settings: () => ({}),
     machines: { findByTarget: () => MACHINE, installId: () => 'f'.repeat(32) } as never,
     runner: ssh,
     bundledSha256: () => SHA,

@@ -1,0 +1,570 @@
+/**
+ * The remote cutover (2.1.3-beta.38, lane CUT38): every saved SSH shape,
+ * mapped by one table. Each row is a saved config as the app stores it
+ * (and as 2.1.2 stored it: a legacy docker post-connect command, no
+ * Connection saved), a tab kind, a machine and the tab's standing, with its
+ * outcome written BY HAND: through the session helper (its holder's kind,
+ * anchored, no re-attach, another helper to update first), nothing started
+ * (its reason), or a start on the old path (its reason).
+ *
+ * The saved config goes through main's own reader (update-handover.ts
+ * savedSshOf: the block a tab's start is bound to), then the real
+ * routeSshTab. Rows that start nothing or start on the old path are started
+ * too, through remoteHelperPty with stand-in deps: the old path is a null
+ * answer, nothing started is a note, and neither makes an exec (a machine
+ * that is not added is never connected to).
+ *
+ * The shapes come from tests/live/master-connectivity-cases.csv by the rule
+ * tests/live/seed-matrix-configs.mjs uses (Standard or Tmux, key or
+ * password, a container with or without sudo, a Windows, Mac or Linux
+ * host), the cases of the route tests, and the legacy forms.
+ *
+ * PURE but for remoteHelperPty's stand-in deps: no machine, no process.
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import type { SessionProvider } from '../../../src/main/providers/types'
+import { registerProvider } from '../../../src/main/providers'
+import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
+import { forgetRemoteHelperTab, remoteHelperFlowState, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { HELPER_ONLY_WHY, ROUTE_WHY, routeSshTab, type PersistentStanding, type Route, type RouteInput } from '../../../src/main/remote-helper/route'
+import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
+import { ASKPASS_TEXT } from '../../../src/main/remote-helper/askpass'
+import { savedSshOf } from '../../../src/main/update-handover'
+import { parseDockerPostCommand } from '../../../src/shared/container-command'
+import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers/ids'
+import { REMOTE_NOT_YET, REMOTE_ROUTE_REASONS, type RemoteRouteReason } from '../../../src/shared/remote-machines'
+import type { SshConfig } from '../../../src/shared/types'
+import type { SSHOptions } from '../../../src/main/ssh-options'
+import { FakeSsh } from './fake-ssh'
+
+type Key = keyof typeof ROUTE_WHY
+
+// ── The saved configs, as configs.json keeps them ───────────────────────────
+
+interface Saved {
+  /** The config's SSH block as stored. */
+  cfg: SshConfig
+  /** Whether a password and a sudo password are saved for it. */
+  password?: true
+  sudo?: true
+  /** As 2.1.2 stored it (a field renamed or defaulted since gets a row). */
+  v212?: true
+}
+
+const BASE: SshConfig = { host: 'box.lan', port: 22, username: 'dev', remotePath: '~/work' }
+const SAVED = {
+  /** Standard (Connection SSH), key sign-in. */
+  key: { cfg: { ...BASE, detachable: false } },
+  /** SSH Persistent as every config that never chose a Connection: 2.1.2's default. */
+  persistent: { cfg: { ...BASE }, v212: true },
+  /** SSH Persistent chosen in the editor. */
+  persistentChosen: { cfg: { ...BASE, detachable: true } },
+  /** Standard, password sign-in. */
+  password: { cfg: { ...BASE, detachable: false, hasPassword: true }, password: true },
+  /** A post-connect command that ends (a cd, an environment). */
+  cd: { cfg: { ...BASE, detachable: false, postCommand: 'cd /srv/app && export APP_ENV=dev' } },
+  /** The same on a Windows machine. */
+  winCd: { cfg: { ...BASE, detachable: false, postCommand: 'cd C:\\work' } },
+  /** A sudo the command calls by that name, with the sudo password saved. */
+  sudoNamed: { cfg: { ...BASE, detachable: false, postCommand: 'sudo systemctl start app', hasSudoPassword: true }, sudo: true },
+  /** A sudo inside a script it runs, with the sudo password saved. */
+  sudoScript: { cfg: { ...BASE, detachable: false, postCommand: './start.sh', hasSudoPassword: true }, sudo: true },
+  /** A Windows command with the sudo password saved. */
+  winSudo: { cfg: { ...BASE, detachable: false, postCommand: 'cd C:\\work', hasSudoPassword: true }, sudo: true },
+  /** A command that opens a shell of its own. */
+  opens: { cfg: { ...BASE, detachable: false, postCommand: 'su - app' } },
+  /** A cmd.exe command that takes the rest of its line. */
+  cmdRem: { cfg: { ...BASE, detachable: false, postCommand: 'rem setup' } },
+  /** A command that holds %. */
+  percent: { cfg: { ...BASE, detachable: false, postCommand: 'set APP=%USERPROFILE%' } },
+  /** The structured container Runtime. */
+  runtime: { cfg: { ...BASE, detachable: false, runtime: { type: 'container', container: 'web' } } },
+  /** A Runtime the app does not compose (a name it refuses). */
+  runtimeBad: { cfg: { ...BASE, detachable: false, runtime: { type: 'container', container: 'web;rm -rf' } } },
+  /** 2.1.2's container: the legacy docker post-connect command and its badge (the seed's Standard docker). */
+  docker: { cfg: { ...BASE, detachable: false, postCommand: 'docker exec -it ccc-test bash', dockerContainer: 'ccc-test' }, v212: true },
+  /** The seed's Tmux docker with sudo, as 2.1.2 stored it. */
+  dockerSudo: { cfg: { ...BASE, detachable: true, postCommand: 'sudo docker exec -it ccc-test bash', dockerContainer: 'ccc-test', hasSudoPassword: true }, sudo: true, v212: true },
+  /** A config whose remote OS says Windows (2.1.2's prototype field). */
+  winOs: { cfg: { ...BASE, detachable: false, remoteOs: 'windows' }, v212: true },
+} satisfies Record<string, Saved>
+type SavedName = keyof typeof SAVED
+
+/** The block a tab's start is bound to, by main's own reader. */
+function sshOf(name: SavedName): SSHOptions {
+  const s: Saved = SAVED[name]
+  const ssh = savedSshOf('cfg1', {
+    configs: () => [{ id: 'cfg1', label: 'Box', sessionType: 'ssh', sshConfig: s.cfg }],
+    saved: (key) => (key === 'cfg1' ? s.password === true : key === 'cfg1_sudo' ? s.sudo === true : false),
+    systems: () => [],
+  })
+  if (!ssh) throw new Error(`${name}: no SSH block`)
+  return ssh
+}
+
+// ── The machines ────────────────────────────────────────────────────────────
+
+const SHA = 'a'.repeat(64)
+const OTHER = 'b'.repeat(64)
+const LINUX: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'box.lan', port: 22, user: 'dev', label: 'Box', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  logind: { kill: 'no', exclude: '', linger: 'no' },
+}
+const WINDOWS: RemoteMachineRecord = {
+  ...LINUX, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false,
+  claudePath: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\claude.cmd', path: '', logind: undefined,
+  flavour: 'windows', outerShell: 'cmd', jobReading: 'left', systemRoot: 'C:\\Windows', local: 'C:\\Users\\dev\\AppData\\Local\\aicc',
+}
+
+interface MachineCase {
+  record: RemoteMachineRecord | undefined
+  /** This build carries a helper for it. */
+  bundled?: false
+  /** Its helper update failed for this start (index.ts gives it only to a tab not kept and not helper-only). */
+  updateFailed?: true
+}
+
+const MACHINES = {
+  /** Not added on the Machines page. */
+  none: { record: undefined },
+  /** Linux, logind does not end the user's processes at logout. */
+  linuxOff: { record: LINUX },
+  /** Linux, logind ends them. */
+  linuxOn: { record: { ...LINUX, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } },
+  /** Linux, logind gave the Check no answer. */
+  linuxUnread: { record: { ...LINUX, logind: { kill: '', exclude: '', linger: '' } } },
+  /** Linux, a record no Check of this build wrote (no logind read). */
+  linuxUnknown: { record: { ...LINUX, logind: undefined } },
+  /** A login shell outside the sh family. */
+  fish: { record: { ...LINUX, shell: '/usr/bin/fish', shellIsSh: false } },
+  /** macOS. */
+  mac: { record: { ...LINUX, os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh', logind: undefined } },
+  /** Windows, cmd.exe, a holder outlives its connection. */
+  winCmd: { record: WINDOWS },
+  /** Windows, cmd.exe, a holder ends with its connection. */
+  winCmdOn: { record: { ...WINDOWS, jobReading: undefined } },
+  /** Windows PowerShell. */
+  winPs: { record: { ...WINDOWS, outerShell: 'powershell' } },
+  /** PowerShell 7, its program kept. */
+  winPwsh: { record: { ...WINDOWS, outerShell: 'pwsh', outerShellPath: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe' } },
+  /** PowerShell 7 on a record of an earlier build (its program not kept). */
+  winPwshOld: { record: { ...WINDOWS, outerShell: 'pwsh' } },
+  /** Git Bash. */
+  winGitBash: { record: { ...WINDOWS, outerShell: 'git-bash', outerShellPath: 'C:\\Program Files\\Git\\bin\\bash.exe' } },
+  /** A Check that failed. */
+  failed: { record: { ...LINUX, check: { at: 1, ok: false, detail: 'the self-test failed' } } },
+  /** Not reachable at its last Check, this build's helper there. */
+  unreachable: { record: { ...LINUX, check: { at: 1, ok: false, unreachable: true } } },
+  /** Not reachable at its last Check, another helper there. */
+  unreachableOther: { record: { ...LINUX, check: { at: 1, ok: false, unreachable: true }, helper: { ...LINUX.helper, sha256: OTHER } } },
+  /** No helper in this build for its system. */
+  noBuild: { record: LINUX, bundled: false },
+  /** Another helper file there: updated first. */
+  otherHelper: { record: { ...LINUX, helper: { ...LINUX.helper, sha256: OTHER } } },
+  /** Another helper file there, and its update failed. */
+  otherFailed: { record: { ...LINUX, helper: { ...LINUX.helper, sha256: OTHER } }, updateFailed: true },
+} satisfies Record<string, MachineCase>
+type MachineName = keyof typeof MACHINES
+
+// ── The tab kinds and standings ─────────────────────────────────────────────
+
+/** `cli`: a Claude Code tab. `second`: the other assistant's tab, whose
+ *  provider runs on another machine through the session helper only.
+ *  `terminal`: a Terminal only tab. `partner`: the partner terminal beside
+ *  any SSH tab. `signIn`: a sign-in tab (Sign in on this machine). */
+type Kind = 'cli' | 'second' | 'terminal' | 'partner' | 'signIn'
+
+const STANDINGS = {
+  new: undefined,
+  kept: { marked: true, sessionUnderTmux: false, configUnderTmux: false },
+  tmux: { marked: false, sessionUnderTmux: true, configUnderTmux: false },
+  restored: { marked: false, sessionUnderTmux: false, restoredUnmarked: true, configUnderTmux: false },
+  cfgTmux: { marked: false, sessionUnderTmux: false, configUnderTmux: true },
+} satisfies Record<string, PersistentStanding | undefined>
+type StandingName = keyof typeof STANDINGS
+
+/** How the app can sign in with a saved password now: `ok` (it can),
+ *  `app` (its own problem: an ssh older than 8.4), `config` (the saved
+ *  password's own: none saved on this computer), `absent` (no password
+ *  sign-in plugged in at all). */
+type PasswordCase = 'ok' | 'app' | 'config' | 'absent'
+
+// ── The outcomes ────────────────────────────────────────────────────────────
+
+type Want =
+  | { via: 'helper'; kind: 'away' | 'until-ended'; anchored?: true; noReattach?: true; otherHelper?: true }
+  | { via: 'today'; reason: Key }
+  | { via: 'nothing'; reason: Key }
+
+const H = (kind: 'away' | 'until-ended', more: { anchored?: true; noReattach?: true; otherHelper?: true } = {}): Want => ({ via: 'helper', kind, ...more })
+const OLD = (reason: Key): Want => ({ via: 'today', reason })
+const NONE = (reason: Key): Want => ({ via: 'nothing', reason })
+
+interface Row {
+  saved: SavedName
+  kind: Kind
+  machine: MachineName
+  standing?: StandingName
+  password?: PasswordCase
+  want: Want
+}
+
+const r = (saved: SavedName, kind: Kind, machine: MachineName, want: Want, more: { standing?: StandingName; password?: PasswordCase } = {}): Row => ({ saved, kind, machine, want, ...more })
+
+/** Every row, its outcome written by hand. */
+const ROWS: Row[] = [
+  // The machine's own state, a Standard key config.
+  r('key', 'cli', 'none', NONE('notAdded')),
+  r('key', 'cli', 'failed', NONE('notChecked')),
+  r('key', 'cli', 'unreachable', NONE('notChecked')),
+  r('key', 'cli', 'unreachableOther', H('away', { otherHelper: true })),
+  r('key', 'cli', 'noBuild', NONE('noHelper')),
+  r('key', 'cli', 'otherHelper', H('away', { otherHelper: true })),
+  r('key', 'cli', 'otherFailed', NONE('oldHelper')),
+  r('key', 'cli', 'linuxOff', H('away')),
+  r('key', 'cli', 'linuxOn', H('away', { anchored: true })),
+  r('key', 'cli', 'linuxUnread', H('away')),
+  r('key', 'cli', 'linuxUnknown', H('away')),
+  r('key', 'cli', 'mac', H('away')),
+  r('key', 'cli', 'winCmd', H('away')),
+  r('key', 'cli', 'winCmdOn', H('away', { anchored: true })),
+  r('key', 'second', 'none', NONE('notAdded')),
+  r('key', 'second', 'failed', NONE('notChecked')),
+  r('key', 'second', 'noBuild', NONE('noHelper')),
+  r('key', 'second', 'otherFailed', H('away', { otherHelper: true })),
+  r('key', 'second', 'linuxOff', H('away')),
+  r('key', 'terminal', 'none', NONE('notAdded')),
+  r('key', 'terminal', 'failed', NONE('notChecked')),
+  r('key', 'terminal', 'linuxOff', H('away')),
+  r('key', 'partner', 'none', NONE('notAdded')),
+  r('key', 'partner', 'linuxOff', H('away')),
+  r('key', 'signIn', 'none', NONE('notAdded')),
+  r('key', 'signIn', 'noBuild', NONE('noHelper')),
+  r('key', 'signIn', 'linuxOff', H('away')),
+  r('winOs', 'cli', 'none', NONE('notAdded')),
+  r('winOs', 'cli', 'winCmd', H('away')),
+
+  // SSH Persistent: logind, the tmux standing, a kept tab.
+  r('persistent', 'cli', 'linuxOff', H('until-ended')),
+  r('persistentChosen', 'cli', 'linuxOff', H('until-ended')),
+  r('persistent', 'cli', 'linuxOn', H('away', { anchored: true, noReattach: true })),
+  r('persistent', 'cli', 'linuxUnread', H('away', { noReattach: true })),
+  r('persistent', 'cli', 'linuxUnknown', NONE('cleanUpUnknown')),
+  r('persistent', 'cli', 'mac', H('until-ended')),
+  r('persistent', 'cli', 'winCmd', H('until-ended')),
+  r('persistent', 'cli', 'winCmdOn', H('away', { anchored: true, noReattach: true })),
+  r('persistent', 'cli', 'none', NONE('notAdded')),
+  r('persistent', 'cli', 'failed', NONE('notChecked')),
+  r('persistent', 'cli', 'linuxOff', OLD('sessionUnderTmux'), { standing: 'tmux' }),
+  r('persistent', 'cli', 'linuxOff', OLD('restoredUnmarked'), { standing: 'restored' }),
+  r('persistent', 'cli', 'linuxOn', H('away', { anchored: true, noReattach: true }), { standing: 'restored' }),
+  r('persistent', 'cli', 'linuxOff', OLD('configUnderTmux'), { standing: 'cfgTmux' }),
+  r('persistent', 'cli', 'none', NONE('notAdded'), { standing: 'cfgTmux' }),
+  r('persistent', 'cli', 'linuxOff', H('until-ended'), { standing: 'kept' }),
+  r('persistent', 'cli', 'linuxUnread', H('until-ended'), { standing: 'kept' }),
+  r('persistent', 'cli', 'otherHelper', H('until-ended', { otherHelper: true }), { standing: 'kept' }),
+  r('persistent', 'cli', 'otherFailed', H('until-ended', { otherHelper: true }), { standing: 'kept' }),
+  r('persistent', 'cli', 'failed', NONE('notChecked'), { standing: 'kept' }),
+  r('persistent', 'cli', 'none', NONE('notAdded'), { standing: 'kept' }),
+  r('persistent', 'cli', 'noBuild', NONE('noHelper'), { standing: 'kept' }),
+  r('persistent', 'second', 'linuxUnread', H('away', { noReattach: true })),
+  r('persistent', 'second', 'linuxUnknown', NONE('cleanUpUnknown')),
+  r('persistent', 'second', 'linuxOff', H('until-ended'), { standing: 'tmux' }),
+  r('persistent', 'second', 'linuxOff', H('until-ended'), { standing: 'restored' }),
+  r('persistent', 'second', 'linuxOff', NONE('configUnderTmux'), { standing: 'cfgTmux' }),
+  r('persistent', 'terminal', 'linuxUnread', H('away')),
+  r('persistent', 'terminal', 'linuxUnknown', H('away')),
+  r('persistent', 'partner', 'linuxOn', H('away', { anchored: true })),
+  r('persistent', 'signIn', 'linuxUnread', H('away')),
+  r('persistent', 'signIn', 'linuxUnknown', H('away')),
+
+  // Password sign-in.
+  r('password', 'cli', 'linuxOff', H('away'), { password: 'ok' }),
+  r('password', 'cli', 'linuxOff', OLD('password'), { password: 'app' }),
+  r('password', 'cli', 'linuxOff', NONE('passwordSaved'), { password: 'config' }),
+  r('password', 'cli', 'linuxOff', OLD('password'), { password: 'absent' }),
+  r('password', 'cli', 'none', NONE('notAdded'), { password: 'ok' }),
+  r('password', 'second', 'linuxOff', NONE('password'), { password: 'app' }),
+  r('password', 'second', 'linuxOff', NONE('passwordSaved'), { password: 'config' }),
+  r('password', 'terminal', 'linuxOff', OLD('password'), { password: 'app' }),
+  r('password', 'terminal', 'linuxOff', NONE('passwordSaved'), { password: 'config' }),
+  r('password', 'signIn', 'linuxOff', NONE('password'), { password: 'app' }),
+
+  // A post-connect command.
+  r('cd', 'cli', 'linuxOff', H('away')),
+  r('cd', 'cli', 'mac', H('away')),
+  r('cd', 'cli', 'fish', OLD('postCommandShell')),
+  r('cd', 'terminal', 'fish', OLD('postCommandShell')),
+  r('cd', 'second', 'fish', NONE('postCommandShell')),
+  r('cd', 'signIn', 'fish', H('away')),
+  r('winCd', 'cli', 'winCmd', H('away')),
+  r('winCd', 'cli', 'winPs', H('away')),
+  r('winCd', 'cli', 'winPwsh', H('away')),
+  r('winCd', 'cli', 'winPwshOld', OLD('windowsPostCommandShell')),
+  r('winCd', 'second', 'winPwshOld', NONE('windowsPostCommandShell')),
+  r('winCd', 'cli', 'winGitBash', OLD('windowsGitBashCli')),
+  r('winCd', 'second', 'winGitBash', NONE('windowsGitBashCli')),
+  r('winCd', 'terminal', 'winGitBash', H('away')),
+  r('cmdRem', 'cli', 'winCmd', OLD('windowsCmdLine')),
+  r('cmdRem', 'second', 'winCmd', NONE('windowsCmdLine')),
+  r('cmdRem', 'terminal', 'winCmd', H('away')),
+  r('percent', 'cli', 'winCmd', OLD('windowsCmdPercent')),
+  r('percent', 'terminal', 'winCmd', OLD('windowsCmdPercent')),
+  r('percent', 'second', 'winCmd', NONE('windowsCmdPercent')),
+  r('percent', 'cli', 'winPs', H('away')),
+  r('opens', 'cli', 'linuxOff', OLD('postCommandOpens')),
+  r('opens', 'second', 'linuxOff', NONE('postCommandOpens')),
+  r('opens', 'terminal', 'linuxOff', H('away')),
+  r('opens', 'signIn', 'linuxOff', H('away')),
+
+  // A saved sudo password.
+  r('sudoNamed', 'cli', 'linuxOff', H('away')),
+  r('sudoScript', 'cli', 'linuxOff', H('away')),
+  r('sudoScript', 'terminal', 'linuxOff', H('away')),
+  r('sudoScript', 'second', 'linuxOff', H('away')),
+  r('winSudo', 'cli', 'winCmd', H('away')),
+  r('winSudo', 'terminal', 'winCmd', H('away')),
+  r('winSudo', 'second', 'winCmd', H('away')),
+
+  // A container.
+  r('runtime', 'cli', 'linuxOff', OLD('container')),
+  r('runtime', 'cli', 'none', NONE('notAdded')),
+  r('runtime', 'second', 'linuxOff', NONE('container')),
+  r('runtime', 'terminal', 'linuxOff', H('away')),
+  r('runtime', 'partner', 'linuxOff', H('away')),
+  r('runtime', 'terminal', 'fish', OLD('postCommandShell')),
+  r('runtime', 'terminal', 'winCmd', OLD('windowsContainer')),
+  r('runtime', 'second', 'winCmd', NONE('container')),
+  r('runtime', 'signIn', 'linuxOff', NONE('container')),
+  r('runtimeBad', 'cli', 'linuxOff', NONE('containerUnread')),
+  r('runtimeBad', 'terminal', 'linuxOff', NONE('containerUnread')),
+  r('runtimeBad', 'second', 'linuxOff', NONE('containerUnread')),
+  r('docker', 'cli', 'linuxOff', OLD('container')),
+  r('docker', 'terminal', 'linuxOff', H('away')),
+  r('docker', 'second', 'linuxOff', NONE('container')),
+  r('docker', 'signIn', 'linuxOff', NONE('container')),
+  r('dockerSudo', 'cli', 'linuxOff', OLD('container')),
+  r('dockerSudo', 'cli', 'linuxOff', NONE('container'), { standing: 'kept' }),
+  r('dockerSudo', 'terminal', 'linuxOff', H('away')),
+]
+
+// ── Asking the route as the app asks it ─────────────────────────────────────
+
+const SECOND = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)
+if (!SECOND) throw new Error('no second provider id')
+
+/** What the app's askpass answers for a target (askpass.ts SshSignIn.problem). */
+function signInOf(p: PasswordCase): { problem: (target?: unknown) => string | null } | undefined {
+  if (p === 'absent') return undefined
+  const app = p === 'app' ? ASKPASS_TEXT.oldSsh([8, 1]) : null
+  return { problem: (target) => app ?? (target !== undefined && p === 'config' ? ASKPASS_TEXT.notSaved : null) }
+}
+
+/** The route input for a row, as remoteHelperPty (and, for a sign-in tab, signInPty) builds it. */
+function inputOf(row: Row): RouteInput {
+  const m: MachineCase = MACHINES[row.machine]
+  const ssh = sshOf(row.saved)
+  const standing = STANDINGS[row.standing ?? 'new']
+  const helperOnly = row.kind === 'second'
+  const marked = standing?.marked === true
+  const signIn = signInOf(row.password ?? 'ok')
+  // As index.ts passwordSignInOf asks it: the app's own problem (no target), then the saved password's (its target).
+  const app = signIn?.problem() ?? null
+  const saved = signIn && app === null ? signIn.problem({ host: ssh.host, port: ssh.port, user: ssh.username }) : null
+  const password = signIn ? { passwordSignIn: app, ...(saved !== null ? { savedPassword: saved } : {}) } : {}
+  const common = { platform: 'win32' as const, machine: m.record, bundledSha256: () => (m.bundled === false ? null : SHA), ...password }
+  if (row.kind === 'signIn') {
+    // signInPty: as a plain SSH tab, never its post-connect command; a legacy docker command is read as its container.
+    const runtime = ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined
+    return { ...common, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime }, shellOnly: false }
+  }
+  return {
+    ...common,
+    ssh,
+    shellOnly: row.kind === 'terminal' || row.kind === 'partner',
+    ...(standing ? { standing } : {}),
+    ...(helperOnly ? { helperOnly: true } : {}),
+    ...(m.updateFailed && !marked && !helperOnly ? { otherHelperFailed: true as const } : {}),
+  }
+}
+
+/** A route as a row's outcome reads it. */
+function outcomeOf(route: Route, helperOnly: boolean): Want {
+  if (route.via === 'helper') {
+    return {
+      via: 'helper',
+      kind: route.kind,
+      ...(route.anchored ? { anchored: true as const } : {}),
+      ...(route.noReattach ? { noReattach: true as const } : {}),
+      ...(route.otherHelper ? { otherHelper: true as const } : {}),
+    }
+  }
+  // 2.1.3-beta.38 (the remote cutover): the route carries its key; its words
+  // are that key's (a helper-only tab's own where it has them), with any
+  // detail after a colon.
+  const words = (helperOnly ? HELPER_ONLY_WHY[route.reason] : undefined) ?? ROUTE_WHY[route.reason]
+  if (route.why !== words && !route.why.startsWith(`${words}: `)) throw new Error(`a reason whose words are not its key's: ${route.reason}: ${route.why}`)
+  return { via: route.via, reason: route.reason }
+}
+
+/** The outcome a sign-in tab reads: it never takes the old path, so a route that would starts nothing. */
+function signInOutcome(w: Want): Want {
+  return w.via === 'today' ? { via: 'nothing', reason: w.reason } : w
+}
+
+const label = (row: Row): string => `${row.saved} ${row.kind} on ${row.machine}${row.standing ? ` (${row.standing})` : ''}${row.password ? ` password ${row.password}` : ''}`
+
+// ── The closed lists ────────────────────────────────────────────────────────
+
+/** Reasons no route rule gives, each with why: the start gives `launch`
+ *  (index.ts, a launch through the helper it could not make); `windowsShell`
+ *  is named for a later lane; and from the cutover the three the old path
+ *  once took go through the helper all the same. */
+const GIVEN_BY_NO_RULE: readonly Key[] = ['windowsShell', 'launch', 'sudoNotByName', 'windowsSudo', 'cleanUpUnread']
+
+/** The NOT-YET list, by hand, with the shape that hits each key: it can only
+ *  shrink (a lane that lifts a key takes it off here and off the map). */
+const NOT_YET_BY_HAND: Record<string, string> = {
+  container: 'a CLI tab whose config runs in a container (the Runtime, or 2.1.2\'s docker post-connect command)',
+  windowsContainer: 'a Terminal only tab in a container on a Windows machine',
+  postCommandShell: 'a post-connect command on a login shell outside the sh family (fish)',
+  windowsPostCommandShell: 'a post-connect command on a Windows machine whose ssh shell this build does not wrap (PowerShell 7 on an older record)',
+  windowsGitBashCli: 'a CLI tab with a post-connect command on a Windows machine whose ssh shell is Git Bash',
+  windowsCmdLine: 'a cmd.exe post-connect command that takes the rest of its line (rem)',
+  windowsCmdPercent: 'a cmd.exe post-connect command that holds %',
+  postCommandOpens: 'a post-connect command that opens a shell of its own (su -)',
+  password: 'a password sign-in the app\'s own askpass cannot run (an ssh older than 8.4, or none plugged in)',
+  sessionUnderTmux: 'a Restart of a tab that started on the old path this run',
+  restoredUnmarked: 'a tab restored with no mark of the session helper',
+  configUnderTmux: 'a config with a left-running tmux session',
+}
+
+describe('the closed lists', () => {
+  const keys = Object.keys(ROUTE_WHY) as Key[]
+
+  it('every reason has exactly one class, and the map names no other', () => {
+    expect([...keys].sort()).toEqual(Object.keys(REMOTE_ROUTE_REASONS).sort())
+    for (const k of keys) expect(['machine', 'helper', 'refused', 'notYet'], k).toContain(REMOTE_ROUTE_REASONS[k as RemoteRouteReason].class)
+  })
+
+  it('every reason is the outcome of a row, or on the list of reasons no rule gives', () => {
+    const outcomes = new Set(ROWS.flatMap((row) => (row.want.via === 'helper' ? [] : [row.want.reason])))
+    for (const k of keys) expect(outcomes.has(k) !== GIVEN_BY_NO_RULE.includes(k), k).toBe(true)
+  })
+
+  it('the NOT-YET list is the one by hand, each key with its lift and a row that starts on the old path for it; no other key ever does', () => {
+    expect([...REMOTE_NOT_YET].sort()).toEqual(Object.keys(NOT_YET_BY_HAND).sort())
+    expect(REMOTE_NOT_YET.length).toBeLessThanOrEqual(12)
+    for (const k of REMOTE_NOT_YET) {
+      expect(REMOTE_ROUTE_REASONS[k], k).toMatchObject({ class: 'notYet', lift: expect.stringMatching(/^[A-Z0-9]+: \S/) })
+      expect(ROWS.some((row) => row.want.via === 'today' && row.want.reason === k), k).toBe(true)
+    }
+    for (const row of ROWS) if (row.want.via === 'today') expect(REMOTE_NOT_YET, label(row)).toContain(row.want.reason)
+  })
+
+  it('a reason no rule gives is never a NOT-YET one; the three the old path once took are of the helper class', () => {
+    for (const k of GIVEN_BY_NO_RULE) expect(REMOTE_ROUTE_REASONS[k as RemoteRouteReason].class, k).not.toBe('notYet')
+    for (const k of ['sudoNotByName', 'windowsSudo', 'cleanUpUnread'] as const) expect(REMOTE_ROUTE_REASONS[k].class, k).toBe('helper')
+  })
+
+  it('prints the counts by class', () => {
+    const by = keys.reduce<Record<string, number>>((n, k) => ({ ...n, [REMOTE_ROUTE_REASONS[k as RemoteRouteReason].class]: (n[REMOTE_ROUTE_REASONS[k as RemoteRouteReason].class] ?? 0) + 1 }), {})
+    console.log(`[saved-shape-map] reasons ${keys.length}; by class ${JSON.stringify(by)}; not yet ${REMOTE_NOT_YET.length}; given by no rule ${GIVEN_BY_NO_RULE.length}`)
+    expect(keys.length).toBeGreaterThan(0)
+  })
+})
+
+describe('every saved SSH shape, mapped by hand', () => {
+  it.each(ROWS.map((row) => [label(row), row] as const))('%s', (_name, row) => {
+    const got = outcomeOf(routeSshTab(inputOf(row)), row.kind === 'second')
+    expect(row.kind === 'signIn' ? signInOutcome(got) : got).toEqual(row.want)
+  })
+
+  it('the table is not empty, and every row is a different case', () => {
+    expect(ROWS.length).toBeGreaterThan(100)
+    expect(new Set(ROWS.map(label)).size).toBe(ROWS.length)
+  })
+
+  it('a shape as 2.1.2 stored it has its rows (the legacy docker command, no Connection saved, the Windows remote OS)', () => {
+    for (const [name, s] of Object.entries(SAVED) as Array<[SavedName, Saved]>) {
+      if (s.v212) expect(ROWS.some((row) => row.saved === name), name).toBe(true)
+    }
+  })
+
+  it('prints the counts', () => {
+    const by = (f: (row: Row) => string): Record<string, number> => ROWS.reduce<Record<string, number>>((n, row) => ({ ...n, [f(row)]: (n[f(row)] ?? 0) + 1 }), {})
+    console.log(`[saved-shape-map] rows ${ROWS.length}; by outcome ${JSON.stringify(by((row) => row.want.via))}; by kind ${JSON.stringify(by((row) => row.kind))}`)
+    expect(ROWS.length).toBeGreaterThan(0)
+  })
+})
+
+// ── The start itself: nothing started or the old path, with stand-in deps ──
+
+let logs: string[] = []
+const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never
+
+function plugIn(row: Row): FakeSsh {
+  const m: MachineCase = MACHINES[row.machine]
+  const runner = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
+  const signIn = signInOf(row.password ?? 'ok')
+  if (signIn) runner.signIn = signIn as never
+  setRemoteHelperDeps({
+    platform: 'win32',
+    settings: () => ({}),
+    machines: { findByTarget: () => m.record, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
+    runner,
+    bundledSha256: () => (m.bundled === false ? null : SHA),
+    systemPrefersDark: () => true,
+    log: (line) => logs.push(line),
+    registry: () => [],
+  })
+  return runner
+}
+
+/** The rows a start can be made for with stand-in deps alone: a new or kept
+ *  tab (the tmux standings are the app's own memory of earlier starts), not
+ *  a sign-in tab (its own door), not one whose update failed earlier (the
+ *  update module's memory). */
+const STARTED = ROWS.filter((row) => row.want.via !== 'helper' && (row.standing ?? 'new') !== 'tmux' && row.standing !== 'restored' && row.standing !== 'cfgTmux' && row.kind !== 'signIn' && MACHINES[row.machine].updateFailed !== true)
+
+describe('the start itself: the old path is a null answer, nothing started is a note, and neither makes an exec', () => {
+  beforeEach(() => {
+    logs = []
+    registerProvider({
+      id: DEFAULT_PROVIDER_ID, displayName: 'Claude', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
+      detectUiRunning: () => false, exitKeys: [], ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
+      resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, remoteLaunch: claudeRemoteLaunch,
+    } as unknown as SessionProvider)
+    registerProvider({
+      id: SECOND, displayName: 'Second', resolveBinary: () => null, buildSpawnCommand: () => ({ cmd: '', args: [], env: {} }),
+      detectUiRunning: () => false, exitKeys: [], ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
+      resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {}, remoteLaunch: { ...claudeRemoteLaunch, helperOnly: true },
+    } as unknown as SessionProvider)
+  })
+  afterEach(() => setRemoteHelperDeps(null))
+
+  it('has rows to start', () => {
+    expect(STARTED.length).toBeGreaterThan(30)
+  })
+
+  it.each(STARTED.map((row, i) => [label(row), row, i] as const))('%s', (_name, row, i) => {
+    const id = row.kind === 'partner' ? `ssm-${i}-partner` : `ssm-${i}`
+    forgetRemoteHelperTab(id)
+    const runner = plugIn(row)
+    const kept = row.standing === 'kept'
+    const pty = remoteHelperPty(win, id, {
+      ssh: sshOf(row.saved),
+      ...(row.kind === 'second' ? { provider: SECOND } : {}),
+      ...(row.kind === 'terminal' || row.kind === 'partner' ? { shellOnly: true } : {}),
+      ...(kept ? { remoteVia: 'helper' } : {}),
+      configId: 'cfg1',
+    } as never, 100, 30)
+    if (row.want.via === 'today') expect(pty).toBeNull()
+    else expect(remoteHelperFlowState(id)).toMatchObject({ nothing: true })
+    expect(runner.calls).toHaveLength(0)
+    pty?.kill()
+    forgetRemoteHelperTab(id)
+  })
+})

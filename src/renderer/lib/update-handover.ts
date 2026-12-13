@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { handoverOutcomesFrom, type HandoverOutcome, type HandoverReason, type HandoverTab } from '../../shared/update-handover'
+import { REMOTE_ROUTE_STATES } from '../../shared/remote-machines'
 import type { Session } from '../stores/sessionStore'
 import { onSpawned } from '../ptyTracker'
 
@@ -37,22 +38,24 @@ export const HANDOVER_WORDS = Object.freeze({
 })
 
 /** Why an SSH tab was not kept, as a state; `sessionEnded` is also the
- *  restore's own probe's (its machine no longer has the session it kept). */
+ *  restore's own probe's (its machine no longer has the session it kept).
+ *  2.1.3-beta.38 (the remote cutover, ADR-046): a state a tab's route names
+ *  too reads as the route's map words it (REMOTE_ROUTE_STATES): one state,
+ *  one wording. */
 export const HANDOVER_REASON_WORDS: Readonly<Record<HandoverReason, string>> = Object.freeze({
   notPersistent: 'Not persistent',
   notKeptThere: 'Not kept there',
-  notKept: 'Not kept',
+  notKept: REMOTE_ROUTE_STATES.cleanUpUnread.state,
   configGone: 'Config removed',
-  helperOff: 'Helper off',
-  notChecked: 'Not checked',
+  notChecked: REMOTE_ROUTE_STATES.notChecked.state,
   container: 'In a container',
   postConnect: 'Post-connect command',
   sudoPassword: 'Sudo password',
   passwordSignIn: 'Password sign-in',
   windowsShell: 'Windows shell',
-  machineNotAdded: 'Machine not added',
-  noHelperBuild: 'No helper build',
-  helperUpdateFailed: 'Helper update failed',
+  machineNotAdded: REMOTE_ROUTE_STATES.notAdded.state,
+  noHelperBuild: REMOTE_ROUTE_STATES.noHelper.state,
+  helperUpdateFailed: REMOTE_ROUTE_STATES.oldHelper.state,
   sessionEnded: 'Session ended',
 })
 

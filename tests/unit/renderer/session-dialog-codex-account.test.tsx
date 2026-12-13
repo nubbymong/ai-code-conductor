@@ -299,7 +299,7 @@ describe('F9: what holds a new Codex config back', () => {
     expect(container.querySelector('[data-testid="codex-ssh-note"]')).toBeNull()
     act(() => { card('Connection', 'SSH Persistent').click() })
     expect(card('Provider', 'Codex').disabled).toBe(false)
-    expect(container.querySelector('[data-testid="codex-ssh-note"]')!.textContent).toBe('On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.')
+    expect(container.querySelector('[data-testid="codex-ssh-note"]')!.textContent).toBe('On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): add the machine on the Machines page.')
     expect(container.textContent).not.toMatch(/this computer only|can't run over SSH/)
   })
 
@@ -317,7 +317,7 @@ describe('F9: what holds a new Codex config back', () => {
         act(() => { card('Provider', 'Codex').click() })
         act(() => { card('Connection', 'SSH').click() })
         const note = container.querySelector('[data-testid="codex-ssh-note"]')!.textContent
-        expect(note, platform).toBe('On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.')
+        expect(note, platform).toBe('On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): add the machine on the Machines page.')
         expect(note, platform).not.toMatch(/in the app on Windows|choose Local/)
       } finally {
         ;(window as any).electronPlatform = 'win32'

@@ -21,7 +21,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { REMOTE_SWITCH_TEXT, REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 
@@ -32,10 +32,9 @@ const ALL_KNOWLEDGE = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join(' ')
 const section = (id: string) => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
 
 describe('password sign-in on the surfaces a user reads (planning #487)', () => {
-  it('the Settings text and How remote tabs work: not on the not-yet list, and how a saved password is used', () => {
-    const tail = REMOTE_SWITCH_TEXT.split('\n\n')[3]
+  it('How remote tabs work: not on the not-yet list, and how a saved password is used', () => {
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
-    for (const text of [tail, notYet]) {
+    for (const text of [notYet]) {
       // planning #488 review: containers are not on the list as a whole any more (a Terminal only tab's goes through).
       // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Macs go through the helper, so only Windows machines are on the list.
       // 2.1.3-beta.30 (plan section 7, L9): a Windows machine goes through the helper too, so only a review off Linux x86-64 is on the list.
@@ -50,9 +49,8 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
       // The lane-merge recheck, L3: in the two cases the app cannot run a password sign-in, it asks for no passphrase either (machines.ts lease).
       expect(text).toContain('or this computer\'s ssh is older than OpenSSH 8.4. In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. A password the machine refused')
     }
-    expect(REMOTE_SWITCH_TEXT.split('\n\n')[0]).toContain('A Claude Code tab whose saved config signs in by key or with its saved password, with no container,')
     expect(REMOTE_ROUTE_POINTS[0]).toContain('A Claude Code or Codex config that signs in by key or with its saved password, with no container,')
-    expect([REMOTE_SWITCH_TEXT, ...REMOTE_ROUTE_POINTS].join(' ')).not.toMatch(/password sign-in, containers|uses key sign-in|on key sign-in/)
+    expect([...REMOTE_ROUTE_POINTS].join(' ')).not.toMatch(/password sign-in, containers|uses key sign-in|on key sign-in/)
   })
 
   it('the Feature Guide: Add takes a saved password, and the not-yet list no longer names it', () => {
@@ -60,7 +58,8 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (planning #551, plan D38)
     expect(remote).toContain('by its address, signing in by key or with a password (see Adding a machine, below): the app asks first')
     // 2.1.3-beta.26 (planning #488): a Terminal only tab's container goes through the helper; a CLI's does not.
-    expect(remote).toContain('not through the helper yet are Claude Code and Codex sessions in a container (the assistant would run inside the container, where the helper is not).')
+    // 2.1.3-beta.38 (the remote cutover, ADR-046): the container sentence says what each tab does.
+    expect(remote).toContain('Not through the helper yet are Claude Code sessions in a container (the assistant would run inside the container, where the helper is not): such a tab takes the usual SSH path and says so, and a Codex session in a container starts nothing and says what to change.')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is added too, so no host stays out.
     expect(remote).not.toContain('and Windows hosts.')
     // 2.1.3-beta.29 (plan section 7.6, L6.2): a Mac is added like a Linux machine, so only Windows hosts stay out.
@@ -80,10 +79,12 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     expect(ALL_KNOWLEDGE).toContain('A step the app takes by itself (a reconnect after a dropped connection, a tab brought back at start-up) asks nothing: it uses what you ticked Keep for, and otherwise it says sign-in is needed. Workaround: tick Keep when the app asks, or press Check on the Machines page and then Re-attach the tab;')
     expect(ALL_KNOWLEDGE).toContain('a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for only when you press Add, Check or Remove on the Machines page or open or re-attach a tab there.')
     expect(ALL_KNOWLEDGE).not.toContain('a password no config of that machine keeps')
-    expect(ALL_KNOWLEDGE).toContain('a config that keeps a password keeps the usual SSH path, and a Codex config on it starts nothing, when the app is installed in a folder whose name has a letter outside plain ASCII (a Windows user name with an accent, for example) and Windows keeps no plain short name for that folder')
+    expect(ALL_KNOWLEDGE).toContain('a config that keeps a password keeps the usual SSH path, says so on its tab (Usual SSH path), and a Codex config on it starts nothing, when the app is installed in a folder whose name has a letter outside plain ASCII (a Windows user name with an accent, for example) and Windows keeps no plain short name for that folder')
     expect(ALL_KNOWLEDGE).toContain('or when this computer\'s ssh is older than OpenSSH 8.4 (the one Windows 10 comes with is 8.1). In those two cases the app asks for no key passphrase either. The tab\'s log line and the Machines page\'s Add list say which. Workaround: sign in to that machine with a key instead')
-    expect(ALL_KNOWLEDGE).toContain('a machine whose config keeps a password must have its host key known on this computer before Add, and a machine that asks for its password only through keyboard-interactive sign-in, or asks for a one-time code, is not signed in by the helper')
-    expect(ALL_KNOWLEDGE).toContain('Workaround: open an SSH tab to it once with the setting off and accept its key; for the other two, sign in to that machine with a key.')
+    // 2.1.3-beta.38 (the remote cutover, ADR-046): no setting to turn off; Add accepts the key at a first connection.
+    expect(ALL_KNOWLEDGE).toContain('a machine whose config keeps a password is sent that password only on a host key this computer already knows, and a machine that asks for its password only through keyboard-interactive sign-in, or asks for a one-time code, is not signed in by the helper')
+    expect(ALL_KNOWLEDGE).toContain('Workaround: for the first, add it on the Machines page, whose first connection accepts its key (ssh asks, or takes the password typed in the form); for the other two, sign in to that machine with a key.')
+    expect(ALL_KNOWLEDGE).not.toContain('open an SSH tab to it once with the setting off')
     // The recheck of planning #487, F7: described only as key sign-in as before.
     expect(ALL_KNOWLEDGE).toContain('a machine your ssh configuration reaches through a jump host signs in by key as before: the app sends no saved password there and asks for no key passphrase (Add or Check says so when the key sign-in fails). Workaround: sign in to that machine with a key that has no passphrase, or one the ssh agent holds')
   })

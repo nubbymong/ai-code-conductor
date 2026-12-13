@@ -350,8 +350,9 @@ export interface ElectronAPI {
      *  RemotePlanModeWhy's words reaches the callback. */
     onPlanModeNote: (sessionId: string, callback: (why: RemotePlanModeWhy) => void) => () => void
     /** 2.1.3-beta.30 (planning #531): why this SSH tab's start took the
-     *  usual SSH path while the session helper switch is on, as one line
-     *  (shared/remote-machines.ts usualPathNoteOf); only a string of 1 to
+     *  usual SSH path, and from 2.1.3-beta.38 (the remote cutover) why it
+     *  started nothing, as one line led by the reason's key
+     *  (shared/remote-machines.ts routeNoteOf); only a string of 1 to
      *  REMOTE_USUAL_PATH_NOTE_MAX characters reaches the callback. */
     onUsualPathNote: (sessionId: string, callback: (note: string) => void) => () => void
     /** aicc_planning#473: a held terminal (a tab's, or its partner's, by its

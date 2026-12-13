@@ -56,8 +56,24 @@ instance of it. You can run many sessions from the same config.
   start.
 - **The header bar** (below the tabs) shows the active session's name, working
   directory, and — if the repo is wired to GitHub — the repo + connection state.
-- **Plain terminals on another machine.** With *Remote sessions through the
-  session helper* on (a preview, off by default, in the app on every system),
+- **One remote path (from 2.1.3-beta.38).** Every SSH tab runs through the
+  session helper on its machine (a preview, in the app on every system), with
+  no setting for it and no old path to choose. A tab that cannot start starts
+  nothing and says its state on the tab, with the one action that mends it:
+  *Needs helper*, with *Install*, when its machine is not added (Install opens
+  *Add a machine* on the Machines page, filled from the tab's config; nothing
+  connects until you press Connect, and nothing is installed until you agree);
+  *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
+  helper build*; *Saved password not usable* or *Runtime not valid*, with
+  *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
+  the whole reason. A few saved shapes the helper cannot run yet (a Claude
+  Code config in a container, a post-connect command on a login shell outside
+  the sh family or one that opens a shell of its own, some Windows commands, a
+  password sign-in the app cannot answer here, and a session already under
+  tmux) start on the usual SSH path as before, and say *Usual SSH path* every
+  time; the Feature Guide's Known issues lists each, with what to change.
+- **Plain terminals on another machine.** Through the session helper (a
+  preview, in the app on every system),
   a **Terminal only** SSH tab, and the **partner terminal** beside any SSH tab
   (on the machine itself, also for a container config), to a Linux machine, a
   Mac or a Windows machine you added and checked on the Machines page, run
@@ -75,8 +91,8 @@ instance of it. You can run many sessions from the same config.
   container, a line says you are back on the machine, and you are at your
   shell there. A Claude Code config in a container keeps the usual SSH path,
   and a Codex config in a container does not start. A config whose container
-  name or folder the app does not accept keeps the usual SSH path, which
-  refuses it and says why.
+  name or folder the app does not accept starts nothing and says *Runtime not
+  valid*, with *Edit config*.
 - **A second partner on This computer.** Every SSH tab has two partner
   terminals: the machine's, and one on **This computer**, a plain shell here
   in your home folder. **Partner** opens a menu of the two (the machine by its
@@ -105,8 +121,8 @@ instance of it. You can run many sessions from the same config.
   **Shows in** (Global or Session), arguments, secret, **Send to all** (a
   Global prompt with no arguments) and **Page watch**. Settings, **Custom
   Commands** lists each button's kind, where it runs and where it shows.
-- **Sudo in a post-connect command on another machine.** With the same
-  preview on, a `sudo` in an *After connecting, run* command (and the
+- **Sudo in a post-connect command on another machine.** Through the
+  session helper, a `sudo` in an *After connecting, run* command (and the
   container engine's own sudo, *The container engine needs sudo* in Runtime)
   is answered with the config's saved *Sudo password* through the session
   helper, for a Terminal only, Claude Code or Codex tab, when the command
@@ -115,17 +131,16 @@ instance of it. You can run many sessions from the same config.
   types it into the terminal or shows it. With no saved sudo password, sudo
   asks in the terminal as before. A config with a saved sudo password whose
   command calls no `sudo` by that name (its sudo is inside a script, or
-  called as `/usr/bin/sudo`) keeps the usual SSH path, which types the
-  password at sudo's prompt; a Codex session, and an SSH Persistent session
-  the helper keeps, go through the helper all the same, and that sudo asks in
-  the terminal. A sudo that asks after the one answer (after a wrong saved
+  called as `/usr/bin/sudo`) goes through the helper all the same (it took
+  the usual SSH path before 2.1.3-beta.38), and that sudo asks in the
+  terminal: the tab says *Sudo asks in terminal*. A sudo that asks after the one answer (after a wrong saved
   password, or a second sudo on a machine set to ask again for every sudo)
   asks in the terminal, where you type the password; it is not shown. `su`,
   `doas` and a sudo you type later ask in the terminal too. To fix a wrong
   saved password, edit the config and Restart the tab. On a Mac, a saved sudo
   password has not been tried yet.
 - **A post-connect command before Claude Code or Codex on another machine.**
-  With the same preview on, a Claude Code or Codex SSH tab whose config has an
+  A Claude Code or Codex SSH tab through the session helper whose config has an
   *After connecting, run* command runs through the session helper too. The
   command runs first, in the machine's login shell in your home folder, as the
   usual path types it there. Claude Code or Codex then starts in the session's
@@ -139,8 +154,8 @@ instance of it. You can run many sessions from the same config.
   harmless reason (a file it reads only when there, `nvm use` with no
   `.nvmrc`, a `git pull` while offline) should end with `; true`, and the
   assistant then starts all the same; the line in the tab says so too.
-  A login shell outside the sh family keeps the usual SSH path, as for a
-  Terminal only tab, and so does a config whose Runtime is a container (the
+  A login shell outside the sh family keeps the usual SSH path, and says so,
+  as for a Terminal only tab, and so does a config whose Runtime is a container (the
   assistant would run inside it, where the helper is not), and a command that
   opens a shell or a session of its own (`su`,
   `sudo -i`, `ssh` to another machine, `tmux attach`, `docker exec -it`,
@@ -158,8 +173,8 @@ instance of it. You can run many sessions from the same config.
   saved password the app answers ssh's own password
   prompt for that machine,
   once for each connection, and only on a host key this computer already
-  knows: open an SSH tab to the machine once with the setting off, to accept
-  its key before you add it. The password is never put on a command line, in
+  knows: *Add a machine* accepts its key at the machine's first connection
+  (ssh asks, or takes the password typed in the form). The password is never put on a command line, in
   a variable or in a file. A password the machine refused is not sent again,
   and nothing is asked for that machine, until you correct it in the config
   or press Check. Such a config keeps the usual SSH path (a Codex config
@@ -181,7 +196,7 @@ instance of it. You can run many sessions from the same config.
   asks only for keyboard-interactive sign-in or a one-time code is not signed
   in by the helper, and a machine your ssh configuration reaches through a
   jump host signs in by key as before.
-- **A Windows machine.** With the same preview on, the Machines page adds a
+- **A Windows machine.** For remote sessions, the Machines page adds a
   Windows machine, x64 or Arm64, running Windows 10 version 1809, Windows
   Server 2019 or later, with its OpenSSH server on. Add looks at the machine
   first, writing nothing there, so it knows a Windows machine before it asks.
@@ -194,10 +209,10 @@ instance of it. You can run many sessions from the same config.
   Connection, whether SSH Persistent tabs are kept there after a disconnect; where they are not, such
   a tab ends with its connection and carries on its conversation at its next
   start. A post-connect command runs first in that shell; the few cases the
-  helper cannot run there (a container, a saved sudo password with a
-  post-connect command, a cmd.exe command that holds %, among them) keep the
-  usual SSH path, and the tab's toast says so (point at it for why and what
-  to change). A session's folder
+  helper cannot run there (a container, a cmd.exe command that holds %, among
+  them) keep the usual SSH path, and the tab's toast says so (point at it for
+  why and what to change); a saved sudo password with a post-connect command
+  goes through the helper, and that sudo asks in the terminal. A session's folder
   on such a machine is a drive path, with backslashes or forward slashes, or
   a folder under your home folder there, as in ~/My Work. A config needs no
   setting for it: the app knows the machine is Windows from the machine you
@@ -213,9 +228,8 @@ instance of it. You can run many sessions from the same config.
   reach the machine with its saved password, not a key: a key sign-in cannot
   unlock Windows' data protection there, so a CLI that keeps its sign-in that
   way cannot sign in.
-- **SSH Persistent where logind ends your processes at logout.** With the
-  same preview on, an SSH Persistent tab goes through the session helper on a
-  checked machine. Where the machine's logind does not end your processes
+- **SSH Persistent where logind ends your processes at logout.** An SSH
+  Persistent tab goes through the session helper on a checked machine. Where the machine's logind does not end your processes
   when you log out, the helper keeps it until you end it; a Mac has no logind,
   and the app reads it as such a machine, so an SSH Persistent tab on a Mac is
   kept until you end it. Where the machine's logind does
@@ -231,12 +245,13 @@ instance of it. You can run many sessions from the same config.
   tabs kept, ask the machine's administrator to set `KillUserProcesses=no` in
   its logind settings, or to add your user to `KillExcludeUsers`, then press
   Check. On a Linux machine where the Check got no answer from logind (no
-  loginctl there, or no logind), SSH Persistent tabs keep the usual SSH path, where tmux keeps
-  them, and a Codex session, which has no usual SSH path, goes through the
-  helper not kept; the Check reads logind's own settings, so no setting of
+  loginctl there, or no logind), SSH Persistent tabs go through the helper
+  not kept, as a Codex session there does, and the tab says *Not kept* (before
+  2.1.3-beta.38 they took the usual SSH path, where tmux kept them); the Check reads logind's own settings, so no setting of
   the machine's ssh server changes that answer. A machine last checked by an
-  older version of the app, which did not read logind, keeps SSH Persistent
-  tabs on the usual SSH path until you press Check.
+  older version of the app, which did not read logind, starts no SSH
+  Persistent tab until you press Check: the tab says *Not checked*, with
+  *Check*.
 - **Restart, on this computer or on its machine.** **Restart**, at the right
   of every session's status line, ends Claude Code or Codex where it runs and
   starts it again on the same conversation (by its id, or the newest one in
@@ -262,7 +277,7 @@ instance of it. You can run many sessions from the same config.
 
 The **Machines** page (on the left rail) shows every machine as a card:
 **This computer** full width on top, and the machines you added for remote
-sessions (a preview, off by default) two to a row below it. A card names the
+sessions (a preview) two to a row below it. A card names the
 machine, says its state, shows a stamp for each tool it has (Hyper-V, WSL,
 Docker Desktop, Docker, Podman, UTM), and counts its sessions and its
 accounts; a machine that needs a Check wears a **Check** pill. **All**,
@@ -664,8 +679,8 @@ are on this Providers card, your Codex accounts are on the **Accounts** page,
 and *Test connection* is now **Check sign-in**, in the Sign-in part of each
 account's details. The ChatGPT plan label is no longer shown.
 
-Codex runs on this computer, or, with the remote sessions preview turned on
-(off by default: Settings, General, in the app on every system), on a Linux
+Codex runs on this computer, or, as a preview in the app on every system,
+on a Linux
 machine, a Mac or a Windows machine you added on the Machines page (a Mac not
 tried yet, and on a Windows machine only its start), through the session
 helper only, on its Codex
@@ -1017,8 +1032,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 - Code review runs on this computer for a session on this computer, and is
   skipped for a session whose working directory is missing or resolves to your
   home folder.
-- With *Remote sessions through the session helper* on (a preview, in the app on
-  every system), a Claude Code tab on a Linux x86-64 machine can ask for a Codex review, and it
+- Through the session helper (a preview, in the app on every system), a
+  Claude Code tab on a Linux x86-64 machine can ask for a Codex review, and it
   runs on that machine: the app reads the change there and starts Codex there,
   on the machine's own Codex sign-in, not one of your Codex accounts. Codex must
   be installed and signed in on the machine, and its last Check must have found
@@ -1041,9 +1056,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   CCC leaves API keys in its environment out of every Codex session, so a
   session signs in only as the account you picked. Add a Codex account with
   **Use an API key** instead; the key goes to Codex, and CCC never stores it.
-- **Codex on another machine is a preview.** With *Remote sessions through the
-  session helper* on (off by default: Settings, General, in the app on Windows,
-  macOS and Linux alike), a Codex config can run on a Linux machine, a Mac or a
+- **Codex on another machine is a preview.** In the app on Windows, macOS
+  and Linux alike, a Codex config can run on a Linux machine, a Mac or a
   Windows machine you added on the Machines page, through the session helper
   only. A Codex session on an arm64 Linux machine, such as a Raspberry Pi, has
   not been tried yet, nor has one on a Mac. On a Windows machine Codex starts,

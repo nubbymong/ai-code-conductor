@@ -335,7 +335,7 @@ describe('a machine whose logind ends a login\'s processes at its end (planning 
     expect(persistentNote(machine)).toContain('SSH Persistent tabs are not kept here (no re-attach)')
     // As the app routes a tab from Windows (route.ts: the helper path is Windows only in this preview).
     const ssh = { host: target.host, port: target.port, username: target.user, remotePath: '~' }
-    const route = (o: { detachable?: boolean; shellOnly?: boolean }) => routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...ssh, ...(o.detachable === undefined ? {} : { detachable: o.detachable }) }, shellOnly: o.shellOnly === true, machine, bundledSha256: () => machine.helper.sha256 })
+    const route = (o: { detachable?: boolean; shellOnly?: boolean }) => routeSshTab({ platform: 'win32', ssh: { ...ssh, ...(o.detachable === undefined ? {} : { detachable: o.detachable }) }, shellOnly: o.shellOnly === true, machine, bundledSha256: () => machine.helper.sha256 })
     expect(route({})).toEqual({ via: 'helper', machine, kind: 'away', anchored: true, noReattach: true })
     expect(route({ detachable: false })).toEqual({ via: 'helper', machine, kind: 'away', anchored: true })
     expect(route({ shellOnly: true })).toEqual({ via: 'helper', machine, kind: 'away', anchored: true })

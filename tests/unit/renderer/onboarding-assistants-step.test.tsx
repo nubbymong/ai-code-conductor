@@ -93,7 +93,7 @@ describe('the cards', () => {
     expect([checked('claude'), checked('codex'), checked('both')]).toEqual([false, false, true])
     for (const c of ['claude', 'codex', 'both']) expect(card(c).disabled).toBe(false)
     // 2.1.3-beta.30 (plan section 7, L9): the remote preview runs in the app on every system.
-    expect(byTest('assistants-local-note')!.textContent).toBe('Codex sessions run on this computer, or on another machine through the session helper (a preview, off by default).')
+    expect(byTest('assistants-local-note')!.textContent).toBe('Codex sessions run on this computer, or on another machine through the session helper (a preview).')
   })
 
   it('selecting a card selects only it', async () => {

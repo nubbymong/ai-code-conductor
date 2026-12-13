@@ -188,7 +188,7 @@ export function connectRequest(f: { host: string; user: string; port: number; si
   }
 }
 
-export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConnect, onInstall, onRename, onOpen, onAdded, onCancel, onPickKeyFile = bridgePickKeyFile }: {
+export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConnect, onInstall, onRename, onOpen, onAdded, onCancel, onPickKeyFile = bridgePickKeyFile, initial }: {
   fill: readonly FillItem[]
   /** Saved configs that sign in with a saved password. */
   passwordConfigs: ReadonlySet<string>
@@ -205,6 +205,10 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
   onCancel: () => void
   /** Browse for a key file (step L5.5): its path, or null. Default: the app's bridge. */
   onPickKeyFile?: () => Promise<string | null>
+  /** 2.1.3-beta.38 (the remote cutover): the config the panel opens filled
+   *  with (a tab's Install), as a pick from Fill from config would fill it.
+   *  Nothing is sent until the user presses Connect. */
+  initial?: FillItem
 }) {
   const [host, setHost] = useState('')
   const [user, setUser] = useState('')
@@ -228,6 +232,9 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
   // Review finding 9: the panel opens on its first field.
   const hostField = useRef<HTMLInputElement>(null)
   useEffect(() => { hostField.current?.focus() }, [])
+  // 2.1.3-beta.38 (the remote cutover): opened for a tab's config, filled
+  // with it once, as its Fill from config entry fills it.
+  useEffect(() => { if (initial) pick(initial) }, [initial?.configId])
   // The page's names as they are now, for an answer that lands after a read.
   const latest = useRef({ nameOf })
   latest.current = { nameOf }

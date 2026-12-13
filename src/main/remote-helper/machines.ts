@@ -346,10 +346,13 @@ export function aiccFolderOf(m: Pick<RemoteMachineRecord, 'flavour'>): string {
 /** The card's line for a machine where SSH Persistent tabs are not kept
  *  until ended by the helper (logind), or undefined where they are. From
  *  planning #489 an `on` machine takes them through the helper not kept ("no
- *  re-attach"); an `unread` one keeps them on the usual path, as before
- *  (planning #489's review), but for a Codex session, which has none and goes
- *  through the helper not kept; an `unknown` one keeps them on the usual
- *  path until a Check. A Mac reads `off` (D8), so its card has no line.
+ *  re-attach"); an `unread` one kept them on the usual path (planning #489's
+ *  review), but for a Codex session, which has none and went through the
+ *  helper not kept, and an `unknown` one kept them on the usual path until a
+ *  Check. 2.1.3-beta.38 (the remote cutover, ADR-046; its fix round): an
+ *  `unread` one takes every one through the helper not kept, and an
+ *  `unknown` one starts none until a Check, as the route does (route.ts
+ *  cleanUpUnread, cleanUpUnknown). A Mac reads `off` (D8), so its card has no line.
  *  2.1.3-beta.30 (plan step L5.6, screen S3): a Windows card always has one,
  *  which names no logind: kept (muted) or not kept (a warning). */
 export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 'os' | 'jobReading'>): string | undefined {
@@ -358,8 +361,8 @@ export function persistentNote(m: Pick<RemoteMachineRecord, 'logind' | 'user' | 
   if (c === 'off') return undefined
   const linger = m.logind?.linger === 'yes' || m.logind?.linger === 'no' ? `, Linger ${m.logind.linger}` : ''
   if (c === 'on') return `SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its logind ends your processes when you log out (KillUserProcesses yes${linger}).`
-  if (c === 'unread') return 'SSH Persistent tabs keep the usual SSH path here, and a Codex one is not kept (no re-attach): its last check got no answer from logind (no loginctl there, or no logind).'
-  return 'SSH Persistent tabs keep the usual SSH path here: its last check did not read whether logind ends your processes when you log out. Press Check.'
+  if (c === 'unread') return 'SSH Persistent tabs are not kept here (no re-attach): they go through the session helper, and a session ends with its tab, a quit or a lost connection. Its last check got no answer from logind (no loginctl there, or no logind).'
+  return 'SSH Persistent tabs start nothing here: its last check did not read whether logind ends your processes when you log out. Press Check.'
 }
 
 /** A card's persistent line, its tone and (the not-kept Windows line) its

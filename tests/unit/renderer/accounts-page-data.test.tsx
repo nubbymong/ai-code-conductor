@@ -1250,7 +1250,7 @@ describe('the bar\'s Machines row with the real stores (#540, D37, D54)', () => 
     configStore = await import('../../../src/renderer/stores/configStore')
     hostStore.resetHostAccountsStore()
     remote.state.mockReset(); remote.accounts.mockReset(); remote.accountsAdopt.mockReset()
-    remote.state.mockResolvedValue({ available: true, switchOn: true, bundled: { ok: true, version: '0.1.0', files: [] }, machines: [machineOf(EARLIER, 'Old box', 'old-box'), machineOf(STUDIO, 'Studio box', 'studio-box')], candidates: [] })
+    remote.state.mockResolvedValue({ available: true, bundled: { ok: true, version: '0.1.0', files: [] }, machines: [machineOf(EARLIER, 'Old box', 'old-box'), machineOf(STUDIO, 'Studio box', 'studio-box')], candidates: [] })
     remote.accounts.mockResolvedValue({
       machines: [
         { did: EARLIER, readAt: 1, ok: true, own: null, others: [], accounts: [{ profileId: 'a', state: 'not-signed-in', facts: null, folder: true }], elsewhere: ['a'], mayBeEarlierInstall: true },

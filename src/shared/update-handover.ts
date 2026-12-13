@@ -35,7 +35,6 @@ export const HANDOVER_REASONS = [
   'notKeptThere',
   'notKept',
   'configGone',
-  'helperOff',
   'notChecked',
   'container',
   'postConnect',

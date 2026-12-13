@@ -20,13 +20,15 @@
  * that could not be reached is tried again on its next connection, never in
  * a loop). Retry is the user's own press, as Check is: its ssh may ask for a
  * key passphrase or a password (takeRetryPress; index.ts), and so may the
- * update of a tab the user opened (askingOn). A tab with the usual SSH path
- * that is not kept takes that path instead, as before the update ran by
- * itself, and says why there; so does such a tab started within
- * UPDATE_FAILED_HOLD_MS of a failed update there (updateFailedLately), with
- * no new attempt, while a kept tab still tries and shows the failure. An
- * update that could not reach the machine holds nothing: its next connection
- * tries again (planning #566 item 5).
+ * update of a tab the user opened (askingOn). A tab that is not kept and not
+ * helper-only, started within UPDATE_FAILED_HOLD_MS of a failed update there
+ * (updateFailedLately), makes no new attempt: it starts nothing and says
+ * Helper update failed, with Retry (retryNextStart; index.ts), while a kept
+ * tab still tries and shows the failure. 2.1.3-beta.38 (the remote
+ * cutover): no tab takes the usual SSH path after a failed update any more
+ * (it once did, where it had one). An update that could not reach the
+ * machine holds nothing: its next connection tries again (planning #566
+ * item 5).
  *
  * The earlier helper copy a kept session still used stays (the sweep keeps
  * any copy a kept session's files name); the end of a session there sweeps
@@ -46,8 +48,8 @@ export const UPDATE_WAIT_MS = 300_000
 export const SWEEP_AFTER_END_MS = 5_000
 
 /** 2.1.3-beta.32 (lane L15 review, MINOR): after an update there fails, a
- *  tab that has the usual path takes it at once for this long, with no new
- *  attempt (each attempt is several ssh round trips, bounded only at
+ *  tab neither kept nor helper-only starts nothing for this long, with no
+ *  new attempt (its Retry tries) (each attempt is several ssh round trips, bounded only at
  *  UPDATE_WAIT_MS). A kept or helper-only tab, and Retry, still try. Not held
  *  after an update that could not reach the machine (updateFailedLately). */
 export const UPDATE_FAILED_HOLD_MS = 10 * 60_000
@@ -140,14 +142,6 @@ export function sweepEarlierSoon(d: Pick<HelperUpdateDeps, 'machines' | 'log'>, 
   sweeps.set(did, t)
 }
 
-/** Tabs that take the usual path at their next start, their update having failed. */
-const usualNext = new Set<string>()
-
-/** Whether tab `sessionId`'s next start takes the usual path (once). */
-export function takeUsualPathAfterFailedUpdate(sessionId: string): boolean {
-  return usualNext.delete(sessionId)
-}
-
 /** Tabs whose update failed and that wait for Retry: their next start is it. */
 const retryNext = new Set<string>()
 
@@ -158,9 +152,15 @@ export function takeRetryPress(sessionId: string): boolean {
   return retryNext.delete(sessionId)
 }
 
+/** 2.1.3-beta.38 (the remote cutover): tab `sessionId` started nothing
+ *  because its machine's update failed lately (route reason oldHelper), and
+ *  says Retry: its next start is that press, which tries the update again. */
+export function retryNextStart(sessionId: string): void {
+  retryNext.add(sessionId)
+}
+
 /** A closed tab is forgotten. */
 export function forgetHelperUpdateTab(sessionId: string): void {
-  usualNext.delete(sessionId)
   retryNext.delete(sessionId)
 }
 
@@ -170,7 +170,6 @@ export function resetHelperUpdates(): void {
   failedAt.clear()
   for (const t of sweeps.values()) clearTimeout(t)
   sweeps.clear()
-  usualNext.clear()
   retryNext.clear()
 }
 
@@ -209,13 +208,12 @@ export class HelperUpdateWait implements IPty {
 }
 
 /**
- * Tab `sessionId` waits for machine `m`'s helper update. `usualPath`: the tab
- * is neither kept by the helper nor helper-only, so a failed update sends it
- * the usual way at its next start. The renderer hears `updating` now, then
- * `updated` (it restarts the tab), `failed` (Helper update failed, Retry) or
- * `usual-path` (it restarts the tab, which takes the usual path).
+ * Tab `sessionId` waits for machine `m`'s helper update. The renderer hears
+ * `updating` now, then `updated` (it restarts the tab) or `failed` (Helper
+ * update failed, Retry). 2.1.3-beta.38 (the remote cutover): for every tab;
+ * one that had the usual SSH path once took it after a failure.
  */
-export function waitForHelperUpdate(win: NoticeWindow, d: HelperUpdateDeps, sessionId: string, m: RemoteMachineRecord, opts: { usualPath: boolean; cols: number; rows: number }): HelperUpdateWait {
+export function waitForHelperUpdate(win: NoticeWindow, d: HelperUpdateDeps, sessionId: string, m: RemoteMachineRecord, opts: { cols: number; rows: number }): HelperUpdateWait {
   const wait = new HelperUpdateWait(opts.cols, opts.rows)
   const send = (n: HelperUpdateNotice): void => {
     if (!win.isDestroyed()) win.webContents.send(IPC.REMOTE_HELPER_UPDATE, n)
@@ -230,12 +228,6 @@ export function waitForHelperUpdate(win: NoticeWindow, d: HelperUpdateDeps, sess
       return
     }
     const why = r.unreachable ? 'not reachable' : r.code ?? r.data ?? 'no reason read'
-    if (opts.usualPath) {
-      usualNext.add(sessionId)
-      d.log(`[remote-helper] ${sessionId}: the helper update there failed (${why}); the tab starts again on the usual SSH path`)
-      send({ sessionId, state: 'usual-path' })
-      return
-    }
     d.log(`[remote-helper] ${sessionId}: the helper update there failed (${why}); the tab waits for Retry`)
     retryNext.add(sessionId)
     send({ sessionId, state: 'failed', ...(r.code ? { code: r.code } : {}), ...(r.data ? { data: r.data } : {}), ...(r.unreachable ? { unreachable: true as const } : {}) })

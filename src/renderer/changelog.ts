@@ -43,6 +43,23 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.1.3-beta.38',
+    date: '2026-12-13',
+    highlights: 'Every remote tab now runs through the session helper: there is no remote sessions setting and no old path to choose. A tab that cannot start says its state on the tab, with the one action that mends it.',
+    warnings: [
+      'A remote tab whose machine is not added on the Machines page no longer starts on the usual SSH path: it starts nothing and says Needs helper. Press Install on its toast to add the machine from the tab\'s config, then start the tab again.',
+      'A few saved shapes the session helper cannot run yet still start on the usual SSH path, and say Usual SSH path on the tab every time: a Claude Code config in a container, a post-connect command on a login shell outside the sh family or one that opens a shell of its own, some post-connect commands on a Windows machine, a password sign-in the app cannot answer here, and a session already under tmux, until it ends. The Feature Guide\'s Known issues lists each, with what to change.',
+    ],
+    changes: [
+      { type: 'feature', description: 'One remote path. The Remote sessions through the session helper setting is gone, with its row in Settings, and a value an earlier version saved is never read: every SSH tab goes through the session helper on its machine, but for the few shapes the helper cannot run yet.' },
+      { type: 'feature', description: 'A remote tab that cannot start says its state in its terminal and in its toast, with the one action that mends it on the toast\'s button and the whole reason when you point at it: Needs helper, with Install; Not checked, with Check; Helper update failed, with Retry; No helper build; Saved password not usable, or Runtime not valid, with Edit config; Launch not made, with Check. A tab on the usual SSH path says Usual SSH path, with End when its own session is under tmux.' },
+      { type: 'feature', description: 'Install, on a tab whose machine is not added, opens Add a machine on the Machines page, filled from the tab\'s config. Nothing connects until you press Connect there, and nothing is installed until you agree.' },
+      { type: 'improvement', description: 'A config that saves a sudo password while its post-connect command calls no sudo by that name, and one on a Windows machine with a post-connect command, now go through the session helper, and that sudo asks in the terminal (Sudo asks in terminal). An SSH Persistent tab on a Linux machine whose logind gave the Check no answer goes through the helper not kept (Not kept). A machine last checked by an older version starts no SSH Persistent tab until you press Check.' },
+      { type: 'improvement', description: 'The Conductor\'s tools come from one list for a session on another machine: a tool not on it is neither listed nor run there, and the log says why. Every tool such a session had before is on the list.' },
+      { type: 'improvement', description: 'The update hand-over notice and the Machines page use the tab\'s own state words: Needs helper, where they said Machine not added, and Not kept, or Not checked with Check, for an SSH Persistent machine.' },
+    ],
+  },
+  {
     version: '2.1.3-beta.37',
     date: '2026-12-13',
     highlights: 'An account whose usage window has passed its reset with no newer reading now says No reading since reset, with the age of its last reading, instead of 0%. Refresh reads that one account now. Most sign-in links the app opens go to a private window of your default browser, and a Claude sign-in on this computer or a Codex sign-in that ends as another account is caught (the Codex one once the app has read that account\'s sign-in). A saved config starts on the account it last ran on. On Windows, with the session helper on, an icon in the notification area says what became of your sessions when the app stops answering or closes. A sidebar group moves by dragging its header, the command bar has a Compact view, a font change reaches the terminals already open, and a freeze the app never comes back from leaves its own record. Canvas decisions no longer ask you to type in one the agent still gets, and an approval can be taken back. Codex up to 0.177.1 is tested, and Cloud agents is being replaced in 2.2.',

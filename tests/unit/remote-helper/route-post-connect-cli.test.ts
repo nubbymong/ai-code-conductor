@@ -48,7 +48,7 @@ const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, config
 const AWAY = { via: 'helper', machine: MACHINE, kind: 'away' }
 const KEPT = { via: 'helper', machine: MACHINE, kind: 'until-ended' }
 
-const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
+const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
 const codexTab = (o: Partial<RouteInput> = {}) => claudeTab({ helperOnly: true, ...o })
 
 describe('route: a CLI tab with a post-connect command goes through the session helper (D8)', () => {
@@ -79,11 +79,14 @@ describe('route: a CLI tab with a post-connect command goes through the session 
   // calls by that name; the usual path types the saved password at any sudo
   // prompt after the command (a script's, /usr/bin/sudo's), so such a config
   // keeps it there. Codex has no usual path: it goes through all the same.
-  it('a saved sudo password with a command that calls no sudo by that name: the usual path for Claude Code, saying why; Codex and a kept tab through the helper; by name, both through', () => {
+  // 2.1.3-beta.38 (the remote cutover): a Claude Code tab kept the usual
+  // path for a sudo not called by name until then (sudoNotByName); now it
+  // goes through the helper all the same, as a Codex and a kept tab did.
+  it('a saved sudo password with a command that calls no sudo by that name: through the helper for every tab (such a sudo asks in the terminal); by name, through too', () => {
     for (const postCommand of ['./bring-up.sh', 'cd /srv && /usr/bin/sudo -v', 'env X=1 sudo -v', 'make install']) {
       const ssh = { ...PLAIN, postCommand, sudoPassword: 'pw' }
-      expect(claudeTab({ ssh })).toEqual({ via: 'today', why: ROUTE_WHY.sudoNotByName })
-      expect(claudeTab({ ssh: { ...ssh, detachable: undefined } })).toEqual({ via: 'today', why: ROUTE_WHY.sudoNotByName })
+      expect(claudeTab({ ssh })).toEqual(AWAY)
+      expect(claudeTab({ ssh: { ...ssh, detachable: undefined } })).toEqual(KEPT)
       expect(codexTab({ ssh })).toEqual(AWAY)
       // A kept tab has no usual path either: through the helper, which beats starting nothing.
       expect(claudeTab({ ssh: { ...ssh, detachable: undefined }, standing: { ...NEW, marked: true } })).toEqual(KEPT)
@@ -96,16 +99,16 @@ describe('route: a CLI tab with a post-connect command goes through the session 
       expect(codexTab({ ssh: { ...PLAIN, postCommand, sudoPassword: 'pw' } })).toEqual(AWAY)
     }
     // A CLI tab never enters its container: a Runtime's sudo is not its command's (and a container keeps the usual path anyway).
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual({ via: 'today', why: ROUTE_WHY.container })
-    expect(ROUTE_WHY.sudoNotByName).toBe('its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview (the usual SSH path types the saved password at any sudo prompt after the command)')
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' } })).toEqual({ via: 'today', reason: 'container', why: ROUTE_WHY.container })
+    expect(ROUTE_WHY.sudoNotByName).toBe('its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview (any other sudo asks in the terminal)')
     expect(HELPER_ONLY_STEP.sudoNotByName).toBe('have its config\'s post-connect command call sudo by that name, or remove its saved sudo password, then Restart')
     expect(ROUTE_WHY.sudoNotByName).not.toMatch(/Claude Code/)
     expect(ROUTE_WHY.sudoNotByName).not.toContain(String.fromCharCode(0x2014))
   })
 
   it('a login shell outside the sh family: the usual path for Claude Code, nothing and its step for Codex; a command of spaces only is none', () => {
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: FISH })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
-    expect(codexTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: FISH })).toEqual({ via: 'nothing', why: ROUTE_WHY.postCommandShell, step: HELPER_ONLY_STEP.postCommandShell })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: FISH })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
+    expect(codexTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: FISH })).toEqual({ via: 'nothing', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell, step: HELPER_ONLY_STEP.postCommandShell })
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: ' \t ' }, machine: FISH })).toEqual({ ...AWAY, machine: FISH })
     expect(codexTab({ ssh: { ...PLAIN, postCommand: ' \t ' }, machine: FISH })).toEqual({ ...AWAY, machine: FISH })
   })
@@ -115,12 +118,12 @@ describe('route: a CLI tab with a post-connect command goes through the session 
   // starts it inside (post-connect-shape.test.ts has the reading itself).
   it('a command that opens a shell or a session of its own: the usual path for Claude Code, nothing and its step for Codex; a Terminal only tab\'s still goes through the helper', () => {
     for (const postCommand of ['sudo -i', 'cd /srv && ssh inner', 'tmux attach -t main', 'exec zsh']) {
-      expect(claudeTab({ ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandOpens })
-      expect(claudeTab({ ssh: { ...PERSISTENT, postCommand } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandOpens })
-      expect(codexTab({ ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'nothing', why: HELPER_ONLY_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
+      expect(claudeTab({ ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
+      expect(claudeTab({ ssh: { ...PERSISTENT, postCommand } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
+      expect(codexTab({ ssh: { ...PLAIN, postCommand } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: HELPER_ONLY_WHY.postCommandOpens, step: HELPER_ONLY_STEP.postCommandOpens })
       expect(claudeTab({ ssh: { ...PLAIN, postCommand }, shellOnly: true })).toEqual(AWAY)
       // A kept tab never takes the usual path: nothing, and the step that mends it.
-      expect(claudeTab({ ssh: { ...PERSISTENT, postCommand }, standing: { ...NEW, marked: true } })).toEqual({ via: 'nothing', why: ROUTE_WHY.postCommandOpens, step: MARKED_STEP.end })
+      expect(claudeTab({ ssh: { ...PERSISTENT, postCommand }, standing: { ...NEW, marked: true } })).toEqual({ via: 'nothing', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens, step: MARKED_STEP.end })
     }
     expect(ROUTE_WHY.postCommandOpens).toBe('its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), which the usual SSH path starts Claude Code inside; the session helper starts it only after its post-connect command ends')
     expect(HELPER_ONLY_WHY.postCommandOpens).toBe('its post-connect command opens a shell or a session of its own (su, sudo -i, ssh, a tmux attach or the like), and the session helper starts Codex only after its post-connect command ends, so Codex would not run inside it')
@@ -128,12 +131,13 @@ describe('route: a CLI tab with a post-connect command goes through the session 
   })
 
   it('a container is still a container, the legacy docker command included, and every other check is the tab\'s own', () => {
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo docker exec -it dev bash' } })).toEqual({ via: 'today', why: ROUTE_WHY.container })
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND, password: 'pw' } })).toEqual({ via: 'today', why: `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}` })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: 'sudo docker exec -it dev bash' } })).toEqual({ via: 'today', reason: 'container', why: ROUTE_WHY.container })
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND, password: 'pw' } })).toEqual({ via: 'today', reason: 'password', why: `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}` })
     // 2.1.3-beta.26 (planning #487): with a password sign-in the app can run, the command goes through too.
     expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND, password: 'pw' }, passwordSignIn: null })).toEqual(AWAY)
-    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: undefined })).toEqual({ via: 'today', why: ROUTE_WHY.notAdded })
-    expect(claudeTab({ ssh: { ...PERSISTENT, postCommand: COMMAND }, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'today', why: ROUTE_WHY.configUnderTmux })
+    // 2.1.3-beta.38 (the remote cutover): the usual path until then; now nothing starts (Needs helper, Install).
+    expect(claudeTab({ ssh: { ...PLAIN, postCommand: COMMAND }, machine: undefined })).toEqual({ via: 'nothing', reason: 'notAdded', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
+    expect(claudeTab({ ssh: { ...PERSISTENT, postCommand: COMMAND }, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'today', reason: 'configUnderTmux', why: ROUTE_WHY.configUnderTmux })
   })
 })
 

@@ -20,7 +20,7 @@
  * (tests/unit/shared/machine-reason-words.test.ts).
  */
 import type { HelperState } from './machines'
-import type { RemoteMachineView } from './remote-machines'
+import { REMOTE_ROUTE_ACTION_WORDS, REMOTE_ROUTE_STATES, type RemoteMachineView } from './remote-machines'
 
 /** Where the page draws a code's line. */
 export type MachineReasonPlace =
@@ -205,15 +205,22 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   'persistent-off': { place: 'connection', row: 'SSH Persistent', line: 'Off' },
   // WINDOWS_KEPT_NOTE: a Windows machine keeps them (persistentTone none).
   'persistent-kept': { place: 'connection', row: 'SSH Persistent', line: 'Kept' },
-  // Logind gave the Check no answer: the tabs keep the usual SSH path.
-  'persistent-usual-path': { place: 'connection', row: 'SSH Persistent', line: 'Usual path' },
-  // The last Check did not read logind: the usual SSH path until a Check.
-  'persistent-unknown': { place: 'connection', row: 'SSH Persistent', line: 'Usual path', action: 'Check' },
+  // Logind gave the Check no answer. 2.1.3-beta.38 (the remote cutover,
+  // ADR-046): such a tab goes through the session helper not kept (it kept
+  // the usual SSH path until then); the route state's words
+  // (shared/remote-machines.ts REMOTE_ROUTE_STATES.cleanUpUnread). The code
+  // keeps its name.
+  'persistent-usual-path': { place: 'connection', row: 'SSH Persistent', line: REMOTE_ROUTE_STATES.cleanUpUnread.state },
+  // The last Check did not read logind. 2.1.3-beta.38: such a tab starts
+  // nothing until a Check (REMOTE_ROUTE_STATES.cleanUpUnknown), where it
+  // kept the usual SSH path until then.
+  'persistent-unknown': { place: 'connection', row: 'SSH Persistent', line: REMOTE_ROUTE_STATES.cleanUpUnknown.state, action: REMOTE_ROUTE_ACTION_WORDS.check },
   // A machine whose sessions were not listed (RemoteMachineSessions, ok false).
   'sessions-not-listed': { place: 'connection', row: 'Sessions', line: 'Not listed' },
   // Planning #566: the helper installs itself after an app update.
   'helper-updating': { place: 'helper-update', line: 'Updating helper' },
-  'helper-update-failed': { place: 'helper-update', line: 'Helper update failed', action: 'Retry' },
+  // 2.1.3-beta.38: the same state as a tab's route (REMOTE_ROUTE_STATES.oldHelper).
+  'helper-update-failed': { place: 'helper-update', line: REMOTE_ROUTE_STATES.oldHelper.state, action: REMOTE_ROUTE_ACTION_WORDS.retry },
   // Adding a machine. 'Added already.' (candidates), and Connect's duplicate
   // (D40), which offers Open on the machine already added. Step L0.1 (D4): the
   // approved mockup draws Connect's duplicate "Already added as <name>", Open.
@@ -273,8 +280,9 @@ export const MACHINE_NOTE_CODES: Readonly<Partial<Record<keyof RemoteMachineView
 
 /** Whether logging out ends your processes on a machine, as main reads it
  *  (remote-helper/machines.ts LogoutCleanUp): `off` keeps SSH Persistent
- *  tabs, `on` ends them, `unread` (logind gave no answer) and `unknown` (no
- *  Check read it) send them the usual SSH path. */
+ *  tabs, `on` ends them; from 2.1.3-beta.38 (the remote cutover) `unread`
+ *  (logind gave no answer) takes them through the session helper not kept,
+ *  and `unknown` (no Check read it) starts nothing until a Check. */
 export type PersistentCleanUp = 'on' | 'off' | 'unknown' | 'unread'
 
 /** The code beside a machine's SSH Persistent line, from the same reading as
@@ -366,7 +374,6 @@ export const MACHINE_ACTIONS = Object.freeze({
   refresh: 'Refresh',
   check: 'Check',
   openSettings: 'Open Settings',
-  turnOn: 'Turn on',
   addMachine: 'Add a machine',
   openAccounts: 'Open Accounts',
   goToTab: 'Go to tab',
@@ -389,8 +396,6 @@ export const MACHINE_WORDS = Object.freeze({
   /** This computer's empty list, and the list while its helper is not ready. */
   noSessions: 'No sessions',
   notAvailable: 'Not available',
-  /** Remote sessions switched off (with Turn on). */
-  remoteOff: 'Remote sessions off',
   /** No other machines (with Add a machine). */
   noMachines: 'No other machines',
   /** Removing a machine that does not answer: its one reason line. */

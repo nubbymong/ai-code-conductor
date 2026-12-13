@@ -16,9 +16,13 @@
  * usual path (`cleanUpUnread`), any other the one-shot hold.
  */
 import { describe, it, expect } from 'vitest'
-import { MARKED_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, MARKED_STEP, ROUTE_WHY, routeSshTab, type PersistentStanding, type RouteInput, type RouteReason } from '../../../src/main/remote-helper/route'
 import { logoutCleanUp, persistentNote, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
+
+/** 2.1.3-beta.38 (the remote cutover): the key of a reason's words (with any
+ *  detail after a colon), as the route now carries it beside them. */
+const keyOf = (why: string): RouteReason => (Object.keys(ROUTE_WHY) as RouteReason[]).find((k) => why === ROUTE_WHY[k] || why.startsWith(`${ROUTE_WHY[k]}: `))!
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -32,7 +36,7 @@ const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
 const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
 const MARKED: PersistentStanding = { marked: true, sessionUnderTmux: false, configUnderTmux: false }
 
-const route = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PERSISTENT, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
+const route = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PERSISTENT, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
 
 describe('route: an SSH Persistent tab, switch on', () => {
   it('goes through the helper, kept until it is ended, on a machine whose logind does not end processes at logout', () => {
@@ -57,13 +61,17 @@ describe('route: an SSH Persistent tab, switch on', () => {
     // planning #489: a restored tab with no mark has a reason of its own.
     ['the restore brought it back with no mark (a machine whose logind does not end processes at logout)', { standing: { ...NEW, restoredUnmarked: true } }, ROUTE_WHY.restoredUnmarked],
     ['the restore brought it back with no mark (a machine whose logind gave the Check no answer)', { standing: { ...NEW, restoredUnmarked: true }, machine: { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } } }, ROUTE_WHY.restoredUnmarked],
-    ['a record no Check of this build wrote (no logind at all)', { machine: { ...MACHINE, logind: undefined } }, ROUTE_WHY.cleanUpUnknown],
   ]
   for (const [name, over, why] of today) {
     it(`keeps today's path when ${name}, saying why`, () => {
-      expect(route(over)).toEqual({ via: 'today', why })
+      expect(route(over)).toEqual({ via: 'today', reason: keyOf(why), why })
     })
   }
+
+  // 2.1.3-beta.38 (the remote cutover): kept today's path until then; now nothing starts (Not checked, Check).
+  it('starts nothing when a record no Check of this build wrote (no logind at all), saying why and the Check', () => {
+    expect(route({ machine: { ...MACHINE, logind: undefined } })).toEqual({ via: 'nothing', reason: 'cleanUpUnknown', why: ROUTE_WHY.cleanUpUnknown, step: HELPER_ONLY_STEP.cleanUpUnknown })
+  })
 
   it('the reason for a tab under tmux names the step', () => {
     expect(ROUTE_WHY.sessionUnderTmux).toBe('this tab\'s session runs under tmux; End it to move this config to the helper')
@@ -88,10 +96,13 @@ describe('route: an SSH Persistent tab its machine cannot keep (planning #489; P
 
   // planning #489's review (MAJOR): nothing measured a holder there, and
   // processes outlive a logout where there is no logind: as before.
-  it('logind gave the Check no answer (unread): the usual path, saying why, as before planning #489', () => {
-    expect(route({ machine: UNREAD })).toEqual({ via: 'today', why: ROUTE_WHY.cleanUpUnread })
-    expect(route({ ssh: { ...PERSISTENT, detachable: true }, machine: UNREAD })).toEqual({ via: 'today', why: ROUTE_WHY.cleanUpUnread })
-    expect(ROUTE_WHY.cleanUpUnread).toBe("its machine's last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session keeps the usual SSH path")
+  // 2.1.3-beta.38 (the remote cutover): the usual path, saying why, until
+  // then; now through the helper not kept, on the one-shot hold, as a helper-only
+  // tab went (a known issue: no re-attach there).
+  it('logind gave the Check no answer (unread): through the helper not kept, on the one-shot hold', () => {
+    expect(route({ machine: UNREAD })).toEqual({ via: 'helper', machine: UNREAD, kind: 'away', noReattach: true })
+    expect(route({ ssh: { ...PERSISTENT, detachable: true }, machine: UNREAD })).toEqual({ via: 'helper', machine: UNREAD, kind: 'away', noReattach: true })
+    expect(ROUTE_WHY.cleanUpUnread).toBe("its machine's last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session there runs through the session helper not kept")
   })
 
   it('a config that chose SSH Persistent explicitly goes the same way', () => {
@@ -112,12 +123,12 @@ describe('route: an SSH Persistent tab its machine cannot keep (planning #489; P
 
   it('a restored tab with no mark goes through the helper where logind reads on (no tmux session there outlived its connection), and is held to tmux where it gave no answer', () => {
     expect(route({ machine: ON, standing: { ...NEW, restoredUnmarked: true } })).toMatchObject({ via: 'helper', kind: 'away', noReattach: true })
-    expect(route({ machine: UNREAD, standing: { ...NEW, restoredUnmarked: true } })).toEqual({ via: 'today', why: ROUTE_WHY.restoredUnmarked })
+    expect(route({ machine: UNREAD, standing: { ...NEW, restoredUnmarked: true } })).toEqual({ via: 'today', reason: 'restoredUnmarked', why: ROUTE_WHY.restoredUnmarked })
   })
 
   it('a session started on the usual path this run, or one of its config\'s, still holds it there, on any machine', () => {
-    expect(route({ machine: ON, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'today', why: ROUTE_WHY.sessionUnderTmux })
-    expect(route({ machine: ON, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'today', why: ROUTE_WHY.configUnderTmux })
+    expect(route({ machine: ON, standing: { ...NEW, sessionUnderTmux: true } })).toEqual({ via: 'today', reason: 'sessionUnderTmux', why: ROUTE_WHY.sessionUnderTmux })
+    expect(route({ machine: ON, standing: { ...NEW, configUnderTmux: true } })).toEqual({ via: 'today', reason: 'configUnderTmux', why: ROUTE_WHY.configUnderTmux })
   })
 
   it('a marked tab there is attached to as before: kept until it is ended, with no anchor', () => {
@@ -138,7 +149,6 @@ describe('route: a plain SSH tab keeps beta.18\'s away clock', () => {
 
 describe('route: a marked tab never takes the usual path', () => {
   const nothing: Array<[string, Partial<RouteInput>, string, string]> = [
-    ['the switch off', { switchOn: false }, ROUTE_WHY.off, MARKED_STEP.switchOff],
     ['a failed Check', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }, ROUTE_WHY.notChecked, MARKED_STEP.check],
     ['no helper in this build', { bundledSha256: () => null }, ROUTE_WHY.noHelper, MARKED_STEP.check],
     // Removed since its session was kept: no card is left to End it on
@@ -163,7 +173,7 @@ describe('route: a marked tab never takes the usual path', () => {
   })
   for (const [name, over, why, step] of nothing) {
     it(`${name}: nothing starts, and the step is named`, () => {
-      expect(route({ standing: MARKED, ...over })).toEqual({ via: 'nothing', why, step })
+      expect(route({ standing: MARKED, ...over })).toEqual({ via: 'nothing', reason: keyOf(why), why, step })
     })
   }
 
@@ -182,13 +192,10 @@ describe('route: a marked tab never takes the usual path', () => {
     expect(note.match(/Machines page/g)).toHaveLength(1)
     expect(MARKED_STEP.removed).not.toContain(':')
     expect(MARKED_STEP.removed).toMatch(/choose End/)
-    // An unmarked tab is not told a step: it takes the usual path.
-    expect(route({ machine: undefined })).toEqual({ via: 'today', why: ROUTE_WHY.notAdded })
+    // 2.1.3-beta.38 (the remote cutover): an unmarked tab starts nothing too, with the step that adds it (the tab says Needs helper, Install).
+    expect(route({ machine: undefined })).toEqual({ via: 'nothing', reason: 'notAdded', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
   })
 
-  it('an unmarked tab with the switch off takes the usual path, as before', () => {
-    expect(route({ switchOn: false })).toEqual({ via: 'today', why: ROUTE_WHY.off })
-  })
 })
 
 describe('logind as the last Check read it', () => {
@@ -204,19 +211,21 @@ describe('logind as the last Check read it', () => {
   for (const [logind, want] of cases) {
     it(`${JSON.stringify(logind)} reads ${want}`, () => { expect(logoutCleanUp({ user: 'dev', logind })).toBe(want) })
   }
-  it('the card says why SSH Persistent tabs are not kept, or keep the usual path, and nothing where they are kept until ended', () => {
+  it('the card says why SSH Persistent tabs are not kept, or start nothing until a Check, and nothing where they are kept until ended', () => {
     expect(persistentNote({ user: 'dev', logind: { kill: 'no', exclude: '', linger: 'no' } })).toBeUndefined()
     // planning #489: through the helper, not kept (no re-attach).
     expect(persistentNote({ user: 'dev', logind: { kill: 'yes', exclude: 'root', linger: 'no' } })).toBe('SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its logind ends your processes when you log out (KillUserProcesses yes, Linger no).')
-    expect(persistentNote({ user: 'dev', logind: undefined })).toBe('SSH Persistent tabs keep the usual SSH path here: its last check did not read whether logind ends your processes when you log out. Press Check.')
+    expect(persistentNote({ user: 'dev', logind: undefined })).toBe('SSH Persistent tabs start nothing here: its last check did not read whether logind ends your processes when you log out. Press Check.')
   })
-  // planning #489's review (MAJOR): such a machine keeps SSH Persistent tabs
-  // on the usual path again (a Codex one, with none, is not kept), and the
-  // Check reads the logind manager's settings, not the ssh login's session,
-  // so an sshd's UsePAM is no cause of a check with no answer.
+  // planning #489's review (MAJOR): such a machine kept SSH Persistent tabs
+  // on the usual path (a Codex one, with none, was not kept); from
+  // 2.1.3-beta.38 (the remote cutover, its fix round) every one goes through
+  // the helper not kept, as the card says. The Check reads the logind
+  // manager's settings, not the ssh login's session, so an sshd's UsePAM is
+  // no cause of a check with no answer.
   it('a Check that read nothing from logind is never told to press Check again, and names no ssh login setting as the cause', () => {
     const note = persistentNote({ user: 'dev', logind: { kill: '', exclude: '', linger: '' } })
-    expect(note).toBe('SSH Persistent tabs keep the usual SSH path here, and a Codex one is not kept (no re-attach): its last check got no answer from logind (no loginctl there, or no logind).')
+    expect(note).toBe('SSH Persistent tabs are not kept here (no re-attach): they go through the session helper, and a session ends with its tab, a quit or a lost connection. Its last check got no answer from logind (no loginctl there, or no logind).')
     expect(note).not.toContain('Press Check')
     expect(note).not.toMatch(/UsePAM|logind session/)
   })
@@ -255,7 +264,8 @@ describe('a Mac: its processes outlive a logout', () => {
     expect(persistentNote({ os: 'Linux', user: 'dev', logind: empty })).toContain('no loginctl there, or no logind')
     for (const logind of [undefined, empty]) {
       expect(logoutCleanUp({ os: 'Darwin', user: 'dev', logind })).toBe('off')
-      expect(route({ machine: { ...MACHINE, os: 'Linux', logind } })).toMatchObject({ via: 'today' })
+      // 2.1.3-beta.38: unknown starts nothing (Not checked, Check); unread goes through the helper not kept.
+      expect(route({ machine: { ...MACHINE, os: 'Linux', logind } })).toMatchObject(logind === undefined ? { via: 'nothing' } : { via: 'helper', noReattach: true })
       expect(onMac({ machine: { ...MAC, logind } })).toMatchObject({ via: 'helper', kind: 'until-ended' })
     }
   })

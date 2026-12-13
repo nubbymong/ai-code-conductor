@@ -2,15 +2,15 @@
  * Remote step 1's one entry in the PTY manager (plan 2.1.3-beta.17, section
  * A2; aicc_planning#411): the real spawnPty SSH branch, with node-pty's spawn
  * captured (it throws once it has the argv, as ssh-spawn-callsite.test.ts
- * does). Every SSH tab that does not go through the session helper (the
- * switch off, SSH Persistent, a container, a post-connect command, a password
- * sign-in, a machine not added or not checked, a provider with no remote
- * launch) reaches node-pty with exactly
+ * does). Every SSH tab whose route is on the NOT-YET list (a container, a
+ * post-connect command on a login shell outside the sh family, a password
+ * sign-in the app cannot run, and the rest) reaches node-pty with exactly
  * the file, argv and options it gets with no remote helper at all, and one
- * log line says why; a tab that does go through it starts no node-pty and
- * asks its machine for a holder. The switch is off unless saved exactly true,
- * and while it is off nothing else of the feature is asked; records that do
- * not read send a tab the usual way and are not written over. A tab through
+ * log line says why; a tab that goes through the helper starts no node-pty
+ * and asks its machine for a holder; any other tab starts nothing
+ * (2.1.3-beta.38, the remote cutover: no switch, and no usual path for a
+ * machine not added or not checked, or records that do not read, which
+ * are not written over). A tab through
  * the helper tells its SSH flow overlay at once, keeps no SSH flow after a
  * start that failed, and what it is sent reaches the PTY integrity count. The
  * launch carries the app's light or dark scheme. pty-manager.ts stays at or
@@ -108,11 +108,12 @@ interface DepsOver {
   /** The machine list itself, in place of the stub built from findByTarget. */
   machines?: RemoteMachines
 }
-function plugIn(switchOn: boolean, machine: RemoteMachineRecord | null = MACHINE, over: DepsOver = {}): void {
+// Its first argument is the remote sessions switch's old place: nothing reads it since 2.1.3-beta.38 (no switch).
+function plugIn(_switchOn: boolean, machine: RemoteMachineRecord | null = MACHINE, over: DepsOver = {}): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: over.settings ?? (() => ({ remoteSessionsThroughHelper: switchOn })),
+    settings: over.settings ?? (() => ({})),
     machines: over.machines ?? ({ findByTarget: over.findByTarget ?? (() => machine ?? undefined), installId: () => 'f'.repeat(32) } as unknown as RemoteMachines),
     runner: ssh,
     bundledSha256: over.bundledSha256 ?? (() => SHA),
@@ -164,60 +165,76 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
   afterEach(() => { expect(signalCalls).toEqual([]) })
 
   const cases: Array<[string, SSHOptions, boolean, RemoteMachineRecord | null, string]> = [
-    ['the switch off', SSH_TAB, false, MACHINE, ROUTE_WHY.off],
-    // 2.1.3-beta.19 section 1.2: SSH Persistent goes through the helper only on
-    // a machine whose last Check read logind as not cleaning up at logout.
-    ['SSH Persistent (no detachable value) on a machine whose logind was not read', { ...SSH_TAB, detachable: undefined }, true, MACHINE, ROUTE_WHY.cleanUpUnknown],
-    ['SSH Persistent (detachable true) on a machine whose logind was not read', { ...SSH_TAB, detachable: true }, true, MACHINE, ROUTE_WHY.cleanUpUnknown],
     // planning #489: SSH Persistent on a machine whose logind ends the user's
     // processes at logout goes through the helper, not kept (no-reattach-anchor.test.ts).
     ['a container', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, true, MACHINE, ROUTE_WHY.container],
     ['a legacy docker post-command', { ...SSH_TAB, postCommand: 'sudo docker exec -it dev bash' }, true, MACHINE, ROUTE_WHY.container],
-    // 2.1.3-beta.26 (planning #488): Runtime settings the app does not
-    // compose; the usual path refuses the tab, saying why.
-    ['Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, true, MACHINE, ROUTE_WHY.containerUnread],
     // 2.1.3-beta.26 (planning #486; ADR-030 D8): a post-connect command goes
     // through the helper (below), and from planning #488 one with a sudo
     // password saved for it too; this one keeps the usual path.
     ['a post-connect command on a login shell outside the sh family', { ...SSH_TAB, postCommand: 'cd /srv && source env' }, true, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
-    // planning #488's review (MAJOR): a saved sudo password whose command
-    // calls no sudo by that name, which the usual path types it for.
-    ['a saved sudo password and a post-connect command whose sudo is in a script', { ...SSH_TAB, postCommand: './bring-up.sh', sudoPassword: 'pw' }, true, MACHINE, ROUTE_WHY.sudoNotByName],
     // 2.1.3-beta.26 (planning #487): here the runner has no password sign-in (below: one that has).
     ['a password sign-in, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
-    ['a machine not added', SSH_TAB, true, null, ROUTE_WHY.notAdded],
-    ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, ROUTE_WHY.notChecked],
   ]
 
+  // 2.1.3-beta.38 (the remote cutover): each reached node-pty as with no
+  // remote helper until then (the usual path, saying why); now nothing
+  // starts, node-pty is not called, nothing is asked of the machine, and the
+  // tab says why. A saved sudo password whose command calls no sudo by that
+  // name (sudoNotByName) goes through the helper all the same now (route
+  // tests), so its row here is gone.
+  const nothingCases: Array<[string, SSHOptions, RemoteMachineRecord | null, string]> = [
+    ['SSH Persistent (no detachable value) on a machine whose logind was not read', { ...SSH_TAB, detachable: undefined }, MACHINE, ROUTE_WHY.cleanUpUnknown],
+    ['SSH Persistent (detachable true) on a machine whose logind was not read', { ...SSH_TAB, detachable: true }, MACHINE, ROUTE_WHY.cleanUpUnknown],
+    ['Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, MACHINE, ROUTE_WHY.containerUnread],
+    ['a machine not added', SSH_TAB, null, ROUTE_WHY.notAdded],
+    ['a machine not checked', SSH_TAB, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, ROUTE_WHY.notChecked],
+  ]
+  for (const [name, tab, machine, why] of nothingCases) {
+    it(`${name}: node-pty is not started, nothing is asked of the machine, and the log says why`, () => {
+      forgetRemoteHelperTab('route-nothing')
+      plugIn(true, machine)
+      expect(spawnSsh('route-nothing', tab)).toBeNull()
+      expect(ssh.calls).toHaveLength(0)
+      expect(logs).toContain(`[remote-helper] route-nothing: nothing started, because ${why}`)
+      forgetRemoteHelperTab('route-nothing')
+    })
+  }
+
   // 2.1.3-beta.32 (lane L15; planning #566): a machine with another helper
-  // is updated by the tab's start first; only once that update failed does
-  // the tab take the usual path, with node-pty's call as with no helper.
-  it('a machine with another helper: the tab waits for its update (no node-pty); once it failed, node-pty gets the same file, argv and options, and the log says why', async () => {
+  // is updated by the tab's start first. 2.1.3-beta.38 (the remote cutover):
+  // once that update failed the tab took the usual path, with node-pty's call
+  // as with no helper, until then; now its Restart is Retry (it waits for the
+  // update again), and another tab started there soon after starts nothing
+  // (Helper update failed, Retry).
+  it('a machine with another helper: the tab waits for its update (no node-pty); once it failed, never node-pty: its Restart waits again, and another tab there starts nothing and says why', async () => {
     forgetRemoteHelperTab('route-other')
-    setRemoteHelperDeps(null)
-    const before = spawnSsh('route-other', SSH_TAB)
-    expect(before).not.toBeNull()
+    forgetRemoteHelperTab('route-other-2')
     plugIn(true, { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } })
     expect(spawnSsh('route-other', SSH_TAB)).toBeNull()
     expect(logs.some((l) => l.includes('route-other: waits while the session helper on'))).toBe(true)
     // This stub machine list has no update: it ends as a failure.
     await new Promise((r) => setTimeout(r, 0))
     killPty('route-other')
-    expect(spawnSsh('route-other', SSH_TAB)).toEqual(before)
-    expect(logs).toContain(`[remote-helper] route-other: the usual SSH path, because ${ROUTE_WHY.oldHelper}`)
-    forgetRemoteHelperTab('route-other')
+    logs = []
+    expect(spawnSsh('route-other', SSH_TAB)).toBeNull()
+    expect(logs.some((l) => l.includes('route-other: waits while the session helper on'))).toBe(true)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(spawnSsh('route-other-2', SSH_TAB)).toBeNull()
+    expect(logs).toContain(`[remote-helper] route-other-2: nothing started, because ${ROUTE_WHY.oldHelper}`)
+    for (const id of ['route-other', 'route-other-2']) { killPty(id); forgetRemoteHelperTab(id) }
     // Its failure is remembered for a while (helper-update.ts); later tests start afresh.
     resetHelperUpdates()
   })
 
-  for (const [name, tab, switchOn, machine, why] of cases) {
+  for (const [name, tab, on, machine, why] of cases) {
     it(`${name}: node-pty gets the same file, argv and options as with no remote helper, and the log says why`, () => {
       // Each case is a new tab (2.1.3-beta.19: main remembers a tab's last path until it is closed).
       forgetRemoteHelperTab('route-plain')
       setRemoteHelperDeps(null)
       const before = spawnSsh('route-plain', tab)
       expect(before, 'the usual path reached node-pty').not.toBeNull()
-      plugIn(switchOn, machine)
+      plugIn(on, machine)
       const after = spawnSsh('route-plain', tab)
       expect(after).toEqual(before)
       expect(ssh.calls).toHaveLength(0)
@@ -226,28 +243,29 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     })
   }
 
-  it('a tab whose provider has no remote launch (2.1.3-beta.18 section 2): node-pty gets the same file, argv and options, and the log says why', () => {
-    setRemoteHelperDeps(null)
-    const before = spawnSsh('route-no-launch', SSH_TAB)
-    expect(before, 'the usual path reached node-pty').not.toBeNull()
+  // 2.1.3-beta.38 (the remote cutover): node-pty got the same file, argv
+  // and options until then (the usual path); now nothing starts.
+  it('a tab whose provider has no remote launch (2.1.3-beta.18 section 2): node-pty is not started, nothing is asked of the machine, and the log says why', () => {
+    forgetRemoteHelperTab('route-no-launch')
     registerProvider({ ...fakeProvider, remoteLaunch: undefined } as SessionProvider)
     plugIn(true)
-    expect(spawnSsh('route-no-launch', SSH_TAB)).toEqual(before)
+    expect(spawnSsh('route-no-launch', SSH_TAB)).toBeNull()
     expect(ssh.calls).toHaveLength(0)
-    expect(logs).toContain('[remote-helper] route-no-launch: the usual SSH path, because its provider (Claude) has no launch through the session helper')
-    expect(isRemoteHelperTab('route-no-launch')).toBe(false)
+    expect(logs).toContain(`[remote-helper] route-no-launch: nothing started, because its provider (Claude) has no launch through the session helper`)
+    forgetRemoteHelperTab('route-no-launch')
   })
 
   // 2.1.3-beta.26 (planning #485): a Terminal only tab goes through the
   // helper (below) except where the helper cannot take it; then it is
   // exactly as before, and the log says why in a plain terminal's words.
   // From planning #488 a container and a saved sudo password go through too (below).
+  // 2.1.3-beta.38 (the remote cutover): Runtime settings the app does not
+  // compose start nothing now (above), and a saved sudo password goes
+  // through the helper whatever calls it (route tests), so their rows here
+  // are gone.
   const shellCases: Array<[string, SSHOptions, RemoteMachineRecord, string]> = [
-    ['whose Runtime settings the app does not compose', { ...SSH_TAB, runtime: { type: 'container', container: 'bad name' } }, MACHINE, ROUTE_WHY.containerUnread],
     ['in a container, on a login shell outside the sh family', { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
     ['whose post-connect command is for a login shell outside the sh family', { ...SSH_TAB, postCommand: 'tmux attach -t main' }, { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false }, ROUTE_WHY.postCommandShell],
-    // planning #488's review (MAJOR): a saved sudo password, a container entered with no sudo, and a sudo only in a script.
-    ['whose saved sudo password is for a sudo in a script, before its container', { ...SSH_TAB, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev' }, sudoPassword: 'pw' }, MACHINE, ROUTE_WHY.sudoNotByName],
     ['that signs in with a password, with no password sign-in plugged in', { ...SSH_TAB, password: 'pw' }, MACHINE, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
   ]
   for (const [name, tab, machine, why] of shellCases) {
@@ -264,66 +282,19 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     })
   }
 
-  // planning #488's review: a partner terminal never enters its config's
-  // container, so its container's sudo is not its command's (route.ts
-  // RouteInput.partner, from its PTY id).
-  it('a partner terminal whose saved sudo password is for a sudo in a script (its config\'s container entered with sudo, which a partner never runs): the usual path, saying why', () => {
-    const id = 'route-shell-s1-partner'
-    const tab: SSHOptions = { ...SSH_TAB, postCommand: './bring-up.sh', runtime: { type: 'container', container: 'dev', sudo: true }, sudoPassword: 'pw' }
-    forgetRemoteHelperTab(id)
-    setRemoteHelperDeps(null)
-    const before = spawnSsh(id, tab, { shellOnly: true })
-    expect(before, 'the usual path reached node-pty').not.toBeNull()
-    plugIn(true, MACHINE)
-    expect(spawnSsh(id, tab, { shellOnly: true })).toEqual(before)
-    expect(ssh.calls).toHaveLength(0)
-    expect(logs).toContain(`[remote-helper] ${id}: the usual SSH path, because ${ROUTE_WHY.sudoNotByName}`)
-    forgetRemoteHelperTab(id)
-  })
-
-  // Off by default: only a switch saved exactly true turns it on.
-  const offBy: Array<[string, Record<string, unknown> | null]> = [
-    ['settings with no value for the switch (never touched)', {}],
-    ['settings that do not read', null],
-  ]
-  for (const [name, saved] of offBy) {
-    it(`${name}: the switch is off, so node-pty gets the same file, argv and options, and no ssh starts`, () => {
-      setRemoteHelperDeps(null)
-      const before = spawnSsh('route-default', SSH_TAB)
-      plugIn(true, MACHINE, { settings: () => saved })
-      expect(spawnSsh('route-default', SSH_TAB)).toEqual(before)
-      expect(ssh.calls).toHaveLength(0)
-      expect(logs).toContain(`[remote-helper] route-default: the usual SSH path, because ${ROUTE_WHY.off}`)
-      expect(isRemoteHelperTab('route-default')).toBe(false)
-    })
-  }
-
-  it('the switch off: the machine records and the manifest are not asked for, so records that cannot be read or written fail no spawn', () => {
-    setRemoteHelperDeps(null)
-    const before = spawnSsh('route-off-records', SSH_TAB)
-    // A records file the first read would write (no install id yet), with the file busy.
-    const findByTarget = vi.fn((): RemoteMachineRecord | undefined => { throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' }) })
-    const bundledSha256 = vi.fn((): string | null => { throw new Error('the manifest could not be read') })
-    plugIn(false, MACHINE, { findByTarget, bundledSha256 })
-    expect(spawnSsh('route-off-records', SSH_TAB)).toEqual(before)
-    expect(findByTarget).not.toHaveBeenCalled()
-    expect(bundledSha256).not.toHaveBeenCalled()
-    expect(logs).toContain(`[remote-helper] route-off-records: the usual SSH path, because ${ROUTE_WHY.off}`)
-  })
-
-  it('the switch on and records that cannot be read: the usual path, the log says why, and the records are not written over', () => {
-    setRemoteHelperDeps(null)
-    const before = spawnSsh('route-on-records', SSH_TAB)
+  // 2.1.3-beta.38 (the remote cutover): the usual path until then (node-pty as with no helper); now nothing starts.
+  it('the switch on and records that cannot be read: nothing starts, the log says why, and the records are not written over', () => {
+    forgetRemoteHelperTab('route-on-records')
     // The real machine list, on a records file whose read fails (a busy file).
     const write = vi.fn()
     const store = { read: () => { throw Object.assign(new Error('EBUSY: resource busy or locked, open'), { code: 'EBUSY' }) }, write }
     const machines = new RemoteMachines({ runner: new FakeSsh({ answer: () => ({ code: 1 }) }), store, bundled: async () => ({ ok: false, why: 'none' }), inUse: () => 0, log: () => {} })
     plugIn(true, MACHINE, { machines })
-    expect(spawnSsh('route-on-records', SSH_TAB)).toEqual(before)
+    expect(spawnSsh('route-on-records', SSH_TAB)).toBeNull()
     expect(ssh.calls).toHaveLength(0)
     expect(write).not.toHaveBeenCalled()
-    expect(logs).toContain("[remote-helper] route-on-records: the usual SSH path, because the session helper's records could not be read (EBUSY: resource busy or locked, open)")
-    expect(isRemoteHelperTab('route-on-records')).toBe(false)
+    expect(logs).toContain(`[remote-helper] route-on-records: nothing started, because the session helper's records could not be read (EBUSY: resource busy or locked, open)`)
+    forgetRemoteHelperTab('route-on-records')
   })
 })
 
@@ -333,7 +304,8 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
 // from a timer). A tab whose folder is outside them (one the spawn's door would
 // refuse, reaching the route another way) never reaches that path: node-pty is
 // not started, and the tab says why, naming the character, with the next step,
-// with the switch off, on, and before the session helper's deps are plugged in.
+// in a container (on the NOT-YET list), and before the session helper's deps
+// are plugged in.
 describe('a folder or a login name the usual SSH path cannot take (lane L7 parts 2f and 2g)', () => {
   /** A window that keeps what each tab was sent. */
   function recordingWin(): { win: never; sent: Array<[string, unknown]> } {
@@ -348,19 +320,23 @@ describe('a folder or a login name the usual SSH path cannot take (lane L7 parts
     ['C:/Users/aicc sp/My Work', `the remote directory cannot hold : (U+003A): ${takes}`],
     [' ~/a', 'the remote directory cannot start or end with a space'],
   ]
-  const cases: Array<[string, () => void, string]> = [
-    ['the switch off', () => plugIn(false), ROUTE_WHY.off],
-    ['the switch on, the machine not added', () => plugIn(true, null), ROUTE_WHY.notAdded],
+  // 2.1.3-beta.38 (the remote cutover): a machine not added took the tab to
+  // the usual path until then; now it starts nothing whatever the folder
+  // (Needs helper), so the usual path is reached by a shape on the NOT-YET
+  // list, a container (an expected value of these cases is unchanged).
+  const IN_CONTAINER: Partial<SSHOptions> = { runtime: { type: 'container', container: 'dev' } }
+  const cases: Array<[string, () => void, string, Partial<SSHOptions>?]> = [
+    ['a config in a container', () => plugIn(true), ROUTE_WHY.container, IN_CONTAINER],
   ]
   for (const [remotePath, sentence] of REFUSED) {
-    for (const [name, plug, why] of cases) {
+    for (const [name, plug, why, shape] of cases) {
       it(`${JSON.stringify(remotePath)}, ${name}: node-pty is not started, and the tab says why and what to do`, async () => {
         const id = `route-wide-${cases.findIndex((c) => c[0] === name)}`
         forgetRemoteHelperTab(id)
         plug()
         const { win: w, sent } = recordingWin()
         captured = null
-        spawnPty(w, id, { ssh: { ...SSH_TAB, remotePath }, cols: 100, rows: 30 })
+        spawnPty(w, id, { ssh: { ...SSH_TAB, ...shape, remotePath }, cols: 100, rows: 30 })
         expect(captured, 'the usual path was not reached').toBeNull()
         expect(ssh.calls).toHaveLength(0)
         expect(logs).toContain(`[remote-helper] ${id}: nothing started: the usual SSH path (because ${why}) does not take its folder`)
@@ -385,7 +361,7 @@ describe('a folder or a login name the usual SSH path cannot take (lane L7 parts
     forgetRemoteHelperTab('route-wide-early')
   })
 
-  it('the control: a folder of the rule\'s set still reaches node-pty, with the switch off and on, a Windows config\'s drive path included', () => {
+  it('the control: a folder of the rule\'s set still reaches node-pty, a Windows config\'s drive path included', () => {
     const TAKEN: SSHOptions[] = [
       { ...SSH_TAB, remotePath: '~/proj-1/a_b.c' },
       { ...SSH_TAB, remotePath: '~/My Work' },
@@ -393,11 +369,11 @@ describe('a folder or a login name the usual SSH path cannot take (lane L7 parts
       { ...SSH_TAB, remotePath: '~/Zo\u00eb \u65e5\u672c\u8a9e' },
       { ...SSH_TAB, remoteOs: 'windows', remotePath: 'C:\\Users\\aicc sp\\My Work' },
     ]
-    for (const [name, plug] of cases) {
+    for (const [name, plug, , shape] of cases) {
       for (const tab of TAKEN) {
         forgetRemoteHelperTab('route-narrow')
         plug()
-        expect(spawnSsh('route-narrow', tab), `${name}: ${tab.remotePath}`).not.toBeNull()
+        expect(spawnSsh('route-narrow', { ...tab, ...shape }), `${name}: ${tab.remotePath}`).not.toBeNull()
       }
     }
   })
@@ -407,14 +383,14 @@ describe('a folder or a login name the usual SSH path cannot take (lane L7 parts
   // the usual path: the tab gives the session helper's own sentence and a step.
   const USER_STEP = 'Next: edit the tab\'s config and name an account whose user name holds none of them, then Restart.'
   for (const username of ["Sean O'Brien", 'a`b', 'a&b', 'a(b)', 'a{b}']) {
-    for (const [name, plug, why] of cases) {
+    for (const [name, plug, why, shape] of cases) {
       it(`a login name ${JSON.stringify(username)}, ${name}: node-pty is not started, and the tab says why`, async () => {
         const id = `route-user-${cases.findIndex((c) => c[0] === name)}`
         forgetRemoteHelperTab(id)
         plug()
         const { win: w, sent } = recordingWin()
         captured = null
-        spawnPty(w, id, { ssh: { ...SSH_TAB, username }, cols: 100, rows: 30 })
+        spawnPty(w, id, { ssh: { ...SSH_TAB, ...shape, username }, cols: 100, rows: 30 })
         expect(captured, 'the usual path was not reached').toBeNull()
         expect(ssh.calls).toHaveLength(0)
         expect(logs).toContain(`[remote-helper] ${id}: nothing started: the usual SSH path (because ${why}) cannot name its user to ssh`)
@@ -438,11 +414,11 @@ describe('a folder or a login name the usual SSH path cannot take (lane L7 parts
   })
 
   it('the control: a login name with a space, letters outside ASCII, + or $ still reaches node-pty ($ is left to ssh\'s own words)', () => {
-    for (const [name, plug] of cases) {
+    for (const [name, plug, , shape] of cases) {
       for (const username of ['aicc sp', 'Zoë', 'CORP+jdoe', 'a$b']) {
         forgetRemoteHelperTab('route-user-ok')
         plug()
-        expect(spawnSsh('route-user-ok', { ...SSH_TAB, username }), `${name}: ${username}`).not.toBeNull()
+        expect(spawnSsh('route-user-ok', { ...SSH_TAB, ...shape, username }), `${name}: ${username}`).not.toBeNull()
       }
     }
   })
@@ -633,9 +609,9 @@ describe('pty-manager SSH branch: a tab that goes through the session helper', (
     // Over, and still no SSH flow: the overlay's catch-up reads 'through-helper', not 'connecting'.
     expect(getSshFlow(id)).toBeUndefined()
     expect(isRemoteHelperTab(id)).toBe(true)
-    // Started again on the usual path (the switch off): forgotten.
-    plugIn(false)
-    expect(spawnSsh(id, SSH_TAB)).not.toBeNull()
+    // Started again on the usual path (in a container, on the NOT-YET list;
+    // the switch off until 2.1.3-beta.38): forgotten.
+    expect(spawnSsh(id, { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } })).not.toBeNull()
     expect(isRemoteHelperTab(id)).toBe(false)
     // Closed (the kill door forgets it; killPty does not reach a terminal that is over).
     plugIn(true)
@@ -656,7 +632,7 @@ describe('a tab through the session helper: what goes to its host, and what it t
     store = mkdtempSync(join(tmpdir(), 'rh-route-'))
     const id = 'route-what'
     const holder = new FakeHolder(remoteSessionId(id), id, store)
-    plugIn(true, MACHINE, { settings: () => ({ remoteSessionsThroughHelper: true, theme: 'light' }) })
+    plugIn(true, MACHINE, { settings: () => ({ theme: 'light' }) })
     ssh.host = {
       answer: (c) => {
         if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
@@ -896,7 +872,7 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
     store = mkdtempSync(join(tmpdir(), 'rh-plain-'))
     const holder = new FakeHolder(remoteSessionId(id), id, store)
     o.prep?.(holder)
-    plugIn(true, MACHINE, { settings: () => ({ remoteSessionsThroughHelper: true, theme: 'light' }), ...o.over })
+    plugIn(true, MACHINE, { settings: () => ({ theme: 'light' }), ...o.over })
     ssh.host = {
       answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` } : { code: 1 }),
       bridge: () => holder.connect(),
@@ -1205,15 +1181,6 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
     await until(() => holder.ended)
   })
 
-  it('the switch off: a Terminal only tab gets the usual path exactly as before', () => {
-    forgetRemoteHelperTab('route-plain-off')
-    setRemoteHelperDeps(null)
-    const before = spawnSsh('route-plain-off', SSH_TAB, { shellOnly: true })
-    plugIn(false)
-    expect(spawnSsh('route-plain-off', SSH_TAB, { shellOnly: true })).toEqual(before)
-    expect(ssh.calls).toHaveLength(0)
-    expect(logs).toContain(`[remote-helper] route-plain-off: the usual SSH path, because ${ROUTE_WHY.off}`)
-  })
 })
 
 // Review fix round (planning #485): a plain terminal is never under tmux, on
@@ -1238,11 +1205,14 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal holds no config under 
     return { nodePty, underTmux }
   }
 
-  it('a Terminal only tab of an SSH Persistent config on the usual path (the switch off) puts its config under tmux for no other tab', () => {
+  // 2.1.3-beta.38 (the remote cutover): on the usual path through its
+  // post-connect command on a login shell outside the sh family (on the
+  // NOT-YET list), as the switch off put it there until then.
+  it('a Terminal only tab of an SSH Persistent config on the usual path (a post-connect command on fish) puts its config under tmux for no other tab', () => {
     const id = 'route-plain-usual'
     forgetRemoteHelperTab(id)
-    plugIn(false, KEEPS)
-    expect(spawnSsh(id, PERSISTENT, { shellOnly: true, configId: 'cfg-plain-usual' }), 'the usual path reached node-pty').not.toBeNull()
+    plugIn(true, { ...KEEPS, shell: '/usr/bin/fish', shellIsSh: false })
+    expect(spawnSsh(id, { ...PERSISTENT, postCommand: 'cd /srv' }, { shellOnly: true, configId: 'cfg-plain-usual' }), 'the usual path reached node-pty').not.toBeNull()
     expect(claudeTabOf('cfg-plain-usual', 'route-plain-usual-cc')).toEqual({ nodePty: null, underTmux: false })
     forgetRemoteHelperTab(id)
   })

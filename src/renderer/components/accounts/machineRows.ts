@@ -29,8 +29,6 @@ export interface AccountMachinesData {
   machines: readonly RemoteMachineView[]
   /** Each provider's last read of each machine: provider, then machine id. */
   reads: Readonly<Record<string, Readonly<Record<string, HostMachineAccounts>>>>
-  /** Remote sessions are on: off, nothing is signed in from here. */
-  switchOn: boolean
   /** The sign-in tabs open now (utils/hostSignIn.ts openHostSignInTab). */
   signingIn: readonly { did: string; providerId: ProviderId; accountId: string }[]
 }

@@ -3190,8 +3190,9 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
 
   // Lane L7 part 2g (item D): E8's live refusal reads the door's own sentence, for the system its config
   // names, as the real schema gives it for the run's folder with `&x` after it; E9 opens a Terminal only
-  // tab on the usual SSH path (Windows), after E7 took the machine away.
-  it('E8 reads the spawn door\'s own sentence for a folder holding &, and E9 signs in on the usual SSH path (lane L7 part 2g)', () => {
+  // tab (Windows), after E7 took the machine away: from 2.1.3-beta.38 (the remote cutover) it starts
+  // nothing and says Needs helper, where it took the usual SSH path until then.
+  it('E8 reads the spawn door\'s own sentence for a folder holding &, and E9 starts nothing for a machine not added (lane L7 part 2g; 2.1.3-beta.38)', () => {
     const spec = read(APP_SPEC)
     const sentence = (os: 'windows' | 'posix') => new RegExp(`${os === 'windows' ? '\\? ' : ': '}'(The remote directory cannot hold & [^']+)'`).exec(spec.slice(spec.indexOf('const AMPERSAND_REFUSED = IS_WIN')))?.[1]?.replace(/\\\\/g, '\\')
     for (const [os, folder] of [['windows', 'C:/Users/aicc sp/My Work aicc-app-e2e-0123456789ab&x'], ['posix', '/home/runner/aicc-app-e2e-0123456789ab&x']] as const) {
@@ -3205,8 +3206,9 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(spec).toContain("test('E8: a Terminal only config whose folder holds & is refused at the spawn\\'s door with its sentence, and its tab starts nothing (lane L7 part 2g)'")
     expect(spec).toContain('const want = flat(JSON.stringify(AMPERSAND_REFUSED).slice(1, -1))')
     expect(spec).toContain("expect(started, 'a main-process line says the refused tab started').toEqual([])")
-    expect(spec).toContain("  if (IS_WIN) {\n    test('E9: with the machine removed, a Terminal only tab takes the usual SSH path and signs in as the space-name account (lane L7 part 2g)'")
-    expect(spec).toContain('const usualLine = `[remote-helper] ${id}: the usual SSH path, because its machine is not added on the Machines page`')
+    expect(spec).toContain("  if (IS_WIN) {\n    test('E9: with the machine removed, a Terminal only tab starts nothing and says Needs helper, with Install (lane L7 part 2g; 2.1.3-beta.38, the remote cutover)'")
+    expect(spec).toContain('const nothingLine = `[remote-helper] ${id}: nothing started, because its machine is not added on the Machines page`')
+    expect(spec).toContain("await shows(page, id, /Needs helper: Install/, 'E9-state', 30_000)")
     expect(spec.indexOf("test('E9:")).toBeGreaterThan(spec.indexOf("test('E7:"))
   })
 

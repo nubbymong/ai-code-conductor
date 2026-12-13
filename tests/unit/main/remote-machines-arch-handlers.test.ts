@@ -22,7 +22,7 @@ import { buildElf } from '../scripts/elf-image'
 import { MACHO_CPU_X86_64, buildMacho } from '../scripts/macho-image'
 import { CHANGED_HOST_HELPER, NO_HOST_HELPER, type HostPair } from '../../../src/main/remote-helper/manifest'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
-import { ROUTE_WHY, routeSshTab } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, ROUTE_WHY, routeSshTab } from '../../../src/main/remote-helper/route'
 import { FakeSsh } from '../remote-helper/fake-ssh'
 
 const h = vi.hoisted(() => ({
@@ -33,7 +33,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('../../../src/main/config-manager', () => ({
-  readConfig: (name: string) => (name === 'settings' ? { remoteSessionsThroughHelper: true } : name === 'configs' ? h.configs : null),
+  readConfig: (name: string) => (name === 'settings' ? {} : name === 'configs' ? h.configs : null),
 }))
 vi.mock('../../../src/main/remote-helper', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/remote-helper')>()),
@@ -138,7 +138,7 @@ describe('a Mac Intel record is compared with its own row\'s entry, never the Li
   const mac = (sha256: string) => ({ ...record(MAC_DID, 'x86_64', sha256), os: 'Darwin', label: 'mac' })
   const tab = { host: 'cccc.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
   const route = (machine: RemoteMachineRecord, bundledSha256: (host: HostPair) => string | null) =>
-    routeSshTab({ platform: 'win32', switchOn: true, ssh: tab, shellOnly: false, machine, bundledSha256 })
+    routeSshTab({ platform: 'win32', ssh: tab, shellOnly: false, machine, bundledSha256 })
   const machinesOf = (holding: string) => {
     h.stored = { v: 1, installId: 'f'.repeat(32), machines: [mac(holding)] }
     return deps[0].machines.list() as RemoteMachineRecord[]
@@ -194,7 +194,8 @@ describe('a Mac Intel record is compared with its own row\'s entry, never the Li
     expect(bundledSha256({ os: 'Darwin', arch: 'x86_64' })).toBeNull()
     for (const holding of [sha(MAC), sha(X64)]) {
       const [m] = machinesOf(holding)
-      expect(route(m, bundledSha256), holding.slice(0, 12)).toEqual({ via: 'today', why: ROUTE_WHY.noHelper })
+      // 2.1.3-beta.38 (the remote cutover): the usual path until then; nothing starts now.
+      expect(route(m, bundledSha256), holding.slice(0, 12)).toEqual({ via: 'nothing', reason: 'noHelper', why: ROUTE_WHY.noHelper, step: HELPER_ONLY_STEP.noHelper })
     }
   })
 })

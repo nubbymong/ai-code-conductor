@@ -298,7 +298,9 @@ describe('the Feature Guide says what beta.31 changed', () => {
     expect(k).not.toContain('a tab the session helper holds that started while the HTTP Hooks Gateway switch was off')
     expect(k).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this release, and the decision still goes in at the idle prompt.')
     expect(k).not.toContain('in this release that does not change it')
-    expect(k).toContain('turn on Remote sessions through the session helper (Settings, General, under Terminal; a preview) and add the machine on the Machines page.')
+    // 2.1.3-beta.38 (the remote cutover, ADR-046): no setting to turn on.
+    expect(k).toContain('run it through the session helper: add the machine on the Machines page (from 2.1.3-beta.38 every SSH tab whose machine is added goes through it, but the shapes listed under Remote sessions on the usual SSH path).')
+    expect(k).not.toContain('turn on Remote sessions through the session helper')
     expect(k).toContain('Claude Code keeps each conversation with the account that started it, and stops a conversation resumed on another account at its own question')
     const adr = read('architecture/decisions/2026-12-07-adr-033-canvas-decisions-have-one-owner-and-the-helper-pumps-hook-events.md')
     expect(adr).toContain('That advice works for a tab the session helper holds')

@@ -70,8 +70,10 @@ const PLAN: Record<MachineReasonCode, { text: string; state?: string; action?: s
   'wsl': { text: 'Sessions: End with WSL' },
   'persistent-off': { text: 'SSH Persistent: Off' },
   'persistent-kept': { text: 'SSH Persistent: Kept' },
-  'persistent-usual-path': { text: 'SSH Persistent: Usual path' },
-  'persistent-unknown': { text: 'SSH Persistent: Usual path', action: 'Check' },
+  // 2.1.3-beta.38 (the remote cutover): the route states' words (Not kept:
+  // through the helper not kept; Not checked: nothing until a Check).
+  'persistent-usual-path': { text: 'SSH Persistent: Not kept' },
+  'persistent-unknown': { text: 'SSH Persistent: Not checked', action: 'Check' },
   'sessions-not-listed': { text: 'Sessions: Not listed' },
   'helper-updating': { text: 'Updating helper' },
   'helper-update-failed': { text: 'Helper update failed', action: 'Retry' },
@@ -259,10 +261,8 @@ describe('the owner\'s UI text rule', () => {
     expect(removeQuestion('pi')).toBe('Remove pi?')
     expect(signOutQuestion('Work')).toBe('Sign out Work?')
     expect(MACHINE_WORDS.removeNotReachable).toBe('Not reachable: its helper stays there')
-    expect(MACHINE_WORDS.remoteOff).toBe('Remote sessions off')
     expect(MACHINE_WORDS.noMachines).toBe('No other machines')
     expect(MACHINE_ACTIONS.keepIt).toBe('Keep it')
-    expect(MACHINE_ACTIONS.turnOn).toBe('Turn on')
     expect(MACHINE_ACTIONS.openSettings).toBe('Open Settings')
   })
 })

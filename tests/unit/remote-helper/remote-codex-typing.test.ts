@@ -95,7 +95,7 @@ function plugIn(holder: FakeHolder, extra: Partial<Parameters<typeof setRemoteHe
   }
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: true }),
+    settings: () => ({}),
     machines: { findByTarget: () => MACHINE, installId: () => INSTALL } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,

@@ -45,7 +45,6 @@ beforeEach(() => {
 })
 composeRendererProviders()
 /** The switch (Settings: remote sessions through the session helper). */
-const switchTo = (on: boolean) => useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, remoteSessionsThroughHelper: on } })
 
 function bridge(over: Record<string, unknown> = {}): Record<string, ReturnType<typeof vi.fn>> {
   const b = {
@@ -181,11 +180,13 @@ describe('lastAccountFor', () => {
     expect(lastAccountFor(cfg, ctx({ entries, snapshot: snapshot([account(ACCT_A, { external: true })]) }))).toBeUndefined()
   })
 
-  it('on a machine, only while a start there goes through the session helper (viaHelper)', () => {
+  // 2.1.3-beta.38 fix round (the remote cutover): no switch decides it, so a
+  // machine's record is read for every start there (the option that asked,
+  // viaHelper, always answered yes, and is gone).
+  it('on a machine, its record is read: a start there goes through the session helper', () => {
     const entries = [entry(), entry({ machineId: DID, accountId: 'profile-a' })]
-    expect(lastAccountFor(remote, ctx({ entries, viaHelper: () => true }))).toBe('profile-a')
-    expect(lastAccountFor(remote, ctx({ entries, viaHelper: () => false }))).toBeUndefined()
-    expect(lastAccountFor(local, ctx({ entries, viaHelper: () => false }))).toBe('profile-b')
+    expect(lastAccountFor(remote, ctx({ entries }))).toBe('profile-a')
+    expect(lastAccountFor(local, ctx({ entries }))).toBe('profile-b')
   })
 
   it('lastAccountFields names it in the field its provider starts on', () => {
@@ -226,11 +227,10 @@ describe('a record that names a machine', () => {
   beforeEach(() => {
     useHostAccountsStore.setState({ machines: [], loaded: false })
     useAccountProfilesStore.setState({ profiles: [{ id: 'profile-a', name: 'A', accountEmail: '', active: true, createdAt: 1 }] as never })
-    switchTo(true)
-    state = vi.fn(async () => ({ available: true, switchOn: true, machines: [view], candidates: [] }))
+    state = vi.fn(async () => ({ available: true, machines: [view], candidates: [] }))
     api.machines = { remote: { state, accounts: vi.fn(async () => ({ machines: [] })) } }
   })
-  afterEach(() => { switchTo(false); useHostAccountsStore.setState({ machines: [], loaded: false }) })
+  afterEach(() => { useHostAccountsStore.setState({ machines: [], loaded: false }) })
 
   it('asks for the added machines once, and a start there then finds its record', async () => {
     bridge({ configAccounts: vi.fn(async () => [entry({ machineId: DID, accountId: 'profile-a' })]) })
@@ -251,9 +251,10 @@ describe('a record that names a machine', () => {
 
   // Review round 1, NIT 3: on the usual SSH path the machine's own sign-in
   // runs the tab, so a machine's record is read only while a start there goes
-  // through the session helper: the switch on, or a provider that runs there
-  // through the helper only.
-  it('is read only while a start there goes through the session helper', () => {
+  // through the session helper. 2.1.3-beta.38 (the remote cutover): every
+  // start there does (a NOT-YET shape's is main's route to say), so its
+  // switch-off half went with the switch.
+  it('is read while a start there goes through the session helper', () => {
     useHostAccountsStore.setState({ machines: [view as never], loaded: true })
     useProviderAccountsStore.setState({ snapshot: null })
     useConfigAccountsStore.getState().receive([
@@ -262,8 +263,6 @@ describe('a record that names a machine', () => {
       entry({ accountId: 'profile-a' }),
     ])
     expect(lastAccountFieldsNow(remote)).toEqual({ profileId: 'profile-a' })
-    switchTo(false)
-    expect(lastAccountFieldsNow(remote), 'the usual SSH path').toEqual({})
     expect(lastAccountFieldsNow({ id: 'cfgX' }), 'This computer reads its own as before').toEqual({ profileId: 'profile-a' })
     expect(lastAccountFieldsNow({ ...remote, provider: REGISTRY }), 'a provider through the helper only').toEqual({ providerAccountId: ACCT_A })
   })

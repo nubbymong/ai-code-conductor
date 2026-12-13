@@ -11,8 +11,7 @@
  * Restart took), which attaches a kept session again, and nothing more is
  * said while it does (the mockup). `failed`: Helper update failed, its one
  * reason line (D57), and Retry, the tab's Restart, which runs the update
- * again. `usual-path`: the tab starts again on the usual SSH path, whose own
- * note says why. Heard whether or not a view of the tab listens.
+ * again. Heard whether or not a view of the tab listens.
  */
 import type { HelperUpdateNotice } from '../../shared/helper-update'
 import { helperUpdateReason } from '../../shared/helper-update'
@@ -93,7 +92,7 @@ export function helperUpdateNotice(n: HelperUpdateNotice, deps: HelperUpdateDeps
     })
     return
   }
-  // `updated` (re-attach, said by nothing more) or `usual-path` (its own note says why).
+  // `updated`: re-attach, said by nothing more.
   toast.resolve(tabId, HELPER_UPDATE_ORIGIN)
   // Lane L15 review (NIT): the machine's record changed (this build's helper,
   // its Check's reading), so the machines every surface names are read again.

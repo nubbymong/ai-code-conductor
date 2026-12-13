@@ -110,12 +110,6 @@ describe('section 3.4, the spots of the page', () => {
     expect(visible($('machines-bar-running-empty'))).toBe('Not available')
   })
 
-  it('remote sessions switched off: Remote sessions off, Turn on', async () => {
-    install({ remote: remoteState([], { switchOn: false }) })
-    await mount(page())
-    expect(visible($('remote-off'))).toBe('Remote sessions off Turn on')
-  })
-
   it('no other machines: No other machines, and Add a machine', async () => {
     install({ remote: remoteState([]) })
     await mount(page())

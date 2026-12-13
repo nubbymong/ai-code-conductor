@@ -298,7 +298,7 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
 
 describe('the route rules follow the shell that runs the command (plan step L6.5)', () => {
   const PLAIN: SSHOptions = { host: 'win.lan', port: 22, username: 'ops', remotePath: '~', detachable: false }
-  const route = (o: Partial<RouteInput>) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA, ...o })
+  const route = (o: Partial<RouteInput>) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA, ...o })
   const helper = (machine: RemoteMachineRecord) => ({ via: 'helper', machine, kind: 'away' })
 
   it('a post-connect command goes through the helper where cmd.exe or Windows PowerShell is the ssh shell; any other keeps the usual path', () => {
@@ -306,15 +306,15 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
       expect(route({ shellOnly, ssh: { ...PLAIN, postCommand: 'cd /d C:\\work' } })).toEqual(helper(WINDOWS))
       expect(route({ shellOnly, machine: WINDOWS_PS, ssh: { ...PLAIN, postCommand: 'Set-Location C:\\work' } })).toEqual(helper(WINDOWS_PS))
       for (const outerShell of ['pwsh', 'git-bash', undefined] as const) {
-        expect(route({ shellOnly, machine: { ...WINDOWS, outerShell }, ssh: { ...PLAIN, postCommand: 'cd C:\\work' } }), String(outerShell)).toEqual({ via: 'today', why: ROUTE_WHY.windowsPostCommandShell })
-        expect(route({ shellOnly, helperOnly: true, machine: { ...WINDOWS, outerShell }, ssh: { ...PLAIN, postCommand: 'cd C:\\work' } }), String(outerShell)).toEqual({ via: 'nothing', why: ROUTE_WHY.windowsPostCommandShell, step: HELPER_ONLY_STEP.windowsPostCommandShell })
+        expect(route({ shellOnly, machine: { ...WINDOWS, outerShell }, ssh: { ...PLAIN, postCommand: 'cd C:\\work' } }), String(outerShell)).toEqual({ via: 'today', reason: 'windowsPostCommandShell', why: ROUTE_WHY.windowsPostCommandShell })
+        expect(route({ shellOnly, helperOnly: true, machine: { ...WINDOWS, outerShell }, ssh: { ...PLAIN, postCommand: 'cd C:\\work' } }), String(outerShell)).toEqual({ via: 'nothing', reason: 'windowsPostCommandShell', why: ROUTE_WHY.windowsPostCommandShell, step: HELPER_ONLY_STEP.windowsPostCommandShell })
       }
     }
   })
 
   it('a Terminal only tab\'s container entry is sh text: it keeps the usual path on a Windows machine, with words of its own', () => {
     for (const machine of [WINDOWS, WINDOWS_PS, { ...WINDOWS, outerShell: 'pwsh' as const }]) {
-      expect(route({ shellOnly: true, machine, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', why: ROUTE_WHY.windowsContainer })
+      expect(route({ shellOnly: true, machine, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', reason: 'windowsContainer', why: ROUTE_WHY.windowsContainer })
     }
     expect(route({ shellOnly: true, machine: POSIX, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual(helper(POSIX))
   })
@@ -323,8 +323,8 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
   // lane, and each Windows case says what is true on a Windows machine.
   it('a POSIX machine outside the sh family keeps its words; the two Windows reasons are pinned, plain ASCII, each with its step', () => {
     const FISH = { ...POSIX, shell: '/usr/bin/fish', shellIsSh: false }
-    expect(route({ machine: FISH, ssh: { ...PLAIN, postCommand: 'cd /srv' } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
-    expect(route({ shellOnly: true, machine: FISH, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandShell })
+    expect(route({ machine: FISH, ssh: { ...PLAIN, postCommand: 'cd /srv' } })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
+    expect(route({ shellOnly: true, machine: FISH, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', reason: 'postCommandShell', why: ROUTE_WHY.postCommandShell })
     expect(ROUTE_WHY.postCommandShell).toBe('its machine\'s login shell is not of the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash), and the session helper runs a post-connect command or a container entry only in one of those in this preview')
     expect(ROUTE_WHY.windowsPostCommandShell).toBe('its Windows machine\'s record does not keep where its ssh shell (its OpenSSH DefaultShell) is, and the session helper runs a post-connect command there only in that shell')
     expect(HELPER_ONLY_STEP.windowsPostCommandShell).toBe('press Check on the Machines page, then Restart')
@@ -339,21 +339,21 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
   it('the opens-a-shell rule reads a CLI tab\'s command as cmd.exe or PowerShell reads it', () => {
     for (const machine of [WINDOWS, WINDOWS_PS]) {
       for (const postCommand of ['pwsh', 'cmd /k', 'wsl', '"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoLogo', 'C:\\Windows\\System32\\bash.exe']) {
-        expect(route({ machine, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.postCommandOpens })
+        expect(route({ machine, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
         // A Terminal only tab's shell comes after it either way.
         expect(route({ machine, shellOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(machine))
       }
       for (const postCommand of ['C:\\tools\\x.exe --go', 'pwsh -File C:\\s\\x.ps1', 'wsl ls']) expect(route({ machine, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(machine))
     }
     // The sh reader still reads a POSIX machine's.
-    expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'su -' } })).toEqual({ via: 'today', why: ROUTE_WHY.postCommandOpens })
+    expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'su -' } })).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
     expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'C:\\Windows\\System32\\bash.exe' } })).toEqual(helper(POSIX))
   })
 
   it('cmd.exe: a CLI tab\'s command that would take the CLI\'s start keeps the usual path; a Terminal only tab\'s and PowerShell\'s do not', () => {
     for (const postCommand of ['rem x', 'if exist venv call venv\\Scripts\\activate.bat', 'echo "open', ':label', 'echo a)', 'cd x &', 'echo hi >', 'cd x & & echo b']) {
-      expect(route({ ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.windowsCmdLine })
-      expect(route({ helperOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'nothing', why: ROUTE_WHY.windowsCmdLine, step: HELPER_ONLY_STEP.windowsCmdLine })
+      expect(route({ ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', reason: 'windowsCmdLine', why: ROUTE_WHY.windowsCmdLine })
+      expect(route({ helperOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'nothing', reason: 'windowsCmdLine', why: ROUTE_WHY.windowsCmdLine, step: HELPER_ONLY_STEP.windowsCmdLine })
       expect(route({ shellOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(WINDOWS))
       expect(route({ machine: WINDOWS_PS, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(WINDOWS_PS))
     }
@@ -363,20 +363,23 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
     for (const w of [ROUTE_WHY.windowsCmdLine, HELPER_ONLY_STEP.windowsCmdLine]) expect(w).toMatch(/^[\x20-\x7e]+$/)
   })
 
-  it('a saved sudo password with a post-connect command of its own keeps the usual path on a Windows machine, whether or not the command names sudo', () => {
+  // 2.1.3-beta.38 (the remote cutover): such a tab kept the usual path until
+  // then (windowsSudo, sudoNotByName); now every tab goes through the helper
+  // all the same, and its sudo asks in the terminal.
+  it('a saved sudo password with a post-connect command of its own goes through the helper on a Windows machine, whether or not the command names sudo', () => {
     for (const machine of [WINDOWS, WINDOWS_PS]) {
       for (const shellOnly of [false, true]) {
         for (const postCommand of ['sudo net session', 'cd C:\\work']) {
-          expect(route({ machine, shellOnly, ssh: { ...PLAIN, postCommand, sudoPassword: 'pw' } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.windowsSudo })
+          expect(route({ machine, shellOnly, ssh: { ...PLAIN, postCommand, sudoPassword: 'pw' } }), postCommand).toEqual(helper(machine))
         }
       }
-      // A tab with no usual path goes through the helper all the same.
+      // A tab with no usual path goes through the helper too.
       expect(route({ machine, helperOnly: true, ssh: { ...PLAIN, postCommand: 'cd C:\\work', sudoPassword: 'pw' } })).toEqual(helper(machine))
       // No post-connect command of its own: nothing to answer.
       expect(route({ machine, ssh: { ...PLAIN, sudoPassword: 'pw' } })).toEqual(helper(machine))
     }
-    // The sh rule as before on a POSIX machine.
-    expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'cd /srv', sudoPassword: 'pw' } })).toEqual({ via: 'today', why: ROUTE_WHY.sudoNotByName })
+    // A POSIX machine: through the helper, called by name or not.
+    expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'cd /srv', sudoPassword: 'pw' } })).toEqual(helper(POSIX))
     expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'sudo true', sudoPassword: 'pw' } })).toEqual(helper(POSIX))
   })
 
@@ -385,10 +388,10 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
   // a Windows PC's cmd.exe), where the usual path's typed line expands it.
   it('cmd.exe: any tab\'s command that holds % keeps the usual path; PowerShell\'s and a POSIX machine\'s do not', () => {
     for (const postCommand of ['set PATH=%PATH%;C:\\tools', 'cd %USERPROFILE%\\src', 'echo 100%']) {
-      expect(route({ ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.windowsCmdPercent })
-      expect(route({ shellOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.windowsCmdPercent })
-      expect(route({ shellOnly: true, partner: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.windowsCmdPercent })
-      expect(route({ helperOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'nothing', why: ROUTE_WHY.windowsCmdPercent, step: HELPER_ONLY_STEP.windowsCmdPercent })
+      expect(route({ ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', reason: 'windowsCmdPercent', why: ROUTE_WHY.windowsCmdPercent })
+      expect(route({ shellOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', reason: 'windowsCmdPercent', why: ROUTE_WHY.windowsCmdPercent })
+      expect(route({ shellOnly: true, partner: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', reason: 'windowsCmdPercent', why: ROUTE_WHY.windowsCmdPercent })
+      expect(route({ helperOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'nothing', reason: 'windowsCmdPercent', why: ROUTE_WHY.windowsCmdPercent, step: HELPER_ONLY_STEP.windowsCmdPercent })
       expect(route({ machine: WINDOWS_PS, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(WINDOWS_PS))
     }
     expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'cd /srv/100%' } })).toEqual(helper(POSIX))
@@ -412,7 +415,7 @@ describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record 
   const PWSH: RemoteMachineRecord = { ...WINDOWS, outerShell: 'pwsh', outerShellPath: PWSH_PATH }
   const GIT_BASH: RemoteMachineRecord = { ...WINDOWS, outerShell: 'git-bash', outerShellPath: BASH_PATH }
   const PLAIN: SSHOptions = { host: 'win.lan', port: 22, username: 'ops', remotePath: '~', detachable: false }
-  const route = (o: Partial<RouteInput>) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA, ...o })
+  const route = (o: Partial<RouteInput>) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA, ...o })
   const helper = (machine: RemoteMachineRecord) => ({ via: 'helper', machine, kind: 'away' })
   const encoded = (s: string): string => Buffer.from(s, 'utf16le').toString('base64')
 
@@ -489,7 +492,7 @@ describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record 
       expect(route({ helperOnly: true, machine: GIT_BASH, ssh: { ...PLAIN, ...(postCommand !== undefined ? { postCommand } : {}) } }), JSON.stringify(postCommand)).toEqual(helper(GIT_BASH))
     }
     expect(route({ shellOnly: true, machine: GIT_BASH, ssh: { ...PLAIN, postCommand: 'export X=1' } })).toEqual(helper(GIT_BASH))
-    expect(route({ machine: GIT_BASH, ssh: { ...PLAIN, postCommand: 'export X=1' } })).toEqual({ via: 'today', why: ROUTE_WHY.windowsGitBashCli })
+    expect(route({ machine: GIT_BASH, ssh: { ...PLAIN, postCommand: 'export X=1' } })).toEqual({ via: 'today', reason: 'windowsGitBashCli', why: ROUTE_WHY.windowsGitBashCli })
     // The same CLI tab with a command on cmd.exe or PowerShell machines goes through the helper.
     for (const m of [WINDOWS, { ...WINDOWS, outerShell: 'powershell' as const }]) expect(route({ machine: m, ssh: { ...PLAIN, postCommand: 'echo ready' } }), m.outerShell).toEqual(helper(m))
   })
@@ -504,12 +507,12 @@ describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record 
     for (const shellOnly of [false, true]) expect(route({ shellOnly, machine: PWSH, ssh: { ...PLAIN, postCommand: 'Set-Location C:\\work' } }), String(shellOnly)).toEqual(helper(PWSH))
     expect(route({ shellOnly: true, machine: GIT_BASH, ssh: { ...PLAIN, postCommand: 'cd /c/work' } })).toEqual(helper(GIT_BASH))
     for (const postCommand of ['cd /c/work', 'pwsh']) {
-      expect(route({ machine: GIT_BASH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.windowsGitBashCli })
-      expect(route({ helperOnly: true, machine: GIT_BASH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'nothing', why: ROUTE_WHY.windowsGitBashCli, step: HELPER_ONLY_STEP.windowsGitBashCli })
+      expect(route({ machine: GIT_BASH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', reason: 'windowsGitBashCli', why: ROUTE_WHY.windowsGitBashCli })
+      expect(route({ helperOnly: true, machine: GIT_BASH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'nothing', reason: 'windowsGitBashCli', why: ROUTE_WHY.windowsGitBashCli, step: HELPER_ONLY_STEP.windowsGitBashCli })
     }
     for (const m of [{ ...PWSH, outerShellPath: undefined }, { ...GIT_BASH, outerShellPath: undefined }]) {
-      expect(route({ shellOnly: true, machine: m, ssh: { ...PLAIN, postCommand: 'cd x' } }), m.outerShell).toEqual({ via: 'today', why: ROUTE_WHY.windowsPostCommandShell })
-      expect(route({ helperOnly: true, machine: m, ssh: { ...PLAIN, postCommand: 'cd x' } }), m.outerShell).toEqual({ via: 'nothing', why: ROUTE_WHY.windowsPostCommandShell, step: 'press Check on the Machines page, then Restart' })
+      expect(route({ shellOnly: true, machine: m, ssh: { ...PLAIN, postCommand: 'cd x' } }), m.outerShell).toEqual({ via: 'today', reason: 'windowsPostCommandShell', why: ROUTE_WHY.windowsPostCommandShell })
+      expect(route({ helperOnly: true, machine: m, ssh: { ...PLAIN, postCommand: 'cd x' } }), m.outerShell).toEqual({ via: 'nothing', reason: 'windowsPostCommandShell', why: ROUTE_WHY.windowsPostCommandShell, step: 'press Check on the Machines page, then Restart' })
     }
     expect(ROUTE_WHY.windowsGitBashCli).toBe('its post-connect command would run in Git Bash, its Windows machine\'s ssh shell, which rewrites a value that looks like a folder and starts a command file through cmd.exe by its own rules, so the session helper does not start the CLI after it there in this preview')
     expect(HELPER_ONLY_STEP.windowsGitBashCli).toBe('remove its config\'s post-connect command, or set that machine\'s OpenSSH DefaultShell to cmd.exe or PowerShell and press Check on the Machines page, then Restart')
@@ -521,7 +524,7 @@ describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record 
 
   it('the opens-a-shell rule reads a PowerShell 7 CLI tab\'s command as Windows PowerShell reads it', () => {
     for (const postCommand of ['pwsh', 'cmd /k', 'wsl', 'powershell -NoExit -File a.ps1', 'Enter-PSSession srv', "echo 'a b'; pwsh"]) {
-      expect(route({ machine: PWSH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.postCommandOpens })
+      expect(route({ machine: PWSH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual({ via: 'today', reason: 'postCommandOpens', why: ROUTE_WHY.postCommandOpens })
       expect(route({ machine: PWSH, shellOnly: true, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(PWSH))
     }
     for (const postCommand of ['C:\\tools\\x.exe --go', 'pwsh -File C:\\s\\x.ps1', 'wsl ls', "echo 'pwsh'"]) expect(route({ machine: PWSH, ssh: { ...PLAIN, postCommand } }), postCommand).toEqual(helper(PWSH))

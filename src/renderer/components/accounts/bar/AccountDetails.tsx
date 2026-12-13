@@ -471,7 +471,6 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
           <MachinesRow
             accountKey={item.key}
             machines={machines}
-            switchOn={data.machines?.switchOn ?? false}
             onSignIn={(did) => { setMachineNotice(actions.signInOnMachine(key, did)) }}
             onAdopt={(did) => { setMachineNotice(null); actions.adoptOnMachine(key, did) }}
             {...(actions.openMachine ? { onOpen: actions.openMachine } : {})}

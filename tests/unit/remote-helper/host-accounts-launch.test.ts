@@ -89,7 +89,6 @@ let holder: FakeHolder
 let store = ''
 let sent: Array<[string, unknown]>
 let logs: string[]
-let switchOn: boolean
 let methods: Record<string, string>
 /** Folders whose CLI sign-out there does not finish (it exits 1, or untoldExit); the folder still goes. */
 let untold: Set<string>
@@ -188,7 +187,7 @@ function plugIn(machines?: RemoteMachines): void {
   ssh = new FakeSsh({ answer, bridge: () => holder.connect() })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: switchOn, ...(aliases ? { accountAliases: aliases } : {}) }),
+    settings: () => ({ ...(aliases ? { accountAliases: aliases } : {}) }),
     machines: machines ?? ({ findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => INSTALL } as unknown as RemoteMachines),
     runner: ssh,
     bundledSha256: () => SHA,
@@ -234,7 +233,6 @@ beforeEach(() => {
   aliases = undefined
   sent = []
   logs = []
-  switchOn = true
   signInDone = []
   _resetRemoteSignInDoneForTest()
   onRemoteSignInDone((id) => { signInDone.push(id) })
@@ -589,18 +587,12 @@ describe('a sign-in tab (3.1.4)', () => {
     })
   }
 
-  it('never takes the usual path: with the switch off, or no account named, it starts nothing and says why', async () => {
-    switchOn = false
-    const off = start('signin-off', { profileId: 'profile-personal', remoteAccountSignIn: true })
-    await until(() => shown('signin-off').includes('Sign in on this machine did not start'))
-    expect(shown('signin-off')).toMatch(/switch is off/)
-    switchOn = true
+  it('never takes the usual path: with no account named, or the helper not plugged in, it starts nothing and says why', async () => {
     start('signin-noacct', { remoteAccountSignIn: true })
     await until(() => shown('signin-noacct').includes('no account of this computer was named'))
     setRemoteHelperDeps(null)
     expect(remoteHelperPty(win, 'signin-nodeps', { ssh: SSH_TAB, profileId: 'profile-personal', remoteAccountSignIn: true }, 80, 24)).not.toBeNull()
     expect(ssh.scripts()).toEqual([])
-    off.kill()
   })
 })
 

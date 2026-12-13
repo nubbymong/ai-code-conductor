@@ -191,7 +191,7 @@ describe('useLaunchConfig: a fresh start on a machine finds its record with no t
     }
     api.machines = {
       remote: {
-        state: vi.fn(async () => ({ available: true, switchOn: false, machines: [{ did: DID, name: 'Rocky', label: 'Rocky', target: 'dev@rocky.lan:22' }], candidates: [] })),
+        state: vi.fn(async () => ({ available: true, machines: [{ did: DID, name: 'Rocky', label: 'Rocky', target: 'dev@rocky.lan:22' }], candidates: [] })),
         accounts: vi.fn(async () => ({ machines: [] })),
       },
     }

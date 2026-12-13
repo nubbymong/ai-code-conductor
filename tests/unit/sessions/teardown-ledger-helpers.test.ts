@@ -592,8 +592,11 @@ function plugInRemote(o: { watchdog?: boolean } = {}): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: process.platform,
-    settings: () => ({ remoteSessionsThroughHelper: !h.declineRemote }),
-    machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => 'f'.repeat(32) } as never,
+    settings: () => ({}),
+    // A declined start: its machine's login shell is outside the sh family and
+    // the respawn has a post-connect command (on the NOT-YET list: the usual
+    // way), as the switch off declined it until 2.1.3-beta.38.
+    machines: { findByTarget: () => (h.declineRemote ? { ...MACHINE, shell: '/usr/bin/fish', shellIsSh: false } : MACHINE), get: () => MACHINE, list: () => [MACHINE], installId: () => 'f'.repeat(32) } as never,
     runner: ssh,
     bundledSha256: () => SHA,
     systemPrefersDark: () => true,
@@ -903,7 +906,8 @@ async function drive(kind: Kind, k: number, ending: Ending): Promise<void> {
       if (kind.family === 'here') h.failLaunch = true
       else { h.declineRemote = true; h.failSpawn = true }
       let threw = false
-      try { spawnPty(win, id, kind.options() as never) } catch { threw = true }
+      const opts = kind.options() as { ssh?: Record<string, unknown> }
+      try { spawnPty(win, id, (kind.family === 'remote' ? { ...opts, ssh: { ...opts.ssh, postCommand: 'cd /srv' } } : opts) as never) } catch { threw = true }
       h.failLaunch = false; h.failSpawn = false; h.declineRemote = false
       expect(threw, `${kind.name} P6: the respawn's spawn failed`).toBe(true)
       const minted = before.gatewayTokens === true

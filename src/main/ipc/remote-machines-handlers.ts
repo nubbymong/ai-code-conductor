@@ -7,7 +7,6 @@ import { MACHINES_NO_ANSWER } from '../../shared/machines'
 import {
   REMOTE_DID_RE,
   REMOTE_MACHINE_NAME_MAX,
-  REMOTE_SESSIONS_SETTING,
   REMOTE_TOKEN_RE,
   type RemoteActionResult,
   type RemoteConnectAnswer,
@@ -23,7 +22,7 @@ import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../
 import { conductorToolsMasterOn } from '../conductor-tools-switch'
 import { endHelperHooks, helperHookEvent } from '../session-signals/hooks'
 import { dispatchHelperStatus, endHelperAccount, noteHelperStart, setHelperAccount } from '../statusline-watcher'
-import { setRemoteHelperDeps, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
+import { setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
 import { listProfiles } from '../account-profiles'
@@ -34,7 +33,7 @@ import type { RemoteMemoryAnswer } from '../../shared/memory-map'
 import { REMOTE_MEMORY_TIMEOUT_MS } from '../memory-remote'
 import { remoteHelperWatchdog } from '../watchdog/remote-helper-tab'
 import { submitFirstCommand } from '../session-input'
-import { peekSessionState, readDetachedRemotesRegistry } from '../session-state'
+import { readDetachedRemotesRegistry } from '../session-state'
 import { forgetMachineSessions } from '../session-accounts'
 import { MACHINE_TEXT, RemoteMachines, fileStore, machineTextCode, readBuildHelpers } from '../remote-helper/machines'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
@@ -119,6 +118,9 @@ export const REMOTE_SIGN_OUT_TIMEOUT_MS = 3 * EXEC_TIMEOUT_MS + 2 * SIGN_OUT_EXE
 /** The doors' answer in a run with no folder for the machine records (until
  *  2.1.3-beta.30: off Windows), where none of it is plugged in. */
 export const REMOTE_NOT_AVAILABLE = 'Remote sessions through the session helper are not available in this run of the app: it has no folder to keep the list of other machines in.'
+/** 2.1.3-beta.38 fix round (the remote cutover): why an SSH tab of such a run
+ *  starts nothing, as its toast's title says it after the launch's words. */
+export const REMOTE_UNAVAILABLE_TAB_WHY = 'this run of the app has no folder to keep the list of other machines in'
 /** The state's answer when the list did not load (its records file
  *  does not read, or no answer in time): the section stays, lists nothing and
  *  offers no Add, and says so. */
@@ -201,25 +203,6 @@ const APP_SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/
  *  section 1.2): past the start's own work, never on its way. */
 export const STARTUP_SESSIONS_DELAY_MS = 5_000
 
-/**
- * The machines whose kept sessions are listed while the switch is off
- * (2.1.3-beta.19 section 1.2): those a left-running 'helper' entry or a saved
- * tab's mark names. With none, nothing of the feature is read.
- */
-export function keptMachineDids(): string[] {
-  const dids = new Set<string>()
-  for (const e of readDetachedRemotesRegistry()) if (e.mux === 'helper' && typeof e.did === 'string' && REMOTE_DID_RE.test(e.did)) dids.add(e.did)
-  let saved: ReturnType<typeof peekSessionState> = null
-  try { saved = peekSessionState() } catch { saved = null }
-  for (const s of saved?.sessions ?? []) if (s.remoteVia === 'helper' && typeof s.remoteDid === 'string' && REMOTE_DID_RE.test(s.remoteDid)) dids.add(s.remoteDid)
-  return [...dids]
-}
-
-/** The machines listed now: every added one while the switch is on, else keptMachineDids'. */
-function listedDids(): string[] | undefined {
-  return savedSettings()?.[REMOTE_SESSIONS_SETTING] === true ? undefined : keptMachineDids()
-}
-
 /** The saved settings; null when they do not read. */
 function savedSettings(): Record<string, unknown> | null {
   try {
@@ -245,7 +228,13 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       return true
     },
   })
-  if (!recordsFile) logWarn('[machines] remote machines are not available in this run: its dev or end-to-end data root is not a full path')
+  if (!recordsFile) {
+    logWarn('[machines] remote machines are not available in this run: its dev or end-to-end data root is not a full path')
+    // 2.1.3-beta.38 fix round (the remote cutover, ADR-046): so an SSH tab of
+    // this run starts nothing and says so, never the old path (remote-helper
+    // index.ts machinesUnavailable).
+    setRemoteMachinesUnavailable(REMOTE_UNAVAILABLE_TAB_WHY)
+  }
   // 2.1.3-beta.30 (planning #491, plan step L2.2): on every system; until
   // then on Windows only.
   if (recordsFile) {
@@ -287,9 +276,10 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     // from its record by user, address and port at each ssh: only the path,
     // never the file.
     const runner = nodeSshRunner(() => sshProgram(), undefined, signIn, (t) => machines?.keyFileFor(t) ?? null)
-    // The local ssh's version for the route's first tab, read only while the switch is on.
-    // Asked after this returns, and never able to fail the doors' registration.
-    if (savedSettings()?.[REMOTE_SESSIONS_SETTING] === true) void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
+    // The local ssh's version for the route's first tab (2.1.3-beta.38, the
+    // remote cutover: every start, with no switch to wait for). Asked after
+    // this returns, and never able to fail the doors' registration.
+    void Promise.resolve().then(() => runner.version()).then((v) => signIn.noteVersion(v), () => { /* read again at the first exec */ })
     machines = new RemoteMachines({
       runner, store: fileStore(recordsFile), bundled: () => readBuildHelpers(where), inUse: remoteTabsOn, log: logInfo,
       // 2.1.3-beta.20 section 3.1.8: Remove signs out each account signed in there first, or names where to end each.
@@ -361,17 +351,15 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       run: (rec, spec, input, timeoutMs, signal) => runOnHost(reviewCtx(), rec, spec, input, timeoutMs, signal),
       env: hostRunEnv,
     })
-    // At start-up, once: list mode on each machine listed (no daemon, no polling).
+    // At start-up, once: list mode on each machine added (no daemon, no
+    // polling). 2.1.3-beta.38 (the remote cutover): every added machine, as
+    // with the remote sessions switch on until then.
     const first = setTimeout(() => {
-      const dids = listedDids()
-      if (dids && dids.length === 0) return
-      void listRemoteSessions(dids).then((all) => {
+      void listRemoteSessions().then((all) => {
         for (const a of all) logInfo(a.ok ? `[remote-helper] start-up: ${a.sessions.length} session(s) on ${a.did.slice(0, 8)}` : `[remote-helper] start-up: the sessions on ${a.did.slice(0, 8)} were not listed (${a.why})`)
       }).catch((err: Error) => logWarn(`[remote-helper] start-up: the sessions were not listed (${err.message})`))
-      // 2.1.3-beta.20 section 3.1.6: with the switch on, the start-up list reads each machine's accounts too (one exec per machine).
-      if (dids === undefined) {
-        void readRemoteAccounts().catch((err: Error) => logWarn(`[remote-helper] start-up: the machines' accounts were not read (${err.message})`))
-      }
+      // 2.1.3-beta.20 section 3.1.6: the start-up list reads each machine's accounts too (one exec per machine).
+      void readRemoteAccounts().catch((err: Error) => logWarn(`[remote-helper] start-up: the machines' accounts were not read (${err.message})`))
     }, STARTUP_SESSIONS_DELAY_MS)
     first.unref?.()
   }
@@ -384,9 +372,8 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_STATE, async (event): Promise<RemoteMachinesState> => {
-    const switchOn = savedSettings()?.[REMOTE_SESSIONS_SETTING] === true
     // 2.1.3-beta.32 (plan D57): each state above the list with its code.
-    const none: RemoteMachinesState = { available: false, switchOn, bundled: { ok: false, why: REMOTE_NOT_AVAILABLE }, bundledCode: 'remote-not-available', machines: [], candidates: [] }
+    const none: RemoteMachinesState = { available: false, bundled: { ok: false, why: REMOTE_NOT_AVAILABLE }, bundledCode: 'remote-not-available', machines: [], candidates: [] }
     if (!trusted(event)) { logWarn('[machines] remote state refused: not the app window'); return none }
     const m = machines
     if (!m) return none
@@ -400,7 +387,6 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       const bundledCode = b.ok ? undefined : bundledCodeOf(b.why)
       return {
         available: true,
-        switchOn,
         bundled: b.ok
           ? { ok: true, version: b.helpers[0].version, files: b.helpers.map((h) => ({ id: h.id, name: hostHelperRowById(h.id)?.name ?? h.id, size: h.size, sha12: h.sha256.slice(0, 12) })) }
           : { ok: false, why: b.why },
@@ -410,7 +396,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
         // 2.1.3-beta.32 (plan D40; planning #540, #551): the Add list by machine.
         addMachines: m.addMachines(configs),
       }
-    }, (): RemoteMachinesState => ({ available: true, switchOn, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, bundledCode: 'remote-state-unread', machines: [], candidates: [] }))
+    }, (): RemoteMachinesState => ({ available: true, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, bundledCode: 'remote-state-unread', machines: [], candidates: [] }))
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_PREPARE, async (event, configId: unknown): Promise<RemoteConsent> => {
@@ -537,14 +523,13 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
   })
 
   // 2.1.3-beta.19 section 1.2: the sessions the helper keeps, one list exec per
-  // machine listed (every added one while the switch is on; with it off, only
-  // those a left-running entry or a saved tab names).
+  // machine added (2.1.3-beta.38, the remote cutover: every added one, with no
+  // switch to narrow it).
   ipcMain.handle(IPC.MACHINES_REMOTE_SESSIONS, async (event): Promise<RemoteSessionsState> => {
     if (!trusted(event)) { logWarn('[machines] remote sessions refused: not the app window'); return { machines: [] } }
     if (!machines) return { machines: [] }
     return answer('remote sessions', REMOTE_STATE_TIMEOUT_MS * 3, async (): Promise<RemoteSessionsState> => {
-      const dids = listedDids()
-      return { machines: dids && dids.length === 0 ? [] : await listRemoteSessions(dids) }
+      return { machines: await listRemoteSessions() }
     }, (): RemoteSessionsState => ({ machines: [] }))
   })
 

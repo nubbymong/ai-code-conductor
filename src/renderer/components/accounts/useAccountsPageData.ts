@@ -518,7 +518,6 @@ export function useAccountsPageData(): AccountsPageSource {
   // open now, for the bar's Machines row; read again each time it is shown.
   const hostMachines = useHostAccountsStore((s) => s.machines)
   const hostReads = useHostAccountsStore((s) => s.byProvider)
-  const hostSwitchOn = useHostAccountsStore((s) => s.switchOn)
   useEffect(() => { if (onScreen) void useHostAccountsStore.getState().load({ force: true }) }, [onScreen])
   const machines = useMemo((): AccountMachinesData => {
     const signingIn: AccountMachinesData['signingIn'][number][] = []
@@ -528,8 +527,8 @@ export function useAccountsPageData(): AccountsPageSource {
       const accountId = s.providerAccountId ?? s.profileId
       if (m && accountId) signingIn.push({ did: m.did, providerId: s.provider ?? PROFILES_PROVIDER, accountId })
     }
-    return { machines: hostMachines, reads: hostReads, switchOn: hostSwitchOn, signingIn }
-  }, [sessions, hostMachines, hostReads, hostSwitchOn])
+    return { machines: hostMachines, reads: hostReads, signingIn }
+  }, [sessions, hostMachines, hostReads])
 
   const refreshWeb = useCallback(async (key: AccountKey) => {
     if (key.source === 'profile') await readProfileWeb(key.id)

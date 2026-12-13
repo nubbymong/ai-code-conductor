@@ -63,6 +63,7 @@ vi.mock('../../../src/main/remote-helper/manifest', async (importOriginal) => ({
 const { registerRemoteMachinesHandlers, REMOTE_NOT_AVAILABLE, REMOTE_STATE_UNREAD, REMOTE_REMOVE_TIMEOUT_MS } = await import('../../../src/main/ipc/remote-machines-handlers')
 const { MACHINES_NOT_APP } = await import('../../../src/main/ipc/machines-handlers')
 const { RemoteMachines } = await import('../../../src/main/remote-helper/machines')
+const { remoteHelperPty, setRemoteMachinesUnavailable } = await import('../../../src/main/remote-helper')
 
 type Handler = (event: unknown, ...args: unknown[]) => Promise<any>
 const handlers = new Map<string, Handler>()
@@ -109,7 +110,7 @@ beforeEach(() => {
   handlers.clear()
   vi.mocked(ipcMain.handle).mockReset()
   vi.mocked(ipcMain.handle).mockImplementation(((channel: string, fn: Handler) => { handlers.set(channel, fn) }) as any)
-  h.settings = { remoteSessionsThroughHelper: true }
+  h.settings = {}
   h.configs = CONFIGS
   h.stored = { v: 1, installId: 'f'.repeat(32), machines: [record()] }
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
@@ -236,7 +237,8 @@ describe('every system', () => {
       expect(deps[0].runner, p).toBe(ssh)
       expect(deps[0].machines, p).toBeInstanceOf(RemoteMachines)
       const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
-      expect(s, p).toMatchObject({ available: true, switchOn: true })
+      expect(s, p).toMatchObject({ available: true })
+      expect(s, p).not.toHaveProperty('switchOn')
       expect(s.machines.map((m) => m.did), p).toEqual([DID])
       expect(s.candidates.map((c) => c.configId), p).toEqual(['cfg-key'])
       expect((await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key')).ok, p).toBe(true)
@@ -317,14 +319,23 @@ describe('every system', () => {
       expect(deps).toEqual([])
       expect(Object.values(w).every((s) => s.mock.calls.length === 0)).toBe(true)
       expect(ssh.calls).toHaveLength(0)
+      // 2.1.3-beta.38 fix round (the remote cutover): an SSH tab of such a run
+      // starts nothing and says why on its tab (Launch not made), never the
+      // old path's null with no deps.
+      const tabSends: Array<[string, unknown]> = []
+      const tabWin = { isDestroyed: () => false, webContents: { send: (ch: string, d: unknown) => { tabSends.push([ch, d]) } } } as never
+      expect(remoteHelperPty(tabWin, 'rm-unavailable', { ssh: { host: 'pi.lan', port: 22, username: 'pi', remotePath: '~' } } as never, 80, 24)).not.toBeNull()
+      expect(tabSends.find(([ch]) => ch === 'pty:usualPathNote:rm-unavailable')?.[1]).toMatch(/^launch: This tab cannot start through the session helper now: .*this run of the app has no folder to keep the list of other machines in\.$/)
+      expect(ssh.calls).toHaveLength(0)
     } finally {
       vi.unstubAllEnvs()
+      setRemoteMachinesUnavailable(null)
     }
     // Its words name no system: the app on any of them may be such a run.
     expect(REMOTE_NOT_AVAILABLE).not.toMatch(/Windows|macOS|Linux/)
   })
 
-  it('on Windows the PTY manager is plugged in once; its settings() reads the saved settings at each spawn, and the state\'s switch follows them', async () => {
+  it('on Windows the PTY manager is plugged in once; its settings() reads the saved settings at each spawn, and the state names no switch', async () => {
     register('win32')
     expect(deps).toHaveLength(1)
     const d = deps[0]
@@ -339,14 +350,12 @@ describe('every system', () => {
     expect(d).not.toHaveProperty('onOutput')
     expect(typeof d.watchdog?.arm).toBe('function')
     expect(d.watchdog).not.toHaveProperty('feed')
-    h.settings = { remoteSessionsThroughHelper: true, theme: 'light' }
-    expect(d.settings()).toEqual({ remoteSessionsThroughHelper: true, theme: 'light' })
-    expect(((await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState).switchOn).toBe(true)
+    // 2.1.3-beta.38 (the remote cutover): the state carries no switch.
+    h.settings = { theme: 'light' }
+    expect(d.settings()).toEqual({ theme: 'light' })
     h.settings = {}
     expect(d.settings()).toEqual({})
-    expect(((await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState).switchOn).toBe(false)
-    h.settings = { remoteSessionsThroughHelper: 'yes' }
-    expect(((await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState).switchOn).toBe(false)
+    expect(await call(IPC.MACHINES_REMOTE_STATE)).not.toHaveProperty('switchOn')
   })
 })
 
@@ -367,7 +376,7 @@ describe('the cards', () => {
     h.stored = kept
     register()
     const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
-    expect(s).toEqual({ available: true, switchOn: true, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, bundledCode: 'remote-state-unread', machines: [], candidates: [] })
+    expect(s).toEqual({ available: true, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, bundledCode: 'remote-state-unread', machines: [], candidates: [] })
     expect(h.stored).toBe(kept)
     // Each action refuses, and none writes the file or starts an ssh.
     expect((await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key')).ok).toBe(false)

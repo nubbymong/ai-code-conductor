@@ -40,8 +40,8 @@ const rows = [
 const listed = (sessions = rows): RemoteSessionsState => ({ machines: [{ did: DID, ok: true, sessions }] })
 const page = () => <MachinesPage active />
 
-function setUp(opts: { switchOn?: boolean; sessions?: RemoteSessionsState; machines?: ReturnType<typeof machine>[] } = {}) {
-  const f = install({ remote: remoteState(opts.machines ?? [PI], { switchOn: opts.switchOn ?? true }), sessions: opts.sessions ?? listed() })
+function setUp(opts: { sessions?: RemoteSessionsState; machines?: ReturnType<typeof machine>[] } = {}) {
+  const f = install({ remote: remoteState(opts.machines ?? [PI]), sessions: opts.sessions ?? listed() })
   ;(window as any).electronAPI.session = { save: vi.fn(async () => true) }
   return f
 }
@@ -166,21 +166,6 @@ describe('a machine\'s kept sessions', () => {
     expect(f.remote.endSession).not.toHaveBeenCalled()
   })
 
-  it('with remote sessions off: still listed and ended from here; Re-attach is not offered; the list says it is off, with Turn on', async () => {
-    const f = setUp({ switchOn: false })
-    await mount(page())
-    expect(visible($('remote-off'))).toBe('Remote sessions off Turn on')
-    await openBar()
-    expect(rowOf(SID_A)).toBeTruthy()
-    expect(await itemsOf(SID_A)).toEqual(['end'])
-    await click(await pick(menuOf(SID_A), 'end'))
-    await click($('machines-bar-running-question-confirm'))
-    expect(f.remote.endSession).toHaveBeenCalledWith(DID, SID_A)
-    // Ended: its left-running entry goes, so it is not offered again.
-    expect(useDetachedRemotesStore.getState().entries).toEqual([])
-    expect(useSessionStore.getState().sessions.map((s) => s.id)).toEqual(['open-1'])
-  })
-
   it('Re-attach with remote sessions on opens it in a tab, marked as kept on its machine, with its own session id', async () => {
     setUp()
     await mount(page())
@@ -200,19 +185,16 @@ describe('a machine\'s kept sessions', () => {
     expect(visible($('machines-bar-running-empty'))).toBe('No sessions')
   })
 
-  it('SSH Persistent on a machine whose logind ends your processes: SSH Persistent, Usual path, the note its hover; only while remote sessions are on', async () => {
-    const note = 'SSH Persistent tabs keep the usual SSH path here: its logind ends your processes when you log out (KillUserProcesses yes, Linger no).'
+  // 2.1.3-beta.38 (the remote cutover): the row reads Not kept (the route
+  // state's words), where it read Usual path.
+  it('SSH Persistent on a machine whose logind gave no answer: SSH Persistent, Not kept, the note its hover', async () => {
+    const note = 'SSH Persistent tabs are not kept here (no re-attach): they go through the session helper, and a session ends with its tab, a quit or a lost connection. Its last check got no answer from logind (no loginctl there, or no logind).'
     const pi = { ...PI, persistentCode: 'persistent-usual-path' as const, persistentNote: note, persistentTone: 'warn' as const }
     setUp({ machines: [pi] })
     await mount(page())
     await openBar()
-    expect(visible($('machines-bar-connection-persistent-usual-path'))).toBe('SSH Persistent Usual path')
+    expect(visible($('machines-bar-connection-persistent-usual-path'))).toBe('SSH Persistent Not kept')
     expect($('machines-bar-connection-persistent-usual-path')?.querySelector('[title]')?.getAttribute('title')).toBe(note)
-    unmount()
-    setUp({ machines: [pi], switchOn: false })
-    await mount(page())
-    await openBar()
-    expect($('machines-bar-connection')).toBeNull()
   })
 
   // 2.1.3-beta.29 (plan D7) and 2.1.3-beta.30 (L5.8, #531): a machine with no

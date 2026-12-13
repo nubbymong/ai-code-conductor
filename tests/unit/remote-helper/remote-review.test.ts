@@ -107,7 +107,7 @@ describe('a Claude Code tab through the helper registers its folder there at its
     registerProvider(fakeProvider)
     setRemoteHelperDeps({
       platform: 'win32',
-      settings: () => ({ remoteSessionsThroughHelper: true }),
+      settings: () => ({}),
       machines: { findByTarget: () => MACHINE, installId: () => INSTALL } as unknown as RemoteMachines,
       runner: ssh,
       bundledSha256: () => SHA,

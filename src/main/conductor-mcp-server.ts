@@ -47,7 +47,7 @@ import { resolveCdpPort, CDP_PORT_PROD } from '../shared/cdp-ports'
 import { isAllowedBrowserUrl } from '../shared/browser-url'
 import { pushAgentUrlToWebview } from './webview-manager'
 import type { GlobalVisionConfig } from '../shared/types'
-import { registerCodexReviewTool, registerClaudeReviewTool, registerRemoteCodexReviewTool, registerRemoteClaudeReviewTool, remoteCodexReviewOffered, remoteClaudeReviewReady, abortSessionReviews, cancelReviewRequest } from './codex-review-mcp-tool'
+import { REVIEW_REMOTE_TOOLS, registerCodexReviewTool, registerClaudeReviewTool, registerRemoteCodexReviewTool, registerRemoteClaudeReviewTool, remoteCodexReviewOffered, remoteClaudeReviewReady, abortSessionReviews, cancelReviewRequest } from './codex-review-mcp-tool'
 import { forgetRemoteReviewSession, remoteReviewTarget } from './remote-helper/review-sessions'
 import { getAccountsService } from './provider-accounts'
 import { registerCanvasTools } from './canvas-mcp-tool'
@@ -70,6 +70,8 @@ import { markPictureFetched } from './pictures-sweep'
 import { checkSaveTo, realSaveToDisk, writeSaveTo, type SaveToDisk, type SaveToSession } from './picture-save'
 import { allSessionMeta } from './session-registry'
 import { APP_STATE_TOOL, offerAppStateTool, registerAppStateTool } from './ask-conductor/app-state-tool'
+import { REMOTE_TOOLS, remoteToolRefusal, servedToRemote, type RemoteToolRow } from './remote-helper/remote-tools'
+import type { PasteSessionWhere } from './paste'
 
 /** P7.7.10: Parse the `cccSessionId` query string from the SSE request URL.
  *  The per-session --mcp-config writer bakes the CCC session id into the
@@ -856,6 +858,34 @@ function sessionFolders(sessionId: string): string[] {
   return [r.project, r.worktree].filter((f): f is string => typeof f === 'string' && f.length > 0)
 }
 
+/** 2.1.3-beta.38 (the remote cutover, ADR-046; helper-threat-model.md section
+ *  3.5): the remote tool list, one row per tool this server registers
+ *  (remote-helper/remote-tools.ts, with the review tools' rows beside their
+ *  registrations). createServer's one wrapper registers, for a session read
+ *  as remote, only the tools it serves. */
+export const REMOTE_TOOL_LIST: readonly RemoteToolRow[] = Object.freeze([...REMOTE_TOOLS, ...REVIEW_REMOTE_TOOLS])
+
+/** Where a session's CLI runs, as main knows it: the paste module's own
+ *  reading (ipc/paste-handlers.ts sessionWhere), handed in once at startup
+ *  (src/main/index.ts, beside registerPasteHandlers, before this server
+ *  starts). Until then nothing is known, and every session is read as
+ *  remote (remoteToolSession). */
+let toolSessionWhere: (sessionId: string) => PasteSessionWhere | null = () => null
+
+/** Hands in where a session's CLI runs (see toolSessionWhere). */
+export function setToolSessionWhere(where: (sessionId: string) => PasteSessionWhere | null): void {
+  toolSessionWhere = where
+}
+
+/** Whether a connection's session is read as remote, for the remote tool
+ *  list: anything but a session known to run on this computer (a tab
+ *  through the session helper on another machine, a tab on the usual SSH
+ *  path, a session not known, or none). */
+export function remoteToolSession(sessionId: string | null): boolean {
+  if (sessionId === null) return true
+  try { return toolSessionWhere(sessionId) !== 'local' } catch { return true }
+}
+
 /** The bound session as main knows it, for `saveTo`: where its CLI runs (the
  *  paste module's own reading, src/main/ipc/paste-handlers.ts sessionWhere,
  *  loaded at the call: it reaches the PTY manager, which loads this file),
@@ -1087,9 +1117,18 @@ export async function startMcpServer(
       logWarn(`[vision-mcp] /mcp ${toolName} (sid=${boundSessionId ?? 'unresolved'}) returned after its session ended; its answer was not passed on`)
       return endedSessionToolResult()
     }
+    // 2.1.3-beta.38 (the remote tool list, ADR-046): for a session read as
+    // remote, a tool with no row on REMOTE_TOOL_LIST, or one it does not
+    // serve, is not registered, so it is neither listed nor run, and the log
+    // says why. Read once per connection, as the tool switches are.
+    const remoteSession = remoteToolSession(boundSessionId)
     const rawTool = server.tool.bind(server)
     server.tool = (...toolArgs: any[]) => {
       const toolName = typeof toolArgs[0] === 'string' ? toolArgs[0] : 'unknown'
+      if (remoteSession && !servedToRemote(REMOTE_TOOL_LIST, toolName)) {
+        logInfo(`[mcp] sid=${boundSessionId ?? 'unresolved'}: ${remoteToolRefusal(REMOTE_TOOL_LIST, toolName)}; not registered`)
+        return undefined
+      }
       // 2.1.3-beta.34: the Ask Conductor mod reads app_state every few
       // seconds; a read that answers writes no debug line (a failure still
       // warns), or the log would hold thousands of them a day.

@@ -40,7 +40,6 @@ import type { DetachedRemoteLiveness } from '../shared/types'
 
 /** Each route reason as the notice's state (a closed set the renderer words). */
 export const ROUTE_REASON_STATE: Readonly<Record<RouteReason, HandoverReason>> = Object.freeze({
-  off: 'helperOff',
   sessionUnderTmux: 'notKept',
   restoredUnmarked: 'notKept',
   configUnderTmux: 'notKept',
@@ -57,12 +56,14 @@ export const ROUTE_REASON_STATE: Readonly<Record<RouteReason, HandoverReason>> =
   postCommandOpens: 'postConnect',
   sudoNotByName: 'sudoPassword',
   password: 'passwordSignIn',
+  passwordSaved: 'passwordSignIn',
   windowsSudo: 'sudoPassword',
   windowsShell: 'windowsShell',
   notAdded: 'machineNotAdded',
   notChecked: 'notChecked',
   noHelper: 'noHelperBuild',
   oldHelper: 'helperUpdateFailed',
+  launch: 'notKept',
 })
 
 /** Why a restored SSH tab that is not re-attached was not kept, as the notice's state. */

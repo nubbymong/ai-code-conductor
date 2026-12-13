@@ -47,7 +47,7 @@ vi.mock('../../../src/main/remote-helper/ssh-exec', async (importOriginal) => ({
   nodeSshRunner: () => ({}),
 }))
 
-const { registerRemoteMachinesHandlers, keptMachineDids, STARTUP_SESSIONS_DELAY_MS } = await import('../../../src/main/ipc/remote-machines-handlers')
+const { registerRemoteMachinesHandlers, STARTUP_SESSIONS_DELAY_MS } = await import('../../../src/main/ipc/remote-machines-handlers')
 const { MACHINES_NOT_APP } = await import('../../../src/main/ipc/machines-handlers')
 
 type Handler = (event: unknown, ...args: unknown[]) => Promise<any>
@@ -67,7 +67,7 @@ beforeEach(() => {
   handlers.clear()
   vi.mocked(ipcMain.handle).mockReset()
   vi.mocked(ipcMain.handle).mockImplementation(((channel: string, fn: Handler) => { handlers.set(channel, fn) }) as any)
-  h.settings = { remoteSessionsThroughHelper: true }
+  h.settings = {}
   h.registry = []
   h.saved = null
   h.listed = []
@@ -77,29 +77,12 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers() })
 
 describe('the kept sessions\' list', () => {
-  it('switch on: every added machine is listed', async () => {
+  // 2.1.3-beta.38 (the remote cutover): every added machine, with no switch
+  // (its off cases, listing only the machines a kept tab names, went with it).
+  it('every added machine is listed', async () => {
     registerRemoteMachinesHandlers(() => win, 'win32')
     await call(IPC.MACHINES_REMOTE_SESSIONS)
     expect(h.listed).toEqual([undefined])
-  })
-
-  it('switch off: only the machines a helper entry or a saved tab\'s mark names, so their kept sessions are still listed (with End)', async () => {
-    h.settings = { remoteSessionsThroughHelper: false }
-    h.registry = [{ sessionId: 'left-1', host: 'x', username: 'u', remotePath: '~', mux: 'helper', did: DID_A, label: 'x', detachedAt: 1 }, { sessionId: 'tmux-1', host: 'x', username: 'u', remotePath: '~', mux: 'tmux', label: 'x', detachedAt: 1 }]
-    h.saved = { sessions: [{ id: 's1', remoteVia: 'helper', remoteDid: DID_B }, { id: 's2', remoteDid: DID_A }] }
-    registerRemoteMachinesHandlers(() => win, 'win32')
-    const r = await call(IPC.MACHINES_REMOTE_SESSIONS)
-    expect(h.listed).toHaveLength(1)
-    expect([...(h.listed[0] ?? [])].sort()).toEqual([DID_A, DID_B])
-    expect(r.machines.map((m: { did: string }) => m.did).sort()).toEqual([DID_A, DID_B])
-    expect(keptMachineDids().sort()).toEqual([DID_A, DID_B])
-  })
-
-  it('switch off and nothing kept: no machine is asked', async () => {
-    h.settings = { remoteSessionsThroughHelper: false }
-    registerRemoteMachinesHandlers(() => win, 'win32')
-    expect(await call(IPC.MACHINES_REMOTE_SESSIONS)).toEqual({ machines: [] })
-    expect(h.listed).toEqual([])
   })
 
   it('a stranger gets none, and nothing is asked', async () => {
@@ -116,14 +99,6 @@ describe('the kept sessions\' list', () => {
     expect(h.listed).toEqual([undefined])
     await vi.advanceTimersByTimeAsync(STARTUP_SESSIONS_DELAY_MS * 10)
     expect(h.listed).toHaveLength(1)
-  })
-
-  it('at start-up with the switch off and nothing kept: nothing of the feature is asked', async () => {
-    vi.useFakeTimers()
-    h.settings = { remoteSessionsThroughHelper: false }
-    registerRemoteMachinesHandlers(() => win, 'win32')
-    await vi.advanceTimersByTimeAsync(STARTUP_SESSIONS_DELAY_MS)
-    expect(h.listed).toEqual([])
   })
 })
 

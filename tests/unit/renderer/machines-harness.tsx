@@ -34,7 +34,6 @@ export const machine = (over: Partial<RemoteMachineView> = {}): RemoteMachineVie
 
 export const remoteState = (machines: RemoteMachineView[] = [], over: Partial<RemoteMachinesState> = {}): RemoteMachinesState => ({
   available: true,
-  switchOn: true,
   bundled: { ok: true, version: '0.4.1', files: [] },
   machines,
   candidates: [],
