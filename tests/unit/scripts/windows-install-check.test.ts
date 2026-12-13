@@ -10,6 +10,13 @@ import { buildPe } from './pe-image'
 import {
   APP_DIRS,
   BETA29,
+  BETA37,
+  STABLE212,
+  countsLineOf,
+  countsLineProblems,
+  inventoryOf,
+  inventoryProblems,
+  seedCopies,
   PROBE_SOURCE,
   UNINSTALLER,
   appFileLists,
@@ -297,12 +304,22 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
       { path: 'x64 to x64', os: 'windows-2025', from: 'beta29', before: 'x64', arch: 'x64' },
       { path: 'x64 to arm64', os: 'windows-11-arm', from: 'beta29', before: 'x64', arch: 'arm64' },
       { path: 'arm64 to arm64', os: 'windows-11-arm', from: 'new', before: 'arm64', arch: 'arm64' },
+      // 2.1.3-beta.38 (the upgrade migration): from 2.1.2 and from the latest beta, each started once on a seeded data folder first.
+      { path: '2.1.2 x64 to x64, seeded', os: 'windows-2025', from: 'stable212', before: 'x64', arch: 'x64', seed: 'tests/fixtures/upgrade/stable-2.1.2' },
+      { path: '2.1.2 x64 to arm64, seeded', os: 'windows-11-arm', from: 'stable212', before: 'x64', arch: 'arm64', seed: 'tests/fixtures/upgrade/stable-2.1.2' },
+      { path: 'beta.37 x64 to x64, seeded', os: 'windows-2025', from: 'beta37', before: 'x64', arch: 'x64', seed: 'tests/fixtures/upgrade/beta-latest' },
     ])
     const updRun = upd.steps.at(-1)!.run!
     expect(updRun).toContain(`/releases/download/v${BETA29.version}/${BETA29.file}`)
     expect(updRun).toContain(`$sum = '${BETA29.sha256}'`)
     expect(downloads(upd)).toEqual([{ name: 'windows-installer-${{ github.sha }}', path: 'installer' }, ciLists])
-    expect(updRun).toContain('node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json')
+    expect(updRun).toContain('node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json @seed')
+    // The two older installers, downloaded from their releases and refused unless their SHA-256 is the pinned one.
+    for (const old of [STABLE212, BETA37]) {
+      expect(updRun).toContain(`/releases/download/v${old.version}/${old.file}`)
+      expect(updRun).toContain(`$sum = '${old.sha256}'`)
+    }
+    expect(upd.steps.at(-1)!.env).toMatchObject({ SEED: '${{ matrix.seed }}' })
     for (const job of [ciInst, upd]) expect(JSON.stringify(job)).not.toMatch(/secrets\.|GH_TOKEN/)
     // The installer job prints the size beside 2.1.3-beta.29's, after packaging and before the upload.
     const steps = ci['release-windows-installer'].steps
@@ -363,5 +380,52 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     }
     // The installer extracts each app with Nsis7z.
     expect(readFileSync(join(ROOT, 'node_modules/app-builder-lib/templates/nsis/include/extractAppPackage.nsh'), 'utf8')).toContain('Nsis7z::Extract')
+  })
+
+  it('2.1.3-beta.38 (the upgrade migration): update takes a seed folder, once, and install takes none', () => {
+    const lists = 'app-files/windows-app-files.json'
+    const sum = 'a'.repeat(64)
+    const update = ['update', '--from', 'old/AI-Code-Conductor-2.1.2.exe', '--from-sha256', sum, '--to', 'AI-Code-Conductor-2.1.3-beta.38.exe', '--before', 'x64', '--arch', 'x64', '--files', lists]
+    expect(parseArgs([...update, '--seed', 'tests/fixtures/upgrade/stable-2.1.2'])).toMatchObject({ command: 'update', seed: 'tests/fixtures/upgrade/stable-2.1.2' })
+    expect(parseArgs(update)).not.toHaveProperty('seed')
+    expect(parseArgs([...update, '--seed', 'a', '--seed', 'b'])).toHaveProperty('problem')
+    expect(parseArgs([...update, '--seed'])).toHaveProperty('problem')
+    expect(parseArgs(['install', '--installer', 'AI-Code-Conductor-2.1.3.exe', '--arch', 'x64', '--scope', 'per-user', '--files', lists, '--seed', 'x'])).toHaveProperty('problem')
+    expect(STABLE212).toEqual({ version: '2.1.2', file: 'AI-Code-Conductor-2.1.2.exe', sha256: 'bde4e97c9282891ddae3d1070bcc0d6950207c6858c9d242ff14b9f68c2e2049' })
+    expect(BETA37).toEqual({ version: '2.1.3-beta.37', file: 'AI-Code-Conductor-2.1.3-beta.37.exe', sha256: '4ee37924f32d3faf94099a560baa2a4b694581f96adbc6bdf85269393d51b633' })
+  })
+
+  it('a seed folder\'s files go where the app reads them: the config files under resources/CONFIG, the machines file in the data root; nothing else', () => {
+    const seed = installFolder({ 'configs.json': Buffer.from('[]'), 'settings.json': Buffer.from('{}'), 'remote-machines.json': Buffer.from('{}'), 'notes.txt': Buffer.from('x') })
+    const data = win32.join('C:\\', 'data')
+    expect(seedCopies(seed, data)).toEqual([
+      { from: join(seed, 'configs.json'), to: win32.join(data, 'resources', 'CONFIG', 'configs.json') },
+      { from: join(seed, 'remote-machines.json'), to: win32.join(data, 'remote-machines.json') },
+      { from: join(seed, 'settings.json'), to: win32.join(data, 'resources', 'CONFIG', 'settings.json') },
+    ])
+    for (const name of ['stable-2.1.2', 'beta-latest']) expect(seedCopies(join(ROOT, 'tests/fixtures/upgrade', name), data).length, name).toBeGreaterThanOrEqual(4)
+  })
+
+  it('the inventory: the saved configs, tabs and left-running sessions by id, the same after the update or a problem naming what went', () => {
+    const data = installFolder({
+      'resources/CONFIG/configs.json': Buffer.from(JSON.stringify([{ id: 'c1' }, { id: 'c2' }, { nope: 1 }])),
+      'resources/CONFIG/session-state.json': Buffer.from(JSON.stringify({ sessions: [{ id: 't1' }], detachedRemotes: [{ sessionId: 'l1' }] })),
+    })
+    const before = inventoryOf(data)
+    expect(before).toEqual({ configs: ['c1', 'c2'], tabs: ['t1'], leftRunning: ['l1'] })
+    expect(inventoryProblems(before, { configs: ['c1', 'c2', 'c3'], tabs: ['t1'], leftRunning: ['l1'] })).toEqual([])
+    expect(inventoryProblems(before, { configs: ['c1'], tabs: [], leftRunning: ['l1'] })).toEqual(['the update dropped saved configs: c2', 'the update dropped saved tabs: t1'])
+    expect(inventoryOf(installFolder({}))).toEqual({ configs: [], tabs: [], leftRunning: [] })
+  })
+
+  it('the counts line: read from the app\'s log, and a problem when it is absent or names a host, a user or an address', () => {
+    const line = '[upgrade] old configs: machines 8, configs 25, left-running 1, left elsewhere 1, skipped entries 2, switch never saved; page due'
+    expect(countsLineOf(`a\n[2026-12-13 10:00:00.000] [INFO] ${line}\nb`)).toBe(line)
+    expect(countsLineOf('nothing here')).toBeNull()
+    expect(countsLineProblems(line)).toEqual([])
+    expect(countsLineProblems(null)).toEqual(['the updated app wrote no counts line ([upgrade] old configs:) to its log'])
+    for (const bad of [line.replace('machines 8', 'machines dev@linux1.example'), line.replace('configs 25', 'configs 10.0.0.1'), `${line} linux1.example`]) {
+      expect(countsLineProblems(bad), bad).toEqual([`the counts line names a host, a user or an address: ${bad}`])
+    }
   })
 })
