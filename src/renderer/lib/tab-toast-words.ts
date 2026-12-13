@@ -339,6 +339,8 @@ export const DECISION_HINTS: Readonly<Record<string, string>> = {
   'not-drawn': 'check prompt',
   'refused-text': 'text refused',
   'no-turn-events': 'prompt not free',
+  'busy-turn-end': 'input box busy',
+  'question-turn-end': 'question on screen',
   'queue-full': 'too many waiting',
   'session-gone': 'session ended',
   'app-restarted': 'app restarted',

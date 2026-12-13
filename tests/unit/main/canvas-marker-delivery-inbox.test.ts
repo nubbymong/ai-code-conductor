@@ -26,6 +26,14 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: (
 
 const delivery = await import('../../../src/main/canvas/canvas-marker-delivery')
 const inboxMod = await import('../../../src/main/canvas/decision-inbox')
+const { decisionNoticesFor } = await import('../../../src/main/canvas/decision-notices')
+const { decisionNoticeText } = await import('../../../src/shared/canvas-decision-notice')
+
+/** 2.1.3-beta.37 (recheck round 4, MINOR): what the record keeps for a "not
+ *  now" answer in a session whose turn events are heard: its own reason per
+ *  answer, never the shared busy-timeout (the typing chain's, whose words say
+ *  the line goes in as soon as the prompt reads ready). */
+const HEARD_REASON = { 'busy-timeout': 'busy-turn-end', 'prompt-on-screen': 'question-turn-end' } as const
 
 const SID = 'tab-delivery'
 const CANVAS = 'c0ffee34'
@@ -78,7 +86,7 @@ describe('a marker whose write answered not delivered is never dropped', () => {
     await tick()
     // 2.1.3-beta.37: not told to the canvas (it waits for this Stop); the record has the reason.
     expect(told).toEqual([])
-    expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: 'busy-timeout' })
+    expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: 'busy-turn-end' })
     emit!(SID, 'Stop', { agentId: 'agent-1' })
     await tick()
     expect(out).toEqual([R1])
@@ -105,7 +113,7 @@ describe('a marker whose write answered not delivered is never dropped', () => {
       delivery.deliverCanvasMarker(SID, R1, CANVAS)
       await tick()
       expect(told).toEqual([])
-      expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason })
+      expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: HEARD_REASON[reason] })
       const pulled = await inboxMod.pullDecisions(SID)
       expect(pulled.listed).toEqual([{ key: `${CANVAS}:R1`, line: R1 }])
       emit!(SID, 'Stop')
@@ -137,6 +145,41 @@ describe('a marker whose write answered not delivered is never dropped', () => {
       expect(out).toEqual([R1])
       answer = { delivered: true }
       expect(delivery.sendDecisionAgain(SID, `${CANVAS}:R1`)).toBe(true)
+      await tick()
+      expect(out).toEqual([R1, R1])
+      expect(inbox.get(SID, `${CANVAS}:R1`)?.state).toBe('typed')
+    })
+  }
+
+  // 2.1.3-beta.37 (recheck round 4, MINOR): the composer door reads an input
+  // box holding the user's own draft as "not free", so in a session whose
+  // turn events are heard a decision can wait the whole two minutes with the
+  // turn already closed. Only the next turn's end writes it again, so the
+  // record's words must never promise "as soon as the prompt reads ready" or
+  // "when the prompt is free": they say it goes in when the next turn ends, or
+  // to clear the box and press Send again. Mutant: map the answer back to
+  // busy-timeout / prompt-on-screen (the shared reasons, whose words promise
+  // that): the reason and the words go red.
+  for (const reason of ['busy-timeout', 'prompt-on-screen'] as const) {
+    it(`${reason} after a Stop in a session whose turn events are heard: its own reason; the words say it goes in when the next turn ends, or to press Send again, never as soon as the prompt is ready`, async () => {
+      const out: string[] = []
+      let answer: { delivered: boolean; reason?: string } = { delivered: false, reason }
+      const { inbox, told } = started((_s, l) => { out.push(l); return Promise.resolve(answer) }, false)
+      emit!(SID, 'SessionStart')
+      emit!(SID, 'Stop')
+      delivery.deliverCanvasMarker(SID, R1, CANVAS)
+      await tick()
+      expect(out).toEqual([R1])
+      expect(told).toEqual([])
+      expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: HEARD_REASON[reason] })
+      const [notice] = decisionNoticesFor(SID)
+      const words = decisionNoticeText(notice)
+      expect(words).not.toMatch(/as soon as the prompt|when the prompt is free|reads ready/)
+      expect(words).toMatch(/when the next turn ends/)
+      expect(words).toMatch(/press Send again/)
+      // What the words say is what happens: the next turn's end writes it again, once.
+      answer = { delivered: true }
+      emit!(SID, 'Stop')
       await tick()
       expect(out).toEqual([R1, R1])
       expect(inbox.get(SID, `${CANVAS}:R1`)?.state).toBe('typed')
@@ -256,7 +299,7 @@ describe('Send again', () => {
     expect(out).toEqual([R1])
     answers[0]({ delivered: false, reason: 'busy-timeout' })
     await tick()
-    expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: 'busy-timeout' })
+    expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: 'busy-turn-end' })
     expect(delivery.sendDecisionAgain(SID, `${CANVAS}:R1`)).toBe(true)
     expect(out).toEqual([R1, R1])
     answers[1]({ delivered: true })

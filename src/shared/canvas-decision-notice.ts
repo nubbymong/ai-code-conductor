@@ -115,6 +115,19 @@ export function parseClosedTabDecisionNotices(raw: unknown): ClosedTabDecisionNo
 export const NO_TURN_EVENTS_REASON = 'no-turn-events'
 
 /**
+ * 2.1.3-beta.37 (canvas decisions lane, recheck round 4): the record's reasons
+ * for a decision whose session's input box was not free for the whole wait
+ * (BUSY_TURN_END_REASON: a turn running, or the user's own draft in the box),
+ * or showed a question (QUESTION_TURN_END_REASON), in a session whose turn
+ * events the app hears. Only that session's next turn end writes it again
+ * (main/canvas/canvas-marker-delivery.ts), so their words say so and never
+ * promise it goes in as soon as the prompt reads ready, which is the Claude
+ * Code typing chain's busy-timeout, not this wait's.
+ */
+export const BUSY_TURN_END_REASON = 'busy-turn-end'
+export const QUESTION_TURN_END_REASON = 'question-turn-end'
+
+/**
  * The reasons that mean a decision did not get through: the typing's (the
  * prompt not ready in time, a question on screen, a line too tall, not drawn,
  * refused), the delivery's (no turn events, so nothing sends it again), the
@@ -133,7 +146,7 @@ export const NO_TURN_EVENTS_REASON = 'no-turn-events'
  * it.
  */
 export const DECISION_FAILURE_REASONS: ReadonlySet<string> = new Set([
-  'busy-timeout', 'prompt-on-screen', 'too-tall', 'not-drawn', 'refused-text', NO_TURN_EVENTS_REASON, 'queue-full', 'session-gone', 'app-restarted',
+  'busy-timeout', 'prompt-on-screen', 'too-tall', 'not-drawn', 'refused-text', NO_TURN_EVENTS_REASON, BUSY_TURN_END_REASON, QUESTION_TURN_END_REASON, 'queue-full', 'session-gone', 'app-restarted',
 ])
 
 /** The reasons a decision waits on its way, each with its own words below:
@@ -149,12 +162,18 @@ export const DECISION_WAITING_REASONS: ReadonlySet<string> = new Set([
 export const DECISION_REASON_WORDS: Readonly<Record<string, string>> = {
   // The marker is still held, and typed when the prompt reads ready: the
   // words say so, and never tell the user to type it in themselves as well
-  // (a second copy would reach the agent too).
+  // (a second copy would reach the agent too). That is Claude Code's typing
+  // chain, which holds the line past two minutes; the other provider's wait in
+  // a session whose turn events are heard has its own reasons below.
   'busy-timeout': 'the session\'s prompt has not been ready for two minutes (a turn still running, or something else on screen). It is still waiting, and goes in as soon as the prompt reads ready',
   'prompt-on-screen': 'the session was showing a question or a prompt. Answer it there; the decision goes in when the prompt is free',
   'too-tall': 'the line is taller than the session\'s prompt at this pane size',
   'not-drawn': 'the app could not confirm it in the agent\'s prompt. If it is still there, send it or clear it in the session',
   'refused-text': 'the line holds characters the session\'s prompt cannot take',
+  // The composer door's wait in a session whose turn events are heard: only the
+  // next turn's end writes it again, or Send again (the state and the action).
+  [BUSY_TURN_END_REASON]: 'the session\'s input box was not free for two minutes. It goes in when the next turn ends, or clear the input box and press Send again',
+  [QUESTION_TURN_END_REASON]: 'the session was showing a question. Answer it there. It goes in when the next turn ends, or press Send again once it is answered',
   // Nothing sends it again: the words never say it waits.
   [NO_TURN_EVENTS_REASON]: 'the session\'s prompt was not free for two minutes, and the session sends no turn events, so nothing sends it again on its own',
   'queue-full': 'too many decisions were waiting for this session at once',

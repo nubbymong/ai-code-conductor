@@ -13,10 +13,12 @@
 // sendable; a waiting notice counted as a failure.
 import { describe, it, expect } from 'vitest'
 import {
+  BUSY_TURN_END_REASON,
   DECISION_FAILURE_REASONS,
   DECISION_REASON_WORDS,
   DECISION_WAITING_REASONS,
   NO_TURN_EVENTS_REASON,
+  QUESTION_TURN_END_REASON,
   decisionNoticeFailed,
   decisionNoticeSendable,
   decisionNoticeText,
@@ -93,6 +95,32 @@ describe('the words', () => {
     expect(decisionNoticeFailed(n)).toBe(true)
     expect(decisionNoticeSendable(n)).toBe(true)
     expect(parseDecisionNotices([n])).toEqual([n])
+  })
+
+  // 2.1.3-beta.37 (recheck round 4, MINOR): the composer door's wait in a
+  // session whose turn events are heard. The input box can hold the user's own
+  // draft at the idle prompt, so nothing writes the line "as soon as the
+  // prompt reads ready": only the next turn's end does, or Send again. The
+  // words say the state and the action, and never the shared busy-timeout's
+  // promise. Mutant: give either reason the busy-timeout or prompt-on-screen
+  // words: the promise comes back and this goes red.
+  it('busy-turn-end and question-turn-end: failures with Send again; the state and the action, never "as soon as the prompt reads ready"', () => {
+    expect(BUSY_TURN_END_REASON).toBe('busy-turn-end')
+    expect(QUESTION_TURN_END_REASON).toBe('question-turn-end')
+    expect(DECISION_REASON_WORDS[BUSY_TURN_END_REASON]).toBe('the session\'s input box was not free for two minutes. It goes in when the next turn ends, or clear the input box and press Send again')
+    expect(DECISION_REASON_WORDS[QUESTION_TURN_END_REASON]).toBe('the session was showing a question. Answer it there. It goes in when the next turn ends, or press Send again once it is answered')
+    for (const reason of [BUSY_TURN_END_REASON, QUESTION_TURN_END_REASON]) {
+      const n = { key: KEY, line: LINE, reason, ended: false }
+      const t = decisionNoticeText(n)
+      expect(t, reason).toBe(`The agent has not got "${LINE}": ${DECISION_REASON_WORDS[reason]}.`)
+      expect(t, reason).toMatch(/It goes in when the next turn ends/)
+      expect(t, reason).toMatch(/press Send again/)
+      expect(t, reason).not.toMatch(/as soon as|when the prompt|reads ready|type it/i)
+      expect(DECISION_FAILURE_REASONS.has(reason), reason).toBe(true)
+      expect(decisionNoticeFailed(n), reason).toBe(true)
+      expect(decisionNoticeSendable(n), reason).toBe(true)
+      expect(parseDecisionNotices([n]), reason).toEqual([n])
+    }
   })
 
   it('an ENDED one says what Send again does', () => {

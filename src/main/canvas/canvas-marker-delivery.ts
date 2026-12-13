@@ -95,7 +95,7 @@ import { forgetClaudeMarkers, noteClaudeMarkerTurnBegun, setClaudeMarkerDoor, se
 import { decisionInbox, decisionKeyOf, isDelivered, onDecisionsResumed, type DecisionRef } from './decision-inbox'
 import { logInfo, logWarn } from '../debug-logger'
 import type { CanvasMarkerUndelivered, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
-import { NO_TURN_EVENTS_REASON } from '../../shared/canvas-decision-notice'
+import { BUSY_TURN_END_REASON, NO_TURN_EVENTS_REASON, QUESTION_TURN_END_REASON } from '../../shared/canvas-decision-notice'
 
 export interface CanvasMarkerWiring {
   /** Deliver one line to the session's agent (main appends the submit key).
@@ -143,14 +143,21 @@ let queue: CanvasMarkerQueue | null = null
 const again = new Map<string, Array<{ line: string; canvasId?: string }>>()
 
 /** 2.1.3-beta.37: the answers that only mean "not now" (the session was busy,
- *  or a question was on screen). A marker with one of them, while its session
- *  lives, in a session whose main agent's hook events have been heard
- *  (`heard`), is written again at the next Stop and is not reported to its
- *  canvas as not sent: the record's reason says it waits. The others (a line too
- *  tall for the prompt, text the prompt cannot take, a line that may still be
- *  in the prompt) will not clear by waiting, or say what to do, so they are
- *  told as before. */
-const WAITS_FOR_NEXT_STOP: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['busy-timeout', 'prompt-on-screen'])
+ *  or a question was on screen), each with the record's reason for it while it
+ *  waits. A marker with one of them, while its session lives, in a session
+ *  whose main agent's hook events have been heard (`heard`), is written again
+ *  at the next Stop and is not reported to its canvas as not sent. Recheck
+ *  round 4: the record keeps its OWN reason (busy-turn-end, question-turn-end),
+ *  never busy-timeout or prompt-on-screen, whose words promise the line goes in
+ *  as soon as the prompt reads ready: the composer door reads the user's own
+ *  draft in the input box as "busy", and then only the next turn's end, or
+ *  Send again, writes it. The others (a line too tall for the prompt, text the
+ *  prompt cannot take, a line that may still be in the prompt) will not clear
+ *  by waiting, or say what to do, so they are told as before. */
+const WAITS_FOR_NEXT_STOP: ReadonlyMap<SubmitNotDeliveredReason, string> = new Map<SubmitNotDeliveredReason, string>([
+  ['busy-timeout', BUSY_TURN_END_REASON],
+  ['prompt-on-screen', QUESTION_TURN_END_REASON],
+])
 
 /** 2.1.3-beta.37 (recheck MINOR; exactly once wins): the answers whose notice
  *  hands the line to the user (not drawn: send it or clear it in the session;
@@ -298,9 +305,10 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
       // one that has sent none no Stop comes: it is not written again (one
       // typed by hand would otherwise reach the agent twice once a Stop did
       // come), the record says nothing sends it again, and its canvas is told.
-      const notNow = WAITS_FOR_NEXT_STOP.has(result.reason)
+      const waitReason = WAITS_FOR_NEXT_STOP.get(result.reason)
+      const notNow = waitReason !== undefined
       const waits = notNow && heard.has(sessionId)
-      const kept = notNow && !waits ? NO_TURN_EVENTS_REASON : result.reason
+      const kept = waitReason === undefined ? result.reason : waits ? waitReason : NO_TURN_EVENTS_REASON
       try {
         if (door) door.release(sessionId, key, kept)
         else decisionInbox()?.setReason(sessionId, key, kept)
