@@ -812,8 +812,10 @@ confirm it (see *Sign-in recovery* below).
     moves there only once the new sign-in is verified, with its earlier
     conversations carried over (*Carrying your earlier conversations over...*;
     with a long history this can take a few minutes). A sign-in that fails or
-    is cancelled leaves the account with the sign-in it had. Once the account
-    has moved, its sign-in reads **Needs attention** and its details say
+    is cancelled leaves the account with the sign-in it had; so does one that
+    turns out to be another ChatGPT account, which is added as a new account
+    for you to name, or refused when it is already another account here. Once
+    the account has moved, its sign-in reads **Needs attention** and its details say
     **Old sign-in left**: the
     account works on its new sign-in and can still be picked for sessions, and
     the old one stays until CCC can remove it without signing out the new one;

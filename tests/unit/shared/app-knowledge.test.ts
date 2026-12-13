@@ -4501,4 +4501,8 @@ describe('a Codex account held because its sign-in is already another account he
     expect(row()).toContain('is held until you confirm it (a sign-in that is already another account here cannot be confirmed: see Known issues in the Feature Guide).')
     expect(row()).toContain('that first reading is taken as the account, or held when it is already another account here.')
   })
+
+  it('the guide\'s still-signed-in bullet of Sign in again names what a sign-in as another ChatGPT account does', () => {
+    expect(guide()).toContain('A sign-in that fails or is cancelled leaves the account with the sign-in it had; so does one that turns out to be another ChatGPT account, which is added as a new account for you to name, or refused when it is already another account here.')
+  })
 })
