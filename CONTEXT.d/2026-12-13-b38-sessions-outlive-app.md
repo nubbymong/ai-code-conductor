@@ -199,13 +199,16 @@ session-helper-crash-keep; a start after a kept mark counts as a crash start
   case asserts that the session was held before the kill (a helper store
   record exists), then that the tab is offered and comes back on its own
   account.
-- A follow-up the merge into the aggregate does, in one commit:
-  `src/main/sessions/launch-bindings.ts` (line 516 here) words the take-over's
-  log line "took over the session the last update kept running" for every
-  take-over, so a crash take-over still says it. It is left alone here (another
-  beta.38 lane edits that file); the follow-up words that line by the kept
-  entry's `afterCrash` flag, as the manager's own take-over line already does
-  (session-helper/manager.ts, "the last run held when it did not quit").
+- Done at the merge into the aggregate, in its own commit:
+  `src/main/sessions/launch-bindings.ts` (takeOverKeptLaunch, line 519 at the
+  merge) worded the take-over's log line "took over the session the last
+  update kept running" for every take-over, so a crash take-over said it
+  too. It was left alone on this branch (another beta.38 lane edits that
+  file). The line is now worded by the kept entry's `afterCrash` flag, which
+  the session helper's take-over answer carries (kept-launches.ts
+  KeptTakeOver), as the manager's own take-over line is
+  (session-helper/manager.ts, "the last run held when it did not quit"); a
+  unit case pins each wording (launch-bindings-take-over).
 - **A Snap e2e start whose first Escape press is not answered: cause
   UNPROVEN.** Recorded so a repeat is read against it; no test was changed
   for it (no retry, no longer limit, no skip). CI run 49162577795 on
