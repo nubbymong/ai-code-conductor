@@ -112,4 +112,8 @@ channel, preload field, main-process code, PTY argv, credential, updater or webP
 - docs/USER_GUIDE.md ("Announce, and the order of the sidebar" and its fixed keys table) does not
   name the group drag yet; it was not this lane's file, so it is handed to the beta.37 user-facing
   sweep: a group drags by its header, Alt+Up / Alt+Down on a focused header.
+- Done in the beta.37 merge batch (00edc5ef4), so the guide hand-off here and in the review round
+  is closed: docs/USER_GUIDE.md has a bullet on dragging a whole group by its header, after the
+  sidebar rows bullet, and its fixed keys row names the group whose header has the focus; both are
+  pinned in sidebar-group-drag.test.tsx.
 - Try the grab pointer on a group header, and a drag in Running past a group that has no session.
