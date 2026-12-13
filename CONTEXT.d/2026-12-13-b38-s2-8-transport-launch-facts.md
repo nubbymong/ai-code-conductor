@@ -168,11 +168,23 @@ record for the pre-stable round:
   only and no served folder may be made from them. `configuredFolder` is a
   folder of this computer only when `machine` is 'local'. A reader that
   breaks either is the thing to attack in that round.
-- The pty-manager spawn path was edited, with argv and env unchanged: the
-  edits are a function call before the spawn and say calls at the
-  decisions (the second provider's is before its start, the rest after
-  their decision), and the pinned spawn calls and import line are
-  untouched.
+- Three spawn paths were edited, each with argv and env unchanged:
+  - pty-manager.ts: a function call before the spawn and say calls at the
+    decisions (the second provider's is before its start, the rest after
+    their decision); the pinned spawn calls and import line are untouched.
+  - src/main/session-helper/manager.ts: spawnPlainPty and spawnAgentPty
+    each make the same spawn call as before and then a say call (route
+    'local'), and track, where the helper takes a tab's terminal as its
+    own, makes one say call (route 'local-helper').
+  - src/main/remote-helper/index.ts: remoteHelperPty is split into a
+    wrapper (it says the route 'remote-helper' when the start answers a
+    terminal) plus startThroughHelper, the start as before. The tab's open,
+    started and held facts (before, the stores openTabs,
+    startedThroughHelper and heldAs) moved onto the tab's transport part,
+    and the kill and exit wrappers let go of them through the
+    identity-checked letGoOf: a fact goes only while it is still that
+    terminal. A say call names the machine a launch resolved.
+    passwordSignInOf and the credential calls are unchanged.
 - The SSH blast radius is touched (pty-manager.ts). The live SSH matrix is
   retired, so it was not run.
 

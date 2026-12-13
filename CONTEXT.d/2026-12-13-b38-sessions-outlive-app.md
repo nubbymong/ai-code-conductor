@@ -179,7 +179,8 @@ update-handover-notice. This holds for a start after a crash only: right
 after an update's mark the update notice keeps its beta.34 meaning and says
 nothing of such a session (a holder that ended still reads stopped); fix
 round 3 gates it (afterUpdateMark), with 3 update-path cases in
-session-helper-crash-keep.
+session-helper-crash-keep; a start after a kept mark counts as a crash start
+(afterUpdateMark is set only by an update's mark).
 
 **Open points.**
 - Default taken, for the owner to confirm: after a crash the restore notice's
@@ -265,13 +266,13 @@ session-helper-crash-keep.
   descriptors were not read). On macOS libuv spawns with
   POSIX_SPAWN_CLOEXEC_DEFAULT, so nothing is inherited. The same holds for a
   real CLI: after a crash on Linux, a session started before the vision
-  browser runs on, unseen, until that browser ends. Fix directions (it is fixed in
-  its own beta.38 lane): start the vision browser through a launcher that closes
-  descriptors above 2, or set FD_CLOEXEC on node-pty's master in the parent
-  (a dependency patch). The e2e sweep still takes the picker, by its
-  data-folder command line, and the vision browser by its port; the CLI
-  stand-in under it (`sleep 3600`) names no data folder and is not in the
-  sweep's list.
+  browser runs on, unseen, until that browser ends. Not fixed here: a beta.38
+  lane fixes it (#791), after this lane merges. Fix directions: start the
+  vision browser through a launcher that closes descriptors above 2, or set
+  FD_CLOEXEC on node-pty's master in the parent (a dependency patch). The
+  e2e sweep still takes the picker, by its data-folder command line, and
+  the vision browser by its port; the CLI stand-in under it (`sleep 3600`)
+  names no data folder and is not in the sweep's list.
 
 ### PR 2: the helper tells the user (follows)
 
