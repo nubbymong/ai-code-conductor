@@ -34,11 +34,11 @@ beforeEach(() => {
 })
 
 describe('a Codex marker the primitive did not deliver is shown on its canvas', () => {
-  it('hands on the session, the canvas, the line and the reason', async () => {
-    answer = () => Promise.resolve({ delivered: false, reason: 'busy-timeout' })
+  it('hands on the session, the canvas, the line and the reason (one that will not clear by waiting)', async () => {
+    answer = () => Promise.resolve({ delivered: false, reason: 'too-tall' })
     expect(marker.deliverCanvasMarker(SID, LINE, CID)).toBe('sent')
     await flush()
-    expect(undelivered).toEqual([{ sessionId: SID, canvasId: CID, line: LINE, reason: 'busy-timeout' }])
+    expect(undelivered).toEqual([{ sessionId: SID, canvasId: CID, line: LINE, reason: 'too-tall' }])
   })
 
   it('a delivered marker raises nothing', async () => {
@@ -56,9 +56,9 @@ describe('a Codex marker the primitive did not deliver is shown on its canvas', 
     expect(results).toHaveLength(0)
     emit(SID, 'Stop')
     expect(results).toHaveLength(1)
-    results[0]({ delivered: false, reason: 'prompt-on-screen' })
+    results[0]({ delivered: false, reason: 'too-tall' })
     await flush()
-    expect(undelivered.map((u) => u.reason)).toEqual(['prompt-on-screen'])
+    expect(undelivered.map((u) => u.reason)).toEqual(['too-tall'])
   })
 
   it('without the canvas it was filed on, nothing is raised (it cannot be placed)', async () => {
@@ -115,7 +115,7 @@ describe('a Codex marker the primitive did not deliver is shown on its canvas', 
 // prompt (not drawn) are told, as before.
 describe('a marker the composer door did not deliver, and that is written again at the next Stop', () => {
   for (const reason of ['busy-timeout', 'prompt-on-screen'] as const) {
-    it.fails(`${reason}: no canvas is told it was not sent, and the next Stop writes it again, once`, async () => {
+    it(`${reason}: no canvas is told it was not sent, and the next Stop writes it again, once`, async () => {
       const written: string[] = []
       let result: SubmitTextResult = { delivered: false, reason }
       answer = (_s, line) => { written.push(line); return Promise.resolve(result) }
@@ -147,7 +147,9 @@ describe('a marker the composer door did not deliver, and that is written again 
 describe('two canvases of one session filing the same line (ADR-009 round 1, L2-1)', () => {
   // Version and review numbers are counted per canvas, so two canvases of one
   // session can file the very same marker line. Each marker carries its own
-  // canvas with its write, never looked up by the line.
+  // canvas with its write, never looked up by the line. The reasons used here
+  // are ones that are still told to a canvas (2.1.3-beta.37: a busy or
+  // question-on-screen answer is not, see above).
   const CANVAS_A = 'cnv-aaaaaaaaaaaaaaaa'
   const CANVAS_B = 'cnv-bbbbbbbbbbbbbbbb'
   const APPROVAL = `Approved v1 on the canvas ${String.fromCharCode(0xb7)} canvas_version_verdict recorded`
@@ -158,11 +160,11 @@ describe('two canvases of one session filing the same line (ADR-009 round 1, L2-
     marker.deliverCanvasMarker(SID, APPROVAL, CANVAS_A)
     marker.deliverCanvasMarker(SID, APPROVAL, CANVAS_B)
     expect(results).toHaveLength(2)
-    results[0]({ delivered: false, reason: 'busy-timeout' })
+    results[0]({ delivered: false, reason: 'too-tall' })
     await flush()
     results[1]({ delivered: true })
     await flush()
-    expect(undelivered).toEqual([{ sessionId: SID, canvasId: CANVAS_A, line: APPROVAL, reason: 'busy-timeout' }])
+    expect(undelivered).toEqual([{ sessionId: SID, canvasId: CANVAS_A, line: APPROVAL, reason: 'too-tall' }])
   })
 
   it('[host] and the other way round: B\'s is raised on B', async () => {
@@ -170,10 +172,10 @@ describe('two canvases of one session filing the same line (ADR-009 round 1, L2-
     answer = () => new Promise((resolve) => { results.push(resolve) })
     marker.deliverCanvasMarker(SID, APPROVAL, CANVAS_A)
     marker.deliverCanvasMarker(SID, APPROVAL, CANVAS_B)
-    results[1]({ delivered: false, reason: 'prompt-on-screen' })
+    results[1]({ delivered: false, reason: 'refused-text' })
     results[0]({ delivered: true })
     await flush()
-    expect(undelivered).toEqual([{ sessionId: SID, canvasId: CANVAS_B, line: APPROVAL, reason: 'prompt-on-screen' }])
+    expect(undelivered).toEqual([{ sessionId: SID, canvasId: CANVAS_B, line: APPROVAL, reason: 'refused-text' }])
   })
 
   it('[host] held over an open turn: neither is folded into the other, and each is answered for its own canvas', async () => {

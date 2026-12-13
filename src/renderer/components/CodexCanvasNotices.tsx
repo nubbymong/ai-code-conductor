@@ -57,7 +57,10 @@ function missingSkillsLine(g: MissingSkills): string {
 /** After "The agent did not get <line>:". The same words for every session:
  *  a Claude Code session's dropped marker uses session-gone and refused-text
  *  (2.1.3-beta.37: one still held past two minutes was not dropped and is not
- *  reported here; the decision notices say it waits). */
+ *  reported here; the decision notices say it waits. Nor is a marker of the
+ *  other provider answered busy-timeout or prompt-on-screen while its session
+ *  lives: it is written again at the next Stop). Those two entries stay
+ *  because the table covers every reason the type has. */
 const UNDELIVERED_WORDS: Record<SubmitNotDeliveredReason, string> = {
   'busy-timeout': 'it stayed busy, or its prompt was not ready, for two minutes',
   'prompt-on-screen': 'it was showing a question or a prompt',

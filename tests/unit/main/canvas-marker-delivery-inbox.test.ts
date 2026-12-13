@@ -71,7 +71,8 @@ describe('a marker whose write answered not delivered is never dropped', () => {
     const { inbox, told } = started((_s, l) => { out.push(l); return Promise.resolve(answer) }, false)
     delivery.deliverCanvasMarker(SID, R1, CANVAS)
     await tick()
-    expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS, line: R1, reason: 'busy-timeout' }])
+    // 2.1.3-beta.37: not told to the canvas (it waits for this Stop); the record has the reason.
+    expect(told).toEqual([])
     expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: 'busy-timeout' })
     emit!(SID, 'Stop', { agentId: 'agent-1' })
     await tick()
@@ -92,7 +93,7 @@ describe('a marker whose write answered not delivered is never dropped', () => {
   // "you can type it into the session yourself" and reached the agent twice.
   // The agent's own pull settles it: the Stop then writes nothing more.
   for (const reason of ['busy-timeout', 'prompt-on-screen'] as const) {
-    it.fails(`${reason}: the canvas is not told it was not sent; the record keeps it waiting, the agent's pull lists it once, and the next Stop writes nothing more`, async () => {
+    it(`${reason}: the canvas is not told it was not sent; the record keeps it waiting, the agent's pull lists it once, and the next Stop writes nothing more`, async () => {
       const out: string[] = []
       const { inbox, told } = started((_s, l) => { out.push(l); return Promise.resolve({ delivered: false, reason }) }, false)
       delivery.deliverCanvasMarker(SID, R1, CANVAS)

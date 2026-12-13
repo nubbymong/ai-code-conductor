@@ -17,7 +17,9 @@
 // prompt on screen, a write never drawn). The wiring's `write` may therefore
 // answer with a promise of that result, and a marker that was not delivered
 // is handed to `onUndelivered` with the canvas it was filed on, so the canvas
-// can show it on the review it belongs to. A Claude Code session's write
+// can show it on the review it belongs to (2.1.3-beta.37: except a busy or
+// question-on-screen answer while its session lives, which waits for the next
+// Stop and is told only to the record: WAITS_FOR_NEXT_STOP). A Claude Code session's write
 // answers nothing at once (or, with no run to type into, not delivered, the
 // session gone): it hands the line to canvas/claude-marker-typing.ts, which
 // holds it and types it only at Claude Code's ready, empty prompt, and which
@@ -85,7 +87,7 @@ import { CanvasMarkerQueue, MARKER_QUEUE_MAX, type HookEventFrom } from './canva
 import { forgetClaudeMarkers, noteClaudeMarkerTurnBegun, setClaudeMarkerDoor, setClaudeMarkerHoldAgain, setClaudeMarkerUndelivered, type ClaudeMarkerDoor } from './claude-marker-typing'
 import { decisionInbox, decisionKeyOf, isDelivered, onDecisionsResumed, type DecisionRef } from './decision-inbox'
 import { logInfo, logWarn } from '../debug-logger'
-import type { CanvasMarkerUndelivered, SubmitTextResult } from '../../shared/types'
+import type { CanvasMarkerUndelivered, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
 
 export interface CanvasMarkerWiring {
   /** Deliver one line to the session's agent (main appends the submit key).
@@ -97,18 +99,22 @@ export interface CanvasMarkerWiring {
    * with hooks disabled there is no boundary to observe, no turn ever reads as
    * open, and every marker is handed on immediately (for Claude Code, still
    * typed only at its ready, empty prompt; claude-marker-typing.ts). Without
-   * it the feature loses the turn boundary, not the report: a marker that is
-   * then not typed within its bound is still told to its canvas as not sent
-   * (onUndelivered). `from` carries the event's agent id and tool name, so
+   * it the feature loses the turn boundary, not the report: a marker that
+   * then ends untyped (its run ended, or it was refused) is still told to its
+   * canvas as not sent (onUndelivered); one still held past its bound is not,
+   * the record says it waits (2.1.3-beta.37). `from` carries the event's
+   * agent id and tool name, so
    * the queue can tell the main agent's turn from its agents' tool calls
    * (aicc_planning#409; canvas-marker-queue.ts noteHookEvent).
    */
   subscribe?: (cb: (sessionId: string, event: string, from?: HookEventFrom) => void) => void
   /** P4.1: a marker that did not reach the agent, with the canvas it was
-   *  filed on: one the submit primitive did not deliver, a Claude Code
-   *  marker claude-marker-typing.ts dropped untyped (its run ended, its
-   *  session's markers cleared, or refused; never one still held past its
-   *  bound, 2.1.3-beta.37) or that
+   *  filed on: one the submit primitive did not deliver (not one answered
+   *  busy-timeout or prompt-on-screen while its session lives: it is written
+   *  again at the next Stop, and the record says it waits, 2.1.3-beta.37), a
+   *  Claude Code marker claude-marker-typing.ts dropped untyped (its run
+   *  ended, its session's markers cleared, or refused; never one still held
+   *  past its bound, 2.1.3-beta.37) or that
    *  had no run to go to, or one the queue still held when its session ended
    *  or restarted. Never called for a delivered or typed one, except a Claude
    *  Code marker whose type request was already sent when its session's
@@ -126,6 +132,15 @@ let queue: CanvasMarkerQueue | null = null
  *  or ended by then. Never more than MARKER_QUEUE_MAX; the same line about
  *  the same canvas once. */
 const again = new Map<string, Array<{ line: string; canvasId?: string }>>()
+
+/** 2.1.3-beta.37: the answers that only mean "not now" (the session was busy,
+ *  or a question was on screen). A marker with one of them, while its session
+ *  lives, is written again at the next Stop and is not reported to its canvas
+ *  as not sent: the record's reason says it waits. The others (a line too
+ *  tall for the prompt, text the prompt cannot take, a line that may still be
+ *  in the prompt) will not clear by waiting, or say what to do, so they are
+ *  told as before. */
+const WAITS_FOR_NEXT_STOP: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['busy-timeout', 'prompt-on-screen'])
 
 function writeAgainLater(sessionId: string, line: string, canvasId: string | undefined): void {
   const list = again.get(sessionId) ?? []
@@ -257,6 +272,15 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
       if (stillHeld) writeAgainLater(sessionId, line, canvasId)
       if (!canvasId || !stillHeld) {
         logWarn(`[canvas-marker] a marker for ${sessionId} was not delivered (${result.reason}); ${canvasId ? 'the session ended or its markers were cleared since' : 'no canvas was named for it'}, so no canvas is told`)
+        return
+      }
+      if (WAITS_FOR_NEXT_STOP.has(result.reason)) {
+        // 2.1.3-beta.37: it is written again at the next Stop (above), and the
+        // record keeps the reason, so its notices say it waits. Reporting it to
+        // the canvas as not sent ended "you can type it into the session
+        // yourself", and a hand-typed copy plus the Stop's write reached the
+        // agent twice.
+        logInfo(`[canvas-marker] a marker for ${sessionId} waits for the session's next Stop (${result.reason}); no canvas is told it was not sent`)
         return
       }
       logInfo(`[canvas-marker] a marker for ${sessionId} was not delivered (${result.reason})`)
