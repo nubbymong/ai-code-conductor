@@ -97,7 +97,7 @@ import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
 import { getSessionMeta } from '../session-registry'
-import { awaitedEndOf, currentRun, dropTabFact, indexedOf, isCurrentProcess, isLive, launchProviderOf, notIndexedOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setAccount, setIndexed, setLaunchProvider, setNotIndexed, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
+import { accountOf, awaitedEndOf, currentRun, dropTabFact, indexedOf, isCurrentProcess, isLive, launchProviderOf, notIndexedOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setAccount, setIndexed, setLaunchProvider, setNotIndexed, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -723,6 +723,7 @@ export function lifecycleCore(): LifecycleCore {
     partOf, spawnPartOf, partsOf, tabPartsOf, tabFact, setTabFact, dropTabFact, takeTabFact, tabFacts, isCurrentProcess,
     notIndexedOf, dropNotIndexed: (sessionId) => setNotIndexed(sessionId, null),
     currentAgent: (sessionId) => currentRun(sessionId)?.agent ?? null,
+    accountOf,
   }
   return core
 }

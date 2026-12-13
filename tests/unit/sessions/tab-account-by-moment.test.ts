@@ -621,3 +621,17 @@ describe('the field: a tab through the session helper, and a legacy SSH tab', ()
     exitOf(run)
   })
 })
+
+describe('row 5 reads the field', () => {
+  it('the second provider\'s described account is the tab\'s account while its run holds its lease, and none once the lease is let go of', () => {
+    const id = fresh('row5')
+    const run = secondOn(id, 'acct-a')
+    // As no writer of today would: the description follows the field, not the lease's copy.
+    dir.setAccount(id, { provider: W.id, id: 'acct-z' })
+    expect(describeLaunch(id).account).toBe('acct-z')
+    killPty(id)
+    expect(describeLaunch(id).account, 'the kill let go of the lease; the field is kept').toBeNull()
+    expect(dir.accountOf(id)).toEqual({ provider: W.id, id: 'acct-z' })
+    exitOf(run)
+  })
+})
