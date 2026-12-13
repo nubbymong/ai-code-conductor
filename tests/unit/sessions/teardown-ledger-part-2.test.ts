@@ -296,6 +296,7 @@ const secondScreen = await import(/* @vite-ignore */ `../../../src/main/provider
 const idle = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-idle-attention`) as Record<string, Map<string, unknown>>
 const logBinders = await import(/* @vite-ignore */ `../../../src/main/logging/${SECOND}-log-binder`) as Record<string, (...a: unknown[]) => unknown>
 const { heldRows } = await import('../../../src/main/sessions/release-table')
+const { routeAttentionEvent } = await import('../../../src/main/attention-source')
 
 /** The transcript binder, stood in (logging/transcript-binder.ts): its registerRun is gated on the log supervisor, off here,
  *  so the run it would hold is opened by the test (seedNeighbours); its endRun is recorded; it names an exact transcript
@@ -413,9 +414,9 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   // A kill's cleanup and the session's end (pty-manager.ts cleanupSessionResources, T3)
   'status file': { store: 'the status file on disk (statusline-watcher.ts:666 cleanupStatusFile, from pty-manager.ts:7105)', klass: 'run', how: 'state', read: (id) => fs.existsSync(statusFile(id)) },
   'ssh line buffers': { store: 'ssh-line-buffer.ts:39 (clearAllSshLineBuffers, pty-manager.ts:7090)', klass: 'run', how: 'state', read: (id) => _getSetupLineBufferLenForTest(id, 'arch') !== undefined },
-  'second idle marks': { store: '<second>-idle-attention.ts:13 (its clear, pty-manager.ts:7117)', klass: 'run', how: 'state', read: (id) => idle[named('{w}IdleMarks')].has(id) },
-  'second pending approvals': { store: '<second>-idle-attention.ts:27', klass: 'run', how: 'state', read: (id) => idle[named('{w}PendingApprovals')].has(id) },
-  'second open calls': { store: '<second>-idle-attention.ts:38', klass: 'run', how: 'state', read: (id) => idle[named('{w}OpenCalls')].has(id) },
+  'second idle marks': { store: '<second>-idle-attention.ts:13 (its clear, the release table\'s idleMarks row)', klass: 'run', how: 'state', read: (id) => idle[named('{w}IdleMarks')].has(id), held: 'idleMarks' },
+  'second pending approvals': { store: '<second>-idle-attention.ts:27', klass: 'run', how: 'state', read: (id) => idle[named('{w}PendingApprovals')].has(id), held: 'idleMarks' },
+  'second open calls': { store: '<second>-idle-attention.ts:38', klass: 'run', how: 'state', read: (id) => idle[named('{w}OpenCalls')].has(id), held: 'idleMarks' },
   'telemetry watcher': { store: 'the launch\'s telemetry watcher (ingestSessionTelemetry, stood in): its stop (sessions/launch-bindings.ts unbindLaunchRegistrations)', klass: 'run', how: 'call', read: (id) => h.telemetryOpen.has(id) },
   'log binder run': { store: 'logging/<second>-log-binder.ts:103 (stood in): its endRun (launch-bindings.ts:778 at a kill, pty-manager.ts:6810 at the end)', klass: 'run', how: 'call', read: (id) => h.logBinderOpen.has(id) },
   // The session's end (T5)
@@ -821,10 +822,14 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   // The status line's file for the session (the CLI's status line writes it), and an SSH sentinel's line not ended yet.
   take('status file', () => { fs.mkdirSync(path.dirname(statusFile(id)), { recursive: true }); fs.writeFileSync(statusFile(id), '{}') })
   take('ssh line buffers', () => { bufferSshLine(id, 'arch', 'x86_') })
-  // The attention source's marks for a turn (attention-source.ts, from the hook stream): an idle mark, an approval, an open call.
-  take('second idle marks', () => { idle[named('{w}IdleMarks')].set(id, { handle: setTimeout(() => {}, 3_600_000), clear: (t: ReturnType<typeof setTimeout>) => clearTimeout(t) }) })
-  take('second pending approvals', () => { idle[named('{w}PendingApprovals')].set(id, { awaitingOwnPre: false }) })
-  take('second open calls', () => { idle[named('{w}OpenCalls')].set(id, { at: Date.now() }) })
+  // The attention source's marks for a turn, through its own door (attention-source.ts routeAttentionEvent, from the hook
+  // stream; S2.9: its door says what the tab holds). A turn's end arms the idle mark and ends the approval and its call,
+  // and an approval or a call stops a pending mark, so a tab holds one or the other: the idle mark at every other ending,
+  // the approval with its open call at the rest. Its timer is an hour long, as the mark this seed set by hand had.
+  const attention = { [named('is{W}Session')]: () => true, push: () => {}, setTimer: (cb: () => void) => setTimeout(cb, 3_600_000) }
+  const turn = (event: string): void => { routeAttentionEvent({ event, sessionId: id, ts: Date.now(), payload: {} } as never, attention as never) }
+  if (ENDINGS.indexOf(ending as Ending) % 2 === 0) take('second idle marks', () => { turn('Stop') })
+  else { take('second pending approvals', () => { turn('PermissionRequest') }); take('second open calls', () => { turn('PreToolUse') }) }
   // The transcript binder's run of the session (its registerRun, gated on the log supervisor, which is off here). For the
   // Switch to another kind (P4.1x) it is stood in as a logged run's registration is made, with its claim (S2.6 H1:
   // pty-manager.ts takes the binder's run as a key), so the old run's stale exit lets it go; the endings that respawn the

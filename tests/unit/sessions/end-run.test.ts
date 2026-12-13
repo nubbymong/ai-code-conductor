@@ -135,6 +135,9 @@ const { RELEASE_ROWS } = await import('../../../src/main/sessions/release-table'
 const { restartPending } = await import('../../../src/main/sessions/session-directory')
 const { registerProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { createClaudePackage } = await import('../../../src/main/providers/claude')
+const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
+/** The second provider's id, capitalised (this file names no provider by its word: the WP1 gate). */
+const SECOND_W = ((id: string): string => id.charAt(0).toUpperCase() + id.slice(1))(PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!)
 
 /** A run's end walks the table's first four blocks (S2.5.2's process-gone, session-end and tab-close rows are walked by their own points).
  *  A held row (S2.9) is handed no call: its walk lets go of what a tab holds under it (hold.test.ts), so it is not recorded here. */
@@ -353,7 +356,7 @@ describe('pty-manager.ts: the rows are the only teardown of their kind', () => {
   })
 
   it('S2.9: a held row\'s release is never called here: its feature registers it where it takes the thing (release-table.ts hold)', () => {
-    const held: Array<[row: string, call: string]> = [['pastes', 'cancelPastes('], ['backgroundContext', 'forgetSession(']]
+    const held: Array<[row: string, call: string]> = [['pastes', 'cancelPastes('], ['backgroundContext', 'forgetSession('], ['idleMarks', `clear${SECOND_W}IdleAttention(`]]
     for (const [row, call] of held) {
       expect(RELEASE_ROWS.find((r) => r.row === row), `${row} is held`).toMatchObject({ held: true })
       expect(src.split(call).length - 1, `${call} in pty-manager.ts`).toBe(0)

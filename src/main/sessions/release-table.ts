@@ -121,8 +121,9 @@ export const RELEASE_ROWS = [
   { row: 'resumeTarget', block: 'cleanup' },
   /** The launch's telemetry watcher. */
   { row: 'telemetry', block: 'cleanup' },
-  /** A turn's pending idle mark goes with the run it was for (P3.10 Q1). */
-  { row: 'idleMarks', block: 'cleanup' },
+  /** A turn's pending idle mark goes with the run it was for (P3.10 Q1), with the approval and the open call. Held:
+   *  the attention source says so where it sets each (attention-source.ts routeAttentionEvent). */
+  { row: 'idleMarks', block: 'cleanup', held: true },
   /** The SSH flow controller, destroyed: a stale one keeps a closure over
    *  the old process, and a click after a Restart would write to it. */
   { row: 'sshFlow', block: 'cleanup' },
