@@ -158,13 +158,25 @@ answered here.
     plan's drive rule says (the drive letter or the share). For the pre-stable round: whether
     the report a user sends should name only the server. Nothing was changed.
 
+The first CI run of this round (49063138614, head fef0976ab) passed every job but the hang
+record check, whose stuck-drive test read the worker's drives at one moment and main's
+stuck count a moment later: it saw the count at 1 with the drive still listed as answering
+(the drive went down between the two reads). The worker now answers a state read with the
+stuck count it read in the same turn as its drives (`stuck`; main's own later read is
+`stuckInMain`), and the check waits for the drive's own state as well. The same run read
+the control quit three times at 203, 174 and 265 ms, so the 1596 ms before was an outlier;
+the hold, the idle cost (one drive 2 threads, the worker 0 CPU s a minute and busy 46 ms a
+minute; two drives 3 threads, 0.062 CPU s a minute) and the gap and notice readings were as
+before.
+
 New mutants, each applied alone and killed (at least one test fails): N1 counts-line-unbounded,
 N2 long-line-written, N2b long-line-cut, N3 boundline-unbounded, N4 wrap-not-reported, N5
 index-no-report, N6 inspector-always, N7 hooks-ignore-packaged, N7b hooks-need-no-dir, N8a
 index-gate-true, N8b index-globals-ungated, N9 boot-counted, N10 boot-no-restart, N11
 late-look-old-bound, N12a late-not-stored, N12b guard-ignores-late, N12c late-not-read, N12d
 logstuck-ignores-late, N13 boot-clock-from-post, N14 drive-letter-off, N15 cap-lost-on-files,
-N16 keys-not-counted, N17 keys-not-reset, N18 report-reset-lost. N15 and N18 survived first
+N16 keys-not-counted, N17 keys-not-reset, N18 report-reset-lost, N19 state-without-stuck, N20
+main-overrides-stuck, N21 state-without-hooks. N15 and N18 survived first
 (a guard the next line made redundant, which also kept an empty map per name past the cap; a
 reset nothing read): the guard was merged into one and a test now reads the reset. The first
 round's M1 to M4, M9, M19, M20, M25 and M28 were run again after the hot-path rewrite, all
