@@ -164,3 +164,34 @@ describe('rows 1-3 read the field', () => {
     expect([getClaudeProfileId(id), getWatchedProfileId(id), sessionsOnProfile('profile-c')]).toEqual([undefined, undefined, []])
   })
 })
+
+// ---------------------------------------------------------------------------
+// The facts that only look like copies: each differs from the field at a moment pinned here (and in the table,
+// tab-account-by-moment.test.ts), so each is named and left where it is.
+// ---------------------------------------------------------------------------
+describe('row 4, a different fact: the account a session\'s status line (or a helper start) reported', () => {
+  afterEach(() => { _resetClaudeAccounts() })
+  const { noteRemoteSessionProfile, remoteSessionsOnProfile, clearClaudeAccount } = identity
+
+  it('a tab on this computer\'s default account whose status line names a held profile\'s e-mail: the field says the default account', () => {
+    const id = fresh()
+    dir.openScopes(id, createScope)
+    dir.adoptRun(id, { ...fields(50), agent: P })
+    dir.setSessionLive(id, true)
+    captureClaudeAccount(id, undefined)
+    noteRemoteSessionProfile(id, 'profile-a')
+    expect(dir.accountOf(id)).toEqual({ provider: P, id: null })
+    expect(remoteSessionsOnProfile('profile-a')).toEqual([id])
+  })
+
+  it('the session\'s end clears the report while the tab\'s record, kept by a Restart, keeps the field', () => {
+    const id = fresh()
+    started(id, 51)
+    dir.setAccount(id, { provider: P, id: 'profile-a' })
+    noteRemoteSessionProfile(id, 'profile-a')
+    dir.markRestart(id, 64)
+    clearClaudeAccount(id)
+    expect(remoteSessionsOnProfile('profile-a'), 'the report is the session\'s').toEqual([])
+    expect(dir.accountOf(id), 'the account is the tab\'s').toEqual({ provider: P, id: 'profile-a' })
+  })
+})
