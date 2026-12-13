@@ -268,7 +268,7 @@ import { randomBytes } from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { closeIsolatedApp, launchIsolatedApp } from './helpers/electron-app'
+import { closeIsolatedApp, launchIsolatedApp, type LaunchProbe } from './helpers/electron-app'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
@@ -450,7 +450,7 @@ const SAY = {
   usual: (): string => winShell === 'cmd' ? 'echo USUAL:%USERNAME%' : "Write-Output ('USUAL:' + $env:USERNAME)",
 }
 
-/** Windows: every process as JSON (its id, its parent's, its command line), for processes() and processesAsync() (the RC1 row's start readings). */
+/** Windows: every process as JSON (its id, its parent's, its command line), for processes() and processesAsync() (a start's readings, launchWatch). */
 const PROCESS_LIST_PS = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json -Compress -Depth 2 -InputObject @(Get-CimInstance -ClassName Win32_Process | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; args = [string]$_.CommandLine } })"
 
 /** Every process on this runner: its id, its parent's and its command line, whole (on Windows through WMI, every account's: the runner's account is an administrator). */
@@ -2207,28 +2207,25 @@ const rc1: Record<string, unknown> = {}
 /** What the row's app printed in its main process, in order. */
 const rc1Lines: string[] = []
 let rc1App: Awaited<ReturnType<typeof launchIsolatedApp>> | null = null
+/** The row's app start, read step by step (launchWatch). */
+let rc1Watch: LaunchWatch | null = null
 /** The row's folder (the fake CLI as `claude`, the stand-ins, the tab's folder), and the fake CLI's record file. */
 let rc1Base = ''
 let rc1Log = ''
 
 /**
- * The row's app start, read step by step (beta.36: in one run the row's beforeAll ran out of its two minutes inside
- * launchIsolatedApp, before any tab, with nothing said of where). Each step's time from the start of the beforeAll's
- * launch; what the main process printed, Playwright's call log when electron.launch threw, the app's own log, and the
- * start's processes, kept for the readings when the start did not finish. A start that finishes runs as before.
+ * An app start, read step by step: the RC1 row's (beta.36: in one run its beforeAll ran out of its two minutes inside
+ * launchIsolatedApp, before any tab, with nothing said of where) and, since beta.37, each of the direct rows' (CI run
+ * 49049037190: the held start never returned, and its readings kept nothing of it). Each step's time from the start of
+ * the launch; what the main process printed, Playwright's call log when electron.launch threw, the app's own log, and
+ * the start's processes, kept for the readings when the start did not finish. A start that finishes runs as before.
  */
-type Rc1Snapshot = { label: string; ms: number; processes?: Array<{ pid: number; ppid: number; args: string }>; appLog?: string | null; error?: string }
-type Rc1Start = { at: string; steps: Array<{ step: string; ms: number }>; error?: string; output?: string; appLog?: string | null; debugFiles?: string[]; snapshots: Rc1Snapshot[] }
-/** electron.launch's own limit for the row's start: under the beforeAll's 120 s, so a launch that hangs throws its call log (the main process's lines) instead of the hook running out. */
+type LaunchSnapshot = { label: string; ms: number; processes?: Array<{ pid: number; ppid: number; args: string }>; appLog?: string | null; error?: string }
+type LaunchStart = { at: string; steps: Array<{ step: string; ms: number }>; error?: string; output?: string; appLog?: string | null; debugFiles?: string[]; snapshots: LaunchSnapshot[] }
+/** electron.launch's own limit for the RC1 row's start: under the beforeAll's 120 s, so a launch that hangs throws its call log (the main process's lines) instead of the hook running out. */
 const RC1_LAUNCH_LIMIT_MS = 90_000
-/** When the start, not yet ready, is read while it waits (ms from the start of the beforeAll's launch). */
-const RC1_SNAPSHOT_AT_MS = [45_000, 80_000]
-/** The row's app's data dir as soon as it is made (launchIsolatedApp's probe), so a start that never returns can be read. */
-let rc1DataDir = ''
-/** What the row's main process printed after electron.launch returned, its last 64 KB. */
-let rc1Output = ''
-/** The reads of the start taken while it waited, each settled before the readings are written. */
-const rc1Snapshots: Array<Promise<void>> = []
+/** When a start, not yet ready, is read while it waits (ms from the start of its launch). */
+const LAUNCH_SNAPSHOT_AT_MS = [45_000, 80_000]
 
 /** Every process, without blocking this process (the launch it reads goes on meanwhile). */
 function processesAsync(): Promise<Array<{ pid: number; ppid: number; args: string }>> {
@@ -2259,10 +2256,10 @@ function fileTail(file: string, bytes: number): string | null {
 }
 
 /** The app's own log in its data dir (debug-logger.ts: <data dir>/debug/app.log), its last 64 KB. */
-const rc1AppLog = (dataDir: string): string | null => fileTail(path.join(dataDir, 'debug', 'app.log'), 64 * 1024)
+const startAppLog = (dataDir: string): string | null => fileTail(path.join(dataDir, 'debug', 'app.log'), 64 * 1024)
 
-/** The start's processes: those whose command line names its data dir, and every process under them (a child the main process started names no data dir), each command line's first 400 characters. */
-async function rc1StartProcesses(dataDir: string): Promise<Array<{ pid: number; ppid: number; args: string }>> {
+/** A start's processes: those whose command line names its data dir, and every process under them (a child the main process started names no data dir), each command line's first 400 characters. */
+async function startProcesses(dataDir: string): Promise<Array<{ pid: number; ppid: number; args: string }>> {
   const all = await processesAsync()
   const ids = new Set(all.filter((p) => p.pid !== process.pid && p.args.includes(dataDir)).map((p) => p.pid))
   for (let grew = true; grew;) {
@@ -2272,21 +2269,82 @@ async function rc1StartProcesses(dataDir: string): Promise<Array<{ pid: number; 
   return all.filter((p) => ids.has(p.pid)).map((p) => ({ pid: p.pid, ppid: p.ppid, args: p.args.slice(0, 400) }))
 }
 
-/** What a start that did not finish leaves to read in its data dir, into `start`: the main process's output, its app log and its debug files. A read that finds nothing (the dir is already removed) keeps what an earlier one found. */
-function rc1ReadStart(start: Rc1Start, dir: string): void {
-  start.output = rc1Output
-  start.appLog = rc1AppLog(dir) ?? start.appLog
-  try { start.debugFiles = fs.readdirSync(path.join(dir, 'debug')) } catch { start.debugFiles = start.debugFiles ?? [] }
+/** One start's watch: the probe launchIsolatedApp is given, the record (LaunchStart) it fills, and the reads of a start that did not finish. */
+type LaunchWatch = {
+  start: LaunchStart
+  probe: LaunchProbe
+  /** The start's data dir, once its first step has named it ('' before). */
+  dataDir: () => string
+  /** Whether the start reached its last step, ready. */
+  finished: () => boolean
+  /** The launch threw: its error, kept. */
+  failed: (err: unknown) => void
+  /** The launch settled: the timed reads (LAUNCH_SNAPSHOT_AT_MS) are not taken. */
+  stop: () => void
+  /** From an afterAll, for a start that did not finish: the reads taken while it waited (each bounded), then its output, its app log and what is left of its processes. */
+  readUnfinished: () => Promise<void>
 }
 
-/** A read of the start while it waits, added to `start` when it settles. */
-function rc1Snapshot(start: Rc1Start, label: string, t0: number): void {
-  const dir = rc1DataDir
-  if (!dir) return
-  rc1Snapshots.push(rc1StartProcesses(dir).then(
-    (procs) => { start.snapshots.push({ label, ms: Date.now() - t0, processes: procs, appLog: rc1AppLog(dir) }) },
-    (err) => { start.snapshots.push({ label, ms: Date.now() - t0, error: String((err as Error)?.message ?? err).slice(0, 500), appLog: rc1AppLog(dir) }) },
-  ))
+/** A watch for the next start, from now: read at LAUNCH_SNAPSHOT_AT_MS while it is not ready, and when it fails. `launchTimeoutMs` is electron.launch's own limit (absent, Playwright's). */
+function launchWatch(launchTimeoutMs?: number): LaunchWatch {
+  const t0 = Date.now()
+  const start: LaunchStart = { at: new Date(t0).toISOString(), steps: [], snapshots: [] }
+  /** The start's data dir as soon as it is made (launchIsolatedApp's probe), so a start that never returns can be read. */
+  let dataDir = ''
+  /** What its main process printed after electron.launch returned, its last 64 KB. */
+  let output = ''
+  /** The reads of the start taken while it waited, each settled before the readings are written. */
+  const reads: Array<Promise<void>> = []
+  let lastStep = 'none'
+  /** A read of the start while it waits, added to `start` when it settles. */
+  const snapshot = (label: string): void => {
+    const dir = dataDir
+    if (!dir) return
+    reads.push(startProcesses(dir).then(
+      (procs) => { start.snapshots.push({ label, ms: Date.now() - t0, processes: procs, appLog: startAppLog(dir) }) },
+      (err) => { start.snapshots.push({ label, ms: Date.now() - t0, error: String((err as Error)?.message ?? err).slice(0, 500), appLog: startAppLog(dir) }) },
+    ))
+  }
+  /** What a start that did not finish leaves to read in its data dir: the main process's output, its app log and its debug files. A read that finds nothing (the dir is already removed) keeps what an earlier one found. */
+  const read = (dir: string): void => {
+    start.output = output
+    start.appLog = startAppLog(dir) ?? start.appLog
+    try { start.debugFiles = fs.readdirSync(path.join(dir, 'debug')) } catch { start.debugFiles = start.debugFiles ?? [] }
+  }
+  const timers = LAUNCH_SNAPSHOT_AT_MS.map((ms) => setTimeout(() => { if (lastStep !== 'ready') snapshot(`${ms / 1000} s, last step ${lastStep}`) }, ms))
+  const probe: LaunchProbe = {
+    step: (name, at, dir) => {
+      dataDir = dir
+      start.steps.push({ step: name, ms: at - t0 })
+      lastStep = name
+    },
+    output: (stream, text) => { output = `${output}[${stream}] ${text}`.slice(-64 * 1024) },
+    ...(launchTimeoutMs !== undefined ? { launchTimeoutMs } : {}),
+    // A start that failed after the app launched: the helper then closes the app and removes its data dir, so what is left of it is read first.
+    beforeClose: async (dir, err) => {
+      start.error = String((err as Error)?.message ?? err).slice(-32 * 1024)
+      read(dir)
+      snapshot('start failed')
+      await Promise.allSettled(reads)
+    },
+  }
+  return {
+    start,
+    probe,
+    dataDir: () => dataDir,
+    finished: () => lastStep === 'ready',
+    failed: (err) => { start.error = String((err as Error)?.message ?? err).slice(-32 * 1024) },
+    stop: () => { for (const t of timers) clearTimeout(t) },
+    readUnfinished: async () => {
+      await Promise.race([Promise.allSettled(reads), sleep(25_000)])
+      start.output = output
+      if (dataDir) {
+        read(dataDir)
+        snapshot('afterAll')
+        await Promise.race([Promise.allSettled(reads), sleep(35_000)])
+      }
+    },
+  }
 }
 
 type Rc1Record = { t: string; at: number; pid: number; session: string; text?: unknown; reason?: unknown; event?: unknown; key?: unknown; raw?: unknown; commandHooks?: unknown; cols?: unknown; rows?: unknown }
@@ -2533,58 +2591,32 @@ if (HOSTS) {
       fs.rmSync(rc1Log, { force: true })
       const folderReal = fs.realpathSync(folder)
       rc1.leg = { platform: process.platform, arch: process.arch, row: process.env.REMOTE_HELPER_ROW ?? null }
-      // The start, step by step (Rc1Start): read while it waits, and kept when it does not finish.
-      const t0 = Date.now()
-      const start: Rc1Start = { at: new Date(t0).toISOString(), steps: [], snapshots: [] }
-      rc1.start = start
-      let lastStep = 'none'
-      const timers = RC1_SNAPSHOT_AT_MS.map((ms) => setTimeout(() => { if (lastStep !== 'ready') rc1Snapshot(start, `${ms / 1000} s, last step ${lastStep}`, t0) }, ms))
+      // The start, step by step (launchWatch): read while it waits, and kept when it does not finish.
+      const watch = launchWatch(RC1_LAUNCH_LIMIT_MS)
+      rc1Watch = watch
+      rc1.start = watch.start
       try {
         rc1App = await launchIsolatedApp({
           seedExtra: (dir) => seedRc1(dir, folderReal),
           env: () => ({ PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: rc1Log }),
-          probe: {
-            step: (name, at, dir) => {
-              rc1DataDir = dir
-              start.steps.push({ step: name, ms: at - t0 })
-              lastStep = name
-            },
-            output: (stream, text) => { rc1Output = `${rc1Output}[${stream}] ${text}`.slice(-64 * 1024) },
-            launchTimeoutMs: RC1_LAUNCH_LIMIT_MS,
-            // A start that failed after the app launched: the helper then closes the app and removes its data dir, so what is left of it is read first.
-            beforeClose: async (dir, err) => {
-              start.error = String((err as Error)?.message ?? err).slice(-32 * 1024)
-              rc1ReadStart(start, dir)
-              rc1Snapshot(start, 'start failed', t0)
-              await Promise.allSettled(rc1Snapshots)
-            },
-          },
+          probe: watch.probe,
         })
       } catch (err) {
-        start.error = String((err as Error)?.message ?? err).slice(-32 * 1024)
+        watch.failed(err)
         throw err
       } finally {
-        for (const t of timers) clearTimeout(t)
+        watch.stop()
       }
       rc1App.app.on('console', (m) => { rc1Lines.push(m.text()) })
     })
 
     test.afterAll(async () => {
       test.setTimeout(120_000)
-      const dataDir = rc1App?.dataDir ?? ''
+      // The app's data dir: the started app's, or the one a start that did not finish had made (its processes are ended below).
+      const dataDir = rc1App?.dataDir ?? rc1Watch?.dataDir() ?? ''
       // A start that did not finish: the reads taken while it waited (each bounded), then its output, its app log and
       // what is left of its processes, into the readings.
-      const start = rc1.start as Rc1Start | undefined
-      if (start && rc1App === null) {
-        await Promise.race([Promise.allSettled(rc1Snapshots), sleep(25_000)])
-        start.output = rc1Output
-        if (rc1DataDir) {
-          rc1ReadStart(start, rc1DataDir)
-          const t0 = Date.parse(start.at)
-          rc1Snapshot(start, 'afterAll', t0)
-          await Promise.race([Promise.allSettled(rc1Snapshots), sleep(35_000)])
-        }
-      }
+      if (rc1Watch && !rc1Watch.finished()) await rc1Watch.readUnfinished()
       if (OUT) {
         fs.mkdirSync(OUT, { recursive: true })
         fs.writeFileSync(path.join(OUT, 'app-machine-rc1-readings.json'), JSON.stringify({ readings: rc1, mainLines: rc1MainLines(), fakeCli: rc1Records() }, null, 2))
@@ -2763,6 +2795,8 @@ const directReadings: Record<string, unknown> = {}
 /** What the row's app printed in its main process, in order (the app of the phase running). */
 const directLines: string[] = []
 let directApp: Awaited<ReturnType<typeof launchIsolatedApp>> | null = null
+/** The start of the phase running, read step by step as the RC1 row reads its own (launchWatch). */
+let directWatch: LaunchWatch | null = null
 /** The row's folder (the fake CLI as claude.exe, the tab's folder), the tab's folder, and the fake CLI's record file. */
 let directBase = ''
 let directFolder = ''
@@ -3002,15 +3036,28 @@ async function directPhase(held: boolean): Promise<void> {
   const phase = held ? 'held' : 'not held'
   const bin = path.join(directBase, 'bin')
   directLines.length = 0
-  directApp = await launchIsolatedApp({
-    seedExtra: (dir) => seedDirect(dir, directFolder, held),
-    env: () => ({ PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: directLog }),
-  })
+  const reading: Record<string, unknown> = { phase }
+  directReadings[phase] = reading
+  // The start, step by step, as the RC1 row reads its own (launchWatch): read while it waits, and kept when it does not
+  // finish (CI run 49049037190: the held start never returned, and nothing of it was kept).
+  const watch = launchWatch()
+  directWatch = watch
+  reading.start = watch.start
+  try {
+    directApp = await launchIsolatedApp({
+      seedExtra: (dir) => seedDirect(dir, directFolder, held),
+      env: () => ({ PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: directLog }),
+      probe: watch.probe,
+    })
+  } catch (err) {
+    watch.failed(err)
+    throw err
+  } finally {
+    watch.stop()
+  }
   directDataDirs.push(directApp.dataDir)
   directApp.app.on('console', (m) => { directLines.push(m.text()) })
   const page = directApp.page
-  const reading: Record<string, unknown> = { phase }
-  directReadings[phase] = reading
   // The profile reading main does once at its start (login-env.ts): its one line, before the first tab is launched.
   reading.profile = await directProfileLine(directApp.dataDir, 60_000)
 
@@ -3129,13 +3176,16 @@ if (HOSTS && IS_WIN) {
 
     test.afterAll(async () => {
       test.setTimeout(120_000)
+      // A start that did not finish: read as the RC1 row reads its own (launchWatch), into the readings.
+      if (directWatch && !directWatch.finished()) await directWatch.readUnfinished()
       if (OUT) {
         fs.mkdirSync(OUT, { recursive: true })
         fs.writeFileSync(path.join(OUT, 'app-machine-direct-readings.json'), JSON.stringify({ readings: directReadings, mainLines: directLines.filter((l) => /\[(pty-manager|login-env|session-helper)\]/.test(l)).slice(-400), fakeCli: directRecords().filter((r) => r.t === 'start' || r.t === 'hook') }, null, 2))
       }
       await closeIsolatedApp(directApp ?? undefined)
       directApp = null
-      const left = [directBase, ...directDataDirs].filter((d) => d !== '')
+      // Its folder, its apps' data folders, and the one a start that did not finish had made.
+      const left = [...new Set([directBase, ...directDataDirs, directWatch?.dataDir() ?? ''])].filter((d) => d !== '')
       const mine = left.length === 0 ? [] : processes().filter((p) => p.pid !== process.pid && left.some((d) => p.args.includes(d)))
       for (const p of mine) spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 })
       if (mine.length > 0) console.log(`DIRECT-START left processes ended: ${mine.length}`)
