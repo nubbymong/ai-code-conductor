@@ -40,8 +40,10 @@ The gap:
   pointer is over (sidebar/GroupBlock.tsx), so a drop over one of its cards lands by the group. A drop
   on any other list, on the group itself or where it already is is not offered (no preventDefault).
   A card's drag is left to the card's handlers; the block acts only while a group is dragged.
-- configStore.reorderGroups permutes only the slots that list's groups hold (reorderWithinScope), on
-  the live array, keeps every record whole, and saves config-groups.json in the new order. That is
+- configStore.reorderGroups makes a move only when it changes the order of the list drawn
+  (reorderWithinScope is the check), and makes it as a move of the dragged group alone on the live
+  array (taken out, put just before or after the target; see the review round below for why not the
+  slot permutation). It keeps every record whole and saves config-groups.json in the new order. That is
   the file and shape every earlier version wrote and reads (configHydration.ts reads the array as it
   is), so a stored order from a beta or stable install is read, never dropped, and a downgrade reads
   the new order. A no-op saves nothing.
@@ -75,6 +77,27 @@ Decisions:
   Alt+Down moves it back. Budget: 4 minutes more (start hook 150 s, two tests and the close hook at
   30 s), so the job's timeout is 92, 125 and 124 minutes.
 
+### Review round (independent review, one round)
+
+- MAJOR, fixed: reorderGroups first applied reorderWithinScope's slot permutation, which is safe
+  only when the scopes split the array into separate parts. The tabs draw overlapping sets of
+  groups (Running only those with a session, Saved those with a saved config), so with groups A, B,
+  C and sessions from A and C only, dragging C above A in Running stored C, B, A: Saved then drew A
+  below B, and Running and the tab bar did too once B ran. The move is now of the dragged group
+  alone, so every other pair keeps its order in every view; Alt+Up/Down goes through the same
+  action. Four Sidebar cases with a group drawn in Saved only (drag up, drag down, Alt+Up, the order
+  once it runs) and the corrected store case were red on the slot permutation (5 of 26).
+- MINOR, fixed: a header that drags showed no cue. A header with the draggable attribute now shows
+  the grab pointer, grabbing while held; the fold and the actions keep their own. Pinned by a case
+  that reads styles.css, red before the rules.
+- NIT, fixed: the GroupDrag type now sits in GroupHead.tsx, built from its props; both headers and
+  the Sidebar import it there, and GroupHeader.tsx is again the sole export of its file.
+- NIT, fixed: cases for the drop line on a dragleave (kept inside the block, cleared out of it and
+  off the page) and for the settle mark's time (gone after 400 ms; a move within it keeps the last
+  group's mark for its whole time), each red under a mutant.
+- NIT, handed on: docs/USER_GUIDE.md does not name the group drag yet; it goes to the beta.37
+  user-facing sweep, as below.
+
 ### ADR-009 (for #320)
 
 None. Renderer only: the sidebar, its group header components, one new block component, the config
@@ -87,4 +110,6 @@ channel, preload field, main-process code, PTY argv, credential, updater or webP
   long group, and a drop over a collapsed group (the e2e drives the drag with drag events at real
   positions, not a pointer drag).
 - docs/USER_GUIDE.md ("Announce, and the order of the sidebar" and its fixed keys table) does not
-  name the group drag yet; it was not this lane's file.
+  name the group drag yet; it was not this lane's file, so it is handed to the beta.37 user-facing
+  sweep: a group drags by its header, Alt+Up / Alt+Down on a focused header.
+- Try the grab pointer on a group header, and a drag in Running past a group that has no session.
