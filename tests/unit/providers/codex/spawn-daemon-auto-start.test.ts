@@ -19,10 +19,11 @@
  * -c and takes only a frozen legacy list there), and the scan of every launch
  * kind's line against the closed list that read leaves (both at the end).
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import type { CodexOptions } from '../../../../src/shared/types'
 
 vi.mock('../../../../src/main/ipc/setup-handlers', () => ({
   getResourcesDirectory: () => (globalThis as { __dasResDir?: string }).__dasResDir ?? '',
@@ -626,5 +627,214 @@ describe('the read: the route of each -c key the app sets, at four Codex version
     expect(daemon.versions[CODEX_MIN_SUPPORTED_VERSION].flag).toBeNull()
     expect(daemon.versions[CODEX_MAX_TESTED_VERSION].flag).toBe('--no-daemon')
     expect(daemon.liftedBy).toMatch(/^0\.156\.0/)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The scan (2.1.3-beta.38, the Codex -c lane): each launch kind's line, built
+// by the real builders, carries a -c entry only for a key on the closed list
+// the read leaves (its keys whose route is -c), never --config, and each key
+// on exactly the launch kinds the read's matrix names: a new key, a key that
+// comes back after a move, a key a launch kind gains or loses, or a row no
+// launch gives any more each fail here. The list only shrinks: a key that
+// moves leaves it in the same commit. Not its subject (the read's
+// notSubject): the user's own words, which stay last and untouched; git's
+// -c (scripts/lib/codex-resume-picker-lib.js); the shell's -c
+// (process-env.ts). A second, small check fails a new quoted '-c' or
+// '--config' anywhere else in the provider's source.
+// ---------------------------------------------------------------------------
+const { codexRemoteArgs } = await import('../../../../src/main/providers/codex/remote-launch')
+const { codexCommandLine, codexReviewArgs, codexReviewCommandLine } = await import('../../../../src/main/providers/codex/cli-runner')
+const { codexRemoteReview } = await import('../../../../src/main/providers/codex/remote-review')
+const { codexAgentArgs } = await import('../../../../src/main/providers/codex/agent-run')
+const { codexDenyProfileArgs } = await import('../../../../src/main/providers/codex/session-flags')
+const { codexHookConfigArgs } = await import('../../../../src/main/providers/codex/hooks')
+const { codexExtraArgWords } = await import('../../../../src/shared/extra-args')
+
+/** The user's own extra arguments on the scanned session lines: words the
+ *  app passes on as typed, last (a -c or -p there is refused before any
+ *  launch: shared/extra-args.ts codexExtraArgsProblem). */
+const USER_ARGS = '--search --add-dir /srv/shared'
+const USER_WORDS = codexExtraArgWords(USER_ARGS)
+/** A made-up Windows account folder with a space, an accent and an apostrophe. */
+const ODD_HOME = 'C:\\Users\\Zo\u00eb O\'Brien Lee'
+const WIN_EXE = 'C:\\codex\\codex.exe'
+const SHELL_ENV = { SystemRoot: 'C:\\Windows', ComSpec: 'C:\\Windows\\System32\\cmd.exe' }
+const MXC_FACTS = { windows: true, version: CODEX_MAX_TESTED_VERSION, mxc: { available: true, denyRead: true } }
+
+/** The closed list: the read's keys that stay on -c. */
+const CLOSED = ROUTES.keys.filter((k) => k.route === '-c')
+/** Whether a dotted key matches a closed-list pattern ('*' is one segment). */
+const keyMatches = (pattern: string, key: string): boolean => {
+  const p = pattern.split('.')
+  const k = key.split('.')
+  return p.length === k.length && p.every((s, i) => s === '*' || s === k[i])
+}
+/** The words a cmd.exe line codexCmdExeTarget built hands the shim. */
+function cmdLineWords(line: string): string[] {
+  const head = '/d /v:off /s /c ""'
+  expect(line.startsWith(head) && line.endsWith('"'), line).toBe(true)
+  const body = line.slice(head.length, -1)
+  return body.slice(body.indexOf('"') + 2).split(' ')
+}
+/** The app's -c entries of one line: the user's words (when given) checked
+ *  last and as typed, then left out; no --config and no glued -c anywhere. */
+function appEntries(words: readonly string[], user: readonly string[] = []): string[] {
+  if (user.length > 0) expect(words.slice(-user.length), 'the user\'s words, last and untouched').toEqual([...user])
+  const app = words.slice(0, words.length - user.length)
+  for (const w of app) {
+    expect(w === '--config' || w.startsWith('--config='), `--config on an app line: ${w}`).toBe(false)
+    expect(/^-c./.test(w), `a glued -c on an app line: ${w}`).toBe(false)
+  }
+  const out = app.flatMap((w, i) => (app[i - 1] === '-c' ? [w] : []))
+  expect(app[app.length - 1] === '-c', 'a -c with no entry').toBe(false)
+  for (const e of out) expect(e.indexOf('='), `a -c entry with no key: ${e}`).toBeGreaterThan(0)
+  return out
+}
+
+/** Every launch kind's lines, by the real builders, with everything the app
+ *  can put on them turned on. */
+function launchKindEntries(): Record<string, string[]> {
+  ;(globalThis as { __dasPort?: number }).__dasPort = 19333
+  try {
+    // A session here: the direct route (Ask's bounds, an effort, the tool
+    // server, the Unrestricted approvals, the user's words), and the npm
+    // launcher's cmd.exe line on Windows (MXC chosen). Its hook entries are
+    // the ones spawn.ts pushes from codexHookConfigArgs (spawn-hooks.test.ts
+    // pins that route; its hook command is any the app builds).
+    const direct = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, cwd: process.platform === 'win32' ? 'C:\\res\\help' : '/res/help', askProjectDocMaxBytes: 65536, codexOptions: { model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'unrestricted', extraArgs: USER_ARGS } })
+    const viaCmd = withWin32(() => buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: SHIM, env: winEnv }, codexSandbox: MXC_FACTS, codexOptions: { ...EFFORT, extraArgs: USER_ARGS } }))
+    const winDirect = withWin32(() => buildCodexSpawn({ sessionId: SID, realmLaunch: { ...linuxLaunch, executable: WIN_EXE, env: winEnv }, codexSandbox: MXC_FACTS, codexOptions: { ...EFFORT, extraArgs: USER_ARGS } }))
+    const hooks = codexHookConfigArgs("node '/res/scripts/ccc-codex-hook.js'")
+    const session = [...appEntries(direct.args, USER_WORDS), ...appEntries(cmdLineWords(viaCmd.commandLine!), USER_WORDS), ...appEntries(winDirect.args, USER_WORDS), ...appEntries(hooks)]
+    // A held session's relay form: the same three lines with the tool server
+    // as the helper's relay, one from a made-up account folder with a space,
+    // an accent and an apostrophe (a multi-line TOML literal carries it).
+    const sid = 'ag0123456789abcdef0123456789abcd'
+    const posixRelay = { helperPath: '/home/u/.ai-code-conductor/helper/0.1.0-0123456789ab/aicc-helper', store: '/home/u/.ai-code-conductor/helper/store', sid }
+    const winRelay = { helperPath: 'C:\\aicc\\helper\\0.1.0-0123456789ab\\aicc-helper.exe', store: 'C:\\aicc\\helper\\store', sid }
+    const oddRelay = { helperPath: `${ODD_HOME}\\AppData\\Local\\aicc\\helper\\aicc-helper.exe`, store: `${ODD_HOME}\\AppData\\Local\\aicc\\store`, sid }
+    const r1 = codexHeldToolLaunch(SID, { file: direct.cmd, args: direct.args, env: direct.env }, posixRelay, 'linux') as { args: string[] }
+    const r2 = codexHeldToolLaunch(SID, { file: viaCmd.cmd, args: viaCmd.commandLine!, env: viaCmd.env }, winRelay, 'win32') as { args: string }
+    const r3 = codexHeldToolLaunch(SID, { file: winDirect.cmd, args: winDirect.args, env: winDirect.env }, oddRelay, 'win32') as { args: string[] }
+    expect(r3.args).toContain(`mcp_servers.conductor.command='''${oddRelay.helperPath}'''`)
+    const relay = [...appEntries(r1.args, USER_WORDS), ...appEntries(cmdLineWords(r2.args), USER_WORDS), ...appEntries(r3.args, USER_WORDS)]
+    // A session on another machine: a Linux one, and a Windows one whose
+    // account folder has a space, an accent and an apostrophe.
+    const remoteOpts = (co: CodexOptions) => ({ codexOptions: co, reconnect: false, cwd: '/home/dev/proj', settings: null, tools: true })
+    const linuxHelper = { helperPath: '/home/dev/.aicc/0123456789abcdef0123456789abcdef/helper/0.1.0-0123456789ab/aicc-helper', store: '/home/dev/.aicc/0123456789abcdef0123456789abcdef/store', sid, folder: `/home/dev/.aicc/0123456789abcdef0123456789abcdef/sessions/${sid}` }
+    const winHelper = { helperPath: `${ODD_HOME}\\.aicc\\0123456789abcdef0123456789abcdef\\helper\\0.1.0-0123456789ab\\aicc-helper.exe`, store: `${ODD_HOME}\\.aicc\\0123456789abcdef0123456789abcdef\\store`, sid, folder: `${ODD_HOME}\\.aicc\\0123456789abcdef0123456789abcdef\\sessions\\${sid}` }
+    const remote = [
+      ...appEntries(codexRemoteArgs(remoteOpts({ model: 'gpt-5.5', reasoningEffort: 'high', permissionsPreset: 'unrestricted', extraArgs: USER_ARGS }), linuxHelper, { codex: { path: '/home/dev/.local/bin/codex', version: CODEX_MAX_TESTED_VERSION } }), USER_WORDS),
+      ...appEntries(codexRemoteArgs(remoteOpts({ ...EFFORT, extraArgs: USER_ARGS }), winHelper, { flavour: 'windows', codex: { path: `${ODD_HOME}\\AppData\\Roaming\\npm\\codex.cmd`, version: CODEX_MAX_TESTED_VERSION } }), USER_WORDS),
+    ]
+    // A review here and on another machine; the analysis and Insights runs;
+    // an agent run; the two MXC checks; and the deny profile no launch gives.
+    const asList = (c: { args: string[] } | { refused: string }): string[] => {
+      expect('args' in c, JSON.stringify(c)).toBe(true)
+      return (c as { args: string[] }).args
+    }
+    const review = [
+      ...appEntries(codexReviewArgs({ model: 'gpt-5.5', effort: 'high' }) as string[]),
+      ...appEntries(asList(codexReviewCommandLine(WIN_EXE, {}, 'win32', SHELL_ENV))),
+      ...appEntries(codexRemoteReview.args({ effort: 'low' }, { flavour: 'windows' }) as string[]),
+    ]
+    const analysis = [
+      ...appEntries(asList(codexCommandLine(WIN_EXE, 'analysis', 'win32', SHELL_ENV))),
+      ...appEntries(asList(codexCommandLine('/opt/codex/bin/codex', 'insights', 'linux', {}))),
+    ]
+    const agent = appEntries(codexAgentArgs({ model: 'gpt-5.5', effort: 'high', sandbox: 'workspace-write', windowsSandbox: 'mxc' }) as string[])
+    const probe = [
+      ...appEntries(asList(codexCommandLine(WIN_EXE, 'sandbox-mxc', 'win32', SHELL_ENV))),
+      ...appEntries(asList(codexCommandLine(WIN_EXE, 'sandbox-mxc-deny', 'win32', SHELL_ENV))),
+    ]
+    // The CLI's other runs carry no -c at all.
+    for (const op of ['version', 'status', 'logout', 'login-browser', 'login-device', 'login-api-key', 'app-server', 'models'] as const) {
+      expect(appEntries(asList(codexCommandLine(WIN_EXE, op, 'win32', SHELL_ENV))), op).toEqual([])
+    }
+    const denyProfile = appEntries(codexDenyProfileArgs({ name: 'aicc_0123abcd', extends: ':workspace', entries: [{ path: '~/.claude', access: 'deny' }, { path: '~/.claude/projects', access: 'read' }] }))
+    // The line a holder runs for a session here is the builder's own.
+    return { session, helper: [...session], remote, relay, review, analysis, agent, probe, 'deny-profile': denyProfile }
+  } finally {
+    delete (globalThis as { __dasPort?: number }).__dasPort
+  }
+}
+
+describe('the scan: every launch kind\'s -c entries against the closed list the read leaves', () => {
+  let kinds: Record<string, string[]> = {}
+  beforeAll(() => { kinds = launchKindEntries() })
+
+  it('scans every launch kind the read names, and only those', () => {
+    expect(Object.keys(kinds).sort()).toEqual(Object.keys(ROUTES.launchKinds).sort())
+  })
+
+  it('every -c entry the app puts on any line is a key on the closed list', () => {
+    for (const [kind, entries] of Object.entries(kinds)) {
+      expect(entries.length, `${kind}: no -c entry scanned`).toBeGreaterThan(0)
+      for (const e of entries) {
+        const key = e.slice(0, e.indexOf('='))
+        expect(CLOSED.some((k) => keyMatches(k.key, key)), `${kind}: -c ${key} is not on the closed list`).toBe(true)
+      }
+    }
+  })
+
+  it('each closed-list key is on exactly the launch kinds the read\'s matrix names (no stale row, no key gained or lost)', () => {
+    for (const k of CLOSED) {
+      const on = Object.entries(kinds).filter(([, entries]) => entries.some((e) => keyMatches(k.key, e.slice(0, e.indexOf('='))))).map(([kind]) => kind)
+      expect(on.sort(), k.key).toEqual([...k.emittedBy].sort())
+    }
+  })
+
+  it('a session line keeps Codex embedded and quiet: the daemon key, once, last of the app\'s entries, wherever the app has a key of its own', () => {
+    for (const kind of ['remote', 'relay'] as const) {
+      expect(kinds[kind].filter((e) => e === CODEX_DAEMON_AUTO_START_OFF).length, kind).toBeGreaterThan(0)
+    }
+    const line = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: { ...EFFORT, extraArgs: USER_ARGS } }).args
+    const entries = appEntries(line, USER_WORDS)
+    expect(entries[entries.length - 1]).toBe(CODEX_DAEMON_AUTO_START_OFF)
+    expect(entries.filter((e) => e === CODEX_DAEMON_AUTO_START_OFF)).toHaveLength(1)
+  })
+
+  it('the deny profile carries every entry it is given, as one inline table of literal strings, and refuses a path no literal string holds', () => {
+    const spaced = 'C:/Users/Zo\u00eb Lee/.ssh'
+    expect(codexDenyProfileArgs({ name: 'aicc_0123abcd', extends: ':read-only', entries: [{ path: '~/.claude', access: 'deny' }, { path: spaced, access: 'deny' }, { path: '~/.claude/projects', access: 'read' }] })).toEqual([
+      '-c', "default_permissions='aicc_0123abcd'",
+      '-c', "permissions.aicc_0123abcd.extends=':read-only'",
+      '-c', `permissions.aicc_0123abcd.filesystem={'~/.claude'='deny','${spaced}'='deny','~/.claude/projects'='read'}`,
+    ])
+    // An apostrophe in the folder: refused with its reason, never cut or quoted another way.
+    expect(() => codexDenyProfileArgs({ name: 'aicc_0123abcd', extends: ':workspace', entries: [{ path: `${ODD_HOME}\\.ssh`, access: 'deny' }] })).toThrow('a permission profile entry cannot be given safely')
+    expect(() => codexDenyProfileArgs({ name: 'aicc_0123abcd', extends: ':workspace', entries: [] })).toThrow('a permission profile entry cannot be given safely')
+    expect(() => codexDenyProfileArgs({ name: 'project', extends: ':workspace', entries: [{ path: '~/.claude', access: 'deny' }] })).toThrow('not a permission profile name this app makes')
+  })
+
+  it('names what is not its subject: the user\'s words, git\'s -c and the shell\'s -c', () => {
+    expect(ROUTES.notSubject.map((n) => n.what)).toEqual([
+      'a -c the user types into a config\'s extra arguments',
+      'git\'s -c in scripts/lib/codex-resume-picker-lib.js (GIT_WORKTREE_ARGS)',
+      'the shell\'s -c in src/main/providers/codex/process-env.ts',
+    ])
+    expect(fs.readFileSync(path.resolve(__dirname, '../../../../scripts/lib/codex-resume-picker-lib.js'), 'utf8')).toMatch(/GIT_WORKTREE_ARGS = Object\.freeze\(\['--no-pager', '-c', 'core\.fsmonitor=false'/)
+    expect(fs.readFileSync(path.resolve(__dirname, '../../../../src/main/providers/codex/process-env.ts'), 'utf8')).toMatch(/execFile\(shell, \['-l', '-c', /)
+  })
+
+  it('no new quoted \'-c\' or \'--config\' in the provider\'s source outside the files the list names (each at most as many as today)', () => {
+    // The files that build or read the app's -c entries, and the shell's -c
+    // (process-env.ts, not the scan's subject); counts only go down.
+    const ALLOWED: Record<string, number> = {
+      'agent-run.ts': 1, 'cli-runner.ts': 17, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
+      'process-env.ts': 1, 'session-flags.ts': 12, 'spawn.ts': 5,
+    }
+    const dir = path.resolve(__dirname, '../../../../src/main/providers/codex')
+    const found: Record<string, number> = {}
+    for (const name of fs.readdirSync(dir).filter((n) => n.endsWith('.ts'))) {
+      const n = (fs.readFileSync(path.join(dir, name), 'utf8').match(/'-c'|"-c"|'--config'|"--config"/g) ?? []).length
+      if (n > 0) found[name] = n
+    }
+    for (const [name, n] of Object.entries(found)) {
+      expect(name in ALLOWED, `${name}: a quoted -c or --config outside the files the list names`).toBe(true)
+      expect(n, `${name}: more quoted -c or --config than the list allows`).toBeLessThanOrEqual(ALLOWED[name])
+    }
+    for (const name of Object.keys(ALLOWED)) expect(found[name] ?? 0, `${name}: listed but has none (shrink the list)`).toBeGreaterThan(0)
   })
 })
