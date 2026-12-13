@@ -2,7 +2,7 @@
  * One function says what a session can do. The bar, the dialog, the Logs button
  * and the Settings page read it and nothing else -- so a Codex session is never
  * called "Claude" again, and an SSH session's partner shell is described where
- * it runs: since #86 (2.1.1) on the host, as the session is. Command buttons
+ * it runs: since 2.1.1 on the host, as the session is. Command buttons
  * v1 (ADR-040, PR 2): a machine is named by its given name, never its
  * address, and a partner button whose place is 'here' runs on this computer.
  */

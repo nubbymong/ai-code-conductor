@@ -219,7 +219,7 @@ export function chipTitle(cmd: CustomCommand, caps: SessionCapabilities, section
   const kindWord = kind === 'page' ? 'Page' : kind === 'shell' ? 'Command' : 'Prompt'
   const where = kind === 'page' ? (cmd.pageUrl ?? '') : tabPlaceWord(cmd, caps, kind)
   const parts = [`${cmd.label} — ${kindWord}`, where, cmd.scope === 'global' ? 'Global' : 'Session']
-  // #399: a broadcast press goes to every open session, or the ones picked.
+  // A broadcast press goes to every open session, or the ones picked.
   if (isBroadcastButton(cmd)) parts.push('Send to all')
   if (sectionName) parts.push(sectionName)
   if (cmd.kind !== 'page' && cmd.defaultArgs?.length) parts.push(cmd.defaultArgs.join(' '))

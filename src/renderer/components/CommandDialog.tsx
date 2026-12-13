@@ -372,7 +372,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const typedSecret = secretValue.trim().length > 0
   const secretReady = !secretOn || ((storedSecret || typedSecret) && !secretProblem && !placementProblem)
   const tokenMissing = secretOn && ![prompt, ...defaultArgs].some((t) => t.includes(COMMAND_SECRET_TOKEN))
-  // #399: "Send to every open session", for a simple Global prompt only. Its
+  // "Send to every open session", for a simple Global prompt only. Its
   // remembered Ctrl+click arguments are forgotten on a save with it on.
   const broadcastWhyNot = broadcastBlocker({ kind, target, scope, defaultArgs, hasSecretArg: secretOn || undefined })
   const broadcastOn = kind === 'prompt' && broadcast && broadcastWhyNot === null
@@ -417,7 +417,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
       // The REMEMBERED (Ctrl+click) arguments are typed too. Once a secret is
       // on, or a value was just moved to the keychain, they may hold that value
       // in plain text -- they are forgotten rather than re-typed. A button that
-      // goes to every open session has no arguments at all (#399 Q4).
+      // goes to every open session has no arguments at all.
       lastCustomArgs: secretOn || movedValue !== null || broadcastOn ? undefined : initial?.lastCustomArgs,
       hasSecretArg: secretOn ? true : undefined,
       webView: webViewEnabled ? { enabled: true, url: webViewUrl.trim() } : undefined,

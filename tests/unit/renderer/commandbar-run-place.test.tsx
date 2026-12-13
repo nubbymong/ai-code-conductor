@@ -6,7 +6,7 @@
  * A session on another machine has two partners: the machine's
  * (`<id>-partner`) and this computer's (`<id>-partner-here`). A button set to
  * This computer (place 'here') types into this computer's; any other into the
- * machine's, behind the gate that waits for the machine's shell (#86). On a
+ * machine's, behind the gate that waits for the machine's shell. On a
  * tab on this computer there is one partner, `<id>-partner`, and every button
  * types there. A partner that has never been opened is opened and brought into
  * view first; its line waits for its shell, so no keystroke is lost.

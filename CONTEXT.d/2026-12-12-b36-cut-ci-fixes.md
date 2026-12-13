@@ -55,3 +55,20 @@ the platform reading darwin first, as on the macOS runner.
 Red, then green, on a Windows PC: the new case, added before the fix, failed with the same message
 CI gave, `expected [ 'profile-a', 'profile-a' ] to include 'profile-b'`. With the fix the file
 passes 114 of 114, the new case included.
+
+### 3. Ticket numbers in this beta's new lines
+
+Every line this beta adds (all paths) was scanned for the private planning repository's name, for
+"planning #" and for a bare #NN or #NNN. Each number left on an added line was read with gh against
+this repository and kept only where the public item is the thing the line means: #781 (the vite 8
+Dependabot pull request), #174 (the httpsDownload size cap), #188 (the pull request that made the
+partner terminal permanent, and its adversarial review), #242 (persistent SSH sessions, whose
+review findings the SSH sentinel rows cite), #371 (the ADR-009 re-attack follow-ups, the secret
+token's placement among them), #379 (the probe and capture of GUI-subsystem tools), #386 (the
+command bar pull request and its ADR-009 pass). The watchdog lines naming #235 and #266 were
+already in beta, word for word.
+
+Reworded in plain words, because the public item of that number is something else: four numbers,
+on the lines about the SSH partner on its host, the Send to all option and a plain shell's hold on
+its account profile (19 lines in 15 files). Comments and two test titles only; no behaviour
+changes. The typecheck is clean, and the 128 test files that import or read a touched file pass.

@@ -3,7 +3,7 @@
  * The marks on the command row.
  *
  * harmonise-remote Phase 3 (owner, 2026-08-30) kept one machine badge, "this
- * PC" on the partner cluster; #86 (2.1.1) took it off every session type,
+ * PC" on the partner cluster; 2.1.1 took it off every session type,
  * since the partner of an SSH session runs on the host; 2.1.3-beta.31 took
  * the agent cluster's mark away.
  *
