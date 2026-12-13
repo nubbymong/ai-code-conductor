@@ -23,7 +23,7 @@ import * as path from 'path'
 import { ownerOnlyThroughHandle, sweepStaleFolders } from '../stale-folder-sweep'
 import { SentinelState } from './sentinel-state'
 import { makeObserver, type Observation } from './sentinel-observe'
-import { parseClaudeVersion, minVersionFindings, type ManifestEntry } from './sentinel-version'
+import { parseClaudeVersion, minVersionFindings, staleMinVersionFindingIds, type ManifestEntry } from './sentinel-version'
 import { fetchChangelog, sliceChangelog } from './sentinel-changelog'
 import { fetchCodexReleaseNotes } from './sentinel-codex-changelog'
 import { runAnalysis, CLAUDE_ANALYSIS_ENV, createClaudeRetryWatch, claudeAnalysisOutcome, claudeSettingsTransportEnv, type HeadlessRunner } from './sentinel-analysis'
@@ -33,7 +33,7 @@ import {
   modelCoverageFindings, modelCheckFailedFinding, EXPECTED_MODEL_SET, codexModelCoverageFindings, CODEX_EXPECTED_MODEL_SET, type CodexLiveModelList,
   registryCoveredModelFindingIds, staleModelFindingIds, staleCodexModelFindingIds, CODEX_MODEL_CHECK_FAILED_ID,
 } from './sentinel-models'
-import { codexVersionFindings, retiredCodexVersionFindingIds, type SupportedVersions } from './sentinel-codex'
+import { codexVersionFindings, retiredCodexVersionFindingIds, staleCodexVersionFindingIds, type SupportedVersions } from './sentinel-codex'
 import { fetchArticleModelIds } from './sentinel-model-article'
 import { getRegistry, getBundledRegistry, applyOverlayEntry, removeOverlayEntry, loadOverlay, setOverlay } from '../model-registry-service'
 import { readInstalledCodexModels } from '../installed-codex-models'
@@ -467,7 +467,14 @@ async function runCodexChecks(opts: { probe: boolean; fresh: boolean }): Promise
       } catch { /* the shipped list answers */ }
     }
     if (!installation) installation = codexInstallationNow(svc)
-    if (state) for (const f of codexVersionFindings(installation, await codexSupportedVersions(), Date.now())) state.upsertFinding(f)
+    if (state) {
+      for (const f of codexVersionFindings(installation, await codexSupportedVersions(), Date.now())) state.upsertFinding(f)
+      // 2.1.3-beta.37 (SENTVER): a too-old finding closes once its cause is
+      // gone, and a newer-than-tested one an earlier version stored (and the
+      // user unmuted since the start) closes here too. Open ones only.
+      const stored = state.snapshot().findings
+      state.retireOpen([...staleCodexVersionFindingIds(stored, installation), ...retiredCodexVersionFindingIds(stored)])
+    }
     runCodexModelCoverageCheck(live)
     const version = installation && installation.discoveryState === 'found' && typeof installation.version === 'string' ? installation.version : null
     if (!version) logInfo('[sentinel] the installed Codex could not be checked; skipping its update analysis (fail-open)')
@@ -1210,6 +1217,8 @@ async function claudeUpdateAtStart(): Promise<{ update: Update | null; run: { en
       return { update: null, run: begun }
     }
     for (const f of minVersionFindings(version, manifest)) state.upsertFinding(f)
+    // 2.1.3-beta.37 (SENTVER): a minimum finding closes once Claude Code is past it.
+    state.retireOpen(staleMinVersionFindingIds(state.snapshot().findings, version, manifest))
     const update = updateAtStart(state, 'claude', version)
     // 2.1.3-beta.36 (lane SVS): its record, unless its analysis follows.
     if (!update) await endCheck('claude', version, null, choiceAccount(choice))

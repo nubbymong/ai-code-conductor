@@ -14,7 +14,9 @@
 // (newer, or untested until its notes were analysed). Before, a newer Codex
 // was a warning of its own (`codex-version:too-new:<v>`) at every release;
 // retiredCodexVersionFindingIds names the ones an earlier version stored, for
-// the start to close. A CLI that was not found or whose version could not be
+// the start to close. The too-old finding closes by itself once its cause is
+// gone (staleCodexVersionFindingIds), as it is the one version finding left.
+// A CLI that was not found or whose version could not be
 // read is the Accounts row's business (it says so and offers Check again),
 // not a drift.
 import type { SentinelFinding } from '../../shared/sentinel-types'
@@ -71,4 +73,20 @@ const RETIRED_NEWER_ID = /^codex-version:too-new:/
  *  muted or dismissed one as the user left it. */
 export function retiredCodexVersionFindingIds(findings: readonly SentinelFinding[]): string[] {
   return findings.filter((f) => typeof f?.id === 'string' && RETIRED_NEWER_ID.test(f.id)).map((f) => f.id)
+}
+
+/** 2.1.3-beta.37 (SENTVER, review round): the too-old findings whose cause is
+ *  gone. The id names the version, so nothing replaced one once Codex was
+ *  updated, and it stayed as "1 breaking" until dismissed by hand. With the
+ *  version found and read: at or above the minimum (supported, or newer than
+ *  tested) every too-old finding goes; still too old, those that named
+ *  another version go and the one for this version stays. When nothing can
+ *  be told (not found, no readable version, an unknown reading) none goes.
+ *  The caller hands them to SentinelState.retireOpen, which drops the open
+ *  ones and keeps a muted or dismissed one as the user left it. */
+export function staleCodexVersionFindingIds(findings: readonly SentinelFinding[], facts: CodexVersionFacts | null | undefined): string[] {
+  if (!facts || facts.discoveryState !== 'found' || typeof facts.version !== 'string' || !VERSION_RE.test(facts.version)) return []
+  if (facts.compatibility !== 'too-old' && facts.compatibility !== 'supported' && facts.compatibility !== 'too-new') return []
+  const current = facts.compatibility === 'too-old' ? `codex-version:too-old:${facts.version}` : null
+  return findings.filter((f) => typeof f?.id === 'string' && f.id.startsWith('codex-version:too-old:') && f.id !== current).map((f) => f.id)
 }
