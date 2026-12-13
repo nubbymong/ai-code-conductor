@@ -682,3 +682,18 @@ describe('rows 7 and 10, different facts: a helper start\'s account, and the acc
     await settle()
   })
 })
+
+describe('row 8 reads the field: Tokenomics\' feed', () => {
+  it('main hands Tokenomics getClaudeProfileId as a launch\'s profile (index.ts, read as text), which answers the tab\'s account', () => {
+    const index = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'index.ts'), 'utf8')
+    expect(index).toContain('launchProfile: (sessionId) => getClaudeProfileId(sessionId),')
+    const id = fresh('row8')
+    const run = claudeOn(id, P1)
+    expect(getClaudeProfileId(id)).toBe(P1)
+    // As no writer of today would: the feed follows the field.
+    dir.setAccount(id, { provider: W.DEFAULT, id: P2 })
+    expect(getClaudeProfileId(id)).toBe(P2)
+    killPty(id)
+    exitOf(run)
+  })
+})
