@@ -218,29 +218,30 @@ The test files carry no security surface.
 
 ### Open
 
-- If it comes back, the evidence to take at the deadline, in `hold --detach`
-  (helper/src/main.rs:477 to :502, not a file of this lane), so that a next occurrence
-  becomes a cause (it needs its own scope and the owner's word):
-  1. one more read of the record AFTER the deadline, before the kill: a record that reads
-     back with the holder's process id means the holder was ready and the failure was the
-     waiting process's (state 4; item 2 says whether it was held);
-  2. the largest gap between two passes of the poll loop: a large gap means the waiting
-     process, or the machine, was held; no gap and no record points at the holder itself;
-  3. which of the other states it was in (no file, a file that did not read and why, a
-     failed wait);
-  4. the holder's creation time and CPU time (GetProcessTimes). On its own this cannot
-     tell a holder held alone from a runner paused as a whole (no CPU in both), which is
-     why item 2 is needed beside it: with no gap in item 2, no CPU in 15 s means the
-     holder was held outside its own code, much CPU means it was busy in it.
-- For the orchestrator, not this lane (a follow-up ticket; the app file
-  src/main/session-helper/manager.ts is not a file of this lane, and the defect was there
-  before it): on a failed
-  `hold --detach` the app keeps only the first line of the helper's standard error as the
-  reason (manager.ts:2258, `firstLine`). Inside a job that forbids leaving it, the helper
-  prints its job note BEFORE it waits (main.rs:458 to :460; only `hold --detach` prints
-  it, so the same `firstLine` at :2458 and :3544, which run `list`, is not hit by it), so
-  every failed start there reaches the user and the log as that note, not as
-  "did not write its record in 15 seconds" or "exited before it was ready (...)". The
-  red's own stderr has that shape. A recurrence would be reported with the wrong reason,
-  and the evidence above would be lost. The fix is to take the last non-empty line, or
-  skip the note, with a unit test whose standard error starts with the note.
+- The evidence round 1 asked for is now taken by the failure line (round 2, "How to read
+  the new failure line" above), so a next occurrence becomes a cause. Round 1's list, as
+  it stands:
+  1. one more read of the record AFTER the deadline, before the kill. A record that reads
+     back then means the holder wrote it by the deadline; the line says so in the words
+     "wrote its record, but the checks of the 15 second wait did not see it". Item 2 then
+     says whose failure it was: with a large longest gap, the waiting process was held
+     (state 4); with no gap (about 25 ms), the holder itself was about 15 s late;
+  2. the longest gap between two checks ("the longest gap between two checks was N ms"):
+     a large gap means the waiting process, or the machine, was held; no gap and no
+     record points at the holder itself;
+  3. which of the other states it was in: "no record file was there", "a record file was
+     there ... but did not read (why)", "another process's", or "a check of the holder's
+     process failed: why";
+  4. NOT taken: the holder's creation time and CPU time (GetProcessTimes). On its own this
+     cannot tell a holder held alone from a runner paused as a whole (no CPU in both),
+     which is why item 2 stands beside it: with no gap in item 2, no CPU in 15 s means the
+     holder was held outside its own code, much CPU means it was busy in it. It needs its
+     own scope and the owner's word.
+- Accepting a record that reads back only after the wait (a start that then succeeds) is
+  not done: it is a behaviour change, and the owner's word is needed. If the line shows
+  that case with a large gap, it is the case for asking.
+- The remote starts' outcome after a failed `hold --detach` (the Unix and Windows scripts
+  named in "What a user sees") was not traced here.
+- The ticket this lane routed in round 1 (the app keeping only the first line of standard
+  error) is done in round 2 and needs no follow-up for `hold --detach`; the `list` and
+  selftest reads of `firstLine` were not hit by it.
