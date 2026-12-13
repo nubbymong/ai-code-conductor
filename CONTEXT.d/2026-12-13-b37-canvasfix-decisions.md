@@ -96,14 +96,48 @@ One round, every finding fixed or answered:
   marker queue and in the typing chain, so it would be three components at once, on an
   ADR-009 path, for a notice that does no harm once the agent has checked the version.
 
+### Recheck round (independent recheck of the review round, 13 Dec)
+
+The lane first took the beta.37 aggregate tip (a merge, no conflict but the changelog, where
+both sides' lines were kept and CHANGELOG.md regenerated), so its CI no longer carries the
+base's WP1 gate red. Then the recheck's three findings:
+
+- MAJOR, a regression of the review round: the composer door's "not now" answers (busy,
+  question on screen) were held for the session's next Stop in every session, but a session
+  that has sent the app no turn event (its hooks not trusted for the account, or the Hooks
+  gateway off) gets no Stop, so nothing wrote the decision again while three texts said it
+  would. canvas-marker-delivery.ts now records which sessions the main agent's hook events have
+  been heard from (the subscribe callback; not on SessionEnd; cleared when the session ends or
+  restarts). Only such a session waits for the Stop. In any other the answer is told to its
+  canvas (whose words say to type it in), it is not written again (so a hand-typed copy is the
+  only one), and the record keeps it with a new reason, no-turn-events, whose words say nothing
+  sends it again (a failure, with Send again; canvas_inbox lists it). The no-turn-events strip
+  now says a review goes in only if the prompt is ready within two minutes; the known-issues
+  entry names the exception; the beta.37 changelog line is scoped to a session that sends turn
+  events, and a second line says what changed for one that sends none. Red first (6 tests red
+  on the merge tip); mutants, each red: the heard check dropped (6), the clear on a session's
+  end dropped (1), a subagent's event counted as heard (1).
+- MINOR, exactly once: a composer answer of not-drawn (its notice: send it or clear it in the
+  session) or too-tall (type it in yourself) was still written again at the next Stop, so a
+  user who followed the notice got the decision to the agent twice. Neither is written again
+  now (HANDED_TO_USER); the record keeps it with Send again. refused-text is still written
+  again: that write fails the same way every time. Red first (2 tests); mutants: write every
+  answer again (2 red), add refused-text to the set (1 red). One changelog line.
+- NIT: the queue header's two comments said a marker held past its bound is dropped and told
+  to its canvas; they now say it is told only to the record and waits.
+
 ### Open points
 
 - The trigger of the 6 Dec live report stays unknown; the record, canvas_inbox and the notices
   are what a user has if it recurs.
-- The other provider's composer answer not-drawn says the line may still be in the prompt (send
-  it or clear it in the session), and the marker is still written again at the next Stop: a
-  line the user sends by hand is typed a second time. Pre-existing, not part of this review
-  round; it needs the record told when the user sends it, or the retry skipped for that reason.
+- The heard record is per session and is cleared with the session's other marker stores
+  (forgetCanvasMarkers, pinned by a unit test). The teardown ledger (part 2) does not read it
+  yet: it reads the again and awaiting stores of the same module, and markerStoresForTest now
+  reports heard too, for a row there. A main-agent hook event other than SessionEnd that arrives
+  after a session's stores were cleared marks it heard again (one id, no marker).
+- A session whose hook events stop mid-run (the gateway turned off while it runs) still counts
+  as heard, so a "not now" answer there waits for a Stop that may not come; the record and
+  canvas_inbox keep it, and Send again remains.
 - A withdrawn approval's line (see the review round) is still shown on the tab as a decision the
   agent has not got until it is typed or pulled, and is typed later. Ending it in the record on
   a reopen is the follow-up, together with the queue and the typing chain.
@@ -119,4 +153,6 @@ canvas_version_verdict reopen, which now brings a completed canvas back from an 
 (owner-checked by session, refused for another session's canvas, and reached only on the
 user's word by the skill's rule; the owner argument is pinned by a test that goes red without
 it), and the writes of a decision line into the session's terminal, by the typing chain and by
-the composer door (this lane only removed a report from each). No attack pass was run now.
+the composer door (this lane only removed a report from each; the recheck round only narrowed
+when the composer door writes a line again: in a session heard from, and never a line its notice
+handed to the user). No attack pass was run now.
