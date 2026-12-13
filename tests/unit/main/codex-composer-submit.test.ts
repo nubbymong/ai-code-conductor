@@ -1303,6 +1303,44 @@ describe('CODEX177 round 4: a command that opens a picker, checked after its Ent
     expect(codexPickerShown([])).toBe(false)
   })
 
+  // The merge into beta.37 (the round 4 recheck, NIT): a list's hint row is
+  // its selected item's own when that item has a second action
+  // (ListSelectionView::active_footer_hint, list_selection_view.rs at
+  // rust-v0.177.1), and the model picker opens on the current model. Every
+  // model with one reasoning effort has one (model_popups.rs), worded by
+  // session_model_shortcut (session_model_selection.rs): "enter default",
+  // "s session", "esc back"; "enter apply" for an Ultra effort; "enter
+  // session" alone where a selection is for the session only.
+  const ONE_EFFORT_HINTS = [`enter default ${DOT} s session ${DOT} esc back`, `enter apply ${DOT} s session ${DOT} esc back`, `enter session ${DOT} esc back`]
+
+  it('codexPickerShown reads the hint rows the model picker draws for a model with one reasoning effort', () => {
+    const list = PICKER_ROWS.slice(0, -1)
+    const composer = [plain(`${P} Ask Codex to do anything`), plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)]
+    for (const hint of ONE_EFFORT_HINTS) {
+      expect(codexPickerShown([...list, plain(`  ${hint}`)]), hint).toBe(true)
+      // Quoted above a composer, or a row alone: no picker.
+      expect(codexPickerShown([plain(`  ${hint}`), ...composer]), hint).toBe(false)
+      expect(codexPickerShown([plain(`  ${hint}`)]), hint).toBe(false)
+      expect(codexPickerShown([...list, plain(hint)]), `${hint} at no indent`).toBe(false)
+    }
+    // Wordings the source does not draw, and keys the user rebound: no picker.
+    for (const hint of [`enter default ${DOT} esc back`, `enter apply ${DOT} esc back`, `enter select ${DOT} s session ${DOT} esc back`, `s session ${DOT} esc back`, `enter default, s session, esc back`, `enter choose ${DOT} esc back`]) {
+      expect(codexPickerShown([...list, plain(`  ${hint}`)]), hint).toBe(false)
+    }
+  })
+
+  it('a bare /model whose picker opens on a model with one reasoning effort is delivered at the first read that shows it', async () => {
+    for (const hint of ONE_EFFORT_HINTS) {
+      const s = sim({ pickerOnEnter: true })
+      const row = plain(`  ${hint}`)
+      const deps: ComposerSubmitDeps = { ...s.deps, readScreen: () => { const rows = s.deps.readScreen(); return rows === PICKER_ROWS ? [...rows.slice(0, -1), row] : rows } }
+      const r = await submitToCodexComposer('/model', deps, { readyWaitMs: 10_000, command: true })
+      expect(r, hint).toEqual({ delivered: true })
+      expect(s.writes.map((w) => w.data)).toEqual(['/model', ENTER])
+      expect(s.now - s.writes[1].at, hint).toBeLessThan(500)
+    }
+  })
+
   it('a bare /model whose picker opens is delivered at the first read that shows the picker, with no further key', async () => {
     const s = sim({ pickerOnEnter: true })
     const logs: string[] = []

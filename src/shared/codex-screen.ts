@@ -889,8 +889,16 @@ export function codexComposerDraft(lines: ScreenLine[] | null | undefined, model
  *  (codex-rs/tui/src/bottom_pane/popup_consts.rs, picker_hint_line_for_keymap,
  *  at rust-v0.177.1; as recorded under the 0.172.0 model picker, "Select Model
  *  and Effort", in helper/fixtures/screens/codex172-windows-system-ready.json),
- *  at the picker's own indent. */
-const PICKER_HINT_RE = new RegExp(`^ {1,4}enter select ${MIDDLE_DOT} esc back\\s*$`)
+ *  at the picker's own indent. The merge into beta.37 (the round 4 recheck):
+ *  a list draws its selected item's own hint when that item has a second
+ *  action (ListSelectionView::active_footer_hint, list_selection_view.rs at
+ *  rust-v0.177.1), and the model picker opens on the current model. Every
+ *  model with one reasoning effort has one (model_popups.rs), worded by
+ *  session_model_shortcut (session_model_selection.rs): "enter default",
+ *  "s session", "esc back"; "enter apply" in place of "enter default" for an
+ *  Ultra effort; "enter session", "esc back" where a selection is for the
+ *  session only. Each with the default keys; those four rows are read. */
+const PICKER_HINT_RE = new RegExp(`^ {1,4}enter (?:select|session|(?:default|apply) ${MIDDLE_DOT} s session) ${MIDDLE_DOT} esc back\\s*$`)
 
 /** CODEX177 (round 4): whether the screen shows one of Codex's selection
  *  lists in place of the composer (the model pill's bare `/model` opens one):
