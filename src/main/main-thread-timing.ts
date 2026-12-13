@@ -19,9 +19,27 @@
 // realpathSync.native). A module that took a function before the install ran
 // keeps the original, untimed: index.ts installs this as its first import.
 // Never installed in a unit test: a test hands its own stand-in objects.
+//
+// 2.1.3-beta.37 (crash recovery phase 1, a hang writes its own record): the
+// same wrappers also keep the hang label (main-thread-ops.ts) the freeze
+// watchdog's worker reads while main is held. Before an outermost sync file
+// call runs, its name, the file's base name and its drive go in; they come
+// out once it returns or throws. A call on a file descriptor (readSync,
+// writeSync, fsyncSync, fdatasyncSync, fstatSync, ftruncateSync, closeSync)
+// names the file its openSync opened (a map of at most FD_NAMES_MAX, dropped
+// at closeSync), so a hang inside fsyncSync, the likeliest call on a stuck
+// drive, still names its file and drive; the slow-call label reads the same
+// names. A program start or run hands timedStart the drive of the program's
+// own path when it is a full path, else of its working folder, else of its
+// first full-path argument: a drive, never a folder. On a beta each outermost
+// call is also counted (sync-call-counts.ts) from the two clock reads the
+// timing already makes. Electron's dialog.showErrorBox is wrapped by the same
+// rule (installUserWaitFlag): while it waits on the user the hang label says
+// so, and that wait is no hang and no freeze.
 import { promisify } from 'node:util'
 import { logInfo } from './debug-logger'
-import { mainThreadClock, noteFinishedOp, programBaseName, SLOW_START_MS, timedStart } from './main-thread-ops'
+import { baseNameOf, clearHangCall, driveOf, isFullPath, mainThreadClock, noteFinishedOp, noteMainThreadOp, programBaseName, setHangCall, setUserWaitFlag, SLOW_START_MS, timedStart } from './main-thread-ops'
+import { noteSyncCall, syncCountsOn } from './sync-call-counts'
 
 /** A sync file call that held the thread this long is an operation. */
 export const FS_SLOW_MS = 50
@@ -37,14 +55,24 @@ const RUNS = ['spawnSync', 'execSync', 'execFileSync'] as const
 /** The ones whose first argument is a shell command line. */
 const SHELL_LINE = new Set<string>(['exec', 'execSync'])
 
-/** The synchronous file calls timed. */
-const FS_SYNC = [
+/** The synchronous file calls timed (the hang label names a call by its
+ *  place in this list; the watchdog hands the list to its worker). */
+export const FS_SYNC = [
   'accessSync', 'appendFileSync', 'chmodSync', 'closeSync', 'copyFileSync', 'cpSync', 'existsSync',
   'fdatasyncSync', 'fstatSync', 'fsyncSync', 'ftruncateSync', 'lstatSync', 'mkdirSync', 'mkdtempSync',
   'openSync', 'opendirSync', 'readdirSync', 'readFileSync', 'readlinkSync', 'readSync', 'realpathSync',
   'renameSync', 'rmdirSync', 'rmSync', 'statSync', 'symlinkSync', 'truncateSync', 'unlinkSync',
   'utimesSync', 'writeFileSync', 'writeSync',
 ] as const
+
+/** The calls whose first argument is a file descriptor. */
+const FD_CALLS = new Set<string>(['readSync', 'writeSync', 'fsyncSync', 'fdatasyncSync', 'fstatSync', 'ftruncateSync', 'closeSync'])
+/** The same, by a call's place in FS_SYNC (a read of an array, not a hash, on every call). */
+const IS_FD: readonly boolean[] = FS_SYNC.map((c) => FD_CALLS.has(c))
+const OPEN_AT = FS_SYNC.indexOf('openSync')
+const CLOSE_AT = FS_SYNC.indexOf('closeSync')
+/** Descriptors named at most. */
+export const FD_NAMES_MAX = 256
 
 const WRAPPED = Symbol.for('ccc.mainThreadTiming.wrapped')
 
@@ -96,18 +124,37 @@ function programOf(call: string, args: unknown[]): string {
   return typeof first === 'string' ? first : String(first ?? '')
 }
 
+/** The platform the drive rule reads paths by (a test hands another). */
+let platform: string = process.platform
+
+/** The drive a program start or run works on: the program's own path when it
+ *  is a full path, else its working folder, else its first full-path
+ *  argument; '' when none says. A drive only, never a folder. */
+export function runDriveOf(call: string, args: unknown[], plat: string = platform): string {
+  const program = programOf(call, args)
+  if (isFullPath(program, plat)) return driveOf(program, plat)
+  const opts = Array.isArray(args[1]) ? args[2] : args[1]
+  const cwd = opts && typeof opts === 'object' ? (opts as { cwd?: unknown }).cwd : undefined
+  if (typeof cwd === 'string' && cwd) return driveOf(cwd, plat)
+  if (cwd instanceof URL) return driveOf(cwd.pathname, plat)
+  if (Array.isArray(args[1])) {
+    for (const a of args[1] as unknown[]) if (typeof a === 'string' && isFullPath(a, plat)) return driveOf(a, plat)
+  }
+  return ''
+}
+
 function timeChildProcess(cp: Target): void {
   for (const call of [...STARTS, ...RUNS]) {
     const how = (RUNS as readonly string[]).includes(call) ? 'run' : 'start'
     replace(cp, call, (original) => function (this: unknown, ...args: unknown[]) {
-      return timedStart(programOf(call, args), () => original.apply(this, args), how)
+      return timedStart(programOf(call, args), () => original.apply(this, args), how, runDriveOf(call, args))
     }, (original, wrapped) => {
       const custom = (original as unknown as Record<symbol, unknown>)[promisify.custom]
       if (typeof custom !== 'function') return
       // util.promisify(execFile) resolves {stdout, stderr} through this:
       // timed the same way, its own properties kept.
       const timedCustom = function (this: unknown, ...args: unknown[]) {
-        return timedStart(programOf(call, args), () => (custom as AnyFn).apply(this, args), how)
+        return timedStart(programOf(call, args), () => (custom as AnyFn).apply(this, args), how, runDriveOf(call, args))
       }
       keepProps(custom as AnyFn, timedCustom)
       Object.defineProperty(wrapped, promisify.custom, { value: timedCustom, configurable: true })
@@ -115,12 +162,39 @@ function timeChildProcess(cp: Target): void {
   }
 }
 
-/** A file call's label: the call, and the file's base name when it names one. */
+/** A path argument as text: a string, a file URL's path, a Buffer's text;
+ *  null for anything else. */
+function pathText(first: unknown): string | null {
+  if (typeof first === 'string') return first
+  if (first instanceof URL) return first.pathname
+  if (Buffer.isBuffer(first)) return first.toString('utf8')
+  return null
+}
+
+/** Each open descriptor's file (base name) and drive, from its openSync.
+ *  Dropped at closeSync. A descriptor closed by an async fs.close and its
+ *  number reused by an async fs.open keeps the old names until its next
+ *  openSync or closeSync here: only a label (what a hang names) can be wrong
+ *  by that, never what a call answers. */
+const fdNames = new Map<number, { file: string; drive: string }>()
+
+function rememberFd(fd: number, file: string, drive: string): void {
+  fdNames.delete(fd)
+  if (fdNames.size >= FD_NAMES_MAX) {
+    const oldest = fdNames.keys().next()
+    if (!oldest.done) fdNames.delete(oldest.value)
+  }
+  fdNames.set(fd, { file, drive })
+}
+
+/** A file call's label: the call, and the file's base name when it names one
+ *  (for a call on a descriptor, the file its openSync opened). */
 function fsLabel(call: string, first: unknown): string {
-  let p: string | null = null
-  if (typeof first === 'string') p = first
-  else if (first instanceof URL) p = first.pathname
-  else if (Buffer.isBuffer(first)) p = first.toString('utf8')
+  if (FD_CALLS.has(call)) {
+    const n = typeof first === 'number' ? fdNames.get(first) : undefined
+    return n && n.file ? `${call} of ${programBaseName(n.file)}` : call
+  }
+  const p = pathText(first)
   return p ? `${call} of ${programBaseName(p)}` : call
 }
 
@@ -136,18 +210,108 @@ function noteSlow(kind: string, label: string, t0: number, t1: number, bound: nu
   try { logInfo(`[${kind}] ${label} held the main thread ${Math.round(ms)} ms`) } catch { /* logging never breaks a call */ } finally { logging = false }
 }
 
-function timeFs(fs: Target): void {
-  for (const call of FS_SYNC) {
-    replace(fs, call, (original) => function (this: unknown, ...args: unknown[]) {
-      const t0 = mainThreadClock()
-      try {
-        return original.apply(this, args)
-      } finally {
-        const t1 = mainThreadClock()
-        if (t1 - t0 >= FS_SLOW_MS) noteSlow('fs', fsLabel(call, args[0]), t0, t1, FS_SLOW_MS)
-      }
-    })
+/** How deep in timed file calls the thread is: a call a call makes (Node's
+ *  readFileSync opens, reads and closes through the module object) keeps the
+ *  outer one's label and is not counted again. */
+let fsDepth = 0
+
+/** One timed sync file call: `original` applied to `self` and `args`. The
+ *  label is written before it and cleared after it, the call counted (betas),
+ *  the descriptor map kept, and a slow call noted, as ever. On the hot path
+ *  of every build: no object, closure or key string is made per call; the
+ *  names are two locals, a drive letter is a table read. */
+function runTimedFs(index: number, call: string, original: AnyFn, self: unknown, args: unknown[]): unknown {
+  const outer = fsDepth === 0
+  const isOpen = index === OPEN_AT
+  let file = ''
+  let drive = ''
+  if (outer || isOpen) {
+    const first = args[0]
+    if (IS_FD[index]) {
+      const n = typeof first === 'number' ? fdNames.get(first) : undefined
+      if (n) { file = n.file; drive = n.drive }
+    } else {
+      const p = pathText(first)
+      if (p !== null) { file = baseNameOf(p); drive = driveOf(p, platform) }
+    }
+    if (outer) setHangCall(index, file, drive)
   }
+  fsDepth++
+  const t0 = mainThreadClock()
+  let answer: unknown
+  try {
+    answer = original.apply(self, args)
+    return answer
+  } finally {
+    fsDepth--
+    const t1 = mainThreadClock()
+    if (outer) {
+      clearHangCall()
+      if (syncCountsOn()) noteSyncCall(call, file, drive, t1 - t0)
+    }
+    if (isOpen && typeof answer === 'number') rememberFd(answer, file, drive)
+    else if (index === CLOSE_AT && typeof args[0] === 'number') fdNames.delete(args[0])
+    if (t1 - t0 >= FS_SLOW_MS) noteSlow('fs', fsLabel(call, args[0]), t0, t1, FS_SLOW_MS)
+  }
+}
+
+function timeFs(fs: Target): void {
+  FS_SYNC.forEach((call, index) => {
+    replace(fs, call, (original) => function (this: unknown, ...args: unknown[]) {
+      return runTimedFs(index, call, original, this, args)
+    })
+  })
+}
+
+/** Test-only (the e2e hold, index.ts, under CCC_E2E_WATCHDOG=1 only): hold
+ *  the main thread `ms` inside the file wrapper's own label path, as a
+ *  readFileSync of `file` that does not return would, inside one operation. */
+export function holdMainThreadForTest(ms: number, file: string): void {
+  const wait = Math.max(0, Math.min(Number(ms) || 0, 600_000))
+  const end = noteMainThreadOp('test hold')
+  try {
+    runTimedFs(FS_SYNC.indexOf('readFileSync'), 'readFileSync', (() => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait)
+    }) as AnyFn, null, [String(file ?? '')])
+  } finally {
+    end()
+  }
+}
+
+/** Whether the last installUserWaitFlag took (reportUserWaitFlag says it). */
+let userWaitWrapped = false
+
+/** Wrap Electron's dialog.showErrorBox (index.ts's error paths, the
+ *  updater's refusals) by the same rule as every call here: same arguments,
+ *  same answer, it blocks exactly as before, and while it waits on the user
+ *  the hang label says so. True when the wrap is in place. */
+export function installUserWaitFlag(dialog: object | null | undefined): boolean {
+  userWaitWrapped = false
+  if (!dialog) return false
+  replace(dialog as Target, 'showErrorBox', (original) => function (this: unknown, ...args: unknown[]) {
+    setUserWaitFlag(true)
+    try {
+      return original.apply(this, args)
+    } finally {
+      setUserWaitFlag(false)
+    }
+  })
+  const now = (dialog as Target).showErrorBox
+  userWaitWrapped = typeof now === 'function' && (now as unknown as Record<symbol, unknown>)[WRAPPED] === true
+  return userWaitWrapped
+}
+
+/** One line to `log` when the error box was not wrapped (a read-only or
+ *  accessor export): then an error box left open is still recorded as a
+ *  freeze, and the hang record and the next start's notice would call it a
+ *  hang. Called once the log is ready (index.ts's start block), never at the
+ *  install itself, which runs before the data folder is known. True when the
+ *  wrap is in place. */
+export function reportUserWaitFlag(log: (message: string) => void): boolean {
+  if (!userWaitWrapped) {
+    try { log('[freeze] the error box could not be wrapped: a wait on the user is recorded as a freeze') } catch { /* the line never stops the start */ }
+  }
+  return userWaitWrapped
 }
 
 const kb = (chars: number) => `${Math.round(chars / 1024)} KB`
@@ -184,10 +348,21 @@ export interface TimingTargets {
   childProcess?: object
   fs?: object
   json?: JSON
+  /** The platform the drive rule reads paths by (a test's; else this one). */
+  platform?: string
 }
 
 export function installMainThreadTiming(targets: TimingTargets): void {
+  if (targets.platform) platform = targets.platform
   if (targets.childProcess) timeChildProcess(targets.childProcess as Target)
   if (targets.fs) timeFs(targets.fs as Target)
   if (targets.json) timeJson(targets.json)
+}
+
+/** Test-only: forget the descriptors and the platform a test handed in. */
+export function _resetMainThreadTimingForTest(): void {
+  userWaitWrapped = false
+  fdNames.clear()
+  fsDepth = 0
+  platform = process.platform
 }

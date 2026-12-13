@@ -27,14 +27,27 @@
 // labels (a channel name, a program's or a file's base name), frame names
 // with their script's base name, figures, and the app's version.
 //
-// Today's freezes are kept in memory (the file's tail is read back at start)
-// for the Services panel and the "Froze N s" toast on betas
-// (DiagnosticsSnapshot.freezes); a stable build records and shows nothing.
+// Every build writes the record: a stable build appends each line too
+// (finish appends always). Today's freezes are kept in memory (the file's
+// tail is read back at start) only on betas, for the Services panel and the
+// "Froze N s" toast (DiagnosticsSnapshot.freezes): a stable build lists and
+// toasts none.
+//
+// 2.1.3-beta.37 (crash recovery phase 1): this record is written once the
+// loop runs again, so a hang ended from Task Manager leaves none of it; the
+// freeze watchdog's worker now writes its own 'hang' lines (v 2) while main
+// is held, and this line (kind 'main', as before) closes the stall. While
+// that worker runs, every line here goes to it (deps.appendLine), so one
+// thread writes and rotates freezes.jsonl; without it (a test run, a worker
+// that did not start) this writes as before. A stall that spanned a wait on
+// the user (an error box: main-thread-ops.ts userWaitedDuring) is the
+// user's, not a freeze: not recorded, as a sleep of the PC is not. Lines
+// whose v is not 1 (the worker's) are skipped when read back.
 import * as path from 'node:path'
 import { promises as fsp } from 'node:fs'
 import type { FreezeEntry } from '../shared/service-health'
 import { onStall, type StallSeen } from './jank-detector'
-import type { StallOp } from './main-thread-ops'
+import { userWaitedDuring, type StallOp } from './main-thread-ops'
 import type { StackCapture, WatchdogState } from './freeze-watchdog'
 import { onWindowAnsweredAgain, type RendererLongTasks } from './window-watch'
 import type { PoolWatchReading } from './poolwatch-read'
@@ -111,6 +124,9 @@ export interface FreezeRecordDeps {
   /** A new freeze (betas: its entry is in freezesToday() now). */
   onRecord?: (entry: FreezeEntry, record: FreezeRecord) => void
   log?: (m: string) => void
+  /** The freeze watchdog's writer (freeze-watchdog.ts appendLine): true when
+   *  it took the line; false (or absent) and this writes it itself. */
+  appendLine?: (file: 'freezes.jsonl', line: string) => boolean
   wallNow?: () => number
   collectWaitMs?: number
   maxBytes?: number
@@ -247,6 +263,8 @@ async function rotate(file: string): Promise<void> {
 function append(line: string): Promise<void> {
   const d = deps
   if (!d) return Promise.resolve()
+  // While the watchdog runs, its worker writes the line: one writer per file.
+  if (d.appendLine && safe(() => d.appendLine!(FREEZES_FILE, line), false)) return Promise.resolve()
   const run = async () => {
     const fs = fsOf()
     const dir = d.logDir()
@@ -324,6 +342,10 @@ export function recordStall(s: StallSeen): void {
   later(async (quick) => {
     if (sleptDuring(fromMs, toMs)) {
       d.log?.(`[freeze] a stall of ${secondsText(s.gapMs)} spanned a sleep of the PC: not a freeze, not recorded`)
+      return
+    }
+    if (safe(() => userWaitedDuring(fromMs, toMs), false)) {
+      d.log?.(`[freeze] a stall of ${secondsText(s.gapMs)} was a wait on the user (an error box): not a freeze, not recorded`)
       return
     }
     const windowNow = safe(() => d.windowState(fromMs, toMs), { unresponsive: false, unresponsiveMs: 0 })

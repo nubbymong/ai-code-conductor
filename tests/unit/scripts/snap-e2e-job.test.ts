@@ -262,6 +262,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const cloudAgents = slots('tests/e2e/cloud-agents.spec.ts')
     expect({ hooks: cloudAgents.hooks, tests: cloudAgents.tests, own: cloudAgents.own }, 'the Cloud Agents spec: two hooks and three tests, all at the config\'s timeout').toEqual({ hooks: 2, tests: 3, own: [] })
     expect(cloudAgents.ms / MIN).toBe(2.5)
+    // 2.1.3-beta.37, crash recovery phase 1: the hang record check, its start
+    // hook and five tests with bounds of their own; its close hook takes the
+    // config's.
+    const hangRecord = slots('tests/e2e/hang-record.spec.ts')
+    expect({ hooks: hangRecord.hooks, tests: hangRecord.tests, own: hangRecord.own }, 'the hang record spec: its start hook, then its five tests, each with a bound of its own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 5, own: [150_000, 60_000, 180_000, 300_000, 120_000, 180_000] })
+    expect(hangRecord.ms / MIN).toBe(17)
 
     // Part three (the paste part) is read from snap-windows.spec.ts: its
     // constants, and the expressions that use them, which must still be there.
@@ -291,12 +297,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 1_920_000])
 
     const build = 45 * MIN
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms
-    expect(checks / MIN).toBe(43)
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + hangRecord.ms
+    expect(checks / MIN).toBe(60)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([88, 121, 120])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([105, 138, 137])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -417,7 +423,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the window motion spec', () =>
     expect(check.if).toBe('${{ !cancelled() }}')
     expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
-    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the Cloud Agents page check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the Cloud Agents page check', 'Run the hang record check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
     expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
@@ -473,7 +479,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the tab toast layout spec', ()
     expect(check.if).toBe('${{ !cancelled() }}')
     expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
-    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the Cloud Agents page check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the Cloud Agents page check', 'Run the hang record check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
     expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
@@ -527,7 +533,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the sidebar refresh spec', () 
     expect(check.if).toBe('${{ !cancelled() }}')
     expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
-    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the Cloud Agents page check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the Cloud Agents page check', 'Run the hang record check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
     expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
@@ -580,7 +586,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Services usage spec', () =
     expect(check.if).toBe('${{ !cancelled() }}')
     expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
-    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Cloud Agents page check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Cloud Agents page check', 'Run the hang record check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
     expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
@@ -633,7 +639,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Sentinel spec', () => {
     expect(check.if).toBe('${{ !cancelled() }}')
     expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
-    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Cloud Agents page check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Cloud Agents page check', 'Run the hang record check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
     expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
@@ -688,7 +694,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the command button spec', () =
     expect(check.if).toBe('${{ !cancelled() }}')
     expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
-    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the Cloud Agents page check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the Cloud Agents page check', 'Run the hang record check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
     expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
@@ -744,7 +750,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Cloud Agents page spec', (
     expect(check.if).toBe('${{ !cancelled() }}')
     expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
-    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the hang record check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
     expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
     expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
@@ -752,6 +758,68 @@ describe('ci.yml: the Snap e2e dispatch also runs the Cloud Agents page spec', (
 
   it('is named in the text of the dispatch input that starts it', () => {
     expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('the Cloud Agents page check')
+  })
+})
+
+// 2.1.3-beta.37, crash recovery phase 1 (a hang leaves its own record): the
+// same dispatch runs the hang record spec against the built app, last,
+// whatever the checks before it answered, with retries off, and fails on a
+// retried or flaky test as they do. The watchdog runs there because the spec
+// sets CCC_E2E_WATCHDOG=1 per launch, never the step for every spec.
+describe('ci.yml: the Snap e2e dispatch also runs the hang record spec', () => {
+  const HANG_SPEC = 'tests/e2e/hang-record.spec.ts'
+  const RUN = 'Run the hang record check'
+  const CHECK = 'Fail a hang record run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the Cloud Agents page check, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${HANG_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a Cloud Agents page run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('turns the watchdog on in the spec, per launch, and never in the step or the job', () => {
+    const run = step(RUN)
+    expect(Object.keys(run.env ?? {})).not.toContain('CCC_E2E_WATCHDOG')
+    expect(Object.keys((job as { env?: Record<string, unknown> }).env ?? {})).not.toContain('CCC_E2E_WATCHDOG')
+    for (const s of job.steps) expect(String(s.run ?? ''), String(s.name)).not.toContain('CCC_E2E_WATCHDOG')
+    expect(read(HANG_SPEC)).toContain("const GATE = { CCC_E2E_WATCHDOG: '1' }")
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes its readings and its shot there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.HANG_E2E_OUT ?? '')
+    expect(out, 'HANG_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const spec = read(HANG_SPEC)
+    expect(spec).toContain('process.env.HANG_E2E_OUT')
+    for (const file of ['hang-record-readings.json', 'hang-notice.png']) expect(spec, file).toContain(`'${file}'`)
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('hang record check')
   })
 })
 
@@ -764,7 +832,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the Cloud Agents page spec', (
 // test-results, and each run after it writes its own folder inside the
 // uploaded one.
 describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s files', () => {
-  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check']
+  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the hang record check']
   // The folder a run writes its Playwright files to: its --output, read
   // through the step's env (a shell line may not hold an expression), or the
   // default.
@@ -798,6 +866,7 @@ describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s
     expect(dirs).not.toContain(String(step(RUNS[5]).env?.SERVICES_E2E_OUT))
     expect(dirs).not.toContain(String(step(RUNS[6]).env?.SENTINEL_E2E_OUT))
     expect(dirs).not.toContain(String(step(RUNS[7]).env?.COMMAND_BUTTONS_E2E_OUT))
+    expect(dirs).not.toContain(String(step(RUNS[9]).env?.HANG_E2E_OUT))
     for (const a of dirs.slice(1)) for (const b of dirs.slice(1)) if (a !== b) expect(a.startsWith(`${b}/`), `${a} in ${b}`).toBe(false)
   })
 

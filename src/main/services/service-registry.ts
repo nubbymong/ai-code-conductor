@@ -24,6 +24,7 @@ import { createInitialHealth, SERVICE_ID, SERVICE_LABEL } from '../../shared/ser
 import type {
   DiagnosticsSnapshot,
   FreezeEntry,
+  HangNotice,
   PtyIntegritySnapshot,
   ServiceHealth,
   ServiceHost,
@@ -90,6 +91,9 @@ export interface ServiceRegistrySources {
   /** Today's freezes (2.1.3-beta.34 freeze tracking): betas only; a stable
    *  build gives none, and the snapshot then has no list. */
   freezes?: () => FreezeEntry[] | null
+  /** The last run's hang (2.1.3-beta.37, crash recovery phase 1): on every
+   *  build; null (or absent) when it left none. */
+  hang?: () => HangNotice | null
   /** Injectable clock for tests. */
   now?: () => number
 }
@@ -281,6 +285,9 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
       // Today's freezes: left out when there are none or they cannot be read.
       let freezes: FreezeEntry[] | null = null
       try { freezes = sources.freezes?.() ?? null } catch { freezes = null }
+      // The last run's hang: on a stable build too.
+      let hang: HangNotice | null = null
+      try { hang = sources.hang?.() ?? null } catch { hang = null }
       return {
         capturedAt,
         services: services.map((s) => ({ ...s, mainLoopStallsLastMin: mainStalls })),
@@ -288,6 +295,7 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
         ...(pty ? { pty: pty.snapshot } : {}),
         ...(watchdog ? { watchdog } : {}),
         ...(freezes && freezes.length > 0 ? { freezes } : {}),
+        ...(hang ? { hang } : {}),
       }
     },
 

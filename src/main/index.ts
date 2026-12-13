@@ -4,7 +4,7 @@ import './main-thread-timing-install'
 import { app, BrowserWindow, ipcMain, dialog, session, shell, powerMonitor } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
-import { mkdirSync, readFileSync, realpathSync } from 'fs'
+import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, SPLASH_MIN_MS, SPLASH_POST_READY_MS, splashShownAt } from './splash-window'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
@@ -129,8 +129,10 @@ import { startEffortTracker } from './effort-tracker'
 import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
-import { startFreezeWatchdog, stopFreezeWatchdog, takeStackCapture, watchdogState, isPrereleaseVersion } from './freeze-watchdog'
-import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks } from './window-watch'
+import { startFreezeWatchdog, stopFreezeWatchdog, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
+import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
+import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
+import { instanceRecordPath } from './session-helper/install'
 import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep } from './freeze-record'
 import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
@@ -1126,6 +1128,8 @@ if (!gotTheLock) {
       helper: () => sessionHelperServiceState(),
       // Today's freezes (2.1.3-beta.34): betas only (freeze-record.ts).
       freezes: () => freezesToday(),
+      // The last run's hang (2.1.3-beta.37): every build (freeze-watchdog.ts).
+      hang: () => lastHang(),
     })
     const pushDiagnostics = () => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, serviceRegistry.snapshot())
     const ptyMonitor = new PtyIntegrityMonitor({ emit: pushDiagnostics })
@@ -1339,9 +1343,47 @@ if (!gotTheLock) {
     // conversation it carried takes no copy at a later id).
     startLocalJournalCarries()
     startJankDetector()
-    // 2.1.3-beta.34 (freeze tracking): betas only, never in a test: a worker
-    // captures the main thread's stack once the loop has been held 2 s.
-    try { startFreezeWatchdog({ version: app.getVersion() }) } catch (err) { logWarn('[freeze] the stack watchdog did not start:', err) }
+    // 2.1.3-beta.34 (freeze tracking), 2.1.3-beta.37 (crash recovery phase 1):
+    // every build, never in a test (CCC_E2E_WATCHDOG=1 runs it in an e2e
+    // run): a worker writes the hang record while main is held, probes the
+    // drives of the folders below, keeps the heartbeat beside app-run.json
+    // and hands back the last run's (the next start's notice); on a beta it
+    // also captures the main thread's stack once the loop has been held 2 s.
+    try {
+      const heartbeatPath = (() => {
+        try { return instanceRecordPath(HEARTBEAT_FILE, { isPackaged: app.isPackaged, userData: () => app.getPath('userData') }) } catch { return null }
+      })()
+      const e2eHooks = e2eHooksOn(process.env, app.isPackaged)
+      // The error box's wrap (main-thread-timing-install.ts) took, or one line says it did not.
+      reportUserWaitFlag((m) => logInfo(m))
+      startFreezeWatchdog({
+        version: app.getVersion(),
+        logDir: getLogDir(),
+        heartbeatPath,
+        // Under the e2e gate alone, CCC_E2E_WATCH_ALSO names one more folder
+        // (the spec's idle reading with a second drive).
+        watched: [(() => { try { return getResourcesDirectory() } catch { return null } })(), homedir(), e2eHooks ? process.env.CCC_E2E_WATCH_ALSO ?? null : null],
+        onPrevious: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
+        log: (m) => logInfo(m),
+        testHooks: e2eHooks,
+        // The quit guard: a quit while an io worker is held in a call on a
+        // drive that does not answer would never end (measured in the built
+        // app), so at 'quit' the app ends its own process, after one line.
+        onQuit: (fn) => { app.once('quit', fn) },
+        quitLog: (m) => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } },
+      })
+      setWindowSpanListener((sinceMs) => noteWindowSpan(sinceMs))
+      // Test-only, under the e2e gate alone (CCC_E2E_WATCHDOG=1, an e2e data
+      // folder, an app that is not packaged): the hang record's spec reaches
+      // these through Playwright's app.evaluate. No IPC channel, nothing the
+      // preload or a page can reach; without the gate they do not exist.
+      if (e2eHooks) {
+        const g = globalThis as Record<string, unknown>
+        g.__cccHoldMainForTest = (ms: number, file: string) => holdMainThreadForTest(ms, file)
+        g.__cccHangStateForTest = () => hangStateForTest()
+        g.__cccStickDriveForTest = (file: string) => stickDriveForTest(file)
+      }
+    } catch (err) { logWarn('[freeze] the watchdog did not start:', err) }
     // One JSON line per freeze in freezes.jsonl beside app.log; today's are
     // listed in Services and toasted (5 s or more) on betas only.
     try {
@@ -1354,8 +1396,13 @@ if (!gotTheLock) {
         windowState: windowStateDuring,
         readLongTasks: (fromMs, toMs) => readRendererLongTasks(mainWindow?.webContents, fromMs, toMs),
         readPoolWatch: (fromMs, toMs) => readPoolWatch(fromMs, toMs),
-        onRecord: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
+        onRecord: () => {
+          try { pushDiagnostics() } catch { /* the next push carries it */ }
+          // The sync-call counts so far (betas): after each recorded stall.
+          try { flushSyncCounts() } catch { /* never stops the record */ }
+        },
         log: (m) => logInfo(m),
+        appendLine: (file, line) => appendLine(file, line),
       })
       // A sleep of the PC is no freeze: on Windows the clocks run on through
       // it, so a wake would look like one as long as the sleep.

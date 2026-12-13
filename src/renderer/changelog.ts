@@ -69,6 +69,8 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'A tab\'s header shows its groups in one order in every tab: the app\'s (the account and the Watchdog), the assistant\'s, where the session runs, then GitHub. A tab on this computer now has a Local group with This computer, as an SSH tab has its machine; it turns green with a link mark, Local-Persistent on its hover, while the session helper on this computer holds the session.' },
       { type: 'fix', description: 'In Settings, Font & Size, the size sliders (Size, each region\'s Size, the terminal\'s Font Size and Line Height) no longer jerk the window while you drag them. The value and the sample line follow the slider, and the new size is saved and applied once, when you let go; each arrow or Page key step takes effect at once.' },
       { type: 'improvement', description: 'Cloud agents is being replaced in 2.2 with new features. The Cloud Agents page now says so and nothing else, and no cloud agent starts. An agent that was running when you updated is not resumed. The agents you saved are kept as they are, for 2.2.' },
+      { type: 'feature', description: 'A freeze the app never comes back from now leaves its own record. A watcher of its own writes it down while it lasts, with the file and the drive the app was waiting on, and writes down a drive the app keeps its files on that stops answering. When the app had to be ended during a freeze, the next start says Not responding, for how long and from when, on the tab you are in, with Copy report. Stable builds do this too.' },
+      { type: 'fix', description: 'The time an error box waits for you is no longer recorded as a freeze.' },
     ],
   },
   {
