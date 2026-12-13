@@ -13,7 +13,9 @@
 //
 // WHAT FAILS: the key's text anywhere in code, or the constant that names it
 // (REMOTE_SESSIONS_SETTING) anywhere but its one declaration in
-// src/shared/remote-machines.ts.
+// src/shared/remote-machines.ts and the upgrade migration's reader of old data
+// (src/shared/upgrade/old-data.ts, 2.1.3-beta.38), which reads the value an
+// earlier beta saved for the log and the tables, and changes no route.
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
@@ -23,6 +25,8 @@ const KEY = 'remoteSessionsThroughHelper'
 const CONSTANT = 'REMOTE_SESSIONS_SETTING'
 const DECLARED_IN = 'src/shared/remote-machines.ts'
 const DECLARATION = `export const ${CONSTANT} = '${KEY}'`
+/** The one reader of the old value (for the log and the tables, never a route). */
+const OLD_DATA_READER = 'src/shared/upgrade/old-data.ts'
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -71,7 +75,7 @@ describe('no remote sessions switch', () => {
     for (const f of files) {
       const text = f.rel === DECLARED_IN ? f.text.replace(DECLARATION, '') : f.text
       if (text.includes(KEY)) reads.push(`${f.rel}: ${KEY}`)
-      if (new RegExp(`\\b${CONSTANT}\\b`).test(text)) reads.push(`${f.rel}: ${CONSTANT}`)
+      if (f.rel !== OLD_DATA_READER && new RegExp(`\\b${CONSTANT}\\b`).test(text)) reads.push(`${f.rel}: ${CONSTANT}`)
     }
     expect(reads).toEqual([])
   })
