@@ -11,6 +11,7 @@ import { isConfigLaunchBlocked } from './hooks/useLaunchConfig'
 import { isProviderId } from '../shared/providers/ids'
 import { compareVersions, releaseLine } from '../shared/version-order'
 import { tryGetRendererProvider } from './providers/core'
+import { handoverOutcomesFrom, type HandoverTab } from '../shared/update-handover'
 // Type-only: livenessStore imports persistSessionState from THIS module, so a
 // value import of either store here closes a renderer import cycle (benign
 // while nothing reads across it at module scope; a boot-time TDZ crash the day
@@ -462,6 +463,64 @@ export function tellMainTabsComingBack(offer: SessionState): void {
     window.electronAPI.pty?.tabsComingBack?.(offer.sessions.map((s) => s.id))
   } catch {
     /* each kept session keeps its time limit until the restore says so */
+  }
+}
+
+/**
+ * 2.1.3-beta.38 (crash recovery phase 3, "Sessions outlive the app"): how this
+ * start brings the saved set back. `offer` and `atOnce` are
+ * restoreOfferAtStart's. After a run that did not quit, main keeps each local
+ * agent session whose holder still runs for its tab, as after an update, and
+ * answers it `kept` (update:restoreOutcomes, asked for the local tabs alone, so
+ * no machine is reached): those tabs are `live`, restored at the resume
+ * prompt's turn with nothing asked, each on its own account (App's
+ * resumeLive, restoreSavedSessions' `afterUpdate`), and main is told now that
+ * they come back (tellMainTabsComingBack), before any page of the boot chain.
+ * The resume prompt then offers the rest (splitRestoreOffer). `live` is null
+ * when none is: a start after a normal quit has none kept (main answers
+ * nothing), so the prompt offers the whole set as before. After an update the
+ * user chose Save sessions for (`atOnce`) the whole set is restored at once as
+ * before, and nothing is asked here. Never throws: an answer that does not
+ * come or does not read keeps nothing live.
+ */
+export async function restorePlanAtStart(saved: SessionState, currentVersion: string): Promise<{ offer: SessionState; atOnce: boolean; live: ReadonlySet<string> | null }> {
+  const { offer, atOnce } = restoreOfferAtStart(saved, currentVersion)
+  if (atOnce) {
+    tellMainTabsComingBack(offer)
+    return { offer, atOnce, live: null }
+  }
+  const kept = await liveTabsAtStart(offer)
+  const live = offer.sessions.filter((s) => kept.has(s.id))
+  if (live.length === 0) return { offer, atOnce, live: null }
+  tellMainTabsComingBack({ ...offer, sessions: live })
+  return { offer, atOnce, live: new Set(live.map((s) => s.id)) }
+}
+
+/** 2.1.3-beta.38: the offer as the live tabs restored at once (`live`) and
+ *  the rest the resume prompt offers (`rest`; null: none left). */
+export interface RestoreParts {
+  live: SessionState
+  rest: SessionState | null
+}
+export function splitRestoreOffer(offer: SessionState, live: ReadonlySet<string>): RestoreParts {
+  const rest = offer.sessions.filter((s) => !live.has(s.id))
+  return { live: { ...offer, sessions: offer.sessions.filter((s) => live.has(s.id)) }, rest: rest.length > 0 ? { ...offer, sessions: rest } : null }
+}
+
+/** The saved local agent tabs main answers `kept` (restorePlanAtStart). Only
+ *  an agent session is kept after a crash, so a Terminal only tab, an Ask
+ *  Conductor tab and an SSH tab are not asked. */
+async function liveTabsAtStart(offer: SessionState): Promise<Set<string>> {
+  const tabs: HandoverTab[] = offer.sessions
+    .filter((s) => s.sessionType !== 'ssh' && s.shellOnly !== true && s.kind !== 'ask')
+    .map((s) => ({ id: s.id, where: 'local', terminal: false, ...(s.provider ? { provider: s.provider } : {}) }))
+  const ask = window.electronAPI?.update?.restoreOutcomes
+  if (tabs.length === 0 || typeof ask !== 'function') return new Set()
+  try {
+    const outcomes = handoverOutcomesFrom(await ask(tabs), new Set(tabs.map((t) => t.id)))
+    return new Set(outcomes.filter((o) => o.outcome === 'kept').map((o) => o.id))
+  } catch {
+    return new Set()
   }
 }
 
