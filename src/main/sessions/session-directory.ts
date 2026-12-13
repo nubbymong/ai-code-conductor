@@ -83,8 +83,9 @@
  * its route and its machine, placed on the run at its adoption. A start that
  * failed leaves none, and nothing in them is saved.
  *
- * Not here yet (each comes with its own step of the plan): what a run
- * acquired (S2.9's acquire sites fill the session's and the tab's scopes).
+ * What a tab holds of a feature's (S2.9) is not here: each feature says so
+ * where it takes it (release-table.ts hold), kept by the tab's id beside the
+ * records, and it never makes, keeps or changes a record.
  */
 import type { IPty } from 'node-pty'
 import type { BrowserWindow } from 'electron'
@@ -421,11 +422,10 @@ export interface SessionRecord {
    *  end: true at its exit, false at its grace, made at the kill (before it,
    *  the session's entry in pty-manager.ts's ending runs). Until it settles. */
   readonly awaitedEnd: AwaitedEnd | null
-  /** What the session holds until its end (the session-end rows let go of
-   *  it), and what the tab holds until its close (closeTab). Opened with a
-   *  run; nothing is held in them yet (S2.9's acquire sites add to them). */
+  /** The session's scope, opened with a run until the session's end: it
+   *  claims the session's keys (S2.6 H1) and tells which of the tab's
+   *  holdings (release-table.ts hold) the session's end will let go of. */
   readonly sessionScope: Scope | null
-  readonly tabScope: Scope | null
 }
 
 /** A record's fields, writable here, and the order its run and its pending
@@ -464,21 +464,20 @@ let underWay: { readonly id: string; readonly own: LaunchOwnFacts; readonly said
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, closed: false, transport: null }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, closed: false, transport: null }
     records.set(id, r)
   }
   return r
 }
 
 /** A record that holds nothing goes, so the directory keeps no more than the
- *  stores it replaces did (a scope that holds nothing keeps nothing), and a
- *  run of it that is still ending (plan 2.1). A run of it keeps pointing at
+ *  stores it replaces did (what a tab holds of a feature's never keeps it:
+ *  release-table.ts hold), and a run of it that is still ending (plan 2.1). A run of it keeps pointing at
  *  it, and is never current again (isCurrent). */
 function settle(r: Slots): void {
   if (r.live || r.starting || r.run || r.restartMark !== 0 || r.launchProvider || r.ending.size > 0 || r.awaitedEnd) return
   if (r.spawnPart || r.transport || (r.tab?.size ?? 0) > 0) return
   if (r.indexed || r.notIndexed || r.account) return
-  if ((r.sessionScope?.held().length ?? 0) > 0 || (r.tabScope?.held().length ?? 0) > 0) return
   if (records.get(r.id) === r) records.delete(r.id)
 }
 
@@ -722,27 +721,24 @@ export function settleRunEnded(run: Run, reported: boolean): void {
   settleEnded(reported)
 }
 
-/** The session's and the tab's scopes open with a spawn (pty-manager.ts,
- *  from its first lines, before it acquires anything, and again after the
- *  adoption; `create` is release-table.ts's createScope, which the directory
- *  does not import at run time). The session's claims its keys through this
+/** The session's scope opens with a spawn (pty-manager.ts, from its first
+ *  lines, before it acquires anything, and again after the adoption; `create`
+ *  is release-table.ts's createScope, which the directory does not import at
+ *  run time), and the tab is open again. It claims its keys through this
  *  record's key table (S2.6 H1). A scope still open is kept. */
-export function openScopes(id: string, create: (keys?: KeyClaims) => Scope): void {
+export function openScopes(id: string, create: (keys: KeyClaims, tabId: string) => Scope): void {
   const r = slots(id)
   r.closed = false
-  r.sessionScope ??= create({ claim: (key, release) => { r.keys.set(key, { seq: r.spawnSeq ?? r.run?.seq ?? (r.spawnSeq = ++r.seqs), release }) } })
-  r.tabScope ??= create()
+  r.sessionScope ??= create({ claim: (key, release) => { r.keys.set(key, { seq: r.spawnSeq ?? r.run?.seq ?? (r.spawnSeq = ++r.seqs), release }) } }, id)
 }
-/** The session's end lets go of what the session's scope holds; a new one
- *  opens with the next run. Its keys go from the table (their rows ran), bar a
- *  spawn's under way (S2.6 H1). */
+/** The session's end closes the session's scope; a new one opens with the
+ *  next run. Its keys go from the table (their rows ran), bar a spawn's under
+ *  way (S2.6 H1). */
 export function releaseSessionScope(id: string): void {
   const r = records.get(id)
-  const scope = r?.sessionScope
-  if (!r || !scope) return
+  if (!r?.sessionScope) return
   r.sessionScope = null
   for (const [key, held] of r.keys) if (held.seq !== r.spawnSeq) r.keys.delete(key)
-  scope.release()
   settle(r)
 }
 
@@ -798,19 +794,14 @@ export function takeRunKeys(run: Run): Array<[RunKey, () => void]> {
   for (const [key, held] of keys) if (held.seq === run.seq) { keys.delete(key); own.push([key, held.release]) }
   return own
 }
-/** The tab's close lets go of what the tab's scope holds, and of the tab's
- *  account (S2.7.4: a fact of the tab, written no more until a spawn opens
- *  the tab again). */
+/** The tab's close lets go of the tab's account (S2.7.4: a fact of the tab,
+ *  written no more until a spawn opens the tab again). The name is the tab
+ *  scope's, which S2.9 dropped (the tab-close rows hold what a tab holds). */
 export function releaseTabScope(id: string): void {
   const r = records.get(id)
   if (!r) return
   r.account = null
   r.closed = true
-  const scope = r.tabScope
-  if (scope) {
-    r.tabScope = null
-    scope.release()
-  }
   settle(r)
 }
 

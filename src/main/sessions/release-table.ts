@@ -33,8 +33,12 @@
  *  - the tab's close, by the pty:kill handler's close and nothing else (a
  *    sweep ends runs, never a tab). T1 stays in that handler.
  *
- * Every row is a call by session id or by the process it waits on, as before,
- * with no dedupe. Six session-end rows are keyed (S2.6 H1, plan 2.3): what
+ * Every row is fixed or held (S2.9). A fixed row is a call by session id or by
+ * the process it waits on, as before, with no dedupe. A held row has no call:
+ * the feature that takes the thing says so where it takes it (hold, below), by
+ * the tab's id, with the row's one release, and the row's walk lets go of what
+ * that tab holds under it, at the row's own place, and does nothing for a tab
+ * that holds nothing there. Six session-end rows are keyed (S2.6 H1, plan 2.3): what
  * they let go of lives under the session id outside a run (the binder's run,
  * the gateway token, the three files, the account capture and its watch), so
  * the run that acquires it claims it first (Scope.take, for the spawn's
@@ -46,14 +50,15 @@
  * kept for an update) is never a key: its doors are asked first, unchanged. Each row is written once, in pty-manager.ts (or
  * sessions/process-gone.ts for the rows a process's end needs alone); each
  * calls record is typed by this table, so a row with no release, or a release
- * with no row, does not compile.
+ * with no row, does not compile; nor does a call for a held row, or a hold of
+ * a fixed row or of a row the table does not have.
  *
  * Each row of every walk is its own try (plan 2.3; S2.6, R1): a throw is
  * logged by the row's name and goes no further, so the rows after it still
  * run (a broken row never keeps the registrations, the Watchdog or the
  * session's end from letting go, nor the tab from being told). Before S2.6 a
  * throw stopped the rows after it and reached the caller, as the inline
- * teardown did. A Scope's releases are each their own try too.
+ * teardown did. A held row's release is its own try the same way.
  *
  * Imports only the main log at run time, and names no provider.
  */
@@ -201,7 +206,7 @@ export const RELEASE_ROWS = [
   { row: 'effort', block: 'session-end-tail' },
   /** The session's last canvas capture time (S2.6, H9): its rate limit, never let go of before. */
   { row: 'captureTime', block: 'session-end-tail' },
-  /** What the session scope holds (nothing yet: S2.9's acquire sites add to it); a new one opens with the next run. */
+  /** The session's scope: its keys leave the key table (their rows ran); a new one opens with the next run. */
   { row: 'sessionScope', block: 'session-end-tail' },
   /** The tab is told, last and once, through the window of the spawn that started the run (skipped when it is gone). */
   { row: 'exitNotice', block: 'session-end-tail' },
@@ -218,15 +223,22 @@ export const RELEASE_ROWS = [
   /** The tab's run ends as a close: its Restart mark taken, a pending start cancelled with its parked end (or the
    *  tab told the start ended), then the end of its run with `close`. */
   { row: 'closeRun', block: 'tab-close' },
-  /** What the tab scope holds (nothing yet: S2.9). The record goes once its session has ended and nothing of it is
-   *  ending. */
+  /** The tab's account, let go of, and the tab marked closed (no account is written until a spawn opens it again).
+   *  The record goes once its session has ended and nothing of it is ending. */
   { row: 'tabScope', block: 'tab-close' },
 ] as const
 
 type Row = (typeof RELEASE_ROWS)[number]
 export type RowName = Row['row']
 export type Block = Row['block']
-type RowsOf<B extends Block> = Extract<Row, { readonly block: B }>['row']
+type Held = Extract<Row, { readonly held: true }>
+/** S2.9: the rows marked held: each let go of by its walk for the tabs that hold something under it (hold). */
+export type HeldRow = Held['row']
+/** The fixed rows of these blocks: a held row has no call. */
+type RowsOf<B extends Block> = Exclude<Extract<Row, { readonly block: B }>['row'], HeldRow>
+/** A held row sits in a block walked by the tab's id: the cleanup, the session's end or the tab's close. */
+const HELD_IN_ID_BLOCKS: Held['block'] extends 'cleanup' | 'session-end' | 'session-end-tail' | 'tab-close' ? true : never = true
+void HELD_IN_ID_BLOCKS
 
 /** The cleanup rows: each a call by session id. */
 export type CleanupCalls = { readonly [R in RowsOf<'cleanup'>]: (sessionId: string) => void }
@@ -271,10 +283,52 @@ function walkRow(row: string, call: () => void): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// S2.9: the held rows' holdings, beside the session directory's records, by the tab's id.
+// ---------------------------------------------------------------------------
+
+const isHeld = (r: Row): boolean => (r as { readonly held?: boolean }).held === true
+const HELD_ROWS: readonly Row[] = RELEASE_ROWS.filter(isHeld)
+/** Each held row's one release (the first hold's) and the tabs that hold something under it. */
+interface Holding { release: ((tabId: string) => void) | null; readonly tabs: Set<string> }
+const holdings: Readonly<Record<string, Holding>> = Object.fromEntries(HELD_ROWS.map((r) => [r.row, { release: null, tabs: new Set<string>() }]))
+
+/** The tab `tabId` holds something under `row`, until the row's walk lets go of it with `release` (its block says
+ *  when: a cleanup row at every cleanup walk, a session-end row at the session's end, a tab-close row at the tab's
+ *  close). Said where the thing is taken. One holding per row per tab: a second is one look-up and changes nothing.
+ *  Never refuses, never lets go at once, and never makes, keeps or changes a tab's record. `release` is the row's one
+ *  function, taking the tab's id: a different one for the same row is logged and not kept. */
+export function hold(tabId: string, row: HeldRow, release: (tabId: string) => void): void {
+  const held = holdings[row]
+  if (held.tabs.has(tabId)) return
+  held.tabs.add(tabId)
+  if (held.release === release) return
+  if (held.release === null) held.release = release
+  else logError(`[release-table] row ${row} was given a second release function; the first is kept`)
+}
+
+/** A held row's walk for one tab: what it holds there, let go of (its holding first, so a release that takes again
+ *  holds anew); nothing for a tab that holds nothing under it. The walk's own try logs a throw by the row's name. */
+function letGo(row: HeldRow, tabId: string): void {
+  const held = holdings[row]
+  if (held.tabs.delete(tabId)) held.release?.(tabId)
+}
+
+/** The held rows `tabId` holds something under, in the table's order (of these blocks only, when given). */
+export function heldRows(tabId: string, blocks?: readonly Block[]): HeldRow[] {
+  return HELD_ROWS.filter((r) => (!blocks || blocks.includes(r.block)) && holdings[r.row].tabs.has(tabId)).map((r) => r.row as HeldRow)
+}
+
+/** A row of a walk by the tab's id: a held row's holding, or the fixed row's call. */
+function walkById(r: Row, tabId: string, call: () => void): void {
+  if (isHeld(r)) walkRow(r.row, () => letGo(r.row as HeldRow, tabId))
+  else walkRow(r.row, call)
+}
+
 /** The end of a run: every row of its four blocks, in the table's order, once. */
 export function walkRunEnd<E extends { readonly id: string }>(rows: RunEndCalls<E>, cleanup: CleanupCalls, end: E): void {
   for (const r of RUN_END) {
-    if (r.block === 'cleanup') walkRow(r.row, () => cleanup[r.row as keyof CleanupCalls](end.id))
+    if (r.block === 'cleanup') walkById(r, end.id, () => cleanup[r.row as keyof CleanupCalls](end.id))
     else walkRow(r.row, () => rows[r.row as keyof RunEndCalls<E>](end))
   }
 }
@@ -282,7 +336,7 @@ export function walkRunEnd<E extends { readonly id: string }>(rows: RunEndCalls<
 /** The cleanup block alone, in its order, once: the session's end walks it
  *  again at T3's place. */
 export function walkCleanup(cleanup: CleanupCalls, sessionId: string): void {
-  for (const r of CLEANUP) walkRow(r.row, () => cleanup[r.row as keyof CleanupCalls](sessionId))
+  for (const r of CLEANUP) walkById(r, sessionId, () => cleanup[r.row as keyof CleanupCalls](sessionId))
 }
 
 /** A process's reported exit: the head rows, then the session's end point (`sessionEnd`: it decides stale, parked or
@@ -300,9 +354,9 @@ export function walkGrace<P>(rows: ProcessGoneCalls<P>, gone: P): void {
 
 /** The session's end: its rows in T5's order, the cleanup block walked again at T3's place between them. */
 export function walkSessionEnd<E extends { readonly id: string }>(rows: SessionEndCalls<E>, cleanup: CleanupCalls, end: E): void {
-  for (const r of SESSION_END) walkRow(r.row, () => rows[r.row as keyof SessionEndCalls<E>](end))
+  for (const r of SESSION_END) walkById(r, end.id, () => rows[r.row as keyof SessionEndCalls<E>](end))
   walkCleanup(cleanup, end.id)
-  for (const r of SESSION_END_TAIL) walkRow(r.row, () => rows[r.row as keyof SessionEndCalls<E>](end))
+  for (const r of SESSION_END_TAIL) walkById(r, end.id, () => rows[r.row as keyof SessionEndCalls<E>](end))
 }
 
 /** S2.6 H1: the keys an older run still holds when its process is gone and its session goes on, each let go of by the
@@ -313,70 +367,31 @@ export function walkKeys(held: ReadonlyArray<readonly [RunKey, () => void]>): vo
 
 /** The tab's close: its rows, in order, once. */
 export function walkTabClose(rows: TabCloseCalls, sessionId: string): void {
-  for (const r of TAB_CLOSE) walkRow(r.row, () => rows[r.row as keyof TabCloseCalls](sessionId))
+  for (const r of TAB_CLOSE) walkById(r, sessionId, () => rows[r.row as keyof TabCloseCalls](sessionId))
 }
 
-/** What one owner holds, by row, let go of in the table's order (plan 2.3).
- *  The session and the tab hold one each (S2.5.2: the session directory's
- *  record), let go of at the session's end and at the tab's close; S2.9's
- *  acquire sites add to them. The rows above stay fixed calls until then. */
+/** The session's scope (S2.5.2, S2.6 H1): opened with a run (the session directory's record), it claims the
+ *  session's keys and tells what the session's end will let go of. It holds nothing of its own since S2.9: a feature
+ *  says what a tab holds with hold, above (the scope's own holding by row, add and release, had no caller and went). */
 export interface Scope {
-  /** Hold `release` under `row`. False, and `release` runs at once (in its
-   *  own try, as each release is), when the scope was already let go of: a
-   *  late acquisition never outlives it. */
-  add(row: RowName, release: () => void): boolean
   /** S2.6 H1: claim `key` for the spawn's identity, then acquire, in one call, so an older run's end can never fall
    *  between the claim and the acquisition; `release` lets go of it when that run's process is gone and the key is
-   *  still its own. False, and nothing claimed (`acquire` and then `release` run at once), when the scope was already
-   *  let go of. Throws for a scope opened with no key table (the tab's). */
-  take(key: RunKey, acquire: () => void, release: () => void): boolean
-  /** The rows held and not let go of yet, in the table's order. */
+   *  still its own. Throws for a scope opened with no key table. */
+  take(key: RunKey, acquire: () => void, release: () => void): void
+  /** The held rows its tab holds something under that the session's end lets go of, in the table's order (the line
+   *  a process that never ends writes, process-gone.ts). */
   held(): RowName[]
-  /** Let go of what is held, once: row by row in the table's order, a row's
-   *  releases in the order they were added. Each release is its own try: a
-   *  throw is logged by row name and the rest are still let go of, so
-   *  nothing stays held (and `held()` ends empty). Never throws. */
-  release(): void
 }
 
-/** One release, in its own try: a throw is logged by row name and goes no
- *  further, so the releases after it still run. */
-function letGo(row: string, release: () => void): void {
-  try {
-    release()
-  } catch (err) {
-    logError(`[release-table] Scope release of row ${row} threw: ${(err as Error)?.message ?? err}`)
-  }
-}
+const SESSION_END_BLOCKS: readonly Block[] = ['cleanup', 'session-end', 'session-end-tail']
 
-export function createScope(keys?: KeyClaims): Scope {
-  const byRow = new Map<RowName, Array<() => void>>()
-  let released = false
+export function createScope(keys?: KeyClaims, tabId?: string): Scope {
   return {
     take(key, acquire, release) {
       if (!keys) throw new Error(`[release-table] key ${key} taken on a scope with no key table`)
-      if (released) { acquire(); letGo(`key ${key}`, release); return false }
       keys.claim(key, release)
       acquire()
-      return true
     },
-    add(row, release) {
-      if (released) { letGo(row, release); return false }
-      const list = byRow.get(row)
-      if (list) list.push(release)
-      else byRow.set(row, [release])
-      return true
-    },
-    held: () => RELEASE_ROWS.map((r) => r.row).filter((row) => byRow.has(row)),
-    release() {
-      if (released) return
-      released = true
-      for (const { row } of RELEASE_ROWS) {
-        const list = byRow.get(row)
-        if (!list) continue
-        byRow.delete(row)
-        for (const release of list) letGo(row, release)
-      }
-    },
+    held: () => (tabId === undefined ? [] : heldRows(tabId, SESSION_END_BLOCKS)),
   }
 }

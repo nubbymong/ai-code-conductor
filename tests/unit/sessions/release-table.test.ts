@@ -5,7 +5,8 @@
 // endLiveRun's tail; and at 2fe2c4b14: the order the listeners on a process's exit
 // were added in, and the session's end, finishSession). The pin below is that order:
 // a row moved, dropped or doubled fails it. The walks run each row once, in that
-// order; a Scope lets go of what it holds in the same order, once.
+// order. A held row (S2.9) has no call: its walk lets go of what a tab holds under it
+// (tests/unit/sessions/hold.test.ts), so the journals below leave the held rows out.
 import { describe, expect, it, vi } from 'vitest'
 import {
   RELEASE_ROWS, RUN_KEYS, createScope, walkCleanup, walkGrace, walkKeys, walkProcessGone, walkRunEnd, walkSessionEnd, walkTabClose,
@@ -41,9 +42,12 @@ const GONE_ORDER: Array<[string, string]> = [
   ['lease', 'gone-tail'], ['runEnded', 'gone-tail'], ['quitWait', 'gone-tail'],
   ['closeRun', 'tab-close'], ['tabScope', 'tab-close'],
 ]
-const ALL = BASE_ORDER.map(([row]) => row)
-const CLEANUP = BASE_ORDER.filter(([, block]) => block === 'cleanup').map(([row]) => row)
-const rowsIn = (...blocks: string[]): string[] => GONE_ORDER.filter(([, b]) => blocks.includes(b)).map(([row]) => row)
+/** S2.9: the held rows, which no walk calls (a walk lets go of their holdings). */
+const HELD = new Set<string>(RELEASE_ROWS.filter((r) => 'held' in r && r.held).map((r) => r.row))
+const called = (rows: string[]): string[] => rows.filter((row) => !HELD.has(row))
+const ALL = called(BASE_ORDER.map(([row]) => row))
+const CLEANUP = called(BASE_ORDER.filter(([, block]) => block === 'cleanup').map(([row]) => row))
+const rowsIn = (...blocks: string[]): string[] => called(GONE_ORDER.filter(([, b]) => blocks.includes(b)).map(([row]) => row))
 
 /** Calls that record each row by name, and what it was handed (a process-gone row, with its grace too). */
 function recorder(): {
@@ -86,7 +90,7 @@ describe('RELEASE_ROWS', () => {
   })
 
   it('the three hard pairs of the order file sit in this order (the token before the kill, the kill before the cleanup, the registrations before the Watchdog)', () => {
-    const at = (row: string): number => ALL.indexOf(row)
+    const at = (row: string): number => BASE_ORDER.findIndex(([r]) => r === row)
     expect(at('gatewayToken')).toBeLessThan(at('kill'))
     expect(at('kill')).toBeLessThan(at('launchProvider'))
     expect(at('registrations')).toBeLessThan(at('watchdog'))
@@ -105,16 +109,16 @@ describe('walkRunEnd: the end of a run', () => {
   it('R1 (plan 2.3): a row that throws is its own try, logged by its name; the rows after it still run, the registrations and the Watchdog among them', () => {
     errors.length = 0
     const r = recorder()
-    const cleanup = { ...r.cleanup, pastes: () => { throw new Error('pastes broke') } } as CleanupCalls
+    const cleanup = { ...r.cleanup, nonce: () => { throw new Error('nonce broke') } } as CleanupCalls
     const rows = { ...r.rows, gatewayToken: () => { throw new Error('token broke') } } as RunEndCalls<{ id: string }>
     expect(() => walkRunEnd(rows, cleanup, { id: 'walk-2' })).not.toThrow()
-    expect(r.journal.map(([row]) => row)).toEqual(ALL.filter((row) => row !== 'pastes' && row !== 'gatewayToken'))
+    expect(r.journal.map(([row]) => row)).toEqual(ALL.filter((row) => row !== 'nonce' && row !== 'gatewayToken'))
     expect(r.journal.map(([row]) => row)).toEqual(expect.arrayContaining(['kill', 'registrations', 'watchdog', 'endMark']))
     expect(errors).toHaveLength(2)
     expect(errors[0]).toContain('row gatewayToken')
     expect(errors[0]).toContain('token broke')
-    expect(errors[1]).toContain('row pastes')
-    expect(errors[1]).toContain('pastes broke')
+    expect(errors[1]).toContain('row nonce')
+    expect(errors[1]).toContain('nonce broke')
   })
 })
 
@@ -193,7 +197,8 @@ describe('walkTabClose: the tab\'s close', () => {
   it('its run ends as a close, then its scope lets go, once each', () => {
     const r = recorder()
     walkTabClose(r.tab, 'tab-1')
-    expect(r.journal).toEqual([['closeRun', 'tab-1'], ['tabScope', 'tab-1']])
+    expect(r.journal).toEqual(rowsIn('tab-close').map((row) => [row, 'tab-1']))
+    expect(rowsIn('tab-close')).toEqual(expect.arrayContaining(['closeRun', 'tabScope']))
   })
 
   it('R1: a close of the run that throws is logged by its name, and the tab scope still lets go', () => {
@@ -201,7 +206,7 @@ describe('walkTabClose: the tab\'s close', () => {
     const r = recorder()
     const tab = { ...r.tab, closeRun: () => { throw new Error('close broke') } } as TabCloseCalls
     expect(() => walkTabClose(tab, 'tab-2')).not.toThrow()
-    expect(r.journal).toEqual([['tabScope', 'tab-2']])
+    expect(r.journal).toEqual(rowsIn('tab-close').filter((row) => row !== 'closeRun').map((row) => [row, 'tab-2']))
     expect(errors).toEqual([expect.stringContaining('row closeRun')])
   })
 })
@@ -223,72 +228,10 @@ describe('walkCleanup: the cleanup block alone (the session\'s end walks it agai
   })
 })
 
-describe('Scope', () => {
-  it('holds by row and lets go in the table\'s order, a row\'s releases in the order they were added', () => {
-    const scope = createScope()
-    const out: string[] = []
-    expect(scope.add('watchdog', () => out.push('watchdog'))).toBe(true)
-    expect(scope.add('kill', () => out.push('kill'))).toBe(true)
-    expect(scope.add('pastes', () => out.push('pastes 1'))).toBe(true)
-    expect(scope.add('pastes', () => out.push('pastes 2'))).toBe(true)
-    expect(scope.held()).toEqual(['kill', 'pastes', 'watchdog'])
-    scope.release()
-    expect(out).toEqual(['kill', 'pastes 1', 'pastes 2', 'watchdog'])
-    expect(scope.held()).toEqual([])
-  })
-
-  it('lets go once: a second release runs nothing', () => {
-    const scope = createScope()
-    let n = 0
-    scope.add('sshFlow', () => { n++ })
-    scope.release()
-    scope.release()
-    expect(n).toBe(1)
-  })
-
-  it('a late acquisition is let go of at once and the add answers false', () => {
-    const scope = createScope()
-    scope.release()
-    let n = 0
-    expect(scope.add('telemetry', () => { n++ })).toBe(false)
-    expect(n).toBe(1)
-    expect(scope.held()).toEqual([])
-  })
-
-  it('a throw is its own try, logged by row name: every other release is made once, held() ends empty, and release does not throw (plan 2.3)', () => {
-    errors.length = 0
-    const scope = createScope()
-    const out: string[] = []
-    scope.add('windDown', () => { out.push('windDown') })
-    scope.add('kill', () => { throw new Error('kill broke') })
-    scope.add('pastes', () => { out.push('pastes 1') })
-    scope.add('pastes', () => { throw new Error('pastes 2 broke') })
-    scope.add('pastes', () => { out.push('pastes 3') })
-    scope.add('watchdog', () => { out.push('watchdog') })
-    expect(scope.held()).toEqual(['windDown', 'kill', 'pastes', 'watchdog'])
-    expect(() => scope.release()).not.toThrow()
-    expect(out).toEqual(['windDown', 'pastes 1', 'pastes 3', 'watchdog'])
-    expect(scope.held()).toEqual([])
-    expect(errors).toHaveLength(2)
-    expect(errors[0]).toContain('row kill')
-    expect(errors[0]).toContain('kill broke')
-    expect(errors[1]).toContain('row pastes')
-    expect(errors[1]).toContain('pastes 2 broke')
-    // A second release still does nothing: the throw left nothing behind to let go of.
-    scope.release()
-    expect(out).toHaveLength(4)
-    expect(errors).toHaveLength(2)
-  })
-
-  it('a late acquisition that throws is logged by row name too, and the add still answers false', () => {
-    errors.length = 0
-    const scope = createScope()
-    scope.release()
-    expect(scope.add('telemetry', () => { throw new Error('late broke') })).toBe(false)
-    expect(errors).toHaveLength(1)
-    expect(errors[0]).toContain('row telemetry')
-    expect(errors[0]).toContain('late broke')
-    expect(scope.held()).toEqual([])
+describe('Scope (S2.9: it holds nothing of its own; add and release went with no caller)', () => {
+  it('has take and held only: a feature says what a tab holds with hold (release-table.ts), never through a scope', () => {
+    expect(Object.keys(createScope()).sort()).toEqual(['held', 'take'])
+    expect(createScope().held(), 'a scope of no tab tells of nothing').toEqual([])
   })
 })
 
@@ -310,15 +253,11 @@ describe('keys (S2.6 H1): six session-end rows are keyed, claimed before the acq
     }
   })
 
-  it('take claims the key, then acquires, in one call; a scope let go of claims nothing and lets go at once; a scope with no key table refuses', () => {
+  it('take claims the key, then acquires, in one call; a scope with no key table refuses', () => {
     const log: string[] = []
     const scope = createScope({ claim: (key) => log.push(`claim ${key}`) })
-    expect(scope.take('launchFiles', () => log.push('write'), () => log.push('remove'))).toBe(true)
+    scope.take('launchFiles', () => log.push('write'), () => log.push('remove'))
     expect(log).toEqual(['claim launchFiles', 'write'])
-    scope.release()
-    log.length = 0
-    expect(scope.take('binderRun', () => log.push('register'), () => log.push('end'))).toBe(false)
-    expect(log, 'acquired and let go of at once, never claimed').toEqual(['register', 'end'])
     expect(() => createScope().take('binderRun', () => {}, () => {})).toThrow(/no key table/)
   })
 
