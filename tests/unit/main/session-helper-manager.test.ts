@@ -42,6 +42,7 @@ import { sessionHelperRow } from '../../../src/main/services/service-registry'
 import { FakeHelper, FakeHolder } from './session-helper-fake-holder'
 import { buildHelperHooksBlock, buildHooksBlock, switchHooksToHelper, type HelperHookTarget } from '../../../src/main/hooks/session-hooks-writer'
 import type { InboxHolderPort, NoReplyWhy } from '../../../src/main/canvas/decision-inbox'
+import { adoptRun, beginLaunch, dropRun } from '../../../src/main/sessions/session-directory'
 
 /** What whenHeldKnown answers now, or undefined while it waits. */
 function heldNow(p: unknown): boolean | undefined {
@@ -4550,5 +4551,29 @@ describe('a tab\'s terminal whose holder is gone when it attaches again tells it
     await until(() => !!helper.holders.get(sid)?.attached, 'the run to attach')
     await lose(p, helper.holders.get(sid)!)
     expect(seen).toEqual([`exit ${LOST_EXIT_CODE}`])
+  })
+})
+
+// S2.8: a launch's route (session-directory.ts LaunchFacts) is said by the real manager where it takes a tab's terminal
+// as its own (its track), and 'local' by the spawn doors for a start it leaves to the usual way.
+describe("a launch's route is said where the session helper takes its terminal (S2.8)", () => {
+  const routeOf = (id: string, start: () => IPty): string | undefined => {
+    beginLaunch(id, { machine: 'local', configuredFolder: CWD, labelFolder: CWD, resumeUuid: undefined, configId: undefined, configLabel: undefined })
+    const run = adoptRun(id, { ptyProcess: start(), window: { isDestroyed: () => false, webContents: { send() {} } } as never, agent: null, appStartedCli: false })
+    dropRun(id, 'ended')
+    return run.launch?.route
+  }
+
+  it('a terminal the helper holds says local-helper; one it leaves to the usual way, or one with the helper not routing, says local', async () => {
+    const m = await startedWith(makeManager(), ON_BOTH)
+    setSessionHelper(m)
+    expect(routeOf('abcdef0123456789abcdefe2', () => spawnAgentPty(claudeTab('abcdef0123456789abcdefe2'), SHELL, [], agentOpts()))).toBe('local-helper')
+    expect(routeOf('abcdef0123456789abcdefe3', () => spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdefe3' }, SHELL, [], opts()))).toBe('local-helper')
+    // An elevated terminal is left to the usual way by the manager itself (its password at its own console).
+    expect(routeOf('abcdef0123456789abcdefe4', () => spawnPlainPty({ plain: true, elevated: true, sessionId: 'abcdef0123456789abcdefe4' }, SHELL, [], opts()))).toBe('local')
+    m.stopRouting()
+    expect(routeOf('abcdef0123456789abcdef5e', () => spawnAgentPty(claudeTab('abcdef0123456789abcdef5e'), SHELL, [], agentOpts()))).toBe('local')
+    setSessionHelper(null)
+    expect(routeOf('abcdef0123456789abcdef9e', () => spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef9e' }, SHELL, [], opts()))).toBe('local')
   })
 })

@@ -183,6 +183,7 @@ import type { HelperHookTarget, HelperHooksResult } from '../hooks/session-hooks
 import type { HelperMcpConfigResult } from '../hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick } from '../providers/types'
 import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, setKeptLaunchCheck, setKeptTabSignals, setKeptTakeOver, unserveKeptLaunch, type RestoredTab } from '../sessions/kept-launches'
+import { sayLaunch } from '../sessions/session-directory'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import { InstallError, bundledConptySource, checkedConpty, copyMatches, installHelperCopy, removeOldVersionFolders, sha256File, type InstalledHelper } from './install'
 import { recordedAccountId } from '../session-accounts'
@@ -2241,6 +2242,9 @@ export class SessionHelperManager implements MachinesSource {
   private track(wrapper: HelperPty, appId: string): HelperPty {
     const sid = wrapper.sid
     this.live.set(sid, wrapper)
+    // S2.8: the tab's launch is held here (session-directory.ts LaunchFacts): the one place the helper takes a tab's
+    // terminal as its own; a start it leaves to the usual way is said 'local' at its spawn door (spawnPlainPty, spawnAgentPty).
+    sayLaunch(appId, { route: 'local-helper' })
     void wrapper.ended.then(() => {
       // Only the terminal that still holds this id lets go of it: a tab
       // started again before this one finished ending runs under the same
@@ -3685,8 +3689,9 @@ export function getSessionHelper(): SessionHelperManager | null {
  */
 export function spawnPlainPty(ctx: PlainSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
   const m = current
-  if (!m || ctx.plain !== true || (!m.routesPlain() && !m.holdsFor(ctx.sessionId))) return spawnWithNodePty(file, args, opts)
-  return m.spawn(ctx, file, args, opts)
+  const p = !m || ctx.plain !== true || (!m.routesPlain() && !m.holdsFor(ctx.sessionId)) ? spawnWithNodePty(file, args, opts) : m.spawn(ctx, file, args, opts)
+  sayLaunch(ctx.sessionId, { route: 'local' }) // S2.8: node-pty's own, unless the helper took it (its track said so first)
+  return p
 }
 
 /**
@@ -3697,8 +3702,9 @@ export function spawnPlainPty(ctx: PlainSpawnContext, file: string, args: SpawnA
  */
 export function spawnAgentPty(ctx: AgentSpawnContext, file: string, args: SpawnArgs, opts: SpawnOptions): IPty {
   const m = current
-  if (!m || (!m.routesAgents() && !m.endingFor(ctx))) return spawnWithNodePty(file, args, opts)
-  return m.spawnAgent(ctx, file, args, opts)
+  const p = !m || (!m.routesAgents() && !m.endingFor(ctx)) ? spawnWithNodePty(file, args, opts) : m.spawnAgent(ctx, file, args, opts)
+  sayLaunch(ctx.sessionId, { route: 'local' }) // S2.8: node-pty's own, unless the helper took it (its track said so first)
+  return p
 }
 
 /**

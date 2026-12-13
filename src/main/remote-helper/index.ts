@@ -100,7 +100,7 @@ import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversat
 import { launchSessionName } from '../session-name-launch'
 import { RemoteJournalCarries, carryOnMachine } from './journals'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
-import { isCurrent, processEndOf, transportPartOf, dropTransportPart, transportParts } from '../sessions/session-directory'
+import { isCurrent, processEndOf, transportPartOf, dropTransportPart, transportParts, sayLaunch } from '../sessions/session-directory'
 import { noteConfigLaunch } from '../config-accounts'
 
 export type { RemoteSignalDeps } from './signals'
@@ -887,6 +887,13 @@ export function sudoLaunchOf(helper: Pick<RemoteHelperCommands, 'helperPath' | '
  * code; machinesUnavailable).
  */
 export function remoteHelperPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOptions, cols: number, rows: number): IPty | null {
+  const pty = startThroughHelper(win, sessionId, options, cols, rows)
+  // S2.8: the tab's launch went through the helper (session-directory.ts LaunchFacts; the old SSH path says its own).
+  if (pty) sayLaunch(sessionId, { route: 'remote-helper' })
+  return pty
+}
+/** remoteHelperPty's answer, its route said there. */
+function startThroughHelper(win: OutputWindow, sessionId: string, options: RemoteSpawnOptions, cols: number, rows: number): IPty | null {
   // Each start asks the route again; what it keeps from the last one is the
   // tab's path (lastPath) and its mark, so a tab stays on the path it started on.
   setTransport(sessionId, 'started', null)
@@ -1036,6 +1043,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   let route: Route
   try {
     const machine = d.machines.findByTarget(ssh)
+    sayLaunch(sessionId, { machine: machine?.did ?? null }) // S2.8: the machine this launch resolved
     // planning #489: on a machine whose logind reads `on`, only a session of
     // this run's on the usual path is under tmux (configUnderTmux startedOnly).
     const cleansUp = machine !== undefined && logoutCleanUp(machine) === 'on'
@@ -1813,7 +1821,9 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     // does not call by name: planning #488's review) holds it back; a legacy
     // docker command is still read as the container it names.
     const runtime = ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined
-    route = routeSshTab({ platform: d.platform, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime }, shellOnly: false, machine: d.machines.findByTarget(ssh), bundledSha256: d.bundledSha256, ...passwordSignInOf(d, ssh) })
+    const machine = d.machines.findByTarget(ssh)
+    sayLaunch(sessionId, { machine: machine?.did ?? null }) // S2.8: the machine this launch resolved
+    route = routeSshTab({ platform: d.platform, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime }, shellOnly: false, machine, bundledSha256: d.bundledSha256, ...passwordSignInOf(d, ssh) })
   } catch (err) {
     return signInNotStarted(win, sessionId, `the session helper's records could not be read (${(err as Error).message})`, cols, rows, 'launch')
   }

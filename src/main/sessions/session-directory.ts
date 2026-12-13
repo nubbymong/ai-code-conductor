@@ -77,6 +77,12 @@
  * a tab closed while a run of it still ends is given no new one until a spawn
  * opens the tab again.
  *
+ * A run carries its launch facts (S2.8, LaunchFacts below): what its launch
+ * said of itself, one read-only record per run for every kind of tab, from
+ * the launch's own options (read before its spawn) and the places that decide
+ * its route and its machine, placed on the run at its adoption. A start that
+ * failed leaves none, and nothing in them is saved.
+ *
  * Not here yet (each comes with its own step of the plan): what a run
  * acquired (S2.9's acquire sites fill the session's and the tab's scopes).
  */
@@ -243,7 +249,61 @@ export interface Run {
    *  release), for the run's life: set by holdProfile, let go of by the
    *  cleanup row that takes it (takeProfileHold). */
   readonly profileHold: (() => void) | null
+  /** S2.8: what its launch said of itself (LaunchFacts), placed at the adoption; null for a run adopted with no
+   *  launch under way (a test's adoption). */
+  readonly launch: LaunchFacts | null
 }
+
+/** S2.8: how a run reaches its program: on this computer, started by node-pty
+ *  (`local`) or held by the session helper here (`local-helper`: the helper
+ *  took the tab's terminal as its own at the spawn, a kept session's take-over
+ *  too; a hold that fails after the spawn leaves the fact as said); on
+ *  another machine, through the session helper there (`remote-helper`: a
+ *  start that started nothing, or waits for that machine's helper update,
+ *  included) or the old SSH path (`ssh`, a NOT-YET shape). */
+export type LaunchRoute = 'local' | 'local-helper' | 'remote-helper' | 'ssh'
+
+/**
+ * S2.8: what a run's launch said of itself. One per run, for every kind of
+ * tab, frozen: set from the launch's own options before its spawn
+ * (beginLaunch), with its route and a remote tab's machine said by the place
+ * that decides each (sayLaunch: spawnPlainPty and spawnAgentPty, the session
+ * helper's manager as it takes a terminal, the take-over, the remote helper's
+ * start, the old SSH path), and placed on the
+ * run at its adoption. A start that failed leaves none. Nothing in it comes
+ * from a transcript, a status line, a hook event or a terminal title, or from
+ * the terminal's class, and nothing of it is saved. Its provider is the run's
+ * `agent`; the account is not here: the tab's is accountOf(tabId).
+ */
+export interface LaunchFacts {
+  /** 'local' for a run on this computer; else the id of the registered
+   *  machine its start resolved, or null when it resolved none (a NOT-YET
+   *  shape whose config names no registered machine, a run with no remote
+   *  machines). Never 'local' for a tab on another machine. */
+  readonly machine: string | null
+  readonly route: LaunchRoute
+  /** The config's folder, resolved (path-utils resolveCwd(options.cwd));
+   *  never a resumed conversation's folder. */
+  readonly configuredFolder: string
+  /** The worktree the app designates for an agent run on this computer, from
+   *  the configured folder and the tab's id (canvas-worktree.ts); null for a
+   *  terminal, a sign-in tab, a run on another machine, a home (or above)
+   *  folder and a folder that is not a primary git checkout. */
+  readonly designatedWorktree: string | null
+  /** A label only: the resume's folder, else the config's folder as given. */
+  readonly labelFolder: string | undefined
+  readonly resumeUuid: string | undefined
+  /** The config's id, only one that passes CANVAS_CONFIG_ID_RE. */
+  readonly configId: string | undefined
+  readonly configLabel: string | undefined
+}
+/** No key of LaunchFacts names an account or a profile: npm run typecheck fails here on one (the tab's account is accountOf's). */
+type LaunchKeyNamingAnAccount = Extract<Lowercase<keyof LaunchFacts>, `${string}account${string}` | `${string}profile${string}`>
+const LAUNCH_FACTS_NAME_NO_ACCOUNT: [LaunchKeyNamingAnAccount] extends [never] ? true : never = true
+/** What the launch's own options give, read before its spawn (beginLaunch); `machine` 'local' for a launch on this computer. */
+export type LaunchOwnFacts = Omit<LaunchFacts, 'machine' | 'route' | 'designatedWorktree'> & { readonly machine?: 'local' }
+/** What the place that decides each says during the spawn (sayLaunch). */
+export type LaunchSaid = Partial<Pick<LaunchFacts, 'machine' | 'route' | 'designatedWorktree'>>
 
 /** A session's end parked on a pending start: the run whose exit it is, and
  *  that exit's code. */
@@ -371,6 +431,10 @@ type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
 const records = new Map<string, Slots>()
 let clock = 0
+/** S2.8: the launch of the spawn under way, its facts as far as they are said (beginLaunch, sayLaunch), until its
+ *  adoption takes them (adoptRun), its failure drops them (dropSpawnClaims) or the next spawn begins its own. One at a
+ *  time: a spawn runs from its first line to its adoption without a turn of the event loop. */
+let underWay: { readonly id: string; readonly own: LaunchOwnFacts; readonly said: { -readonly [K in keyof LaunchSaid]: LaunchSaid[K] } } | null = null
 
 function slots(id: string): Slots {
   let r = records.get(id)
@@ -467,8 +531,8 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
   const end = processEnd(fields.ptyProcess)
   let settleEnded!: (reported: boolean) => void
   const ended = new Promise<boolean>((resolve) => { settleEnded = resolve })
-  // S2.7: the provider part its spawn made is the run's from here.
-  const run: RunSlots = { ...fields, session: r, seq: r.spawnSeq ?? ++r.seqs, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null }, provider: r.spawnPart, profileHold: null }
+  // S2.7: the provider part its spawn made is the run's from here. S2.8: and its launch facts.
+  const run: RunSlots = { ...fields, session: r, seq: r.spawnSeq ?? ++r.seqs, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null }, provider: r.spawnPart, profileHold: null, launch: takeLaunch(id) }
   r.spawnSeq = null
   r.spawnPart = null
   endedSettlers.set(run, settleEnded)
@@ -678,6 +742,7 @@ export function takeKey<T>(id: string, key: RunKey, acquire: () => T, release: (
  *  part goes under the same rule (its failure let go of what the part held), last, so nothing of a record settle let
  *  go of is written after. */
 export function dropSpawnClaims(id: string): void {
+  if (underWay?.id === id) underWay = null // S2.8: a start that failed leaves no launch facts
   const r = records.get(id)
   if (!r || (r.spawnSeq !== null && r.starting?.seq === r.spawnSeq)) return
   if (r.spawnSeq !== null) {
@@ -931,6 +996,53 @@ export function setRunAccount(id: string, accountId: string | undefined): void {
  *  tab's close, so a walk of a run's end reads it on the record. */
 export function accountOf(id: string): TabAccount | null {
   return records.get(id)?.account ?? null
+}
+
+// ---------------------------------------------------------------------------
+// S2.8: a run's launch facts (LaunchFacts).
+// ---------------------------------------------------------------------------
+
+/** The spawn under way for tab `id` begins its launch facts with its options' own, read before its spawn (pty-manager.ts
+ *  spawnPtyResolved). A spawn that begins again (a deferred one's re-entry, the next spawn) begins its own. */
+export function beginLaunch(id: string, own: LaunchOwnFacts): void {
+  underWay = { id, own, said: {} }
+}
+/** The place that decides a fact of tab `id`'s launch says it: the first say of each fact is kept, and a say for a tab
+ *  with no spawn under way (after its adoption, or none) is refused. */
+export function sayLaunch(id: string, said: LaunchSaid): void {
+  if (underWay?.id !== id) return
+  const into = underWay.said
+  if (said.machine !== undefined && into.machine === undefined) into.machine = said.machine
+  if (said.route !== undefined && into.route === undefined) into.route = said.route
+  if (said.designatedWorktree !== undefined && into.designatedWorktree === undefined) into.designatedWorktree = said.designatedWorktree
+}
+/** The adoption takes the spawn under way's launch facts for tab `id`, whole and frozen; null when none is under way.
+ *  A route none said is the one the launch's machine gives its usual start. */
+function takeLaunch(id: string): LaunchFacts | null {
+  const u = underWay
+  if (u?.id !== id) return null
+  underWay = null
+  const machine = u.own.machine ?? u.said.machine ?? null
+  return Object.freeze<LaunchFacts>({
+    machine,
+    route: u.said.route ?? (machine === 'local' ? 'local' : 'ssh'),
+    configuredFolder: u.own.configuredFolder,
+    designatedWorktree: machine === 'local' ? u.said.designatedWorktree ?? null : null,
+    labelFolder: u.own.labelFolder,
+    resumeUuid: u.own.resumeUuid,
+    configId: u.own.configId,
+    configLabel: u.own.configLabel,
+  })
+}
+
+/** S2.8: the folders this computer may serve to `run` (the Agent Canvas's roots): its configured folder and its
+ *  designated worktree, for an agent run on this computer; none for a terminal or a sign-in tab (no `agent`), a run on
+ *  another machine, or a run with no launch facts. The canvas store's own floors (home or above, the resources folder, a
+ *  volume root) stay its reader's: a folder named here can still be refused there. No caller yet. */
+export function localServedFolders(run: Pick<Run, 'launch' | 'agent'>): string[] {
+  const launch = run.launch
+  if (!launch || launch.machine !== 'local' || run.agent === null) return []
+  return launch.designatedWorktree === null ? [launch.configuredFolder] : [launch.configuredFolder, launch.designatedWorktree]
 }
 
 // ---------------------------------------------------------------------------
