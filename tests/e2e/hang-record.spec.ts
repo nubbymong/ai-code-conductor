@@ -67,6 +67,14 @@ function lines(dataDir: string): Array<Record<string, unknown>> {
   return text.split('\n').filter((l) => l.trim()).map((l) => { try { return JSON.parse(l) } catch { return { bad: l.slice(0, 80) } } })
 }
 
+/** The quit guard's lines in app.log ("[freeze] <what> at the quit: the app
+ *  ends its own process"); none: none. */
+function quitGuardLines(dataDir: string): string[] {
+  let log = ''
+  try { log = fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8') } catch { return [] }
+  return log.split('\n').filter((l) => /\[freeze\] .* at the quit: the app ends its own process/.test(l))
+}
+
 function heartbeat(dataDir: string): Record<string, unknown> | null {
   try { return JSON.parse(fs.readFileSync(heartbeatFile(dataDir), 'utf8')) } catch { return null }
 }
@@ -320,12 +328,16 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
     // The control: a quit with the watchdog on and every drive answering,
     // three times (one reading was 1.6 s where another was 0.2 s: the bound
     // is the plan's 5 s, and the readings say how far under it the quit is).
+    // Each control's app.log is read after its quit: with every drive
+    // answering the quit guard does nothing, so it writes no line.
     const controls: Array<number | null> = []
+    const guardSaid: string[][] = []
     for (let i = 0; i < 3; i++) {
       const plain = await launchIsolatedApp({ env: () => GATE })
       try {
         await until('the first heartbeat', 30_000, () => heartbeat(plain.dataDir))
         controls.push(await timedQuit(plain.app, 30_000))
+        guardSaid.push(quitGuardLines(plain.dataDir))
       } finally {
         await closeIsolatedApp(plain)
       }
@@ -333,6 +345,7 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
     record('quit-all-answering', { quitMs: controls, maxMs: controls.some((ms) => ms === null) ? null : Math.max(...(controls as number[])) })
     expect(controls.every((ms) => ms !== null), 'a quit with every drive answering ends by itself').toBe(true)
     expect(Math.max(...(controls as number[])), 'and within 5 s').toBeLessThan(5_000)
+    expect(guardSaid, 'no control quit was ended by the quit guard: no "at the quit: the app ends its own process" line in its app.log').toEqual([[], [], []])
     const pipe = `\\\\.\\pipe\\ccc-hang-e2e-${process.pid}-${Date.now()}`
     const held: net.Socket[] = []
     const server = net.createServer((sock) => { held.push(sock) })
