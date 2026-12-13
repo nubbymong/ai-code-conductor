@@ -62,7 +62,7 @@ describe('the tested range', () => {
     expect(classifyCodexVersion(null)).toBe('unknown')
   })
 
-  // aicc_planning#185, #347 (2.1.3-beta.11): the newest tested version is the
+  // 2.1.3-beta.11 (0.170.0 made tested): the newest tested version is the
   // highest one run whose every real-CLI conformance check passed on Windows,
   // macOS and Linux. 0.157.1 did in CI run 44530382595. 0.170.0, npm's latest
   // that day, was red in CI run 44530368458 (four models the registry lacked;
@@ -71,7 +71,7 @@ describe('the tested range', () => {
   // three in CI run 44547276658 once both were fixed. 0.171.0, npm's latest
   // the next day, was green on all three in CI run 44688602365 on that same
   // code. 0.172.0 was green on all three in CI run 45756034358 (2.1.3-beta.19
-  // section 4, aicc_planning#436), on the two-row footer head cefc6d15.
+  // section 4), on the two-row footer head cefc6d15.
   // 0.177.1 was green on all three in CI run 49077551487, attempt 1
   // (2.1.3-beta.37's Codex 0.177.1 lane, head c7a98160b).
   // Nothing between these was run. The pin and the minimum do not move
@@ -1501,12 +1501,12 @@ describe('the Codex reviewer (WP2 5a)', () => {
   })
 })
 
-// nubbymong/aicc_planning#446 (ADR-031): a review's argv is the `review`
+// ADR-031 (a chosen reviewer model and effort): a review's argv is the `review`
 // constant plus two allow-listed values, the model (`-m <id>`, just before
 // the effort override) and the reasoning effort (that override's level).
 // Main has already taken each from its allow-list; the package checks them
 // again, and a value outside them starts nothing, on either route.
-describe('the Codex reviewer: a chosen model and effort (nubbymong/aicc_planning#446)', () => {
+describe('the Codex reviewer: a chosen model and effort (ADR-031)', () => {
   const at = REVIEW_ARGV.indexOf('model_reasoning_effort=medium')
   const chosen = (model: string | undefined, effort: string) => [...REVIEW_ARGV.slice(0, at - 1), ...(model ? ['-m', model] : []), '-c', `model_reasoning_effort=${effort}`, ...REVIEW_ARGV.slice(at + 1)]
   const input = (over: Record<string, unknown> = {}) => ({

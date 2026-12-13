@@ -25,10 +25,11 @@ export const CODEX_PINNED_CLI_VERSION = '0.155.1'
  *  Windows, macOS and Linux with all of them green (0.177.1: CI run
  *  49077551487, attempt 1, on the head c7a98160b, 2.1.3-beta.37's Codex
  *  0.177.1 lane; 0.172.0 before it, CI run 45756034358, on the two-row footer
- *  head cefc6d15, 2.1.3-beta.19 section 4; 0.171.0 before that, CI run 44688602365, on the code that made 0.170.0
- *  tested; 0.170.0 before that, CI run 44547276658, after it was red in CI
- *  run 44530368458 and both causes were fixed; 0.157.1 before that, CI run
- *  44530382595; nothing between these was run;
+ *  head cefc6d15, 2.1.3-beta.19 section 4; 0.171.0 before that, CI run
+ *  44688602365, on the code that made 0.170.0 tested; 0.170.0 before that,
+ *  CI run 44547276658, after it was red in CI run 44530368458 and both
+ *  causes were fixed; 0.157.1 before that, CI run 44530382595; nothing
+ *  between these was run;
  *  docs/wp1/evidence/codex-tested-range-2026-11-19.md). */
 export const CODEX_MAX_TESTED_VERSION = '0.177.1'
 

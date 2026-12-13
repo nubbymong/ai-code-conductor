@@ -29,7 +29,7 @@ The model catalogue (`resources/codex-model-catalogue.json`) adds 0.157.1 to the
 
 What CI cannot show: a Codex account's usage reading on 0.157.1 needs a signed-in account, which CI does not have. The app-server usage schema of 0.157.1 is the one already checked (`tests/fixtures/codex/app-server/0.157.1/usage-schema.json`), and the owner's test of the release checks the reading itself.
 
-## Then 0.170.0 (aicc_planning#347)
+## Then 0.170.0 (2.1.3-beta.11)
 
 The same beta raised `CODEX_MAX_TESTED_VERSION` again, from 0.157.1 to 0.170.0, once both red checks above were understood and fixed. The minimum and the pinned version did not move.
 
@@ -40,7 +40,7 @@ The same beta raised `CODEX_MAX_TESTED_VERSION` again, from 0.157.1 to 0.170.0, 
 
 ### The run
 
-A `workflow_dispatch` run of `ci.yml` on the scratch branch `scratch/codex-0170-conformance` at 6aba7bf23e87a4726cbd3236887f535795144f4b (tree a5fa4745529eb9f86dd52531c22dc58525c1846d: 1443d381 with the guard fix, the four models and aicc_planning#346), attempt 1, on 2026-11-19, with `CCC_CODEX_HELP_ASSERT` = 1 and no prove-red input. Command: `gh workflow run ci.yml --ref scratch/codex-0170-conformance -f codex_rc_version=0.170.0`; each job read with `gh api .../actions/jobs/<id>/logs`. The decision line was the one above.
+A `workflow_dispatch` run of `ci.yml` on the scratch branch `scratch/codex-0170-conformance` at 6aba7bf23e87a4726cbd3236887f535795144f4b (tree a5fa4745529eb9f86dd52531c22dc58525c1846d: 1443d381 with the guard fix, the four models and the fix for how Sentinel and the release gate join the model list's versions), attempt 1, on 2026-11-19, with `CCC_CODEX_HELP_ASSERT` = 1 and no prove-red input. Command: `gh workflow run ci.yml --ref scratch/codex-0170-conformance -f codex_rc_version=0.170.0`; each job read with `gh api .../actions/jobs/<id>/logs`. The decision line was the one above.
 
 | Run | OS | Version class | Version | Job | Detection | Flags | Model list | Features | Help | Flag-drift suite | Own home untouched |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -53,7 +53,7 @@ A `workflow_dispatch` run of `ci.yml` on the scratch branch `scratch/codex-0170-
 
 0.170.0 passed every check on all three systems and became the newest tested version (until 0.171.0, below). On macOS the PATH case now runs `codex.js` under the login shell's Node 24, the route a user with Homebrew's Node takes, and read the version. Versions between 0.157.1 and 0.170.0 were not run.
 
-What CI cannot show: a Codex account's usage reading on 0.170.0 needs a signed-in account. 0.170.0 was not run with `generate-json-schema`; the schema bundle Codex commits at each tag (`codex-rs/app-server-protocol/schema/json/codex_app_server_protocol.schemas.json`) was compared between rust-v0.157.1 and rust-v0.170.0 for every definition the read's five messages use: identical, except an optional `requiredHumanApproval` initialize capability (it needs `experimentalApi`, and the read sends no capabilities) and three more `PlanType` values (`promax`, `sci`, `sci_plus`), which the same beta names (Pro (Max), Academic Researchers and Academic Researchers Plus, aicc_planning#348); a plan the app does not know is still kept as no plan, with the limits still read. The owner's test of the release checks the reading itself.
+What CI cannot show: a Codex account's usage reading on 0.170.0 needs a signed-in account. 0.170.0 was not run with `generate-json-schema`; the schema bundle Codex commits at each tag (`codex-rs/app-server-protocol/schema/json/codex_app_server_protocol.schemas.json`) was compared between rust-v0.157.1 and rust-v0.170.0 for every definition the read's five messages use: identical, except an optional `requiredHumanApproval` initialize capability (it needs `experimentalApi`, and the read sends no capabilities) and three more `PlanType` values (`promax`, `sci`, `sci_plus`), which the same beta names (Pro (Max), Academic Researchers and Academic Researchers Plus); a plan the app does not know is still kept as no plan, with the limits still read. The owner's test of the release checks the reading itself.
 
 ## Then 0.171.0
 
@@ -76,7 +76,7 @@ A `workflow_dispatch` run of `ci.yml` on the scratch branch `scratch/b11-c4-code
 
 What CI cannot show: a Codex account's usage reading on 0.171.0 needs a signed-in account. 0.171.0's app-server schema was neither generated nor compared with 0.170.0's. The owner's test of the release checks the reading itself.
 
-## Then 0.172.0 (2.1.3-beta.19, aicc_planning#436)
+## Then 0.172.0 (2.1.3-beta.19, section 4)
 
 2.1.3-beta.19 raised `CODEX_MAX_TESTED_VERSION` from 0.171.0 to 0.172.0, on the code of its section 4, which reads the footer Codex 0.170.0 and 0.172.0 wrap onto two rows. The minimum and the pinned version did not move.
 
