@@ -6,7 +6,7 @@
 //! Everything here is pure, so it runs on every OS the Helper job runs on;
 //! the tray process itself is Windows only (`tests/tray_process.rs`).
 
-use aicc_helper::serve::APP_LOOK_EVERY;
+use aicc_helper::serve::{APP_LOOK_EVERY, TICK};
 use aicc_helper::store::{self, Lifetime, Record, DEFAULT_AWAY_SECS};
 use aicc_helper::tray::{self, App, Decision, Light, Reading, Request, Shown, Silence, Start};
 use std::path::PathBuf;
@@ -113,8 +113,8 @@ fn the_state_follows_the_app_process_the_held_sessions_and_the_silence() {
     assert_eq!(tray::decide(Some(App::Running), Reading::default(), None), Decision::Show(Shown::Running { sessions: 0 }), "the app runs: the tray stays");
     // The app process is gone: red while an agent session is held.
     let gone = |s: u64| Some(App::Gone { gone_for: secs(s) });
-    assert_eq!(tray::decide(gone(0), five, None), Decision::Show(Shown::Closed { sessions: 5, left: Some(secs(DEFAULT_AWAY_SECS) - APP_LOOK_EVERY) }));
-    assert_eq!(tray::decide(gone(61), five, None), Decision::Show(Shown::Closed { sessions: 5, left: Some(secs(58)) }));
+    assert_eq!(tray::decide(gone(0), five, None), Decision::Show(Shown::Closed { sessions: 5, left: Some(secs(DEFAULT_AWAY_SECS) - APP_LOOK_EVERY - TICK) }));
+    assert_eq!(tray::decide(gone(61), five, None), Decision::Show(Shown::Closed { sessions: 5, left: Some(Duration::from_millis(57_750)) }));
     assert_eq!(tray::decide(gone(500), five, None), Decision::Show(Shown::Closed { sessions: 5, left: Some(secs(0)) }), "past the clock, still held");
     assert_eq!(tray::decide(gone(0), Reading { sessions: 3, away: None }, None), Decision::Show(Shown::Closed { sessions: 3, left: None }));
     // Silence means nothing once the app process is gone.
@@ -127,18 +127,22 @@ fn the_state_follows_the_app_process_the_held_sessions_and_the_silence() {
 #[test]
 fn the_countdown_never_promises_more_than_the_holders_keep() {
     // A holder whose app process is gone ends its away time after the last
-    // look that found the process running, which is at most APP_LOOK_EVERY
-    // before the process went (serve.rs counted_away). The tray sees the
-    // process go at once (it waits on its handle).
+    // look that found the process running (serve.rs counted_away). Its clock
+    // thread wakes every TICK and looks once APP_LOOK_EVERY has passed, so
+    // that look is at most APP_LOOK_EVERY and one TICK before the process
+    // went. The tray sees the process go at once (it waits on its handle).
     for away in [DEFAULT_AWAY_SECS, 180, 1800] {
         for gone_for in 0..=away + 5 {
             let left = tray::left_after(secs(away), secs(gone_for));
-            assert!(left + secs(gone_for) <= secs(away) - APP_LOOK_EVERY || left.is_zero(), "away {away}, gone {gone_for}: {left:?}");
+            assert!(left + secs(gone_for) <= secs(away) - APP_LOOK_EVERY - TICK || left.is_zero(), "away {away}, gone {gone_for}: {left:?}");
         }
     }
-    assert_eq!(tray::left_after(secs(DEFAULT_AWAY_SECS), secs(0)), secs(119));
-    assert_eq!(tray::left_after(secs(181), secs(0)), secs(180));
-    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(181), secs(0))) }.tooltip(), "AI Code Conductor closed. 5 sessions end in 3 min");
+    assert_eq!(TICK, Duration::from_millis(250));
+    assert_eq!(tray::left_after(secs(DEFAULT_AWAY_SECS), secs(0)), Duration::from_millis(118_750));
+    assert_eq!(tray::left_after(secs(182), secs(0)), Duration::from_millis(180_750));
+    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(182), secs(0))) }.tooltip(), "AI Code Conductor closed. 5 sessions end in 3 min");
+    // One second less and the whole minutes read one fewer: never rounded up.
+    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(181), secs(0))) }.tooltip(), "AI Code Conductor closed. 5 sessions end in 2 min");
 }
 
 #[test]
@@ -185,7 +189,26 @@ fn silence_is_every_held_session_let_go_of_after_one_was_seen_attached() {
 #[test]
 fn the_tray_looks_again_only_when_a_fact_can_change_without_an_event() {
     assert_eq!(tray::CLOSED_LOOK, secs(5), "at most every 5 s while red");
-    assert_eq!(tray::next_look(&Shown::Closed { sessions: 2, left: Some(secs(60)) }, None), Some(tray::CLOSED_LOOK));
+    // While red: every CLOSED_LOOK, and sooner when the countdown's whole
+    // minutes change before then, so the tip never reads a minute it no
+    // longer has (just past the edge, by one millisecond).
+    let closed = |left: Duration| Shown::Closed { sessions: 2, left: Some(left) };
+    assert_eq!(tray::next_look(&closed(secs(90)), None), Some(tray::CLOSED_LOOK));
+    assert_eq!(tray::next_look(&closed(secs(62)), None), Some(Duration::from_millis(2_001)));
+    assert_eq!(tray::next_look(&closed(secs(60)), None), Some(Duration::from_millis(1)));
+    assert_eq!(tray::next_look(&closed(Duration::from_millis(120_500)), None), Some(Duration::from_millis(501)));
+    assert_eq!(tray::next_look(&closed(secs(59)), None), Some(tray::CLOSED_LOOK), "under a minute reads the same down to 0");
+    assert_eq!(tray::next_look(&Shown::Closed { sessions: 2, left: None }, None), Some(tray::CLOSED_LOOK));
+    for ms in (0..=200_000u64).step_by(250) {
+        let left = Duration::from_millis(ms);
+        let wait = tray::next_look(&closed(left), None).expect("red looks again");
+        assert!(wait <= tray::CLOSED_LOOK && !wait.is_zero(), "{left:?}: {wait:?}");
+        let before = wait - Duration::from_millis(1);
+        assert_eq!(tray::left_text(left.saturating_sub(before)), tray::left_text(left), "{left:?}: woke after the text changed");
+        if wait < tray::CLOSED_LOOK {
+            assert_ne!(tray::left_text(left.saturating_sub(wait)), tray::left_text(left), "{left:?}: woke before the text changed");
+        }
+    }
     assert_eq!(tray::next_look(&Shown::Running { sessions: 2 }, Some(secs(5))), Some(tray::SETTLE - secs(5)));
     assert_eq!(tray::next_look(&Shown::Running { sessions: 2 }, None), None);
     assert_eq!(tray::next_look(&Shown::NotResponding { sessions: 2 }, Some(secs(30))), None);
