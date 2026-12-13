@@ -4595,4 +4595,44 @@ describe('the away clock of an agent session\'s holder (2.1.3-beta.38)', () => {
     await until(() => !!holdArgs('insights-work'), 'the hold')
     expect(holdArgs('insights-work')).not.toContain('--away')
   })
+
+  // Fix round 1 (review MINOR, the missing guards). Mutant: drop the Windows
+  // condition from the agent hold's clock: this case is red.
+  for (const platform of ['darwin', 'linux'] as const) {
+    it(`a Claude Code tab's hold on ${platform} names no --away: no take-over is built there, so the helper's default clock`, async () => {
+      const m = await startedWith(makeManager({ platform, checkEndpointFolder: () => null }), ON_AGENTS)
+      setSessionHelper(m)
+      const tab = platform === 'darwin' ? 'abcdef0123456789abcdefb3' : 'abcdef0123456789abcdefb4'
+      spawnAgentPty(claudeTab(tab), '/usr/local/bin/claude', [], { name: 'xterm-256color', cols: 120, rows: 30, cwd: '/home/u/project', env: { PATH: '/bin' } })
+      await until(() => !!holdArgs(tab), 'the hold')
+      expect(holdArgs(tab)).not.toContain('--away')
+    })
+  }
+
+  // The brief's guard: a remote session's holder, its clock and its kept
+  // list are not this lane's. The remote holds keep the remote clock
+  // (REMOTE_AWAY_SECS, two minutes) in both script tables, and no remote
+  // module reaches the local manager (where the agent hold's clock and the
+  // launch records live) or the local kept folder. Mutant: a remote hold
+  // passing AGENT_AWAY_SECS, or a remote module importing the manager: red.
+  it('remote holders keep their own clock and kept list: no remote module reaches the local agent clock or records', async () => {
+    const { REMOTE_AWAY_SECS } = await import('../../../src/main/remote-helper/scripts')
+    expect(REMOTE_AWAY_SECS).toBe(120)
+    const dirOf = join(__dirname, '../../../src/main/remote-helper')
+    const files = readdirSync(dirOf).filter((n) => n.endsWith('.ts'))
+    expect(files).toEqual(expect.arrayContaining(['scripts.ts', 'scripts-windows.ts', 'kept.ts']))
+    const text = (n: string) => readFileSync(join(dirOf, n), 'utf8')
+    for (const n of files) {
+      expect(text(n), `${n} reaches the local manager`).not.toMatch(/session-helper\/manager['"]/)
+      expect(text(n), `${n} names the local agent clock`).not.toContain('AGENT_AWAY_SECS')
+      expect(text(n), `${n} names the local launch records`).not.toMatch(/writeLaunchRecord|launchRecords|keptAtStart/)
+    }
+    // Every remote hold line names the remote clock, never the half hour.
+    const holds = [...text('scripts.ts').matchAll(/[^\n]*\bhold --store[^\n]*/g), ...text('scripts-windows.ts').matchAll(/[^\n]*'hold',[^\n]*/g)].map((m) => m[0])
+    expect(holds.length).toBeGreaterThanOrEqual(4)
+    for (const h of holds) {
+      expect(h).not.toContain('1800')
+      if (/--away|'away'/.test(h)) expect(h).toContain('REMOTE_AWAY_SECS')
+    }
+  })
 })
