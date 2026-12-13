@@ -52,9 +52,10 @@ it maakes sense to".
 - Feature Guide (app-knowledge.ts): Sentinel says a newer version of either assistant raises no
   finding by itself (not "nothing": an analysis that could not run still reads untested), the
   analysis of its release notes judging it, and a Codex older than the app supports is a breaking
-  finding that closes once Codex is updated and Sentinel checks again. Providers drops "with a note saying so". The known-issues entry
-  keeps its workaround and says a newer Codex runs with no notice, as a newer Claude Code does,
-  with what Sentinel's version check reads. One line in the 2.1.3-beta.37 changelog entry.
+  finding that closes once Codex is updated and Sentinel checks again. Providers drops "with a
+  note saying so". The known-issues entry keeps its workaround and says a newer Codex runs with
+  no notice, as a newer Claude Code does, with what Sentinel's version check reads. One line in
+  the 2.1.3-beta.37 changelog entry.
 
 ### Tests
 
@@ -92,9 +93,10 @@ it maakes sense to".
 
 ### ADR-009 note (for the pre-stable round)
 
-No security-sensitive path is touched: no IPC or preload, no Conductor MCP server, no PTY argv,
-no credential code (cli-contract.ts changes a comment only), no updater, no webPreferences, no
-dependency. No adversarial pass is required for this lane.
+No security-sensitive path changes behaviour: no IPC behaviour, no preload, no Conductor MCP
+server, no PTY argv, no credential code, no updater, no webPreferences, no dependency;
+cli-contract.ts, and the header of src/main/ipc/program-update-handlers.ts (an IPC path), change
+a comment only. No adversarial pass is required for this lane.
 
 ### Open
 

@@ -250,12 +250,13 @@ describe freezes), and neither does the What's New card (the changelog entry is 
   helper/tests/probe_transport.rs:122 (hold_from, called from :1586), `hold --detach` failed:
   "the holder (process 1528) did not write its record in 15 seconds" (20 passed, 1 failed).
   Times: the test reported before it ended at 07:02:57.166 (the suite runs these tests one
-  at a time), and this one was reported failed at 07:03:14.451, 17.3 s later. The 15 s is the helper's own wait for a holder's record
-  (helper/src/main.rs DETACH_WAIT), not a test bound. In the same binary run every other test
-  that starts a holder took 0.14 to 0.62 s in all, holder start included, and in the green run
-  49075192862 this same test took its by-design 10.1 s. The holder neither exited nor wrote
-  its record; it was killed at the deadline, so its own words (read only when it exits before
-  it is ready) were not captured, and the job log holds nothing more. A 15 s wait missed by a
-  holder that normally starts in well under a second is not a slow runner's margin, and no
-  holder defect is shown either, so nothing was changed. If it comes back, the evidence to
-  take is the holder's stderr and the store folder at the deadline.
+  at a time), and this one was reported failed at 07:03:14.451, 17.3 s later. The 15 s is the
+  helper's own wait for a holder's record (helper/src/main.rs DETACH_WAIT), not a test bound.
+  In the same binary run every other test that starts a holder took 0.14 to 0.62 s in all,
+  holder start included, and in the green run 49075192862 this same test took its by-design
+  10.1 s. The holder neither exited nor wrote its record; it was killed at the deadline, so its
+  own words (read only when it exits before it is ready) were not captured, and the job log
+  holds nothing more. A 15 s wait missed by a holder that normally starts in well under a
+  second is not a slow runner's margin, and no holder defect is shown either, so nothing was
+  changed. If it comes back, the evidence to take is the holder's stderr and the store folder
+  at the deadline.
