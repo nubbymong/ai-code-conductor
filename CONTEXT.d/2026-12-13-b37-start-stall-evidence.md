@@ -146,6 +146,42 @@ screenshot, if the config ever turned one on, would hold the same. An upload tha
 files it wants is safe whatever Playwright writes; one that leaves a file out is safe only until
 the next setting nobody thought of.
 
+### Sighting 3 (13 Dec 2026, read at the beta.37 merge of the remote Terminal only folder lane)
+
+CI run 49088052016 (13 Dec), job 150998024609, Remote helper e2e (windows-x64), at d2da4cc1e,
+that lane's tip. Its base f4508f7bd predates this lane's merge (e1d21c0ec), so the run has no
+launch-stall guard, no launch-stall file and no start record. Test 19,
+tests/e2e/remote-app-machine.spec.ts:2083 (the saved password test), failed in openPage (:772,
+called at :2155): `locator.click: Timeout 30000ms exceeded` on `aside [data-tour="nav-insights"]`.
+Its call log reached "element is visible, enabled and stable", "done scrolling" and "performing
+click action", and nothing after it.
+
+- Timings: test 18 ended at 08:56:50.87Z and test 19's failure line came at 08:57:25.09Z, 34.2 s
+  later, 30 s of it the click. In the 4 s or so before the click: the password was saved, the app
+  quit with no tab open (exit 0), relaunch('3') returned with its shell drawn
+  (`[data-tour="new-config"]`), the spec slept 2 s, a renderer query found no Resume previous
+  sessions dialog, and a main-process evaluate read the storage (encryption available, round trip
+  true). So the page and main both answered in the seconds before the click. Nothing was read
+  during it.
+- That start was the spec's own relaunch (:724), not launchIsolatedApp: it presses no Escape. At
+  the merged tip it still has no stall guard and no start record (launchWatch), so a stall on this
+  path would again leave no launch-stall readings.
+- The app was seeded with remoteSessionsThroughHelper, not agentSessionsThroughHelper, and had no
+  machine and no tab at that start: the earlier tests' machines were removed. The lane's changed
+  code (a plain terminal's launch folder, a shell-only tab's folder line) runs only when a tab
+  opens, so it did not run before the click.
+- Tests 20 to 22 (the RC1 row and the two direct start rows, each a fresh start) passed after it
+  in the same job. The same test passed at 86988cd21 (run 49083088145). The run was not re-run,
+  and it does not count as green.
+
+Verdict: not proven. It fits the class above: an input action into a freshly started app whose
+page had drawn and answered, never acknowledged. Here it was a mouse click, cut off at
+Playwright's 30 s action limit; in sighting 1 it was an Escape press with no limit. Not known:
+whether main or the renderer answered during the 30 s, the window's visibility and focus, the
+app's process states and log, whether it would have answered later, and so whether this is the
+same stall as sighting 1. If it is, the stall is not one of held starts only: this seed leaves
+agentSessionsThroughHelper off.
+
 ### Open points
 
 - The cause stays unproven until a sighting with these readings.
