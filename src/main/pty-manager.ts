@@ -66,7 +66,6 @@ import { windowsPathFolderIsFullyQualified } from './providers/windows-path-name
 import { isShFamilyShell, localSessionShell } from './login-shell'
 import { claudeDirectStart, claudeShellLine, claudeStartWay } from './claude-direct-launch'
 import { dispatchSSHStatuslineUpdate, cleanupStatusFile } from './statusline-watcher'
-import { forgetSessionEffort } from './effort-tracker'
 import { forgetCaptureSlot } from './canvas/canvas-evidence'
 import { getGateway } from './hooks'
 import { injectHooks } from './hooks/session-hooks-writer'
@@ -6687,7 +6686,6 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   credentialSync: ({ run }) => { if (!keyHeldByNewer(run, 'accountWatch')) { try { syncPrimaryCredentialsWithGlobal() } catch { /* best-effort */ } } },
   vision: ({ id }) => { try { teardownVisionSession(id) } catch { /* best-effort */ } },
   canvasLink: ({ id }) => forgetSessionForCanvas(id),
-  effort: ({ id }) => forgetSessionEffort(id),
   captureTime: ({ id }) => forgetCaptureSlot(id),
   sessionScope: ({ id }) => releaseSessionScope(id),
   exitNotice: ({ id, run, exitCode }) => {

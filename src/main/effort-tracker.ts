@@ -10,6 +10,7 @@ import { IPC } from '../shared/ipc-channels'
 import type { HookEvent } from '../shared/hook-types'
 import { getRegistry } from './model-registry-service'
 import { sentinelObserve } from './sentinel/index'
+import { hold } from './sessions/release-table'
 import {
   noteSessionStart,
   noteSubagentStart,
@@ -98,6 +99,7 @@ function track(e: HookEvent): void {
       && !isBackgroundContext(e.sessionId, transcriptOf(e), e)
       && lastBySession.get(e.sessionId) !== level) {
     lastBySession.set(e.sessionId, level)
+    hold(e.sessionId, 'effort', forgetSessionEffort) // S2.9: let go of at the tab's session's end (release-table.ts)
     pushEffort(e.sessionId, level)
   }
 
@@ -111,8 +113,8 @@ export function _emitForTest(e: HookEvent): void { track(e) }
 export function _resetEffort(): void { lastBySession.clear() }
 
 /** Plan S2.6, H7: the session's end lets go of its last effort level (a
- *  session that ends mid-turn sends no Stop). A session-end row of the
- *  release table (pty-manager.ts). */
+ *  session that ends mid-turn sends no Stop). The release table's effort
+ *  row's release (held since S2.9: said where a level is kept, above). */
 export function forgetSessionEffort(sessionId: string): void {
   lastBySession.delete(sessionId)
 }

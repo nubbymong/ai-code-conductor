@@ -15,7 +15,7 @@ const dir = await import('../../../src/main/sessions/session-directory')
 type Calls = Record<string, (x: unknown) => void>
 
 /** The rows marked held, in the table's order (each lands with its feature's registration). */
-const HELD = ['pastes', 'backgroundContext', 'idleMarks']
+const HELD = ['pastes', 'backgroundContext', 'idleMarks', 'effort']
 const heldNames = RELEASE_ROWS.filter((r) => 'held' in r && r.held).map((r) => r.row)
 const blockOf = (row: string): string => RELEASE_ROWS.find((r) => r.row === row)!.block
 
@@ -99,6 +99,17 @@ describe('point 3: each row is let go of when its block says, at the row\'s own 
       expect(at(row, w, tab(), 'sessionEnd'), `${row}: the session's end`).toBe(true)
       expect(at(row, w, tab(), 'tabClose'), `${row}: the tab's close`).toBe(false)
     }
+  })
+  it('a session-end row: at the session\'s end only, never at a cleanup walk of a kill nor at the tab\'s close', () => {
+    const rows = HELD.filter((r) => blockOf(r) === 'session-end' || blockOf(r) === 'session-end-tail')
+    for (const row of rows) {
+      const w = walks([])
+      expect(at(row, w, tab(), 'cleanup'), `${row}: a cleanup walk (a kill's, a failed start's)`).toBe(false)
+      expect(at(row, w, tab(), 'runEnd'), `${row}: a run's end (a kill)`).toBe(false)
+      expect(at(row, w, tab(), 'tabClose'), `${row}: the tab's close`).toBe(false)
+      expect(at(row, w, tab(), 'sessionEnd'), `${row}: the session's end`).toBe(true)
+    }
+    expect(rows.length, 'the held session-end rows').toBeGreaterThan(0)
   })
   it('at its own place: between the rows the table puts it between, never in the order of registration', () => {
     for (const row of HELD) {

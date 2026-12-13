@@ -356,7 +356,7 @@ describe('pty-manager.ts: the rows are the only teardown of their kind', () => {
   })
 
   it('S2.9: a held row\'s release is never called here: its feature registers it where it takes the thing (release-table.ts hold)', () => {
-    const held: Array<[row: string, call: string]> = [['pastes', 'cancelPastes('], ['backgroundContext', 'forgetSession('], ['idleMarks', `clear${SECOND_W}IdleAttention(`]]
+    const held: Array<[row: string, call: string]> = [['pastes', 'cancelPastes('], ['backgroundContext', 'forgetSession('], ['idleMarks', `clear${SECOND_W}IdleAttention(`], ['effort', 'forgetSessionEffort(']]
     for (const [row, call] of held) {
       expect(RELEASE_ROWS.find((r) => r.row === row), `${row} is held`).toMatchObject({ held: true })
       expect(src.split(call).length - 1, `${call} in pty-manager.ts`).toBe(0)

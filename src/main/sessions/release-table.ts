@@ -205,8 +205,9 @@ export const RELEASE_ROWS = [
   /** The canvas link state: HERE, not in the cleanup rows, because the pty:spawn handler writes it before the spawn
    *  and every spawn opens with its own kill, so the cleanup would wipe each Restart's stamps. */
   { row: 'canvasLink', block: 'session-end-tail' },
-  /** The session's last effort level (S2.6, H7): a session that ends mid-turn never sends the Stop that cleared it. */
-  { row: 'effort', block: 'session-end-tail' },
+  /** The session's last effort level (S2.6, H7): a session that ends mid-turn never sends the Stop that cleared it.
+   *  Held: the effort tracker says so where it keeps a level (effort-tracker.ts). */
+  { row: 'effort', block: 'session-end-tail', held: true },
   /** The session's last canvas capture time (S2.6, H9): its rate limit, never let go of before. */
   { row: 'captureTime', block: 'session-end-tail' },
   /** The session's scope: its keys leave the key table (their rows ran); a new one opens with the next run. */
