@@ -142,6 +142,33 @@ Credential paths touched in round 3 (for the pre-stable ADR-009 round): accounts
 recordFirstSignInReading (the new skip; its transition); shared/providers/registry.ts
 readingHeldByAnotherAccount (new, pure, writes nothing). The renderer texts and the ledger text are not credential code.
 
+### Recheck round (round 4: 2 MINOR, 1 NIT)
+
+- MINOR: the hint under The same account as before said another account becomes a new account
+  for every account. That holds only where the account is signed in now (signed in again in a
+  new folder). Signed out, expired or not yet checked, it signs in again in its own folder and a
+  sign-in as another account is held for the user to confirm (sign-in-changed, reauth-staging
+  pins it). The hint is now chosen by the account's lastKnownAuthState, not by provider, so the
+  provider-name ratchet holds: signed in keeps the text; any other state reads "A different kind
+  of sign-in, or another account, waits for you to confirm it in Accounts." accounts-dialogs
+  pins both (signed in, expired, signed out); red first (2 failed at the old source).
+- MINOR: a private ticket's number was in the fragment (three places, now plain words) and in
+  the bodies of commits fc385465e and 5a374110a. History is not rewritten, so the squash into
+  beta needs an explicit body without those two lines. Searched the whole lane diff (added
+  lines) and every lane commit body for a planning number or a private tracker's name: only
+  that one number, in those three fragment lines and those two bodies, and nothing else.
+- NIT: five more current texts for a held account gave only the one cause. They now say "signed
+  in a different way or as another account": the Insights roll-up Left out reason
+  (CODEX_NEEDS_ATTENTION, now pinned in insights-codex-rollup), the Feature Guide's session
+  sentence and Switch sentence, the Switch Account tip, and the User Guide's session sentence and
+  Needs attention entry. app-knowledge.test.ts pins changed their value on purpose. Old changelog
+  entries and the S8 line of the release-qualification evidence (a record of what an earlier
+  build showed) stay as they were.
+
+Credential paths touched in round 4: none. The hint is a renderer text chosen from a state the
+snapshot already carries, and the rest is wording (a constant string, the guide, the tip, the
+User Guide).
+
 ### Open points
 
 - The Sign in again hint says "another account", not "another ChatGPT account": naming ChatGPT
