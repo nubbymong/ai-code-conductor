@@ -2,7 +2,8 @@
 //! (`src/main/session-helper/`, and on Windows its `start`, `end`,
 //! `console-hosts` and `end-console-host` modes), a held session's CLI runs
 //! `hook`, `status` and `mcp`, and the tests run every command. On Windows
-//! the app also runs `capture` for Snap (`src/main/snap/`).
+//! the app also runs `capture` for Snap (`src/main/snap/`), and `tray` for
+//! the tray icon (from 2.1.3-beta.37).
 //!
 //! ```text
 //! aicc-helper version
@@ -25,6 +26,7 @@
 //! aicc-helper wait                                                  (from 2.1.3-beta.30)
 //! aicc-helper tools                                                 (from 2.1.3-beta.32)
 //! aicc-helper memory                                                (from 2.1.3-beta.34)
+//! aicc-helper tray --store <folder> (--app-pid <n> [--open <app .exe>] | --end)   (Windows only; from 2.1.3-beta.37)
 //! ```
 //!
 //! `hold` runs one holder (protocol section 15). With `--detach` it starts the
@@ -73,6 +75,11 @@
 //! Code's memory and rules on this machine as counts and sizes (no note's
 //! name, no file's text), and exits 0; 1 when standard output cannot be
 //! written, 2 given any argument (`memory.rs`, protocol section 4).
+//! `tray` (from 2.1.3-beta.37, lane TRAY37) starts the tray icon for the
+//! store, or hands the running one the app's process, or asks it to end;
+//! the tray itself is the hidden mode `__tray`, which it starts (`tray.rs`,
+//! where its output and exit statuses are). macOS and Linux have no tray:
+//! both exit 4 there.
 #![deny(unsafe_code)]
 
 use aicc_helper::hello::{self, Hello, CAPS};
@@ -87,7 +94,7 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: aicc-helper <version | hello | selftest | hold | list | field | hook | status | mcp | bridge | run | start | end | console-hosts | end-console-host | capture | clip | wait | tools | memory> [options]";
+const USAGE: &str = "usage: aicc-helper <version | hello | selftest | hold | list | field | hook | status | mcp | bridge | run | start | end | console-hosts | end-console-host | capture | clip | wait | tools | memory | tray> [options]";
 /// The ring is 1 KiB to 64 MiB; the protocol's default is 2 MiB.
 const MIN_RING_BYTES: usize = 1024;
 const MAX_RING_BYTES: usize = 64 * 1024 * 1024;
@@ -226,6 +233,14 @@ fn main() -> ExitCode {
     // not Unicode is a usage error (2) like any other, never a panic.
     if raw.first().map_or(false, |c| c.as_os_str() == "memory") {
         return cmd_memory(&raw[1..]);
+    }
+    // The tray (tray.rs, from 2.1.3-beta.37) and its hidden mode: a store
+    // path that is not Unicode is a usage error (2), never a panic.
+    if raw.first().map_or(false, |c| c.as_os_str() == aicc_helper::tray::COMMAND) {
+        return aicc_helper::tray::command(&raw[1..]);
+    }
+    if raw.first().map_or(false, |c| c.as_os_str() == aicc_helper::tray::HIDDEN) {
+        return aicc_helper::tray::hidden(&raw[1..]);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let command = match args.first() {
@@ -727,7 +742,7 @@ mod tests {
     fn each_command_is_one_the_askpass_mode_leaves_alone() {
         let listed = super::USAGE.split(['<', '>']).nth(1).expect("the usage line lists the commands");
         let mut commands: Vec<&str> = listed.split('|').map(str::trim).collect();
-        commands.extend(["__console-parent", "__echo", "__close-check", "__clipboard"]);
+        commands.extend(["__console-parent", "__echo", "__close-check", "__clipboard", "__tray"]);
         assert!(commands.len() > 15, "{commands:?}");
         for c in commands {
             assert!(aicc_helper::askpass::HELPER_COMMANDS.contains(&c), "{c} is not on askpass.rs HELPER_COMMANDS");

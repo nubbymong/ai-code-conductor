@@ -494,6 +494,48 @@ pub fn list(store: &Path, probe: impl Fn(&Record) -> Probe) -> io::Result<Listin
     Ok(listing)
 }
 
+/// True for an agent session's id, as the app makes it (`ag` and 30
+/// lowercase hex; a plain terminal's is `pt` and 30, protocol.ts
+/// `heldIdKind`). From 2.1.3-beta.37 the tray counts these (`tray.rs`).
+pub fn is_agent(sid: &str) -> bool {
+    let b = sid.as_bytes();
+    b.len() == 32 && b.starts_with(b"ag") && b[2..].iter().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
+}
+
+/// Every session in `store` whose holder still runs, read without asking
+/// any holder and without removing anything (from 2.1.3-beta.37, for the
+/// tray, which reads the store each time it changes): a record counts while
+/// its process id runs and names a process that did not start after the
+/// record was written (`pids::started_after`, as `holder_gone` judges a
+/// record whose endpoint gives no clear answer). A file that is not a
+/// version 1 record is passed by. Sorted as `list` sorts. A missing store
+/// holds nothing and is not made.
+pub fn held(store: &Path) -> io::Result<Vec<Record>> {
+    let entries = match fs::read_dir(store) {
+        Ok(e) => e,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let name = match entry.file_name().into_string() {
+            Ok(n) => n,
+            Err(_) => continue,
+        };
+        let sid = match name.strip_suffix(".json") {
+            Some(s) if valid_sid(s) => s,
+            _ => continue,
+        };
+        if let Some(Ok(rec)) = read(store, sid) {
+            if crate::pids::alive(rec.pid) && !crate::pids::started_after(rec.pid, rec.started) {
+                out.push(rec);
+            }
+        }
+    }
+    out.sort_by(|a, b| a.started.cmp(&b.started).then_with(|| a.session.cmp(&b.session)));
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -809,6 +851,46 @@ mod tests {
         assert!(ok, "the second lock failed");
         assert!(waited >= Duration::from_millis(300), "the second lock did not wait for the first: {waited:?}");
         fs::remove_dir_all(&store).unwrap();
+    }
+
+    /// The tray's read (from 2.1.3-beta.37): every record whose holder runs,
+    /// none removed and no endpoint asked; a record whose process id has been
+    /// given to a later process is passed by where a start is read.
+    #[test]
+    fn held_reads_running_holders_and_removes_nothing() {
+        let reads_start = cfg!(any(target_vendor = "apple", windows));
+        let store = scratch("held");
+        assert!(held(&store).unwrap().is_empty(), "a missing store holds nothing");
+        assert!(!store.exists(), "reading a missing store must not make it");
+        prepare(&store).unwrap();
+        // This test process holds these ids, and it started long after 1970.
+        let mut later = sample("held-later-1");
+        later.started = now_ms();
+        let mut first = sample("held-first-1");
+        first.started = later.started - 1;
+        let mut reused = sample("held-reused1");
+        reused.started = 1;
+        let mut dead = sample("held-dead-01");
+        dead.pid = u32::MAX;
+        for r in [&later, &first, &reused, &dead] {
+            write(&store, r).unwrap();
+        }
+        fs::write(record_path(&store, "held-other1"), b"{\"v\":2}").unwrap();
+        let names: Vec<String> = held(&store).unwrap().into_iter().map(|r| r.session).collect();
+        let want: Vec<&str> = if reads_start { vec!["held-first-1", "held-later-1"] } else { vec!["held-reused1", "held-first-1", "held-later-1"] };
+        assert_eq!(names, want);
+        for sid in ["held-later-1", "held-first-1", "held-reused1", "held-dead-01", "held-other1"] {
+            assert!(record_path(&store, sid).exists(), "{sid} was removed");
+        }
+        fs::remove_dir_all(&store).unwrap();
+    }
+
+    #[test]
+    fn agent_ids_are_ag_and_thirty_lowercase_hex() {
+        assert!(is_agent("ag0123456789abcdef0123456789abcd"));
+        for not in ["pt0123456789abcdef0123456789abcd", "ag0123456789ABCDEF0123456789ABCD", "ag0123456789abcdef0123456789abc", "ag0123456789abcdef0123456789abcd0", "agg123456789abcdef0123456789abcd", "list-live-01"] {
+            assert!(!is_agent(not), "{not}");
+        }
     }
 
     #[test]

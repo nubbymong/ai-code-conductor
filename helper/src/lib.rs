@@ -45,6 +45,7 @@ pub mod sudo;
 mod test_folder;
 pub mod tools;
 pub mod transport;
+pub mod tray;
 #[cfg(unix)]
 mod umask;
 pub mod usage;
