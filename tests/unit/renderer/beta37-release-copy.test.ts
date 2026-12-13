@@ -1,0 +1,191 @@
+// 2.1.3-beta.37 release copy (the release sweep before the cut). The changelog
+// guard checks only that CHANGELOG.md is in sync, and the release-copy tests of
+// earlier betas pin what each surface must still say; this pins what the
+// beta.37 sweep added on top of the lanes' own surface changes:
+//   - the top entry: highlights that name every user-facing lane, and
+//     beta.36's warnings carried in the entry's last warning;
+//   - the sign-in read: the guide, a tip, the README and PRIVACY.md no longer
+//     say the app never reads an assistant's sign-in, and say what it reads;
+//   - the tray icon on Windows and the private-window sign-in, each with a tip
+//     and a Feature Guide card line, in the words the source uses;
+//   - the cards, tips and README lines brought up to date (No reading since
+//     reset and Refresh, the group drag, Sentinel's newer-version rule, where
+//     a Terminal only SSH tab opens, a throwaway account's day).
+// No word of the second assistant is in this file, for the WP1 gate (the
+// legacy-assistant manifest lists every file that names it).
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { changelog } from '../../../src/renderer/changelog'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+import { trainingSteps } from '../../../src/renderer/training-steps'
+
+const ROOT = resolve(__dirname, '../../..')
+const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
+const source = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'utf8'))
+const knowledge = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
+const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)
+const tipBodies = (id: string): string[] => {
+  const p = tip(id)!.variants.primary
+  return [p.body, p.bodyMac, p.bodyWin].filter((b): b is string => typeof b === 'string')
+}
+const card = (id: string): string => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)))
+
+const entry = changelog.find((e) => e.version === '2.1.3-beta.37')
+const warnings = (): string[] => entry?.warnings ?? []
+
+describe('the 2.1.3-beta.37 changelog entry', () => {
+  it('is above beta.36, once, dated, with highlights, warnings and changes', () => {
+    expect(entry).toBeDefined()
+    expect(changelog.filter((e) => e.version === '2.1.3-beta.37')).toHaveLength(1)
+    // Pins the order, not the place: a later cut puts its own entry on top.
+    expect(changelog[changelog.indexOf(entry!) + 1]?.version).toBe('2.1.3-beta.36')
+    expect(entry!.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(entry!.highlights?.length ?? 0).toBeGreaterThan(200)
+    expect(entry!.changes.length).toBeGreaterThan(0)
+    for (const c of entry!.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
+  })
+
+  it('has highlights that name each user-facing lane', () => {
+    const h = entry!.highlights ?? ''
+    expect(h).toContain('now says No reading since reset, with the age of its last reading, instead of 0%. Refresh reads that one account now.')
+    expect(h).toContain('A sign-in link the app opens goes to a private window of your default browser')
+    expect(h).toContain('A saved config starts on the account it last ran on.')
+    expect(h).toContain('an icon in the notification area says what became of your sessions when the app stops answering or closes')
+    expect(h).toContain('A sidebar group moves by dragging its header, the command bar has a Compact view, a font change reaches the terminals already open')
+    expect(h).toContain('a freeze the app never comes back from leaves its own record')
+    expect(h).toContain('an approval can be taken back')
+    expect(h).toContain('Cloud agents is being replaced in 2.2.')
+    expect(h).not.toMatch(/[*`#—]/)
+  })
+
+  it('ends its warnings with beta.36\'s carried in one line', () => {
+    // beta.36 carried warnings, so the summary after an update repeats them
+    // for someone passing over it; the carry line is the entry's last.
+    expect(changelog.find((e) => e.version === '2.1.3-beta.36')!.warnings!.length).toBeGreaterThan(0)
+    const w = warnings()
+    expect(w.length).toBeGreaterThanOrEqual(2)
+    expect(w[w.length - 1]).toBe('The warnings of 2.1.3-beta.36 still apply.')
+  })
+
+  it('says each change once, with no em dash and no Markdown', () => {
+    const lines = [entry!.highlights ?? '', ...warnings(), ...entry!.changes.map((c) => c.description)]
+    for (const l of lines) expect(l, l.slice(0, 60)).not.toMatch(/[—*`#]/)
+    const descriptions = entry!.changes.map((c) => c.description)
+    expect(new Set(descriptions).size).toBe(descriptions.length)
+  })
+})
+
+describe('what the app reads of a ChatGPT sign-in', () => {
+  it('the guide says what it reads, and no longer that it never reads it', () => {
+    expect(knowledge).not.toContain('this app never reads it')
+    expect(knowledge).not.toContain('the app never reads it')
+    expect(knowledge).toContain('The app reads no token from it: once')
+    expect(knowledge).toContain('the app reads who that sign-in names (the ChatGPT user, the ChatGPT account and the email address) and keeps those with the account on this computer, to tell whether a later sign-in is the same account.')
+    expect(knowledge).toContain('the app reads from it only who a ChatGPT sign-in names (the ChatGPT user, the ChatGPT account and the email address), never a token')
+  })
+
+  it('the resources folder tip says the same on every system', () => {
+    const bodies = tipBodies('tip.transparency.resources-folder')
+    expect(bodies).toHaveLength(3)
+    for (const b of bodies) {
+      expect(b).not.toContain('the app never reads it')
+      expect(b).toContain('and the app reads from it only who a ChatGPT sign-in names, never a token')
+    }
+  })
+
+  it('the README, PRIVACY.md and the user guide say the same', () => {
+    const readme = source('README.md')
+    expect(readme).not.toContain('the app never reads the sign-in')
+    // The accounts bullet and the Account isolation row.
+    expect(readme.split('the app reads only who a ChatGPT sign-in names').length - 1).toBe(2)
+    expect(readme).toContain('the app reads only who a ChatGPT sign-in names (the ChatGPT user, the ChatGPT account and the email address, never a token)')
+    const privacy = source('PRIVACY.md')
+    expect(privacy).not.toContain('reads no sign-in file at all')
+    expect(privacy).not.toContain('never opens or reads the sign-in')
+    expect(privacy).not.toContain('learns no email address')
+    expect(privacy).toContain('It reads no token there.')
+    expect(privacy).toContain('and sends them nowhere.')
+    expect(privacy).toContain('reads the email address, the plan and the expiry of a')
+    const guide = source('docs/USER_GUIDE.md')
+    expect(guide).not.toContain('CCC never reads the sign-in')
+    expect(guide).toContain('reads only who it names (the ChatGPT user, the ChatGPT account and the email address)')
+  })
+})
+
+describe('the tray icon on Windows', () => {
+  it('has a tip on Windows alone, with the menu\'s own words', () => {
+    const t = tip('tip.helper-tray')!
+    expect(t).toBeDefined()
+    expect(t.platforms).toEqual(['win32'])
+    const body = t.variants.primary.body
+    expect(body).toContain('icon sits in the notification area by the clock')
+    expect(body).toContain('**Green**')
+    expect(body).toContain('**Amber**')
+    expect(body).toContain('**Red**')
+    // The menu's items, as the helper names them.
+    const tray = source('helper/src/tray.rs')
+    expect(tray).toContain('pub const OPEN_ITEM: &str = "Open AI Code Conductor";')
+    expect(tray).toContain('pub const END_ALL_ITEM: &str = "End all sessions";')
+    expect(body).toContain('**Open AI Code Conductor**')
+    expect(body).toContain('**End all sessions**, which asks first')
+  })
+
+  it('is on the Machines card and in the README', () => {
+    expect(card('machines')).toContain('an **AI Code Conductor** icon in the notification area stays when the app stops answering or closes')
+    expect(source('README.md')).toContain('an icon in the notification area stays when the app stops answering or closes')
+  })
+})
+
+describe('a sign-in link in a private window', () => {
+  it('has a tip that says to close the browser\'s other private windows, and the Normal window word', () => {
+    const body = tip('tip.sign-in-private-window')!.variants.primary.body
+    expect(body).toContain('goes to a **private window** of your default browser')
+    expect(body).toContain('**close the others first**')
+    expect(source('src/renderer/components/accounts/words.ts')).toContain('export const NORMAL_WINDOW_WORD = \'Normal window\'')
+    expect(body).toContain('**Normal window**')
+  })
+
+  it('is in the README\'s Account isolation row', () => {
+    expect(source('README.md')).toContain('A sign-in link the app opens goes to a private window of your default browser, so it does not start from the browser\'s own sign-in')
+  })
+})
+
+describe('the lines brought up to date', () => {
+  it('No reading since reset and Refresh: the Accounts card and the README', () => {
+    expect(card('accounts')).toContain('says **No reading since reset**, with the age of its last reading, never 0%; **Refresh**')
+    const readme = source('README.md')
+    expect(readme).not.toContain('There is no Refresh')
+    expect(readme).not.toContain('a window past its reset reads 0% used')
+    expect(readme).toContain('a window past its reset with no newer reading says No reading since reset, with the age of that reading, never 0%, and **Refresh** on it reads that one account now')
+  })
+
+  it('the group drag: Tips & Shortcuts and the README', () => {
+    expect(card('tips')).toContain('move the session card, saved config or group header with the focus up or down a place in its own list (or drag it there; a group drags by its header, with everything in it)')
+    expect(source('README.md')).toContain('(drag a group by its header to move it, and the tab bar follows)')
+  })
+
+  it('a newer version raises no finding by itself: the Sentinel tip and card', () => {
+    expect(tip('tip.sentinel')!.variants.primary.body).toContain('A newer version raises no warning by itself: the analysis of its release notes says whether it breaks anything.')
+    expect(card('sentinel')).toContain('a version newer than the app was tested with raises no finding by itself')
+  })
+
+  it('where a Terminal only SSH tab opens: the tip, and the guide on every system', () => {
+    const body = tip('tip.terminal-only-ssh')!.variants.primary.body
+    expect(body).toContain('It opens in the config\'s remote folder there, or in your home folder when the config has an **After connecting, run** command')
+    expect(body).toContain('goes through the helper instead, in the config\'s remote folder there (your home folder when that folder is not on the machine)')
+    expect(knowledge).not.toContain('With the remote sessions preview on (Windows; see The Machines page)')
+    expect(knowledge).toContain('With the remote sessions preview on (see The Machines page), a Terminal only tab')
+  })
+
+  it('a throwaway account becomes inactive on its day: the tip', () => {
+    expect(tip('tip.accounts-throwaway')!.variants.primary.body).toContain('on the day it says **Free plan** and becomes inactive; make it active again in its details and it stays active.')
+  })
+
+  it('the freeze the app never comes back from and Compact view: the README', () => {
+    const readme = source('README.md')
+    expect(readme).toContain('A freeze the app never comes back from is written down while it lasts, and the next start says **Not responding**')
+    expect(readme).toContain('**Compact view**, in the bar\'s right-click menu, draws each command button as its symbol alone')
+  })
+})
