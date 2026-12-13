@@ -917,9 +917,10 @@ export async function runCanvasSnapshot(
   }
   if (!state && rawArgs.canvasId == null && sessionCompletedACanvas(sessionId, deps)) {
     // 2.1.3-beta.37: an approval completes its canvas, so no canvas is open
-    // after one; "render one first" would start a new canvas over the review.
+    // after one; "render one first" alone would send an agent that means to
+    // read the review off to start a new canvas. Both ways on are named.
     return {
-      text: 'This session has no canvas open now: an approval completes its canvas. Pass the canvasId the chat line names to read a completed one.',
+      text: 'This session has no canvas open now: an approval completes its canvas. Pass the canvasId the chat line names to read a completed one; for new work, render a new canvas.',
       isError: true,
     }
   }

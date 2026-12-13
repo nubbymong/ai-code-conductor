@@ -302,6 +302,9 @@ describe('canvas_snapshot with no id after a completion', () => {
     expect(r.isError).toBe(true)
     expect(r.text).toMatch(/Pass the canvasId the chat line names/)
     expect(r.text).not.toMatch(/Render one first/)
+    // Review round: nor is the agent left to read "pass the id" as the only
+    // way on; new work still starts with a new canvas.
+    expect(r.text).toMatch(/for new work, render a new canvas/)
   })
 
   it('no canvas completed, or a read that throws: the words are as before (render one first)', async () => {
