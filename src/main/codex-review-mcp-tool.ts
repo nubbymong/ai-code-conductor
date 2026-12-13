@@ -26,6 +26,7 @@ import type { ModelRegistry } from '../shared/model-registry'
 import { getRegistry } from './model-registry-service'
 import { machineName, type RemoteMachineRecord } from './remote-helper/machines'
 import type { RemoteReviewTarget } from './remote-helper/review-sessions'
+import type { RemoteToolRow } from './remote-helper/remote-tools'
 import {
   REVIEW_TIMEOUT_MS, TIMEOUT_SECONDS_MIN, TIMEOUT_SECONDS_MAX, formatTimeoutForMessage, reviewArgsSchema, buildClaudePrompt, buildCodexPrompt, chooseCodexReview, chooseClaudeReview, claudeReviewEnvironment, codexRanOn, claudeRanOn, codexReviewChoiceText, claudeReviewChoiceText, MAX_REVIEWS_PER_SESSION, reviewsInFlight, type ReviewArgs, type ReviewToolResult, type ReviewMaterial, type ReviewPick, type ReviewPickResult,
 } from './review-request'
@@ -417,6 +418,17 @@ function reviewToolShape(zMod: any, rangeText: string, choice: { model: string; 
     effort: zMod.string().optional().describe(choice.effort),
   }
 }
+
+/** 2.1.3-beta.38 (the remote tool list, remote-helper/remote-tools.ts,
+ *  ADR-045): the two review tools' rows, beside their registrations. Each is
+ *  served to a session on another machine today: codex_review to a Claude
+ *  Code tab whose machine's record names Codex, claude_review to a remote
+ *  Codex session whose machine's record names Claude Code; either runs on
+ *  that machine, never on this computer. */
+export const REVIEW_REMOTE_TOOLS: readonly RemoteToolRow[] = Object.freeze([
+  { name: 'codex_review', class: 'review', servedToRemote: true, args: 'mode (working, range or paths), with range or paths as it needs; focus, up to 500 characters; timeoutSeconds, 30 to 900; model and effort on the reviewing machine\'s own lists (ADR-031); cccSessionId ignored: the bound session only, and a remote tab\'s review runs in its working folder on its machine, never the home folder or above' },
+  { name: 'claude_review', class: 'review', servedToRemote: true, args: 'the same arguments and rules as codex_review, the reviewer being Claude Code' },
+] satisfies RemoteToolRow[])
 
 /** The shared MCP handler: the session id comes SOLELY from the connection
  *  (see registerCodexReviewTool). */

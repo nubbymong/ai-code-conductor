@@ -15,6 +15,7 @@ vi.mock('../../../src/main/providers/codex/mcp-config', () => ({ removeConductor
 vi.mock('../../../src/main/vision-manager', () => ({ getGlobalManager: () => null, startGlobalVision: () => {}, launchBrowser: () => {} }))
 vi.mock('../../../src/main/update-watcher', () => ({ isPackagedApp: () => false, getInstallPath: () => '', getProjectRootPath: () => '' }))
 vi.mock('../../../src/main/codex-review-mcp-tool', () => ({
+  REVIEW_REMOTE_TOOLS: [],
   registerCodexReviewTool: () => {},
   registerClaudeReviewTool: () => {},
   abortSessionReviews: (sessionId: string) => { h.aborted.push(sessionId) },

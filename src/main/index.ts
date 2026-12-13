@@ -20,7 +20,7 @@ import { readsHookReply, startDecisionInbox, type DecisionInboxRecordItem, type 
 import { registerResumeHandlers } from './ipc/resume-handlers'
 import { registerCliHandlers } from './ipc/cli-handlers'
 import { registerClipboardHandlers } from './ipc/clipboard-handlers'
-import { registerPasteHandlers } from './ipc/paste-handlers'
+import { registerPasteHandlers, sessionWhere } from './ipc/paste-handlers'
 import { registerAppHomeHandlers } from './ipc/app-home-handlers'
 import { buildAndSetAppMenu } from './app-menu'
 import { registerLogs2Handlers, registerLogsWipeHandlers } from './ipc/logs2-handlers'
@@ -158,7 +158,7 @@ import { getConfigDir, snapshotConfig, readConfig, readConfigChecked } from './c
 import { followResourcesDirectoryChanges, recoverFirstRunConfig } from './config-dir-follow'
 import { stopGlobalVision, killSpawnedBrowser, cleanupLegacyVisionMarkers, endRecordedVisionBrowser } from './vision-manager'
 import { exitOnSigterm } from './hard-exit'
-import { startConductorMcpServer, stopConductorMcpServer, startBrowserAtBoot, isMcpServerRunning, getMcpPort, resetConductorMcpPort } from './conductor-mcp-server'
+import { startConductorMcpServer, stopConductorMcpServer, startBrowserAtBoot, isMcpServerRunning, getMcpPort, resetConductorMcpPort, setToolSessionWhere } from './conductor-mcp-server'
 import { createMcpKeeper } from './services/mcp-relaunch'
 import { loadWindowState, clampToVisibleDisplay, saveWindowStateFor } from './window-state'
 import { registerCredentialHandlers } from './ipc/credentials-handlers'
@@ -339,6 +339,9 @@ function registerMainWindowIpc(): void {
   registerClipboardHandlers()
   // ADR-032: the clipboard image paste's one channel (paste:imageKey).
   registerPasteHandlers(() => mainWindow)
+  // 2.1.3-beta.38 (the remote tool list, ADR-045): the Conductor tool server
+  // reads a session as remote by the same reading the paste uses.
+  setToolSessionWhere(sessionWhere)
   registerAppHomeHandlers(() => mainWindow)
 
   // Encrypted credential storage using safeStorage. save/delete are keyed to the
