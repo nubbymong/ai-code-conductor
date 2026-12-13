@@ -266,7 +266,7 @@ const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryFo
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
 const { processGone } = await import('../../../src/main/process-alive')
 const { IPC } = await import('../../../src/shared/ipc-channels')
-const { launchProviderOf, takeKey } = await import('../../../src/main/sessions/session-directory')
+const { launchProviderOf, takeKey, openScopes, releaseSessionScope, releaseTabScope } = await import('../../../src/main/sessions/session-directory')
 const { WatchdogManager, setWatchdogManagerForTest } = await import('../../../src/main/watchdog/watchdog-manager')
 const { PtyIntegrityMonitor, setPtyIntegrityMonitor } = await import('../../../src/main/services/pty-integrity-monitor')
 const { identityStoresForTest } = await import('../../../src/main/claude-account-identity')
@@ -304,9 +304,10 @@ const guidance = await import(/* @vite-ignore */ `../../../src/main/canvas/${SEC
 const secondScreen = await import(/* @vite-ignore */ `../../../src/main/providers/${SECOND}/session-screen`) as Record<string, (...a: unknown[]) => unknown>
 const idle = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-idle-attention`) as Record<string, Map<string, unknown>>
 const logBinders = await import(/* @vite-ignore */ `../../../src/main/logging/${SECOND}-log-binder`) as Record<string, (...a: unknown[]) => unknown>
-const { heldRows, RELEASE_ROWS } = await import('../../../src/main/sessions/release-table')
+const { heldRows, RELEASE_ROWS, createScope } = await import('../../../src/main/sessions/release-table')
 const { routeAttentionEvent } = await import('../../../src/main/attention-source')
 const { openWebview, webviewOpenForTest } = await import('../../../src/main/webview-manager')
+const { closeTab } = await import('../../../src/main/sessions/close-tab')
 
 /** The transcript binder, stood in (logging/transcript-binder.ts): its registerRun is gated on the log supervisor, off here,
  *  so the run it would hold is opened by the test (seedNeighbours); its endRun is recorded; it names an exact transcript
@@ -1555,6 +1556,46 @@ describe('the neighbours this file does not read', () => {
     expect(push.length, 'the push was found').toBeGreaterThan(100)
     expect(push, 'the push never touches views').not.toMatch(/\bviews\b/)
     viaCall('webview-manager.ts views: no ending imports them (source read)')
+  })
+})
+
+describe('S2.9: each door alone says what the tab holds (a dropped hold line fails here, whatever the other doors do)', () => {
+  let n = 0
+  const fresh = (): string => `ledgerdoor${String(++n).padStart(14, '0')}`
+  const attention = { [named('is{W}Session')]: () => true, push: () => {}, setTimer: (cb: () => void) => setTimeout(cb, 3_600_000) }
+  const turn = (id: string, event: string): void => { routeAttentionEvent({ event, sessionId: id, ts: Date.now(), payload: {} } as never, attention as never) }
+  const DOORS: Array<[row: string, fact: string, door: string, take: (id: string) => void]> = [
+    ['pastes', 'input pasteQueues', 'pasteEnvelope', (id) => { pasteEnvelope(id, 'x'.repeat(40)) }],
+    ['backgroundContext', 'background mainTranscriptBySession', 'noteSessionStart', (id) => { noteSessionStart(id, path.join(project, 'main.jsonl')) }],
+    ['backgroundContext', 'background depthBySession', 'noteSubagentStart', (id) => { noteSubagentStart(id) }],
+    ['backgroundContext', 'background toolDepthBySession', 'noteBackgroundToolStart', (id) => { noteBackgroundToolStart(id) }],
+    ['backgroundContext', 'background namesAgentsBySession', 'an event that names its agent', (id) => { isBackgroundContext(id, undefined, { agentId: 'ledger-agent' }) }],
+    ['idleMarks', 'second pending approvals', 'an approval request', (id) => { turn(id, 'PermissionRequest') }],
+    ['idleMarks', 'second open calls', 'a tool call', (id) => { turn(id, 'PreToolUse') }],
+    ['idleMarks', 'second idle marks', 'a turn\'s end', (id) => { turn(id, 'Stop') }],
+    ['effort', 'effort lastBySession', 'a turn\'s effort', (id) => { emitEffort({ event: 'UserPromptSubmit', sessionId: id, payload: { effort: { level: 'high' } } } as never) }],
+    ['browserView', 'browser views', 'openWebview for an open tab', (id) => { openScopes(id, createScope); void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) }],
+  ]
+  afterEach(() => { vi.clearAllTimers() })
+  it.each(DOORS)('%s through %s\'s door (%s)', (row, fact, _door, take) => {
+    const id = fresh()
+    expect(NEIGHBOURS[fact].held, `${fact} is held under ${row}`).toBe(row)
+    take(id)
+    expect(NEIGHBOURS[fact].read(id), `${fact} stored`).toBe(true)
+    expect(heldRows(id), `${fact} stored, so ${row} held`).toContain(row)
+    if (row === 'browserView') { releaseSessionScope(id); closeTab(id) }
+  })
+  it('a view opened before its tab was is held once the tab is open and its pane opens it again', () => {
+    const id = fresh()
+    void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 })
+    expect(heldRows(id), 'no tab yet: not held').not.toContain('browserView')
+    openScopes(id, createScope)
+    void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 })
+    expect(heldRows(id)).toContain('browserView')
+    releaseSessionScope(id)
+    closeTab(id)
+    expect(webviewOpenForTest(id), 'the close let go of it').toBe(false)
+    releaseTabScope(id)
   })
 })
 
