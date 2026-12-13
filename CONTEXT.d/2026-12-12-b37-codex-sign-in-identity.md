@@ -75,8 +75,9 @@ Codex half of the sign-in guard (CONTEXT.d/2026-12-12-b37-sign-in-guard.md left 
   realm's status read and recorded by recordAuthCheck (first reading adopted, never a
   mismatch). The decision then compares with it. A reading of another kind than the record's
   holds the account before any sign-in runs. A reading that is already another live account's
-  records nothing (round 3, below). A reading naming nobody changes nothing. The staging test that pinned "nothing ran in the old folder" now allows that
-  one status run; an account with a subject on record gets none.
+  records nothing (round 3, below). A reading naming nobody changes nothing. The staging
+  test that pinned "nothing ran in the old folder" now allows that one status run; an account
+  with a subject on record gets none.
 - F2 (MAJOR): the guide said the checks without their condition. It now says when the app knows
   who an account is, what is taken as the account until then (an earlier-build account signed
   out and signed in again included), and that an API key account or an unreadable sign-in is not
@@ -140,7 +141,8 @@ exports.
 
 Credential paths touched in round 3 (for the pre-stable ADR-009 round): accounts-service.ts
 recordFirstSignInReading (the new skip; its transition); shared/providers/registry.ts
-readingHeldByAnotherAccount (new, pure, writes nothing). The renderer texts and the ledger text are not credential code.
+readingHeldByAnotherAccount (new, pure, writes nothing). The renderer texts and the ledger
+text are not credential code.
 
 ### Recheck round (round 4: 2 MINOR, 1 NIT)
 
@@ -152,6 +154,14 @@ readingHeldByAnotherAccount (new, pure, writes nothing). The renderer texts and 
   provider-name ratchet holds: signed in keeps the text; any other state reads "A different kind
   of sign-in, or another account, waits for you to confirm it in Accounts." accounts-dialogs
   pins both (signed in, expired, signed out); red first (2 failed at the old source).
+  The round 4 recheck (MINOR) found both texts wrong for an API key, which names no account
+  (another key is taken as the account, signed in or not), and the second too wide for an
+  account with no identity on record. The orchestrating session made the hint follow the
+  account's method as well (a method check, not a provider one): an API key reads "A different
+  kind of sign-in waits for you to confirm it in Accounts; another key is taken as this
+  account.", and the not-signed-in text reads "A different kind of sign-in, or an account other
+  than the one on record, waits for you to confirm it in Accounts." Pinned: signed in, expired,
+  signed out, and an API key.
 - MINOR: a private ticket's number was in the fragment (three places, now plain words) and in
   the bodies of commits fc385465e and 5a374110a. History is not rewritten, so the squash into
   beta needs an explicit body without those two lines. Searched the whole lane diff (added
