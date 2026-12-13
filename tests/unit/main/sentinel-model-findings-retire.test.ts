@@ -225,10 +225,6 @@ describe('a notice whose model the registry does not cover (O8)', () => {
   })
 })
 
-// 2.1.3-beta.1: model definitions are data. The model file read at start-up
-// can carry a model this build's own file does not, and the notice for that
-// model goes once the file has it, with no release and no restart. The read
-// is a stand-in: no request leaves this suite.
 // 2.1.3-beta.37 (SENTVER, review round): a Claude Code version finding
 // ("older than AI Code Conductor requires", `minver:<id>`, named by its
 // manifest entry and not by a version) was never closed once Claude Code was
@@ -252,6 +248,10 @@ describe('a Claude Code version finding closes once its cause is gone (SENTVER)'
   })
 })
 
+// 2.1.3-beta.1: model definitions are data. The model file read at start-up
+// can carry a model this build's own file does not, and the notice for that
+// model goes once the file has it, with no release and no restart. The read
+// is a stand-in: no request leaves this suite.
 describe('the model data read at start-up carries the model (2.1.3-beta.1)', () => {
   const NEW = 'claude-fable-6'
   const fileWith = async (id: string) => {
