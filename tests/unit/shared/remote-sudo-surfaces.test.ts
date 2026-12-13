@@ -69,16 +69,17 @@ describe('the route says the same in its own words', () => {
 })
 
 describe('the Feature Guide, the known issue, the tip and the user guide (planning #488 review)', () => {
-  it('the machines section: sudo by name, a sudo after the answer in the terminal, the usual path for a sudo not by name', () => {
+  // 2.1.3-beta.38 (the remote cutover, ADR-045): a sudo not by name goes through the helper all the same.
+  it('the machines section: sudo by name, a sudo after the answer in the terminal, the helper all the same for a sudo not by name', () => {
     expect(machines).toContain("A sudo a post-connect command calls by that name, for any of these tabs, is answered with the config's saved sudo password through the helper")
     expect(machines).toContain('A sudo that asks after that answer (a wrong saved password, or a second sudo on a machine set to ask for every one) asks in the terminal, where you type the password as on the usual SSH path.')
-    expect(machines).toContain("A config that saves a sudo password while its command calls no sudo by that name (its sudo is inside a script the command runs, or called by its full path (/usr/bin/sudo)) keeps the usual SSH path, which types the saved password at sudo's prompt; a Codex session, and an SSH Persistent session the helper keeps, go through the helper all the same, and that sudo asks in the terminal.")
+    expect(machines).toContain("A config that saves a sudo password while its command calls no sudo by that name (its sudo is inside a script the command runs, or called by its full path (/usr/bin/sudo)) goes through the helper all the same (it took the usual SSH path before 2.1.3-beta.38), and that sudo asks in the terminal: its tab says Sudo asks in terminal (see Known issues).")
     expect(machines).toContain('when you leave the container a line says you are back on the machine, outside the container, and you are at your shell there;')
-    expect(machines).toContain('not through the helper yet are Claude Code and Codex sessions in a container')
+    expect(machines).toContain('Not through the helper yet are Claude Code sessions in a container')
   })
 
   it('the known issue is narrowed to what still asks in the terminal, with its workaround', () => {
-    expect(ALL_KNOWLEDGE).toContain('A config whose command calls no sudo that way keeps the usual SSH path, which types the saved password as before, except a Codex session or an SSH Persistent session the helper keeps, which go through the helper.')
+    expect(ALL_KNOWLEDGE).toContain('A config whose command calls no sudo that way goes through the helper all the same (from 2.1.3-beta.38; it took the usual SSH path before), and its tab says Sudo asks in terminal; so does a config on a Windows machine that saves a sudo password and has a post-connect command, as the session helper answers no sudo prompt there.')
     expect(ALL_KNOWLEDGE).toContain('a sudo after a wrong saved password; and a second sudo on a machine set to ask again for every sudo')
     expect(ALL_KNOWLEDGE).toContain('Workaround: type the password when the terminal asks (it is not shown); put the steps that need sudo under one sudo called by name')
     expect(ALL_KNOWLEDGE).not.toContain("a wrong saved password makes the command's sudo fail")
@@ -86,11 +87,11 @@ describe('the Feature Guide, the known issue, the tip and the user guide (planni
     expect(ALL_KNOWLEDGE).not.toContain(EM_DASH)
   })
 
-  it('the tip: a Codex config in a container does not start; a sudo not by name keeps the usual path', () => {
+  it('the tip: a Codex config in a container does not start; a sudo not by name goes through the helper all the same', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sudo-and-containers')!
     const body = flat(tip.variants.primary.body)
-    expect(body).toContain('A Claude Code config in a container keeps the usual SSH path for now, and a Codex config in a container does not start.')
-    expect(body).toContain("A config whose command runs its sudo another way (inside a script, or as **/usr/bin/sudo**) keeps the usual SSH path, which types the saved password at sudo's prompt.")
+    expect(body).toContain('A Claude Code config in a container keeps the usual SSH path for now, and says **Usual SSH path** on its tab; a Codex config in a container does not start.')
+    expect(body).toContain('A config whose command runs its sudo another way (inside a script, or as **/usr/bin/sudo**) goes through the helper all the same, and that sudo asks in the terminal: the tab says **Sudo asks in terminal**.')
     expect(body).toContain('a line says you are back on the machine')
     expect(body).not.toContain('A Claude Code or Codex config in a container keeps the usual SSH path')
     expect(body).not.toContain(EM_DASH)
@@ -99,7 +100,7 @@ describe('the Feature Guide, the known issue, the tip and the user guide (planni
   it('the user guide says the same', () => {
     const guide = flat(readFileSync(resolve(ROOT, 'docs/USER_GUIDE.md'), 'utf8'))
     expect(guide).toContain('A Claude Code config in a container keeps the usual SSH path, and a Codex config in a container does not start.')
-    expect(guide).toContain("keeps the usual SSH path, which types the password at sudo's prompt; a Codex session, and an SSH Persistent session the helper keeps, go through the helper all the same")
+    expect(guide).toContain('called as `/usr/bin/sudo`) goes through the helper all the same (it took the usual SSH path before 2.1.3-beta.38), and that sudo asks in the terminal: the tab says *Sudo asks in terminal*.')
     expect(guide).toContain('asks in the terminal, where you type the password; it is not shown.')
     expect(guide).not.toContain("A wrong saved password makes the command's sudo fail")
   })

@@ -551,7 +551,8 @@ describe('Hello Codex: the pages', () => {
     await render(h(HelloCodex, { onFinish: vi.fn() }))
     // 2.1.3-beta.25 release review: the remote preview is in the Windows app only.
     // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and on a Windows machine too.
-    expect(pageText()).toContain('Codex sessions run on this computer, and, as a preview that is off by default, on another machine through the session helper.')
+    // 2.1.3-beta.38 (the remote cutover, ADR-045): no remote sessions setting, so no "off by default"; the words below are the cutover's.
+    expect(pageText()).toContain('Codex sessions run on this computer, and, as a preview, on another machine through the session helper.')
     expect(byTest('hc-local-note')!.textContent).toBe('Local sessions; other machines in a preview')
     await click('hc-dot-3')
     expect(heading()).toBe('Launch and resume')

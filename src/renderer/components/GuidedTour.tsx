@@ -23,9 +23,9 @@ function assistantsInUse(only: OnlyAssistant): string {
 
 /** Where a saved config's sessions run. The usual SSH path (either kind) is
  *  Claude's; a Codex config runs on another machine through the session
- *  helper only, a preview that is off by default (2.1.3-beta.25 phase 2) and,
- *  from 2.1.3-beta.30, in the app on every system (its switch is drawn on
- *  each). It names
+ *  helper only, a preview (2.1.3-beta.25 phase 2), in the app on every
+ *  system from 2.1.3-beta.30, with no switch from 2.1.3-beta.38 (ADR-045:
+ *  every remote tab through the helper). It names
  *  the two kinds by what a dropped link does, as the session dialog's cards
  *  do: "plain" read as "no AI", the word Terminal only uses (aicc_planning#88). */
 const SSH_KINDS = 'over SSH, where a session ends if the link drops unless you choose SSH Persistent'

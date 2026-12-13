@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.1.3-beta.38] - 2026-12-13
+
+### Warnings
+- A remote tab whose machine is not added on the Machines page no longer starts on the usual SSH path: it starts nothing and says Needs helper. Press Install on its toast to add the machine from the tab's config, then start the tab again.
+- A few saved shapes the session helper cannot run yet still start on the usual SSH path, and say Usual SSH path on the tab every time: a Claude Code config in a container, a post-connect command on a login shell outside the sh family or one that opens a shell of its own, some post-connect commands on a Windows machine, a password sign-in the app cannot answer here, and a session already under tmux, until it ends. The Feature Guide's Known issues lists each, with what to change.
+
+> Every remote tab now runs through the session helper: there is no remote sessions setting and no old path to choose. A tab that cannot start says its state on the tab, with the one action that mends it.
+
+### Added
+- One remote path. The Remote sessions through the session helper setting is gone, with its row in Settings, and a value an earlier version saved is never read: every SSH tab goes through the session helper on its machine, but for the few shapes the helper cannot run yet.
+- A remote tab that cannot start says its state in its terminal and in its toast, with the one action that mends it on the toast's button and the whole reason when you point at it: Needs helper, with Install; Not checked, with Check; Helper update failed, with Retry; No helper build; Saved password not usable, or Runtime not valid, with Edit config; Launch not made, with Check. A tab on the usual SSH path says Usual SSH path, with End when its own session is under tmux.
+- Install, on a tab whose machine is not added, opens Add a machine on the Machines page, filled from the tab's config. Nothing connects until you press Connect there, and nothing is installed until you agree.
+
+### Changed
+- A config that saves a sudo password while its post-connect command calls no sudo by that name, and one on a Windows machine with a post-connect command, now go through the session helper, and that sudo asks in the terminal (Sudo asks in terminal). An SSH Persistent tab on a Linux machine whose logind gave the Check no answer goes through the helper not kept (Not kept). A machine last checked by an older version starts no SSH Persistent tab until you press Check.
+- The Conductor's tools come from one list for a session on another machine: a tool not on it is neither listed nor run there, and the log says why. Every tool such a session had before is on the list.
+- The update hand-over notice and the Machines page use the tab's own state words: Needs helper, where they said Machine not added, and Not kept, or Not checked with Check, for an SSH Persistent machine.
+
 ## [2.1.3-beta.37] - 2026-12-12
 
 ### Warnings
@@ -2939,6 +2957,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.1.3-beta.38]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.38
 [2.1.3-beta.37]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.37
 [2.1.3-beta.36]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.36
 [2.1.3-beta.35]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.35

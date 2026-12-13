@@ -214,9 +214,10 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
     const m = section('machines')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
     expect(m).toContain('It shows This computer and the other machines: the Linux machines, Macs and Windows machines you added')
-    expect(m).toContain('Remote sessions through the session helper is a preview, off by default, in the app on Windows, macOS and Linux alike')
+    // 2.1.3-beta.38 (the remote cutover, ADR-045): no remote sessions setting, so no "off by default"; the words below are the cutover's.
+    expect(m).toContain('Remote sessions through the session helper are a preview with no setting, in the app on Windows, macOS and Linux alike')
     expect(m).toContain('Add a machine there (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
-    expect(m).toContain('not through the helper yet are Claude Code and')
+    expect(m).toContain('Not through the helper yet are Claude Code sessions in a container')
     expect(m).not.toContain(', and Windows hosts.')
     expect(knowledge).not.toMatch(/a preview on Windows|from the Windows app|in the app on Windows only|on Windows, Other machines|Windows machines are not taken|a Windows machine is not taken/)
   })
@@ -270,7 +271,7 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
       expect(tip(id).variants.primary.body, id).not.toMatch(/\(Windows, a preview|\*\*off by default\*\* \(Windows\)|a preview in the app on Windows/)
     }
     const attention = tip('tip.remote-attention').variants.primary.body
-    expect(attention).toContain('On a Windows host the usual SSH path does not light it yet; a Claude Code tab through the session helper on a Windows machine you added (a preview, off by default) does, through its hooks.')
+    expect(attention).toContain('On a Windows host the usual SSH path does not light it yet; a Claude Code tab through the session helper on a Windows machine you added (a preview) does, through its hooks.')
     expect(attention).not.toContain('Windows hosts are not covered yet.')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
     // L9 fix round (the review's NIT 9): the card marks and the not-kept reason
@@ -279,7 +280,8 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('(a Linux machine whose logind ends your processes when you log out, or a Windows machine that ends a session when its connection closes)')
     expect(read('src/main/remote-helper/machines.ts')).toContain('This machine ends a session when its connection closes.')
     // L9 fix round (the review's NIT 12): the tour's comment says every system.
-    expect(read('src/renderer/components/GuidedTour.tsx')).toContain('from 2.1.3-beta.30, in the app on every system (its switch is drawn on')
+    // 2.1.3-beta.38 (the remote cutover, ADR-045): there is no switch to draw.
+    expect(read('src/renderer/components/GuidedTour.tsx')).toContain('with no switch from 2.1.3-beta.38')
     expect(read('src/renderer/components/GuidedTour.tsx')).not.toContain('app on Windows only (its switch is drawn there alone)')
   })
 })
@@ -293,7 +295,7 @@ describe('a saved password on a Mac: tried in beta.30, a saved sudo password sti
     expect(section('machines')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password; a saved sudo password has not been tried there yet.')
     // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (planning #551, plan D38)
     expect(tip('tip.remote-add-mac').variants.primary.body).toContain('then press **Add a machine** and give its address, user and sign-in, or **Fill from config** from a saved SSH config')
-    expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('so open an SSH tab to it once with the setting off)')
+    expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('and **Add a machine** accepts it at the machine\'s first connection)')
     expect(tip('tip.remote-sudo-and-containers').variants.primary.body).toContain('On a Mac, a saved sudo password has not been tried yet.')
     expect(read('docs/USER_GUIDE.md')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password. For a saved password')
     expect(read('README.md')).toContain('signing a Claude Code account in there has not been tried with a real account, and a saved sudo password has not been tried there yet.')
@@ -366,7 +368,7 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
     const i = issue('whose home folder\'s path holds a space (an account from a directory service, for example) runs without tmux persistence')
     expect(i).toContain('An SSH Persistent session on the usual SSH path to a Linux or Mac host whose home folder\'s path holds a space')
     expect(i).toContain('it cannot use a tmux from a folder whose path holds a space, so the session runs like an SSH session that is not persistent: its tab says persistent session unavailable')
-    expect(i).toContain('Workaround: install tmux from the host\'s own packages (for example sudo apt install tmux), or add the machine on the Machines page with Remote sessions through the session helper on, so its tabs run through the session helper, then start the session again.')
+    expect(i).toContain('Workaround: install tmux from the host\'s own packages (for example sudo apt install tmux), or add the machine on the Machines page, so its tabs run through the session helper, then start the session again.')
     expect(read('src/main/ssh-tmux.ts')).toContain('export const SAFE_TMUX_BIN_RE = /^[A-Za-z0-9_./-]+$/')
     expect(read('src/shared/ssh-tmux-persistence.ts')).toContain('return `persistent session unavailable: ')
   })
@@ -405,7 +407,7 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
   // The second assistant's own card is pinned in beta25-release-copy.test.ts,
   // beside its other pins, so this file names no assistant but Claude Code.
   it('the Code review and Settings cards place the preview on every system and name a Windows machine', () => {
-    expect(card('code-review')).toContain('on a Linux machine (a preview, off by default) can ask for a')
+    expect(card('code-review')).toContain('on a Linux machine (a preview) can ask for a')
     expect(card('code-review')).toContain('Linux x86-64 machines so far (a Mac or a Windows machine refuses it)')
     // 2.1.3-beta.38 (the remote cutover, ADR-045): no switch to name as a third preview.
     expect(card('settings')).toContain('Remote sessions have no switch: a Claude Code SSH tab, or a ')
@@ -417,12 +419,15 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
   })
 
   it('the Feature Guide\'s remote paragraphs say every system, and name a Linux machine\'s os-release card apart', () => {
-    expect(knowledge).toContain('A preview, in the app on Windows, macOS and Linux alike, can run a Claude Code SSH tab through the session helper on a Linux x86-64 or arm64 machine, a Mac with Apple silicon or Intel, or a Windows machine, x86-64 or arm64, that you add on the Machines page')
+    // 2.1.3-beta.38 (the remote cutover, ADR-045): every Claude Code SSH tab, with no setting.
+    expect(knowledge).toContain('Every Claude Code SSH tab, in the app on Windows, macOS and Linux alike, runs through the session helper on its machine (a preview): a Linux x86-64 or arm64 machine, a Mac with Apple silicon or Intel, or a Windows machine, x86-64 or arm64, that you add on the Machines page')
     expect(knowledge).toContain('On a Mac or a Windows machine, signing a Claude Code account in there has not been tried with a real account yet')
     expect(knowledge).not.toContain('On Windows, a preview can run a Claude Code SSH tab')
     // The usual-path note (planning #531), in the words the tab shows.
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
-    expect(knowledge).toContain('With the preview on, a tab that takes the usual SSH path for any reason says so in its tab\'s toast, Usual SSH path, with a few words of why (point at it for the whole sentence: This tab took the usual SSH path, not the session helper, because, and the reason).')
+    // 2.1.3-beta.38 (the remote cutover): only a shape the helper cannot run yet takes it, and says so every time.
+    expect(knowledge).toContain('A few saved shapes the session helper cannot run yet start on the usual SSH path as before, and say so every time in the tab\'s toast, Usual SSH path (point at it for the whole sentence: This tab took the usual SSH path, not the session helper, because, and the reason)')
+    expect(knowledge).not.toContain('With the preview on, a tab that takes the usual SSH path')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
     expect(section('machines')).toContain('with its architecture. For a Linux machine, the card names the system and its version, as the machine\'s os-release file says it')
   })
@@ -446,7 +451,8 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
       // F19 measured the logon, not where either CLI keeps its sign-in.
       'reach the machine with its saved password, not a key: a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in.',
     ]) expect(w, part).toContain(part)
-    expect(g).toContain('(off by default: Settings, General, in the app on every system), on a Linux machine, a Mac or a Windows machine you added')
+    expect(g).toContain('runs on this computer, or, as a preview in the app on every system,')
+    expect(g).not.toContain('with the remote sessions preview turned on')
     expect(g).toContain('An arm64 machine, a Mac or a Windows machine refuses with a reason until it is proven there')
     expect(g).not.toMatch(/Windows only, off by default|\(Windows, a preview, off by default\)|On Windows, with \*Remote sessions through the session helper\* on/)
   })
@@ -490,7 +496,7 @@ describe('README: a Windows machine, the preview on every system, and one Window
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (planning #540, lane L6)
     expect(r).toContain('A Windows machine\'s bar says whether it keeps them; where it does not, such a tab ends with its connection and carries on its conversation at its next start.')
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
-    expect(r).toContain('keep the usual SSH path and the tab says so; Git for Windows is not needed there, image paste and Snap put the picture on that machine\'s clipboard, and code reviews are not available there yet.')
+    expect(r).toContain('keep the usual SSH path and the tab says so (a saved sudo password with a post-connect command goes through the helper, and that sudo asks in the terminal); Git for Windows is not needed there, image paste and Snap put the picture on that machine\'s clipboard, and code reviews are not available there yet.')
     expect(r).not.toMatch(/A third preview on Windows|a preview in the app on Windows|On Windows, with remote sessions through the session helper on/)
   })
 

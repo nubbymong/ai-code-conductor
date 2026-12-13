@@ -58,7 +58,8 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (planning #551, plan D38)
     expect(remote).toContain('by its address, signing in by key or with a password (see Adding a machine, below): the app asks first')
     // 2.1.3-beta.26 (planning #488): a Terminal only tab's container goes through the helper; a CLI's does not.
-    expect(remote).toContain('not through the helper yet are Claude Code and Codex sessions in a container (the assistant would run inside the container, where the helper is not).')
+    // 2.1.3-beta.38 (the remote cutover, ADR-045): the container sentence says what each tab does.
+    expect(remote).toContain('Not through the helper yet are Claude Code sessions in a container (the assistant would run inside the container, where the helper is not): such a tab takes the usual SSH path and says so, and a Codex session in a container starts nothing and says what to change.')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is added too, so no host stays out.
     expect(remote).not.toContain('and Windows hosts.')
     // 2.1.3-beta.29 (plan section 7.6, L6.2): a Mac is added like a Linux machine, so only Windows hosts stay out.
@@ -78,10 +79,12 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
     expect(ALL_KNOWLEDGE).toContain('A step the app takes by itself (a reconnect after a dropped connection, a tab brought back at start-up) asks nothing: it uses what you ticked Keep for, and otherwise it says sign-in is needed. Workaround: tick Keep when the app asks, or press Check on the Machines page and then Re-attach the tab;')
     expect(ALL_KNOWLEDGE).toContain('a key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for only when you press Add, Check or Remove on the Machines page or open or re-attach a tab there.')
     expect(ALL_KNOWLEDGE).not.toContain('a password no config of that machine keeps')
-    expect(ALL_KNOWLEDGE).toContain('a config that keeps a password keeps the usual SSH path, and a Codex config on it starts nothing, when the app is installed in a folder whose name has a letter outside plain ASCII (a Windows user name with an accent, for example) and Windows keeps no plain short name for that folder')
+    expect(ALL_KNOWLEDGE).toContain('a config that keeps a password keeps the usual SSH path, says so on its tab (Usual SSH path), and a Codex config on it starts nothing, when the app is installed in a folder whose name has a letter outside plain ASCII (a Windows user name with an accent, for example) and Windows keeps no plain short name for that folder')
     expect(ALL_KNOWLEDGE).toContain('or when this computer\'s ssh is older than OpenSSH 8.4 (the one Windows 10 comes with is 8.1). In those two cases the app asks for no key passphrase either. The tab\'s log line and the Machines page\'s Add list say which. Workaround: sign in to that machine with a key instead')
-    expect(ALL_KNOWLEDGE).toContain('a machine whose config keeps a password must have its host key known on this computer before Add, and a machine that asks for its password only through keyboard-interactive sign-in, or asks for a one-time code, is not signed in by the helper')
-    expect(ALL_KNOWLEDGE).toContain('Workaround: open an SSH tab to it once with the setting off and accept its key; for the other two, sign in to that machine with a key.')
+    // 2.1.3-beta.38 (the remote cutover, ADR-045): no setting to turn off; Add accepts the key at a first connection.
+    expect(ALL_KNOWLEDGE).toContain('a machine whose config keeps a password is sent that password only on a host key this computer already knows, and a machine that asks for its password only through keyboard-interactive sign-in, or asks for a one-time code, is not signed in by the helper')
+    expect(ALL_KNOWLEDGE).toContain('Workaround: for the first, add it on the Machines page, whose first connection accepts its key (ssh asks, or takes the password typed in the form); for the other two, sign in to that machine with a key.')
+    expect(ALL_KNOWLEDGE).not.toContain('open an SSH tab to it once with the setting off')
     // The recheck of planning #487, F7: described only as key sign-in as before.
     expect(ALL_KNOWLEDGE).toContain('a machine your ssh configuration reaches through a jump host signs in by key as before: the app sends no saved password there and asks for no key passphrase (Add or Check says so when the key sign-in fails). Workaround: sign in to that machine with a key that has no passphrase, or one the ssh agent holds')
   })

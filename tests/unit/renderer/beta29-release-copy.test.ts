@@ -265,7 +265,8 @@ describe('the review round on lane L6', () => {
   // screen S1) the switch shows on every system and its label names no host system at all, and a Windows host
   // is now added (beta.30, lane L5, planning #492), so the beta.29 refusal for a Windows host no longer exists.
   it('keeps the remote switch\'s label off a Linux-only reading, no longer refuses a Windows host\'s Add (beta.30, lane L5), and keeps a Mac out of the logind no-answer sentences', () => {
-    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('Remote sessions through the session helper (preview)')
+    // 2.1.3-beta.38 (the remote cutover, ADR-045): the switch and its label are gone from Settings.
+    expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('Remote sessions through the session helper (preview)')
     expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('(Linux, preview)')
     expect(read('src/main/remote-helper/machines.ts')).not.toContain('Its remote OS is set to Windows. This preview adds Linux and Mac machines only.')
     expect(read('src/main/remote-helper/machines.ts')).not.toContain('This preview adds Linux machines only.')

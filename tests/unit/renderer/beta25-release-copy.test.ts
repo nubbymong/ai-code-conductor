@@ -74,7 +74,9 @@ describe('the tips library', () => {
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.body).toContain('Hooks need review')
     expect(t.variants.primary.body).toContain('Trust all and continue')
-    expect(t.variants.primary.body).toContain('off by default')
+    // 2.1.3-beta.38 (the remote cutover, ADR-045): no remote sessions setting, so no "off by default"; the words below are the cutover's.
+    expect(t.variants.primary.body).toContain('A preview: add the Linux machine on the **Machines** page')
+    expect(t.variants.primary.body).not.toContain('off by default')
     expect(t.variants.primary.actionTarget).toBe('machines')
     // Codex's offer of a newer model follows the hooks review there: since beta.26 (#506) either
     // answer reaches the prompt, so the tip says what each does.
@@ -127,25 +129,26 @@ describe('the Feature Guide cards', () => {
 // 2.1.3-beta.30 (plan section 7, L9), planning #491: the remote preview runs in the app on every
 // system, and a Windows machine is taken, so each sentence below names it as a
 // preview, off by default, on another machine; the Windows limit these pins held
-// until beta.29 is gone.
+// until beta.29 is gone. From 2.1.3-beta.38 (the remote cutover, ADR-045) there is
+// no remote sessions setting, so each names it a preview, and none off by default.
 describe('the remote Codex preview is named as one, in the app on every system', () => {
   // Each sentence that tells every user, on any system, where Codex runs.
   const PINS: Array<[string, string]> = [
-    ['src/renderer/onboarding/hello-codex.ts', 'Codex sessions run on this computer, and, as a preview that is off by default, on another machine through the session helper.'],
+    ['src/renderer/onboarding/hello-codex.ts', 'Codex sessions run on this computer, and, as a preview, on another machine through the session helper.'],
     ['src/renderer/onboarding/hello-codex.ts', '"SSH and SSH Persistent run Codex through the session helper only'],
     ['src/renderer/onboarding/hello-codex.ts', "'Through the session helper (preview)'"],
     ['src/renderer/onboarding/codex-art.tsx', 'Through the session helper (preview)'],
-    ['src/renderer/onboarding/AssistantsStep.tsx', 'or on another machine through the session helper (a preview, off by default).'],
-    ['src/renderer/onboarding/CodexReconfirmPage.tsx', 'or on another machine through the session helper (a preview, off by default).'],
-    ['src/renderer/onboarding/showcase-pages.ts', 'and on another machine through the session helper as a preview (off by default).'],
+    ['src/renderer/onboarding/AssistantsStep.tsx', 'or on another machine through the session helper (a preview).'],
+    ['src/renderer/onboarding/CodexReconfirmPage.tsx', 'or on another machine through the session helper (a preview).'],
+    ['src/renderer/onboarding/showcase-pages.ts', 'and on another machine through the session helper as a preview.'],
     ['src/renderer/components/GuidedTour.tsx', "'Codex, here or, as a preview, on another machine through the session helper'"],
     ['src/renderer/components/GuidedTour.tsx', 'Codex on another machine through the session helper, a preview'],
-    ['src/renderer/components/SessionDialog/ProviderSegmentedControl.tsx', 'on a Codex account signed in on that machine or on its own sign-in; a preview, off by default).'],
-    ['src/renderer/training-steps.ts', 'as a preview that is off by default, on another machine through the session helper, on its Codex account'],
+    ['src/renderer/components/SessionDialog/ProviderSegmentedControl.tsx', 'on a Codex account signed in on that machine or on its own sign-in; a preview).'],
+    ['src/renderer/training-steps.ts', 'as a preview, on another machine through the session helper, on its Codex account'],
     // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and a Codex
     // config runs on a Mac or a Windows machine you added too, so README says so.
-    ['README.md', 'a Codex config runs on a Linux machine, a Mac or a Windows machine you added, through the session helper only (a preview, off by default)'],
-    ['README.md', 'Sessions run on this computer, or on a Linux machine, a Mac or a Windows machine you added, through the session helper (a preview, off by default'],
+    ['README.md', 'a Codex config runs on a Linux machine, a Mac or a Windows machine you added, through the session helper only (a preview)'],
+    ['README.md', 'Sessions run on this computer, or on a Linux machine, a Mac or a Windows machine you added, through the session helper (a preview, on a Codex account'],
   ]
   for (const [file, pin] of PINS) {
     it(`${file}: ${pin.slice(0, 50)}`, () => {
