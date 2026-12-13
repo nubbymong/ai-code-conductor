@@ -120,7 +120,8 @@ import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
-import { buildSessionState, buildSessionStateWithResumeTargets, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk, persistAfterDontOpen } from './session-persistence'
+import { buildSessionState, buildSessionStateWithResumeTargets, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk, persistAfterDontOpen, closeDeclinedTabs } from './session-persistence'
+import { reportCrashRestore } from './lib/update-handover'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
@@ -379,6 +380,11 @@ export default function App() {
   const [liveAtOnce, setLiveAtOnce] = useState<ReadonlySet<string> | null>(null)
   // The live tabs restored before the prompt's answer, for its tally.
   const liveBackRef = useRef<SessionState['sessions']>([])
+  // Fix round 1: the saved order of the offer a live restore split, so the
+  // rest's restore keeps it; and the tabs the load found stopped (a session
+  // ended before this start), which the restore notice names after Resume.
+  const savedOrderRef = useRef<ReadonlyArray<string> | null>(null)
+  const crashStoppedRef = useRef<ReadonlySet<string> | null>(null)
   // P3.5 (a C item): while the prompt is unanswered, every write of the
   // session file keeps the set it offers (session-persistence), so a tab
   // launched meanwhile never overwrites it on disk.
@@ -810,9 +816,10 @@ export default function App() {
           // tabs whose session main kept live (`live`) come back at the
           // prompt's turn with nothing asked, and the prompt offers the rest.
           // A normal start says so only at Resume, as before.
-          const { offer, atOnce, live } = await restorePlanAtStart(savedState, __APP_VERSION__)
+          const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__)
           setRestoreAtOnce(atOnce)
           setLiveAtOnce(live)
+          crashStoppedRef.current = stopped
           setPendingRestore(offer)
           void dropUpdateMarkOnDisk(savedState, offer)
         }
@@ -1476,7 +1483,12 @@ export default function App() {
     setUnansweredRestore(null)
     // 2.1.3-beta.34 (lane UH): its promise says whether it landed, which
     // RestoreAfterUpdate waits for before the restore notice asks main.
-    return restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate })
+    // 2.1.3-beta.38 (fix round 1): in the saved order after a live restore;
+    // and once it lands after a crash whose load found a session ended, the
+    // restore notice says so (reportCrashRestore).
+    const landed = restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })
+    if (crashStoppedRef.current) void landed.then((ok) => { if (ok) return reportCrashRestore() })
+    return landed
   }
 
   // 2.1.3-beta.38 (crash recovery phase 3): at the prompt's turn after a run
@@ -1484,15 +1496,18 @@ export default function App() {
   // on its own account (the restore after an update's, `afterUpdate`), and
   // the prompt then offers the rest alone. The rest stays offered on disk
   // meanwhile (the offer is the whole set until this restore's own save).
-  // None left: the restore is the whole answer (resumeSaved).
+  // None left: the restore is the whole answer (resumeSaved). Fix round 1:
+  // the offer's saved order is kept (savedOrderRef), so the rest's restore
+  // puts each tab back where it was.
   const resumeLive = (offer: SessionState, live: ReadonlySet<string>) => {
     const parts = splitRestoreOffer(offer, live)
     setLiveAtOnce(null)
+    savedOrderRef.current = offer.sessions.map((s) => s.id)
     if (!parts.rest) return resumeSaved(parts.live, true)
     liveBackRef.current = parts.live.sessions
     restoreUnsettledRef.current = true
     setPendingRestore(parts.rest)
-    return restoreSavedSessions(parts.live, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate: true })
+    return restoreSavedSessions(parts.live, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate: true, order: savedOrderRef.current })
   }
 
   // First-launch gates each have an independent trigger (wipe detection IPC,
@@ -1649,7 +1664,7 @@ export default function App() {
         {bootGate === 'resume' && pendingRestore && (restoreAtOnce ? (
           <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} />
         ) : liveAtOnce ? (
-          <RestoreAfterUpdate onRestore={() => resumeLive(pendingRestore, liveAtOnce)} />
+          <RestoreAfterUpdate onRestore={() => resumeLive(pendingRestore, liveAtOnce)} onRestored={reportCrashRestore} />
         ) : (
           <ResumeSessionsPrompt
             sessions={pendingRestore.sessions}
@@ -1672,6 +1687,10 @@ export default function App() {
               // live tabs restored before it (2.1.3-beta.38) and the
               // left-running remotes just kept.
               setRestoreTally({ sessions: liveBackRef.current, detached: useDetachedRemotesStore.getState().entries })
+              // 2.1.3-beta.38 (fix round 1): a session main kept for a declined
+              // tab (its answer at the load did not come) ends now, as a closed
+              // tab's does, rather than waiting for a tab that never comes.
+              closeDeclinedTabs(saved)
               // 2.1.3-beta.38: a tab open now is saved, not cleared with the rest.
               void persistAfterDontOpen()
             }}

@@ -233,21 +233,22 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       // with the tabs main kept live after a crash (`live`), and main told at
       // this load which tabs come back (its own cases are in
       // session-persistence-crash-restore.test.ts).
-      const restorePlanAtStart = vi.fn(async (s: unknown, _v: string) => ({ offer: atOnce ? { ...(s as object), unmarked: true } : s, atOnce, live: live ?? null }))
+      const restorePlanAtStart = vi.fn(async (s: unknown, _v: string) => ({ offer: atOnce ? { ...(s as object), unmarked: true } : s, atOnce, live: live ?? null, stopped: live ? new Set(['stopped-1']) : null }))
       // The mark is used up by this start, whatever the offer (its own cases
       // are in restore-after-update.test.tsx).
       const dropUpdateMarkOnDisk = vi.fn(async () => {})
       const setLiveAtOnce = vi.fn()
+      const crashStoppedRef: { current: ReadonlySet<string> | null } = { current: null }
       const restoreUnsettledRef = { current: true } // as the component initialises it
       const fn = run<() => Promise<void>>(`async () => { ${stmt} }`, {
-        loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, __APP_VERSION__: '2.1.3-beta.28',
+        loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, crashStoppedRef, __APP_VERSION__: '2.1.3-beta.28',
         setRestoreTally, pingAllDetachedHosts, restoreUnsettledRef, console,
         useCommandBarStore: { getState: () => ({ reconcile }) }, useSessionStore: { getState: () => ({ sessions: [] }) },
         useDetachedRemotesStore: { getState: () => ({ entries: REGISTRY }) },
         window: { electronAPI: { session: { load } } },
       })
       await fn()
-      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, setRestoreTally, pingAllDetachedHosts, reconcile, restoreUnsettledRef }
+      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, setRestoreTally, pingAllDetachedHosts, reconcile, restoreUnsettledRef, crashStoppedRef }
     }
     const REGISTRY = [{ sessionId: 'left-1' }]
     const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1 }
@@ -266,6 +267,9 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(afterCrash.setLiveAtOnce).toHaveBeenCalledWith(live)
     expect(afterCrash.setPendingRestore).toHaveBeenCalledWith(saved)
     expect(afterCrash.setRestoreAtOnce).toHaveBeenCalledWith(false)
+    // Fix round 1: the tabs the load found stopped are kept for the notice after Resume.
+    expect([...afterCrash.crashStoppedRef.current!]).toEqual(['stopped-1'])
+    expect(withCards.crashStoppedRef.current).toBeNull()
     // aicc_planning#515: saved for an update by an older version: offered at
     // once, and the offer (no mark) is what the start writes back at once.
     const atOnce = await go(saved, false, true)
@@ -358,9 +362,13 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       // live tabs restored before the prompt.
       persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
       liveBackRef: { current: [] },
+      // Fix round 1: the declined offer's local tabs are closed in main, so a
+      // session main kept for one ends (its cases are in
+      // session-persistence-crash-restore.test.ts).
+      closeDeclinedTabs: (s: unknown) => { order.push(`close:${s === saved}`) },
     })
     handler()
-    expect(order).toEqual(['setPendingRestore:null', 'unanswered:null', 'reconcile', 'cancelAutosave', 'hydrate:true', 'ping', 'tally:0:1', 'persist'])
+    expect(order).toEqual(['setPendingRestore:null', 'unanswered:null', 'reconcile', 'cancelAutosave', 'hydrate:true', 'ping', 'tally:0:1', 'close:true', 'persist'])
     order.length = 0
     const afterLive = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
       pendingRestore: saved, setPendingRestore: () => {}, setUnansweredRestore: () => {},
@@ -371,13 +379,16 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0, pingAllDetachedHosts: () => {},
       persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
       liveBackRef: { current: [{ id: 'live-1' }, { id: 'live-2' }] },
+      closeDeclinedTabs: () => { order.push('close') },
     })
     afterLive()
-    expect(order).toEqual(['tally:2:0', 'persist'])
+    expect(order).toEqual(['tally:2:0', 'close', 'persist'])
   })
 
-  it('Resume hands the WHOLE saved set to restoreSavedSessions (none dropped), and clears the prompt first', () => {
+  it('Resume hands the WHOLE saved set to restoreSavedSessions (none dropped), and clears the prompt first', async () => {
     const order: string[] = []
+    const savedOrderRef: { current: string[] | null } = { current: null }
+    const crashStoppedRef: { current: ReadonlySet<string> | null } = { current: null }
     // Walk fix W1: a session whose provider cannot launch is restored too (it
     // reopens as Not started and keeps its conversation); nothing is dropped.
     const saved = { sessions: [{ id: 'a' }, { id: 'x', provider: 'codex' }], activeSessionId: 'a', savedAt: 1 }
@@ -397,16 +408,21 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       setPendingRestore: (v: unknown) => { order.push(`setPendingRestore:${v}`) },
       setUnansweredRestore: (v: unknown) => { order.push(`unanswered:${v}`) },
       setRestoreTally: (t: unknown) => { tally = t; order.push('tally') },
-      restoreSavedSessions: async (s: unknown, _ref: unknown, deps: { probeGoneSessions: unknown; pingAllDetachedHosts: unknown; afterUpdate?: unknown }) => {
+      restoreSavedSessions: async (s: unknown, _ref: unknown, deps: { probeGoneSessions: unknown; pingAllDetachedHosts: unknown; afterUpdate?: unknown; order?: unknown }) => {
         order.push(`restore:${s === saved}`)
         order.push(`deps:${deps.probeGoneSessions === probeGoneSessions && deps.pingAllDetachedHosts === pingAllDetachedHosts}`)
         order.push(`afterUpdate:${deps.afterUpdate}`)
+        if ('order' in deps) order.push(`order:${(deps.order as string[]).join()}`)
+        return true
       },
       restoreUnsettledRef,
       probeGoneSessions,
       pingAllDetachedHosts,
       // 2.1.3-beta.38: none restored live before the prompt here.
       liveBackRef: { current: [] },
+      savedOrderRef,
+      crashStoppedRef,
+      reportCrashRestore: async () => { order.push('report') },
     })
     handler(saved, false)
     // P3.5 fix round 1 (item D): the offer is let go before the restore writes the file.
@@ -414,6 +430,17 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     order.length = 0
     handler(saved, true)
     expect(order).toEqual(['tally', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:true'])
+    // Fix round 1: after a live restore the rest keeps the saved order; after
+    // a crash whose load found a session ended, the restore notice says so
+    // once the restore has landed.
+    order.length = 0
+    savedOrderRef.current = ['x', 'a']
+    crashStoppedRef.current = new Set(['x'])
+    await handler(saved, false)
+    await Promise.resolve()
+    expect(order).toEqual(['tally', 'setPendingRestore:null', 'unanswered:null', 'restore:true', 'deps:true', 'afterUpdate:false', 'order:x,a', 'report'])
+    savedOrderRef.current = null
+    crashStoppedRef.current = null
     // Walk fix N5: tallied from the saved set itself, every session in it
     // (one that will reopen Not started included), before the restore lands.
     expect(tally).toEqual({ sessions: saved.sessions, detached: [] })
@@ -427,6 +454,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const offer = { sessions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], activeSessionId: 'a', savedAt: 1 }
     const restoreUnsettledRef = { current: false }
     const liveBackRef = { current: [] as unknown[] }
+    const savedOrderRef: { current: string[] | null } = { current: null }
     const SP = readSrc('src/renderer/session-persistence.ts')
     const splitRestoreOffer = run<(...a: unknown[]) => { live: { sessions: unknown[] }; rest: { sessions: unknown[] } | null }>(block(SP, SP.indexOf('export function splitRestoreOffer(')).text.replace(/^export /, ''), {})
     const handler = run<(o: unknown, live: ReadonlySet<string>) => unknown>(namedArrow(APP, 'resumeLive'), {
@@ -434,11 +462,14 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       setLiveAtOnce: (v: unknown) => { order.push(`live:${v}`) },
       setPendingRestore: (v: { sessions: Array<{ id: string }> }) => { order.push(`pending:${v.sessions.map((s) => s.id).join()}`) },
       resumeSaved: (s: { sessions: Array<{ id: string }> }, afterUpdate: boolean) => { order.push(`resumeSaved:${s.sessions.map((x) => x.id).join()}:${afterUpdate}`) },
-      restoreSavedSessions: async (s: { sessions: Array<{ id: string }> }, _ref: unknown, deps: { afterUpdate?: boolean }) => { order.push(`restore:${s.sessions.map((x) => x.id).join()}:${deps.afterUpdate}`) },
+      restoreSavedSessions: async (s: { sessions: Array<{ id: string }> }, _ref: unknown, deps: { afterUpdate?: boolean; order?: string[] }) => { order.push(`restore:${s.sessions.map((x) => x.id).join()}:${deps.afterUpdate}:${deps.order?.join('/')}`) },
       restoreUnsettledRef, liveBackRef, probeGoneSessions: async () => [], pingAllDetachedHosts: () => {},
+      savedOrderRef,
     })
     handler(offer, new Set(['a', 'c']))
-    expect(order).toEqual(['live:null', 'pending:b', 'restore:a,c:true'])
+    // Fix round 1: the saved order kept for the rest's restore.
+    expect(order).toEqual(['live:null', 'pending:b', 'restore:a,c:true:a/b/c'])
+    expect(savedOrderRef.current).toEqual(['a', 'b', 'c'])
     expect(liveBackRef.current).toEqual([{ id: 'a' }, { id: 'c' }])
     expect(restoreUnsettledRef.current).toBe(true)
     order.length = 0
@@ -452,7 +483,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const at = APP.indexOf("{bootGate === 'resume' && pendingRestore && (")
     expect(at, 'the resume gate').toBeGreaterThan(-1)
     const gate = APP.slice(at, APP.indexOf('<ResumeSessionsPrompt', at))
-    expect(gate.replace(/\s+/g, ' ')).toContain("{bootGate === 'resume' && pendingRestore && (restoreAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} /> ) : liveAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeLive(pendingRestore, liveAtOnce)} /> ) : (")
+    expect(gate.replace(/\s+/g, ' ')).toContain("{bootGate === 'resume' && pendingRestore && (restoreAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} /> ) : liveAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeLive(pendingRestore, liveAtOnce)} onRestored={reportCrashRestore} /> ) : (")
     // Set only by the startup load, from restoreOfferAtStart.
     expect(APP.match(/setRestoreAtOnce\([^\n]*/g)).toEqual(['setRestoreAtOnce(atOnce)'])
     expect(APP).toContain('const [restoreAtOnce, setRestoreAtOnce] = useState(false)')
@@ -482,7 +513,9 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // offer to the tabs it did not restore (resumeLive), as the Refresh does.
     expect(setters).toEqual(['setPendingRestore(offer)', 'setPendingRestore(parts.rest)', 'setPendingRestore((prev) => refreshRestoreOffer(prev, saved, open))'])
     const init = block(APP, APP.indexOf('async function postConfigInit()')).text
-    expect(init).toContain('const { offer, atOnce, live } = await restorePlanAtStart(savedState, __APP_VERSION__)')
+    expect(init).toContain('const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__)')
+    // Fix round 1: the tabs the load found stopped, for the notice after Resume.
+    expect(init).toContain('crashStoppedRef.current = stopped')
     expect(init).toContain('setPendingRestore(offer)')
     expect(APP).toContain('if (!configLoaded || hasRestoredRef.current) return\n    hasRestoredRef.current = true\n\n    async function postConfigInit()')
     // (c) A Refresh read that lands after the prompt was answered leaves it

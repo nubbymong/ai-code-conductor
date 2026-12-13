@@ -12,6 +12,15 @@
 // Mutant: restore a live tab through the prompt (restorePlanAtStart naming
 // no tab live, or splitRestoreOffer leaving it in the rest): the first case
 // is red.
+//
+// Fix round 1 (the review's findings): an Ask Conductor tab is asked too (its
+// session is held and kept like any other agent session's); the load's
+// question names each tab atStart, so main answers it kept only after a crash,
+// never right after an update; Don't open closes the declined local tabs in
+// main, so no kept session waits for a tab that never comes; a session ended
+// before this start is said on screen once its tab is back (the restore
+// notice's stopped state, with the crash's title); a restore in two steps
+// keeps the saved order.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { SessionState, SavedSession } from '../../../src/shared/types'
 import { IDENTITY_COLOR_KEYS } from '../../../src/shared/identity-colors'
@@ -20,22 +29,24 @@ const save = vi.fn(async (_state: SessionState) => true)
 const clear = vi.fn(async () => true)
 /** What main answers the restore outcomes with, by tab id (`kept` or nothing). */
 let outcomes: Record<string, 'kept' | 'stopped'> = {}
-const asked: Array<Array<{ id: string; where: string }>> = []
+const asked: Array<Array<{ id: string; where: string; atStart?: true }>> = []
 const comingBack: string[][] = []
+const killed: string[] = []
 ;(globalThis as any).window = (globalThis as any).window ?? {}
 ;(globalThis as any).window.electronAPI = {
   ...((globalThis as any).window?.electronAPI ?? {}),
   session: { save, clear, load: vi.fn(), hasSaved: vi.fn() },
   update: {
-    restoreOutcomes: vi.fn(async (tabs: Array<{ id: string; where: string; terminal: boolean }>) => {
-      asked.push(tabs.map((t) => ({ id: t.id, where: t.where })))
+    restoreOutcomes: vi.fn(async (tabs: Array<{ id: string; where: string; terminal: boolean; atStart?: boolean }>) => {
+      asked.push(tabs.map((t) => ({ id: t.id, where: t.where, ...(t.atStart === true ? { atStart: true as const } : {}) })))
       return tabs.map((t) => ({ id: t.id, outcome: outcomes[t.id] ?? (t.terminal ? 'terminal' : 'resume') }))
     }),
   },
-  pty: { tabsComingBack: (ids: string[]) => { comingBack.push([...ids]) }, tabsRestored: () => {} },
+  pty: { tabsComingBack: (ids: string[]) => { comingBack.push([...ids]) }, tabsRestored: () => {}, kill: (id: string) => { killed.push(id) } },
 }
 
-const { restorePlanAtStart, splitRestoreOffer, persistAfterDontOpen, markSavedForUpdate, setUnansweredRestore } = await import('../../../src/renderer/session-persistence')
+const { restorePlanAtStart, splitRestoreOffer, persistAfterDontOpen, markSavedForUpdate, setUnansweredRestore, closeDeclinedTabs, restoreSavedSessions } = await import('../../../src/renderer/session-persistence')
+const { handoverNotice, useHandoverNoticeStore, HANDOVER_WORDS, reportCrashRestore } = await import('../../../src/renderer/lib/update-handover')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
 
@@ -53,6 +64,8 @@ beforeEach(() => {
   outcomes = {}
   asked.length = 0
   comingBack.length = 0
+  killed.length = 0
+  useHandoverNoticeStore.getState().dismiss()
   setUnansweredRestore(null)
   useSessionStore.setState({ sessions: [], activeSessionId: null })
   useDetachedRemotesStore.getState().hydrate([])
@@ -68,8 +81,10 @@ describe('the window after a crash (2.1.3-beta.38)', () => {
     expect([...plan.live!].sort()).toEqual([A, C].sort())
     // Named to main now: before the plan is answered, so before any page of the boot chain.
     expect(comingBack).toEqual([[A, C]])
-    // Main was asked about the local tabs alone, once.
-    expect(asked).toEqual([[{ id: A, where: 'local' }, { id: B, where: 'local' }, { id: C, where: 'local' }]])
+    // Main was asked about the local tabs alone, once, each named as the load's question (atStart).
+    expect(asked).toEqual([[{ id: A, where: 'local', atStart: true }, { id: B, where: 'local', atStart: true }, { id: C, where: 'local', atStart: true }]])
+    // Nothing stopped: nothing for the notice to say at Resume.
+    expect(plan.stopped).toBeNull()
     const parts = splitRestoreOffer(plan.offer, plan.live!)
     // The live ones as saved, each with the account it ran on (restored with afterUpdate: its own account).
     expect(parts.live.sessions.map((s) => [s.id, s.profileId])).toEqual([[A, 'profile-abcd1234-0a1b2c'], [C, 'profile-bcde2345-1b2c3d']])
@@ -83,18 +98,34 @@ describe('the window after a crash (2.1.3-beta.38)', () => {
   })
 
   it('nothing kept (a start after a normal quit, or a stopped session): the prompt offers the whole set as before, and main hears nothing yet', async () => {
-    outcomes = { [A]: 'stopped' }
     const saved = state([tab(A), tab(B)])
+    expect(await restorePlanAtStart(saved, VERSION)).toEqual({ offer: saved, atOnce: false, live: null, stopped: null })
+    // A session main held that ended before this start: offered too, and named stopped for the notice at Resume.
+    outcomes = { [A]: 'stopped' }
     const plan = await restorePlanAtStart(saved, VERSION)
-    expect(plan).toEqual({ offer: saved, atOnce: false, live: null })
+    expect(plan).toEqual({ offer: saved, atOnce: false, live: null, stopped: new Set([A]) })
     expect(comingBack).toEqual([])
+  })
+
+  it('an Ask Conductor tab main kept is restored at once with the others (its session is held and kept like any agent session\'s)', async () => {
+    outcomes = { [A]: 'kept', [B]: 'kept' }
+    const plan = await restorePlanAtStart(state([tab(A), tab(B, { kind: 'ask' })]), VERSION)
+    expect(asked).toEqual([[{ id: A, where: 'local', atStart: true }, { id: B, where: 'local', atStart: true }]])
+    expect([...plan.live!].sort()).toEqual([A, B].sort())
+    expect(comingBack).toEqual([[A, B]])
+  })
+
+  it('a Terminal only tab is not asked (a plain terminal is not an agent session main keeps for its tab)', async () => {
+    outcomes = { [A]: 'kept' }
+    await restorePlanAtStart(state([tab(A), tab(B, { shellOnly: true })]), VERSION)
+    expect(asked).toEqual([[{ id: A, where: 'local', atStart: true }]])
   })
 
   it('an SSH tab is never asked here (no machine is reached at the load)', async () => {
     outcomes = { [A]: 'kept' }
     const ssh = tab(B, { sessionType: 'ssh', configId: 'cfg1', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~', hasPassword: false } as SavedSession['sshConfig'] })
     const plan = await restorePlanAtStart(state([tab(A), ssh]), VERSION)
-    expect(asked).toEqual([[{ id: A, where: 'local' }]])
+    expect(asked).toEqual([[{ id: A, where: 'local', atStart: true }]])
     expect([...plan.live!]).toEqual([A])
   })
 
@@ -136,5 +167,58 @@ describe('Don\'t open saves the tabs open now (2.1.3-beta.38, a fix of its own)'
     expect(await persistAfterDontOpen()).toBe('cleared')
     expect(clear).toHaveBeenCalledTimes(1)
     expect(save).not.toHaveBeenCalled()
+  })
+})
+
+describe('Don\'t open closes the declined local tabs in main (2.1.3-beta.38 fix round 1)', () => {
+  it('each declined local tab not open now is closed in main (pty:kill, a closed tab\'s), so a session main kept for it ends; an open tab and an SSH tab are left alone', async () => {
+    useSessionStore.setState({ sessions: [{ id: C, label: 'Open', workingDirectory: 'C:/work', color: '#89B4FA', sessionType: 'local', provider: 'claude', status: 'idle', createdAt: 1 } as never], activeSessionId: C })
+    const ssh = tab('abcdef0123456789abcdef54', { sessionType: 'ssh', configId: 'cfg1', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~', hasPassword: false } as SavedSession['sshConfig'] })
+    closeDeclinedTabs(state([tab(A), tab(B, { kind: 'ask' }), tab(C), ssh]))
+    expect(killed).toEqual([A, B])
+  })
+
+  it('a declined offer that does not read closes nothing', () => {
+    closeDeclinedTabs(null as never)
+    closeDeclinedTabs({ sessions: 'x' } as never)
+    expect(killed).toEqual([])
+  })
+})
+
+describe('a session ended before this start is said on screen (2.1.3-beta.38 fix round 1)', () => {
+  it('once its tab is back, the restore notice reads it stopped, with the crash\'s title (no update was there)', async () => {
+    outcomes = { [A]: 'kept', [B]: 'stopped' }
+    useSessionStore.setState({ sessions: [
+      { id: A, label: 'Live', workingDirectory: 'C:/work', color: '#89B4FA', sessionType: 'local', provider: 'claude', status: 'idle', createdAt: 1 } as never,
+      { id: B, label: 'Ended', workingDirectory: 'C:/work', color: '#89B4FA', sessionType: 'local', provider: 'claude', status: 'idle', createdAt: 2 } as never,
+    ], activeSessionId: A })
+    await reportCrashRestore()
+    const report = useHandoverNoticeStore.getState().report!
+    expect(report.afterCrash).toBe(true)
+    const n = handoverNotice(report.outcomes, useSessionStore.getState().sessions, report.started, report.afterCrash)!
+    expect(n.title).toBe('1 session stopped')
+    expect(n.stopped.map((r) => [r.id, r.state])).toEqual([[B, HANDOVER_WORDS.resumes]])
+    expect(n.kept).toBe(1)
+    // After an update the title is the update's, as before.
+    expect(handoverNotice(report.outcomes, useSessionStore.getState().sessions, report.started)!.title).toBe(HANDOVER_WORDS.stopped(1))
+    expect(HANDOVER_WORDS.stoppedAfterCrash(2)).toBe('2 sessions stopped')
+  })
+})
+
+describe('a restore in two steps keeps the saved order (2.1.3-beta.38 fix round 1)', () => {
+  it('the live tabs restored first, then the rest: the store holds them in the saved order, a tab launched meanwhile after them', async () => {
+    const deps = { probeGoneSessions: vi.fn(async () => []), pingAllDetachedHosts: vi.fn(async () => {}) } as never
+    const order = [A, B, C]
+    await restoreSavedSessions(state([tab(A), tab(C)]), { current: true }, { ...(deps as object), afterUpdate: true, order } as never)
+    useSessionStore.getState().addSession({ id: 'abcdef0123456789abcdef59', label: 'New', workingDirectory: 'C:/work', color: '#89B4FA', sessionType: 'local', provider: 'claude', status: 'idle', createdAt: 3 } as never)
+    await restoreSavedSessions(state([tab(B)]), { current: true }, { ...(deps as object), order } as never)
+    expect(useSessionStore.getState().sessions.map((s) => s.id)).toEqual([A, B, C, 'abcdef0123456789abcdef59'])
+  })
+
+  it('with no order (a one-step restore) the restored tabs come first, as before', async () => {
+    const deps = { probeGoneSessions: vi.fn(async () => []), pingAllDetachedHosts: vi.fn(async () => {}) } as never
+    await restoreSavedSessions(state([tab(A)]), { current: true }, deps)
+    await restoreSavedSessions(state([tab(B)]), { current: true }, deps)
+    expect(useSessionStore.getState().sessions.map((s) => s.id)).toEqual([B, A])
   })
 })

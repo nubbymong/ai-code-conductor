@@ -430,6 +430,8 @@ describe('Start the rest: each tab starts behind the one shown, then hides again
     const paneOpen = app.lastIndexOf('<PaneFade', view)
     expect(app.slice(paneOpen, view)).toContain('className="relative flex-1 flex flex-col"')
     expect(app.slice(paneOpen, view)).toContain('style={terminalPaneStyle({ shown: !isShowingPartner && !altPaneShowing, startsBehind: mainStartsBehind })}')
-    expect(app).toContain('return restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate })')
+    // 2.1.3-beta.38 fix round 1: with the saved order after a live restore, and the promise still the one returned.
+    expect(app).toContain('const landed = restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })')
+    expect(app).toContain('return landed\n  }')
   })
 })
