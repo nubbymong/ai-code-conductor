@@ -181,10 +181,86 @@ update-handover-notice.
 - Default taken, for the owner to confirm: after a crash the restore notice's
   title for a stopped session is "1 session stopped" (the update's title with
   "in update" cut); its reason line ("Helper ended while app closed") and
-  rows are the update's. Mockup of the notice:
+  rows are the update's, and a session the start ended by its own rule
+  reads "Not kept" (fix round 2). Mockup of the notice:
   `.ccc-canvas/b38-crash-restore-notice.html`.
 - A stopped session whose tab is declined with Don't open is not said on
   screen: the user chose not to reopen it, and the notice reads open tabs.
+- For PR 3: off Windows the crash resume check's "route on" case runs with
+  no helper binary (Paste e2e has no helper build step), so it tests the
+  direct-launch fallback, not a held session; a held session after kill -9
+  there is covered by unit tests only. When Paste e2e gains its helper build
+  step (`cargo build --locked --release --bin aicc-helper`), the route-on
+  case asserts that the session was held before the kill (a helper store
+  record exists), then that the tab is offered and comes back on its own
+  account.
+- **A Snap e2e start whose first Escape press is not answered: cause
+  UNPROVEN.** Recorded so a repeat is read against it; no test was changed
+  for it (no retry, no longer limit, no skip). CI run 49162577795 on
+  940d3fe93, Snap e2e (windows-2025), artifact 16697396725
+  (launch-stall-ccc-e2e-E0uovz.json): crash keepers test 1
+  (crash-keepers.spec.ts:355, firstRun at :326) stopped in launchIsolatedApp
+  at step `escape unanswered`, "Escape 1 of 3: no answer in 10000 ms". Main
+  answered in 13 ms (1 window: visible, not minimized, not focused), the
+  renderer in 12 ms (page visible); 8 processes (the launcher, Electron's
+  main and its children), electron.exe responding; main's log went on past the press (the press
+  began about 21:03:07.66, the log's last line is at 21:03:12.782). Tests 2
+  and 3 passed in the same run. The same step with the same readings was
+  seen once before on this branch, with no session helper in the install:
+  run 49146752215 on ebc3d7242, Snap e2e (windows-2025), artifact
+  16690606593, hang-record.spec.ts:332 test 5 ("Escape 1 of 3"; main 13 ms,
+  1 window visible, not focused; renderer 12 ms, page visible; the app's log
+  says the session helper is not in this install). Before this lane: runs
+  49049037190 and 48985535213 (Remote helper e2e, windows-x64;
+  CONTEXT.d/2026-12-13-b37-start-stall-evidence.md), without these readings.
+  What is known. The press is Playwright's keyboard.press, sent over the
+  DevTools protocol to the page, not through Windows' input queue, and
+  answered once the page acknowledges the key. "Not focused" names no
+  candidate: every e2e start's window is shown inactive and off every
+  display (E2E_HEADLESS=1 in isolated-env.ts; src/main/index.ts moves it to
+  -10000,-10000, then showInactive), so no start's window is focused, and
+  every other start's presses answer in that state. The helper's tray
+  started 59 ms before the press (tray: started 7336 at 21:03:07.600), and
+  crash keepers is the only Snap e2e spec with the helper beside the app;
+  but the hang-record sighting had no helper and no tray, and tests 2 and 3
+  each started a fresh tray and their presses answered, so the tray is not
+  needed for the stall and is not shown to add to it. A press that answers
+  records no time, so no baseline says how close a healthy start's tray
+  came to its press.
+- **Linux: a resume list that outlives a killed app** (not this lane's code,
+  and no product change here: the fix is not one small change, and its
+  mechanism is inferred, not measured). Paste e2e (ubuntu), run 49162577795,
+  artifact paste-e2e-ubuntu-latest (16695504636), crash-keepers-readings.json:
+  in both route states one `node <data>/resources/scripts/resume-picker.js
+  --settings <data>/home/.claude/settings-crash-keepers-a.json --mcp-config
+  ...` outlived the app (teardown-linux-route-off pid 6400,
+  teardown-linux-route-on pid 7154), and the sweep took it. Tab A's alone,
+  though the first run starts both tabs' resume lists (a restored local tab
+  with no exact conversation opens one); none on macOS (the same run's
+  paste-e2e-macos-latest). Its pid is below the vision browser's in both
+  (6400 < 6409, 7154 < 7164): it started before the browser the first run
+  starts at boot, which the next start reuses.
+  The cause as far as proven. The picker waits in spawnSync on the CLI
+  (scripts/resume-picker.js launchClaude), so it lives as long as the CLI,
+  and both end when their terminal hangs up, which happens when the last
+  copy of its PTY master closes. On Linux, node-pty 1.2.0-beta.15 (forkpty)
+  marks descriptors close-on-exec only in its own child; the master in main
+  gets O_NONBLOCK alone (pty.cc pty_nonblock), and libuv's Linux spawn
+  closes no inherited descriptor. So the vision browser (vision-manager.ts:
+  spawn, detached, stdio ignore) inherits the master of each PTY open when
+  it starts, and keeps it open after the app is killed. Tab A, on screen,
+  starts at Resume, before the browser; tab B when it is clicked, after
+  (inferred from the pid order and which list is left; the browser's open
+  descriptors were not read). On macOS libuv spawns with
+  POSIX_SPAWN_CLOEXEC_DEFAULT, so nothing is inherited. The same holds for a
+  real CLI: after a crash on Linux, a session started before the vision
+  browser runs on, unseen, until that browser ends. Fix directions for the
+  backlog: start the vision browser through a launcher that closes
+  descriptors above 2, or set FD_CLOEXEC on node-pty's master in the parent
+  (a dependency patch). The e2e sweep still takes the picker, by its
+  data-folder command line, and the vision browser by its port; the CLI
+  stand-in under it (`sleep 3600`) names no data folder and is not in the
+  sweep's list.
 
 ### PR 2: the helper tells the user (follows)
 
