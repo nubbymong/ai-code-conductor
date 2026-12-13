@@ -60,15 +60,55 @@ Each claim was checked against the code at eed218ba6 and marked FIXED, OPEN or U
   canvas is open. Its test was red before the text.
 - Changelog: two beta.37 fix lines (the notice, the reopen).
 
+### Review round (independent review of the lane, same day)
+
+One round, every finding fixed or answered:
+
+- The other provider's composer door had the same fault as fix 1. A marker its write
+  answered busy-timeout or prompt-on-screen, while its session lives, is written again at the
+  session's next Stop and the record keeps the reason, but it was also raised on the canvas as
+  not sent with "you can type it into the session yourself"; a hand-typed copy plus the Stop's
+  write reached the agent twice. canvas-marker-delivery.ts (writeThrough) now tells those two
+  answers only to the record (WAITS_FOR_NEXT_STOP). A line too tall for the prompt, text the
+  prompt cannot take and a line that may still be in the prompt are not reasons that clear by
+  waiting, or carry their own instruction, so they are told as before. Red first (it.fails,
+  then on); mutants: an empty set turns 5 tests red, a set of every reason 8. One more
+  changelog line.
+- The reopen had no test of its production wiring or of the real store. A new test starts the
+  conductor server on an ephemeral port and calls canvas_version_verdict through the SDK's
+  client: the canvas comes back through the completion guard with the canvas id and the
+  connection's session, then the version reopens; another session's connection is refused
+  before the guard; a session id the model passes is ignored; with another canvas open nothing
+  is brought back. Mutants, each red: the wiring line removed, its arguments swapped, its owner
+  argument dropped. A second test runs the chain through the real canvas store, review store and
+  completion guard (render, approve, complete, reopen by id). It is a real-store file, so it
+  carries the host quarantine header and runs in CI only: it was NOT run on this PC, and not
+  shown red here.
+- canvas_snapshot with no canvas open and a completed canvas now also says "for new work,
+  render a new canvas", so the agent is not left to read "pass the canvasId" as the only way on.
+- Wording: two log lines in claude-marker-typing.ts, the CanvasMarkerUndelivered doc in
+  shared/types.ts, the submitMarker doc in session-input, the undelivered wiring comment in
+  main/index.ts and a describe title in the gate test still described the removed late report.
+- An approval taken back in chat: the approval's own line may still be undelivered in the
+  record and is typed later (the library's Reopen button has always left it so). The skill now
+  says such a line is stale, that status shows the version open again, and that it is not a
+  decision. Ending the line in the record on a reopen was not built: the line also sits in the
+  marker queue and in the typing chain, so it would be three components at once, on an
+  ADR-009 path, for a notice that does no harm once the agent has checked the version.
+
 ### Open points
 
 - The trigger of the 6 Dec live report stays unknown; the record, canvas_inbox and the notices
   are what a user has if it recurs.
-- The composer path of the other provider still reports a marker held past its bound as not
-  sent, with the old strip's "type it yourself" words; its marker is written again at the next
-  Stop. Not changed here.
-- A comment in main/index.ts near the agent-marker undelivered wiring still describes the old
-  late report; outside this lane's files.
+- The other provider's composer answer not-drawn says the line may still be in the prompt (send
+  it or clear it in the session), and the marker is still written again at the next Stop: a
+  line the user sends by hand is typed a second time. Pre-existing, not part of this review
+  round; it needs the record told when the user sends it, or the retry skipped for that reason.
+- A withdrawn approval's line (see the review round) is still shown on the tab as a decision the
+  agent has not got until it is typed or pulled, and is typed later. Ending it in the record on
+  a reopen is the follow-up, together with the queue and the typing chain.
+- The chain test through the real stores is CI only; its first run is the final CI run of the
+  lane.
 - The record's gateway route is not reachable in production, and the record has no
   conversation identity, so a /clear in the session is not seen by it.
 
@@ -77,5 +117,6 @@ Each claim was checked against the code at eed218ba6 and marked FIXED, OPEN or U
 Two paths in this lane belong in the pre-stable round: the conductor MCP server's
 canvas_version_verdict reopen, which now brings a completed canvas back from an agent call
 (owner-checked by session, refused for another session's canvas, and reached only on the
-user's word by the skill's rule), and the typing chain that writes a decision line into the
-session's terminal (this lane only removed a report from it). No attack pass was run now.
+user's word by the skill's rule; the owner argument is pinned by a test that goes red without
+it), and the writes of a decision line into the session's terminal, by the typing chain and by
+the composer door (this lane only removed a report from each). No attack pass was run now.
