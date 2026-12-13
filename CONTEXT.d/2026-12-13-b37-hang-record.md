@@ -244,3 +244,18 @@ describe freezes), and neither does the What's New card (the changelog entry is 
   (4 of 5 red) and passes under the new one. What the hang record promises the user, the
   file the app was reading or writing and its drive, is still pinned exactly.
 - A dispatch green at attempt 1 is still needed before beta.37 is cut (no re-run).
+- The same run's other red, recorded here as the merge check asked; its cause is NOT
+  proven. Helper (windows-2025), job 150970615261, Test step: probe_transport's
+  a_frame_sent_a_byte_at_a_time_must_still_come_whole_in_time panicked at
+  helper/tests/probe_transport.rs:122 (hold_from, called from :1586), `hold --detach` failed:
+  "the holder (process 1528) did not write its record in 15 seconds" (20 passed, 1 failed).
+  Times: the test reported before it ended at 07:02:57.166 (the suite runs these tests one
+  at a time), and this one was reported failed at 07:03:14.451, 17.3 s later. The 15 s is the helper's own wait for a holder's record
+  (helper/src/main.rs DETACH_WAIT), not a test bound. In the same binary run every other test
+  that starts a holder took 0.14 to 0.62 s in all, holder start included, and in the green run
+  49075192862 this same test took its by-design 10.1 s. The holder neither exited nor wrote
+  its record; it was killed at the deadline, so its own words (read only when it exits before
+  it is ready) were not captured, and the job log holds nothing more. A 15 s wait missed by a
+  holder that normally starts in well under a second is not a slow runner's margin, and no
+  holder defect is shown either, so nothing was changed. If it comes back, the evidence to
+  take is the holder's stderr and the store folder at the deadline.
