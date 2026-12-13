@@ -98,21 +98,56 @@ interface GroupHeadProps {
   testId?: string
   nameTestId?: string
   toggleTestId?: string
+  /** 2.1.3-beta.37 lane DR37: the header is where its group is dragged from,
+   *  to a new place among the groups of its list (never while it is renamed). */
+  draggable?: boolean
+  onDragStart?: (e: React.DragEvent) => void
+  onDragEnd?: () => void
+  /** Alt+Up / Alt+Down while the focus is in the header: its group one place
+   *  up or down in its list, by the drag's rule. */
+  onMove?: (step: -1 | 1) => void
+}
+
+/** Alt+Up / Alt+Down, and nothing else: the step it asks for, or null. */
+function moveStep(e: React.KeyboardEvent): -1 | 1 | null {
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null
+  return e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : null
 }
 
 export default function GroupHead({
   name, collapsed, onToggle, foldLabel, plain, actions, after, renaming,
   onNameDoubleClick, onNameContextMenu, nameTitle, onContextMenu, testId, nameTestId, toggleTestId,
+  draggable, onDragStart, onDragEnd, onMove,
 }: GroupHeadProps) {
   const acts = plain ? [] : actions ?? []
+  const dragsNow = !!draggable && !renaming
   return (
-    <div className="grp-head" data-plain={acts.length === 0 ? '' : undefined} onContextMenu={onContextMenu} data-testid={testId}>
+    <div
+      className="grp-head"
+      data-plain={acts.length === 0 ? '' : undefined}
+      onContextMenu={onContextMenu}
+      data-testid={testId}
+      draggable={dragsNow || undefined}
+      onDragStart={dragsNow ? onDragStart : undefined}
+      onDragEnd={dragsNow ? onDragEnd : undefined}
+      onKeyDown={onMove ? (e) => {
+        const step = moveStep(e)
+        // The name's field keeps its own keys while the group is renamed.
+        if (step === null || e.target instanceof HTMLInputElement) return
+        // Consumed here, at either end too: the list's own Alt+Up/Down
+        // would otherwise move the card its ring is on.
+        e.preventDefault()
+        e.stopPropagation()
+        onMove(step)
+      } : undefined}
+    >
       <button
         type="button"
         className="grp-tw focus-ring"
         onClick={onToggle}
         aria-expanded={!collapsed}
         aria-label={foldLabel ?? (collapsed ? 'Expand' : 'Collapse')}
+        aria-keyshortcuts={onMove ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
         title={collapsed ? 'Expand' : 'Collapse'}
         data-testid={toggleTestId}
       >

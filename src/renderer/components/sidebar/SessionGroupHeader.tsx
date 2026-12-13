@@ -1,6 +1,7 @@
 import React from 'react'
 import { GroupFlagMarks, type GroupFlags } from './Badges'
 import GroupHead, { GroupRenameInput } from './GroupHead'
+import type { GroupDrag } from './GroupHeader'
 
 interface SessionGroupHeaderProps {
   /** Heading text: the group's name, or "Ungrouped" for the loose tail (#363). */
@@ -31,6 +32,9 @@ interface SessionGroupHeaderProps {
   onStartRename?: () => void
   /** Right-click: its menu (Rename, Close, Compact view; mockup v8). */
   onContextMenu?: (e: React.MouseEvent) => void
+  /** 2.1.3-beta.37 lane DR37: a group (not "Ungrouped") is dragged by its
+   *  header, or moved by Alt+Up/Down on it, among the groups of its list. */
+  drag?: GroupDrag
 }
 
 /** A group's header in Running: the one header (GroupHead), and its action
@@ -55,9 +59,11 @@ export default function SessionGroupHeader({
   onRenameCancel,
   onStartRename,
   onContextMenu,
+  drag,
 }: SessionGroupHeaderProps) {
   return (
     <GroupHead
+      {...drag}
       name={name}
       collapsed={collapsed}
       onToggle={onToggleCollapse}
