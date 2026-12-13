@@ -98,7 +98,7 @@ Decisions:
 - NIT, handed on: docs/USER_GUIDE.md does not name the group drag yet; it goes to the beta.37
   user-facing sweep, as below.
 
-### ADR-009 (for #320)
+### ADR-009 note (for the pre-stable round)
 
 None. Renderer only: the sidebar, its group header components, one new block component, the config
 store and a stylesheet rule; config-groups.json is written through the existing config save. No IPC

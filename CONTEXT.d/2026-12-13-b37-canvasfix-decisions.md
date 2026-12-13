@@ -208,7 +208,7 @@ base's WP1 gate red. Then the recheck's three findings:
   reason of its own, with words that name it, is the follow-up; it would touch every table keyed
   by the not-delivered reasons.
 
-### ADR-009 note for #320
+### ADR-009 note (for the pre-stable round)
 
 Two paths in this lane belong in the pre-stable round: the conductor MCP server's
 canvas_version_verdict reopen, which now brings a completed canvas back from an agent call
