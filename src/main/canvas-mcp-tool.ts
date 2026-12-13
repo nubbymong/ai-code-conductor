@@ -60,7 +60,9 @@ export interface CanvasToolDeps {
    */
   getAgentCanvasState?: (sessionId: string) => CanvasState | null
   /**
-   * The session's newest COMPLETED canvas (#573), used by canvas_review alone:
+   * The session's newest COMPLETED canvas (#573), read by canvas_review (and,
+   * 2.1.3-beta.37, asked by canvas_snapshot only to choose its words when no
+   * canvas is open):
    * a user approval auto-completes the subject and detaches the live binding,
    * which orphaned the approval's own notes before the agent read them. Reads
    * only — render, resolve and complete keep refusing a completed canvas.
@@ -858,6 +860,19 @@ function renderContextSuffix(
 }
 
 /**
+ * 2.1.3-beta.37: whether this session completed a canvas (an approval
+ * completes it), for the words of a read that found no canvas open. False
+ * when the wiring has no such read or it throws.
+ */
+function sessionCompletedACanvas(sessionId: string, deps: CanvasToolDeps): boolean {
+  try {
+    return !!deps.getLastCompletedCanvasState?.(sessionId)
+  } catch {
+    return false
+  }
+}
+
+/**
  * 2.1.3-beta.31 (planning #536, RC3): the canvas `canvasId` names when it is
  * a string other than the current canvas's id, read by id (only a canvas this
  * session owns: deps.getOwnCanvasState); null when the session owns no such
@@ -899,6 +914,14 @@ export async function runCanvasSnapshot(
   }
   if (rawArgs.canvasId != null && (!state || rawArgs.canvasId !== state.canvasId)) {
     return { text: 'That canvasId does not belong to this session.', isError: true }
+  }
+  if (!state && rawArgs.canvasId == null && sessionCompletedACanvas(sessionId, deps)) {
+    // 2.1.3-beta.37: an approval completes its canvas, so no canvas is open
+    // after one; "render one first" would start a new canvas over the review.
+    return {
+      text: 'This session has no canvas open now: an approval completes its canvas. Pass the canvasId the chat line names to read a completed one.',
+      isError: true,
+    }
   }
   if (!state || !state.activeVersionId) {
     return {

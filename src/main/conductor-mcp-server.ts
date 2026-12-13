@@ -1384,9 +1384,10 @@ export async function startMcpServer(
         // subject-change draft is in flight (#366); every other tool stays on
         // the user-facing binding above.
         getAgentCanvasState: (sessionId: string) => getAgentCanvasStateForSession(sessionId),
-        // canvas_review only (#573): serves the review an approval rode in on
+        // canvas_review (#573): serves the review an approval rode in on
         // after that approval auto-completed the subject and detached the
-        // live binding. Read-only; mutating tools stay strict.
+        // live binding. Read-only; mutating tools stay strict. canvas_snapshot
+        // asks it only for its words with no canvas open (2.1.3-beta.37).
         getLastCompletedCanvasState: (sessionId: string) => getLastCompletedCanvasStateForSession(sessionId),
         // 2.1.3-beta.31 (planning #536, RC3): a canvas by the id the chat
         // marker names, only one this session owns (completed included).

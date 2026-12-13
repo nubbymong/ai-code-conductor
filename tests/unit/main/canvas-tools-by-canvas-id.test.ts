@@ -297,10 +297,18 @@ describe('canvas_version_verdict reopen of a canvas an approval completed', () =
 // session's canvas, said "no rendered canvas yet. Render one first", which
 // sends the agent to render again. It says to pass the id the line names.
 describe('canvas_snapshot with no id after a completion', () => {
-  it.fails('says to pass the canvasId the chat line names, never to render one first', async () => {
+  it('says to pass the canvasId the chat line names, never to render one first', async () => {
     const r = await runCanvasSnapshot({}, SID, deps())
     expect(r.isError).toBe(true)
     expect(r.text).toMatch(/Pass the canvasId the chat line names/)
     expect(r.text).not.toMatch(/Render one first/)
+  })
+
+  it('no canvas completed, or a read that throws: the words are as before (render one first)', async () => {
+    for (const last of [() => null, () => { throw new Error('unreadable') }]) {
+      const r = await runCanvasSnapshot({}, SID, deps({ getLastCompletedCanvasState: last }))
+      expect(r.isError).toBe(true)
+      expect(r.text).toMatch(/Render one first/)
+    }
   })
 })
