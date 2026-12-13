@@ -108,6 +108,27 @@ describe('config:loadAll', () => {
   })
 })
 
+// 2.1.3-beta.37: cloud agents is retired and replaced in 2.2, and the saved
+// list is kept byte for byte for 2.2 to take over. Nothing in the app reads
+// it, so it is not a renderer key: not handed over (an unreadable one no
+// longer stops every config write) and not writable from the renderer.
+describe('the saved cloud agents', () => {
+  it('are not handed to the renderer, even unreadable, and config:save refuses them; the file is left as it was', async () => {
+    const file = join(getConfigDir(), 'cloud-agents.json')
+    const bytes = '[\r\n    {"id": "ca-1", "status": "running"},\r\n'
+    writeFileSync(file, bytes)
+    try {
+      const viaIpc = await h.handlers['config:loadAll']({}) as { data: Record<string, unknown>; failedKeys: string[] }
+      expect(viaIpc.data).not.toHaveProperty('cloudAgents')
+      expect(viaIpc.failedKeys).not.toContain('cloudAgents')
+      expect(await h.handlers['config:save']({}, 'cloudAgents', [])).toBe(false)
+      expect(readFileSync(file, 'utf-8')).toBe(bytes)
+    } finally {
+      rmSync(file, { force: true })
+    }
+  })
+})
+
 describe('config:save', () => {
   it('refuses the secret keys from the renderer and leaves the files untouched', async () => {
     const save = h.handlers['config:save']

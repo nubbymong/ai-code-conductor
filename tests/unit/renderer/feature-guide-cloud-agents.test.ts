@@ -6,6 +6,8 @@
  * Code, Codex or both are in use, and no card says how to start an agent.
  */
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { trainingSteps, stepsForAssistants, type TrainingStep } from '../../../src/renderer/training-steps'
 
 /** Every line a card can show, its Codex-alone wording included. */
@@ -31,5 +33,25 @@ describe('the Feature Guide once cloud agents is retired', () => {
     const said = trainingSteps.flatMap((s) => lines(s).map((l) => `${s.id}: ${l}`))
     expect(said.length).toBeGreaterThan(0)
     expect(said.filter((l) => /cloud.?agents?|New agent|Dispatch an agent|headless agent/i.test(l))).toEqual([])
+  })
+})
+
+const repo = (p: string) => readFileSync(resolve(__dirname, '../../..', p), 'utf8')
+
+describe('the card\'s screenshot and the feature request form', () => {
+  // The screenshot tool seeded demo agents into the data folder's
+  // cloud-agents.json and took step-cloud-agents.jpg for the card. The card is
+  // gone and the page is one line, so the tool writes no agents and takes no
+  // shot of it.
+  it('[host] the screenshot tool seeds no cloud agents and takes no shot of the page', () => {
+    const tool = repo('scripts/capture-training-screenshots.ts')
+    expect(tool).toMatch(/async function seedSampleData|seedSampleData\(/)
+    expect(tool.split('\n').filter((l) => /cloud.?agents?|SAMPLE_CLOUD|demo-agent-/i.test(l))).toEqual([])
+  })
+
+  it('[host] the feature request form offers it as being replaced in 2.2, not as a working area', () => {
+    const form = repo('.github/ISSUE_TEMPLATE/feature_request.yml')
+    expect(form).toMatch(/^ {8}- Cloud Agents \(being replaced in 2\.2\)\r?$/m)
+    expect(form).not.toMatch(/Cloud Agents \/ Teams/)
   })
 })

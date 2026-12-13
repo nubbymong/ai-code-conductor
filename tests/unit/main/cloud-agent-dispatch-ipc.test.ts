@@ -123,8 +123,11 @@ describe('at start', () => {
     expect([...handlers.keys()].sort()).toEqual([...CHANNELS].sort())
   })
 
-  it('runs none of the manager\'s start-up and arms no timer', () => {
+  it('runs none of the manager\'s start-up and starts no process', () => {
     for (const name of START_UP) expect(manager[name], name).not.toHaveBeenCalled()
+    // A forward guard, not a check that was red before the retirement: the
+    // manager's start-up armed no timer then either. What was red is the
+    // start-up call above (initCloudAgentManager, called once).
     expect(timersAtStart).toBe(0)
     noProcessStarted()
   })

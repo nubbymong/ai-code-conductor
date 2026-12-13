@@ -40,4 +40,17 @@ describe('no agent status is shown', () => {
     expect(hydration).toMatch(/export function hydrateStores\(/)
     expect(hydration.split('\n').filter((line) => /configData\.cloudAgents|useCloudAgentStore/.test(line))).toEqual([])
   })
+
+  // Main sends no agent's status or output any more, so the app no longer
+  // listens for one at start, and the sidebar no longer counts agents running
+  // for the rail: both read a store nothing fills.
+  it('nothing at start listens for an agent, and the sidebar counts none', () => {
+    const read = (p: string) => readFileSync(resolve(__dirname, '../../../src/renderer', p), 'utf8')
+    const app = read('App.tsx')
+    expect(app).toMatch(/CloudAgentsPage/)
+    expect(app.split('\n').filter((line) => /setupCloudAgentListener|cloudAgentStore/.test(line))).toEqual([])
+    const sidebar = read('components/Sidebar.tsx')
+    expect(sidebar).toMatch(/<SidebarNav/)
+    expect(sidebar.split('\n').filter((line) => /cloudAgentStore|useCloudAgentStore|cloudAgentRunning/.test(line))).toEqual([])
+  })
 })
