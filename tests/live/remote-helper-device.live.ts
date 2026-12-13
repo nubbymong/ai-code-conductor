@@ -786,7 +786,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
   // 2.1.3-beta.37 (the remote Terminal-only folder report): in its config's
   // folder there, as a Terminal only tab on this computer opens in its own
   // (it opened in the home folder before).
-  it('a Terminal only tab: its login shell, interactive, in its config\'s folder there, the rc files read; no session folder written; exit ends it (planning #485)', async () => {
+  it('a Terminal only tab: its login shell, interactive, in its config\'s folder there, the rc files read; no session folder written; exit ends it', async () => {
     const id = 'e2e-plain-1'
     const d = remoteFakeDir
     expect(d).toMatch(/aicc-e2e\./)
