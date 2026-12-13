@@ -102,6 +102,48 @@ describe('a Codex marker the primitive did not deliver is shown on its canvas', 
   })
 })
 
+// 2.1.3-beta.37 (canvas decisions lane, review round): a marker the composer
+// door could not deliver while its session lives is written again at the
+// session's next Stop (canvas-marker-delivery.ts, writeAgainLater). For the two
+// reasons that only mean "not now" (a busy session, a question on screen) the
+// canvas is NOT told the agent did not get it: that report ends "you can type
+// it into the session yourself", and a hand-typed copy plus the Stop's write
+// reached the agent twice. The decision record keeps the reason, and its
+// notices (the tab's, the canvas's) say the decision still waits. The reasons
+// that will not clear by waiting (a line too tall for the prompt, text the
+// prompt cannot take) and the one that says the line may still be in the
+// prompt (not drawn) are told, as before.
+describe('a marker the composer door did not deliver, and that is written again at the next Stop', () => {
+  for (const reason of ['busy-timeout', 'prompt-on-screen'] as const) {
+    it.fails(`${reason}: no canvas is told it was not sent, and the next Stop writes it again, once`, async () => {
+      const written: string[] = []
+      let result: SubmitTextResult = { delivered: false, reason }
+      answer = (_s, line) => { written.push(line); return Promise.resolve(result) }
+      marker.deliverCanvasMarker(SID, LINE, CID)
+      await flush()
+      expect(undelivered).toEqual([])
+      expect(written).toEqual([LINE])
+      result = { delivered: true }
+      emit(SID, 'Stop')
+      await flush()
+      expect(written).toEqual([LINE, LINE])
+      emit(SID, 'Stop')
+      await flush()
+      expect(written).toEqual([LINE, LINE])
+      expect(undelivered).toEqual([])
+    })
+  }
+
+  for (const reason of ['too-tall', 'not-drawn', 'refused-text'] as const) {
+    it(`${reason}: still told to its canvas`, async () => {
+      answer = () => Promise.resolve({ delivered: false, reason })
+      marker.deliverCanvasMarker(SID, LINE, CID)
+      await flush()
+      expect(undelivered).toEqual([{ sessionId: SID, canvasId: CID, line: LINE, reason }])
+    })
+  }
+})
+
 describe('two canvases of one session filing the same line (ADR-009 round 1, L2-1)', () => {
   // Version and review numbers are counted per canvas, so two canvases of one
   // session can file the very same marker line. Each marker carries its own

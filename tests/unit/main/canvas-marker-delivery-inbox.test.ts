@@ -87,6 +87,29 @@ describe('a marker whose write answered not delivered is never dropped', () => {
     expect(out).toEqual([R1, R1])
   })
 
+  // 2.1.3-beta.37 (review round): the record is how the user and the agent
+  // learn it waits; the canvas is not also told it was not sent, which ended
+  // "you can type it into the session yourself" and reached the agent twice.
+  // The agent's own pull settles it: the Stop then writes nothing more.
+  for (const reason of ['busy-timeout', 'prompt-on-screen'] as const) {
+    it.fails(`${reason}: the canvas is not told it was not sent; the record keeps it waiting, the agent's pull lists it once, and the next Stop writes nothing more`, async () => {
+      const out: string[] = []
+      const { inbox, told } = started((_s, l) => { out.push(l); return Promise.resolve({ delivered: false, reason }) }, false)
+      delivery.deliverCanvasMarker(SID, R1, CANVAS)
+      await tick()
+      expect(told).toEqual([])
+      expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason })
+      const pulled = await inboxMod.pullDecisions(SID)
+      expect(pulled.listed).toEqual([{ key: `${CANVAS}:R1`, line: R1 }])
+      emit!(SID, 'Stop')
+      await tick()
+      expect(out).toEqual([R1])
+      expect(inbox.get(SID, `${CANVAS}:R1`)?.state).toBe('pulled')
+      expect((await inboxMod.pullDecisions(SID)).listed).toEqual([])
+      expect(told).toEqual([])
+    })
+  }
+
   it('a session that ended before its write answered is not written again; the record keeps it with the reason', async () => {
     const out: string[] = []
     let answer: (v: { delivered: boolean; reason?: string }) => void = () => {}
