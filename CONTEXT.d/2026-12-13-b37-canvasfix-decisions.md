@@ -126,18 +126,50 @@ base's WP1 gate red. Then the recheck's three findings:
 - NIT: the queue header's two comments said a marker held past its bound is dropped and told
   to its canvas; they now say it is told only to the record and waits.
 
+### Round 4 (the recheck of round 3, 13 Dec)
+
+- MINOR: in a Codex session that sends turn events, the composer door reads an input box
+  holding the user's own draft as busy, so a decision can wait the whole two minutes at an idle
+  prompt, and only the next turn's end writes it again. The record kept it under the shared
+  busy-timeout and prompt-on-screen reasons, whose words (and the known-issues entry) promised
+  it goes in as soon as the prompt reads ready. The record now keeps its own reason for each
+  answer in such a session: busy-turn-end ("the session's input box was not free for two
+  minutes. It goes in when the next turn ends, or clear the input box and press Send again")
+  and question-turn-end ("the session was showing a question. Answer it there. It goes in when
+  the next turn ends, or press Send again once it is answered"). Both are failures with Send
+  again and a short toast label (input box busy, question on screen). busy-timeout keeps its
+  words for Claude Code's typing chain, which does hold the line past two minutes and types it
+  at the ready prompt. The known-issues entry now says that by assistant. Behaviour is
+  unchanged: nothing polls the composer after the answer, so the draft case is still written
+  again only at the next Stop (a behaviour fix, writing it when the box next reads empty, is
+  the bigger alternative, not done). Red first (9 tests red in 4 files); mutants, each red: the
+  answer mapped back to the shared reasons (6), the busy words given the as-soon-as-ready promise
+  (2). The prompt-on-screen entry of the shared words is now unreachable from the delivery (the
+  record never keeps it), and is left as it was.
+- NIT: the heard set had no teardown ledger row. Part 2 now has "markers heard" (class run,
+  seeded by the queue's UserPromptSubmit), and its two stale store labels for this module are
+  refreshed. Mutant: drop the clear in forgetCanvasMarkers: 133 tests go red, across the
+  ledger and two lane test files. Also the optional guard: the wiring takes a live check
+  (index.ts passes the PTY manager's own writable-run answer, the one the Watchdog already
+  uses), and a main-agent event adds the id only while a run is held, so a late event of an
+  ended run does not make the tab's next run count as heard. A late event that arrives while
+  the next run is already held cannot be told from that run's own (there is no run identity on
+  the event). Red first (1 test); mutant: drop the check (1 red).
+- NIT: the beta.37 line for a session that sends no turn events now names the decision within
+  the line.
+
 ### Open points
 
 - The trigger of the 6 Dec live report stays unknown; the record, canvas_inbox and the notices
   are what a user has if it recurs.
-- The heard record is per session and is cleared with the session's other marker stores
-  (forgetCanvasMarkers, pinned by a unit test). The teardown ledger (part 2) does not read it
-  yet: it reads the again and awaiting stores of the same module, and markerStoresForTest now
-  reports heard too, for a row there. A main-agent hook event other than SessionEnd that arrives
-  after a session's stores were cleared marks it heard again (one id, no marker).
+- A late main-agent event of an ended run that arrives while the next run of the same tab id is
+  already held still counts as heard (see round 4). The result is the old one: a "not now"
+  answer waits for a Stop that may not come; the record and canvas_inbox keep it.
 - A session whose hook events stop mid-run (the gateway turned off while it runs) still counts
   as heard, so a "not now" answer there waits for a Stop that may not come; the record and
   canvas_inbox keep it, and Send again remains.
+- A draft left in a heard Codex session's input box is only written around at the next turn's
+  end; the words now say so and tell the user to clear the box and press Send again.
 - A withdrawn approval's line (see the review round) is still shown on the tab as a decision the
   agent has not got until it is typed or pulled, and is typed later. Ending it in the record on
   a reopen is the follow-up, together with the queue and the typing chain.
@@ -155,4 +187,6 @@ user's word by the skill's rule; the owner argument is pinned by a test that goe
 it), and the writes of a decision line into the session's terminal, by the typing chain and by
 the composer door (this lane only removed a report from each; the recheck round only narrowed
 when the composer door writes a line again: in a session heard from, and never a line its notice
-handed to the user). No attack pass was run now.
+handed to the user; round 4 changed only the record's words and reasons for a held decision and
+added a read-only run check, the PTY manager's writable-run answer, to a hook-event guard). No
+attack pass was run now.
