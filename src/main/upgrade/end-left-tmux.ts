@@ -152,6 +152,10 @@ export async function endLeftTmux(deps: EndDeps, left: OldLeftRunning, config: O
     const version = await runner.version()
     const keyFile = keyFileOf(runner, target)
     execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
+    // The user's own press, as Add's is (machines.ts add): its ssh may ask
+    // them for a key's passphrase in the sign-in dialog, and a saved password
+    // the machine refused earlier this run is tried again (askpass.ts retry).
+    runner.signIn?.retry(target)
     lease = runner.signIn ? await runner.signIn.lease(target, version, config.ssh.password ? { ownPassword: true } : {}) : null
     const signIn = lease && !('keyOnly' in lease) ? lease : null
     args = execArgv(target, { version, password: signIn !== null, acceptNew: signIn?.acceptNew === true, userOnly: signIn?.userOnly === true, noPassword: signIn?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
