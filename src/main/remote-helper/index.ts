@@ -100,7 +100,7 @@ import { onFreshStart, resumeUnlessFresh, startsFresh } from '../fresh-conversat
 import { launchSessionName } from '../session-name-launch'
 import { RemoteJournalCarries, carryOnMachine } from './journals'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
-import { isCurrent, processEndOf } from '../sessions/session-directory'
+import { isCurrent, processEndOf, transportPartOf, dropTransportPart, transportParts } from '../sessions/session-directory'
 import { noteConfigLaunch } from '../config-accounts'
 
 export type { RemoteSignalDeps } from './signals'
@@ -249,11 +249,38 @@ function helperPtyOf(d: RemoteHelperDeps, o: Omit<ConstructorParameters<typeof R
   })
 }
 
-/** The open tabs through the helper, by app session id. */
-const openTabs = new Map<string, RemoteHelperPty>()
+/** S2.8: what this module keeps of each tab, one part of the tab's record
+ *  (session-directory.ts transportPartOf): made by the first write of one of
+ *  its facts, let go of when it holds none, each fact let go of at its own
+ *  points, as the store it replaces was. `open`: the tab's terminal through
+ *  the helper while it is open (before S2.8 the store openTabs). */
+interface TransportPart { open: RemoteHelperPty | null }
+function transportOf(sessionId: string): TransportPart | null {
+  return transportPartOf<TransportPart>(sessionId)
+}
+/** The tab's `fact` is `value` now; a write that leaves its part holding nothing lets go of the part. */
+function setTransport<K extends keyof TransportPart>(sessionId: string, fact: K, value: TransportPart[K]): void {
+  const part = value === null ? transportOf(sessionId) : transportPartOf(sessionId, (): TransportPart => ({ open: null }))
+  if (!part) return
+  part[fact] = value
+  if (part.open === null) dropTransportPart(sessionId)
+}
+/** The tab's `fact` goes only while it is still `pty`: an earlier start's late exit or kill touches nothing of a newer start's. */
+function letGoOf(sessionId: string, fact: 'open', pty: IPty): void {
+  if (transportOf(sessionId)?.[fact] === pty) setTransport(sessionId, fact, null)
+}
+/** The open tabs' terminals through the helper. */
+function openTerminals(): RemoteHelperPty[] {
+  const out: RemoteHelperPty[] = []
+  for (const [, part] of transportParts()) {
+    const open = (part as TransportPart).open
+    if (open) out.push(open)
+  }
+  return out
+}
 /** Each tab whose latest start went through the helper, by app session id,
  *  until it is closed or started again: a start that failed at once (its
- *  terminal over, out of openTabs) still has no SSH flow. A marked tab that
+ *  terminal over, no longer open) still has no SSH flow. A marked tab that
  *  started nothing is here too (its note is its terminal). */
 const startedThroughHelper = new Map<string, IPty>()
 /** Plan 2.1.3-beta.32 (L9.3): each sign-in tab of a Claude account (the default
@@ -342,7 +369,7 @@ export function remoteTabResumeTarget(sessionId: string): { uuid: string; cwd: s
 /** How many open tabs go through the helper on machine `did` (Remove waits for none). */
 export function remoteTabsOn(did: string): number {
   let n = 0
-  for (const p of openTabs.values()) if (p.machineDid === did) n++
+  for (const p of openTerminals()) if (p.machineDid === did) n++
   return n
 }
 
@@ -372,7 +399,7 @@ export interface RemoteTabPaste {
 /** The paste of this app session's open tab through the helper, or null:
  *  no such tab open now. */
 export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
-  const pty = openTabs.get(sessionId)
+  const pty = transportOf(sessionId)?.open
   if (!pty) return null
   const notAvailable = pty.pasteNotAvailable
   return {
@@ -387,7 +414,7 @@ export function remoteTabPaste(sessionId: string): RemoteTabPaste | null {
  *  package's clipboard paste to read its placeholder there; undefined when
  *  no such tab is open, or its connection reads no screen now. */
 export function remoteTabScreen(sessionId: string): (() => Promise<HeldScreenRows>) | undefined {
-  return openTabs.get(sessionId)?.screenRead
+  return transportOf(sessionId)?.open?.screenRead
 }
 
 /** The tab was closed or restarted (the renderer's kill door): its start is
@@ -447,7 +474,7 @@ const programRestarts = new Set<string>()
  * and one whose CLI has not shown yet. Nothing is ended here.
  */
 export function restartRemoteProgram(sessionId: string): RemoteActionResult {
-  const open = openTabs.get(sessionId)
+  const open = transportOf(sessionId)?.open
   if (!open) return { ok: false, message: 'This tab is not running through the session helper now, so nothing on its machine can be restarted from it. Use Restart.' }
   const name = open.program
   if (name === null) return { ok: false, message: 'This tab runs no Claude Code or Codex on its machine. Use Restart.' }
@@ -460,7 +487,7 @@ export function restartRemoteProgram(sessionId: string): RemoteActionResult {
 /** 2.1.3-beta.34 (Restart session v2): whether the tab is open through the
  *  session helper on its machine now. */
 export function runsThroughRemoteHelper(sessionId: string): boolean {
-  return openTabs.has(sessionId)
+  return !!transportOf(sessionId)?.open
 }
 
 /**
@@ -478,7 +505,7 @@ export function runsThroughRemoteHelper(sessionId: string): boolean {
 export async function updateRemoteProgram(sessionId: string, providerId: string, did: string | undefined, version: string | null): Promise<ProgramUpdateResult> {
   const d = deps
   if (!d) return { ok: false, reason: UPDATE_FAILURE_WORDS.noHelper, line: UPDATE_FAILURE_WORDS.noHelper }
-  const open = openTabs.get(sessionId)
+  const open = transportOf(sessionId)?.open
   const machineDid = open ? open.machineDid : did
   const provider = (open ? open.programProvider : null) ?? providerId
   let m: RemoteMachineRecord | undefined
@@ -1182,7 +1209,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
       d.log(`[remote-helper] ${sessionId}: a review on its machine is NOT registered: its folder on ${m.host} resolves to the home folder or above it. Set a real project folder to enable review.`)
     }
   }
-  openTabs.set(sessionId, pty)
+  setTransport(sessionId, 'open', pty)
   // 2.1.3-beta.37 (crash recovery, phase 2): a start of a config through the
   // helper, on an account it names, is that config's last account on this
   // machine (config-accounts.ts, keyed by its device id). A kept tab's
@@ -1246,7 +1273,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // was counted at its kill, and a close's exit comes after the close forgot the tab.
     if (!over) noteShown()
     over = true
-    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+    letGoOf(sessionId, 'open', pty)
     // 2.1.3-beta.32 (lane L15; planning #566): a session there ended, so an
     // earlier helper copy kept for it may go now (no user step).
     sweepEarlierSoon(d, m.did)
@@ -1255,7 +1282,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   const kill = pty.kill.bind(pty)
   pty.kill = (signal?: string) => {
     over = true
-    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+    letGoOf(sessionId, 'open', pty)
     if (startedThroughHelper.get(sessionId) === pty) startedThroughHelper.delete(sessionId)
     noteShown()
     kill(signal)
@@ -1364,7 +1391,7 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
   const first = container ? (ssh.postCommand?.trim() ? 'its post-connect command and its container entry first' : 'its container entry first') : 'its post-connect command first'
   const what = plain.partner ? 'a partner terminal' : plain.postCommand !== undefined ? `a Terminal only tab (${first}${sudo ? ', sudo answered with its saved sudo password' : ''})` : 'a Terminal only tab'
   d.log(`[remote-helper] ${sessionId}: ${what} through the session helper on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}), session ${pty.sid}${anchored ? ', held by a connection kept open for it' : ''}`)
-  openTabs.set(sessionId, pty)
+  setTransport(sessionId, 'open', pty)
   startedThroughHelper.set(sessionId, pty)
   // It holds nothing under tmux, whatever a restore said of it.
   todayTabs.delete(sessionId)
@@ -1381,12 +1408,12 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
   const output: SessionOutputRoute = { current: () => currentTerminal(pty) }
   pty.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
   pty.onExit(() => {
-    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+    letGoOf(sessionId, 'open', pty)
   })
   // A Restart or a close: its late output never reaches the tab's next terminal.
   const kill = pty.kill.bind(pty)
   pty.kill = (signal?: string) => {
-    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+    letGoOf(sessionId, 'open', pty)
     if (startedThroughHelper.get(sessionId) === pty) startedThroughHelper.delete(sessionId)
     kill(signal)
   }
@@ -1811,7 +1838,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     return signInNotStarted(win, sessionId, (err as Error).message, cols, rows)
   }
   d.log(`[remote-helper] ${sessionId}: the sign-in of ${profileId} on ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) through the session helper, session ${pty.sid}${route.anchored ? ', held by a connection kept open for it' : ''}`)
-  openTabs.set(sessionId, pty)
+  setTransport(sessionId, 'open', pty)
   startedThroughHelper.set(sessionId, pty)
   // Only a default-provider (Claude) account has a sign-in window to close.
   if (via.provider) signInTabs.delete(sessionId)
@@ -1826,7 +1853,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   pty.onData((data) => { emitSessionOutput(win, sessionId, data, output) })
   let readAfter = false
   pty.onExit((e) => {
-    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+    letGoOf(sessionId, 'open', pty)
     if (readAfter) return
     readAfter = true
     // Plan 2.1.3-beta.32 (D49): the code the helper there recorded for the
@@ -1850,7 +1877,7 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
   })
   const kill = pty.kill.bind(pty)
   pty.kill = (signal?: string) => {
-    if (openTabs.get(sessionId) === pty) openTabs.delete(sessionId)
+    letGoOf(sessionId, 'open', pty)
     if (startedThroughHelper.get(sessionId) === pty) startedThroughHelper.delete(sessionId)
     kill(signal)
   }
@@ -1946,7 +1973,7 @@ export async function signOutRemoteAccount(req: HostSignOutRequest): Promise<Hos
   const name = machineName(m)
   // Open tabs on another account are known not to use this one's folder.
   const otherTabs = new Set<string>()
-  for (const p of openTabs.values()) {
+  for (const p of openTerminals()) {
     if (p.machineDid !== m.did) continue
     if (p.profileId === req.profileId) return { ok: false, message: `A tab on that account runs on ${name}. Close it, then sign out.` }
     otherTabs.add(p.sid)
@@ -2161,7 +2188,7 @@ export async function endRemoteSession(did: string, sid: string): Promise<Remote
   // nothing to end, and a close's End closes the tab and records no
   // left-running entry for it (2.1.3-beta.19 final-head review).
   if (!m) return { ok: true, message: 'That machine is no longer on this computer\'s list, so nothing is kept there for this app to end.' }
-  for (const p of openTabs.values()) if (p.sid === sid) return { ok: false, message: 'A tab shows that session. Close it there and choose End.' }
+  for (const p of openTerminals()) if (p.sid === sid) return { ok: false, message: 'A tab shows that session. Close it there and choose End.' }
   const listed = await listKept({ runner: d.runner, installId: d.machines.installId(), log: d.log }, m)
   if (!listed.ok) return { ok: false, message: `Nothing was ended: ${listed.why}.` }
   const rec = listed.sessions.find((s) => s.session === sid)
@@ -2180,7 +2207,7 @@ export async function endRemoteSession(did: string, sid: string): Promise<Remote
  * with none open, the one on machine `did` (the left-running entry's).
  */
 export async function endRemoteTab(sessionId: string, did?: string): Promise<RemoteActionResult> {
-  const open = openTabs.get(sessionId)
+  const open = transportOf(sessionId)?.open
   if (open) {
     const r = await open.end()
     return r.ok ? { ok: true, message: 'Ended.' } : { ok: false, message: `The session was not ended: ${r.why}.` }
@@ -2213,7 +2240,7 @@ export async function remoteHelperLiveness(target: { host: string; port: number;
  *  only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function remoteTabStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
   return {
-    openTabs: openTabs.has(sessionId), startedThroughHelper: startedThroughHelper.has(sessionId), heldAs: heldAs.has(sessionId),
+    openTabs: !!transportOf(sessionId)?.open, startedThroughHelper: startedThroughHelper.has(sessionId), heldAs: heldAs.has(sessionId),
     signInTabs: signInTabs.has(sessionId), freshAsked: freshAsked.has(sessionId), programRestarts: programRestarts.has(sessionId),
     statusModels: statusModels.has(sessionId), promptsSeen: promptsSeen.has(sessionId),
     lastPath: lastPath.has(sessionId), todayTabs: todayTabs.has(sessionId), restoredTabs: restoredTabs.has(sessionId), keptOn: keptOn.has(sessionId),
