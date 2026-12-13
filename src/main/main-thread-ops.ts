@@ -214,6 +214,9 @@ export function hangLogDriveStuck(): boolean {
 }
 
 const isLetter = (c: number) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+/** 'A:' to 'Z:', made once: a drive letter on a path is a table read, never a new string. */
+const DRIVE_LETTERS: readonly string[] = Array.from({ length: 26 }, (_, i) => `${String.fromCharCode(65 + i)}:`)
+const letterDrive = (c: number): string => DRIVE_LETTERS[(c | 32) - 97]
 const isSep = (c: number) => c === 47 || c === 92
 
 /** The drive of the folder the app started in, read once. */
@@ -239,9 +242,9 @@ function driveOfFull(p: string, platform: string): string {
       s = s.slice(4)
       if (s.length >= 4 && (s.charCodeAt(0) | 32) === 117 && (s.charCodeAt(1) | 32) === 110 && (s.charCodeAt(2) | 32) === 99 && isSep(s.charCodeAt(3))) s = `\\\\${s.slice(4)}`
     }
-    if (s.length >= 2 && s.charCodeAt(1) === 58 && isLetter(s.charCodeAt(0))) return `${s[0].toUpperCase()}:`
+    if (s.length >= 2 && s.charCodeAt(1) === 58 && isLetter(s.charCodeAt(0))) return letterDrive(s.charCodeAt(0))
     // A file URL's path: /C:/...
-    if (s.length >= 3 && isSep(s.charCodeAt(0)) && s.charCodeAt(2) === 58 && isLetter(s.charCodeAt(1))) return `${s[1].toUpperCase()}:`
+    if (s.length >= 3 && isSep(s.charCodeAt(0)) && s.charCodeAt(2) === 58 && isLetter(s.charCodeAt(1))) return letterDrive(s.charCodeAt(1))
     if (s.length >= 3 && isSep(s.charCodeAt(0)) && isSep(s.charCodeAt(1))) {
       // A share: \\server\share
       let i = 2

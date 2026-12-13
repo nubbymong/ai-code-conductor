@@ -274,5 +274,31 @@ describe('G2: an error box waiting on the user flags the label', () => {
     expect(T.installUserWaitFlag({})).toBe(false)
     const frozen = Object.freeze({ showErrorBox: () => {} })
     expect(T.installUserWaitFlag(frozen)).toBe(false)
+    // An export that is only a getter cannot be replaced either.
+    const getter = Object.defineProperty({}, 'showErrorBox', { get: () => () => {}, enumerable: true })
+    expect(T.installUserWaitFlag(getter)).toBe(false)
+  })
+
+  it('a wrap that did not take says so once in the log; one that did, nothing', () => {
+    const log = vi.fn()
+    // Not installed at all.
+    expect(T.reportUserWaitFlag(log)).toBe(false)
+    expect(log).toHaveBeenCalledTimes(1)
+    log.mockClear()
+    // Did not take: an error box left open is still recorded as a freeze, and the line says so.
+    T.installUserWaitFlag(Object.freeze({ showErrorBox: () => {} }))
+    expect(T.reportUserWaitFlag(log)).toBe(false)
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(String(log.mock.calls[0][0])).toBe('[freeze] the error box could not be wrapped: a wait on the user is recorded as a freeze')
+    log.mockClear()
+    // Took.
+    T.installUserWaitFlag({ showErrorBox: () => {} })
+    expect(T.reportUserWaitFlag(log)).toBe(true)
+    expect(log).not.toHaveBeenCalled()
+    // A later install that does not take is what it says: false again. A log that throws never stops the start.
+    T.installUserWaitFlag(null)
+    let said = 0
+    expect(T.reportUserWaitFlag(() => { said++; throw new Error('log gone') })).toBe(false)
+    expect(said).toBe(1)
   })
 })
