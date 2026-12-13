@@ -12,7 +12,8 @@
   the cutover stays on the old path until it ends), each for the remote half.
 - Related: ADR-030 (one session helper on every machine), ADR-032 (Codex over
   SSH, pictures by `file.put`), ADR-009 (adversarial review; betas table it to
-  the round before stable), ADR-044 (the last ADR before this one)
+  the round before stable), ADR-044 (a hang writes its own record), ADR-045
+  (the last ADR before this one)
 
 ## Context
 
