@@ -14,8 +14,8 @@
  * private windows of one browser can still meet; and a policy can switch
  * private mode off, in which case the browser opens a normal window. The
  * identity check at the end of a Claude sign-in (account-auth-info.ts
- * signedInAsOther) is the guard behind both; a Codex sign-in has none
- * (ADR-043, Decision 4).
+ * signedInAsOther) is the guard behind both; ADR-043, Decision 4, says
+ * which sign-ins that check covers.
  *
  * TWO PARTS.
  *   - Pure (privateWindowCommand, privateWindowArgs, browserFamilyOf): from
