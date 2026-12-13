@@ -432,7 +432,10 @@ async function followCredentialRotation(profileId: string): Promise<void> {
 /** Start polling a live session's identity file for mid-session account changes. */
 export function startWatchingAccountIdentity(sessionId: string, profileId: string | undefined): void {
   watched.set(sessionId, profileId)
-  // S2.7.4: the launch's account, as its capture wrote it (the same profile).
+  // S2.7.4: the launch's account. Its one caller is the bind, right after the capture (the same profile), so the value
+  // is the capture's; kept for this module's own rule, from before the field: a session is on its watch's profile
+  // when it has one, else its capture's (claude-account-watch.test.ts pins a watch started onto the default account
+  // after a capture on a profile moving the in-use questions off that profile).
   setAccount(sessionId, launchAccount(profileId))
   if (!pollTimer) {
     pollTimer = setInterval(() => { void recheckAllAsync() }, POLL_MS)
