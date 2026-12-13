@@ -25,7 +25,8 @@ lists only the tabs whose session ended. Don't open ends no live session.
   file, then a rename). The latest facts win, and two changes in one tick make
   one write. Nothing is written on the output path. It is removed on a close,
   on the session's end, on a quit, and when agents are switched off (it comes
-  back when they are switched on again). Only a session the app can take back
+  back when they are switched on again). A quit waits for a write in flight,
+  so none is left half done once it settles. Only a session the app can take back
   has one: Windows, agents through the helper, a provider with a take-over,
   its tools served, not a run. The record stays after a take-over, so a second
   crash keeps the session again. A record of beta.37's shape (no `tab`) still
@@ -98,7 +99,7 @@ not applied there and a crash offers each tab resumed, as before. This is the
 named gap for "remote has the same abilities as local": the crash take-over
 is Windows-local only in this PR.
 
-**Tests.** New: session-helper-launch-record (17), session-helper-crash-keep
+**Tests.** New: session-helper-launch-record (18), session-helper-crash-keep
 (14), session-persistence-crash-restore (8), the e2e crash-keepers.spec.ts
 (3 Windows tests and 1 macOS and Linux test). Changed:
 session-helper-manager (3 new cases: `--away 1800` before `--detach`, none for
