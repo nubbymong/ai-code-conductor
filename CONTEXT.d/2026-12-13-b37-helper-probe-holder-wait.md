@@ -401,7 +401,7 @@ stay untaken (Open).
 
 No row of the ADR-009 path table matches a file of this lane by path (IPC and preload, the
 Conductor MCP server, `src/main/pty*` and argv construction, credential code, the updater,
-signing, `webPreferences`, a runtime dependency's major version). Two files sit beside the
+signing, `webPreferences`, a runtime dependency's major version). Four files sit beside the
 holder start path, and are listed so the pre-stable round can look at them (unsure: fail
 closed):
 
@@ -428,6 +428,21 @@ closed):
   there would be ended as the "left" path would end it. Round 4 also names execFile's
   killSignal (SIGTERM, the default it already used) and reads the marks of its error;
   execHelper is exported for a test. No new input, and no command or argv changed.
+- src/main/session-helper/protocol.ts (h1, 6e789d837: the merge check's fix on the beta.37
+  aggregate after this lane merged): the job note
+  matcher moved here from manager.ts, and `holdReasonLine` is new and exported. It is a
+  pure string function: the first trimmed, non-empty line of a failed `hold --detach`'s
+  standard error that is not the job note, the note matched by its fixed words, never by
+  where it stands; undefined when there is no other line. manager.ts `holdFailureReason`
+  and the remote start below both use it. No new input: it reads only the standard error
+  each caller already held.
+- src/main/remote-helper/session.ts `startHolder` (h1, 6e789d837; about lines 2287 to
+  2294 at the merge): only the wording of a failed remote hold changes. The tab's note
+  now shows the first line of the remote host's standard error that is not the job note,
+  cut at 200 characters; with none, the exit alone (before: the first 200 characters of
+  the whole standard error, the note included). No argv, exec, wait or limit changed.
+  Text the remote host supplies reaches the tab's note the same way it did before,
+  through `failWith`; the change picks which line of it is shown, not how.
 
 The test files carry no security surface (the new CI-only test starts node itself, with
 nothing of the app's).
@@ -464,11 +479,15 @@ nothing of the app's).
 - The remote starts after a failed `hold --detach`: traced in round 4 (item 6); a holder
   the app's own exec limit left there runs no program, is never beside one, and ends by
   itself within 120 s or at the tab's next start, so the end of a timed-out start's
-  holder stays the local start's only (manager.ts `hold`). Found while tracing, not
-  verified on a host and not changed (routed): a remote start that fails with an exit
-  code names `r.stderr.trim().slice(0, 200)` (session.ts:2277), so on a Windows machine
-  whose holders stay in the ssh logon's job the job note (about 130 characters) comes
-  first and leaves about 70 for the helper's reason, the remote side of round 2's item.
+  holder stays the local start's only (manager.ts `hold`). Found while tracing: a remote
+  start that failed with an exit code named `r.stderr.trim().slice(0, 200)` (then
+  session.ts:2277), so on a Windows machine whose holders stay in the ssh logon's job the
+  job note (about 130 characters) came first and left about 70 for the helper's reason,
+  the remote side of round 2's item. Done in h1 (6e789d837): the reason is now
+  `holdReasonLine` (protocol.ts), the first line that is not the job note, cut at 200
+  characters, with the exit alone when there is none (session.ts about 2291 to 2294 at
+  the merge). Two remote session unit tests pin it (the job note then a reason over 200
+  characters; the job note alone). The ADR-009 note above lists both files.
 - The end of that holder (round 3, item 5) sees only a record already written: a holder
   slower than the app's 20 s writes its record after the store was read and is not ended
   by it; it ends by its away clock (120 s) or at the next start's "left" clean-up, as before
