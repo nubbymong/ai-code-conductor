@@ -58,7 +58,9 @@
 //      Ctrl+U clearing only the line the cursor is on. So it also checks
 //      the door sending such a paste on Windows without its emoji, the
 //      answer counting it (plan D24, fix round 1), and with it elsewhere,
-//      and the keys the take-back sends clearing three lines.
+//      and the keys the take-back sends clearing three lines. From Codex
+//      0.175.0 the Windows composer keeps the emoji too, and the door's
+//      case expects it kept there (CODEX177, WINDOWS_KEEPS_ASTRAL_FROM).
 //   8. (2.1.3-beta.35, CXSB) the words the app reads Codex's Windows sandbox
 //      by (its three screens; from 0.162.0 its MXC refusal) are found in the
 //      native program the npm launcher starts; asserted on Windows legs.
@@ -89,12 +91,12 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
-import { submitToCodexComposer, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
+import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import {
   createCodexPackage, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
   parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse,
@@ -569,10 +571,17 @@ describe.skipIf(LIVE)('the real Codex CLI, no sign-in', () => {
 // bracketed paste. Asserted, the live proof of the door: a two-line text
 // under 64 characters, one over 256 and one over 1,000 code points (Codex
 // folds that into its paste placeholder) each arrive as one turn, its text
-// exactly the text sent, both lines in it. The emoji through the door (d):
-// sent with it on Linux and macOS; on Windows, whose composer drops it, sent
-// without it, both lines whole, and the answer counts it (plan D24). Prove-red (the dispatch input): the door's cases expect the text
+// exactly the text sent, both lines in it. CODEX177 round 4: and a one-line
+// text, a plain write (the most common door use: a canvas note, an Ask
+// Conductor question, a Watchdog retry), on every leg. The emoji through the
+// door (d):
+// sent with it on Linux and macOS; on Windows before Codex 0.175.0, whose
+// composer drops it, sent without it, both lines whole, and the answer counts
+// it (plan D24); from 0.175.0 on Windows too, with it (CODEX177). Prove-red (the dispatch input): the door's cases expect the text
 // with its second line missing, so the job goes red with each case named.
+// CODEX177 round 3, recorded and not asserted: (f) a plain write and (g) a
+// bracketed paste, each with Enter at the first read that shows it, read
+// against Codex's paste-burst Enter window.
 const F6_COLS = 120
 const F6_ROWS = 36
 const F6_READY_MS = 120_000
@@ -580,6 +589,16 @@ const F6_TURN_MS = 30_000
 const F6_CASE_MS = 120_000
 const LF = String.fromCharCode(10)
 const PARTY = String.fromCodePoint(0x1f389)
+/** CODEX177 (2.1.3-beta.37): from Codex 0.175.0 the Windows composer keeps a
+ *  character outside the BMP from a paste, as Linux and macOS do. That
+ *  version moved Codex's crossterm fork (openai-oss-forks/crossterm) from
+ *  37ca4a2 to dba8a0c, which pairs a surrogate's two key presses ("Preserve
+ *  non-BMP characters pasted into Windows Terminal", #28) and decodes a
+ *  bracketed paste carried by Win32 key reports (#26, for openai/codex PR
+ *  65367 "Enable bracketed paste in the Windows TUI"). The rc leg of CI run
+ *  49068583569 read case d on 0.177.1 with the emoji kept; the minimum and
+ *  pinned legs (0.153.4, 0.155.1) still drop it. */
+const WINDOWS_KEEPS_ASTRAL_FROM = '0.175.0'
 type F6Event = { ev: string; id?: number; kind?: string; run?: string | null; text?: string | null }
 type F6StandIn = { listen(): Promise<number>; close(): Promise<void> }
 const { createModelStandIn } = createRequire(__filename)('../../helper/probes/p11-model-stand-in.cjs') as { createModelStandIn: (o: { onEvent: (e: F6Event) => void }) => F6StandIn }
@@ -788,6 +807,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
       live: () => exited === null,
       now: () => Date.now(),
       sleep,
+      // CODEX177 round 3: the door's own lines, in the job's log.
+      log: (msg) => note(`F6 door: ${msg}`),
     }
     return submitToCodexComposer(text, deps, { readyWaitMs: 20_000, paste: true })
   }
@@ -809,6 +830,20 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await clean()
   }, F6_CASE_MS)
 
+  it('the app\'s prompt door sends a one-line text (a plain write: a canvas note, an Ask Conductor question, a Watchdog retry) as one prompt, delivered with its turn', async () => {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await clean()
+    const run = 'ann-door-plain-1'
+    const text = `p11 probe ${run} a one-line note, sent as one plain write`
+    expect(needsBracketedPaste(text), 'a text with no line break, tab or astral character goes as one plain write').toBe(false)
+    const result = await door(text)
+    const got = await turnText(run)
+    record({ case: 'door: a one-line text (a plain write)', length: text.length, result, turn: got })
+    expect(result).toEqual({ delivered: true })
+    expect(got, PROVE_RED ? WRONG : 'the turn carries the text exactly').toBe(PROVE_RED ? WRONG : text)
+    await clean()
+  }, F6_CASE_MS)
+
   it('the app\'s prompt door sends a two-line text over 1,000 code points (Codex\'s paste placeholder) as one prompt', async () => {
     expect(started, 'Codex reached its ready composer').toBe(true)
     await clean()
@@ -825,7 +860,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await clean()
   }, F6_CASE_MS)
 
-  it('the app\'s prompt door sends a two-line text holding an emoji as one prompt: with it where the composer keeps it, without it on Windows, counted (plan D24)', async () => {
+  it('the app\'s prompt door sends a two-line text holding an emoji as one prompt: with it where the composer keeps it, without it on Windows before 0.175.0, counted (plan D24)', async () => {
     expect(started, 'Codex reached its ready composer').toBe(true)
     await clean()
     const run = 'ann-door-emoji-1'
@@ -835,7 +870,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await settled()
     const composerAfter = codexComposerDraft(screen(), null)
     record({ case: 'd: emoji through the door', result, turn: got, emojiKept: got === null ? null : got.includes(PARTY), composerAfter })
-    if (process.platform === 'win32') {
+    if (process.platform === 'win32' && !codexVersionAtLeast(VERSION, WINDOWS_KEEPS_ASTRAL_FROM)) {
       expect(result).toEqual({ delivered: true, leftOut: 1 })
       expect(got, PROVE_RED ? WRONG : 'the turn carries the text less its emoji, both lines').toBe(PROVE_RED ? WRONG : codexPromptKeeps(text).text)
     } else {
@@ -866,6 +901,42 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     expect(drafts[drafts.length - 1], PROVE_RED ? WRONG : 'the composer is empty').toBe(PROVE_RED ? WRONG : '')
     expect(got).toBeNull()
     await clean()
+  }, F6_CASE_MS)
+
+  /** CODEX177 round 3 (2.1.3-beta.37): Codex's paste-burst Enter window
+   *  (codex-rs/tui/src/bottom_pane/paste_burst.rs at rust-v0.177.1:
+   *  PASTE_ENTER_SUPPRESS_WINDOW, 120 ms after a burst's last key; since
+   *  openai/codex PR 63785, in 0.174.0, it outlives the burst's draw). One
+   *  write, then Enter at the first read that shows the whole text (read
+   *  every 10 ms), and where it went: a turn, or the text left in the
+   *  composer. Recorded, not asserted: the measured side of the door's Enter
+   *  wait (composer-submit.ts, SUBMIT_ENTER_AFTER_SHOWN_MS). */
+  async function enterAtOnce(name: string, run: string, data: string, text: string): Promise<void> {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await clean()
+    const wroteAt = Date.now()
+    write(data)
+    let shownAt: number | null = null
+    while (Date.now() - wroteAt < 5_000 && exited === null) {
+      await settled()
+      if (codexTextTyped(screen(), text, null, title)) { shownAt = Date.now(); break }
+      await sleep(10)
+    }
+    if (shownAt !== null) write('\r')
+    const got = await turnText(run, 10_000)
+    await settled()
+    record({ case: name, shownAfterMs: shownAt === null ? null : shownAt - wroteAt, turn: got, composerAfter: codexComposerDraft(screen(), null) })
+    await clean()
+  }
+
+  it('reading (f): a plain one-line write (keys on every system), Enter at the first read that shows it', async () => {
+    const text = 'p11 probe ann-enter-plain-1 one line'
+    await enterAtOnce('f: plain write, Enter at once', 'ann-enter-plain-1', text, text)
+  }, F6_CASE_MS)
+
+  it('reading (g): a bracketed paste (keys on Windows without framed paste), Enter at the first read that shows it', async () => {
+    const text = `p11 probe ann-enter-paste-1 first line${LF}second line`
+    await enterAtOnce('g: bracketed paste, Enter at once', 'ann-enter-paste-1', `${PASTE_START}${text}${PASTE_END}`, text)
   }, F6_CASE_MS)
 })
 

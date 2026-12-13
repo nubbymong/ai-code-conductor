@@ -57,7 +57,7 @@ describe('the tested range', () => {
   it('older is too-old (blocked), newer is too-new (warned), unparseable is unknown', () => {
     expect(classifyCodexVersion('0.153.3')).toBe('too-old')
     expect(classifyCodexVersion('0.153.4-alpha.1')).toBe('too-old')
-    expect(classifyCodexVersion('0.172.1')).toBe('too-new')
+    expect(classifyCodexVersion('0.177.2')).toBe('too-new')
     expect(classifyCodexVersion('1.0.0')).toBe('too-new')
     expect(classifyCodexVersion(null)).toBe('unknown')
   })
@@ -72,16 +72,19 @@ describe('the tested range', () => {
   // the next day, was green on all three in CI run 44688602365 on that same
   // code. 0.172.0 was green on all three in CI run 45756034358 (2.1.3-beta.19
   // section 4, aicc_planning#436), on the two-row footer head cefc6d15.
+  // 0.177.1 was green on all three in CI run 49077551487, attempt 1
+  // (2.1.3-beta.37's Codex 0.177.1 lane, head c7a98160b).
   // Nothing between these was run. The pin and the minimum do not move
   // (docs/wp1/evidence/codex-tested-range-2026-11-19.md).
-  it('reaches 0.172.0, the newest version run that passed on all three systems, and no further; the pin and the minimum stay', () => {
+  it('reaches 0.177.1, the newest version run that passed on all three systems, and no further; the pin and the minimum stay', () => {
+    expect(classifyCodexVersion('0.177.1')).toBe('supported')
     expect(classifyCodexVersion('0.172.0')).toBe('supported')
     expect(classifyCodexVersion('0.171.0')).toBe('supported')
     expect(classifyCodexVersion('0.170.0')).toBe('supported')
     expect(classifyCodexVersion('0.157.1')).toBe('supported')
-    expect(CODEX_MAX_TESTED_VERSION).toBe('0.172.0')
-    expect(classifyCodexVersion('0.172.1')).toBe('too-new')
-    expect(classifyCodexVersion('0.173.0')).toBe('too-new')
+    expect(CODEX_MAX_TESTED_VERSION).toBe('0.177.1')
+    expect(classifyCodexVersion('0.177.2')).toBe('too-new')
+    expect(classifyCodexVersion('0.178.0')).toBe('too-new')
     expect(CODEX_PINNED_CLI_VERSION).toBe('0.155.1')
     expect(CODEX_MIN_SUPPORTED_VERSION).toBe('0.153.4')
     expect(classifyCodexVersion('0.153.3')).toBe('too-old')
@@ -91,12 +94,12 @@ describe('the tested range', () => {
   // version texts read as supported without being the tested release. A
   // pre-release of the top sorts below it (semver order, as 0.153.4-alpha.1
   // sorts below the minimum), and a zero-padded number passes the parser and
-  // compares as 0.172.0. The ADR-009 pass owed before stable (aicc_planning
-  // #320 list) decides whether either should read otherwise.
+  // compares as 0.177.1. The ADR-009 pass owed before stable decides whether
+  // either should read otherwise.
   it('today a pre-release of the top and a zero-padded top read as supported', () => {
-    expect(classifyCodexVersion(parseCodexVersion('codex-cli 0.172.0-alpha.1'))).toBe('supported')
-    expect(parseCodexVersion('codex-cli 0.172.00')).toBe('0.172.00')
-    expect(classifyCodexVersion(parseCodexVersion('codex-cli 0.172.00'))).toBe('supported')
+    expect(classifyCodexVersion(parseCodexVersion('codex-cli 0.177.1-alpha.1'))).toBe('supported')
+    expect(parseCodexVersion('codex-cli 0.177.01')).toBe('0.177.01')
+    expect(classifyCodexVersion(parseCodexVersion('codex-cli 0.177.01'))).toBe('supported')
   })
 })
 

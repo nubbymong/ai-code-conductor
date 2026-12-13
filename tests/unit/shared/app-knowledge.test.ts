@@ -2185,7 +2185,11 @@ describe('2.1.1: the stable entry and its known issues', () => {
     // the npm update recipe's note and a header comment.
     const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8')
     expect(guide).not.toContain('still runs, with a note saying so')
-    expect(guide).toContain('(0.172.0) runs with no notice')
+    expect(guide).toContain('(0.177.1) runs with no notice')
+    // The README's requirements row says the same (2.1.3-beta.37 merge check).
+    const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')
+    expect(readme).not.toContain('a newer one still runs, with a notice')
+    expect(readme).toContain("tested up to 0.177.1 (a newer one runs with no notice; Sentinel's Codex row shows the version found against the newest tested)")
     expect(src('main', 'providers', 'codex', 'install-recipes.ts')).not.toContain('checked against the tested range afterwards')
     expect(src('main', 'ipc', 'program-update-handlers.ts')).not.toContain('as the supported range warns at launch')
     const row = rows().find((d) => d.startsWith('Known issue: with a Codex newer than'))

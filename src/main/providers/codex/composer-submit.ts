@@ -31,6 +31,13 @@
 //    composer is empty as the key is handled, so it is never sent (PB9);
 //  - characters outside the Basic Multilingual Plane are dropped by the
 //    composer itself (PB3), so a text holding one cannot be confirmed.
+// CODEX177 (2.1.3-beta.37), from Codex's source (rust-v0.177.1) and the F6
+// check's Windows reds on 0.177.1: a text that reaches Codex as keys is a
+// paste burst, and an Enter no later than 120 ms after its last key is a
+// line break, not a submit; since Codex 0.174.0 that holds after the text is
+// drawn too. So Enter goes SUBMIT_ENTER_AFTER_SHOWN_MS after the first read
+// that shows the text, and the answer is delivered only once the composer
+// reads empty after it (step 5).
 //
 // 2.1.3-beta.31 (aicc_planning#538 change 4, plan 3.5): a caller that asks
 // for it (`paste`, the command bar's prompt door) may hand a text holding a
@@ -45,7 +52,7 @@
 // (`leftOut`), as plan D24 has it.
 import {
   readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft,
-  codexPromptKeeps, type ScreenLine,
+  codexPromptKeeps, codexPickerShown, type ScreenLine,
 } from '../../../shared/codex-screen'
 import type { SubmitNotDeliveredReason, SubmitTextResult } from '../../../shared/types'
 
@@ -69,6 +76,24 @@ export const SUBMIT_FOLDED_CONFIRM_MS = 6_000
 export const SUBMIT_CLEAR_VERIFY_MS = 2_000
 /** The composer is at most the pane's rows minus this many rows high. */
 export const COMPOSER_ROW_MARGIN = 4
+/** CODEX177 (2.1.3-beta.37): Codex's Enter window after a paste burst
+ *  (PASTE_ENTER_SUPPRESS_WINDOW in codex-rs/tui/src/bottom_pane/paste_burst.rs
+ *  at rust-v0.177.1). A text that reaches Codex as keys, not as one paste
+ *  event, is a burst: a plain write on every system, and on Windows a
+ *  bracketed paste too, where Codex reads the console's key records unless
+ *  the terminal reports the Win32 input mode (the crossterm fork's
+ *  framed-paste probe; xterm.js answers that mode as not recognised). An
+ *  Enter no later than this after the burst's last key inserts a line break
+ *  instead of submitting (newline_should_insert_instead_of_submit: `now <=
+ *  until`); since openai/codex PR 63785 (0.174.0) the window outlives the
+ *  burst's draw, so a text already shown can still take an Enter as a line
+ *  break. */
+export const CODEX_PASTE_ENTER_WINDOW_MS = 120
+/** CODEX177: Enter goes this long after the first read that shows the whole
+ *  text. Codex draws a text only once it has taken in its last key, so an
+ *  Enter sent this long after that read arrives past the window above; 30 ms
+ *  over it, for the timers' and clocks' granularity. */
+export const SUBMIT_ENTER_AFTER_SHOWN_MS = CODEX_PASTE_ENTER_WINDOW_MS + 30
 
 const ENTER = String.fromCharCode(13)
 /** Ctrl+U: the only take-back key (PB9). It clears the composer's line the
@@ -167,6 +192,12 @@ export function estimateComposerRows(text: string, cols: number): number {
 export interface ComposerSubmitDeps {
   /** The session's live screen now; null when it cannot be read. */
   readScreen: () => ScreenLine[] | null
+  /** CODEX177 round 4: the screen as the check after the Enter reads it;
+   *  absent: readScreen. A reader that reads nothing once the composer is
+   *  emptied (the clipboard paste's sentence, read past the picture's
+   *  placeholder) gives the raw screen here, so a sentence that went reads as
+   *  cleared at once instead of after the whole wait. */
+  readScreenAfterEnter?: () => ScreenLine[] | null
   /** 2.1.3-beta.13 B2 (aicc_planning#370): the session's window title now,
    *  read with each screen. While a turn runs Codex puts a braille spinner at
    *  the start of it, its one busy sign while a reply streams (codexTitleBusy).
@@ -300,6 +331,24 @@ function holdsOnlyOwnText(draft: string, own: readonly string[], folded: boolean
   return own.some((t) => t.replace(/\s+/g, '').includes(draft))
 }
 
+/** Codex's paste placeholder anywhere in codexComposerDraft's reading. */
+const PASTED_IN_DRAFT_RE = /\[PastedContent\d{1,7}chars\]/
+
+/** CODEX177 (2.1.3-beta.37): whether a composer holding `draft`
+ *  (codexComposerDraft's reading), read after the Enter, still holds this
+ *  submission's text: a part of it and nothing else (holdsOnlyOwnText, an
+ *  empty composer aside), one of its forms whole among more, or, for a
+ *  folded text, Codex's paste placeholder. */
+function stillHolds(draft: string, own: readonly string[], folded: boolean): boolean {
+  if (draft === '') return false
+  if (holdsOnlyOwnText(draft, own, folded)) return true
+  if (folded && PASTED_IN_DRAFT_RE.test(draft)) return true
+  return own.some((t) => {
+    const whole = t.replace(/\s+/g, '')
+    return whole !== '' && draft.includes(whole)
+  })
+}
+
 /**
  * Type `text` into the session's composer and submit it, confirmed on screen.
  *
@@ -340,6 +389,24 @@ function holdsOnlyOwnText(draft: string, own: readonly string[], folded: boolean
  *    showing it less those characters (codexPromptKeeps: its rows, or the
  *    placeholder naming the rest's code points), as Codex on Windows draws
  *    it; it is sent so, and the answer counts them (`leftOut`).
+ *    CODEX177 (2.1.3-beta.37): Enter goes only once the text is still shown
+ *    SUBMIT_ENTER_AFTER_SHOWN_MS after the first read that showed it, past
+ *    Codex's paste-burst Enter window (CODEX_PASTE_ENTER_WINDOW_MS); a read
+ *    that no longer shows it starts that wait again. Then the answer waits,
+ *    within SUBMIT_CLEAR_VERIFY_MS, for the composer to read empty: read
+ *    empty, or holding none of the text, delivered. Still holding the text
+ *    (or a part of it, or its placeholder) at the end: not delivered
+ *    (`not-drawn`), and the text is taken back as in step 6, with a round for
+ *    the line break the Enter may have made. The last READABLE reading after
+ *    the Enter decides (CODEX177 round 4): delivered, as before, only when
+ *    no read after it could be read (a prompt up, the run ended), with no
+ *    further key; reads that held the text and then one that cannot be read
+ *    are not delivered, and the take-back's own prompt and readability checks
+ *    decide whether any key goes. A command (`command`) is delivered at the
+ *    first read that shows Codex's own picker or a question of its own in
+ *    place of the composer (codexPickerShown, a blocked screen): the command
+ *    ran. The reads after the Enter use `readScreenAfterEnter` when the deps
+ *    give one (the clipboard paste's sentence: the raw screen).
  * 6. Neither mode confirmed: it takes the text back with Ctrl+U, only after
  *    the ingestion window, only in the same run, only on a screen it can read
  *    and never while a prompt is up (an unreadable screen: nothing taken back,
@@ -381,7 +448,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // sent: a prompt that arrived just before a read is on it (ADR-009 round 1).
   // A screen not drawn in time gives no reading. B2: each read takes the
   // window title with the screen.
-  const read = async (): Promise<Shot> => {
+  const read = async (afterEnter = false): Promise<Shot> => {
     if (deps.settle) {
       let drawn = false
       try { drawn = (await deps.settle()) === true } catch { drawn = false }
@@ -389,7 +456,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     }
     let title: string | null = null
     try { title = deps.readTitle?.() ?? null } catch { title = null }
-    try { return { lines: deps.readScreen(), title } } catch { return { lines: null, title } }
+    try { return { lines: afterEnter && deps.readScreenAfterEnter ? deps.readScreenAfterEnter() : deps.readScreen(), title } } catch { return { lines: null, title } }
   }
 
   // The caller's own say: still wanted (asked before each poll of the ready
@@ -455,11 +522,20 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     return promptAfterWrite()
   }
 
-  // 5. Confirm, then Enter.
+  // 2.1.3-beta.31 (#538): every form this paste can take in the composer,
+  // the paste less the characters a composer drops among them.
+  const own = paste ? [body, kept.text, written.split(String.fromCharCode(27)).join('')] : [body]
+
+  // 5. Confirm, then Enter. CODEX177: only once the text is still shown
+  // SUBMIT_ENTER_AFTER_SHOWN_MS after the first read that showed it, past
+  // Codex's paste-burst Enter window; a read that no longer shows it starts
+  // that wait again.
   const confirmUntil = wroteAt + (folded ? SUBMIT_FOLDED_CONFIRM_MS : SUBMIT_EXACT_CONFIRM_MS)
   let tallest = 0
+  let shownSince: number | null = null
+  let sent: ComposerSubmitResult | null = null
   for (;;) {
-    await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+    await deps.sleep(shownSince === null ? SUBMIT_CONFIRM_POLL_MS : Math.max(1, shownSince + SUBMIT_ENTER_AFTER_SHOWN_MS - deps.now()))
     if (!deps.live()) return notDelivered('session-gone')
     const screen = await read()
     if (readyState(screen, models) === 'blocked') {
@@ -470,30 +546,65 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     const confirmed = opts.command === true
       ? codexCommandTyped(screen.lines, text, models, screen.title)
       : folded ? codexPastedContentShown(screen.lines, codePoints, models, screen.title) : codexTextTyped(screen.lines, body, models, screen.title)
-    if (confirmed) {
-      deps.write(ENTER)
-      return { delivered: true }
-    }
     // Plan D24: the composer shows the paste less the characters outside the
     // BMP it dropped, the rest whole (its rows, or the placeholder naming the
     // rest's code points): it is sent without them, and the answer counts
     // them. The whole text, read first, is what a composer that keeps them
     // shows.
-    if (kept.removed > 0 && opts.command !== true && (
-      codexTextTyped(screen.lines, kept.text, models, screen.title)
-      || codexPastedContentShown(screen.lines, codePoints - kept.removed, models, screen.title)
-    )) {
-      deps.write(ENTER)
-      log(`the composer dropped ${kept.removed} character(s) outside the BMP from the paste; the rest was sent without them`)
-      return { delivered: true, leftOut: kept.removed }
+    const shown: ComposerSubmitResult | null = confirmed ? { delivered: true }
+      : kept.removed > 0 && opts.command !== true && (
+        codexTextTyped(screen.lines, kept.text, models, screen.title)
+        || codexPastedContentShown(screen.lines, codePoints - kept.removed, models, screen.title)
+      ) ? { delivered: true, leftOut: kept.removed } : null
+    if (!shown) shownSince = null
+    else if (shownSince === null) shownSince = deps.now()
+    if (shown && deps.now() - (shownSince ?? deps.now()) >= SUBMIT_ENTER_AFTER_SHOWN_MS) { sent = shown; break }
+    if (!shown && deps.now() >= confirmUntil) break
+  }
+
+  // CODEX177 (step 5, after Enter): delivered only once the composer reads
+  // empty, or holds none of this text. Still holding it (Codex took the Enter
+  // as a line break): not delivered, and taken back below with a round for
+  // that line break. A composer that cannot be read on any read meanwhile (a
+  // prompt up, the run ended): delivered, as the door said before this check;
+  // a command ends at the first read that shows its picker (round 4).
+  let entered = false
+  if (sent) {
+    deps.write(ENTER)
+    if ('leftOut' in sent) log(`the composer dropped ${sent.leftOut} character(s) outside the BMP from the paste; the rest was sent without them`)
+    const enteredAt = deps.now()
+    // The last READABLE reading decides (CODEX177 round 4): a read that cannot
+    // be read (its settle not drawn in time, a prompt just up) never undoes
+    // what an earlier read showed.
+    let lastDraft: string | null = null
+    for (;;) {
+      await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
+      if (!deps.live()) return sent
+      const shot = await read(true)
+      const draft = shot.lines ? codexComposerDraft(shot.lines, models) : null
+      if (draft !== null) {
+        if (!stillHolds(draft, own, folded)) return sent
+        lastDraft = draft
+      } else if (opts.command === true && shot.lines && (readyState(shot, models) === 'blocked' || codexPickerShown(shot.lines))) {
+        // A command's own picker (or a question of Codex's) in place of the
+        // composer: the command ran (round 4).
+        log('the command opened a picker or a question of Codex\'s; delivered')
+        return sent
+      }
+      if (deps.now() - enteredAt >= SUBMIT_CLEAR_VERIFY_MS) break
     }
-    if (deps.now() >= confirmUntil) break
+    if (lastDraft === null) {
+      log('no composer on screen to read after Enter (a prompt or a picker is up, or the screen was not drawn); delivered, no further key')
+      return sent
+    }
+    log('the composer still holds the text after its Enter (Codex took it as a line break); not delivered')
+    entered = true
   }
 
   // 6. Take it back: Ctrl+U, after the ingestion window, in the same run, with
   // no prompt up; then the clear is read on screen.
   const { rows } = deps.size()
-  const reason: SubmitNotDeliveredReason = !folded && tallest >= rows - COMPOSER_ROW_MARGIN ? 'too-tall' : 'not-drawn'
+  const reason: SubmitNotDeliveredReason = !entered && !folded && tallest >= rows - COMPOSER_ROW_MARGIN ? 'too-tall' : 'not-drawn'
   // ADR-032 decision 6 (review round 2, R2-1): a caller that takes nothing
   // back gets its answer here, with no key sent. The last read above had no
   // prompt up.
@@ -520,9 +631,6 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // submission's own text. The user typed beside it, or what it holds cannot
   // be read: nothing taken back, and their text stays as they left it.
   const draft = codexComposerDraft(before.lines, models)
-  // 2.1.3-beta.31 (#538): every form this paste can take in the composer,
-  // the paste less the characters a composer drops among them.
-  const own = paste ? [body, kept.text, written.split(String.fromCharCode(27)).join('')] : [body]
   if (draft === null || !holdsOnlyOwnText(draft, own, folded)) {
     log(draft === null
       ? 'the text was not confirmed and what the composer holds cannot be read; nothing taken back'
@@ -545,8 +653,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // whether or not this composer kept its emoji. And a composer read empty
   // while lines above are still to come, all of them blank, still holds their
   // line breaks (a paste that began with empty lines): their rounds are sent
-  // before it stops.
-  const lines = paste && !folded ? body.split('\n') : [body]
+  // before it stops. CODEX177: after an Enter Codex took as a line break, one
+  // more line, blank, at the end: its round is read once and passed, so the
+  // take-back is the same whether or not that line break was made.
+  const lines = [...(paste && !folded ? body.split('\n') : [body]), ...(entered ? [''] : [])]
   const rounds = lines.length
   const blank = (line: string): boolean => (paste ? codexPromptKeeps(line).text : line).replace(/\s+/g, '') === ''
   let held = draft
