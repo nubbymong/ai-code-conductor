@@ -214,7 +214,11 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
     expect(settled, 'main was still held when the line was read').toBe(0)
     await held
     record('hold-10s', { seenAfterMs: seenAt - t0, heldForMs: settled - t0, line })
-    expect(line).toMatchObject({ v: 2, kind: 'hang', n: 1, call: 'readFileSync', file: 'settings.json', drive: driveOf(dataDir), ops: ['test hold'], stack: 'off (a test run)' })
+    expect(line).toMatchObject({ v: 2, kind: 'hang', n: 1, call: 'readFileSync', file: 'settings.json', drive: driveOf(dataDir), ops: ['test hold'] })
+    // Never a stack in an e2e run. An app started from out/main reports
+    // Electron's own version, not a prerelease, and a stable build is the
+    // reason named first.
+    expect(String(line.stack)).toMatch(/^off \((a stable build|a test run)\)$/)
     expect(seenAt - t0).toBeLessThan(6_000)
     // A base name and a drive only: no folder of the data dir.
     expect(JSON.stringify(line)).not.toMatch(/CONFIG|resources|ccc-e2e-/)
@@ -323,8 +327,11 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
     try {
       await until('the first heartbeat', 30_000, () => heartbeat(third.dataDir))
       await third.app.evaluate((_e, p) => (globalThis as any).__cccStickDriveForTest(p), pipe)
-      await until('the stuck drive in the heartbeat', 20_000, () => (heartbeat(third.dataDir)?.failed as string[] | undefined)?.includes('test-stuck'))
-      expect((await hangState(third.app))?.stuck).toBe(1)
+      // Main is free: the drive is counted as not answering (the quit guard's
+      // count), never listed as a stall's failed drive or in the heartbeat.
+      const state = await until('the stuck drive counted', 20_000, async () => { const s = await hangState(third.app); return s && s.stuck === 1 && s })
+      record('quit-one-stuck-state', { stuck: state.stuck, drives: state.drives, threads: state.threads })
+      expect(state.drives.find((d) => d.drive === 'test-stuck')).toMatchObject({ ok: false, busy: true })
       const quitMs = await timedQuit(third.app, 60_000)
       record('quit-one-stuck', { quitMs, endedByItself: quitMs !== null })
       expect(quitMs, 'the app ends by itself after a quit while a drive does not answer').not.toBeNull()
