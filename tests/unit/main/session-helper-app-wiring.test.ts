@@ -44,6 +44,9 @@ vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => 'C:\\ap
 vi.mock('../../../src/main/config-manager', () => ({
   readConfig: () => { if (h.settings === null) throw new Error('unreadable'); return h.settings },
   readConfigChecked: () => (h.settings === null ? { value: null, outcome: h.settingsOutcome } : { value: h.settings, outcome: 'ok' }),
+  // 2.1.3-beta.38: the saved file's own reader of each tab entry, marked so a
+  // case sees the records' entries went through it.
+  migrateConfigToProviderShape: (c: Record<string, unknown>) => ({ provider: 'claude', ...c, readBy: 'migrateConfigToProviderShape' }),
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {} }))
 vi.mock('../../../src/main/ipc/machines-handlers', () => ({ setMachinesSource: h.machinesSource }))
@@ -97,7 +100,7 @@ vi.mock('../../../src/main/session-helper/manager', () => {
 })
 
 import {
-  QUIT_WAIT_MS, agentSessionsThroughHelperIn, applySessionHelperSettings, holdQuitForSessionHelper, initSessionHelper, noteSessionHelperTabs, plainTerminalsThroughHelperIn,
+  QUIT_WAIT_MS, agentSessionsThroughHelperIn, applySessionHelperSettings, holdQuitForSessionHelper, initSessionHelper, loadOrHelperRecords, noteSessionHelperTabs, plainTerminalsThroughHelperIn, savedStateFromHelperRecords,
   UPDATE_END_WAIT_MS, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, sessionsKeptThroughUpdate, shutdownSessionHelper,
 } from '../../../src/main/session-helper/app-wiring'
 
@@ -622,8 +625,12 @@ describe('the take-over of a session an update kept running (2.1.3-beta.17, plan
     expect(h.savedStateReads).toBe(0)
     h.savedState = { sessions: [{ id: 'abcdef0123456789abcdef01' }, { id: 'abcdef0123456789abcdef02' }] }
     expect(deps.savedTabs!()).toEqual(new Set(['abcdef0123456789abcdef01', 'abcdef0123456789abcdef02']))
+    // 2.1.3-beta.38: a saved file that does not read, or is missing, says
+    // nothing (null): the session helper's records decide.
     h.savedState = new Error('does not read')
-    expect(deps.savedTabs!()).toEqual(new Set())
+    expect(deps.savedTabs!()).toBeNull()
+    h.savedState = null
+    expect(deps.savedTabs!()).toBeNull()
     // P20 (c): Claude Code lists its tools again on being told; Codex does not.
     expect(deps.tools.claude.listsAgain).toBe(true)
     expect(deps.tools.codex.listsAgain).toBeUndefined()
@@ -632,5 +639,54 @@ describe('the take-over of a session an update kept running (2.1.3-beta.17, plan
     expect(h.serveStream).toHaveBeenLastCalledWith('abcdef0123456789abcdef01', link, { toolsChanged: true })
     deps.tools.claude.serve('abcdef0123456789abcdef01', link)
     expect(h.serveStream).toHaveBeenLastCalledWith('abcdef0123456789abcdef01', link)
+  })
+})
+
+// 2.1.3-beta.38 (crash recovery phase 3): when the saved file is missing or
+// does not read after a run that did not quit, the session load answers the
+// tabs the session helper's records name, each entry read by the saved file's
+// own reader; a saved file that reads is answered as it is. Mutant: let the
+// records override a saved file that reads (the second case is red).
+describe('the session load from the session helper\'s records (2.1.3-beta.38)', () => {
+  const A = 'abcdef0123456789abcdef41'
+  const B = 'abcdef0123456789abcdef42'
+  const CONV_A = '019dd000-0001-7000-8000-00000000004a'
+  const record = (label: string, tab: Record<string, unknown> | undefined, conversation: string | null, at: number) => ({ session: `ag${label}`, label, provider: 'claude', conversation, account: null, hookFolder: null, folder: 'C:\\Users\\someone\\project', ...(tab ? { tab } : {}), at })
+  let loaded: Set<string>[]
+  const helperWith = (records: unknown[]) => {
+    loaded = []
+    h.current = { tabsFromRecords: () => records, tabsLoaded: (ids: Set<string>) => { loaded.push(ids) } }
+  }
+
+  it('the saved file gives nothing: the records\' tab entries, each read by the saved file\'s reader, with the record\'s conversation as its resume target', async () => {
+    helperWith([record(A, { id: A, label: 'One' }, CONV_A, 5), record(B, { id: B, label: 'Two' }, null, 9)])
+    const state = await loadOrHelperRecords(async () => null)()
+    expect(state).toEqual({
+      sessions: [
+        { provider: 'claude', id: A, label: 'One', readBy: 'migrateConfigToProviderShape', resumeUuid: CONV_A, resumeCwd: 'C:\\Users\\someone\\project' },
+        { provider: 'claude', id: B, label: 'Two', readBy: 'migrateConfigToProviderShape' },
+      ],
+      activeSessionId: A,
+      savedAt: 9,
+    })
+    expect(loaded).toEqual([new Set([A, B])])
+  })
+
+  it('a saved file that reads is answered as it is: the records never override it', async () => {
+    helperWith([record(A, { id: A, label: 'One' }, CONV_A, 5), record(B, { id: B, label: 'Two' }, null, 9)])
+    const fromFile = { sessions: [{ id: A, label: 'From the file' }], activeSessionId: A, savedAt: 1 }
+    const state = await loadOrHelperRecords(async () => fromFile as never)()
+    expect(state).toBe(fromFile)
+    // The session kept for the tab the file does not name is ended (tabsLoaded).
+    expect(loaded).toEqual([new Set([A])])
+  })
+
+  it('no record with a tab entry (none, or an older record): nothing answered; an entry not of its record\'s tab is left out', async () => {
+    helperWith([record(A, undefined, CONV_A, 5), record(B, { id: A, label: 'Not its tab' }, null, 9)])
+    expect(savedStateFromHelperRecords()).toBeNull()
+    expect(await loadOrHelperRecords(async () => null)()).toBeNull()
+    expect(loaded).toEqual([new Set()])
+    h.current = null
+    expect(savedStateFromHelperRecords()).toBeNull()
   })
 })

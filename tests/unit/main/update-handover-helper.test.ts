@@ -210,11 +210,11 @@ describe('what came of each restored tab\'s session through the update (handover
     expect(asObject(await m2.handoverOutcomes(TABS))).toEqual({ [AGENT]: 'kept' })
   })
 
-  it('nothing on a start that does not follow an update (the running mark says a crash)', async () => {
+  it('2.1.3-beta.38: a start after a crash (the running mark says so) answers kept too: the agent session kept for its tab, and the held terminal shown again', async () => {
     await updated()
     writeFileSync(join(root, 'app-running.json'), JSON.stringify({ v: 1, pid: 1, at: 1 }))
     const m2 = await startedWith(makeManager())
-    expect(asObject(await m2.handoverOutcomes(TABS))).toEqual({})
+    expect(asObject(await m2.handoverOutcomes(TABS))).toEqual({ [AGENT]: 'kept', [PLAIN]: 'kept' })
   })
 
   it('nothing on a first start, and none from app-wiring with no helper this run', async () => {

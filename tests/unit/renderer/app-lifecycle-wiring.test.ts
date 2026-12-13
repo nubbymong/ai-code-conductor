@@ -219,7 +219,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // starts TRUE (startup is unsettled) and is cleared only once the load
     // POSITIVELY resolves -- never in the catch.
     expect(APP, 'restoreUnsettledRef initialised true').toContain('const restoreUnsettledRef = useRef(true)')
-    const go = async (returned: unknown, throws = false, atOnce = false) => {
+    const go = async (returned: unknown, throws = false, atOnce = false, live: ReadonlySet<string> | null = null) => {
       const load = vi.fn(async () => { if (throws) throw new Error('synthetic load failure'); return returned })
       const loadSavedStateAtStartup = vi.fn(async (deps: { load: () => Promise<unknown> }) => { const r = await deps.load(); return r })
       const setPendingRestore = vi.fn()
@@ -228,25 +228,26 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       const pingAllDetachedHosts = vi.fn()
       const reconcile = vi.fn()
       // aicc_planning#515: what this start offers, and whether at once, is
-      // restoreOfferAtStart's answer for the saved set and this version (its
-      // own cases are in restore-after-update.test.tsx).
-      const restoreOfferAtStart = vi.fn((s: unknown, _v: string) => ({ offer: atOnce ? { ...(s as object), unmarked: true } : s, atOnce }))
+      // the plan's answer for the saved set and this version (restoreOfferAtStart's;
+      // its own cases are in restore-after-update.test.tsx). 2.1.3-beta.38:
+      // with the tabs main kept live after a crash (`live`), and main told at
+      // this load which tabs come back (its own cases are in
+      // session-persistence-crash-restore.test.ts).
+      const restorePlanAtStart = vi.fn(async (s: unknown, _v: string) => ({ offer: atOnce ? { ...(s as object), unmarked: true } : s, atOnce, live: live ?? null }))
       // The mark is used up by this start, whatever the offer (its own cases
       // are in restore-after-update.test.tsx).
       const dropUpdateMarkOnDisk = vi.fn(async () => {})
-      // Fix round 4: main hears at this load which tabs an at-once start
-      // brings back (its own cases are in session-persistence-restore.test.ts).
-      const tellMainTabsComingBack = vi.fn()
+      const setLiveAtOnce = vi.fn()
       const restoreUnsettledRef = { current: true } // as the component initialises it
       const fn = run<() => Promise<void>>(`async () => { ${stmt} }`, {
-        loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, restoreOfferAtStart, dropUpdateMarkOnDisk, tellMainTabsComingBack, __APP_VERSION__: '2.1.3-beta.28',
+        loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, __APP_VERSION__: '2.1.3-beta.28',
         setRestoreTally, pingAllDetachedHosts, restoreUnsettledRef, console,
         useCommandBarStore: { getState: () => ({ reconcile }) }, useSessionStore: { getState: () => ({ sessions: [] }) },
         useDetachedRemotesStore: { getState: () => ({ entries: REGISTRY }) },
         window: { electronAPI: { session: { load } } },
       })
       await fn()
-      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, restoreOfferAtStart, dropUpdateMarkOnDisk, tellMainTabsComingBack, setRestoreTally, pingAllDetachedHosts, reconcile, restoreUnsettledRef }
+      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, setRestoreTally, pingAllDetachedHosts, reconcile, restoreUnsettledRef }
     }
     const REGISTRY = [{ sessionId: 'left-1' }]
     const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1 }
@@ -254,9 +255,17 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(withCards.loadSavedStateAtStartup).toHaveBeenCalledTimes(1)
     expect(withCards.load).toHaveBeenCalledTimes(1)
     expect(withCards.setPendingRestore).toHaveBeenCalledWith(saved)
-    expect(withCards.restoreOfferAtStart).toHaveBeenCalledWith(saved, '2.1.3-beta.28')
+    expect(withCards.restorePlanAtStart).toHaveBeenCalledWith(saved, '2.1.3-beta.28')
     expect(withCards.setRestoreAtOnce).toHaveBeenCalledWith(false)
+    expect(withCards.setLiveAtOnce).toHaveBeenCalledWith(null)
     expect(withCards.dropUpdateMarkOnDisk).toHaveBeenCalledWith(saved, saved)
+    // 2.1.3-beta.38: after a crash, the tabs main kept live are held for the
+    // prompt's turn (restored there with nothing asked); the offer is the whole set.
+    const live = new Set(['a'])
+    const afterCrash = await go(saved, false, false, live)
+    expect(afterCrash.setLiveAtOnce).toHaveBeenCalledWith(live)
+    expect(afterCrash.setPendingRestore).toHaveBeenCalledWith(saved)
+    expect(afterCrash.setRestoreAtOnce).toHaveBeenCalledWith(false)
     // aicc_planning#515: saved for an update by an older version: offered at
     // once, and the offer (no mark) is what the start writes back at once.
     const atOnce = await go(saved, false, true)
@@ -265,12 +274,9 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(atOnce.dropUpdateMarkOnDisk).toHaveBeenCalledTimes(1)
     expect(atOnce.dropUpdateMarkOnDisk).toHaveBeenCalledWith(saved, { ...saved, unmarked: true })
     // Fix round 4: at this load, not at the resume prompt's turn (after the
-    // release notes), main hears which tabs come back, the offer's, so a
-    // session the update kept for one is off its 5-minute limit at once.
-    expect(atOnce.tellMainTabsComingBack).toHaveBeenCalledTimes(1)
-    expect(atOnce.tellMainTabsComingBack).toHaveBeenCalledWith({ ...saved, unmarked: true })
-    // A normal start says so only at Resume, as before.
-    expect(withCards.tellMainTabsComingBack).not.toHaveBeenCalled()
+    // release notes), main hears which tabs come back: the plan tells it
+    // (restorePlanAtStart, awaited here before any page of the boot chain).
+    expect(atOnce.restorePlanAtStart).toHaveBeenCalledTimes(1)
     expect(withCards.restoreUnsettledRef.current, 'cleared once the load resolved with cards').toBe(false)
     const deps = withCards.loadSavedStateAtStartup.mock.calls[0][0] as { pingHosts: () => void; reconcile: () => void }
     deps.pingHosts(); expect(withCards.pingAllDetachedHosts).toHaveBeenCalledTimes(1)
@@ -283,7 +289,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(without.setPendingRestore).not.toHaveBeenCalled()
     expect(without.setRestoreAtOnce).not.toHaveBeenCalled()
     expect(without.dropUpdateMarkOnDisk).not.toHaveBeenCalled()
-    expect(without.tellMainTabsComingBack).not.toHaveBeenCalled()
+    expect(without.restorePlanAtStart).not.toHaveBeenCalled()
     expect(without.setRestoreTally).toHaveBeenCalledWith({ sessions: [], detached: REGISTRY })
     expect(without.restoreUnsettledRef.current, 'cleared once the load resolved with no cards').toBe(false)
     // The load FAILED: the ref stays true so a zero-session close leaves the file.
@@ -347,9 +353,24 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       hydrateDetachedFromSavedState: (s: unknown) => { order.push(`hydrate:${s === saved}`); return 1 },
       pingAllDetachedHosts: () => { order.push('ping') },
       persistDetachedOnlyOrClear: async () => { order.push('persist'); return 'saved' },
+      // 2.1.3-beta.38: the tally counts the live tabs restored before the prompt.
+      liveBackRef: { current: [] },
     })
     handler()
     expect(order).toEqual(['setPendingRestore:null', 'unanswered:null', 'reconcile', 'cancelAutosave', 'hydrate:true', 'ping', 'tally:0:1', 'persist'])
+    order.length = 0
+    const afterLive = run<() => void>(jsxHandler(APP, 'onDontOpen'), {
+      pendingRestore: saved, setPendingRestore: () => {}, setUnansweredRestore: () => {},
+      setRestoreTally: (t: { sessions: unknown[]; detached: unknown[] }) => { order.push(`tally:${t.sessions.length}:${t.detached.length}`) },
+      useDetachedRemotesStore: { getState: () => ({ entries: [] }) },
+      useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
+      useSessionStore: { getState: () => ({ sessions: [] }) },
+      cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0, pingAllDetachedHosts: () => {},
+      persistDetachedOnlyOrClear: async () => { order.push('persist'); return 'saved' },
+      liveBackRef: { current: [{ id: 'live-1' }, { id: 'live-2' }] },
+    })
+    afterLive()
+    expect(order).toEqual(['tally:2:0', 'persist'])
   })
 
   it('Resume hands the WHOLE saved set to restoreSavedSessions (none dropped), and clears the prompt first', () => {
@@ -381,6 +402,8 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       restoreUnsettledRef,
       probeGoneSessions,
       pingAllDetachedHosts,
+      // 2.1.3-beta.38: none restored live before the prompt here.
+      liveBackRef: { current: [] },
     })
     handler(saved, false)
     // P3.5 fix round 1 (item D): the offer is let go before the restore writes the file.
@@ -396,11 +419,37 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(restoreUnsettledRef.current).toBe(true)
   })
 
+  it('2.1.3-beta.38: the live restore after a crash restores the live tabs on their own accounts (afterUpdate) and leaves the rest to the prompt; none left, it is the whole answer (resumeSaved)', () => {
+    const order: string[] = []
+    const offer = { sessions: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], activeSessionId: 'a', savedAt: 1 }
+    const restoreUnsettledRef = { current: false }
+    const liveBackRef = { current: [] as unknown[] }
+    const SP = readSrc('src/renderer/session-persistence.ts')
+    const splitRestoreOffer = run<(...a: unknown[]) => { live: { sessions: unknown[] }; rest: { sessions: unknown[] } | null }>(block(SP, SP.indexOf('export function splitRestoreOffer(')).text.replace(/^export /, ''), {})
+    const handler = run<(o: unknown, live: ReadonlySet<string>) => unknown>(namedArrow(APP, 'resumeLive'), {
+      splitRestoreOffer,
+      setLiveAtOnce: (v: unknown) => { order.push(`live:${v}`) },
+      setPendingRestore: (v: { sessions: Array<{ id: string }> }) => { order.push(`pending:${v.sessions.map((s) => s.id).join()}`) },
+      resumeSaved: (s: { sessions: Array<{ id: string }> }, afterUpdate: boolean) => { order.push(`resumeSaved:${s.sessions.map((x) => x.id).join()}:${afterUpdate}`) },
+      restoreSavedSessions: async (s: { sessions: Array<{ id: string }> }, _ref: unknown, deps: { afterUpdate?: boolean }) => { order.push(`restore:${s.sessions.map((x) => x.id).join()}:${deps.afterUpdate}`) },
+      restoreUnsettledRef, liveBackRef, probeGoneSessions: async () => [], pingAllDetachedHosts: () => {},
+    })
+    handler(offer, new Set(['a', 'c']))
+    expect(order).toEqual(['live:null', 'pending:b', 'restore:a,c:true'])
+    expect(liveBackRef.current).toEqual([{ id: 'a' }, { id: 'c' }])
+    expect(restoreUnsettledRef.current).toBe(true)
+    order.length = 0
+    handler(offer, new Set(['a', 'b', 'c']))
+    expect(order).toEqual(['live:null', 'resumeSaved:a,b,c:true'])
+  })
+
   it('aicc_planning#515: at the resume prompt\'s turn, a set saved for an update is restored with nothing asked (RestoreAfterUpdate, afterUpdate true); any other set shows the prompt', () => {
+    // 2.1.3-beta.38: after a crash the live tabs are restored the same way
+    // (resumeLive), and the prompt offers the rest.
     const at = APP.indexOf("{bootGate === 'resume' && pendingRestore && (")
     expect(at, 'the resume gate').toBeGreaterThan(-1)
     const gate = APP.slice(at, APP.indexOf('<ResumeSessionsPrompt', at))
-    expect(gate.replace(/\s+/g, ' ')).toContain("{bootGate === 'resume' && pendingRestore && (restoreAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} /> ) : (")
+    expect(gate.replace(/\s+/g, ' ')).toContain("{bootGate === 'resume' && pendingRestore && (restoreAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeSaved(pendingRestore, true)} /> ) : liveAtOnce ? ( <RestoreAfterUpdate onRestore={() => resumeLive(pendingRestore, liveAtOnce)} /> ) : (")
     // Set only by the startup load, from restoreOfferAtStart.
     expect(APP.match(/setRestoreAtOnce\([^\n]*/g)).toEqual(['setRestoreAtOnce(atOnce)'])
     expect(APP).toContain('const [restoreAtOnce, setRestoreAtOnce] = useState(false)')
@@ -426,9 +475,11 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // (b) The one thing that sets a saved set is the startup load, which runs
     // once (hasRestoredRef); everything else clears it or is the Refresh below.
     const setters = APP.match(/setPendingRestore\((?!null\))[^\n]*/g) ?? []
-    expect(setters).toEqual(['setPendingRestore(offer)', 'setPendingRestore((prev) => refreshRestoreOffer(prev, saved, open))'])
+    // 2.1.3-beta.38: and the live restore after a crash, which narrows the
+    // offer to the tabs it did not restore (resumeLive), as the Refresh does.
+    expect(setters).toEqual(['setPendingRestore(offer)', 'setPendingRestore(parts.rest)', 'setPendingRestore((prev) => refreshRestoreOffer(prev, saved, open))'])
     const init = block(APP, APP.indexOf('async function postConfigInit()')).text
-    expect(init).toContain('const { offer, atOnce } = restoreOfferAtStart(savedState, __APP_VERSION__)')
+    expect(init).toContain('const { offer, atOnce, live } = await restorePlanAtStart(savedState, __APP_VERSION__)')
     expect(init).toContain('setPendingRestore(offer)')
     expect(APP).toContain('if (!configLoaded || hasRestoredRef.current) return\n    hasRestoredRef.current = true\n\n    async function postConfigInit()')
     // (c) A Refresh read that lands after the prompt was answered leaves it
