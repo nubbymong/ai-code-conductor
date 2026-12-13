@@ -22,7 +22,7 @@ import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machin
 import { ASKPASS_TEXT } from '../../../src/main/remote-helper/askpass'
 import { accountBinding } from '../../../src/main/remote-helper/host-accounts'
 import { savedSshOf } from '../../../src/main/update-handover'
-import { REMOTE_NOT_YET, REMOTE_ROUTE_STATES, type RemoteRouteReason } from '../../../src/shared/remote-machines'
+import { REMOTE_NOT_YET, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES, type RemoteRouteReason } from '../../../src/shared/remote-machines'
 import type { HostMachineAccounts } from '../../../src/shared/host-accounts'
 import { SAVED, SEED_SSH, type SavedName } from '../../fixtures/upgrade/shapes'
 import { SHA } from './harness'
@@ -131,6 +131,13 @@ describe('every config type after the page, by hand', () => {
     const got = new Set(ROWS.map((row) => row.want))
     expect(REMOTE_NOT_YET.filter((k) => !got.has(k))).toEqual([])
     for (const k of REMOTE_NOT_YET) expect(REMOTE_ROUTE_STATES[k]).toEqual({ state: 'Usual SSH path', action: k === 'sessionUnderTmux' || k === 'restoredUnmarked' ? 'end' : null })
+  })
+
+  it('the three tmux keys stay NOT YET, and their lift names the old code\'s deletion (the page\'s End ends such a session now)', () => {
+    for (const k of ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const) {
+      expect(REMOTE_ROUTE_REASONS[k].class).toBe('notYet')
+      expect(REMOTE_ROUTE_REASONS[k].lift).toBe('DEL39: the old session code deleted; until then the update flow\'s machines page ends a left-running tmux session (End), and it moves when its session ends')
+    }
   })
 
   it('a machine the page did not add says Needs helper, with Install', () => {
