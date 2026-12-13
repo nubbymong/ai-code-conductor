@@ -726,6 +726,15 @@ const STORE_LOCK = '.lock'
  *  two its session is kept with no limit (restoredTabs, aicc_planning#423):
  *  until the tab is shown and takes it over, or is closed. */
 const KEPT_TAKE_OVER_WAIT_MS = 5 * 60_000
+/** 2.1.3-beta.38 (crash recovery phase 3, "Sessions outlive the app"): how
+ *  long, in seconds, the holder of a local agent session's tab waits for the
+ *  app once no app is attached (`hold --away`). An app that crashed, or was
+ *  ended in Task Manager, and starts again within it takes each one back live
+ *  (keptAtStart). Windows only, where that take-over is built: elsewhere a
+ *  tab's holder keeps the helper's own default (helper/src/store.rs
+ *  DEFAULT_AWAY_SECS, two minutes), as a plain terminal's, a run's of the
+ *  app's own and a remote holder's do everywhere. */
+export const AGENT_AWAY_SECS = 1800
 /** 2.1.3-beta.38: the largest record file read from the kept folder, in
  *  bytes. A larger one does not read: it is removed with a log line, never
  *  trusted (readKeptStore). */
@@ -1783,7 +1792,11 @@ export class SessionHelperManager implements MachinesSource {
     // A tab (never a run of the app's own, whose output is read): one that
     // starts the usual way after all says so (notHeldNote), and one whose
     // holder is gone starts again, resuming its conversation (restartsWhenLost).
-    const driver: HelperPtyDriver = { ...this.driver(direct, true, spec.conpty === 'bundled', cleared, hooks, tools, screen, screen), ...own, ...(ctx.run === true ? {} : { notHeldNote: true as const, restartsWhenLost: true as const }) }
+    // 2.1.3-beta.38: a tab's holder on Windows waits AGENT_AWAY_SECS for the
+    // app, so a start after a crash finds it and takes it back; a run's, and
+    // one elsewhere, keeps the helper's default.
+    const away = ctx.run !== true && this.os === 'windows' ? AGENT_AWAY_SECS : undefined
+    const driver: HelperPtyDriver = { ...this.driver(direct, true, spec.conpty === 'bundled', cleared, hooks, tools, screen, screen, away), ...own, ...(ctx.run === true ? {} : { notHeldNote: true as const, restartsWhenLost: true as const }) }
     let wrapper: HelperPty | undefined
     // 2.1.3-beta.38: a tab's session has its record from its launch.
     if (ctx.run !== true) this.recordsFrom(driver, () => wrapper)
@@ -2368,8 +2381,9 @@ export class SessionHelperManager implements MachinesSource {
    *  `tools`: a session's tool calls through its holder (toolRoute).
    *  `screen`: its connections ask for the holder's screen reads (plainDriver;
    *  B2, an agent session of a provider in deps.screens). `title`: beside
-   *  `screen`, they ask for the screen's title too (B2). */
-  private driver(direct: () => IPty, checkHash: boolean, bundled = false, cleared?: () => Promise<void>, hooks?: HookRoute, tools?: ToolRoute, screen = false, title = false): HelperPtyDriver {
+   *  `screen`, they ask for the screen's title too (B2). `away`
+   *  (2.1.3-beta.38): its holder's away clock (hold). */
+  private driver(direct: () => IPty, checkHash: boolean, bundled = false, cleared?: () => Promise<void>, hooks?: HookRoute, tools?: ToolRoute, screen = false, title = false, away?: number): HelperPtyDriver {
     // The hooks' switch and the tools' switch are each their own: one that
     // fails or throws leaves the other as it would be alone.
     type AtLaunch = (conn: HolderConnection) => void
@@ -2393,7 +2407,7 @@ export class SessionHelperManager implements MachinesSource {
     const beforeLaunch = each([hooks?.beforeLaunch, tools?.beforeLaunch])
     const launchRefused = each([hooks?.launchRefused, tools?.launchRefused])
     return {
-      hold: (sid, label, abandoned) => this.hold(sid, label, abandoned, bundled, cleared),
+      hold: (sid, label, abandoned) => this.hold(sid, label, abandoned, bundled, cleared, away),
       connect: (record) => this.connectFor(record, checkHash, hooks, tools, screen, title),
       ...(beforeLaunch ? { beforeLaunch } : {}),
       ...(launchRefused ? { launchRefused } : {}),
@@ -2453,7 +2467,9 @@ export class SessionHelperManager implements MachinesSource {
     return conn
   }
 
-  private async hold(sid: string, label: string, abandoned: () => boolean, bundled = false, cleared?: () => Promise<void>): Promise<HolderRecord> {
+  /** `away` (2.1.3-beta.38): the holder's away clock in seconds (`--away`);
+   *  absent, the helper's own default (two minutes). */
+  private async hold(sid: string, label: string, abandoned: () => boolean, bundled = false, cleared?: () => Promise<void>, away?: number): Promise<HolderRecord> {
     if (cleared) {
       // An agent session: no earlier holder of its id may still run (clearAgent).
       await cleared()
@@ -2486,7 +2502,7 @@ export class SessionHelperManager implements MachinesSource {
     let r: ExecResult
     let last: boolean
     try {
-      r = await this.deps.exec(exe, ['hold', '--store', this.store, '--session', sid, '--label', label, '--detach'], HOLD_TIMEOUT_MS)
+      r = await this.deps.exec(exe, ['hold', '--store', this.store, '--session', sid, '--label', label, ...(away !== undefined ? ['--away', String(away)] : []), '--detach'], HOLD_TIMEOUT_MS)
     } finally {
       last = this.holdStarts.get(sid) === mark
       if (last) this.holdStarts.delete(sid)
