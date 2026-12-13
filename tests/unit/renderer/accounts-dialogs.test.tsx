@@ -520,7 +520,7 @@ describe('Sign in again', () => {
     expect(q('sign-in-again-who')?.textContent).toContain('Personal')
     expect(q('sign-in-again-who')?.textContent).toContain('alex@home.example')
     expect(q('sign-in-again-same-label')?.textContent).toBe('The same account as before')
-    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another ChatGPT account becomes a new account.')
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account.')
     expect(q('sign-in-again-different-label')?.textContent).toBe('A different account (add it as a new account)')
     expect(q('sign-in-again-different-hint')?.textContent).toBe('This account stays as it is.')
     const dialog = q('sign-in-again-dialog')!
@@ -530,7 +530,7 @@ describe('Sign in again', () => {
     expect(dialog.textContent).not.toContain('Not ticked')
     // The answers do not change with the choice.
     await click('sign-in-again-same')
-    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another ChatGPT account becomes a new account.')
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account.')
     expect(q('sign-in-again-different-hint')?.textContent).toBe('This account stays as it is.')
   })
 

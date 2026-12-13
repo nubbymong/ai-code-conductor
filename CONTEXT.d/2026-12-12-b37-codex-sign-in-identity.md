@@ -125,9 +125,10 @@ folderMatch (doc); shared/providers/registry.ts bound exports.
   is held at a CHECK (WP1.45) is unchanged.
 - NIT: the Needs attention hover (providerAccountsStore accountState) reads "signed in a
   different way or as another account" and the hint under The same account as before in Sign in
-  again says another ChatGPT account becomes a new account ("another account" for a provider
-  that is not Codex); five pins changed their value on purpose (accounts-ledger,
-  accounts-cards-page, accounts-line-parity, provider-accounts-store, accounts-dialogs).
+  again says another account becomes a new account (not "ChatGPT account": the dialog is
+  provider-neutral, and a provider-name check there trips the provider-name ratchet); five pins
+  changed their value on purpose (accounts-ledger, accounts-cards-page, accounts-line-parity,
+  provider-accounts-store, accounts-dialogs).
 - NIT: the orchestrator sanctions the WP1.57 guard edit (tests/wp1/legacy-codex-retired.test.ts).
   The two ledger entries that said CODEX_AUTH_FILE is used only by the absence probe (the
   auth.ts entry's evidence and the account-identity.ts entry's resolvedEvidence) now name the
@@ -141,6 +142,9 @@ pure, writes nothing). The renderer texts and the ledger text are not credential
 
 ### Open points
 
+- The Sign in again hint says "another account", not "another ChatGPT account": naming ChatGPT
+  needs per-provider copy (a field on the renderer provider descriptor), not a provider-name
+  check in the dialog.
 - The claim names are from the CLI's published source; no real sign-in was read here. If a
   token ever lacks both user id claims, the sign-in names nobody and is not checked.
 - On a machine the compare is by email alone (the helper reads no subject): the same person's
