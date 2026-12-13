@@ -276,7 +276,10 @@ describe('the analysis of a Codex update (P3.9)', () => {
     expect(p).toContain('OpenAI Codex CLI')
     expect(p).toMatch(/--- BEGIN RELEASE NOTES [0-9a-f]{16} ---/)
     expect(p).toContain('1. Session launch')
-    expect(p).toMatch(/-m <model>, -c key=value overrides, --sandbox, --ask-for-approval and the resume subcommand/)
+    // 2.1.3-beta.38: -c is deprecated from Codex 0.177.0, which takes a key only
+    // from its frozen list of legacy fields, so a release that shrinks that list
+    // breaks the launch.
+    expect(p).toMatch(/-m <model>, -c key=value overrides \(from 0\.177\.0 only keys on its legacy-field list\), --sandbox, --ask-for-approval and the resume subcommand/)
     // 2.1.3-beta.35 (CXSB): the Windows sandbox key, the MXC check, the setup marker and the setup screens.
     expect(p).toContain('on Windows the windows.sandbox=mxc|elevated|unelevated key, the MXC check `codex sandbox --permission-profile`, the .sandbox/setup_marker.json version and the sandbox setup screens')
     expect(p).toContain('3. Session files: the rollout JSONL files under CODEX_HOME/sessions')

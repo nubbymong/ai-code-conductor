@@ -29,23 +29,31 @@ export const CONDUCTOR_TOOL_TIMEOUT_SEC = '1000.0'
  *  so the app typed nothing into the tab. Codex shows that warning only while
  *  this feature is on (codex-rs/tui/src/startup_orchestration.rs, the
  *  `daemon_exclusion.filter(|_| auto_start_daemon)` step, rust-v0.156.0 to
- *  rust-v0.171.0): with it off the launch runs embedded, as before, and
- *  without the warning. Read at the tags 0.153.4 to 0.171.0 (0.172.0's, the
- *  newest tested since 2.1.3-beta.19, was not read): 0.156.0 to 0.171.0 know
- *  the key; 0.153.4 to 0.155.1 have no such server start and no such warning,
- *  and only log a feature key they do not know (codex-rs/features/src/lib.rs
- *  `apply_map`), except under `--strict-config`, where they refuse it
- *  (codex-rs/config/src/loader/mod.rs): see codexDaemonAutoStartOffArgs. Not
+ *  rust-v0.171.0, and rust-v0.177.1 and rust-v0.177.4, read in
+ *  2.1.3-beta.38): with it off the launch runs embedded, as before, and
+ *  without the warning. Read at the tags 0.153.4 to 0.171.0, 0.177.1 and
+ *  0.177.4: 0.156.0 and later know the key; 0.153.4 to 0.155.1 have no such
+ *  server start and no such warning, and only log a feature key they do not
+ *  know (codex-rs/features/src/lib.rs `apply_map`), except under
+ *  `--strict-config`, where they refuse it (codex-rs/config/src/loader/
+ *  mod.rs): see codexDaemonAutoStartOffArgs. Not
  *  `--no-daemon` or `--disable daemon_auto_start`: 0.153.4 to 0.155.1 exit
- *  on both. */
+ *  on both. From 0.177.0 `-c` is deprecated but still takes every key the
+ *  app sets (Codex's frozen list of legacy fields has each; the read in
+ *  tests/wp1/fixtures/codex-config-routes.json), and no key has a flag or
+ *  a per-launch layer the app can use at every supported version, so each
+ *  stays on `-c`. */
 export const CODEX_DAEMON_AUTO_START_OFF = 'features.daemon_auto_start=false'
 
 /** Whether a `-c` entry leaves Codex free to use its shared background
  *  server: the keys `config_exclusion` allows (codex-rs/tui/src/
  *  daemon_startup.rs; the same shape at every tag from rust-v0.156.0 to
- *  rust-v0.171.0, and any `features.<name>` is allowed at rust-v0.171.0, the
- *  newest read, so no older tag allows more). Any other key makes Codex run
- *  embedded. */
+ *  rust-v0.171.0, and any `features.<name>` is allowed at rust-v0.171.0, so
+ *  no older tag allows more). At rust-v0.177.1 and rust-v0.177.4 (read in
+ *  2.1.3-beta.38) each of these counts only with a boolean value (`tui` as
+ *  a table holding only that boolean, `features` as a table of booleans),
+ *  and `--profile` runs Codex embedded too; of these keys the app gives
+ *  only the boolean entry above. Any other key makes Codex run embedded. */
 function codexOverrideKeepsServer(entry: string): boolean {
   const eq = entry.indexOf('=')
   const key = (eq < 0 ? entry : entry.slice(0, eq)).trim()
