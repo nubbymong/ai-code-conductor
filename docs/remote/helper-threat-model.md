@@ -448,6 +448,34 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   credential, and it gets the tool set an SSH tab has today. The remote
   allow-list above lands with the security round before any default
   (aicc_planning #320).
+- **As built in 2.1.3-beta.38 (ADR-045, the remote cutover): the list, and a
+  name gate.** Every remote tab now goes through the session helper (no
+  switch; a NOT-YET shape still takes the usual SSH path), so this list is no
+  longer behind a default. `src/main/remote-helper/remote-tools.ts` has one
+  row for each tool the Conductor's server registers, with the two review
+  tools' rows beside their registrations (`codex-review-mcp-tool.ts`
+  `REVIEW_REMOTE_TOOLS`), joined as `REMOTE_TOOL_LIST`. Each row names the
+  tool, its class (the table below: local, browser, canvas, review), whether
+  a session on another machine is served it today, and its argument rule in
+  words. 32 rows, 31 served; `app_state` is not (only the Ask Conductor
+  session on this computer is offered it). The server's one tool wrapper
+  (`createServer`) reads, once per connection, whether its session is remote:
+  anything but a session main knows runs on this computer, by the paste
+  module's `sessionWhere` (a tab through the helper on another machine, a tab
+  on the usual SSH path, a session not known, or none). For a remote session
+  a tool with no row, or a row not served, is not registered: it is neither
+  listed nor run, and the log says why. Every tool a remote tab had before is
+  served, so nothing it had is taken away. Tested both ways
+  (`tests/unit/main/remote-tool-list.test.ts`: every registered tool has a
+  row and every row a registration; an unlisted tool is refused to a remote
+  session and not to a local one).
+- **Still owed, not claimed by that build:** the per-tool argument rules as
+  checks (today they are words on each row), and a gate by the classes of
+  the table below (today the gate is by name, serving what a remote tab
+  already had); the browser's
+  filtering proxy and the remote session's own browser context (below); the
+  canvas's egress-confined policy (below); and the adversarial pass a new
+  row needs. Each is for the security round before stable.
 - **Default deny, from R2.** The Conductor server marks every SSH session
   remote, and a remote session gets only the tools on the remote allow-list,
   one list on every route (before R8 and on the side channel). The list is a
