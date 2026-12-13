@@ -1313,10 +1313,11 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     plain = launch.plain
     sudo = launch.sudo
     const spec = launch.spec
-    // A partner whose folder there cannot be opened opens in the home folder,
-    // as the usual path's failed cd line left it (review fix round).
+    // A plain terminal whose folder there cannot be opened opens in the home
+    // folder, as the usual path's failed cd line left it (review fix round;
+    // 2.1.3-beta.37: a Terminal only tab's too, now opened in its folder).
     // planning #489: from an exec kept open for it, on a machine whose logind ends a login's processes.
-    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), ...(sudo ? { sudo } : {}), log: d.log })
+    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', cwdFallback: m.home, ...(sudo ? { sudo } : {}), log: d.log })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
   }
