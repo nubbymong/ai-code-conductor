@@ -861,8 +861,8 @@ export class FakeHelper {
   listFails = false
   /** `hold --detach` notes that the holder stays inside the app's job. */
   insideJob = false
-  /** Set: a `hold` that arrives fails with this exit code and standard error, and starts no holder (a start that did not come ready). */
-  holdFails: { code: number; stderr: string } | null = null
+  /** Set: a `hold` that arrives fails with this exit code and standard error, and starts no holder (a start that did not come ready). No exit code (null): `hold --detach` gave none, as the app's own wait (HOLD_TIMEOUT_MS) leaves one it ended. */
+  holdFails: { code: number | null; stderr: string } | null = null
   /** Set: a `hold` that arrives starts its holder, which writes its record, and then the app's own wait ends `hold --detach`: no exit code (execFile killed it), nothing on standard output, this standard error. The holder keeps running, as a holder does that its starter was killed after it started it. */
   holdTimesOut: { stderr: string } | null = null
   /** Set: a `hold` that arrives waits for it before its holder starts (a slow start). */
