@@ -1334,7 +1334,9 @@ export class SessionHelperManager implements MachinesSource {
       const said = lastLine(r.stdout)
       if (r.code === 0 && said.startsWith(TRAY_LINE)) {
         this.deps.log(`[session-helper] tray: ${said.slice(TRAY_LINE.length)}`)
-        return /^(started \d+|handed)$/.test(said.slice(TRAY_LINE.length))
+        // `inside-job`: the app's job kept the tray (no breakaway), so it ends
+        // with the app; it is up all the same, and the line above says so.
+        return /^(started \d+( inside-job)?|handed)$/.test(said.slice(TRAY_LINE.length))
       }
       this.deps.log(`[session-helper] the tray icon could not be started (${r.code === null ? 'no exit code' : `exit ${r.code}`}): ${lastLine(r.stderr) || 'no answer'}`)
     } catch (err) {
