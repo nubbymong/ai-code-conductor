@@ -683,6 +683,7 @@ type AgainAnswer = 'same' | 'different'
  */
 export function SignInAgainDialog({ provider, account, name, nameInSentence, onClose, onNewAccount, onSeparate }: SignInAgainDialogProps) {
   const { methods, preselected } = signInAgainMethods(provider, account)
+  const anotherAccount = provider.providerId === 'codex' ? 'another ChatGPT account' : 'another account'
   const [step, setStep] = useState<AgainStep>('method')
   const [method, setMethod] = useState<SignInMethod | null>(preselected)
   // Which account the user means: null until they choose. Never chosen for
@@ -773,7 +774,7 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
                 <div className="space-y-2 pb-1" role="radiogroup" aria-labelledby="sign-in-again-which-title" data-testid="sign-in-again-which">
                   <div id="sign-in-again-which-title" className="text-[12.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>Which account are you signing in to?</div>
                   {([
-                    ['same', 'The same account as before', 'If it is signed in a different way than before, the account waits until you confirm it in Accounts.'],
+                    ['same', 'The same account as before', `A different kind of sign-in waits for you to confirm it in Accounts; ${anotherAccount} becomes a new account.`],
                     ['different', 'A different account (add it as a new account)', 'This account stays as it is.'],
                   ] as const).map(([value, label, hint], i) => (
                     <label key={value} className="flex items-start gap-2 text-[12.5px] cursor-pointer" style={{ color: 'var(--text-primary)' }}>

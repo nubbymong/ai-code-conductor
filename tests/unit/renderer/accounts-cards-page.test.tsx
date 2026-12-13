@@ -957,7 +957,7 @@ describe('the mockup\u2019s pieces: the week\u2019s pie, the role, the sign-in b
   it('a sign-in cut to a few words keeps its sentence: the card\u2019s hover, the dot\u2019s name and what a screen reader hears, and the bar\u2019s hover (review F4, round F2n)', async () => {
     // [state, its account, the words drawn, its sentence, is its dot drawn on the card (not the sign in button)]
     const states: ReadonlyArray<readonly [string, Partial<RegistryAccount>, string, string, boolean]> = [
-      ['blocked', { operationalState: 'blocked' }, 'Needs attention', 'Needs attention: signed in a different way than before', true],
+      ['blocked', { operationalState: 'blocked' }, 'Needs attention', 'Needs attention: signed in a different way or as another account', true],
       ['an old sign-in kept', { oldSignInLeft: 'kept' }, 'Needs attention', 'Needs attention: the old sign-in is kept', false],
       ['an old sign-in not removed', { oldSignInLeft: 'failed' }, 'Needs attention', 'Needs attention: the old sign-in was not removed', false],
       ['cannot be checked here', { lastKnownAuthState: 'unsupported' }, 'Can\u2019t check here', 'Can\'t check the sign-in here', false],
