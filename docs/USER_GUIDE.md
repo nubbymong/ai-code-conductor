@@ -331,7 +331,8 @@ are listed.
   **Install**. Under **Sessions**, a session an older version left running
   under tmux has **End**. **Continue** records what you did not answer as
   skipped, and the page is not shown again on this computer. Nothing an
-  older version saved is rewritten.
+  older version saved is rewritten, except that **End** removes the session
+  it ended from the saved list of running sessions.
 - **Accounts on a machine.** An account signs in on a machine from the
   **Accounts** page: open it, and choose **Sign in on** the machine in its
   **Machines** row's menu. The tab that runs the sign-in closes itself once

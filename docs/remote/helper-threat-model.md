@@ -603,13 +603,20 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   the app window only, their request schema-checked; they add no machine of
   their own. Its mark (`upgrade-move.json`, beside the machines file) holds
   the version, the time, whether it asked and the targets by `user@host:port`;
-  no password, key or command. Nothing an older build saved is rewritten.
+  no password, key or command. Nothing an older build saved is rewritten,
+  but for End: a session it ended leaves the saved registry of left-running
+  sessions (the renderer saves session-state.json again without that entry),
+  as the Machines page's End does.
 - **End on that page** ends a session an older build left under tmux without
   the old session code: on the user's press, for an entry whose saved
   destination still matches its config, it runs over the app's own ssh the
   clean-up the old code ran (the tmux session by its sanitised id, its
-  files; in a container `sudo -n` only). It reads no sudo password: where
-  sudo would ask, the page shows the command to run on the machine.
+  files; in a container `sudo -n` only). It signs in as Add does: the press
+  is the user's own (a key's passphrase is asked in the sign-in dialog), and
+  a config that keeps a password signs in with it through the askpass, read
+  from the credential store at the ssh, never typed or on a command line.
+  It reads no sudo password: where sudo would ask, the page shows the
+  command to run on the machine.
 
 ### 3.10 Supply chain of the Rust build
 
