@@ -294,6 +294,20 @@ function relayTomlString(s: string): string {
   return JSON.stringify(s)
 }
 
+/** The words of the three loopback entries, spelled once: the builder below
+ *  makes them and a held launch's matcher (held-tool-launch.ts loopbackAt)
+ *  finds them by these same words, so the two cannot drift apart. The address
+ *  entry is the head, the loopback port, then the tail with the session's id. */
+export const CODEX_LOOPBACK_URL_HEAD = 'mcp_servers.conductor.url=http://localhost:'
+export const CODEX_TOOL_ENABLED_ENTRY = 'mcp_servers.conductor.enabled=true'
+export const CODEX_TOOL_TOKEN_VAR_ENTRY = 'mcp_servers.conductor.bearer_token_env_var=CONDUCTOR_MCP_TOKEN'
+/** What follows the port in the address entry: the session's id is its only
+ *  query parameter. Throws on text that is not Unicode (a lone surrogate),
+ *  as the builder always did. */
+export function codexLoopbackUrlTail(sessionId: string): string {
+  return `/mcp?cccSessionId=${encodeURIComponent(sessionId)}`
+}
+
 /** The three `-c` entries that point a session here at the app's tool
  *  server on loopback (moved from spawn.ts, 2.1.3-beta.38, so the real-CLI
  *  conformance check loads the very entries a launch gives): its address
@@ -304,9 +318,9 @@ function relayTomlString(s: string): string {
  *  puts codexRelayEntries in their place (held-tool-launch.ts loopbackAt). */
 export function codexLoopbackToolEntries(port: number, sessionId: string): string[] {
   return [
-    '-c', `mcp_servers.conductor.url=http://localhost:${port}/mcp?cccSessionId=${encodeURIComponent(sessionId)}`,
-    '-c', 'mcp_servers.conductor.enabled=true',
-    '-c', 'mcp_servers.conductor.bearer_token_env_var=CONDUCTOR_MCP_TOKEN',
+    '-c', `${CODEX_LOOPBACK_URL_HEAD}${port}${codexLoopbackUrlTail(sessionId)}`,
+    '-c', CODEX_TOOL_ENABLED_ENTRY,
+    '-c', CODEX_TOOL_TOKEN_VAR_ENTRY,
   ]
 }
 
