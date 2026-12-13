@@ -60,6 +60,11 @@
 // new installer are the same file, the new build over itself stands in for a
 // later build (none exists when this one is made), and the line says so. A
 // session kept across the update is not held by this job; its reading says so.
+// With --seed <folder> (2.1.3-beta.38, the upgrade migration), the old app is
+// started once on a data folder seeded from that folder, then the updated app
+// on the SAME folder (not a fresh one): its counts line of the old configs is
+// read and the saved configs, tabs and left-running sessions must all still
+// be there. The update's Machines page is not driven there; its line says so.
 //
 // Exit 0: every check passed. Exit 1: one failed; each failure is printed.
 // Exit 2: the arguments are not ones it takes.
@@ -676,6 +681,20 @@ async function install({ installer, arch, scope, files: listFile }, root, log) {
   return problems
 }
 
+/** 2.1.3-beta.38 (the upgrade migration): what a seeded entry does not show. */
+export const MACHINES_PAGE_NOT_SHOWN = 'machines page: NOT SHOWN. The updated app is started on the seeded folder and its counts line read; the page is not driven here.'
+
+/** The settings line: whether the update left the file planted in the app's
+ *  default data folder as it was. The updated app starts on a data folder of
+ *  its own (a fresh one, or the seeded one when `seeded`), so whether it
+ *  reads that file is not shown either way. */
+export function settingsLine(file, same, exists, seeded) {
+  const start = seeded
+    ? 'the updated app starts on the seeded data folder below, not on this file\'s'
+    : 'the updated app starts on a fresh data folder below'
+  return `settings: ${file} ${same ? `is still there, unchanged by the update (${start}, so whether it reads this file is not shown)` : exists ? 'was CHANGED by the update' : 'is GONE after the update'}`
+}
+
 /** One install over the one before: the record, the package's files, the architecture of every file, the settings, the start. */
 async function updateOnto(file, arch, listed, planted, log, seeded = null) {
   const version = versionOfInstaller(file)
@@ -689,10 +708,11 @@ async function updateOnto(file, arch, listed, planted, log, seeded = null) {
   problems.push(...checkComplete(record.folder, arch, listed, log))
   problems.push(...checkFiles(record.folder, arch, log))
   // Only that the update did not delete or change it: no installer writes
-  // there, and the updated app below starts on a fresh data folder
-  // (CCC_E2E_DATA_DIR), so it never reads this file.
+  // there, and the updated app below starts on a data folder of its own
+  // (CCC_E2E_DATA_DIR: a fresh one, or with --seed the seeded one), so it
+  // never reads this file.
   const same = existsSync(planted.file) && readFileSync(planted.file).equals(planted.bytes)
-  log(`settings: ${planted.file} ${same ? 'is still there, unchanged by the update (the updated app starts on a fresh data folder below, so whether it reads this file is not shown)' : existsSync(planted.file) ? 'was CHANGED by the update' : 'is GONE after the update'}`)
+  log(settingsLine(planted.file, same, existsSync(planted.file), seeded !== null))
   if (!same) problems.push(`the settings file ${planted.file} did not stay as it was`)
   problems.push(...(await checkAppStarts(record.folder, arch, version, log, seeded)))
   return problems
@@ -741,6 +761,7 @@ async function update(args, log) {
   }
   problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log, seeded)))
   if (seeded) {
+    log(MACHINES_PAGE_NOT_SHOWN)
     const after = inventoryOf(seeded.data)
     log(`inventory after the update: ${JSON.stringify(sizesOf(after))}`)
     problems.push(...inventoryProblems(seeded.before, after))
