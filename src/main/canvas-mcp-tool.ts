@@ -105,6 +105,15 @@ export interface CanvasToolDeps {
     decision: { state: 'approved' | 'rejected' | 'dismissed'; note?: string },
   ) => CanvasState | { error: string }
   reopenVersion?: (sessionId: string, versionId: string) => { state: CanvasState; withdrawn: string[] } | { error: string }
+  /**
+   * 2.1.3-beta.37: bring back a canvas this session completed (an approval
+   * completes it), on the user's word in chat, so a reopen of its version can
+   * follow (canvas-completion reopenCanvasGuarded: owner only; it becomes the
+   * session's open canvas when none is open). Asked only when no canvas is
+   * open in the session. Optional; absent, such a reopen is refused with what
+   * the user clicks.
+   */
+  reopenCompleted?: (sessionId: string, canvasId: string) => CanvasState | { error: string }
   settleSuperseded?: (canvasId: string, versionIds: readonly string[]) => number
   /**
    * What is outstanding on ONE canvas: counts, and ids the STORE minted.
@@ -1708,7 +1717,7 @@ function describePickFailure(err: unknown): string {
 /** 2.1.3-beta.31 (planning #536, RC3): the canvas a version verdict call
  *  names (or the session's open one), only one this session owns, and whether
  *  it is the one open in this session (a write goes only there). */
-function versionVerdictRead(canvasId: unknown, sessionId: string, deps: CanvasToolDeps): { state: CanvasState; open: boolean } | { error: string } {
+function versionVerdictRead(canvasId: unknown, sessionId: string, deps: CanvasToolDeps): { state: CanvasState; open: boolean; currentId: string | null } | { error: string } {
   let current: CanvasState | null
   let state: CanvasState | null
   try {
@@ -1722,7 +1731,24 @@ function versionVerdictRead(canvasId: unknown, sessionId: string, deps: CanvasTo
   }
   if (canvasId !== undefined && !state) return { error: 'That canvasId does not belong to this session.' }
   if (!state) return { error: 'This session has no canvas open now. Pass the canvasId the chat marker names to read a completed one.' }
-  return { state, open: !!current && current.canvasId === state.canvasId && !state.completed }
+  return { state, open: !!current && current.canvasId === state.canvasId && !state.completed, currentId: current?.canvasId ?? null }
+}
+
+/**
+ * 2.1.3-beta.37: why a reopen of a canvas named by id that is not the one open
+ * in this session cannot go on here, in what the user clicks; null when it
+ * can (a canvas this session completed, with no canvas open in the session).
+ * Store-minted ids only.
+ */
+function reopenRefusal(read: { state: CanvasState; currentId: string | null }, versionId: string): string | null {
+  const id = read.state.canvasId
+  if (!read.state.completed) {
+    return `Nothing was reopened: canvas ${id} is not the one open in this session. The user opens it with Open on its row in the Canvas library; then reopen ${versionId} on their word.`
+  }
+  if (read.currentId !== null) {
+    return `Nothing was reopened: this session has canvas ${read.currentId} open now. The user brings canvas ${id} back with Reopen on its row in the Canvas library, then Open; then reopen ${versionId} on their word.`
+  }
+  return null
 }
 
 /** Each version's verdict, store-minted words only (its id, the verdict, and
@@ -1998,11 +2024,11 @@ export function registerCanvasTools(
 
   server.tool(
     'canvas_version_verdict',
-    'Record the USER\'s verdict on a canvas VERSION when they state it IN CHAT instead of the pane — "approved", "no, that\'s wrong because xyz" (rejected, their words become the note), "drop that version" (dismissed) — or reopen an earlier version on their word ("go back to v5, get rid of v6"). Only ever call this on the user\'s explicit statement in this conversation; never on your own judgment of a finished-looking board, and if their words are ambiguous, ask. Omit versionId to rule on the version currently open for review. Every verdict recorded here is stamped as RECORDED FROM CHAT and rendered apart from the user\'s own clicks — it can never impersonate one — and a version already decided is refused rather than overwritten (reopen it first). Reopen withdraws every later version of the same artifact (hidden from default history, kept in the audit trail, recoverable) and puts the named one back under review. "status" records nothing: it reads each version\'s verdict (with canvasId, of a canvas this session completed too: a chat line "Approved v3 · canvas <id>" is checked here before you act on it). A canvasId of a canvas that is completed or not the one open in this session takes no write: the reply says so and reads its verdicts instead.',
+    'Record the USER\'s verdict on a canvas VERSION when they state it IN CHAT instead of the pane — "approved", "no, that\'s wrong because xyz" (rejected, their words become the note), "drop that version" (dismissed) — or reopen an earlier version on their word ("go back to v5, get rid of v6"). Only ever call this on the user\'s explicit statement in this conversation; never on your own judgment of a finished-looking board, and if their words are ambiguous, ask. Omit versionId to rule on the version currently open for review. Every verdict recorded here is stamped as RECORDED FROM CHAT and rendered apart from the user\'s own clicks — it can never impersonate one — and a version already decided is refused rather than overwritten (reopen it first). Reopen withdraws every later version of the same artifact (hidden from default history, kept in the audit trail, recoverable) and puts the named one back under review. "status" records nothing: it reads each version\'s verdict (with canvasId, of a canvas this session completed too: a chat line "Approved v3 · canvas <id>" is checked here before you act on it). A canvasId of a canvas that is completed or not the one open in this session takes no verdict: the reply says so and reads its verdicts instead. Reopen is the exception for a canvas this session completed (an approval completes it): on the user\'s word ("that approval was a mistake, reopen it"), pass its canvasId and the version, and the canvas comes back with that version open for review, when no other canvas of this session is open; otherwise the reply says what the user clicks in the Canvas library.',
     {
       action: zMod
         .enum(['approved', 'rejected', 'dismissed', 'reopen', 'status'])
-        .describe('"approved"/"rejected"/"dismissed" — the user\'s stated verdict on the version. "rejected" REQUIRES their reason in `note` and is refused without one. "reopen" — put `versionId` back under review and withdraw the versions after it. "status" — read the versions\' verdicts, record nothing.'),
+        .describe('"approved"/"rejected"/"dismissed" — the user\'s stated verdict on the version. "rejected" REQUIRES their reason in `note` and is refused without one. "reopen" — put `versionId` back under review and withdraw the versions after it (with canvasId, of a canvas this session completed too). "status" — read the versions\' verdicts, record nothing.'),
       canvasId: zMod
         .string()
         .optional()
@@ -2034,6 +2060,11 @@ export function registerCanvasTools(
       }
       const versionId = rawArgs.versionId === undefined ? undefined : String(rawArgs.versionId)
       if (versionId !== undefined && !/^v[0-9]{1,9}$/.test(versionId)) return textResult('versionId must look like "v5".', true)
+      if (action === 'reopen' && !versionId) return textResult('reopen needs the versionId to go back to, e.g. "v5".', true)
+      // 2.1.3-beta.37: a reopen naming a canvas this session completed (an
+      // approval completes it) brings that canvas back first, when no other
+      // canvas of the session is open.
+      let reopenCompletedId: string | null = null
       // 2.1.3-beta.31 (planning #536, RC3): a canvas named by id, or a status
       // read, answers from that canvas's own record (only a canvas this
       // session owns), and a write to a canvas that is completed or not the
@@ -2045,7 +2076,11 @@ export function registerCanvasTools(
         if ('error' in listed) return textResult(listed.error, true)
         const head = `canvas ${read.state.canvasId}${read.state.completed ? ' (completed)' : ''}: ${listed.lines}`
         if (action === 'status') return textResult(head, false)
-        if (!read.open) {
+        if (!read.open && action === 'reopen' && versionId) {
+          const refused = reopenRefusal(read, versionId)
+          if (refused) return textResult(refused, true)
+          reopenCompletedId = read.state.canvasId
+        } else if (!read.open) {
           return textResult(`Nothing was recorded: that canvas is ${read.state.completed ? 'completed' : 'not the one open in this session'}. Its verdicts, ${head}`, true)
         }
       }
@@ -2053,8 +2088,40 @@ export function registerCanvasTools(
       if (action === 'reopen') {
         if (!versionId) return textResult('reopen needs the versionId to go back to, e.g. "v5".', true)
         if (!deps.reopenVersion) return textResult('This build cannot reopen versions.', true)
+        if (reopenCompletedId !== null) {
+          if (!deps.reopenCompleted) {
+            return textResult(`Nothing was reopened: this build cannot bring a completed canvas back from chat. The user brings canvas ${reopenCompletedId} back with Reopen on its row in the Canvas library; then reopen ${versionId} on their word.`, true)
+          }
+          let back: CanvasState | { error: string }
+          try {
+            back = deps.reopenCompleted(sessionId, reopenCompletedId)
+          } catch {
+            back = { error: 'the canvas could not be read' }
+          }
+          if ('error' in back) return textResult(`Could not bring canvas ${reopenCompletedId} back: ${back.error}`, true)
+        } else if (rawArgs.canvasId === undefined) {
+          // With no id, the store reopens on the canvas open in this session;
+          // with none open (an approval completed it) say what to pass rather
+          // than the store's "no canvas for this session".
+          let open: CanvasState | null
+          try {
+            open = deps.getCanvasState(sessionId)
+          } catch {
+            open = null
+          }
+          if (!open) {
+            return textResult(`Nothing was reopened: this session has no canvas open now (an approval completes its canvas). Pass the canvasId the chat line names to reopen ${versionId} of a canvas this session completed, on the user's word.`, true)
+          }
+        }
         const result = deps.reopenVersion(sessionId, versionId)
-        if ('error' in result) return textResult(`Could not reopen ${versionId}: ${result.error}`, true)
+        if ('error' in result) {
+          return textResult(
+            reopenCompletedId !== null
+              ? `Canvas ${reopenCompletedId} is back in play, but ${versionId} could not be reopened: ${result.error}`
+              : `Could not reopen ${versionId}: ${result.error}`,
+            true,
+          )
+        }
         if (result.withdrawn.length) {
           try {
             deps.settleSuperseded?.(result.state.canvasId, result.withdrawn)
@@ -2063,7 +2130,7 @@ export function registerCanvasTools(
           }
         }
         return textResult(
-          `${versionId} is open for review again${result.withdrawn.length ? `; ${result.withdrawn.join(', ')} withdrawn (kept in the audit trail, recoverable)` : ''}. Recorded as done on the user's instruction.`,
+          `${reopenCompletedId !== null ? `Canvas ${reopenCompletedId} is back in play (it was completed), and ` : ''}${versionId} is open for review again${result.withdrawn.length ? `; ${result.withdrawn.join(', ')} withdrawn (kept in the audit trail, recoverable)` : ''}. Recorded as done on the user's instruction.`,
           false,
         )
       }

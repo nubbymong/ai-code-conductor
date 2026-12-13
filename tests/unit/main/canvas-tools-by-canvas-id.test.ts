@@ -222,7 +222,7 @@ describe('canvas_version_verdict reopen of a canvas an approval completed', () =
     return { d, calls }
   }
 
-  it.fails('named by id, with no canvas open in this session: the canvas comes back, then the version is open for review again', async () => {
+  it('named by id, with no canvas open in this session: the canvas comes back, then the version is open for review again', async () => {
     const { d, calls } = reopening()
     const r = await verdictTool(d)({ action: 'reopen', versionId: 'v3', canvasId: IDENTITIES.canvasId })
     expect(r.isError).toBeFalsy()
@@ -230,7 +230,7 @@ describe('canvas_version_verdict reopen of a canvas an approval completed', () =
     expect(r.content[0].text).toMatch(/v3 is open for review again/)
   })
 
-  it.fails('with no id and no canvas open: says to pass the id the chat line names, and reopens nothing', async () => {
+  it('with no id and no canvas open: says to pass the id the chat line names, and reopens nothing', async () => {
     const { d, calls } = reopening()
     const r = await verdictTool(d)({ action: 'reopen', versionId: 'v3' })
     expect(r.isError).toBe(true)
@@ -239,7 +239,7 @@ describe('canvas_version_verdict reopen of a canvas an approval completed', () =
     expect(calls).toEqual([])
   })
 
-  it.fails('named by id while another canvas of this session is open: refused with what the user clicks, and nothing reopened', async () => {
+  it('named by id while another canvas of this session is open: refused with what the user clicks, and nothing reopened', async () => {
     const other: CanvasState = { ...MACHINES, canvasId: 'b0b1b2b3b4b5b6b7b8b9c0c1', completed: undefined }
     const { d, calls } = reopening(other)
     const r = await verdictTool(d)({ action: 'reopen', versionId: 'v3', canvasId: IDENTITIES.canvasId })
@@ -249,12 +249,46 @@ describe('canvas_version_verdict reopen of a canvas an approval completed', () =
     expect(calls).toEqual([])
   })
 
-  it.fails('named by id, not completed and not the one open (filed earlier): refused with what the user clicks, and nothing reopened', async () => {
+  it('named by id, not completed and not the one open (filed earlier): refused with what the user clicks, and nothing reopened', async () => {
     const filed: CanvasState = { ...MACHINES, completed: undefined }
     const { d, calls } = reopening()
     const r = await verdictTool({ ...d, getOwnCanvasState: (s: string, c: string) => (s === SID && c === filed.canvasId ? filed : null) } as CanvasToolDeps)({ action: 'reopen', versionId: 'v1', canvasId: filed.canvasId })
     expect(r.isError).toBe(true)
     expect(r.content[0].text).toMatch(/Open on its row in the Canvas library/)
+    expect(calls).toEqual([])
+  })
+
+  it("another session's canvas: refused as not this session's, and nothing reopened", async () => {
+    const { d, calls } = reopening()
+    const r = await verdictTool(d)({ action: 'reopen', versionId: 'v1', canvasId: FOREIGN })
+    expect(r).toMatchObject({ isError: true, content: [{ text: 'That canvasId does not belong to this session.' }] })
+    expect(calls).toEqual([])
+  })
+
+  it('naming the canvas open in this session, or no id with one open: the version is reopened there, and no canvas is brought back', async () => {
+    const open: CanvasState = { ...IDENTITIES, completed: undefined }
+    for (const args of [{ action: 'reopen', versionId: 'v3', canvasId: open.canvasId }, { action: 'reopen', versionId: 'v3' }]) {
+      const { d, calls } = reopening(open)
+      const r = await verdictTool(d)(args)
+      expect(r.isError).toBeFalsy()
+      expect(calls).toEqual([`version ${SID} v3`])
+      expect(r.content[0].text).not.toMatch(/back in play/)
+    }
+  })
+
+  it('a canvas brought back whose version then cannot be reopened: says the canvas is back and why the version is not', async () => {
+    const { d, calls } = reopening()
+    const r = await verdictTool({ ...d, reopenVersion: (sid: string, vid: string) => { calls.push(`version ${sid} ${vid}`); return { error: 'that version is not part of a reviewable artifact' } } } as CanvasToolDeps)({ action: 'reopen', versionId: 'v3', canvasId: IDENTITIES.canvasId })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toBe(`Canvas ${IDENTITIES.canvasId} is back in play, but v3 could not be reopened: that version is not part of a reviewable artifact`)
+    expect(calls).toEqual([`canvas ${SID} ${IDENTITIES.canvasId}`, `version ${SID} v3`])
+  })
+
+  it('a wiring without the completed-canvas reopen: refused with what the user clicks, and nothing reopened', async () => {
+    const { d, calls } = reopening()
+    const r = await verdictTool({ ...d, reopenCompleted: undefined } as CanvasToolDeps)({ action: 'reopen', versionId: 'v3', canvasId: IDENTITIES.canvasId })
+    expect(r.isError).toBe(true)
+    expect(r.content[0].text).toMatch(/Reopen on its row in the Canvas library/)
     expect(calls).toEqual([])
   })
 })
