@@ -309,8 +309,16 @@ closed):
   prints a read error (the store's own fixed words, or an operating-system error text) and
   another process's id; both are readable to the same user in the same store folder.
 - src/main/session-helper/manager.ts: which line of a failed `hold --detach`'s standard
-  error is the reason. The `hold` argv is untouched. The reason reaches the log, and the
-  tab's not-held line only if it is plain words (notHeldLine), as before.
+  error is the reason (the note is never it, even when it is all there is: with no exit
+  code the reason is the app's own wait). The `hold` argv is untouched. The reason
+  reaches the log, and the tab's not-held line only if it is plain words (notHeldLine), as
+  before. And, new in round 3, when `hold --detach` ended with no exit code, the record
+  the store has under the session id just started is ended through `endRecord`
+  (`endStoredHolder`, the same call and the same connection checks the "left" holder's end
+  already uses, now shared by both). No new input and no new kind of call; what it adds is
+  one more time that call is made, on a record in the user-only store folder that
+  `readStoreRecords` reads strictly. A record another process of the same user wrote
+  there would be ended as the "left" path would end it.
 
 The test files carry no security surface.
 
@@ -344,7 +352,15 @@ The test files carry no security surface.
   not done: it is a behaviour change, and the owner's word is needed. If the line shows
   that case with a large gap, it is the case for asking.
 - The remote starts' outcome after a failed `hold --detach` (the Unix and Windows scripts
-  named in "What a user sees") was not traced here.
+  named in "What a user sees") was not traced here. The round 3 end of the holder a
+  timed-out `hold --detach` started is the local start's only (manager.ts `hold`).
+- The end of that holder (round 3, item 5) sees only a record already written: a holder
+  slower than the app's 20 s writes its record after the store was read and is not ended
+  by it; it ends by its away clock (120 s) or at the next start's "left" clean-up, as before
+  this round. Nothing waits longer to catch it.
+- A start that left no exit code reads `the helper did not answer within the app's wait of
+  20 seconds`, and so does a helper that could not be started at all (a spawn error also
+  leaves no exit code): the exec result has no flag for a timeout. Not separated here.
 - The ticket this lane routed in round 1 (the app keeping only the first line of standard
   error) is done in round 2 and needs no follow-up for `hold --detach`; the `list` and
   selftest reads of `firstLine` were not hit by it.
