@@ -2168,7 +2168,7 @@ describe('2.1.1: the stable entry and its known issues', () => {
     expect(entry).toContain("A newer Codex runs with no notice, as a newer Claude Code does; Sentinel (when it is on) shows it in Codex's row, whose version check reads newer, or untested until Sentinel has checked that version.")
     expect(entry).not.toMatch(/Providers card|Set up Codex|will still be used/)
     expect(entry).toContain("A closed Codex account's line on the Accounts page then shows its last reading (see the entry below on a closed account's allowance).")
-    expect(section('sentinel')).toContain('A newer version of either assistant raises no finding by itself: the analysis of its release notes says whether it breaks anything. A Codex older than the app supports is a breaking finding (Codex sessions will not start with it).')
+    expect(section('sentinel')).toContain('A newer version of either assistant raises no finding by itself: the analysis of its release notes says whether it breaks anything. A Codex older than the app supports is a breaking finding (Codex sessions will not start with it); it closes once Codex is updated and Sentinel checks again.')
     expect(section('sentinel')).not.toContain('newer than it was tested with')
     expect(section('providers')).toContain('Codex needs version 0.153.4 or newer. ')
     expect(section('providers')).not.toContain('with a note saying so')
