@@ -688,7 +688,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       if (state === 'ready') { cleared = true; break }
       if (state === 'blocked') {
         log('a prompt came up as the text was taken back; no further key sent')
-        return notDelivered(reason)
+        // The merge into beta.37 (merge check NIT): the prompt may have taken
+        // the key, so unless the composer was read empty first, a part of the
+        // text may still be in it: `typed`, as the answers after the write say.
+        return next === '' ? notDelivered(reason) : { delivered: false, reason, typed: true }
       }
       next = screen.lines ? codexComposerDraft(screen.lines, models) : null
       if (more && next !== null && (next !== held || !shows)) break

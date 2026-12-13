@@ -760,9 +760,12 @@ export type SubmitNotDeliveredReason = 'busy-timeout' | 'prompt-on-screen' | 'to
  *  into the prompt before the answer, and not taken back, so it may still be
  *  there: the Codex composer door sets it on a `prompt-on-screen` answer given
  *  after the write (a question came up as the text was typed, before it was
- *  confirmed, or before the take-back). Absent for a question that was up for
- *  the whole wait, when nothing was written. A caller that writes the same text
- *  again later must not do so on `typed`: the agent could get it twice. */
+ *  confirmed, or before the take-back), and on the take-back's own answer
+ *  (`not-drawn` or `too-tall`) when a question came up as the text was taken
+ *  back and the composer had not been read empty: the question may have taken
+ *  the key. Absent for a question that was up for the whole wait, when
+ *  nothing was written. A caller that writes the same text again later must
+ *  not do so on `typed`: the agent could get it twice. */
 export type SubmitTextResult = { delivered: true } | { delivered: false; reason: SubmitNotDeliveredReason; typed?: true }
 
 /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the CLI commands the

@@ -184,6 +184,20 @@ base's WP1 gate red. Then the recheck's three findings:
 - NIT: the first beta.37 Codex line ended with the busy action only. It now ends "or to clear
   the input box or answer the question, then press Send again" (CHANGELOG.md regenerated).
 
+### The merge of the Codex 0.177.1 lane (merge check, 13 Dec)
+
+- NIT: one answer the door gives after the text is written, to a question on screen, still
+  carried no typed: the take-back's own, when a question comes up while Ctrl+U is being sent
+  (not-drawn, or too-tall). The question may take the key, and the text then stays in the box.
+  The 0.177.1 lane makes that take-back more frequent (it now also runs after an Enter Codex
+  took as a line break). The door now answers that exit with typed unless the composer was read
+  empty first in that round. The canvas delivery already hands a not-drawn or too-tall answer
+  to the user and never writes it again at a Stop (HANDED_TO_USER), so what the canvas does is
+  unchanged; typed says what the answer means for any caller, as SubmitTextResult's comment now
+  does. Red first: a question on the first read after the Ctrl+U, the key taken by it, answered
+  not-drawn with no typed; now with typed. Control: the composer read empty, then the question,
+  stays without typed (the mutant that sets typed always is red on it).
+
 ### Open points
 
 - The trigger of the 6 Dec live report stays unknown; the record, canvas_inbox and the notices

@@ -643,6 +643,59 @@ describe('the take-back key needs a reading of the screen (ADR-009 round 2)', ()
     expect(logs).toContain('the text was not confirmed and a prompt is up; nothing taken back')
   })
 
+  // The merge into beta.37 (merge check NIT): a prompt that comes up while
+  // the take-back key is sent may take that key, and the text stays in the
+  // input box. Unless the composer was read empty first, the answer says
+  // `typed` as well, as a5b01dc55's answers after the write do. Red first:
+  // answered { delivered: false, reason: 'not-drawn' } before.
+  const takeBackMeetsPrompt = (emptyFirst: boolean) => {
+    // Codex takes the Enter as a line break, so the text is taken back: a
+    // round for that line break, then one for the text's own line.
+    const s = sim({ enterBreaksLine: true })
+    let started = false
+    let shownEmpty = false
+    const keys: string[] = []
+    const deps: ComposerSubmitDeps = {
+      ...s.deps,
+      write: (data) => {
+        keys.push(data)
+        if (data === TAKE_BACK_KEY) started = true
+        // Not emptyFirst: the prompt takes the key, and the text stays.
+        if (data !== TAKE_BACK_KEY || emptyFirst) s.deps.write(data)
+      },
+      readScreen: () => {
+        if (!started) return s.deps.readScreen()
+        if (!emptyFirst) return TRUST_SCREEN
+        if (s.composer !== '') return s.deps.readScreen()
+        if (shownEmpty) return TRUST_SCREEN
+        shownEmpty = true
+        // Read empty while a turn's row shows (busy, so not yet ready).
+        const rows = s.deps.readScreen()
+        return [rows[0], plain('\u2022 Working (2s \u2022 esc to interrupt)'), ...rows.slice(1)]
+      },
+    }
+    return { s, deps, keys }
+  }
+
+  it('a prompt that comes up as the text is taken back, the composer never read empty: not drawn, with typed', async () => {
+    const { s, deps, keys } = takeBackMeetsPrompt(false)
+    const logs: string[] = []
+    const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY])
+    expect(s.submitted).toEqual([])
+    expect(logs).toContain('a prompt came up as the text was taken back; no further key sent')
+  })
+
+  it('a prompt that comes up as the text is taken back, after the composer was read empty: not drawn, no typed', async () => {
+    const { deps, keys } = takeBackMeetsPrompt(true)
+    const logs: string[] = []
+    const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY])
+    expect(logs).toContain('a prompt came up as the text was taken back; no further key sent')
+  })
+
   it('[host] a composer grown to its full height, then a screen that cannot be read at the take-back: nothing taken back, reported not drawn', async () => {
     const s = sim({ cols: 80, rows: 24, wrapCols: 20 })
     const text = ascii(600)
