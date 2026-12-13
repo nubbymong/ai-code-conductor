@@ -43,13 +43,6 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
-    version: '2.1.3-beta.38',
-    date: '2026-12-13',
-    changes: [
-      { type: 'feature', description: 'On Windows, after a crash, or when the app is ended in Task Manager, each assistant tab the session helper holds on this computer comes back running at the next start, on its own account, with nothing asked: the same session, not a resumed one. A held session now waits 30 minutes for the app, not 2. A tab whose session ended in the meantime is offered in Resume, as before.' },
-    ],
-  },
-  {
     version: '2.1.3-beta.37',
     date: '2026-12-13',
     highlights: 'An account whose usage window has passed its reset with no newer reading now says No reading since reset, with the age of its last reading, instead of 0%. Refresh reads that one account now. Most sign-in links the app opens go to a private window of your default browser, and a Claude sign-in on this computer or a Codex sign-in that ends as another account is caught (the Codex one once the app has read that account\'s sign-in). A saved config starts on the account it last ran on. On Windows, with the session helper on, an icon in the notification area says what became of your sessions when the app stops answering or closes. A sidebar group moves by dragging its header, the command bar has a Compact view, a font change reaches the terminals already open, and a freeze the app never comes back from leaves its own record. Canvas decisions no longer ask you to type in one the agent still gets, and an approval can be taken back. Codex up to 0.177.1 is tested, and Cloud agents is being replaced in 2.2.',

@@ -3,7 +3,9 @@
 Crash recovery phase 3, in three PRs. PR 1 (this branch) is the app keeping
 and taking back. PR 2 (the helper tells the user, through the tray) and PR 3
 (the local helper becomes the default) follow; neither is started here.
-ADR-046 records the decision.
+This branch is PR 1 alone: items (f) to (j) of the brief are not on it.
+ADR-048 records the decision (046 and 047 are taken on the other beta.38
+branches).
 
 ### PR 1: the app keeps and takes back
 
@@ -53,16 +55,40 @@ lists only the tabs whose session ended. Don't open ends no live session.
   - the session load answered tabs without it (tabsLoaded), since a crash keep
     has no limit;
   - a normal quit came before (no running mark): a record left behind is
-    ended.
+    ended;
+  - it has no record (not keepable when it ran, or its record was not
+    written): the sweep after the keeping logs one line for each such
+    session, naming it, not only a count.
 - **The window.** At the startup load, the renderer asks main which saved
-  local agent tabs are kept (update:restoreOutcomes, an existing channel).
-  Those tabs are named to main at once (tabsComingBack) and restored at the
-  resume prompt's turn with nothing asked, each on its own account (the
-  update's Save sessions path: afterUpdate). The Resume prompt lists only the
-  rest. The existing notice states (kept, stopped) say how each tab came
-  back; no new sentence was added.
-- **The guard.** After kill -9 on macOS and Linux, each saved tab is offered
-  in Resume (Paste e2e, `Run the crash resume check`).
+  local agent tabs are kept (update:restoreOutcomes, an existing channel),
+  an Ask Conductor tab too (its session is held and kept as any agent
+  session's), each named `atStart`. Main answers `atStart` only after a run
+  that did not quit, never right after an update, so a set an update saved
+  with the Resume prompt unanswered (no Save sessions mark) is offered by the
+  prompt with its 5-minute limit, as in beta.37. The kept tabs are named to
+  main at once (tabsComingBack) and restored at the resume prompt's turn with
+  nothing asked, each on its own account (the update's Save sessions path:
+  afterUpdate). The Resume prompt lists only the rest; once it restores them,
+  the tabs keep the saved order (restoreSessions' `order`). Don't open closes
+  each declined local tab in main (pty:kill, as a closed tab), so a session
+  main kept for a tab the prompt offered anyway (its answer at the load did
+  not come) ends rather than waiting with no limit. The restore notice says
+  how each tab came back in its existing states (kept, stopped): after the
+  live restore, and after Resume when the load found a session ended before
+  this start (stopped), so that session is said on screen once its tab is
+  back. Its title after a crash drops "in update" ("1 session stopped").
+- **Changelog line for the cut** (no entry on this branch: the aggregate
+  already has the beta.38 entry; fold this into its changes): "On Windows,
+  after a crash, or when the app is ended in Task Manager, each assistant tab
+  the session helper holds on this computer comes back running at the next
+  start, on its own account, with nothing asked: the same session, not a
+  resumed one. A held session now waits 30 minutes for the app, not 2. A tab
+  whose session ended in the meantime is offered in Resume, and the restore
+  notice says it stopped once it is back."
+- **The guard.** After kill -9 on macOS and Linux, with agent sessions
+  through the helper off and on, each saved tab is offered in Resume and
+  comes back on its own account (Paste e2e, `Run the crash resume check`;
+  two tests, so the job's timeout rises by 4 minutes to 68 and 58).
 
 A pre-existing fix in its own commit: **Don't open saved nothing of the tabs
 open now.** It cleared the saved file whenever no detached remote was left,
@@ -90,8 +116,8 @@ crash take-over rewrites a record only if a fact changed.
 - The renderer keeps the prompt's offer as the whole saved set and holds only
   the live ids. Dropped: a separate live-offer state, which would have
   touched the close, the update mark and the gate conditions.
-- No new notice wording for a crash. Dropped: crash-specific notice strings
-  (see the open points).
+- One notice title for a crash, cut from the update's ("1 session stopped",
+  no "in update"). Dropped: a crash notice of its own.
 
 **Remote and other systems.** Remote holders' argv, clock and kept list are
 unchanged. On macOS and Linux no take-over is built, so the 30-minute clock is
@@ -99,14 +125,17 @@ not applied there and a crash offers each tab resumed, as before. This is the
 named gap for "remote has the same abilities as local": the crash take-over
 is Windows-local only in this PR.
 
-**Tests.** New: session-helper-launch-record (18), session-helper-crash-keep
-(14), session-persistence-crash-restore (8), the e2e crash-keepers.spec.ts
-(3 Windows tests and 1 macOS and Linux test). Changed:
-session-helper-manager (3 new cases: `--away 1800` before `--detach`, none for
-a plain terminal or a run), session-helper-take-over, session-helper-update-keep,
+**Tests.** New: session-helper-launch-record (19), session-helper-crash-keep
+(16), session-persistence-crash-restore (15), the e2e crash-keepers.spec.ts
+(3 Windows tests and 2 macOS and Linux tests). Changed:
+session-helper-manager (6 new cases: `--away 1800` before `--detach`, none for
+a plain terminal or a run, none on macOS or on Linux, and the guard that no
+remote module reaches the local agent clock or records), session-helper-take-over, session-helper-update-keep,
 session-helper-app-wiring (3 new cases for the load from records), the
 other provider's hook hand-over test, update-handover-helper, app-lifecycle-wiring,
-config-accounts-doors, beta35-release-copy, snap-e2e-job, paste-e2e-job.
+config-accounts-doors, beta35-release-copy, snap-e2e-job, paste-e2e-job,
+the shared and main update-handover tests (`atStart`), update-handover-notice
+(its pin of the restore's return).
 Mutants, each red on a named test: the record written on every chunk (the
 output case); the write after /clear dropped (the /clear case); 120 s kept
 (the away case); sessions ended on a crash mark (every crash-keep case);
@@ -115,15 +144,23 @@ saved file that reads (the app-wiring load case, and the crash-keep
 saved-file case); a live tab restored through the prompt (the crash-restore
 plan cases, and the app-lifecycle gate case).
 
+**Fix round 1** (the independent review's findings, all fixed): an Ask
+Conductor tab asked at the load; Don't open closing the declined tabs in
+main; `atStart`, so only a crash start restores at once; the stopped state
+said on screen after Resume; the sweep's line for each record-less session;
+the ADR renumbered and the changelog entry moved here; the remote and
+off-Windows guards; the e2e on both route states with each tab's account;
+the saved order kept; a write an update overtook asked again; the take-over's
+log line by its mark.
+
 **Open points.**
-- After a crash, a tab whose holder could not be reached reads "1 session
-  stopped in update" in the restore notice, which is the update's wording.
-  It shows only when that tab is in the store when the notice is asked (a
-  race), because a stopped tab goes to the prompt. A crash wording would be a
-  new string, so it was not built. Mockup:
+- Default taken, for the owner to confirm: after a crash the restore notice's
+  title for a stopped session is "1 session stopped" (the update's title with
+  "in update" cut); its reason line ("Helper ended while app closed") and
+  rows are the update's. Mockup of the notice:
   `.ccc-canvas/b38-crash-restore-notice.html`.
-- After the two-step restore, the rest's tabs come before the live ones in
-  the sidebar (restoreSessions puts new sessions first).
+- A stopped session whose tab is declined with Don't open is not said on
+  screen: the user chose not to reopen it, and the notice reads open tabs.
 
 ### PR 2: the helper tells the user (follows)
 
@@ -150,9 +187,35 @@ Security-sensitive paths this PR touches:
   log line. Each tab entry is then read by migrateConfigToProviderShape, as a
   saved file's are. A record holds an opaque account id, never an e-mail or a
   token; no credential file is read or written.
-- No new IPC channel.
+- No new IPC channel. Two existing channels answer more, and one request
+  carries one more field:
+  - `session:load` can now answer from the helper folder's records, when the
+    saved tabs file is missing or does not read after a run that did not quit
+    (app-wiring.ts loadOrHelperRecords). A saved file that reads always wins.
+  - `update:restoreOutcomes` is now also asked at every start by the
+    renderer's startup load (restorePlanAtStart), before any page, for the
+    local tabs alone (no machine reached), and main answers it after a crash
+    start, not only after an update. Its request gains one optional field,
+    `atStart`, read only as `true` (shared/update-handover.ts
+    handoverTabsFrom); main answers such a tab only after a crash. The
+    answer's shape is unchanged.
+  - Don't open sends `pty:kill` (the renderer's own close of a tab, an
+    existing channel) for each declined local tab not open now.
+- Launch-shaping fields taken from a record: when the saved file is missing
+  or does not read, each record's `tab` entry becomes a restored tab, and its
+  fields shape that tab's launch exactly as a saved file's entry does: the
+  working directory, `claudeOptions.extraArgs` and `permissionMode`, the
+  model, the account (`profileId`, `providerAccountId`), the other provider's options, and
+  the resume target (the record's conversation and folder). Before
+  migrateConfigToProviderShape the entry is checked only for its id (it must
+  be its record's tab) and its size (64 KiB). The record sits in the same
+  user's data folder as the saved file (mode 0o600), so it carries the saved
+  file's trust, not more; the pre-stable round should judge whether the
+  launch fields need the saved file's own checks repeated here.
 - ci.yml: three steps in the dispatched Snap e2e job (the built session
   helper copied beside out/main, where the unpackaged app reads it; the
   crash keepers check; its no-retry check), two in the dispatched Paste e2e job (the crash
   resume check and its no-retry check), the fake CLI built with the helper
-  there, and the two jobs' timeouts. Read-only, no secret, no new action.
+  there, and the two jobs' timeouts (Paste e2e's raised by 4 minutes in fix
+  round 1 for the second crash resume test). Read-only, no secret, no new
+  action.

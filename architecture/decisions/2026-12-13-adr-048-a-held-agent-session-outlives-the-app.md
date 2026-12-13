@@ -1,12 +1,13 @@
-# ADR-046: A held agent session outlives the app
+# ADR-048: A held agent session outlives the app
 
 - Status: Accepted (part of the approved beta.38 scope plan: crash recovery
   phase 3, "Sessions outlive the app"). Built by PR 1 of that lane: the app
   keeps and takes back.
 - Date: 2026-12-13
 - Related: ADR-009 (adversarial review; tabled to the round before stable),
-  ADR-044 (a hang writes its own record), ADR-045 (the last ADR before this
-  one)
+  ADR-044 (a hang writes its own record). Numbered 048 because ADR-046 (the
+  remote cutover) and ADR-047 (the upgrade migration) are taken on the other
+  beta.38 branches; ADR-047 is the last ADR before this one.
 
 ## Context
 
@@ -39,10 +40,16 @@ crash that takes longer to come back from ends them.
    The last is judged only when the saved file reads. When the file is missing
    or does not read, the records decide and the session load answers their
    tab entries.
-4. **The window restores live tabs at once.** The renderer asks main which
-   saved tabs are kept, through the existing restore-outcomes channel.
-   Those tabs are restored with nothing asked, each on its own account. The
-   Resume prompt offers only the rest.
+4. **The window restores live tabs at once, after a crash only.** The
+   renderer asks main which saved local agent tabs (an Ask Conductor tab
+   too) are kept, through the existing restore-outcomes channel, each named
+   as the load's question (`atStart`), which main answers only after a run
+   that did not quit, never right after an update. Those tabs are restored
+   with nothing asked, each on its own account. The Resume prompt offers only
+   the rest. Don't open closes the declined tabs in main, so no kept session
+   waits for a tab that never comes. A session ended before this start is
+   said by the restore notice (its stopped state) once Resume brings its tab
+   back. A restore in two steps keeps the saved tab order.
 
 ## Consequences
 
@@ -55,5 +62,7 @@ crash that takes longer to come back from ends them.
 - At start, the records are trusted only as far as their shape and size
   allow (256 KiB a record, 64 KiB a tab entry). One that does not read is
   removed.
-- The restore notice after a crash reuses the update's states. A crash
-  wording for a stopped session is an open point, not built.
+- The restore notice after a crash reuses the update's states (kept,
+  stopped). Its title for a stopped session drops "in update" after a crash
+  ("1 session stopped"); the reason line stays. That title is a default
+  taken for the owner to confirm.
