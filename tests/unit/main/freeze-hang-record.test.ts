@@ -74,7 +74,12 @@ function startRun(version = '2.1.3'): { logDir: string; data: ReturnType<typeof 
       expect(src).toBe(D.HANG_IO_WORKER_SOURCE)
       expect(o.workerData?.cccHangIo).toBe(true)
     }
-    postMessage(job: { id: number }) { this.emit('message', { id: job.id, ...IO.runJob(job, realFs, realPath, false) }) }
+    private up = false
+    postMessage(job: { id: number }) {
+      // A real worker is online before it answers its first job.
+      if (!this.up) { this.up = true; this.emit('online') }
+      this.emit('message', { id: job.id, ...IO.runJob(job, realFs, realPath, false) })
+    }
     unref() {}
     terminate() { return Promise.resolve(0) }
   }
@@ -109,7 +114,9 @@ describe('R1: main held, the worker writes the record while main is still held',
     const r = startRun('2.1.3')
     expect(r.data).toMatchObject({ stack: false, stackOff: 'a stable build' })
     free(r.data, 1_000)
-    expect(r.posted.some((m) => m.kind === 'ready')).toBe(true)
+    // The first heartbeat is written at the start (the io worker answered).
+    expect(existsSync(join(dir, 'hang-heartbeat.json'))).toBe(true)
+    expect(r.posted.some((m) => m.kind === 'ready')).toBe(false)
     const t0 = Date.now()
     vi.advanceTimersByTime(3_000)
     const t1 = Date.now()
@@ -254,7 +261,110 @@ describe('G8: the quit guard', () => {
 
   it('none stuck: never', () => {
     const exit = vi.fn()
-    expect(D.quitGuard({ exit, log: vi.fn(), stuck: () => 0, logStuck: () => false })).toBe(false)
+    expect(D.quitGuard({ exit, log: vi.fn(), stuck: () => 0, late: () => 0, logStuck: () => false })).toBe(false)
     expect(exit).not.toHaveBeenCalled()
+  })
+
+  it('a drive that answers but has held a job a quarter second (it may be stopping now) counts too, with its own words', () => {
+    const exit = vi.fn()
+    const log = vi.fn()
+    expect(D.quitGuard({ exit, log, stuck: () => 0, late: () => 1, logStuck: () => false })).toBe(true)
+    expect(exit).toHaveBeenCalledTimes(1)
+    expect(log).toHaveBeenCalledWith('[freeze] a drive is slow to answer at the quit: the app ends its own process')
+    // Two of them, or one stuck and one late: the count says so.
+    const log2 = vi.fn()
+    D.quitGuard({ exit: vi.fn(), log: log2, stuck: () => 1, late: () => 1, logStuck: () => false })
+    expect(log2).toHaveBeenCalledWith('[freeze] 2 drives do not answer at the quit: the app ends its own process')
+  })
+
+  it('reads the worker\'s late count from shared memory, as it reads the stuck one', () => {
+    const w = Object.assign(new EventEmitter(), { unref: vi.fn(), terminate: vi.fn(async () => 0), postMessage: vi.fn() })
+    let beat: Int32Array | null = null
+    D.startFreezeWatchdog({ version: '2.1.3', env: {}, logDir: 'L', makeWorker: (_s, d) => { beat = (d as { beat: Int32Array }).beat; return w } })
+    expect(D.lateDrives()).toBe(0)
+    expect(D.quitGuard({ exit: vi.fn(), log: vi.fn() })).toBe(false)
+    Atomics.store(beat!, ops.HANG_LABEL.late, 1)
+    expect(D.lateDrives()).toBe(1)
+    const exit = vi.fn()
+    expect(D.quitGuard({ exit, log: vi.fn() })).toBe(true)
+    expect(exit).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('G9: node:inspector is never loaded on a stable build', () => {
+  const Module = req('node:module') as { _load: (request: string, ...rest: unknown[]) => unknown }
+  const requested = (version: string): string[] => {
+    const asked: string[] = []
+    const real = Module._load
+    Module._load = function (this: unknown, request: string, ...rest: unknown[]) { asked.push(String(request)); return real.call(this, request, ...rest) }
+    try {
+      const r = startRun(version)
+      r.stop()
+    } finally {
+      Module._load = real
+    }
+    return asked
+  }
+
+  it('a stable build\'s worker asks for worker_threads and never for the inspector; a beta\'s asks for it', () => {
+    const stable = requested('2.1.3')
+    expect(stable).toContain('node:worker_threads')
+    expect(stable.filter((r) => /inspector/.test(r))).toEqual([])
+    afterEachCleanup()
+    const beta = requested('2.1.3-beta.37')
+    expect(beta.filter((r) => /inspector/.test(r))).toEqual(['node:inspector'])
+  })
+
+  /** startRun makes a temp folder and fake timers: clean between the two runs. */
+  function afterEachCleanup() {
+    D._stopFreezeWatchdogForTest()
+    ops._resetMainThreadOpsForTest()
+    vi.useRealTimers()
+    if (dir) rmSync(dir, { recursive: true, force: true })
+    dir = ''
+  }
+})
+
+describe('G10: the e2e test hooks need all three conditions', () => {
+  const on = { CCC_E2E_WATCHDOG: '1', CCC_E2E_DATA_DIR: 'X:\\data' }
+
+  it('only CCC_E2E_WATCHDOG exactly 1, an e2e data folder and an app that is not packaged', () => {
+    expect(D.e2eHooksOn(on, false)).toBe(true)
+    expect(D.e2eHooksOn(on, true)).toBe(false)
+    expect(D.e2eHooksOn({ ...on, CCC_E2E_WATCHDOG: undefined }, false)).toBe(false)
+    expect(D.e2eHooksOn({ ...on, CCC_E2E_WATCHDOG: 'true' }, false)).toBe(false)
+    expect(D.e2eHooksOn({ ...on, CCC_E2E_WATCHDOG: '0' }, false)).toBe(false)
+    expect(D.e2eHooksOn({ ...on, CCC_E2E_DATA_DIR: '' }, false)).toBe(false)
+    expect(D.e2eHooksOn({ ...on, CCC_E2E_DATA_DIR: undefined }, false)).toBe(false)
+    expect(D.e2eHooksOn({}, false)).toBe(false)
+    expect(D.e2eHooksOn({}, true)).toBe(false)
+  })
+
+  it('index.ts asks only that, sets the three globals only inside if (e2eHooks), and hands the worker the same value', () => {
+    const src = readFileSync(join(SRC, 'index.ts'), 'utf8')
+    expect(src).toContain('const e2eHooks = e2eHooksOn(process.env, app.isPackaged)')
+    expect(src).toContain('testHooks: e2eHooks,')
+    // No second, inline reading of the variable, and the extra watched folder only under the gate.
+    expect(src).not.toMatch(/process\.env\.CCC_E2E_WATCHDOG\b/)
+    expect(src).toContain('e2eHooks ? process.env.CCC_E2E_WATCH_ALSO ?? null : null')
+    const at = src.indexOf('if (e2eHooks) {')
+    expect(at).toBeGreaterThan(0)
+    let depth = 0
+    let end = -1
+    for (let i = src.indexOf('{', at); i < src.length; i++) {
+      if (src[i] === '{') depth++
+      else if (src[i] === '}') { depth--; if (depth === 0) { end = i; break } }
+    }
+    const block = src.slice(at, end + 1)
+    for (const g of ['__cccHoldMainForTest', '__cccHangStateForTest', '__cccStickDriveForTest']) {
+      expect(src.split(g).length - 1, `${g} is set once`).toBe(1)
+      expect(block, `${g} is inside the gate`).toContain(g)
+    }
+  })
+
+  it('index.ts says once, when the log is ready, that the error box could not be wrapped', () => {
+    const src = readFileSync(join(SRC, 'index.ts'), 'utf8')
+    expect(src).toContain('reportUserWaitFlag((m) => logInfo(m))')
+    expect(src.indexOf('reportUserWaitFlag((m) => logInfo(m))')).toBeLessThan(src.indexOf('startFreezeWatchdog({'))
   })
 })

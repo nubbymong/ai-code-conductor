@@ -7,6 +7,8 @@
 // counted on a stable build.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { EventEmitter } from 'node:events'
+import { createRequire } from 'node:module'
+import { join, resolve } from 'node:path'
 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 
@@ -15,6 +17,7 @@ const T = await import('../../../src/main/main-thread-timing')
 const C = await import('../../../src/main/sync-call-counts')
 const D = await import('../../../src/main/freeze-watchdog')
 
+const SRC = resolve(__dirname, '..', '..', '..', 'src', 'main')
 let now = 1_000
 beforeEach(() => {
   now = 1_000
@@ -112,6 +115,11 @@ describe('G6: the counts', () => {
     const small = JSON.parse(C.takeSyncCountsLine('2.1.3-beta.37', 3_600_000)!)
     expect(small.rows).toHaveLength(20)
     expect(small.rows.some((r: string[]) => r[0] === 'other')).toBe(false)
+  })
+
+  it('the counts line and the worker take the same bound', () => {
+    const W = createRequire(join(SRC, 'x.js'))('./freeze-watchdog-worker.cjs') as { MAX_APPEND_CHARS: number }
+    expect(C.MAX_LINE_CHARS).toBe(W.MAX_APPEND_CHARS)
   })
 
   it('the cap is per hour: after a take, a new file is a row of its own again', () => {

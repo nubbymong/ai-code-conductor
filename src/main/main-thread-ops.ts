@@ -98,6 +98,10 @@ export const HANG_LABEL = Object.freeze({
   stuck: 4,
   /** Written by the worker: 1 while the log folder's drive does not answer. */
   logStuck: 5,
+  /** Written by the worker: how many drives answer, but have a job in flight
+   *  for LATE_MS or more (a drive that may be stopping: the quit guard counts
+   *  them with the stuck ones). */
+  late: 17,
   /** The sync file call in flight: its index in the timed list, plus one (0: none). */
   call: 6,
   callFileLen: 7,
@@ -206,6 +210,12 @@ export function userWaitedDuring(fromMs: number, toMs: number, nowMs: number = D
 /** Drives not answering now, as the worker counts them (0 without a label). */
 export function hangStuckDrives(): number {
   return hl ? Atomics.load(hl.i32, HANG_LABEL.stuck) : 0
+}
+
+/** Drives that answer but have held a job a quarter second or more, as the
+ *  worker counts them (0 without a label). */
+export function hangLateDrives(): number {
+  return hl ? Atomics.load(hl.i32, HANG_LABEL.late) : 0
 }
 
 /** Whether the log folder's drive does not answer now, as the worker sees it. */

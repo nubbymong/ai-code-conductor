@@ -56,6 +56,11 @@ describe('the layout', () => {
     expect(L.units).toBe(L.opsAt + L.opSlots * L.opStride)
     expect(L.opDriveLen).toBe(L.opLen + L.opSlots)
     expect(L.opDriveLen + L.opSlots).toBeLessThanOrEqual(L.ints)
+    // The late count has a slot of its own, after the operations' slots.
+    expect(L.late).toBeGreaterThanOrEqual(L.opDriveLen + L.opSlots)
+    expect(L.late).toBeLessThan(L.ints)
+    const slots = [L.beat, L.seq, L.depth, L.flags, L.stuck, L.logStuck, L.call, L.callFileLen, L.callDriveLen, L.late]
+    expect(new Set(slots).size).toBe(slots.length)
   })
 })
 

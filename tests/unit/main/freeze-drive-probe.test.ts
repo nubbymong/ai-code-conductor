@@ -21,8 +21,13 @@ const req = createRequire(join(SRC, 'x.js'))
 type Coordinator = { start(): void; look(): void; onMessage(m: unknown): void; stop(): void; drives(): Array<{ drive: string; ok: boolean; busy: boolean }> }
 const W = req('./freeze-watchdog-worker.cjs') as {
   createCoordinator: (deps: Record<string, unknown>) => Coordinator
+  boundLine: (obj: Record<string, unknown>) => string
   DEADLINE_MS: number
   TICK_LOOKS: number
+  LATE_MS: number
+  BOOT_MS: number
+  MAX_APPEND_CHARS: number
+  MAX_LINE_CHARS: number
 }
 const IO = req('./hang-io-worker.cjs') as { runJob: (job: unknown, fs: unknown, path: unknown, hooks: boolean) => Record<string, unknown> }
 
@@ -207,6 +212,176 @@ describe('R4: the log folder on the dead drive: the record waits in memory, then
     co.onMessage({ kind: 'append', file: '..\\..\\evil.txt', line: 'x' })
     expect(lines).toEqual(['L:\\logs\\freezes.jsonl|{"v":1,"a":1}', 'L:\\logs\\freeze-counts.jsonl|{"v":1,"b":1}'])
     co.stop()
+  })
+})
+
+/** Stand-in io workers that boot: one in `booting` is not up until its test calls up()
+ *  (the 'online' event); one in `stuck` never answers once it is up; any other
+ *  answers at once. A booting worker's first job answers when the test says. */
+interface Boot { drive: string; terminated: boolean; jobs: Job[]; up: () => void; answer: () => void }
+let boots: Boot[] = []
+function bootingMake(booting: string[], stickAfterUp: string[] = []) {
+  return (drive: string, onAnswer: (m: unknown) => void, _onGone: () => void, onOnline: () => void) => {
+    let booted = !booting.includes(drive)
+    const b: Boot = {
+      drive, terminated: false, jobs: [],
+      up: () => { booted = true; onOnline() },
+      answer: () => { for (const j of b.jobs.splice(0)) { if (j.op === 'append') written.push(JSON.parse(String(j.line))); onAnswer({ id: j.id, ok: true }) } },
+    }
+    boots.push(b)
+    return {
+      booting: booting.includes(drive),
+      send: (job: Job) => { b.jobs.push(job); if (booted && !stickAfterUp.includes(drive)) b.answer() },
+      terminate: () => { b.terminated = true },
+    }
+  }
+}
+const bootOf = (drive: string) => boots.filter((b) => b.drive === drive)
+
+describe('R7: a drive is judged by its own time, not by its worker\'s boot or by a late look', () => {
+  beforeEach(() => { boots = [] })
+
+  it('a worker whose thread is still starting is no stuck drive, main held or not; once up and answering, no line at all', () => {
+    const co = coordinator({ makeIo: bootingMake(['F:']) })
+    co.start()
+    const f = bootOf('F:')[0]
+    // 1.5 s of boot (longer than the 1 s deadline), main held for it.
+    looks(co, 1_500, true)
+    expect(written.filter((l) => l.kind === 'drive')).toEqual([])
+    expect(Atomics.load(i32, ops.HANG_LABEL.stuck)).toBe(0)
+    expect(Atomics.load(i32, ops.HANG_LABEL.late)).toBe(0)
+    // The thread comes up, and the drive answers 100 ms on.
+    f.up()
+    t += 100
+    f.answer()
+    looks(co, 3_000, true)
+    expect(written.filter((l) => l.kind === 'drive')).toEqual([])
+    const hang = written.filter((l) => l.kind === 'hang')
+    expect(hang.length).toBeGreaterThanOrEqual(1)
+    expect((hang[0].drives as Array<{ drive: string; ok: boolean }>).find((d) => d.drive === 'F:')).toMatchObject({ ok: true })
+    co.stop()
+  })
+
+  it('a worker that is up and does not answer is a stuck drive one second after it came up, not after it was asked', () => {
+    const co = coordinator({ makeIo: bootingMake(['F:'], ['F:']) })
+    co.start()
+    const f = bootOf('F:')[0]
+    looks(co, 1_500)
+    expect(written.filter((l) => l.kind === 'drive')).toEqual([])
+    const upAt = t
+    f.up()
+    looks(co, 750)
+    expect(written.filter((l) => l.kind === 'drive')).toEqual([])
+    looks(co, 500)
+    expect(written.filter((l) => l.kind === 'drive')).toEqual([{ v: 2, kind: 'drive', at: new Date(upAt).toISOString(), atMs: upAt, drive: 'F:', ok: false, mainHeld: false, app: '2.1.3' }])
+    expect(Atomics.load(i32, ops.HANG_LABEL.stuck)).toBe(1)
+    co.stop()
+  })
+
+  it('a thread that is not up in BOOT_MS is thrown away and its job sent to a new one; nothing is said of the drive', () => {
+    const co = coordinator({ makeIo: bootingMake(['F:']) })
+    co.start()
+    looks(co, W.BOOT_MS - 250)
+    expect(bootOf('F:')).toHaveLength(1)
+    looks(co, 500)
+    expect(bootOf('F:')[0].terminated).toBe(true)
+    expect(bootOf('F:')).toHaveLength(2)
+    expect(bootOf('F:')[1].jobs.map((j) => j.op)).toEqual(['stat'])
+    expect(written.filter((l) => l.kind === 'drive')).toEqual([])
+    expect(Atomics.load(i32, ops.HANG_LABEL.stuck)).toBe(0)
+    co.stop()
+  })
+
+  it('a look that comes a second or more after the one before cannot judge a drive: its deadlines start again', () => {
+    stuck.add('F:')
+    const co = coordinator()
+    co.start()
+    t += 1_500
+    Atomics.add(i32, ops.HANG_LABEL.beat, 1)
+    co.look()
+    expect(written.filter((l) => l.kind === 'drive')).toEqual([])
+    looks(co, W.DEADLINE_MS)
+    expect(written.filter((l) => l.kind === 'drive').map((l) => [l.drive, l.ok])).toEqual([['F:', false]])
+    co.stop()
+  })
+})
+
+describe('R8: a drive that is only now stopping is counted for the quit', () => {
+  it('a job held a quarter second, not yet a second: late, not stuck; then stuck, no longer late', () => {
+    stuck.add('F:')
+    const co = coordinator()
+    co.start()
+    looks(co, W.LATE_MS - 250)
+    expect(Atomics.load(i32, ops.HANG_LABEL.late)).toBe(0)
+    looks(co, 500)
+    expect(Atomics.load(i32, ops.HANG_LABEL.late)).toBe(1)
+    expect(Atomics.load(i32, ops.HANG_LABEL.stuck)).toBe(0)
+    expect(Atomics.load(i32, ops.HANG_LABEL.logStuck)).toBe(0)
+    looks(co, 750)
+    expect(Atomics.load(i32, ops.HANG_LABEL.stuck)).toBe(1)
+    expect(Atomics.load(i32, ops.HANG_LABEL.late)).toBe(0)
+    co.stop()
+  })
+
+  it('the log folder\'s drive late counts as a stuck log drive (a line to app.log would hold the end too); answered, it is not', () => {
+    stuck.add('L:')
+    const co = coordinator()
+    co.start()
+    const first = ioOf('L:')[0]
+    looks(co, 500)
+    expect(Atomics.load(i32, ops.HANG_LABEL.logStuck)).toBe(1)
+    expect(Atomics.load(i32, ops.HANG_LABEL.late)).toBe(1)
+    stuck.delete('L:')
+    first.answer(first.jobs[0])
+    looks(co, 250)
+    expect(Atomics.load(i32, ops.HANG_LABEL.logStuck)).toBe(0)
+    expect(Atomics.load(i32, ops.HANG_LABEL.late)).toBe(0)
+    co.stop()
+  })
+})
+
+describe('a line is written whole or not at all', () => {
+  it('a line from main of MAX_APPEND_CHARS goes through as it was; one character more is not written, and app.log says so', () => {
+    const lines: string[] = []
+    const co = coordinator({
+      makeIo: (_d: string, onAnswer: (m: unknown) => void) => ({
+        send: (job: Job) => { if (job.op === 'append') lines.push(String(job.line)); onAnswer({ id: job.id, ok: true }) },
+        terminate: () => {},
+      }),
+    })
+    co.start()
+    const pad = W.MAX_APPEND_CHARS - JSON.stringify({ v: 1, pad: '' }).length
+    const whole = JSON.stringify({ v: 1, pad: 'x'.repeat(pad) })
+    expect(whole.length).toBe(W.MAX_APPEND_CHARS)
+    co.onMessage({ kind: 'append', file: 'freeze-counts.jsonl', line: whole })
+    expect(lines).toEqual([whole])
+    co.onMessage({ kind: 'append', file: 'freeze-counts.jsonl', line: `${whole} ` })
+    expect(lines).toHaveLength(1)
+    expect(posted).toContainEqual({ kind: 'said', text: `[freeze] a line for freeze-counts.jsonl of ${W.MAX_APPEND_CHARS + 1} characters is over ${W.MAX_APPEND_CHARS}: not written` })
+    co.stop()
+  })
+
+  it('the worker\'s own lines are at most MAX_LINE_CHARS, and still JSON that says what it is', () => {
+    expect(W.MAX_LINE_CHARS).toBe(2048)
+    const ops4 = Array.from({ length: 4 }, (_, i) => `${i}${'o'.repeat(95)}`)
+    const big = {
+      v: 2, kind: 'hang', at: '2026-12-13T01:54:00.000Z', atMs: 1, n: 1, ms: 2_030, call: 'readFileSync', file: 'f'.repeat(80), drive: 'F:',
+      ops: ops4,
+      drives: Array.from({ length: 8 }, (_, i) => ({ drive: `\\\\server${i}\\share${'s'.repeat(20)}`, ok: i % 2 === 0, sinceMs: 1_797_000_000_000, askedMsAgo: 4_000 })),
+      stack: { blockedMs: 2_000, frames: Array.from({ length: 8 }, (_, i) => `frame${i} ${'z'.repeat(150)}`) },
+      saidAtMs: 2, app: '2.1.3', pid: 7,
+    }
+    expect(JSON.stringify(big).length).toBeGreaterThan(W.MAX_LINE_CHARS)
+    const out = W.boundLine(big)
+    expect(out.length).toBeLessThanOrEqual(W.MAX_LINE_CHARS)
+    expect(JSON.parse(out)).toMatchObject({ v: 2, kind: 'hang', at: '2026-12-13T01:54:00.000Z', n: 1, call: 'readFileSync', app: '2.1.3' })
+    // Small lines pass untouched.
+    const small = { v: 2, kind: 'drive', at: 'x', atMs: 1, drive: 'F:', ok: false, mainHeld: false, app: '2.1.3' }
+    expect(W.boundLine(small)).toBe(JSON.stringify(small))
+    // Even when no field can be shrunk, the line is a short one that still names its kind.
+    const worst = W.boundLine({ ...big, call: 'c'.repeat(5_000), ops: [], drives: [] })
+    expect(worst.length).toBeLessThanOrEqual(W.MAX_LINE_CHARS)
+    expect(JSON.parse(worst)).toMatchObject({ v: 2, kind: 'hang', at: '2026-12-13T01:54:00.000Z', atMs: 1, ms: 2_030, app: '2.1.3' })
   })
 })
 

@@ -53,6 +53,14 @@
 // capture above runs only on a beta (workerData.stack): on a stable build
 // node:inspector is not even loaded.
 //
+// A drive's one-second deadline starts when its io worker's thread is up (its
+// 'online' event), not when the job is posted to it: a thread still starting,
+// or this thread starved of the processor for a second, says nothing of the
+// drive, and a false "F: did not answer" is the misreading this record exists
+// to prevent. A job a drive has held a quarter second is counted in shared
+// memory too (late), so the quit guard also sees a drive that is only now
+// stopping.
+//
 // Not a worker (a test requires this file): nothing runs, and the helpers
 // below are exported.
 
@@ -181,6 +189,7 @@ function captureStack(session, opts, done) {
 const HANG_LABEL = Object.freeze({
   ints: 32, beat: 0, seq: 1, depth: 2, flags: 3, stuck: 4, logStuck: 5, call: 6, callFileLen: 7, callDriveLen: 8,
   opLen: 9, opDriveLen: 13, opSlots: 4, fileUnits: 80, driveUnits: 40, opUnits: 96,
+  late: 17,
   callFileAt: 0, callDriveAt: 80, opsAt: 120, opStride: 136, units: 664, quitting: 1, userWait: 2,
 })
 
@@ -191,6 +200,12 @@ const RELINE_MS = 30000
 /** A job a drive's io worker has not answered in this long: that drive does
  *  not answer. */
 const DEADLINE_MS = 1000
+/** A job a drive's io worker has held this long, answered or not yet: the
+ *  drive is counted as late (shared memory, for the quit guard). */
+const LATE_MS = 250
+/** An io worker whose thread is not up in this long is thrown away and its
+ *  job sent to a new one (no word of the drive). */
+const BOOT_MS = 10000
 /** Every this many looks (5 s): a probe of each drive and a heartbeat. */
 const TICK_LOOKS = 20
 /** Lines kept in memory while the log folder's drive does not answer. */
@@ -201,6 +216,11 @@ const MAX_DRIVES = 8
 const DRIVE_LINES_PER_HOUR = 20
 /** One line's characters at most. */
 const MAX_LINE_CHARS = 2048
+/** A line main hands in (a record, a notice, the hour's counts) at most this
+ *  long, whole: one longer is not written (a cut line is broken JSON), and
+ *  app.log says so. The counts line shrinks itself to fit (sync-call-counts.ts
+ *  MAX_LINE_CHARS equals this). */
+const MAX_APPEND_CHARS = 16384
 /** The file names a line from main may go to (in the log folder). */
 const LOG_FILES = new Set(['freezes.jsonl', 'freeze-counts.jsonl'])
 const FREEZES_FILE = 'freezes.jsonl'
@@ -344,7 +364,6 @@ function createCoordinator(deps) {
   let windowSince = null
   let failed = new Set()
   let stallLabel = null
-  let ready = false
   let stopped = false
   let driveLineTimes = []
   let lastJumpCheck = now()
@@ -352,31 +371,43 @@ function createCoordinator(deps) {
   function addDrive(name, folder) {
     if (!name || drives.has(name) || drives.size >= MAX_DRIVES) return drives.get(name) || null
     const t = now()
-    const d = { name, folder, io: null, busy: null, missed: false, ok: true, since: t, askedAt: 0, downAt: 0, queue: [], probeN: 0, test: false }
+    const d = { name, folder, io: null, booting: false, late: false, busy: null, missed: false, ok: true, since: t, askedAt: 0, downAt: 0, queue: [], probeN: 0, test: false }
     drives.set(name, d)
     return d
   }
 
   const stuckCount = () => { let n = 0; for (const d of drives.values()) if (!d.ok) n++; return n }
+  /** The drives' states in shared memory (the quit guard reads them): how
+   *  many do not answer, how many answer but have held a job LATE_MS or more,
+   *  and whether the log folder's drive is either (a line to app.log would
+   *  then hold the process's end too). */
   function storeStuck() {
+    let late = 0
+    for (const d of drives.values()) if (d.ok && d.late) late++
     Atomics.store(i32, L.stuck, stuckCount())
+    Atomics.store(i32, L.late, late)
     const ld = drives.get(deps.logDrive)
-    Atomics.store(i32, L.logStuck, ld && !ld.ok ? 1 : 0)
+    Atomics.store(i32, L.logStuck, ld && (!ld.ok || ld.late) ? 1 : 0)
   }
 
   function pump(d) {
     if (stopped || d.busy || d.queue.length === 0) return
     if (!d.io) {
+      let made = null
       try {
-        const made = deps.makeIo(d.name, (m) => answered(d, made, m), () => gone(d, made))
+        made = deps.makeIo(d.name, (m) => answered(d, made, m), () => gone(d, made), () => online(d, made))
         d.io = made
+        // A real io worker is booting until its 'online' event; a stand-in
+        // that says nothing of it is up at once.
+        d.booting = !!made && made.booting === true
       } catch {
         return
       }
     }
     const job = d.queue.shift()
     job.id = ++jobSeq
-    d.busy = { job, sentAt: now() }
+    const at = now()
+    d.busy = { job, sentAt: at, bootAt: at }
     const wire = { id: job.id, op: job.op }
     if (job.op === 'append') {
       wire.file = job.file
@@ -427,7 +458,26 @@ function createCoordinator(deps) {
       changed(d, true, t)
     }
     if (job.op === 'take' && m.value && typeof m.value === 'object') post({ kind: 'previous', heartbeat: m.value })
-    if (!ready && d.name === deps.logDrive) { ready = true; post({ kind: 'ready' }) }
+    pump(d)
+  }
+
+  /** Its thread is up: the job's deadline starts now. */
+  function online(d, io) {
+    if (!io || d.io !== io) return
+    d.booting = false
+    if (d.busy) d.busy.sentAt = now()
+  }
+
+  /** A worker whose thread did not come up in BOOT_MS: thrown away, its job
+   *  sent to a new one. Nothing is said of the drive. */
+  function restartIo(d) {
+    const io = d.io
+    const b = d.busy
+    d.io = null
+    d.booting = false
+    d.busy = null
+    if (io) { try { io.terminate() } catch { /* gone */ } }
+    if (b) d.queue.unshift(b.job)
     pump(d)
   }
 
@@ -537,8 +587,10 @@ function createCoordinator(deps) {
     const beat = Atomics.load(i32, L.beat)
     const flags = Atomics.load(i32, L.flags)
     if (beat !== lastBeatSeen) { lastBeatSeen = beat; beatAt = t }
-    // This thread was not run (the PC slept): every deadline starts again.
-    if (t - lastJumpCheck >= JUMP_MS) for (const d of drives.values()) if (d.busy) d.busy.sentAt = t
+    // This thread was not run for a second or more (starved of the processor,
+    // or the PC slept): it cannot judge a drive by its own late clock, so
+    // every deadline starts again.
+    if (t - lastJumpCheck >= DEADLINE_MS) for (const d of drives.values()) if (d.busy) d.busy.sentAt = t
     lastJumpCheck = t
     // The stack capture (betas), as before; never while main waits on the user.
     if (deps.capture) {
@@ -577,11 +629,22 @@ function createCoordinator(deps) {
       if (h.line.n === 1) probeAll()
     }
     for (const d of drives.values()) {
-      if (d.busy && !d.missed && t - d.busy.sentAt >= DEADLINE_MS) {
+      d.late = false
+      const b = d.busy
+      if (!b || d.missed) continue
+      if (d.booting) {
+        // Its thread is not up yet: a boot is no answer, and no sign of a stuck drive.
+        if (t - b.bootAt >= BOOT_MS) restartIo(d)
+        continue
+      }
+      if (t - b.sentAt >= DEADLINE_MS) {
         d.missed = true
-        changed(d, false, d.busy.sentAt)
+        changed(d, false, b.sentAt)
+      } else if (t - b.sentAt >= LATE_MS) {
+        d.late = true
       }
     }
+    storeStuck()
     looks++
     if (looks % TICK_LOOKS === 0) { probeAll(); heartbeat() }
   }
@@ -591,7 +654,12 @@ function createCoordinator(deps) {
     if (m === 'quit') { heartbeat(); return }
     if (!m || typeof m !== 'object') return
     if (m.kind === 'append' && LOG_FILES.has(m.file) && typeof m.line === 'string') {
-      enqueue(drives.get(deps.logDrive), { op: 'append', file: logFile(m.file), text: m.line.slice(0, 16384) })
+      if (m.line.length > MAX_APPEND_CHARS) {
+        // Whole or not at all: a cut line is broken JSON in the file.
+        post({ kind: 'said', text: `[freeze] a line for ${m.file} of ${m.line.length} characters is over ${MAX_APPEND_CHARS}: not written` })
+        return
+      }
+      enqueue(drives.get(deps.logDrive), { op: 'append', file: logFile(m.file), text: m.line })
       return
     }
     if (m.kind === 'window') {
@@ -659,14 +727,15 @@ function run(data, port) {
     platform: data.platform,
     testHooks: data.testHooks === true,
     capture,
-    makeIo: (name, onAnswer, onGone) => {
+    makeIo: (name, onAnswer, onGone, onOnline) => {
       const w = new Worker(String(data.io), { eval: true, workerData: { cccHangIo: true, testHooks: data.testHooks === true }, env: {} })
       w.unref()
       ios.set(name, w)
+      w.on('online', () => onOnline())
       w.on('message', onAnswer)
       w.on('error', () => onGone())
       w.on('exit', () => { if (ios.get(name) === w) ios.delete(name); onGone() })
-      return { send: (job) => w.postMessage(job), terminate: () => { if (ios.get(name) === w) ios.delete(name); void w.terminate() } }
+      return { send: (job) => w.postMessage(job), terminate: () => { if (ios.get(name) === w) ios.delete(name); void w.terminate() }, booting: true }
     },
   })
   const tick = setInterval(() => co.look(), LOOK_MS)
@@ -699,4 +768,5 @@ if (!wt.isMainThread && wt.workerData && wt.workerData.cccFreezeWatchdog === tru
 module.exports = {
   watchStep, freshLook, captureStack, frameText, hangStep, freshHang, readHangLabel, createCoordinator, boundLine, run,
   HANG_LABEL, STALL_MS, MAX_PER_HOUR, PAUSE_WAIT_MS, JUMP_MS, QUIT_HANG_MS, RELINE_MS, DEADLINE_MS, TICK_LOOKS, LOOK_MS, MAX_HELD, MAX_DRIVES, MAX_LINE_CHARS,
+  LATE_MS, BOOT_MS, MAX_APPEND_CHARS,
 }

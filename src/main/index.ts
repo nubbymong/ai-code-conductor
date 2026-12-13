@@ -129,9 +129,9 @@ import { startEffortTracker } from './effort-tracker'
 import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
-import { startFreezeWatchdog, stopFreezeWatchdog, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest } from './freeze-watchdog'
+import { startFreezeWatchdog, stopFreezeWatchdog, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
 import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
-import { holdMainThreadForTest } from './main-thread-timing'
+import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
 import { instanceRecordPath } from './session-helper/install'
 import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep } from './freeze-record'
 import { readPoolWatch } from './poolwatch-read'
@@ -1353,7 +1353,9 @@ if (!gotTheLock) {
       const heartbeatPath = (() => {
         try { return instanceRecordPath(HEARTBEAT_FILE, { isPackaged: app.isPackaged, userData: () => app.getPath('userData') }) } catch { return null }
       })()
-      const e2eHooks = process.env.CCC_E2E_WATCHDOG === '1' && !!process.env.CCC_E2E_DATA_DIR && !app.isPackaged
+      const e2eHooks = e2eHooksOn(process.env, app.isPackaged)
+      // The error box's wrap (main-thread-timing-install.ts) took, or one line says it did not.
+      reportUserWaitFlag((m) => logInfo(m))
       startFreezeWatchdog({
         version: app.getVersion(),
         logDir: getLogDir(),

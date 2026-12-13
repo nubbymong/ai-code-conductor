@@ -39,14 +39,15 @@
 // worker is not ended (it is unref'd), so a slow teardown is watched too. A
 // worker held in a file call on a drive that does not answer cannot be
 // interrupted, and the process waits for its threads at its end: so at the
-// app's 'quit' event, with a drive not answering, the app ends its own
-// process at once (quitGuard).
+// app's 'quit' event, with a drive not answering (or one that has held a job
+// a quarter second or more: it may be stopping this moment), the app ends its
+// own process at once (quitGuard).
 import { Worker } from 'node:worker_threads'
 import * as path from 'node:path'
 import workerSource from './freeze-watchdog-worker.cjs?raw'
 import ioSource from './hang-io-worker.cjs?raw'
 import { logInfo } from './debug-logger'
-import { attachHangLabel, driveOf, HANG_LABEL, HANG_LABEL_BYTES, hangLogDriveStuck, hangStuckDrives, setQuittingFlag } from './main-thread-ops'
+import { attachHangLabel, driveOf, HANG_LABEL, HANG_LABEL_BYTES, hangLateDrives, hangLogDriveStuck, hangStuckDrives, setQuittingFlag } from './main-thread-ops'
 import { FS_SYNC } from './main-thread-timing'
 import { noticeOf } from './hang-notice'
 import { COUNTS_FILE, setSyncCountsOn, takeSyncCountsLine } from './sync-call-counts'
@@ -331,27 +332,40 @@ export function lastHang(): HangNotice | null {
   return hang
 }
 
-/** What the watchdog's worker is: 'on', or why it is off. */
-export function hangWatchState(): 'on' | { off: string } {
-  if (worker) return 'on'
-  return typeof state === 'object' && 'off' in state ? state : { off: 'not started' }
-}
-
 /** How many drives do not answer now (the worker counts them in shared memory). */
 export function stuckDrives(): number {
   return shared ? hangStuckDrives() : 0
 }
 
-/** At the app's 'quit' event: with a drive not answering, a worker held in a
- *  file call on it would hold the process's end, so the app ends its own
- *  process at once, after one line (when the log folder's drive answers).
- *  True when it did. */
-export function quitGuard(deps: { exit?: () => void; log?: (m: string) => void; stuck?: () => number; logStuck?: () => boolean } = {}): boolean {
+/** How many drives answer but have held a job a quarter second or more now
+ *  (a drive that may be stopping at this moment). */
+export function lateDrives(): number {
+  return shared ? hangLateDrives() : 0
+}
+
+/** The test hooks of the e2e gate (a hold of the main thread, the worker's
+ *  state, a stuck drive) exist only with all three: CCC_E2E_WATCHDOG exactly
+ *  '1', an e2e data folder (CCC_E2E_DATA_DIR), and an app that is not
+ *  packaged. index.ts asks this and nothing else; a packaged app never has
+ *  them whatever its environment says. */
+export function e2eHooksOn(env: Record<string, string | undefined>, isPackaged: boolean): boolean {
+  return env.CCC_E2E_WATCHDOG === '1' && !!env.CCC_E2E_DATA_DIR && !isPackaged
+}
+
+/** At the app's 'quit' event: with a drive not answering, or one that has
+ *  held a job a quarter second or more (it may be stopping this moment), a
+ *  worker held in a file call on it would hold the process's end, so the app
+ *  ends its own process at once, after one line (when the log folder's drive
+ *  answers at once). True when it did. */
+export function quitGuard(deps: { exit?: () => void; log?: (m: string) => void; stuck?: () => number; late?: () => number; logStuck?: () => boolean } = {}): boolean {
   const stuck = (deps.stuck ?? stuckDrives)()
-  if (stuck <= 0) return false
+  const late = (deps.late ?? lateDrives)()
+  if (stuck + late <= 0) return false
   const logStuck = (deps.logStuck ?? (() => hangLogDriveStuck()))()
   if (!logStuck) {
-    try { (deps.log ?? log)(`[freeze] ${stuck === 1 ? 'a drive does' : `${stuck} drives do`} not answer at the quit: the app ends its own process`) } catch { /* the line never stops the end */ }
+    const n = stuck + late
+    const what = stuck > 0 ? `${n === 1 ? 'a drive does' : `${n} drives do`} not answer` : `${n === 1 ? 'a drive is' : `${n} drives are`} slow to answer`
+    try { (deps.log ?? log)(`[freeze] ${what} at the quit: the app ends its own process`) } catch { /* the line never stops the end */ }
   }
   const exit = deps.exit ?? (() => { process.kill(process.pid, process.platform === 'win32' ? undefined : 'SIGKILL') })
   exit()
