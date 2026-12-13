@@ -1,0 +1,196 @@
+/**
+ * THE ENDER (2.1.3-beta.38, the upgrade migration): ends a session an older
+ * build left running under tmux on a machine, from the update flow's
+ * machines page (its End), without the old session code. beta.39 deletes
+ * that code; these builders are frozen copies of it (providers/claude/
+ * ssh-shim.ts: buildRemoteTmuxKillCommand, buildRemoteSessionCleanupCommand,
+ * buildWindowsRemoteSessionCleanupCommand, buildContainerKillCommand; and
+ * ssh-tmux.ts safeSid), held equal to it while both exist by
+ * tests/unit/upgrade/end-left-tmux-parity.test.ts, which also pins their
+ * text so the copies stand alone once the old code is gone.
+ *
+ * Its rules:
+ * - The session id reaches a command only as safeSid's output
+ *   (`[A-Za-z0-9_-]`), inside an exact tmux target (`=ccc-<sid>`).
+ * - The entry's recorded destination must be the one its saved config
+ *   reaches now (shared/detached-destination.ts, by move-plan's
+ *   leftDestinationAgrees), or nothing runs: ending through a config that
+ *   was pointed elsewhere would reach another destination.
+ * - It runs over the session helper path's own ssh runner, with Add's sign-in:
+ *   a key, or the saved password through the app's askpass (never typed,
+ *   never on a command line), as one exec.
+ * - A container's sudo is tried with `sudo -n` only: no sudo password is
+ *   read. Where sudo needs one, the outcome is `needsSudo` with the command
+ *   to run there (a gap the page names).
+ * - A Windows machine gets the Windows clean-up only (no tmux there).
+ *
+ * Main only; nothing here reads a file or a credential.
+ */
+import { CONTAINER_NAME_RE, ENTRY_NONCE_RE, containerSessionStopScript, manualContainerStopCommand } from '../../shared/container-command'
+import { quoteArgForShell } from '../../shared/shell-quote'
+import type { SshRuntime } from '../../shared/types'
+import type { OldConfig, OldLeftRunning } from '../../shared/upgrade/old-data'
+import { EXEC_TIMEOUT_MS, execArgv, keyFileOf, sshFailure, type SshRunner, type SshTarget } from '../remote-helper/ssh-exec'
+import { leftDestinationAgrees } from './move-plan'
+
+// ── The frozen builders (copies of the old session code's) ─────────────────
+
+/** ssh-tmux.ts safeSid: the id as the old code named its tmux session and files. */
+export function safeSid(sessionId: string): string {
+  return sessionId.replace(/[^a-zA-Z0-9_-]/g, '_')
+}
+
+function sessionFileList(sessionId: string): string {
+  const sid = safeSid(sessionId)
+  return [
+    `~/.claude/settings-${sid}.json`,
+    `~/.claude/mcp-${sid}.json`,
+    `~/.claude/ccc-status-${sid}.url`,
+    `~/.claude/ccc-attn-${sid}.key`,
+    `~/.claude/ccc-attn-${sid}.up`,
+  ].join(' ')
+}
+
+/** ssh-shim.ts buildRemoteSessionCleanupCommand: the session's files on a POSIX host. */
+export function sessionCleanupCommand(sessionId: string): string {
+  return `rm -f ${sessionFileList(sessionId)}\n`
+}
+
+/** ssh-shim.ts buildWindowsRemoteSessionCleanupCommand: the session's files on a Windows host. */
+export function windowsCleanupCommand(sessionId: string): string {
+  const sid = safeSid(sessionId)
+  const program = [
+    `const fs=require('fs'),path=require('path'),os=require('os')`,
+    `const claudeDir=path.join(os.homedir(),'.claude')`,
+    `for(const name of ['settings-${sid}.json','mcp-${sid}.json','ccc-status-${sid}.url']){try{fs.rmSync(path.join(claudeDir,name),{force:true})}catch{}}`,
+  ].join(';')
+  const b64 = Buffer.from(program, 'utf-8').toString('base64')
+  return `powershell -NoProfile -NonInteractive -Command "[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))|node"`
+}
+
+/** ssh-shim.ts buildRemoteTmuxKillCommand: the tmux session, through each tmux location, then its files. */
+export function tmuxKillCommand(sessionId: string): string {
+  const target = quoteArgForShell(`=ccc-${safeSid(sessionId)}`, false)
+  const tmuxBins = ['tmux', '/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux', '"$HOME/.claude/bin/tmux"']
+  const kills = tmuxBins.map((b) => `${b} kill-session -t ${target} 2>/dev/null`).join('; ')
+  return [kills, `rm -f ${sessionFileList(sessionId)} 2>/dev/null`, 'true'].join('; ')
+}
+
+/** ssh-shim.ts END_SUDO_SENTINEL_PREFIX. */
+export const END_SUDO_SENTINEL_PREFIX = 'CCC_END_SUDO_NEEDED'
+
+/**
+ * ssh-shim.ts buildContainerKillCommand, its no-sudo-password form only (this
+ * ender reads no sudo password): the session's process inside its container,
+ * `sudo -n` where the container needs sudo, and the sentinel that says sudo
+ * wanted a password.
+ */
+export function containerKillCommand(sessionId: string, runtime: SshRuntime | undefined, opts?: { sudoProbeNonce?: string }): string {
+  if (!runtime || runtime.type !== 'container') return ''
+  const name = typeof runtime.container === 'string' ? runtime.container.trim() : ''
+  if (!CONTAINER_NAME_RE.test(name)) return ''
+  const engine = runtime.engine === 'podman' ? 'podman' : 'docker'
+  const inner = containerSessionStopScript(sessionId)
+  const sudo = runtime.sudo ? 'sudo -n ' : ''
+  const kill = `${sudo}${engine} exec ${name} sh -c '${inner}' 2>/dev/null`
+  const nonce = opts?.sudoProbeNonce
+  if (runtime.sudo && typeof nonce === 'string' && ENTRY_NONCE_RE.test(nonce)) {
+    return `sh -c 'sudo -n ${engine} --version >/dev/null 2>&1' || printf '\\n%s_%s\\n' ${END_SUDO_SENTINEL_PREFIX} ${nonce}; ${kill}; true`
+  }
+  return `${kill}; true`
+}
+
+/** Whether an End's output carries its own sudo sentinel (ssh-shim.ts parseEndSudoSentinel, escapes left in). */
+export function endSudoSentinelIn(output: string, nonce: string): boolean {
+  if (!ENTRY_NONCE_RE.test(nonce)) return false
+  return new RegExp(`(?<![A-Za-z0-9_])${END_SUDO_SENTINEL_PREFIX}_${nonce}(?![A-Za-z0-9_])`).test(output)
+}
+
+// ── The End ────────────────────────────────────────────────────────────────
+
+export type EndOutcome =
+  | { kind: 'ended' }
+  /** The machine was not reached, or the exec failed: its reason as data. */
+  | { kind: 'notReached'; why: string }
+  /** Sudo inside the container needs a password: the command to run there. */
+  | { kind: 'needsSudo'; command: string }
+  /** The config no longer reaches where the session was left: nothing ran. */
+  | { kind: 'moved' }
+
+/** The container a config runs its sessions in, as the old End read it (the runtime, else 2.1.2's docker line). */
+export function runtimeOfConfig(config: OldConfig): SshRuntime | undefined {
+  const c = config.ssh?.container
+  if (!c) return undefined
+  return { type: 'container', engine: c.engine, container: c.name, mode: c.mode, sudo: c.sudo, shell: c.shell, ...(c.dir !== null ? { containerDir: c.dir } : {}) }
+}
+
+/** The command the End runs, and its sudo nonce (container with sudo only). */
+export function endCommandOf(sessionId: string, config: OldConfig, windows: boolean, nonce: string): { command: string; nonce: string | null } {
+  if (windows) return { command: windowsCleanupCommand(sessionId), nonce: null }
+  const runtime = runtimeOfConfig(config)
+  const probing = runtime?.sudo === true && ENTRY_NONCE_RE.test(nonce)
+  const container = containerKillCommand(sessionId, runtime, probing ? { sudoProbeNonce: nonce } : undefined)
+  return { command: container ? `${container}; ${tmuxKillCommand(sessionId)}` : tmuxKillCommand(sessionId), nonce: container && probing ? nonce : null }
+}
+
+export interface EndDeps {
+  runner: SshRunner
+  /** A new lower-case hex nonce for the sudo probe. */
+  nonce: () => string
+  timeoutMs?: number
+}
+
+/** Ends `left` through `config` (its saved config), on a Windows machine when `windows`. */
+export async function endLeftTmux(deps: EndDeps, left: OldLeftRunning, config: OldConfig, windows: boolean): Promise<EndOutcome> {
+  if (!left.old || !config.ssh || !leftDestinationAgrees(left, config)) return { kind: 'moved' }
+  const target: SshTarget = { host: config.ssh.host, port: config.ssh.port, user: config.ssh.user }
+  const { command, nonce } = endCommandOf(left.sessionId, config, windows, deps.nonce())
+  const { runner } = deps
+  let args: string[]
+  let lease: Awaited<ReturnType<NonNullable<SshRunner['signIn']>['lease']>> = null
+  try {
+    const version = await runner.version()
+    const keyFile = keyFileOf(runner, target)
+    execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
+    lease = runner.signIn ? await runner.signIn.lease(target, version, config.ssh.password ? { ownPassword: true } : {}) : null
+    const signIn = lease && !('keyOnly' in lease) ? lease : null
+    args = execArgv(target, { version, password: signIn !== null, acceptNew: signIn?.acceptNew === true, userOnly: signIn?.userOnly === true, noPassword: signIn?.noPassword === true, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
+  } catch (err) {
+    return { kind: 'notReached', why: (err as Error).message }
+  }
+  const signIn = lease && !('keyOnly' in lease) ? lease : null
+  return new Promise<EndOutcome>((resolve) => {
+    let out = ''
+    let err = ''
+    let timedOut = false
+    let settled = false
+    const finish = (code: number | null, notStarted?: string) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      const note = signIn ? signIn.end({ code: code ?? 255, stderr: err }) : null
+      const failure = notStarted ?? sshFailure({ code, stderr: err, timedOut, ...(note ? { signInNote: note } : {}) })
+      if (nonce !== null && endSudoSentinelIn(out, nonce)) {
+        const c = config.ssh!.container!
+        resolve({ kind: 'needsSudo', command: manualContainerStopCommand(left.sessionId, c.engine, c.name) ?? '' })
+        return
+      }
+      if (failure || code !== 0) { resolve({ kind: 'notReached', why: failure ?? `the end exited ${code}` }); return }
+      resolve({ kind: 'ended' })
+    }
+    let child: ReturnType<SshRunner['spawn']>
+    try {
+      child = runner.spawn(runner.sshPath(), args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: { ...runner.env(), ...(signIn?.env ?? {}) } })
+    } catch (e) {
+      settled = true
+      resolve({ kind: 'notReached', why: (e as Error).message })
+      return
+    }
+    const timer = setTimeout(() => { timedOut = true; try { child.kill() } catch { /* gone */ } }, deps.timeoutMs ?? EXEC_TIMEOUT_MS)
+    child.stdout?.on('data', (b: Buffer) => { if (out.length < 65536) out += b.toString('utf8') })
+    child.stderr?.on('data', (b: Buffer) => { if (err.length < 65536) err += b.toString('utf8') })
+    child.on('error', (e: Error) => finish(255, e.message))
+    child.on('close', (code: number | null) => finish(code))
+    try { child.stdin?.end() } catch { /* gone */ }
+  })
+}
