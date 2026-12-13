@@ -278,7 +278,7 @@ describe('on the screens C6\'s reading recorded from Codex 0.157.1', () => {
 })
 
 describe('CODEX177: a stale cell after an emoji in the sentence after the placeholder', () => {
-  it.fails('is left out before the placeholder is cut, so the sentence reads as typed', () => {
+  it('is left out before the placeholder is cut, so the sentence reads as typed', () => {
     const party = String.fromCodePoint(0x1f389)
     const drawn = `${P} [Image #1]  ${party}x see this`
     const at = drawn.indexOf(party) + party.length

@@ -22,7 +22,10 @@
  * its offer of a newer model, the screen after the hooks review in an
  * account's first session. 2.1.3-beta.37 (CODEX177): Codex 0.174.0 and later
  * draw the composer between two rules where the terminal does not say its
- * background colour; every reader takes that pair off first (shownRows).
+ * background colour; every reader takes that pair off first (shownRows). And
+ * the cell after an emoji that xterm.js draws one cell wide, which Codex
+ * never writes, is marked by readXtermScreen (ScreenLine.staleCells) and left
+ * out of the composer and the rows under it by every reader here.
  */
 
 /** One row of a terminal's live screen. */
@@ -40,7 +43,28 @@ export interface ScreenLine {
    *  reader does not know them. */
   width?: number
   end?: number
+  /** CODEX177 (2.1.3-beta.37): the cells Codex never wrote, each as the
+   *  [start, end) of its characters in `text` (`typed` and `inverse` hold as
+   *  many for each cell): the cell after an emoji this terminal drew one cell
+   *  wide, which Codex draws two wide (readXtermScreen). That cell keeps
+   *  whatever an earlier frame drew there. Codex's readers leave these cells
+   *  out of the composer and the rows under it (codexRowLessStaleCells);
+   *  every other reader reads the row as drawn. Absent when there is none. */
+  staleCells?: Array<[number, number]>
 }
+
+/** CODEX177: a character Codex measures two cells wide that xterm.js's default
+ *  widths (Unicode 6, the app's terminals and main's headless screens) draw
+ *  one wide: one code point of Emoji_Presentation, a regional indicator aside
+ *  (a flag's two letters fill the two cells Codex measures for it). Codex's
+ *  renderer never writes the cell after a character two cells wide
+ *  (codex-rs/tui/src/custom_terminal.rs at rust-v0.177.1, diff_buffers:
+ *  ratatui's diff skips that cell, and the draw moves the cursor past it). */
+const NARROW_DRAWN_WIDE_RE = new RegExp('^(?![\\u{1F1E6}-\\u{1F1FF}])\\p{Emoji_Presentation}$', 'u')
+/** CODEX177: a skin tone. xterm.js's default widths draw it in the cell after
+ *  its emoji, as part of the character Codex wrote there, so that cell is
+ *  not one Codex left. */
+const EMOJI_MODIFIER_RE = new RegExp('^\\p{Emoji_Modifier}', 'u')
 
 /** The subset of xterm's API a reader needs (typed loosely: the buffer's
  *  line and cell shapes, not the whole Terminal). The renderer's xterm and
@@ -55,7 +79,10 @@ export interface XtermLike {
 }
 
 /** The live screen of an xterm terminal: the `rows` rows from the top of the
- *  active screen (below any scrollback), whichever buffer is active. */
+ *  active screen (below any scrollback), whichever buffer is active.
+ *  CODEX177: with the cells Codex never wrote marked (staleCells): the cell
+ *  after an emoji drawn one cell wide (NARROW_DRAWN_WIDE_RE), unless it holds
+ *  that emoji's skin tone. */
 export function readXtermScreen(term: XtermLike): ScreenLine[] {
   const buf = term.buffer.active
   const out: ScreenLine[] = []
@@ -67,12 +94,17 @@ export function readXtermScreen(term: XtermLike): ScreenLine[] {
     let inverse = ''
     let knowsInverse = false
     let end = 0
+    const stale: Array<[number, number]> = []
+    let afterNarrowWide = false
     for (let x = 0; x < term.cols; x++) {
       const cell = line.getCell(x)
       if (!cell) break
       if (cell.getWidth() === 0) continue // the second half of a wide character
       const ch = cell.getChars() || ' '
+      const at = text.length
       text += ch
+      if (afterNarrowWide && !EMOJI_MODIFIER_RE.test(ch)) stale.push([at, text.length])
+      afterNarrowWide = !afterNarrowWide && cell.getWidth() === 1 && NARROW_DRAWN_WIDE_RE.test(ch)
       typed += cell.isDim() ? ' '.repeat(ch.length) : ch
       if (typeof cell.isInverse === 'function') {
         knowsInverse = true
@@ -82,15 +114,43 @@ export function readXtermScreen(term: XtermLike): ScreenLine[] {
       }
       if (ch.trim() !== '') end = x + Math.max(1, cell.getWidth())
     }
+    const shown = text.replace(/\s+$/, '')
+    const staleCells = stale.filter(([at]) => at < shown.length)
     out.push({
-      text: text.replace(/\s+$/, ''),
+      text: shown,
       typed: typed.replace(/\s+$/, ''),
       ...(knowsInverse ? { inverse: inverse.replace(/\s+$/, '') } : {}),
       width: term.cols,
       end,
+      ...(staleCells.length > 0 ? { staleCells } : {}),
     })
   }
   return out
+}
+
+/** CODEX177 (2.1.3-beta.37): `row` less the cells Codex never wrote
+ *  (ScreenLine.staleCells): its text, typed and inverse readings cut at the
+ *  same cells, as Codex drew the row; `row` itself when it has none. Its
+ *  width and end are the terminal's cells, kept. */
+export function codexRowLessStaleCells(row: ScreenLine): ScreenLine {
+  const cells = row.staleCells
+  if (!cells || cells.length === 0) return row
+  const cut = (s: string): string => {
+    let kept = ''
+    let from = 0
+    for (const [start, stop] of cells) {
+      kept += s.slice(from, start)
+      from = stop
+    }
+    return (kept + s.slice(from)).replace(/\s+$/, '')
+  }
+  return {
+    text: cut(row.text),
+    typed: cut(row.typed),
+    ...(typeof row.inverse === 'string' ? { inverse: cut(row.inverse) } : {}),
+    ...(row.width !== undefined ? { width: row.width } : {}),
+    ...(row.end !== undefined ? { end: row.end } : {}),
+  }
 }
 
 export type CodexComposerState = 'ready' | 'busy' | 'not-ready'
@@ -670,10 +730,14 @@ const ANY_FOOTER_NO_FOLDER_RE = footerNoFolderRe(ANY_FOOTER_RE)
  *  (WRAPPED_ROW_RE) and before any footer row. Only that pair is taken: one
  *  rule alone, an indented one (a draft's own line of rules, under the
  *  glyph's two cells), or a rule anywhere else stays a row of the screen, and
- *  is read as before. */
+ *  is read as before. The composer row and the rows under it (the part of the
+ *  screen Codex's renderer draws by changed cells) are read less the cells
+ *  Codex never wrote (codexRowLessStaleCells); a row above them (Codex writes
+ *  its history rows whole) is read as drawn. */
 function shownRows(lines: ScreenLine[]): ScreenLine[] {
-  const shown = lines.filter(nonBlank)
-  const i = composerIndex(shown)
+  const rows = lines.filter(nonBlank)
+  const i = composerIndex(rows)
+  const shown = i < 0 ? rows : rows.map((l, k) => (k < i ? l : codexRowLessStaleCells(l)))
   if (i < 1 || !COMPOSER_RULE_RE.test(shown[i - 1].text)) return shown
   for (let j = i + 1; j < shown.length; j++) {
     const row = shown[j].text
@@ -744,11 +808,12 @@ export function codexComposerState(lines: ScreenLine[] | null | undefined, model
   return screen === 'ready' ? 'ready' : screen === 'busy' ? 'busy' : 'not-ready'
 }
 
-/** What is in the composer ('' for nothing or Codex's placeholder). */
+/** What is in the composer ('' for nothing or Codex's placeholder; CODEX177:
+ *  its row less the cells Codex never wrote). */
 export function codexComposerText(lines: ScreenLine[] | null | undefined): string {
   if (!lines) return ''
   const i = composerIndex(lines)
-  return i < 0 ? '' : composerContent(lines[i])
+  return i < 0 ? '' : composerContent(codexRowLessStaleCells(lines[i]))
 }
 
 /** Whether the screen shows `command` typed at the composer with nothing in

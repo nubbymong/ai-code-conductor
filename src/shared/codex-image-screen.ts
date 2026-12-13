@@ -14,7 +14,7 @@
  * after it follows it on the same row ("[Image #1]  <sentence>"); the turn
  * then carries the picture and the placeholder, not the path.
  */
-import { readCodexScreen, codexScreenLessCountAlone, type ScreenLine } from './codex-screen'
+import { readCodexScreen, codexScreenLessCountAlone, codexRowLessStaleCells, type ScreenLine } from './codex-screen'
 
 /** Codex's placeholder for an attached image. */
 const IMAGE_PLACEHOLDER_RE = /^\[Image #(\d{1,3})\]$/
@@ -49,7 +49,9 @@ export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefine
  * - A prompt up: the screen as it is (the primitive reads it as a prompt and
  *   stops), and so with no composer drawn.
  * - The composer row starting with `placeholder`: that row without it (its
- *   text, and its typed and inverse readings, cut at the same cells). Since
+ *   text, and its typed and inverse readings, cut at the same cells; CODEX177,
+ *   2.1.3-beta.37: less the cells Codex never wrote first, as the readers
+ *   read the composer, so none is marked at a place the cut moved). Since
  *   2.1.3-beta.17 C9 (aicc_planning#420) Codex's warning count alone under
  *   the footer is left out as well, where ./codex-screen.ts's readers take it
  *   under the composer Codex shows (codexScreenLessCountAlone): with the
@@ -73,7 +75,7 @@ export function codexScreenPastPlaceholder(lines: ScreenLine[] | null | undefine
   if (kind === 'blocked' || kind === 'sandbox-setup') return lines
   const i = composerRowIndex(lines)
   if (i < 0) return lines
-  const row = lines[i]
+  const row = codexRowLessStaleCells(lines[i])
   const prefix = GLYPH_PREFIX_RE.exec(row.text)?.[0] ?? ''
   if (row.text.slice(prefix.length).startsWith(placeholder)) {
     const cut = (s: string): string => (s.length > prefix.length ? s.slice(0, prefix.length) + s.slice(prefix.length + placeholder.length) : s)

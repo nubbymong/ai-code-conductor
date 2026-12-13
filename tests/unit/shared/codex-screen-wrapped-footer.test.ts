@@ -1005,7 +1005,8 @@ describe('Codex 0.177.1: the fix run\'s captures of drafts between the rules, an
 // with the writes Codex's renderer makes (each changed cell, the cell after
 // the emoji skipped, a clear to the row's end), then read by readXtermScreen,
 // as main, the renderer and F6 read theirs. Red first: the cases marked
-// it.fails in this commit failed on 35ccde5b6.
+// it.fails in the commit before the fix, the first two cases, failed on
+// 35ccde5b6; the last two read the same before and after it.
 const ESC = String.fromCharCode(27)
 const cup = (y: number, x: number): string => `${ESC}[${y + 1};${x + 1}H`
 const EL = `${ESC}[K`
@@ -1050,7 +1051,7 @@ const stubTerm = (cells: Array<[string, number]>): XtermLike => ({
 })
 
 describe('Codex 0.177.1: the cell after an emoji, which Codex never writes (CODEX177)', () => {
-  it.fails('the door\'s two-line text with an emoji, grown onto the old top rule\'s row, reads as typed (the fix run\'s case d)', async () => {
+  it('the door\'s two-line text with an emoji, grown onto the old top rule\'s row, reads as typed (the fix run\'s case d)', async () => {
     const lines = await drawnScreen(EMPTY_FRAME_177, DOOR_FRAME)
     // As drawn, and as every other reader still reads it: the old rule's cell after the emoji.
     expect(lines[7].text).toBe(`${DOOR_HEAD}${PARTY}${String.fromCharCode(0x2500)} done`)
@@ -1064,7 +1065,7 @@ describe('Codex 0.177.1: the cell after an emoji, which Codex never writes (CODE
     expect(codexTextTyped(lines, DOOR_TEXT.replace(PARTY, `${PARTY}${String.fromCharCode(0x2500)}`), null, 'work')).toBe(false)
   })
 
-  it.fails('an emoji typed over Codex 0.172.0\'s dim placeholder keeps a dim letter of it in the cell after: read as typed', async () => {
+  it('an emoji typed over Codex 0.172.0\'s dim placeholder keeps a dim letter of it in the cell after: read as typed', async () => {
     const lines = await drawnScreen(EMPTY_FRAME_172, cup(8, 2) + PARTY + cup(8, 4) + ' hi' + EL + HINT_CLEARED)
     expect(lines[8].text).toBe(`${P} ${PARTY}s hi`)
     expect(lines[8].typed).toBe(`${P} ${PARTY}  hi`)

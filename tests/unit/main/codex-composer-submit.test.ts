@@ -1006,7 +1006,7 @@ describe('CODEX177: Codex 0.177.1\'s composer between two rules', () => {
     expect(s.writes.map((w) => w.data)).toEqual([MARKER, TAKE_BACK_KEY])
   })
 
-  it.fails('a two-line text holding an emoji, the cell after it left as the rule was, is confirmed and sent whole (the fix run\'s case d)', async () => {
+  it('a two-line text holding an emoji, the cell after it left as the rule was, is confirmed and sent whole (the fix run\'s case d)', async () => {
     const text = `p11 probe ann-door-emoji-1 party ${String.fromCodePoint(0x1f389)} done${LF}second line`
     const s = sim({ borders: true, narrowEmoji: true })
     expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
