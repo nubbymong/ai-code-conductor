@@ -155,7 +155,7 @@ readingHeldByAnotherAccount (new, pure, writes nothing). The renderer texts and 
 - MINOR: a private ticket's number was in the fragment (three places, now plain words) and in
   the bodies of commits fc385465e and 5a374110a. History is not rewritten, so the squash into
   beta needs an explicit body without those two lines. Searched the whole lane diff (added
-  lines) and every lane commit body for a planning number or a private tracker's name: only
+  lines) and every lane commit body for a private ticket's number or a private tracker's name: only
   that one number, in those three fragment lines and those two bodies, and nothing else.
 - NIT: five more current texts for a held account gave only the one cause. They now say "signed
   in a different way or as another account": the Insights roll-up Left out reason
