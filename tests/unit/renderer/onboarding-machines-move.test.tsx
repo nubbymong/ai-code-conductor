@@ -14,6 +14,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { MachinesMoveStep } from '../../../src/renderer/onboarding/MachinesMoveStep'
 import { useUpgradeMoveStore, upgradeMoveDue } from '../../../src/renderer/stores/upgradeMoveStore'
+import { useDetachedRemotesStore } from '../../../src/renderer/stores/detachedRemotesStore'
 import { initialLeft, initialRows, installAllTargets, isActionWords, isStateWords, leftWords, notReachedTargets, rowWords } from '../../../src/renderer/onboarding/machines-move'
 import { MOVE_ACTION_WORDS, MOVE_LEFT_STATES, MOVE_PAGE_WORDS, MOVE_ROW_STATES, refusedState } from '../../../src/shared/upgrade-move-words'
 import { MACHINE_REASON_CODES } from '../../../src/shared/machine-reason-words'
@@ -43,6 +44,7 @@ const api = {
   prepare: vi.fn(async (configId: string) => ASK(`tok-${configId}`)),
   add: vi.fn(async (_token: string) => ({ ok: true, message: 'Added', did: 'a'.repeat(32) })),
   answer: vi.fn(async (_req: unknown) => ({ kind: 'passed', ok: true }) as unknown),
+  save: vi.fn(async (_state: unknown) => true),
 }
 const q = (sel: string) => document.querySelector(sel) as HTMLElement | null
 const all = (sel: string) => [...document.querySelectorAll(sel)] as HTMLElement[]
@@ -60,12 +62,14 @@ function mount(plan: UpgradeMovePlan = PLAN, isLast = true) {
 
 beforeEach(() => {
   onNext = vi.fn()
-  api.prepare.mockClear(); api.add.mockClear(); api.answer.mockClear()
+  api.prepare.mockClear(); api.add.mockClear(); api.answer.mockClear(); api.save.mockClear()
+  useDetachedRemotesStore.setState({ entries: [] })
   api.prepare.mockImplementation(async (configId: string) => ASK(`tok-${configId}`))
   api.add.mockImplementation(async () => ({ ok: true, message: 'Added', did: 'a'.repeat(32) }))
   ;(window as unknown as { electronAPI: unknown }).electronAPI = {
     machines: { remote: { prepare: api.prepare, add: api.add } },
     upgradeMove: { answer: api.answer, plan: async () => PLAN },
+    session: { save: api.save },
   }
 })
 afterEach(() => {
@@ -159,6 +163,23 @@ describe('the page', () => {
     await settle()
     expect(api.add.mock.calls.map((c) => c[0])).toEqual(['tok-cfg-a'])
     expect(row('dev@win2.example:22').dataset.state).toBe('needsHelper')
+  })
+
+  it('End ended: the entry leaves the left-running registry and the saved set, so its config moves to the helper', async () => {
+    api.answer.mockImplementationOnce(async () => ({ kind: 'ended' }))
+    useDetachedRemotesStore.setState({ entries: [{ sessionId: 'tab-l1-left', configId: 'cfg-a', host: 'linux1.example', username: 'dev', port: 22, mux: 'tmux', label: 'Build', detachedAt: 1 } as never] })
+    mount()
+    await click(q('[data-testid="machines-move-end"]'))
+    expect(q('[data-testid="machines-move-left-row"]')!.dataset.state).toBe('ended')
+    expect(useDetachedRemotesStore.getState().entries).toEqual([])
+    expect(api.save).toHaveBeenCalledTimes(1)
+  })
+
+  it('End ended before the registry was read: nothing saved (a save then would drop every entry)', async () => {
+    api.answer.mockImplementationOnce(async () => ({ kind: 'ended' }))
+    mount()
+    await click(q('[data-testid="machines-move-end"]'))
+    expect(api.save).not.toHaveBeenCalled()
   })
 
   it('End ends a session left under tmux; where sudo wants a password, the command to run there', async () => {
