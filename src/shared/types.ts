@@ -800,10 +800,13 @@ export type AskConductorNotice =
 
 /** A queued Agent Canvas marker the submit primitive could not deliver
  *  (P4.1), or a Claude Code marker dropped untyped
- *  (src/main/canvas/claude-marker-typing.ts: `busy-timeout` held past its
- *  bound, `session-gone` its run ended or there was none, `refused-text`
- *  refused as not well formed): the line as the canvas filed it, so the
- *  canvas can show it on the review it belongs to. */
+ *  (src/main/canvas/claude-marker-typing.ts: `session-gone` its run ended or
+ *  there was none, `refused-text` refused as not well formed; never one still
+ *  held past its bound, 2.1.3-beta.37): the line as the canvas filed it, so
+ *  the canvas can show it on the review it belongs to. The primitive's
+ *  busy-timeout and prompt-on-screen answers are not raised while the session
+ *  lives either: the marker is written again at the next Stop and the
+ *  decision record says it waits. */
 export interface CanvasMarkerUndelivered {
   sessionId: string
   canvasId: string

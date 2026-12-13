@@ -642,8 +642,9 @@ export function pasteFromClipboard(sessionId: string, key: string, sentence: str
  * (canvas/claude-marker-typing.ts). Only into the run it was handed for, the
  * session's terminal process (a restart is a new run; a Claude Code started
  * again by hand in the same terminal is not). It answers nothing: a marker
- * the chain drops untyped (held past its bound, its run ended) is told to
- * its canvas by the chain itself. `canvasId`, the canvas the marker was
+ * the chain drops untyped (its run ended, or refused) is told to its canvas
+ * by the chain itself; one held past its bound is not dropped, and is told
+ * only to the decision record (2.1.3-beta.37). `canvasId`, the canvas the marker was
  * filed on when the caller named one, goes with the line, so the same words
  * filed on two canvases stay two markers. In a tab through the session
  * helper on its machine (RunScreenTyping.wholeWrites, 2.1.3-beta.19 section

@@ -607,11 +607,11 @@ export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: 
         }
       }
       try { theDoor?.typed(sessionId, line, canvasId) } catch { /* the record's own */ }
-      if (toldLate) logInfo(`[canvas-marker] ${sessionId}: a marker its canvas was told is still held was typed after all; the decision record says so`)
+      if (toldLate) logInfo(`[canvas-marker] ${sessionId}: a marker the decision record was told is still held was typed after all; the record says so`)
       return
     }
     if (result === 'delivered') {
-      logInfo(`[canvas-marker] ${sessionId}: a held marker was not typed: its decision reached the agent another way (a hook's reply, or a pull)${toldLate ? '; its canvas was told it is still held, and the decision record says it arrived' : ''}`)
+      logInfo(`[canvas-marker] ${sessionId}: a held marker was not typed: its decision reached the agent another way (a hook's reply, or a pull)${toldLate ? '; the decision record was told it is still held, and says it arrived' : ''}`)
       return
     }
     if (result === 'given-back') {
