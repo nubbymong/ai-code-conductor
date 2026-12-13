@@ -10,7 +10,9 @@
 //     they say it decodes who that ID token names and keeps and sends no
 //     token;
 //   - the tray icon on Windows and the private-window sign-in, each with a tip
-//     and a Feature Guide card line, in the words the source uses;
+//     and a Feature Guide card line (the tray on the Machines card, the
+//     private window on the Accounts card), in the words the source uses, and
+//     the sign-ins that do not open in a private window named where it is said;
 //   - the cards, tips and README lines brought up to date (No reading since
 //     reset and Refresh, the group drag, Sentinel's newer-version rule, where
 //     a Terminal only SSH tab opens, a throwaway account's day).
@@ -181,6 +183,14 @@ describe('a sign-in link in a private window', () => {
 
   it('is in the README\'s Account isolation row, with the account window exception', () => {
     expect(source('README.md')).toContain('A sign-in link the app opens goes to a private window of your default browser, so it does not start from the browser\'s own sign-in (a Claude account\'s own sign-in link in a sign-in tab on another machine opens in that account\'s own window in the app instead, when this computer holds the account and it does not sign in with SSO)')
+  })
+
+  it('is on the Accounts card, qualified, with the Normal window word', () => {
+    // It names both assistants (the Feature Guide's filter shows a line that
+    // names Claude to someone on the other assistant alone only then).
+    const accounts = card('accounts')
+    expect(accounts).toContain('Most sign-in links open in a **private window** of your default browser: a Claude account\'s own link from a sign-in tab on another machine opens in that account\'s window in the app, and a ')
+    expect(accounts).toContain(' browser sign-in on Windows and macOS opens your normal browser; where no private window could open, the tab or dialog says **Normal window**, with the reason on hover')
   })
 
   it('is qualified on the update screen', () => {
