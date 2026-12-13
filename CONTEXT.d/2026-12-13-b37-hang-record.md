@@ -217,3 +217,30 @@ The freeze paragraph in `src/shared/app-knowledge.ts` (no em dash), the freeze t
 (CHANGELOG.md regenerated) say what a hang now leaves behind; the pinned sentences in
 `beta34-release-copy.test.ts` change with the copy. The README needs nothing (it does not
 describe freezes), and neither does the What's New card (the changelog entry is its text).
+
+### A red after the merge: run 49079356442 (aggregate 410bc5813)
+
+- Snap e2e (windows-2025), "Run the hang record check", test 1 ("main held 10 s: the hang
+  line is written while main is still held, with the label set before the call") was red at
+  hang-record.spec.ts:233: the hang line's ops were `['start of powershell.exe', 'test hold']`
+  where the spec asked for `['test hold']`. Tests 2 to 5 passed, and test 1 had passed at
+  f4508f7bd in run 49075192862.
+- Root cause: the recorder was right. The hold was sent just after the start hook, 1.8 s
+  after the watchdog started (worker 07:05:17.081, hang from 07:05:18.857), while the app's
+  start-up was still starting Windows PowerShell of its own: in every launch on Windows the
+  scripts folders' owner-only rule (index.ts secureScriptFolders, then owner-only-folders.ts
+  runWindowsPowerShell), and where Claude Code is not on PATH also startClaudeAtBoot's PATH
+  read from the registry (windows-registry-path.ts readRegistryPaths). Each is an execFile the
+  child_process wrap times as "start of powershell.exe" (main-thread-timing.ts, timedStart).
+  Playwright's app.evaluate reaches main through the Node inspector, which can run it as a V8
+  interrupt inside JavaScript main is already running, so the hold ran nested in that start:
+  its op at depth 0, the hold at depth 1. Nothing else can leave an op under the hold, as
+  every timedStart op ends in a finally of the same synchronous call. The line named both,
+  outermost first, and blamed the hold's readFileSync of settings.json, as it should.
+- Fix, the test and not the recorder: tests/e2e/helpers/hang-ops.ts (holdOpsProblem) asks
+  that the hold be the innermost op and named once; call, file and drive stay exact. The
+  spec uses it at the hang line (:233) and the gap line (:282). Red first: the unit check
+  tests/unit/e2e-hang-ops.test.ts refused the list this run wrote under the old exact rule
+  (4 of 5 red) and passes under the new one. What the hang record promises the user, the
+  file the app was reading or writing and its drive, is still pinned exactly.
+- A dispatch green at attempt 1 is still needed before beta.37 is cut (no re-run).

@@ -38,6 +38,7 @@ import { execFileSync } from 'node:child_process'
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
+import { holdOpsProblem } from './helpers/hang-ops'
 
 const OUT = process.env.HANG_E2E_OUT ?? path.resolve(__dirname, '../../test-results/hang-record')
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
@@ -230,7 +231,11 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
     expect(settled, 'main was still held when the line was read').toBe(0)
     await held
     record('hold-10s', { seenAfterMs: seenAt - t0, heldForMs: settled - t0, line })
-    expect(line).toMatchObject({ v: 2, kind: 'hang', n: 1, call: 'readFileSync', file: 'settings.json', drive: driveOf(dataDir), ops: ['test hold'] })
+    expect(line).toMatchObject({ v: 2, kind: 'hang', n: 1, call: 'readFileSync', file: 'settings.json', drive: driveOf(dataDir) })
+    // The hold is the op the line blames, its innermost; a start the app's
+    // own start-up was making when the evaluate landed may sit outside it
+    // (helpers/hang-ops.ts, run 49079356442).
+    expect(holdOpsProblem(line.ops)).toBeNull()
     // Never a stack in an e2e run. An app started from out/main reports
     // Electron's own version, not a prerelease, and a stable build is the
     // reason named first.
@@ -279,7 +284,8 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
     try {
       const gap = await until('the gap line', 30_000, () => lines(dataDir).find((l) => l.kind === 'gap'))
       record('gap', gap)
-      expect(gap).toMatchObject({ v: 2, kind: 'gap', call: 'readFileSync', file: 'settings.json', drive: driveOf(dataDir), ops: ['test hold'] })
+      expect(gap).toMatchObject({ v: 2, kind: 'gap', call: 'readFileSync', file: 'settings.json', drive: driveOf(dataDir) })
+      expect(holdOpsProblem(gap.ops)).toBeNull()
       const hang = await until('the notice in the snapshot', 30_000, () => next.page.evaluate(async () => (await (window as any).electronAPI.serviceHealth.get())?.hang ?? null))
       record('notice', hang)
       expect(hang?.text).toMatch(/^Not responding \d+ (s|min) from \d\d:\d\d\.$/)
