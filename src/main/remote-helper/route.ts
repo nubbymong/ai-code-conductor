@@ -1,7 +1,10 @@
 /**
  * Which SSH tabs go through the session helper on their machine (2.1.3-beta.17,
- * plan section A2, with plan-review finding 5). Every other tab takes the usual
- * SSH path unchanged, and the log says why in one line.
+ * plan section A2, with plan-review finding 5), and what every other tab does.
+ * Until 2.1.3-beta.38 every other tab took the usual SSH path unchanged; from
+ * the remote cutover (ADR-045, below) only a reason on the NOT-YET list
+ * (shared/remote-machines.ts REMOTE_NOT_YET) does, any other starts nothing
+ * and the tab says its state, and the log says why in one line either way.
  *
  * Through the helper (in the app on Windows, macOS or Linux from
  * 2.1.3-beta.30, planning #491; with no switch from 2.1.3-beta.38, the
@@ -51,7 +54,10 @@
  * it. A helper-only tab (Codex) has no usual path and used to start nothing
  * there: it goes through the helper not kept, on the one-shot hold. A record
  * no Check of this build wrote (`unknown`) keeps the usual path for an SSH
- * Persistent tab, and the reason says to press Check.
+ * Persistent tab, and the reason says to press Check. As built from
+ * 2.1.3-beta.38 (the remote cutover): an `unread` machine takes an SSH
+ * Persistent tab through the helper not kept, as a helper-only one, and an
+ * `unknown` one starts nothing until a Check (Not checked, with Check).
  *
  * A tab marked as kept by the helper (its saved record's remoteVia, or its
  * last start this run) never takes the usual path: where the helper cannot be
