@@ -27,10 +27,11 @@
     "findings": [
       {
         "id": "F1",
-        "what": "The file can only be <home>/<plain name>.config.toml, <home> being the CLI's home folder: inside the account's folder (on this computer the account's own folder, the user's own home folder of the CLI for an adopted account; on another machine ~/.aicc/accounts/<id>/), never where a session's other per-launch files are, and on another machine never in the session's own folder there.",
+        "what": "The file can only be <home>/<plain name>.config.toml, <home> being the CLI's home folder: inside the account's folder (on this computer the account's own folder, the user's own home folder of the CLI for an adopted account; on another machine ~/.aicc/accounts/<id>/), never where a session's other per-launch files are, and on another machine never in the session's own folder there. No other layer is per launch: the managed file (layers 1 and 2) is at a fixed system path on Unix and in the CLI's home folder elsewhere, the cloud bundle (7) and the system file (8) are machine-wide, and the loader (config/src/loader/mod.rs and layer_io.rs, read at the four tags and not excerpted here) reads no environment variable that names a config file.",
         "evidence": [
           "profile-flag",
-          "profile-name"
+          "profile-name",
+          "layer-order"
         ]
       },
       {
@@ -162,11 +163,19 @@
           "role": "layer-order",
           "path": "config/src/loader/README.md",
           "sha256": "98f0251ec2669627da874bb56e56ac4dbe96c17f9438e46e97638cbfd7611154",
-          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it.",
+          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it; the other layers are the managed files (1, 2), a cloud bundle (7) and the system file (8), none of them per launch.",
           "excerpt": [
             {
               "line": 26,
               "text": "Precedence is **top overrides bottom**:"
+            },
+            {
+              "line": 28,
+              "text": "1. `LegacyManagedConfigTomlFromMdm` (MDM-delivered `managed_config.toml`, while it is being phased out)"
+            },
+            {
+              "line": 29,
+              "text": "2. `LegacyManagedConfigTomlFromFile` (`managed_config.toml`, while it is being phased out)"
             },
             {
               "line": 30,
@@ -183,6 +192,14 @@
             {
               "line": 33,
               "text": "6. `User` config (`config.toml`)"
+            },
+            {
+              "line": 34,
+              "text": "7. `EnterpriseManaged` cloud-managed config bundle layers"
+            },
+            {
+              "line": 35,
+              "named": true
             }
           ]
         },
@@ -401,11 +418,19 @@
           "role": "layer-order",
           "path": "config/src/loader/README.md",
           "sha256": "98f0251ec2669627da874bb56e56ac4dbe96c17f9438e46e97638cbfd7611154",
-          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it.",
+          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it; the other layers are the managed files (1, 2), a cloud bundle (7) and the system file (8), none of them per launch.",
           "excerpt": [
             {
               "line": 26,
               "text": "Precedence is **top overrides bottom**:"
+            },
+            {
+              "line": 28,
+              "text": "1. `LegacyManagedConfigTomlFromMdm` (MDM-delivered `managed_config.toml`, while it is being phased out)"
+            },
+            {
+              "line": 29,
+              "text": "2. `LegacyManagedConfigTomlFromFile` (`managed_config.toml`, while it is being phased out)"
             },
             {
               "line": 30,
@@ -422,6 +447,14 @@
             {
               "line": 33,
               "text": "6. `User` config (`config.toml`)"
+            },
+            {
+              "line": 34,
+              "text": "7. `EnterpriseManaged` cloud-managed config bundle layers"
+            },
+            {
+              "line": 35,
+              "named": true
             }
           ]
         },
@@ -658,11 +691,19 @@
           "role": "layer-order",
           "path": "config/src/loader/README.md",
           "sha256": "98f0251ec2669627da874bb56e56ac4dbe96c17f9438e46e97638cbfd7611154",
-          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it.",
+          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it; the other layers are the managed files (1, 2), a cloud bundle (7) and the system file (8), none of them per launch.",
           "excerpt": [
             {
               "line": 26,
               "text": "Precedence is **top overrides bottom**:"
+            },
+            {
+              "line": 28,
+              "text": "1. `LegacyManagedConfigTomlFromMdm` (MDM-delivered `managed_config.toml`, while it is being phased out)"
+            },
+            {
+              "line": 29,
+              "text": "2. `LegacyManagedConfigTomlFromFile` (`managed_config.toml`, while it is being phased out)"
             },
             {
               "line": 30,
@@ -679,6 +720,14 @@
             {
               "line": 33,
               "text": "6. `User` config (`config.toml`)"
+            },
+            {
+              "line": 34,
+              "text": "7. `EnterpriseManaged` cloud-managed config bundle layers"
+            },
+            {
+              "line": 35,
+              "named": true
             }
           ]
         },
@@ -1207,11 +1256,19 @@
           "role": "layer-order",
           "path": "config/src/loader/README.md",
           "sha256": "98f0251ec2669627da874bb56e56ac4dbe96c17f9438e46e97638cbfd7611154",
-          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it.",
+          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it; the other layers are the managed files (1, 2), a cloud bundle (7) and the system file (8), none of them per launch.",
           "excerpt": [
             {
               "line": 26,
               "text": "Precedence is **top overrides bottom**:"
+            },
+            {
+              "line": 28,
+              "text": "1. `LegacyManagedConfigTomlFromMdm` (MDM-delivered `managed_config.toml`, while it is being phased out)"
+            },
+            {
+              "line": 29,
+              "text": "2. `LegacyManagedConfigTomlFromFile` (`managed_config.toml`, while it is being phased out)"
             },
             {
               "line": 30,
@@ -1228,6 +1285,14 @@
             {
               "line": 33,
               "text": "6. `User` config (`config.toml`)"
+            },
+            {
+              "line": 34,
+              "text": "7. `EnterpriseManaged` cloud-managed config bundle layers"
+            },
+            {
+              "line": 35,
+              "named": true
             }
           ]
         },
@@ -2013,7 +2078,8 @@
       "emittedBy": [
         "session",
         "helper",
-        "remote"
+        "remote",
+        "relay"
       ],
       "versions": {
         "0.153.4": {
