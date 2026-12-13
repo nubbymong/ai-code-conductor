@@ -167,5 +167,21 @@ installer-branding-guard pins app-builder-lib 26.18.0, and this PC's shared node
   does not do: only a script table without that script gives it, so none in this build) says
   Launch not made, with Check; a helper-only tab keeps its own step there.
 - The config row changed only its chips' titles; it has no button for the action.
-- The changelog's first entry is 2.1.3-beta.38 while beta.37 is not yet released: the release
-  script rewrites the first entry's version, so this must not merge before beta.37 ships.
+- The changelog's first entry is 2.1.3-beta.38. It waited for beta.37 to ship, because the
+  release script rewrites the first entry's version; beta.37 shipped before this merged.
+- remoteHelperPty's `if (!d)` branch (src/main/remote-helper/index.ts, before `usual`): with
+  no deps and no mark it answers null, which takes the old path. It is kept only for the usual
+  path's own unit tests, and route-cutover.test.ts pins it. The beta.39 deletion lane removes
+  it in the same cut as `usualPath`. In a run with no records file (dev and end-to-end runs
+  only) the toast offers Check, which that run's Machines page cannot do.
+
+### At the merge into beta.38
+
+- The harness contract merged first with ADR-045, so this lane's ADR is ADR-046 (file and every
+  reference renumbered).
+- The recheck's NIT 1 (the picture known issue's workaround offered the usual SSH path as a
+  choice) and NIT 3 (two Clears at once counted a picture twice on Windows, in
+  src/main/pictures-sweep.ts) were fixed at the merge, each red first; NIT 2 is the open point
+  above.
+- The beta.37 release copy test pinned the switch wording of the Terminal only tip and guide
+  line; it now holds the cutover's words, as the beta.25 to beta.31 pins do.
