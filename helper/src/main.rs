@@ -29,7 +29,11 @@
 //!
 //! `hold` runs one holder (protocol section 15). With `--detach` it starts the
 //! holder as a process of its own, in the store folder, waits until it has
-//! written its record, prints that record as one JSON line and exits. `hold`
+//! written its record, prints that record as one JSON line and exits. After 15
+//! seconds without it, it kills the holder and fails with one line that says
+//! which state the last read found (no record file, one that did not read,
+//! another process's, or its own seen only by that read), how long the wait
+//! lasted and the longest gap between two checks. `hold`
 //! exits 3 when a holder for the session is already running, with or without
 //! `--detach`. With `--until-ended` (from 2.1.3-beta.19; not with `--away`)
 //! the holder has no away clock: it ends with its program, at `term.end`, or
@@ -474,8 +478,20 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
         drop(read);
     }
     let pid = child.id();
-    let deadline = Instant::now() + DETACH_WAIT;
+    let wait_began = Instant::now();
+    let deadline = wait_began + DETACH_WAIT;
+    // The facts the failure below names (it cannot tell its states apart
+    // without them): when each check began, and the last error a check of
+    // the holder's process gave.
+    let mut last_check: Option<Instant> = None;
+    let mut longest_gap = Duration::ZERO;
+    let mut wait_error: Option<String> = None;
     while Instant::now() < deadline {
+        let check = Instant::now();
+        if let Some(before) = last_check {
+            longest_gap = longest_gap.max(check.duration_since(before));
+        }
+        last_check = Some(check);
         if let Some(Ok(rec)) = store::read(&store_dir, sid) {
             if rec.pid == pid {
                 println!("{}", rec.to_json());
@@ -488,23 +504,41 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
                 return ExitCode::SUCCESS;
             }
         }
-        if let Ok(Some(status)) = child.try_wait() {
-            let text = said.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
-            let text = String::from_utf8_lossy(&text);
-            let why = text.trim();
-            let why = if why.is_empty() { String::new() } else { format!(": {why}") };
-            eprintln!("aicc-helper: the holder (process {pid}) exited before it was ready ({status}){why}");
-            return if status.code() == Some(i32::from(EXIT_ALREADY_RUNNING)) { ExitCode::from(EXIT_ALREADY_RUNNING) } else { ExitCode::from(1) };
+        match child.try_wait() {
+            Ok(None) => {}
+            Err(e) => wait_error = Some(e.to_string()),
+            Ok(Some(status)) => {
+                let text = said.recv_timeout(Duration::from_secs(2)).unwrap_or_default();
+                let text = String::from_utf8_lossy(&text);
+                let why = text.trim();
+                let why = if why.is_empty() { String::new() } else { format!(": {why}") };
+                eprintln!("aicc-helper: the holder (process {pid}) exited before it was ready ({status}){why}");
+                return if status.code() == Some(i32::from(EXIT_ALREADY_RUNNING)) { ExitCode::from(EXIT_ALREADY_RUNNING) } else { ExitCode::from(1) };
+            }
         }
         std::thread::sleep(Duration::from_millis(25));
     }
+    // The wait is over, and what the line below says is read now: the last
+    // gap (from the start of the last check to here) counts like the others,
+    // and the record is read once more, before the holder is ended, so a
+    // record written after the last check is told from none. Nothing waits
+    // longer for it, and the start still fails as it did.
+    let waited = wait_began.elapsed();
+    if let Some(before) = last_check {
+        longest_gap = longest_gap.max(Instant::now().duration_since(before));
+    }
+    let record = match store::read(&store_dir, sid) {
+        None => RecordSeen::NoFile,
+        Some(Err(why)) => RecordSeen::Unreadable(why),
+        Some(Ok(rec)) if rec.pid == pid => RecordSeen::Holders,
+        Some(Ok(rec)) => RecordSeen::OtherProcess(rec.pid),
+    };
     let _ = child.kill();
-    fail(&format!("the holder (process {pid}) did not write its record in 15 seconds"))
+    fail(&holder_wait_failure(&WaitFacts { pid, waited_ms: waited.as_millis(), longest_gap_ms: longest_gap.as_millis(), record, wait_error }))
 }
 
 /// What the last read of the holder's record gave, once `hold --detach` had
 /// stopped waiting for it.
-#[allow(dead_code)]
 enum RecordSeen {
     /// There was no record file.
     NoFile,
@@ -518,7 +552,6 @@ enum RecordSeen {
 
 /// What `hold --detach` knows when its wait for the holder's record ends
 /// without the record having been seen.
-#[allow(dead_code)]
 struct WaitFacts {
     pid: u32,
     /// From the start of the wait to its end, in milliseconds.
@@ -532,10 +565,32 @@ struct WaitFacts {
 }
 
 /// The one line `hold --detach` fails with when the wait ends: the facts it
-/// has, so a next sighting says which of the states it was.
-#[allow(dead_code)]
+/// has, so a next sighting says which of the states it was (no record file; a
+/// record file that did not read; a record of another process; the holder's
+/// own record, seen only by the last read), how long the wait lasted and the
+/// longest gap between two checks. A gap far above the sleep between checks
+/// (25 ms) says this process, or the machine, was held. Where the holder did
+/// not write its record in time the line begins as it always did.
 fn holder_wait_failure(f: &WaitFacts) -> String {
-    format!("the holder (process {}) did not write its record in 15 seconds", f.pid)
+    let pid = f.pid;
+    let secs = DETACH_WAIT.as_secs();
+    let what = match &f.record {
+        RecordSeen::NoFile => format!("the holder (process {pid}) did not write its record in {secs} seconds: no record file was there when the wait ended"),
+        RecordSeen::Unreadable(why) => format!("the holder (process {pid}) did not write its record in {secs} seconds: a record file was there when the wait ended but did not read ({})", one_line(why)),
+        RecordSeen::OtherProcess(other) => format!("the holder (process {pid}) did not write its record in {secs} seconds: the record there when the wait ended was another process's (process {other}), not its own"),
+        RecordSeen::Holders => format!("the holder (process {pid}) wrote its record, but the checks of the {secs} second wait did not see it: it read back only when read once more after the wait ended"),
+    };
+    let mut line = format!("{what}; the wait lasted {} ms, the longest gap between two checks was {} ms", f.waited_ms, f.longest_gap_ms);
+    if let Some(e) = &f.wait_error {
+        line.push_str(&format!("; a check of the holder's process failed: {}", one_line(e)));
+    }
+    line
+}
+
+/// `text` as one line: its lines trimmed, the empty ones left out, joined by
+/// one space (an error's words may run over several lines).
+fn one_line(text: &str) -> String {
+    text.split(['\r', '\n']).map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 /// Close every descriptor from 3 up the way named (`best` is the holder's
