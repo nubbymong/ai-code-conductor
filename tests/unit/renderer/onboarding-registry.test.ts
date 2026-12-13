@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { STEPS } from '../../../src/renderer/onboarding/steps'
 
 describe('onboarding registry', () => {
-  it('has 14 steps in the locked order', () => {
+  it('has 15 steps in the locked order', () => {
     // github precedes statusline (user call 2026-07-01): the status-line
     // page's Copilot preview element only exists once the meter is enabled.
     // commandBar follows welcome (2026-08-22, #382): the one-row bar page,
@@ -10,8 +10,9 @@ describe('onboarding registry', () => {
     // WP2 (2.1.1): assistants follows welcome; codexSetup follows the Claude
     // account page and replaces the legacy codex and codexSignIn pages.
     // WP2 commit 6f: helloCodex, the Codex introduction, follows codexSetup.
+    // 2.1.3-beta.38 (the upgrade migration): machinesMove, straight after the notes.
     expect(STEPS.map((s) => s.id)).toEqual([
-      'whatsNewV2', 'welcome', 'assistants', 'commandBar', 'findClaude', 'compatibility', 'accounts',
+      'whatsNewV2', 'machinesMove', 'welcome', 'assistants', 'commandBar', 'findClaude', 'compatibility', 'accounts',
       'codexSetup', 'helloCodex', 'github', 'statusline', 'builtinTools',
       'transparency', 'finish',
     ])
@@ -41,6 +42,7 @@ describe('onboarding registry', () => {
     // everyone should re-walk the entire flow. See steps.ts.
     expect(Object.fromEntries(STEPS.map((s) => [s.id, s.sinceVersion]))).toEqual({
       whatsNewV2: '2.0.0',
+      machinesMove: '2.1.3-beta.38',
       welcome: '2.0.0',
       assistants: '2.1.1',
       commandBar: '2.1.0-beta.17',
