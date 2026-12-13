@@ -12,13 +12,21 @@
  *
  * Writes no file and starts no process: every call is a stand-in, the clock
  * is vitest's, and the one file read is the helper's own source.
+ *
+ * 2.1.3-beta.38, lane SD38: the readings that decide each hypothesis for the
+ * Windows stall are pinned here too (where the key stopped: main's
+ * before-input-event and the page's keydown listener; the page's long tasks,
+ * frames, visibility and focus; the window's bounds; when the press finally
+ * answered), with the page and main watches run against stand-in globals.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  LaunchStallError, PRESS_ANSWER_MS, READING_LIMIT_MS, STALL_STEP, appProcessRows, bounded, logTail, pageWords, parsePosixRows,
-  parseWindowsRows, pressOrRead, processKind, processTree, stallSummary, windowWords, type AppProcess, type StallCalls, type StallReadings,
+  FRAME_WINDOW_MS, KEY_SLACK_MS, LONG_TASK_WINDOW_MS, LaunchStallError, PRESS_ANSWER_MS, READING_LIMIT_MS, SETTLE_LIMIT_MS, STALL_STEP,
+  appProcessRows, bounded, countFrames, installMainWatch, installPageWatch, keyWords, logTail, pageWatchWords, pageWords, parsePosixRows,
+  parseWindowsRows, pressOrRead, processKind, processTree, readMainState, readPageState, settleStall, stallSummary, windowWords,
+  type AppProcess, type KeySeen, type MainElectron, type StallCalls, type StallReadings,
 } from '../e2e/helpers/launch-stall'
 
 const never = <T>(): Promise<T> => new Promise<T>(() => {})
@@ -39,6 +47,7 @@ function standIns(over: Partial<StallCalls> = {}): { calls: StallCalls; kept: St
     press: () => never(),
     main: async () => 1,
     renderer: () => never(),
+    frames: async () => ({ frames: 60, ms: 1000 }),
     processes: async () => PROCESSES,
     appLog: async () => [LOG_LINE],
     keep: (r) => { kept.push(r); return FILE },
@@ -64,20 +73,20 @@ function fakeClock(): void {
 describe('pressOrRead: a press that answers changes nothing', () => {
   afterEach(() => { vi.useRealTimers() })
 
-  it('a press that answers yields nothing: no step, no reading, nothing kept, no timer left', async () => {
+  it('a press that answers gives back its own reading (its time, for a healthy start\'s baseline) and nothing else: no step, no reading, nothing kept, no timer left', async () => {
     fakeClock()
-    const read = { main: vi.fn(async () => 1), renderer: vi.fn(async () => 1), processes: vi.fn(async () => PROCESSES), appLog: vi.fn(async () => null), keep: vi.fn(() => FILE) }
+    const read = { main: vi.fn(async () => 1), renderer: vi.fn(async () => 1), frames: vi.fn(async () => 1), processes: vi.fn(async () => PROCESSES), appLog: vi.fn(async () => null), keep: vi.fn(() => FILE) }
     const { calls, steps } = standIns({ press: async () => undefined, ...read })
-    await expect(pressOrRead(calls, 'Escape 1 of 3')).resolves.toBeUndefined()
+    await expect(pressOrRead(calls, 'Escape 1 of 3')).resolves.toEqual({ outcome: 'answered', ms: 0, value: undefined })
     for (const [name, fn] of Object.entries(read)) expect(fn, name).not.toHaveBeenCalled()
     expect(steps).toEqual([])
     expect(vi.getTimerCount()).toBe(0)
   }, 10_000)
 
-  it('a press that throws is answered too: the helper has always let a failed press go', async () => {
+  it('a press that throws is answered too: the helper has always let a failed press go, and gives back what it threw', async () => {
     const keep = vi.fn(() => FILE)
     const { calls, steps } = standIns({ press: async () => { throw new Error('Target page, context or browser has been closed') }, keep })
-    await expect(pressOrRead(calls, 'Escape 2 of 3')).resolves.toBeUndefined()
+    await expect(pressOrRead(calls, 'Escape 2 of 3')).resolves.toMatchObject({ outcome: 'threw', error: 'Target page, context or browser has been closed' })
     expect(keep).not.toHaveBeenCalled()
     expect(steps).toEqual([])
   }, 10_000)
@@ -123,13 +132,16 @@ describe('pressOrRead: a press that never answers', () => {
       press: 'Escape 3 of 3',
       pressLimitMs: 10_000,
       readingLimitMs: 5_000,
+      pressedAt: '2026-12-13T01:23:01.000Z',
       at: '2026-12-13T01:23:11.000Z',
       main: { outcome: 'answered', ms: 0, value: 1 },
       renderer: { outcome: 'no answer', ms: 5_000 },
+      frames: { outcome: 'answered', ms: 0, value: { frames: 60, ms: 1000 } },
+      pressLate: { outcome: 'no answer', ms: 15_000 },
       processes: { outcome: 'answered', ms: 0, value: PROCESSES },
       appLog: { outcome: 'answered', ms: 0, value: [LOG_LINE] },
     })
-    expect(err.summary).toBe(`main answered in 0 ms; renderer no answer in 5000 ms; 3 processes: main responding, renderer, gpu-process; app log 1 line read; readings in ${FILE}`)
+    expect(err.summary).toBe(`main answered in 0 ms; renderer no answer in 5000 ms; frames: 60 in 1000 ms; press: still unanswered at 15000 ms; 3 processes: main responding, renderer, gpu-process; app log 1 line read; readings in ${FILE}`)
     expect(err.message).toBe(`launch step "escape unanswered" (Escape 3 of 3: no answer in 10000 ms): ${err.summary}`)
     expect(err.message).not.toMatch(/[\r\n]/)
     // The summary holds no log text: the log's lines are in the kept file only.
@@ -137,7 +149,7 @@ describe('pressOrRead: a press that never answers', () => {
   }, 10_000)
 
   it('no reading can hang: each reading and the keep that never answer come back at their own limit, and the error still comes', async () => {
-    const { calls, steps } = standIns({ main: () => never(), processes: () => never(), appLog: () => never(), keep: () => never() })
+    const { calls, steps } = standIns({ main: () => never(), frames: () => never(), processes: () => never(), appLog: () => never(), keep: () => never() })
     const s = started(calls)
     await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
     expect(steps).toEqual([STALL_STEP])
@@ -146,9 +158,9 @@ describe('pressOrRead: a press that never answers', () => {
     await s.run
     const err = s.state.err as LaunchStallError
     expect(err).toBeInstanceOf(LaunchStallError)
-    for (const k of ['main', 'renderer', 'processes', 'appLog'] as const) expect(err.readings[k], k).toEqual({ outcome: 'no answer', ms: 5_000 })
+    for (const k of ['main', 'renderer', 'frames', 'processes', 'appLog'] as const) expect(err.readings[k], k).toEqual({ outcome: 'no answer', ms: 5_000 })
     expect(err.file).toBeNull()
-    expect(err.summary).toBe('main no answer in 5000 ms; renderer no answer in 5000 ms; process list no answer in 5000 ms; app log no answer in 5000 ms; readings not kept (no answer in 5000 ms)')
+    expect(err.summary).toBe('main no answer in 5000 ms; renderer no answer in 5000 ms; frames no answer in 5000 ms; press: still unanswered at 15000 ms; process list no answer in 5000 ms; app log no answer in 5000 ms; readings not kept (no answer in 5000 ms)')
     expect(vi.getTimerCount()).toBe(0)
   }, 10_000)
 
@@ -167,7 +179,7 @@ describe('pressOrRead: a press that never answers', () => {
     expect(err.readings.processes).toEqual({ outcome: 'threw', ms: 0, error: 'the app has no main process id' })
     expect(err.readings.appLog).toEqual({ outcome: 'answered', ms: 0, value: null })
     expect(err.file).toBeNull()
-    expect(err.summary).toBe('main threw in 0 ms (electronApplication.evaluate: Target closed Call log: - waiting); renderer no answer in 5000 ms; process list threw in 0 ms (the app has no main process id); no app log; readings not kept (EACCES: permission denied)')
+    expect(err.summary).toBe('main threw in 0 ms (electronApplication.evaluate: Target closed Call log: - waiting); renderer no answer in 5000 ms; frames: 60 in 1000 ms; press: still unanswered at 15000 ms; process list threw in 0 ms (the app has no main process id); no app log; readings not kept (EACCES: permission denied)')
   }, 10_000)
 
   it('names at most twelve processes in the summary, and says how many more', async () => {
@@ -226,9 +238,12 @@ describe('stallSummary: what main\'s and the renderer\'s answers say about the i
     press: 'Escape 1 of 3',
     pressLimitMs: 10_000,
     readingLimitMs: 5_000,
+    pressedAt: '2026-12-13T01:23:01.000Z',
     at: '2026-12-13T01:23:11.000Z',
     main: { outcome: 'answered', ms: 3, value: main },
     renderer: { outcome: 'answered', ms: 2, value: renderer },
+    frames: { outcome: 'answered', ms: 1000, value: { frames: 0, ms: 1000 } },
+    pressLate: { outcome: 'no answer', ms: 15_000 },
     processes: { outcome: 'answered', ms: 1, value: PROCESSES },
     appLog: { outcome: 'answered', ms: 1, value: null },
   })
@@ -242,12 +257,26 @@ describe('stallSummary: what main\'s and the renderer\'s answers say about the i
     expect(windowWords({ windows: six })).toBe(`6 windows: ${Array(4).fill('visible, not focused').join(' | ')} | 2 more`)
   })
 
-  it('words a page\'s state by its visibility alone: Playwright emulates the page\'s focus, so a focus reading says nothing and is left out', () => {
+  it('words a page\'s state by its visibility, then document.hasFocus() when it was read, and any dialog open; a `focused` field is not hasFocus and is left out', () => {
     expect(pageWords({ visibility: 'visible' })).toBe('page visible')
     expect(pageWords({ visibility: 'hidden' })).toBe('page hidden')
     // An answer that still carries a focus field is worded without it, never as `focused` or `not focused`.
     expect(pageWords({ visibility: 'visible', focused: true })).toBe('page visible')
     expect(pageWords({ visibility: 'visible', focused: false })).toBe('page visible')
+    // SD38: hasFocus is read and said as read. Playwright emulates the page's focus, so true says little; false would say the emulation was off.
+    expect(pageWords({ visibility: 'visible', hasFocus: true })).toBe('page visible, hasFocus true')
+    expect(pageWords({ visibility: 'visible', hasFocus: false })).toBe('page visible, hasFocus false')
+    expect(pageWords({ visibility: 'visible', hasFocus: true, dialogs: 0 })).toBe('page visible, hasFocus true')
+    expect(pageWords({ visibility: 'visible', hasFocus: true, dialogs: 1 })).toBe('page visible, hasFocus true, 1 dialog open')
+    expect(pageWords({ visibility: 'visible', hasFocus: 'x', dialogs: 2 })).toBe('page visible, 2 dialogs open')
+  })
+
+  it('words a window\'s bounds when main read them, and a page still loading or crashed (SD38)', () => {
+    const bounds = { x: -10000, y: -10000, width: 1280, height: 800 }
+    expect(windowWords({ windows: [{ visible: true, minimized: false, focused: false, bounds }] })).toBe('1 window: visible, not focused, at -10000,-10000 1280x800')
+    expect(windowWords({ windows: [{ visible: true, minimized: false, focused: false, bounds, loading: true, crashed: true }] }))
+      .toBe('1 window: visible, not focused, at -10000,-10000 1280x800, loading, crashed')
+    expect(windowWords({ windows: [{ visible: true, minimized: false, focused: false, bounds: { x: 'a' }, loading: false, crashed: false }] })).toBe('1 window: visible, not focused')
   })
 
   it('says nothing for an answer of another shape, and never throws on one', () => {
@@ -258,9 +287,277 @@ describe('stallSummary: what main\'s and the renderer\'s answers say about the i
 
   it('puts both in the one-line summary, beside whether each answered, so an input that was not acknowledged can be told apart', () => {
     const line = stallSummary(readingsOf({ windows: [{ visible: false, minimized: true, focused: false }] }, { visibility: 'hidden' }))
-    expect(line).toBe('main answered in 3 ms (1 window: hidden, minimized, not focused); renderer answered in 2 ms (page hidden); 3 processes: main responding, renderer, gpu-process; no app log')
-    // An answer with no state in it reads as before.
-    expect(stallSummary(readingsOf(1, 1))).toBe('main answered in 3 ms; renderer answered in 2 ms; 3 processes: main responding, renderer, gpu-process; no app log')
+    expect(line).toBe('main answered in 3 ms (1 window: hidden, minimized, not focused); renderer answered in 2 ms (page hidden); frames: 0 in 1000 ms; press: still unanswered at 15000 ms; 3 processes: main responding, renderer, gpu-process; no app log')
+    // An answer with no state in it reads as before, with the frames and the press's late watch.
+    expect(stallSummary(readingsOf(1, 1))).toBe('main answered in 3 ms; renderer answered in 2 ms; frames: 0 in 1000 ms; press: still unanswered at 15000 ms; 3 processes: main responding, renderer, gpu-process; no app log')
+  })
+
+  it('SD38: says where the key stopped, what the page did in the last 10 s, its frames and when the press answered, in that order, on one line', () => {
+    const p = Date.parse('2026-12-13T01:23:01.000Z')
+    const main = { windows: [{ visible: true, minimized: false, focused: false, bounds: { x: -10000, y: -10000, width: 1280, height: 800 } }], keys: [{ type: 'keyDown', key: 'Escape', at: p + 2 }] }
+    const page = { visibility: 'visible', hasFocus: true, dialogs: 0, watch: { installedAt: p - 3000, keys: [], longTaskObserver: true, longTasks: [], visibility: [] } }
+    const line = stallSummary(readingsOf(main, page))
+    expect(line).toBe('main answered in 3 ms (1 window: visible, not focused, at -10000,-10000 1280x800); renderer answered in 2 ms (page visible, hasFocus true); '
+      + 'keys: main keyDown +2 ms | page none; long tasks: none in the last 10000 ms; frames: 0 in 1000 ms; press: still unanswered at 15000 ms; '
+      + '3 processes: main responding, renderer, gpu-process; no app log')
+    expect(line).not.toMatch(/[\r\n]/)
+  })
+})
+
+describe('SD38: keyWords and pageWatchWords, where the key stopped and what the page was doing', () => {
+  const p = Date.parse('2026-12-13T01:23:01.000Z')
+  const k = (type: string, at: number, extra: Partial<KeySeen> = {}): KeySeen => ({ type, key: 'Escape', at: p + at, ...extra })
+  const watchOf = (keys: KeySeen[], extra: Record<string, unknown> = {}) => ({ watch: { installedAt: p - 3000, keys, longTaskObserver: true, longTasks: [], visibility: [], ...extra } })
+
+  it('names each key main and the page saw, with its time from the press, page events by their capture listener', () => {
+    const main = { keys: [k('keyDown', 2), k('keyUp', 4)] }
+    const page = watchOf([k('keydown', 3, { phase: 'capture' }), k('keydown', 3, { phase: 'bubble', prevented: false }), k('keyup', 5, { phase: 'capture' }), k('keyup', 5, { phase: 'bubble', prevented: false })])
+    expect(keyWords(main, page, p)).toBe('keys: main keyDown +2 ms, keyUp +4 ms | page keydown +3 ms, keyup +5 ms')
+  })
+
+  it('says none for a watch that saw no key, and no watch for one that was not there (not installed, or the page reloaded)', () => {
+    expect(keyWords({ keys: [k('keyDown', 2)] }, watchOf([]), p)).toBe('keys: main keyDown +2 ms | page none')
+    expect(keyWords({ keys: [] }, watchOf([]), p)).toBe('keys: main none | page none')
+    expect(keyWords({ windows: [], keys: null }, { visibility: 'visible', watch: null }, p)).toBe('keys: main no watch | page no watch')
+    // Main or the page not read (no answer, or an answer of the old shape): only the other is said; neither, nothing.
+    expect(keyWords(undefined, watchOf([k('keydown', 1, { phase: 'capture' }), k('keydown', 1, { phase: 'bubble' })]), p)).toBe('keys: page keydown +1 ms')
+    expect(keyWords(1, 1, p)).toBe('')
+  })
+
+  it('says a keydown that never reached the window\'s bubble listener (stopped or held in a handler), and one a handler prevented', () => {
+    expect(keyWords({ keys: [k('keyDown', 2)] }, watchOf([k('keydown', 3, { phase: 'capture' })]), p)).toBe('keys: main keyDown +2 ms | page keydown +3 ms (did not bubble)')
+    expect(keyWords({ keys: [k('keyDown', 2)] }, watchOf([k('keydown', 3, { phase: 'capture' }), k('keydown', 9, { phase: 'bubble', prevented: true })]), p))
+      .toBe('keys: main keyDown +2 ms | page keydown +3 ms (prevented)')
+  })
+
+  it('words the long tasks of the last 10 s, whether they could be observed, and the visibility changes since load', () => {
+    expect(pageWatchWords(watchOf([]))).toBe('long tasks: none in the last 10000 ms')
+    expect(pageWatchWords(watchOf([], { longTasks: [{ start: p - 4000, ms: 812 }, { start: p - 900, ms: 120 }] }))).toBe('long tasks: 2 in the last 10000 ms, longest 812 ms')
+    expect(pageWatchWords(watchOf([], { longTaskObserver: false }))).toBe('long tasks: not observable')
+    expect(pageWatchWords(watchOf([], { visibility: [{ state: 'hidden', at: p - 50 }, { state: 'visible', at: p - 10 }] })))
+      .toBe('long tasks: none in the last 10000 ms, visibility changed 2 times since load, last visible')
+    for (const v of [undefined, null, 1, {}, { watch: null }, { watch: 5 }]) expect(pageWatchWords(v), String(v)).toBe('')
+    expect(LONG_TASK_WINDOW_MS).toBe(10_000)
+  })
+})
+
+describe('SD38: pressOrRead, the readings that decide each hypothesis', () => {
+  beforeEach(() => { fakeClock() })
+  afterEach(() => { vi.useRealTimers() })
+  const P = Date.parse('2026-12-13T01:23:01.000Z')
+
+  it('gives main and the renderer the press\'s start, counts the page\'s frames, and races the same press on beside the readings', async () => {
+    const main = vi.fn(async (_at: number) => ({ windows: [] }))
+    const renderer = vi.fn(async (_at: number) => ({ visibility: 'visible' }))
+    const frames = vi.fn(async () => ({ frames: 0, ms: FRAME_WINDOW_MS }))
+    const { calls } = standIns({ main, renderer, frames })
+    const s = started(calls)
+    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await s.run
+    const err = s.state.err as LaunchStallError
+    expect(main).toHaveBeenCalledWith(P)
+    expect(renderer).toHaveBeenCalledWith(P)
+    expect(frames).toHaveBeenCalledTimes(1)
+    expect(err.readings.pressedAt).toBe('2026-12-13T01:23:01.000Z')
+    expect(err.pressedAt).toBe(P)
+    expect(err.readings.frames).toEqual({ outcome: 'answered', ms: 0, value: { frames: 0, ms: 1000 } })
+    expect(err.readings.pressLate).toEqual({ outcome: 'no answer', ms: 15_000 })
+    expect(vi.getTimerCount()).toBe(0)
+  }, 10_000)
+
+  it('a press that answers after its limit, while the readings are taken, is kept as pressLate with its time from the press\'s start; the start still fails', async () => {
+    const { calls } = standIns({ press: () => new Promise((r) => { setTimeout(r, 12_000) }) })
+    const s = started(calls)
+    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await s.run
+    const err = s.state.err as LaunchStallError
+    expect(err).toBeInstanceOf(LaunchStallError)
+    expect(err.readings.pressLate).toEqual({ outcome: 'answered', ms: 12_000, value: undefined })
+    expect(err.summary).toContain('; press: answered at 12000 ms; ')
+  }, 10_000)
+
+  it('a press that throws after its limit is kept as thrown, its message scrubbed', async () => {
+    const { calls } = standIns({
+      press: () => new Promise((_ok, no) => { setTimeout(() => no(new Error('closed at C:\\Users\\someone\\x')), 11_000) }),
+      scrub: (t) => t.split('someone').join('<user>'),
+    })
+    const s = started(calls)
+    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await s.run
+    const err = s.state.err as LaunchStallError
+    expect(err.readings.pressLate).toEqual({ outcome: 'threw', ms: 11_000, error: 'closed at C:\\Users\\<user>\\x' })
+    expect(err.summary).toContain('; press: threw at 11000 ms (closed at C:\\Users\\<user>\\x); ')
+  }, 10_000)
+
+  it('settleStall keeps when the press finally settled (after the close it rejects), from the press\'s start, and keeps the readings again', async () => {
+    let fail: (e: Error) => void = () => {}
+    const { calls, kept } = standIns({ press: () => new Promise((_ok, no) => { fail = no }) })
+    const s = started(calls)
+    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await s.run
+    const err = s.state.err as LaunchStallError
+    expect(kept).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(15_000)
+    fail(new Error('Target page, context or browser has been closed'))
+    const done = settleStall(err, calls.keep, SETTLE_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(0)
+    await done
+    expect(err.readings.pressFinally).toEqual({ outcome: 'threw', ms: 30_000, error: 'Target page, context or browser has been closed' })
+    expect(kept).toHaveLength(2)
+    expect(kept[1].pressFinally).toEqual(err.readings.pressFinally)
+    expect(vi.getTimerCount()).toBe(0)
+  }, 10_000)
+
+  it('settleStall: a press that never settles is no answer at the settle limit, and a keep that throws or hangs never throws from it', async () => {
+    const { calls } = standIns()
+    const s = started(calls)
+    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await s.run
+    const err = s.state.err as LaunchStallError
+    const done = settleStall(err, () => never(), SETTLE_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(2 * SETTLE_LIMIT_MS)
+    await expect(done).resolves.toBe(err.readings)
+    expect(err.readings.pressFinally).toEqual({ outcome: 'no answer', ms: 17_000 })
+    const again = settleStall(err, () => { throw new Error('EACCES') }, SETTLE_LIMIT_MS)
+    await vi.advanceTimersByTimeAsync(SETTLE_LIMIT_MS)
+    await expect(again).resolves.toBe(err.readings)
+    expect(vi.getTimerCount()).toBe(0)
+  }, 10_000)
+})
+
+describe('SD38: the page and main watches (run in the page and in main; here against stand-in globals)', () => {
+  type Listener = { target: string; type: string; capture: boolean; fn: (e: Record<string, unknown>) => void }
+  let listeners: Listener[]
+  let observed: unknown
+  let observerCallback: ((list: { getEntries(): Array<{ startTime: number; duration: number }> }) => void) | undefined
+  const doc = { visibilityState: 'visible', hasFocus: () => true, activeElement: { tagName: 'BODY' } as { tagName: string } | null, dialogs: 0 }
+  const pageState = (): Record<string, unknown> => (window as unknown as { __cccStallWatch: Record<string, unknown> }).__cccStallWatch
+
+  beforeEach(() => {
+    fakeClock()
+    listeners = []
+    observed = undefined
+    observerCallback = undefined
+    doc.visibilityState = 'visible'
+    doc.dialogs = 0
+    vi.stubGlobal('window', { addEventListener: (type: string, fn: Listener['fn'], capture?: boolean) => { listeners.push({ target: 'window', type, capture: capture === true, fn }) } })
+    vi.stubGlobal('document', {
+      get visibilityState() { return doc.visibilityState },
+      hasFocus: () => doc.hasFocus(),
+      get activeElement() { return doc.activeElement },
+      querySelectorAll: (sel: string) => ({ length: /dialog/.test(sel) ? doc.dialogs : 0 }),
+      addEventListener: (type: string, fn: Listener['fn']) => { listeners.push({ target: 'document', type, capture: false, fn }) },
+    })
+    vi.stubGlobal('PerformanceObserver', class {
+      constructor(cb: typeof observerCallback) { observerCallback = cb }
+      observe(o: unknown): void { observed = o }
+    })
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+    delete (globalThis as { __cccStallWatch?: unknown }).__cccStallWatch
+  })
+
+  const fire = (type: string, capture: boolean, e: Record<string, unknown>) => {
+    for (const l of listeners.filter((x) => x.target === 'window' && x.type === type && x.capture === capture)) l.fn({ type, ...e })
+  }
+
+  it('installs once, at load: keydown and keyup listeners on the window in the capture phase and in the bubble phase, a visibility listener, a buffered long-task observer', () => {
+    expect(installPageWatch()).toBe('installed')
+    expect(installPageWatch()).toBe('already')
+    expect(listeners.filter((l) => l.target === 'window').map((l) => `${l.type}:${l.capture ? 'capture' : 'bubble'}`).sort()).toEqual(['keydown:bubble', 'keydown:capture', 'keyup:bubble', 'keyup:capture'])
+    expect(listeners.filter((l) => l.target === 'document').map((l) => l.type)).toEqual(['visibilitychange'])
+    expect(observed).toEqual({ type: 'longtask', buffered: true })
+    expect(pageState().longTaskObserver).toBe(true)
+  })
+
+  it('keeps each key\'s type, phase and time, a named key by its name and any printable key as `char`: a typed character is never kept', () => {
+    installPageWatch()
+    const at = Date.now()
+    fire('keydown', true, { key: 'Escape' })
+    fire('keydown', false, { key: 'Escape', defaultPrevented: true })
+    for (const key of ['Q', 'é', 'ArrowUp', '😀', '']) fire('keyup', true, { key })
+    const keys = pageState().keys as KeySeen[]
+    expect(keys).toEqual([
+      { type: 'keydown', key: 'Escape', at, phase: 'capture' },
+      { type: 'keydown', key: 'Escape', at, phase: 'bubble', prevented: true },
+      { type: 'keyup', key: 'char', at, phase: 'capture' },
+      { type: 'keyup', key: 'char', at, phase: 'capture' },
+      { type: 'keyup', key: 'ArrowUp', at, phase: 'capture' },
+      { type: 'keyup', key: 'char', at, phase: 'capture' },
+      { type: 'keyup', key: 'char', at, phase: 'capture' },
+    ])
+    expect(JSON.stringify(keys)).not.toMatch(/"Q"|é|😀/)
+  })
+
+  it('keeps each long task by its start (epoch ms) and length, and each visibility change; a browser with no long-task observer is said, not thrown', () => {
+    installPageWatch()
+    observerCallback!({ getEntries: () => [{ startTime: 1000.4, duration: 812.6 }] })
+    expect(pageState().longTasks).toEqual([{ start: Math.round(performance.timeOrigin + 1000.4), ms: 813 }])
+    doc.visibilityState = 'hidden'
+    for (const l of listeners.filter((x) => x.type === 'visibilitychange')) l.fn({})
+    expect(pageState().visibility).toEqual([{ state: 'hidden', at: Date.now() }])
+    delete (window as unknown as { __cccStallWatch?: unknown }).__cccStallWatch
+    vi.stubGlobal('PerformanceObserver', class { observe(): void { throw new Error('not supported') } })
+    expect(installPageWatch()).toBe('installed')
+    expect(pageState().longTaskObserver).toBe(false)
+  })
+
+  it('readPageState: the page\'s visibility, hasFocus, active element and dialogs, its keys since the press and its long tasks of the last 10 s', () => {
+    expect(readPageState({ pressedAt: 0, windowMs: LONG_TASK_WINDOW_MS, slackMs: KEY_SLACK_MS })).toEqual({ visibility: 'visible', hasFocus: true, active: 'body', dialogs: 0, watch: null })
+    installPageWatch()
+    const now = Date.now()
+    const w = pageState() as { keys: KeySeen[]; longTasks: Array<{ start: number; ms: number }> }
+    w.keys.push({ type: 'keydown', key: 'Escape', at: now - 5000, phase: 'capture' }, { type: 'keydown', key: 'Escape', at: now - 1010, phase: 'capture' }, { type: 'keyup', key: 'Escape', at: now - 900, phase: 'capture' })
+    w.longTasks.push({ start: now - 30_000, ms: 100 }, { start: now - 10_500, ms: 600 }, { start: now - 2_000, ms: 70 })
+    doc.dialogs = 1
+    doc.activeElement = null
+    const got = readPageState({ pressedAt: now - 1000, windowMs: LONG_TASK_WINDOW_MS, slackMs: KEY_SLACK_MS }) as { watch: { keys: KeySeen[]; longTasks: unknown[] }; active: unknown; dialogs: number }
+    expect(got.watch.keys.map((x) => x.at)).toEqual([now - 1010, now - 900])
+    expect(got.watch.longTasks).toEqual([{ start: now - 10_500, ms: 600 }, { start: now - 2_000, ms: 70 }])
+    expect(got.active).toBeNull()
+    expect(got.dialogs).toBe(1)
+    doc.activeElement = { tagName: 'BODY' }
+  })
+
+  it('countFrames counts animation frames for its window: none when no frame comes', async () => {
+    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => setTimeout(cb, 16))
+    const r = countFrames(FRAME_WINDOW_MS)
+    await vi.advanceTimersByTimeAsync(FRAME_WINDOW_MS)
+    await expect(r).resolves.toEqual({ frames: 62, ms: 1000 })
+    vi.stubGlobal('requestAnimationFrame', () => 0)
+    const none = countFrames(FRAME_WINDOW_MS)
+    await vi.advanceTimersByTimeAsync(FRAME_WINDOW_MS)
+    await expect(none).resolves.toEqual({ frames: 0, ms: 1000 })
+  })
+
+  it('installMainWatch hooks before-input-event on every window once and keeps each key (named, or `char`); readMainState reads the windows, their bounds, the contents, the keys since the press and the disable-features switch', () => {
+    const hooks: Array<(e: unknown, input: { type: string; key: string }) => void> = []
+    const win = (bounds: { x: number; y: number; width: number; height: number }) => ({
+      isVisible: () => true, isMinimized: () => false, isFocused: () => false, getBounds: () => bounds,
+      webContents: { isLoading: () => false, isCrashed: () => false, on: (event: string, fn: (e: unknown, input: { type: string; key: string }) => void) => { if (event === 'before-input-event') hooks.push(fn); return undefined } },
+    })
+    const electron: MainElectron = {
+      app: { commandLine: { getSwitchValue: (name: string) => (name === 'disable-features' ? 'PaintHolding,Translate' : '') } },
+      BrowserWindow: { getAllWindows: () => [win({ x: -10000, y: -10000, width: 1280, height: 800 })] },
+      webContents: { getAllWebContents: () => [{ getType: () => 'window' }] },
+    }
+    expect(installMainWatch(electron)).toBe('hooked 1')
+    expect(installMainWatch(electron)).toBe('already')
+    expect(hooks).toHaveLength(1)
+    const t = Date.now()
+    hooks[0]({}, { type: 'keyDown', key: 'Escape' })
+    hooks[0]({}, { type: 'keyDown', key: 's' })
+    expect(readMainState(electron, { pressedAt: t, slackMs: KEY_SLACK_MS })).toEqual({
+      windows: [{ visible: true, minimized: false, focused: false, bounds: { x: -10000, y: -10000, width: 1280, height: 800 }, loading: false, crashed: false }],
+      contents: ['window'],
+      keys: [{ type: 'keyDown', key: 'Escape', at: t }, { type: 'keyDown', key: 'char', at: t }],
+      disableFeatures: 'PaintHolding,Translate',
+    })
+    expect(readMainState(electron, { pressedAt: t + 1000, slackMs: KEY_SLACK_MS }).keys).toEqual([])
+    delete (globalThis as { __cccStallWatch?: unknown }).__cccStallWatch
+    expect(readMainState(electron, { pressedAt: t, slackMs: KEY_SLACK_MS }).keys).toBeNull()
   })
 })
 
@@ -388,17 +685,39 @@ describe('tests/e2e/helpers/electron-app.ts: every Escape press of a start goes 
 
   it('gives it the press, main\'s and the renderer\'s answer with their state, the app\'s processes and log, the scrub, and the probe\'s step', () => {
     expect(helper).toContain("press: () => page.keyboard.press('Escape'),")
-    // Main's window state and the page's visibility, not a bare 1: a window hidden or minimized, or a page that is not visible, can then be told apart.
-    expect(helper).toMatch(/main: \(\) => app\.evaluate\(\(\{ BrowserWindow \}\) => \(\{[^}]*isVisible\(\)[^}]*isMinimized\(\)[^}]*isFocused\(\)/)
-    expect(helper).toMatch(/renderer: \(\) => page\.evaluate\(\(\) => \(\{ visibility: document\.visibilityState \}\)\),/)
-    // Not the page's focus: Playwright turns focus emulation on for every page it drives, so it reads true whatever the window's focus is.
-    expect(helper).not.toMatch(/hasFocus/)
+    // Main's window state (readMainState: visible, minimized, focused, bounds, the keys main saw) and the page's (readPageState: visibility,
+    // hasFocus, the keys it saw, its long tasks), each given the press's start: not a bare 1.
+    expect(helper).toContain('main: (pressedAt) => app.evaluate(readMainState, { pressedAt, slackMs: KEY_SLACK_MS }),')
+    expect(helper).toContain('renderer: (pressedAt) => page.evaluate(readPageState, { pressedAt, windowMs: LONG_TASK_WINDOW_MS, slackMs: KEY_SLACK_MS }),')
+    expect(helper).toContain('frames: () => page.evaluate(countFrames, FRAME_WINDOW_MS),')
     expect(helper).not.toContain('app.evaluate(() => 1)')
     expect(helper).not.toContain('page.evaluate(() => 1)')
     expect(helper).toContain('processes: () => appProcesses(app.process().pid, READING_LIMIT_MS, clean),')
     expect(helper).toContain("appLog: () => appLogTail(path.join(dataDir, 'debug', 'app.log'), clean),")
     expect(helper).toContain('scrub: clean,')
     expect(helper).toContain('step: reach,')
+  })
+
+  it('SD38: installs the page\'s and main\'s watches at load (after the page loaded, before the shell is waited for), each bounded, so a start that finishes is the same', () => {
+    const loaded = fn.indexOf("reach('loaded')")
+    const shell = fn.indexOf("page.waitForSelector('[data-tour=\"new-config\"]'")
+    for (const call of ['bounded(() => page.evaluate(installPageWatch), READING_LIMIT_MS)', 'bounded(() => app!.evaluate(installMainWatch), READING_LIMIT_MS)']) {
+      expect(fn.indexOf(call), call).toBeGreaterThan(loaded)
+      expect(fn.indexOf(call), call).toBeLessThan(shell)
+    }
+    expect(loaded).toBeGreaterThan(0)
+  })
+
+  it('SD38: after the close of a stalled start, keeps when its press finally settled, before the error is rethrown; each press\'s time goes to the probe', () => {
+    const caught = fn.slice(fn.indexOf('} catch (err) {'))
+    expect(caught).toMatch(/if \(err instanceof LaunchStallError\) await settleStall\(err, \(r\) => keepStallReadings\(dataDir, r\), SETTLE_LIMIT_MS\)/)
+    expect(caught.indexOf('closeIsolatedApp(')).toBeLessThan(caught.indexOf('settleStall('))
+    expect(caught.indexOf('settleStall(')).toBeLessThan(caught.indexOf('throw err'))
+    expect(fn).toMatch(/const pressed = await pressOrRead\(calls, label\)\s+probe\?\.press\?\.\(label, pressed\)/)
+  })
+
+  it('SD38: an experiment\'s Electron arguments go before the app\'s path (Electron reads a -r module only there), and none by default', () => {
+    expect(fn).toContain('args: [...(opts?.electronArgs ?? []), APP_PATH, `--user-data-dir=${path.join(dataDir, \'electron-userdata\')}`],')
   })
 
   it('keeps the readings without a synchronous call: the folder and the file by fs.promises, the path from the test\'s output folder', () => {
