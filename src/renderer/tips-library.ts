@@ -1387,7 +1387,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Move a Codex session to another Codex account',
         title: 'Switch a Codex Session\'s Account',
-        body: 'With two or more Codex accounts, a running Codex session can move to another one and keep its conversation, as a Claude session can: click the **account pill** at the far left of its status line, or right-click the session and choose **Switch Account**.\n\nThe session restarts on that account, and the app copies the conversation into that account\'s folder and carries on in it. When the conversation cannot come along whole, its tab\'s toast says **Conversation not carried**; point at it for why, and for whether the session carries on from a copy already in that account or starts a new conversation. An account that is inactive, or signed in a different way than before, is greyed in the list.',
+        body: 'With two or more Codex accounts, a running Codex session can move to another one and keep its conversation, as a Claude session can: click the **account pill** at the far left of its status line, or right-click the session and choose **Switch Account**.\n\nThe session restarts on that account, and the app copies the conversation into that account\'s folder and carries on in it. When the conversation cannot come along whole, its tab\'s toast says **Conversation not carried**; point at it for why, and for whether the session carries on from a copy already in that account or starts a new conversation. An account that is inactive, or signed in a different way or as another account, is greyed in the list.',
         focusHint: 'A Codex session\'s status line -- the account pill at the far left',
       },
     },

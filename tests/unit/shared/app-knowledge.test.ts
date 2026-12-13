@@ -445,12 +445,12 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(c).toMatch(/still signed in signs in again inside a new folder/)
     expect(c).toMatch(/moves there only once the new sign-in is verified/)
     // The kept old sign-in shows after a move that worked, and the account can
-    // still be used; only one signed in a different way is held back.
+    // still be used; only one signed in a different way or as another account is held back.
     // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
     expect(c).toMatch(/Once the account has moved, its sign-in reads Needs attention, and its details say Old sign-in left/)
     expect(c).toMatch(/can still be picked for sessions/)
-    expect(c).toMatch(/one signed in a different way than before cannot be picked until you confirm it/)
-    expect(c).toMatch(/An inactive account, or one signed in a different way than before, is greyed/)
+    expect(c).toMatch(/one signed in a different way or as another account cannot be picked until you confirm it/)
+    expect(c).toMatch(/An inactive account, or one signed in a different way or as another account, is greyed/)
     expect(c).not.toMatch(/one that needs attention/)
     expect(c).toMatch(/archiving the account removes it/)
     // 2.1.1-beta.3 (F11): the retired sign-in has no Sign in again.
@@ -537,7 +537,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     const switching = titled('Switch a Codex Session\'s Account')
     expect(switching.requires).toEqual(codexTipGate)
     expect(switching.variants.primary.body).toMatch(/click the \*\*account pill\*\* at the far left of its status line/)
-    expect(switching.variants.primary.body).toMatch(/inactive, or signed in a different way than before, is greyed/)
+    expect(switching.variants.primary.body).toMatch(/inactive, or signed in a different way or as another account, is greyed/)
     expect(titled('Codex\'s Own Commands, From the App').requires).toEqual(codexTipGate)
     expect(titled('Codex\'s Own Commands, From the App').variants.primary.body).toMatch(/start in \*\*Plan mode\*\*/)
     // The overload backoff as the Watchdog has it since P3.10 round 3.
