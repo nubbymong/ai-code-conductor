@@ -454,3 +454,21 @@ describe('configStore.reorderGroups', () => {
     expect(useConfigStore.getState().groups.map((g) => g.name)).toEqual(['Solo', 'Beta', 'Renamed'])
   })
 })
+
+describe('the user-facing surfaces say it (2.1.3-beta.37)', () => {
+  it('a line in the 2.1.3-beta.37 changelog entry, the Feature Guide\'s shortcuts, and a tip for each system\'s key', async () => {
+    const { changelog } = await import('../../../src/renderer/changelog')
+    const { APP_KNOWLEDGE_SECTIONS } = await import('../../../src/shared/app-knowledge')
+    const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
+    const entry = changelog.find((e) => e.version === '2.1.3-beta.37')!
+    expect(entry.changes.filter((c) => c.description.startsWith('In the sidebar, drag a group by its header'))).toHaveLength(1)
+    const guide = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'shortcuts')!.body
+    expect(guide).toContain('Drag a group by its header to move it, with everything in it, above or below another group (a group of one included), or press Alt+Up or Alt+Down with the focus on its header')
+    expect(guide).toContain('The tab bar always shows the sessions in the sidebar\'s order, top to bottom as left to right')
+    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.sidebar-group-drag')!
+    expect(tip.variants.primary.body).toContain('**drag a group by its header**')
+    expect(tip.variants.primary.body).toContain('**Alt+Up** or **Alt+Down**')
+    expect(tip.variants.primary.bodyMac).toContain('**Option+Up** or **Option+Down**')
+    expect(tip.variants.primary.shortText.length).toBeLessThan(60)
+  })
+})
