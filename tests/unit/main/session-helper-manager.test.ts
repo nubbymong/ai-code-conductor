@@ -29,7 +29,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
 
 import { createRequire } from 'module'
-import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, execResultOf, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
+import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, execResultOf, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type ExecResult, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
 import { HolderConnection, TOOL_STREAM_SENTENCES } from '../../../src/main/session-helper/connection'
@@ -1043,6 +1043,194 @@ describe('which terminals, and the hold step', () => {
       expect(said).toContain(heldSessionId(app))
       expect(said).toContain('did not answer its end')
       expect(said).toContain('no holder at that endpoint')
+    })
+
+    // HELPERPROBE round 4 (recheck item 1, a regression of round 3 item 5): the
+    // sweep reads the store by session id, and a killed `hold --detach` printed
+    // no record, so the sweep alone cannot tell its own holder from another
+    // start's. A Restart while that exec is still out starts the same id again:
+    // the next start waits at most ENDING_WAIT_MS (5 s) for the first to end,
+    // then runs its own hold. Its holder, or the late one it connected to, is
+    // not the timed-out start's to end. So is the holder the clean-up before
+    // the start found: the start did not start it.
+    describe('only a holder this start could have started', () => {
+      /** The first `hold` of the test stays out until `endFirst`, then the app's
+       *  own wait ends it; `then` runs before it answers (a holder it started). */
+      function firstHoldOut(then: () => Promise<void> = async () => {}) {
+        let endFirst!: () => void
+        const out = new Promise<void>((r) => { endFirst = r })
+        const exec = helper.exec
+        let holds = 0
+        let second: ((file: string, args: string[]) => Promise<ExecResult>) | null = null
+        helper.exec = async (file, args) => {
+          if (args[0] !== 'hold') return exec(file, args)
+          holds++
+          if (holds === 1) {
+            helper.calls.push({ file, args })
+            await out
+            await then()
+            return { code: null, stdout: '', stderr: NOTE_ONLY, timedOut: true }
+          }
+          return second ? second(file, args) : exec(file, args)
+        }
+        return {
+          endFirst: () => endFirst(),
+          holds: () => holds,
+          /** How the holds after the first are answered (default: as the fake does). */
+          thenHold: (f: (file: string, args: string[]) => Promise<ExecResult>) => { second = f },
+          exec,
+        }
+      }
+
+      /** A Restart of `app`'s tab while its first hold is out: the first terminal
+       *  is ended, the tab starts again, and the next start, past its 5 s wait
+       *  for the first to end, comes up through the helper. */
+      async function restartWhileHeld(app: string, first: ReturnType<typeof firstHoldOut>): Promise<IPty> {
+        const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+        await until(() => first.holds() === 1, 'the first hold under way')
+        p.kill()
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+        try {
+          const next = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+          await stepUntil(() => first.holds() === 2 && helper.made.length >= 1 && !!helper.holders.get(heldSessionId(app))?.attached, 'the next start\'s holder, attached')
+          return next
+        } finally {
+          vi.useRealTimers()
+        }
+      }
+
+      it('the next start\'s own holder, up while the timed-out start was still out, is not ended, and its tab stays held', async () => {
+        const m = await started(makeManager())
+        setSessionHelper(m)
+        const logs: string[] = []
+        ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+        const app = 'abcdef0123456789abcdef4c'
+        const sid = heldSessionId(app)
+        const first = firstHoldOut()
+        const next = await restartWhileHeld(app, first)
+        expect(helper.made).toHaveLength(1)
+        const its = helper.made[0]
+        expect(its.sid).toBe(sid)
+        first.endFirst()
+        await until(() => logs.some((l) => l.includes('because the helper could not hold it')), 'the first start to give up')
+        await tick(50)
+        expect(its.endsAsked).toBe(0)
+        expect(its.ended).toBe(false)
+        expect(existsSync(join(root, 'store', `${sid}.json`))).toBe(true)
+        expect((next as HelperPty).throughHelper).toBe(true)
+        expect(ptySpawn).not.toHaveBeenCalled()
+        expect(logs.some((l) => l.includes('timed-out start left running'))).toBe(false)
+        expect(logs.find((l) => l.includes('a later start of this terminal began'))).toBe(`[session-helper] ${sid}: the holder the store has for it after the timed-out start is not ended: a later start of this terminal began meanwhile, and it is that start's`)
+      })
+
+      it('the late holder the next start connected to (its hold found it running) is not ended either', async () => {
+        const m = await started(makeManager())
+        setSessionHelper(m)
+        const logs: string[] = []
+        ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+        const app = 'abcdef0123456789abcdef4d'
+        const sid = heldSessionId(app)
+        const first = firstHoldOut()
+        // The first start's holder comes up late: after the next start's
+        // clean-up looked, before its hold, which then finds it running (3).
+        first.thenHold(async (file, args) => {
+          await first.exec(file, args)
+          return first.exec(file, args)
+        })
+        const next = await restartWhileHeld(app, first)
+        expect(helper.made).toHaveLength(1)
+        const late = helper.made[0]
+        expect(late.requests.filter((r) => r.t === 'term.launch')).toHaveLength(1)
+        first.endFirst()
+        await until(() => logs.some((l) => l.includes('because the helper could not hold it')), 'the first start to give up')
+        await tick(50)
+        expect(late.endsAsked).toBe(0)
+        expect(late.ended).toBe(false)
+        expect(helper.holders.get(sid)).toBe(late)
+        expect((next as HelperPty).throughHelper).toBe(true)
+        expect(ptySpawn).not.toHaveBeenCalled()
+      })
+
+      it('a start of another session while it was out does not stop it ending its own holder', async () => {
+        const m = await started(makeManager())
+        setSessionHelper(m)
+        const app = 'abcdef0123456789abcdef4e'
+        const sid = heldSessionId(app)
+        // Its holder comes up and writes its record; then the app's wait ends it.
+        const first = firstHoldOut(async () => {
+          helper.holdTimesOut = { stderr: NOTE_ONLY }
+          try { await first.exec(bundled, ['hold', '--store', join(root, 'store'), '--session', sid, '--label', app, '--detach']) } finally { helper.holdTimesOut = null }
+        })
+        const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+        await until(() => first.holds() === 1, 'the first hold under way')
+        // Another tab starts, and its hold runs while the first is still out.
+        const otherApp = 'abcdef0123456789abcdef4f'
+        const other = spawnPlainPty({ plain: true, sessionId: otherApp }, SHELL, [], opts())
+        await until(() => !!helper.holders.get(heldSessionId(otherApp))?.attached, 'the other tab\'s holder')
+        first.endFirst()
+        await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+        expect((p as HelperPty).throughHelper).toBe(false)
+        const own = helper.holders.get(sid)!
+        expect(own.endsAsked).toBe(1)
+        expect(own.ended).toBe(true)
+        const others = helper.holders.get(heldSessionId(otherApp))!
+        expect(others.endsAsked).toBe(0)
+        expect(others.ended).toBe(false)
+        expect((other as HelperPty).throughHelper).toBe(true)
+      })
+
+      it('the holder the clean-up before the start found, and could not end, is not tried again and not called the timed-out start\'s', async () => {
+        const m = await started(makeManager())
+        setSessionHelper(m)
+        const logs: string[] = []
+        ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+        const app = 'abcdef0123456789abcdef50'
+        const sid = heldSessionId(app)
+        // A holder an earlier run left for this terminal, that nothing can reach.
+        await helper.exec(bundled, ['hold', '--store', join(root, 'store'), '--session', sid, '--label', app, '--detach'])
+        const left = helper.holders.get(sid)!
+        left.unreachable = true
+        const tries: string[] = []
+        const open = helper.openStream
+        helper.openStream = async (endpoint) => { tries.push(endpoint); return open(endpoint) }
+        // Its own hold: out, then ended by the app's wait with no holder of its own written.
+        const first = firstHoldOut()
+        const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+        await until(() => first.holds() === 1, 'the hold under way')
+        first.endFirst()
+        await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+        expect((p as HelperPty).throughHelper).toBe(false)
+        expect(tries.filter((e) => e === left.endpoint)).toHaveLength(1)
+        expect(logs.filter((l) => l.includes('the holder left for this terminal did not answer'))).toHaveLength(1)
+        expect(logs.some((l) => l.includes('timed-out start left running'))).toBe(false)
+        expect(logs.find((l) => l.includes('the clean-up before that start found'))).toBe(`[session-helper] ${sid}: the holder the store has for it after the timed-out start is not ended: it is the one the clean-up before that start found, not one that start started`)
+      })
+
+      it('a left holder the clean-up ended does not spare the holder the start itself left: that one is still ended', async () => {
+        const m = await started(makeManager())
+        setSessionHelper(m)
+        const app = 'abcdef0123456789abcdef51'
+        const sid = heldSessionId(app)
+        await helper.exec(bundled, ['hold', '--store', join(root, 'store'), '--session', sid, '--label', app, '--detach'])
+        const left = helper.holders.get(sid)!
+        // Its holder comes up and writes its record; then the app's wait ends it.
+        const first = firstHoldOut(async () => {
+          helper.holdTimesOut = { stderr: NOTE_ONLY }
+          try { await first.exec(bundled, ['hold', '--store', join(root, 'store'), '--session', sid, '--label', app, '--detach']) } finally { helper.holdTimesOut = null }
+        })
+        const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+        await until(() => first.holds() === 1, 'the hold under way')
+        expect(left.endsAsked).toBe(1)
+        expect(left.ended).toBe(true)
+        first.endFirst()
+        await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+        expect((p as HelperPty).throughHelper).toBe(false)
+        const own = helper.holders.get(sid)!
+        expect(own).not.toBe(left)
+        expect(own.endsAsked).toBe(1)
+        expect(own.ended).toBe(true)
+        expect(existsSync(join(root, 'store', `${sid}.json`))).toBe(false)
+      })
     })
   })
 

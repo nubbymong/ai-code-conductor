@@ -932,6 +932,9 @@ export function holdFailureReason(stderr: string, code: number | null, stop: Pic
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
+/** The same holder: its process, its endpoint and its record's nonce. */
+const sameHolder = (a: HolderRecord, b: HolderRecord): boolean => a.pid === b.pid && a.endpoint === b.endpoint && a.nonce === b.nonce
+
 /** A session an app update with Save sessions leaves running, and the tab
  *  (`label`) it is shown under (SessionHelperManager keptThroughUpdate says
  *  each kind). `forTab`: the next start shows it in that tab. */
@@ -1019,6 +1022,12 @@ export class SessionHelperManager implements MachinesSource {
   /** The app's terminals through the helper, by session id. */
   private readonly live = new Map<string, HelperPty>()
   private readonly endings = new Map<string, Promise<void>>()
+  /** HELPERPROBE round 4: by session id, the mark of the start whose
+   *  `hold --detach` began last, set just before its exec and cleared when it
+   *  returns. A start the app's own wait ended still holding the mark is the
+   *  last of its id; one whose mark a later start replaced is not
+   *  (endTimedOutHolder). */
+  private readonly holdStarts = new Map<string, object>()
   /** Agent session ids whose earlier holder is being ended (clearAgent): true
    *  once it is gone. `after` is the end of this run's own terminal of that id
    *  the clear waited for, if any. */
@@ -2295,14 +2304,25 @@ export class SessionHelperManager implements MachinesSource {
     // A holder of this session nobody is taking over (a terminal this run
     // could not end): ended first, so the new one can start. One that does not
     // answer is gone, and `hold` replaces its record.
-    await this.endStoredHolder(sid, (why) => `the holder left for this terminal did not answer (${why}); starting a new one`)
+    const left = await this.endStoredHolder(sid, (why) => `the holder left for this terminal did not answer (${why}); starting a new one`)
     // Nothing is started for a terminal no longer wanted: one its tab ended
     // (a Restart, a close) while it waited above, which would otherwise start
     // a holder beside the next start's, or one a quit ended. Checked after
     // the last wait, so nothing can end it between this and the start.
     if (abandoned()) throw new NothingStartedError('it was ended before its holder started')
     if (this.quitting) throw new Error('the app is quitting')
-    const r = await this.deps.exec(exe, ['hold', '--store', this.store, '--session', sid, '--label', label, '--detach'], HOLD_TIMEOUT_MS)
+    // This start's mark, the last of this id to begin `hold --detach` until a
+    // later start of it (a Restart, then the next start) sets its own.
+    const mark = {}
+    this.holdStarts.set(sid, mark)
+    let r: ExecResult
+    let last: boolean
+    try {
+      r = await this.deps.exec(exe, ['hold', '--store', this.store, '--session', sid, '--label', label, '--detach'], HOLD_TIMEOUT_MS)
+    } finally {
+      last = this.holdStarts.get(sid) === mark
+      if (last) this.holdStarts.delete(sid)
+    }
     // The app's own wait (HOLD_TIMEOUT_MS) ended `hold --detach` (Node's own
     // mark, execResultOf), and the holder it started is not ended with it
     // (only the helper's own deadline ends that one). The start falls back to
@@ -2312,7 +2332,8 @@ export class SessionHelperManager implements MachinesSource {
     // not there yet is not seen by this: it ends by its away clock, or at the
     // next start's clean-up above. No exit code for another reason (a spawn
     // error, a stop for printing too much) took no wait and sweeps nothing.
-    if (r.timedOut) await this.endStoredHolder(sid, (why) => `the holder the timed-out start left running did not answer its end (${why}); its away clock ends it`)
+    // Only a holder this start could have started (endTimedOutHolder).
+    if (r.timedOut) await this.endTimedOutHolder(sid, last, left)
     if (r.code === EXIT_ALREADY_RUNNING) {
       // A holder of this session runs already: the app connects to it (section 15).
       const running = this.readStoreRecords().find((x) => x.session === sid)
@@ -2512,14 +2533,52 @@ export class SessionHelperManager implements MachinesSource {
 
   /** End the holder the store has a record for under this session id, if
    *  any. One that does not answer is named in the log by `noAnswer`, and the
-   *  caller goes on: it ends by its away clock. */
-  private async endStoredHolder(sid: string, noAnswer: (why: string) => string): Promise<void> {
+   *  caller goes on: it ends by its away clock. Answers the record it found
+   *  (ended or not), or null when there was none. */
+  private async endStoredHolder(sid: string, noAnswer: (why: string) => string): Promise<HolderRecord | null> {
     const stored = this.readStoreRecords().find((r) => r.session === sid)
-    if (!stored) return
+    if (!stored) return null
     try {
       await this.endRecord(stored)
     } catch (err) {
       this.deps.log(`[session-helper] ${sid}: ${noAnswer(message(err))}`)
+    }
+    return stored
+  }
+
+  /**
+   * After the app's own wait ended `hold --detach` (HELPERPROBE round 3 item
+   * 5): end the holder that start left, which its killed exec never printed
+   * the record of, so the store is read by session id. HELPERPROBE round 4
+   * (recheck item 1): only a holder this start could have started. Not when a
+   * later start of this id began its own `hold --detach` meanwhile (`last`
+   * false; a plain or partner terminal's Restart waits at most ENDING_WAIT_MS
+   * for this start to end): the holder the store has then is that start's, or
+   * the late one its hold found running and it connected to. Not the holder
+   * the clean-up before this start found (`left`): its record was there
+   * before this start's `hold --detach` ran, and that clean-up already tried
+   * to end it. Either is named in the log in its own words and left as it is.
+   * A later start still before its own `hold --detach` (in its wait for this
+   * one to end, or in its clean-up) has started no holder yet, so what the
+   * store has then is this start's or a left one. The store is read before
+   * any wait, so `last` still holds for it.
+   */
+  private async endTimedOutHolder(sid: string, last: boolean, left: HolderRecord | null): Promise<void> {
+    const stored = this.readStoreRecords().find((r) => r.session === sid)
+    if (!stored) return
+    const notEnded = 'the holder the store has for it after the timed-out start is not ended'
+    if (!last) {
+      this.deps.log(`[session-helper] ${sid}: ${notEnded}: a later start of this terminal began meanwhile, and it is that start's`)
+      return
+    }
+    if (left && sameHolder(stored, left)) {
+      this.deps.log(`[session-helper] ${sid}: ${notEnded}: it is the one the clean-up before that start found, not one that start started`)
+      return
+    }
+    try {
+      await this.endRecord(stored)
+    } catch (err) {
+      this.deps.log(`[session-helper] ${sid}: the holder the timed-out start left running did not answer its end (${message(err)}); its away clock ends it`)
     }
   }
 
