@@ -438,6 +438,25 @@ describe('launch facts: one per run, for every kind of tab', () => {
       expect(factsOf(id)).toEqual({ machine: m.did, route: 'remote-helper', configuredFolder: resolveCwd(undefined), designatedWorktree: null, labelFolder: undefined, resumeUuid: undefined, configId: 'cfg-1', configLabel: 'My config' })
       close(id)
     })
+
+    // A terminal tab and a sign-in tab have their own starts (the sign-in start says its machine itself), and no agent.
+    it(`a terminal tab through the session helper on a ${m.os} machine`, () => {
+      const id = tab(`remote_terminal_${m.os}`)
+      spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(m.host), shellOnly: true, ...CONFIG } as never)
+      expect(h.made.at(-1)?.appPtyId, 'the helper\'s terminal').toBe(id)
+      expect(currentRun(id)?.agent, 'a terminal').toBeNull()
+      expect(factsOf(id)).toEqual({ machine: m.did, route: 'remote-helper', configuredFolder: resolveCwd(undefined), designatedWorktree: null, labelFolder: undefined, resumeUuid: undefined, configId: 'cfg-1', configLabel: 'My config' })
+      close(id)
+    })
+
+    it(`a sign-in tab through the session helper on a ${m.os} machine`, () => {
+      const id = tab(`remote_signin_${m.os}`)
+      spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(m.host), shellOnly: true, remoteAccountSignIn: true, profileId: 'acct-one', ...CONFIG } as never)
+      expect(h.made.at(-1)?.appPtyId, 'the helper\'s terminal').toBe(id)
+      expect(currentRun(id)?.agent, 'a sign-in tab is a terminal to everything that reads agent').toBeNull()
+      expect(factsOf(id)).toEqual({ machine: m.did, route: 'remote-helper', configuredFolder: resolveCwd(undefined), designatedWorktree: null, labelFolder: undefined, resumeUuid: undefined, configId: 'cfg-1', configLabel: 'My config' })
+      close(id)
+    })
   }
 
   it('a remote tab whose start started nothing (a machine not added): through the helper, on no machine', () => {
@@ -452,6 +471,17 @@ describe('launch facts: one per run, for every kind of tab', () => {
     spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, runtime: { type: 'container', container: 'dev' } }) } as never)
     expect(h.spawns.at(-1)?.file, 'the old SSH path\'s ssh').toBe('ssh')
     expect(factsOf(id)).toMatchObject({ machine: MACHINE.did, route: 'ssh', designatedWorktree: null })
+    close(id)
+  })
+
+  it('a NOT-YET shape whose folder the old path refuses starts nothing: the helper module\'s start door answered, on the machine it resolved', () => {
+    const id = tab('notyet_refused')
+    const spawned = h.spawns.length
+    spawnPty(win, id, { cols: 100, rows: 30, ssh: ssh(MACHINE.host, { detachable: false, remotePath: '~/a&b', runtime: { type: 'container', container: 'dev' } }) } as never)
+    expect(h.spawns.length, 'node-pty and the old SSH path were not reached').toBe(spawned)
+    // Its route is that door's ('remote-helper', as for any start that started nothing), never 'ssh': the one place that
+    // says 'ssh' is the old path's own branch (pty-manager.ts), which this tab never entered.
+    expect(factsOf(id)).toMatchObject({ machine: MACHINE.did, route: 'remote-helper', designatedWorktree: null })
     close(id)
   })
 
@@ -482,7 +512,11 @@ describe('launch facts: the folders', () => {
     close(rid)
   })
 
-  it('a folder fed through a transcript, a status line, a hook event or a terminal title reaches no field', () => {
+  // The folder the facts name as the config's (configuredFolder) and the machine, the route, the worktree and the
+  // config's id never come from a transcript, a status line, a hook event or a terminal title. The label folder and the
+  // resume's id are the launch's resume option, which can be a conversation target first read off a transcript (a
+  // restored tab's saved target; a managed launch's carried one, below): labels only, nothing authorises on them.
+  it('a folder fed through a transcript, a status line, a hook event or a terminal title reaches no field of an unmanaged launch', () => {
     // A transcript the binder holds for the tab: the Claude Code branch launches in its folder (exact resume) ...
     h.transcriptCwd = TRANSCRIPT
     const id = tab('fed')
@@ -503,6 +537,33 @@ describe('launch facts: the folders', () => {
     const all = JSON.stringify(factsOf(id))
     for (const f of [TRANSCRIPT, ...fed]) expect(all.includes(JSON.stringify(f).slice(1, -1)), f).toBe(false)
     expect(factsOf(id)).toMatchObject({ configuredFolder: resolveCwd(PROJECT), labelFolder: PROJECT })
+    close(id)
+  })
+
+  it('a managed (account) Restart carries the binder\'s conversation as its resume: that is the label and the resume\'s id, and nothing the canvas serves', async () => {
+    const id = tab('managed_restart')
+    const options = { cwd: PROJECT, cols: 100, rows: 30, profileId: 'acct-one', ...CONFIG }
+    spawnPty(win, id, options as never)
+    await started(id)
+    const first = factsOf(id)!
+    expect(first).toMatchObject({ labelFolder: PROJECT, resumeUuid: undefined })
+    // The binder holds the live conversation (its transcript's folder), as at a Restart; a managed launch waits, then
+    // re-enters with that target as its resume option.
+    h.transcriptCwd = TRANSCRIPT
+    killPty(id, { reason: 'restart' })
+    spawnPty(win, id, options as never)
+    const at = Date.now()
+    while (factsOf(id) === first || !currentRun(id)) {
+      if (Date.now() - at > 4000) throw new Error('the Restart never started')
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    const second = factsOf(id)!
+    expect(second).toMatchObject({ labelFolder: TRANSCRIPT, resumeUuid: '11111111-2222-3333-4444-555555555555' })
+    // The configured folder, the worktree and the served folders are the config's, as for any launch.
+    expect(second.configuredFolder).toBe(resolveCwd(PROJECT))
+    expect(second.designatedWorktree).toBe(worktreeOf(id))
+    expect(localServedFolders(currentRun(id)!)).toEqual([resolveCwd(PROJECT), worktreeOf(id)])
+    expect(h.registered.filter(([sid]) => sid === id).map(([, , dir]) => dir)).not.toContain(TRANSCRIPT)
     close(id)
   })
 
@@ -550,6 +611,40 @@ describe('launch facts: read-only, one per run', () => {
     const run = adoptRun(id, { ptyProcess: fakePty('x') as never, window: win, agent: null, appStartedCli: false })
     expect(run.launch).toEqual({ machine: 'm1', route: 'remote-helper', configuredFolder: 'F', designatedWorktree: null, labelFolder: 'L', resumeUuid: undefined, configId: undefined, configLabel: undefined })
     dropRun(id, 'ended')
+  })
+
+  const remoteOwn = { machine: undefined, configuredFolder: 'F', labelFolder: 'L', resumeUuid: undefined, configId: undefined, configLabel: undefined }
+  const adopted = (id: string): LaunchFacts => {
+    const run = adoptRun(id, { ptyProcess: fakePty('x') as never, window: win, agent: null, appStartedCli: false })
+    dropRun(id, 'ended')
+    return run.launch!
+  }
+
+  it('a say of machine "local" for a launch that is not on this computer is refused, whoever says it: nothing says it for a remote tab', () => {
+    const id = tab('say_local')
+    directory.beginLaunch(id, remoteOwn)
+    directory.sayLaunch(id, { machine: 'local' })
+    directory.sayLaunch(id, { machine: '0123456789abcdef0123456789abcdef' })
+    expect(adopted(id).machine, 'the refused say took no place: the next say is the machine').toBe('0123456789abcdef0123456789abcdef')
+    directory.beginLaunch(id, remoteOwn)
+    directory.sayLaunch(id, { machine: 'local' })
+    expect(adopted(id).machine, 'and with no other say: no machine, never "local"').toBeNull()
+    // A launch on this computer is 'local' by its own options, whatever is said.
+    directory.beginLaunch(id, { ...remoteOwn, machine: 'local' })
+    directory.sayLaunch(id, { machine: '0123456789abcdef0123456789abcdef' })
+    expect(adopted(id).machine).toBe('local')
+  })
+
+  it('a route nobody said is this computer\'s own, or the helper\'s on another machine: only the old SSH branch says "ssh"', () => {
+    const id = tab('say_none')
+    directory.beginLaunch(id, { ...remoteOwn, machine: 'local' })
+    expect(adopted(id).route).toBe('local')
+    directory.beginLaunch(id, remoteOwn)
+    directory.sayLaunch(id, { machine: '0123456789abcdef0123456789abcdef' })
+    expect(adopted(id).route).toBe('remote-helper')
+    directory.beginLaunch(id, remoteOwn)
+    directory.sayLaunch(id, { route: 'ssh' })
+    expect(adopted(id).route).toBe('ssh')
   })
 
   it('a failed start leaves none', () => {
@@ -613,40 +708,6 @@ describe('localServedFolders equals what the registration sites hand the canvas 
         // and the designated worktree; the function names the folders, and that floor stays the reader's.
         expect(handed(id)).toEqual(served.filter((d) => !(d === run.launch!.configuredFolder && isHomeOrAncestor(d))))
         if (run.agent === null) expect(served).toEqual([])
-  const remoteOwn = { machine: undefined, configuredFolder: 'F', labelFolder: 'L', resumeUuid: undefined, configId: undefined, configLabel: undefined }
-  const adopted = (id: string): LaunchFacts => {
-    const run = adoptRun(id, { ptyProcess: fakePty('x') as never, window: win, agent: null, appStartedCli: false })
-    dropRun(id, 'ended')
-    return run.launch!
-  }
-
-  it('a say of machine "local" for a launch that is not on this computer is refused, whoever says it: nothing says it for a remote tab', () => {
-    const id = tab('say_local')
-    directory.beginLaunch(id, remoteOwn)
-    directory.sayLaunch(id, { machine: 'local' })
-    directory.sayLaunch(id, { machine: '0123456789abcdef0123456789abcdef' })
-    expect(adopted(id).machine, 'the refused say took no place: the next say is the machine').toBe('0123456789abcdef0123456789abcdef')
-    directory.beginLaunch(id, remoteOwn)
-    directory.sayLaunch(id, { machine: 'local' })
-    expect(adopted(id).machine, 'and with no other say: no machine, never "local"').toBeNull()
-    // A launch on this computer is 'local' by its own options, whatever is said.
-    directory.beginLaunch(id, { ...remoteOwn, machine: 'local' })
-    directory.sayLaunch(id, { machine: '0123456789abcdef0123456789abcdef' })
-    expect(adopted(id).machine).toBe('local')
-  })
-
-  it('a route nobody said is this computer\'s own, or the helper\'s on another machine: only the old SSH branch says "ssh"', () => {
-    const id = tab('say_none')
-    directory.beginLaunch(id, { ...remoteOwn, machine: 'local' })
-    expect(adopted(id).route).toBe('local')
-    directory.beginLaunch(id, remoteOwn)
-    directory.sayLaunch(id, { machine: '0123456789abcdef0123456789abcdef' })
-    expect(adopted(id).route).toBe('remote-helper')
-    directory.beginLaunch(id, remoteOwn)
-    directory.sayLaunch(id, { route: 'ssh' })
-    expect(adopted(id).route).toBe('ssh')
-  })
-
         else expect(served).toEqual(run.launch!.designatedWorktree ? [resolveCwd(cwd), run.launch!.designatedWorktree] : [resolveCwd(cwd)])
         close(id)
       })
