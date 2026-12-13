@@ -13,7 +13,7 @@ import { describe, it, expect } from 'vitest'
 import crypto from 'crypto'
 import {
   LAUNCH_PATH_PREFIXES, isLaunchPathMessage, appLogRecord, scrubEvidence, launchPathMainLines, launchPathAppLog,
-  showsPowerShellPrompt, EVIDENCE_LINE_MAX, SCRUB_INPUT_MAX, type EvidenceScrub,
+  showsPowerShellPrompt, EVIDENCE_LINE_MAX, SCRUB_INPUT_MAX, scrubText, scrubValue, type EvidenceScrub,
 } from '../e2e/helpers/launch-evidence'
 
 const DATA = 'C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\ccc-e2e-AbC123'
@@ -365,5 +365,67 @@ describe('the scrub on its own', () => {
     scrubEvidence(`[pty] ${'C%3A%5CUsers%5C'.repeat(500)} ${'%5Crunneradmin '.repeat(500)}`, SCRUB)
     expect(performance.now() - started).toBeLessThan(2_000)
     expect(out).not.toContain('yyyy')
+  })
+})
+
+// 2.1.3-beta.37, lane STALLDIAG: the app starts' records of the Remote helper e2e (launchWatch in
+// tests/e2e/remote-app-machine.spec.ts) keep the main process's own output, the app's log and the
+// start's processes, in a file of the artifact anyone can download. scrubEvidence cuts and scrubs
+// ONE line, so a record of many lines goes through scrubText, and a whole record through scrubValue.
+describe('scrubText and scrubValue: many lines, and a whole record', () => {
+  it('scrubs each line of a text on its own, keeps its empty lines, and reads a line end as \\n', () => {
+    const text = `[pty] ${DATA}\\x\r\n\r\n[pty] runneradmin said token=${INSTALL_SECRET}\n[pty] last`
+    expect(scrubText(text, SCRUB)).toBe('[pty] <data>\\x\n\n[pty] <user> said token=[redacted]\n[pty] last')
+  })
+
+  it('a long text is cut line by line, so a line cut does not take the lines after it', () => {
+    const out = scrubText(`[pty] ${'word '.repeat(2000)}\n[pty] after the long line\n[pty] ${MCP_CREDENTIAL}`, SCRUB)
+    const lines = out.split('\n')
+    expect(lines).toHaveLength(3)
+    expect(lines[0].endsWith('...[cut]')).toBe(true)
+    expect(lines[1]).toBe('[pty] after the long line')
+    expect(lines[2]).toBe('[pty] [redacted]')
+  })
+
+  it('takes every string in a record, to any depth, and leaves numbers, booleans and null as they are', () => {
+    type Snap = { label: string; ms: number; processes?: Array<{ pid: number; ppid: number; args: string }>; appLog?: string; error?: string; flag?: boolean }
+    const record: { at: string; steps: Array<{ step: string; ms: number }>; error: string; output: string; appLog: string | null; debugFiles: string[]; snapshots: Snap[] } = {
+      at: '2026-12-13T01:23:01.000Z',
+      steps: [{ step: 'launch', ms: 12 }, { step: 'shell threw', ms: 4_000 }],
+      error: `electron.launch: Timeout 90000ms exceeded.\n  - ${DATA}\\electron-userdata\n  - runneradmin`,
+      output: `[stderr] cannot open ${DATA}\\debug\\app.log\n`,
+      appLog: null,
+      debugFiles: ['app.log'],
+      snapshots: [
+        { label: '45 s', ms: 45_000, processes: [{ pid: 7, ppid: 1, args: `"C:\\a\\electron.exe" --user-data-dir=${DATA}\\electron-userdata --token ${INSTALL_SECRET}` }], appLog: `[INFO] token=${INSTALL_SECRET}` },
+        { label: 'x', ms: 1, error: `spawn ${DATA}\\x ENOENT`, flag: false },
+      ],
+    }
+    const before = JSON.stringify(record)
+    const out = scrubValue(record, SCRUB)
+    expect(JSON.stringify(record), 'the record itself is not changed').toBe(before)
+    expect(out.steps).toEqual(record.steps)
+    expect(out.appLog).toBeNull()
+    expect(out.snapshots[1].flag).toBe(false)
+    expect(out.error).toBe('electron.launch: Timeout 90000ms exceeded.\n  - <data>\\electron-userdata\n  - <user>')
+    expect(out.output).toBe('[stderr] cannot open <data>\\debug\\app.log\n')
+    expect(out.snapshots[0].processes?.[0].args).toBe('"C:\\a\\electron.exe" --user-data-dir=<data>\\electron-userdata --token [redacted]')
+    expect(out.snapshots[0].appLog).toBe('[INFO] token=[redacted]')
+    expect(out.snapshots[1].error).toBe('spawn <data>\\x ENOENT')
+    const text = JSON.stringify(out)
+    for (const planted of [INSTALL_SECRET, 'RUNNER~1', 'runneradmin', 'ccc-e2e-AbC123']) expect(text, planted).not.toContain(planted)
+  })
+
+  it('reads only its own enumerable keys: a toJSON that calls it is not called again', () => {
+    const rec = { a: `${DATA}\\x` }
+    Object.defineProperty(rec, 'toJSON', { value: () => scrubValue(rec, SCRUB), enumerable: false })
+    expect(JSON.stringify({ start: rec })).toBe('{"start":{"a":"<data>\\\\x"}}')
+  })
+
+  it('does not run away on a record nested past any real one: it stops at a depth and says so', () => {
+    let deep: unknown = 'leaf'
+    for (let i = 0; i < 200; i++) deep = { next: deep }
+    expect(() => scrubValue(deep, SCRUB)).not.toThrow()
+    expect(JSON.stringify(scrubValue(deep, SCRUB))).toContain('[too deep]')
   })
 })

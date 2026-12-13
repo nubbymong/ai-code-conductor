@@ -17,8 +17,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import {
-  LaunchStallError, PRESS_ANSWER_MS, READING_LIMIT_MS, STALL_STEP, appProcessRows, bounded, logTail, parsePosixRows,
-  parseWindowsRows, pressOrRead, processKind, processTree, type AppProcess, type StallCalls, type StallReadings,
+  LaunchStallError, PRESS_ANSWER_MS, READING_LIMIT_MS, STALL_STEP, appProcessRows, bounded, logTail, pageWords, parsePosixRows,
+  parseWindowsRows, pressOrRead, processKind, processTree, stallSummary, windowWords, type AppProcess, type StallCalls, type StallReadings,
 } from '../e2e/helpers/launch-stall'
 
 const never = <T>(): Promise<T> => new Promise<T>(() => {})
@@ -180,6 +180,87 @@ describe('pressOrRead: a press that never answers', () => {
   }, 10_000)
 })
 
+describe('pressOrRead: what a reading throws is scrubbed before it is kept or said', () => {
+  beforeEach(() => { fakeClock() })
+  afterEach(() => { vi.useRealTimers() })
+
+  const DIR = 'C:\\Users\\someone\\AppData\\Local\\Temp\\ccc-e2e-AbC123'
+  const scrub = (s: string): string => s.split(DIR).join('<data>').split('someone').join('<user>')
+
+  it('puts every thrown message, the keep\'s too, through the scrub the caller gives: the kept readings, the summary and the error line hold none of the folder', async () => {
+    const { calls } = standIns({
+      main: async () => { throw new Error(`ENOENT: no such file or directory, open '${DIR}\\debug\\app.log'`) },
+      renderer: async () => { throw new Error(`page crashed at ${DIR}\\x`) },
+      processes: () => { throw new Error(`spawn ${DIR}\\x.exe ENOENT`) },
+      appLog: async () => { throw new Error('EPERM for someone') },
+      keep: () => { throw new Error(`EACCES: permission denied, mkdir '${DIR}\\out'`) },
+      scrub,
+    })
+    const s = started(calls)
+    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await s.run
+    const err = s.state.err as LaunchStallError
+    expect(err).toBeInstanceOf(LaunchStallError)
+    expect(err.readings.main).toEqual({ outcome: 'threw', ms: 0, error: "ENOENT: no such file or directory, open '<data>\\debug\\app.log'" })
+    expect(err.readings.processes).toEqual({ outcome: 'threw', ms: 0, error: 'spawn <data>\\x.exe ENOENT' })
+    expect(err.readings.appLog).toEqual({ outcome: 'threw', ms: 0, error: 'EPERM for <user>' })
+    expect(err.summary).toContain("readings not kept (EACCES: permission denied, mkdir '<data>\\out')")
+    for (const text of [JSON.stringify(err.readings), err.summary, err.message]) {
+      expect(text).not.toContain('someone')
+      expect(text).not.toContain('ccc-e2e-AbC123')
+    }
+  }, 10_000)
+
+  it('without a scrub the messages are kept as they are', async () => {
+    const { calls } = standIns({ main: async () => { throw new Error('plain failure') } })
+    const s = started(calls)
+    await vi.advanceTimersByTimeAsync(PRESS_ANSWER_MS + READING_LIMIT_MS)
+    await s.run
+    expect((s.state.err as LaunchStallError).readings.main).toEqual({ outcome: 'threw', ms: 0, error: 'plain failure' })
+  }, 10_000)
+})
+
+describe('stallSummary: what main\'s and the renderer\'s answers say about the input path', () => {
+  const readingsOf = (main: unknown, renderer: unknown): StallReadings => ({
+    step: STALL_STEP,
+    press: 'Escape 1 of 3',
+    pressLimitMs: 10_000,
+    readingLimitMs: 5_000,
+    at: '2026-12-13T01:23:11.000Z',
+    main: { outcome: 'answered', ms: 3, value: main },
+    renderer: { outcome: 'answered', ms: 2, value: renderer },
+    processes: { outcome: 'answered', ms: 1, value: PROCESSES },
+    appLog: { outcome: 'answered', ms: 1, value: null },
+  })
+
+  it('words a window\'s state: visible or hidden, minimized, focused or not, one window to a clause', () => {
+    expect(windowWords({ windows: [{ visible: true, minimized: false, focused: true }] })).toBe('1 window: visible, focused')
+    expect(windowWords({ windows: [{ visible: false, minimized: true, focused: false }, { visible: true, minimized: false, focused: false }] }))
+      .toBe('2 windows: hidden, minimized, not focused | visible, not focused')
+    expect(windowWords({ windows: [] })).toBe('no window')
+    const six = Array.from({ length: 6 }, () => ({ visible: true, minimized: false, focused: false }))
+    expect(windowWords({ windows: six })).toBe(`6 windows: ${Array(4).fill('visible, not focused').join(' | ')} | 2 more`)
+  })
+
+  it('words a page\'s state: its visibility and whether it has focus', () => {
+    expect(pageWords({ visibility: 'visible', focused: true })).toBe('page visible, focused')
+    expect(pageWords({ visibility: 'hidden', focused: false })).toBe('page hidden, not focused')
+  })
+
+  it('says nothing for an answer of another shape, and never throws on one', () => {
+    for (const v of [1, null, undefined, 'x', [], { windows: 'x' }, {}]) expect(windowWords(v), String(v)).toBe('')
+    expect(windowWords({ windows: [null, 5] })).toBe('2 windows: ? | ?')
+    for (const v of [1, null, undefined, 'x', {}, { visibility: 5, focused: true }, { visibility: 'visible' }]) expect(pageWords(v), String(v)).toBe('')
+  })
+
+  it('puts both in the one-line summary, beside whether each answered, so an input that was not acknowledged can be told apart', () => {
+    const line = stallSummary(readingsOf({ windows: [{ visible: false, minimized: true, focused: false }] }, { visibility: 'hidden', focused: false }))
+    expect(line).toBe('main answered in 3 ms (1 window: hidden, minimized, not focused); renderer answered in 2 ms (page hidden, not focused); 3 processes: main responding, renderer, gpu-process; no app log')
+    // An answer with no state in it reads as before.
+    expect(stallSummary(readingsOf(1, 1))).toBe('main answered in 3 ms; renderer answered in 2 ms; 3 processes: main responding, renderer, gpu-process; no app log')
+  })
+})
+
 describe('bounded: a call with a limit of its own', () => {
   beforeEach(() => { fakeClock() })
   afterEach(() => { vi.useRealTimers() })
@@ -204,6 +285,14 @@ describe('bounded: a call with a limit of its own', () => {
     await vi.advanceTimersByTimeAsync(1_000)
     expect(late).toBe(true)
     await expect(r).resolves.toEqual({ outcome: 'no answer', ms: 5_000 })
+  }, 10_000)
+
+  it('puts a thrown message through the scrub it is given before it is cut to its length, so a cut cannot leave a part of what the scrub would take', async () => {
+    await expect(bounded(() => { throw new Error('open C:\\Users\\someone\\x') }, 5_000, (s) => s.replace('someone', '<user>')))
+      .resolves.toEqual({ outcome: 'threw', ms: 0, error: 'open C:\\Users\\<user>\\x' })
+    const long = `${'a'.repeat(290)}LONGLONGLONGtail`
+    await expect(bounded(async () => { throw new Error(long) }, 5_000, (s) => s.replace('LONGLONGLONG', '#')))
+      .resolves.toEqual({ outcome: 'threw', ms: 0, error: `${'a'.repeat(290)}#tail` })
   }, 10_000)
 })
 
@@ -284,13 +373,46 @@ describe('tests/e2e/helpers/electron-app.ts: every Escape press of a start goes 
     expect(fn.indexOf('pressOrRead(')).toBeLessThan(fn.indexOf("reach('ready')"))
   })
 
-  it('gives it the press, main\'s and the renderer\'s answer, the app\'s processes and log, and the probe\'s step', () => {
+  it('gives it the press, main\'s and the renderer\'s answer with their state, the app\'s processes and log, the scrub, and the probe\'s step', () => {
     expect(helper).toContain("press: () => page.keyboard.press('Escape'),")
-    expect(helper).toContain('main: () => app.evaluate(() => 1),')
-    expect(helper).toContain('renderer: () => page.evaluate(() => 1),')
+    // Main's window state and the page's, not a bare 1: an input that was not acknowledged while both answer can then be told apart.
+    expect(helper).toMatch(/main: \(\) => app\.evaluate\(\(\{ BrowserWindow \}\) => \(\{[^}]*isVisible\(\)[^}]*isMinimized\(\)[^}]*isFocused\(\)/)
+    expect(helper).toMatch(/renderer: \(\) => page\.evaluate\(\(\) => \(\{[^}]*document\.visibilityState[^}]*document\.hasFocus\(\)/)
+    expect(helper).not.toContain('app.evaluate(() => 1)')
+    expect(helper).not.toContain('page.evaluate(() => 1)')
     expect(helper).toContain('processes: () => appProcesses(app.process().pid, READING_LIMIT_MS, clean),')
     expect(helper).toContain("appLog: () => appLogTail(path.join(dataDir, 'debug', 'app.log'), clean),")
+    expect(helper).toContain('scrub: clean,')
     expect(helper).toContain('step: reach,')
-    expect(helper).toMatch(/test\.info\(\)\.outputPath\(/)
+  })
+
+  it('keeps the readings without a synchronous call: the folder and the file by fs.promises, the path from the test\'s output folder', () => {
+    const keep = helper.slice(helper.indexOf('async function keepStallReadings'), helper.indexOf('function stallCalls'))
+    expect(keep.length).toBeGreaterThan(0)
+    expect(keep).toContain('test.info().outputDir')
+    expect(keep).toContain('fs.promises.mkdir(')
+    expect(keep).toContain('fs.promises.writeFile(')
+    expect(keep).not.toMatch(/Sync\(/)
+    // Playwright's outputPath makes the folder with a synchronous mkdir of its own.
+    expect(keep).not.toContain('outputPath(')
+  })
+})
+
+describe('tests/e2e/remote-app-machine.spec.ts: launchWatch keeps nothing unscrubbed', () => {
+  const spec = readFileSync(resolve(__dirname, '../e2e/remote-app-machine.spec.ts'), 'utf8')
+  const fn = spec.slice(spec.indexOf('function launchWatch('), spec.indexOf('type Rc1Record'))
+
+  it('writes its record through scrubValue, with a scrub made from the data dir as soon as its first step names it (a failed start\'s dir is removed)', () => {
+    expect(fn.length).toBeGreaterThan(0)
+    expect(spec).toMatch(/import \{[^}]*\blocalEvidenceScrub\b[^}]*\} from '\.\/helpers\/launch-evidence'/)
+    expect(spec).toMatch(/import \{[^}]*\bscrubValue\b[^}]*\} from '\.\/helpers\/launch-evidence'/)
+    expect(fn).toMatch(/scrub = localEvidenceScrub\(dir, /)
+    expect(fn).toMatch(/Object\.defineProperty\(start, 'toJSON'/)
+    expect(fn).toContain('scrubValue(start, scrub)')
+  })
+
+  it('is hidden from the record\'s own keys, and a scrub that throws still leaves the readings file written', () => {
+    expect(fn).toMatch(/enumerable: false/)
+    expect(fn).toMatch(/try \{\s*return scrubValue\(start, scrub\)\s*\} catch/)
   })
 })
