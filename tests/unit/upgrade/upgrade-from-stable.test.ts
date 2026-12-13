@@ -63,7 +63,7 @@ describe('from 2.1.2: the seed, the page, every config after it', () => {
       files: () => ({ configs: data.configs, sessionState: data.sessionState, settings: data.settings, read: true }),
       machines: () => m,
       mark: { present: () => mark.text !== null, write: (t) => { mark.text = t; return true } },
-      version: '2.1.3-beta.38', now: () => 1_765_000_000_000, log: (l) => { logs.push(l) },
+      version: () => '2.1.3-beta.38', now: () => 1_765_000_000_000, log: (l) => { logs.push(l) },
     })
   })
   afterAll(() => dropSeed())

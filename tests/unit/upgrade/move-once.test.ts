@@ -24,7 +24,7 @@ function computer(files: () => MoveFiles = seedFiles, machinesStore = memoryStor
     files,
     machines: () => m,
     mark: { present: () => mark.text !== null, write: (t) => { mark.writes++; if (mark.fail) return false; mark.text = t; return true } },
-    version: '2.1.3-beta.38', now: () => 1, log: (l) => { logs.push(l) },
+    version: () => '2.1.3-beta.38', now: () => 1, log: (l) => { logs.push(l) },
     ...over,
   })
   return { ssh, m, mark, logs, start }
