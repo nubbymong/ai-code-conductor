@@ -2016,6 +2016,24 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    // 2.1.3-beta.37 lane DR37: a whole group moves by its header, and the
+    // tab bar follows.
+    id: 'tip.sidebar-group-drag',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 24,
+    variants: {
+      primary: {
+        shortText: 'Drag a group by its header to move it',
+        title: 'Move a Whole Group',
+        body: 'In the sidebar, **drag a group by its header** to move it, with everything in it, above or below another group; a line shows where it will land. A group of one moves too. Or give its header the focus and press **Alt+Up** or **Alt+Down**.\n\nThe tab bar follows the same order.',
+        bodyMac: 'In the sidebar, **drag a group by its header** to move it, with everything in it, above or below another group; a line shows where it will land. A group of one moves too. Or give its header the focus and press **Option+Up** or **Option+Down**.\n\nThe tab bar follows the same order.',
+        focusHint: 'The sidebar -- a group\'s header',
+      },
+    },
+  },
+
+  {
     // 2.1.3-beta.33 lane SB (the approved sidebar mockup v8): Search, there
     // only while the list overflows.
     id: 'tip.sidebar-search',

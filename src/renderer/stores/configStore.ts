@@ -3,6 +3,7 @@ import { saveConfigNow, saveConfigDebounced } from '../utils/config-saver'
 import type { ProviderId, ClaudeOptions, CodexOptions, TerminalOptions, SshRuntime } from '../../shared/types'
 import type { IdentityColorKey } from '../../shared/identity-colors'
 import { generateId } from '../utils/id'
+import { reorderWithinScope, type DropPlace } from '../utils/reorderWithinScope'
 
 // Re-export provider types so callers can import from a single place
 export type { ProviderId, ClaudeOptions, CodexOptions, TerminalOptions }
@@ -138,9 +139,23 @@ interface ConfigState {
    *  older list can neither drop nor repeat a config. Each config keeps the
    *  store's own (newest) record; only the order is taken from `reordered`. */
   reorderConfigs: (reordered: TerminalConfig[]) => void
+  /** 2.1.3-beta.37 lane DR37: move group `dragId` just before or after
+   *  `targetId` among the groups one sidebar list draws (`scopeIds`: the
+   *  groups of one section, or the groups in no section), by the sidebar's
+   *  drag of a group header or Alt+Up/Down on it. The move is offered only
+   *  when it changes the order of that list (utils/reorderWithinScope), and
+   *  is made as a move of `dragId` alone on the live array at the moment of
+   *  the call: the two tabs draw overlapping sets of groups, so every other
+   *  pair of groups keeps its order in each of them, and each record keeps
+   *  its newest fields. The cards follow, as both lists and the tab bar
+   *  draw a group's cards where the group is (lib/sessionOrder.ts). Saves
+   *  config-groups.json in the new order: the same file and shape every
+   *  earlier version wrote and reads, so a stored order is read as it is.
+   *  Returns whether anything moved; a no-op saves nothing. */
+  reorderGroups: (scopeIds: ReadonlySet<string> | undefined, dragId: string, targetId: string, place: DropPlace) => boolean
 }
 
-export const useConfigStore = create<ConfigState>((set) => ({
+export const useConfigStore = create<ConfigState>((set, get) => ({
   configs: [],
   groups: [],
   sections: [],
@@ -294,6 +309,24 @@ export const useConfigStore = create<ConfigState>((set) => ({
       saveConfigNow('configs', configs)
       return { configs }
     }),
+
+  reorderGroups: (scopeIds, dragId, targetId, place) => {
+    const live = get().groups
+    // The check only: a move is made when it changes the order of the list
+    // drawn, both ends in it. Its slot permutation is not applied, because
+    // the tabs draw overlapping sets of groups (Running only those with a
+    // session), and permuting Running's slots would move a group drawn only
+    // in Saved past another.
+    if (!reorderWithinScope(live, scopeIds, dragId, targetId, place)) return false
+    // One group moves, so every other pair keeps its order in every view.
+    const groups = live.slice()
+    const [moved] = groups.splice(groups.findIndex((g) => g.id === dragId), 1)
+    const at = groups.findIndex((g) => g.id === targetId)
+    groups.splice(place === 'before' ? at : at + 1, 0, moved)
+    saveConfigNow('configGroups', groups)
+    set({ groups })
+    return true
+  },
 
   duplicateConfig: (configId) => {
     const state = useConfigStore.getState()
