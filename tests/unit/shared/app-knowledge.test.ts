@@ -4573,3 +4573,32 @@ describe('a Codex account held because its sign-in is already another account he
     expect(guide()).toContain('A sign-in that fails or is cancelled leaves the account with the sign-in it had; so does one that turns out to be another ChatGPT account, which is added as a new account for you to name, or refused when it is already another account here (for an account set up before this version, see *Known issues and workarounds* in the Feature Guide).')
   })
 })
+
+// 2.1.3-beta.37 (the remote Terminal-only folder report): a Terminal only tab
+// on another machine opens in its config's remote folder, on the usual SSH
+// path by the partner's folder line, through the session helper as its
+// launch folder. The Feature Guide (and so Ask Conductor) says so where it
+// said the home folder, and Known issues has the cases that still open at
+// home or can get the line typed into a prompt that is not a shell's.
+// Mutation to prove this can fail: the guide's sentences as they were.
+describe('a Terminal only tab on another machine opens in its config\'s remote folder', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+  const ISSUE = "A Terminal only SSH tab on the usual SSH path opens in the config's remote folder the way an SSH session's partner shell does, by the same folder line on the same rules, so the two entries above apply to it too. A Terminal only tab can reach a host whose first prompt is not a shell, such as a jump-host menu ending in >, network equipment, or a code prompt worded differently: the app can type its folder line into that prompt, and at a code prompt that counts as one attempt. Workaround: leave the Remote directory empty, or set it to ~, on such a config. With an After connecting, run command it opens in your home folder there: the app types that command at the first shell prompt, and no folder line. Workaround: start the command with cd, the folder and &&, for example cd work && tmux attach -t main, or run the tab through the session helper (see The Machines page), where the command runs in that folder."
+
+  it('the Feature Guide says so on the usual SSH path and through the session helper', () => {
+    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(all).not.toContain("the machine's login shell, in your home folder (a partner opens in the session's folder")
+    expect(all).not.toContain("read with your rc files, in your home folder (a partner: in the session's folder")
+    expect(body('sessions')).toContain("A Terminal only config over SSH is a terminal and nothing more, so the app never offers to start an assistant in it. It opens in the config's remote folder: the app types cd and that folder at the first shell prompt, as in the partner terminal and on the same rules (see Known issues and workarounds), unless the config has an After connecting, run command, which opens it in your home folder.")
+    expect(body('sessions')).toContain("opens through the session helper there instead, in the config's remote folder (in your home folder when that folder is not on the machine, or when the config runs in a container): nothing is typed into it, and its After connecting, run command (an attach to a tmux or screen session started elsewhere, for example) runs first in the machine's login shell there, before any prompt shows")
+    expect(body('remote-sessions')).toContain("A Terminal only SSH tab, and the partner terminal beside an SSH tab, go through the session helper on such a machine too: the machine's login shell, in the config's remote folder with no cd line typed into it (in your home folder when that folder is not on the machine, and for a Terminal only tab whose config runs in a container), ended when you close the tab. A Claude Code tab's After connecting, run command goes with it: it runs first, in its login shell in your home folder,")
+    expect(body('machines')).toContain("each is the machine's login shell, read with your rc files, in the config's remote folder with nothing typed into it (in your home folder when that folder is not on the machine, as on the usual SSH path, and for a Terminal only tab whose config runs in a container), and it ends when you close it or quit.")
+  })
+
+  it('Known issues: the partner\'s rules, a host whose first prompt is not a shell, and an After connecting, run command, each with its workaround', () => {
+    const k = body('known-issues')
+    expect(k.split('\n')).toContain(ISSUE)
+    expect(k.indexOf(ISSUE)).toBeGreaterThan(k.indexOf("An SSH session's partner shell opens in your home folder there, not in the config's remote folder"))
+    expect(ISSUE).toMatch(/^[\x20-\x7E]+$/)
+  })
+})

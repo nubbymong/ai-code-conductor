@@ -1508,8 +1508,13 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     expect(live).toContain("      expect(said.filter((l) => l === 'ps ran'), `ps did not list the exec's own shell: ${killed.err.slice(-300)}`).toHaveLength(1)")
     expect(live).not.toContain('&& echo killed`).out.trim()).toBe(\'killed\')')
     // Every Ctrl-C the file sends (the two plain-tab tests and the Claude Code tab's D8 test) waits for the command's program on the host first: zsh runs its INT trap only after a program it started ends (run 47359658149).
-    expect(live.match(/pty\.write\('\\x03'\)/g)).toHaveLength(2)
+    // 2.1.3-beta.37: so does the Ctrl-C reading's (ctrlCThenShell, its two calls), each after the wait for its sleep.
+    expect(live.match(/pty\.write\('\\x03'\)/g)).toHaveLength(3)
     expect(live.match(/await untilHost\('the command\\'s sleep to run on the host', 'pgrep -u "\$\(id -u\)" -f -- "\^sleep 120\$" \| wc -l', '1'\)\n\s+pty\.write\('\\x03'\)/g)).toHaveLength(2)
+    expect(live.match(/const ctrlCThenShell = async \(line: string, marker: string\): Promise<number> => \{\n\s+const from = out\.length\n\s+const at = Date\.now\(\)\n\s+pty\.write\('\\x03'\)/g)).toHaveLength(1)
+    expect(live.match(/await ctrlCThenShell\(/g)).toHaveLength(2)
+    expect(live).toMatch(/await untilHost\('the command\\'s sleep to run on the host', running\('sleep 117'\), '1'\)\n(?:(?![^\n]*ctrlCThenShell)[^\n]*\n)*\s+const shellMs = await ctrlCThenShell\(/)
+    expect(live).toMatch(/await untilHost\('the typed sleep to run on the host', running\('sleep 116'\), '1'\)\n(?:(?![^\n]*ctrlCThenShell)[^\n]*\n)*\s+const typedMs = await ctrlCThenShell\(/)
     expect(live.match(/\.clipStandInReady, standInLines\(\)\)\.toBe\(standIn\)/g)).toHaveLength(2)
     expect(live).toContain('expect(second.pasteStandIn, standInLines()).toBe(standIn)')
     expect(live).not.toMatch(/(clipStandInReady|pasteStandIn), standInLines\(\)\)\.toBe\(true\)/)

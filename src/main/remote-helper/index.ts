@@ -1277,12 +1277,20 @@ export interface PlainTerminalLaunch {
  * launch (remotePlainLaunchSpec). Throws where its launch cannot be made
  * (container settings the app does not accept, a command on a login shell
  * outside the sh family), which the caller turns into its tab's reason.
+ *
+ * 2.1.3-beta.37: its folder there is its config's (remotePlainLaunchSpec),
+ * except a Terminal only tab that enters a container (its Runtime, or a
+ * legacy docker post-connect command, as the route reads one), which starts
+ * in the home folder, as on the usual path, where no folder line is typed
+ * before the container's entry: such a config's folder is one inside the
+ * container.
  */
 export function plainTerminalLaunchOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime' | 'sudoPassword' | 'remotePath'>, m: RemoteMachineRecord, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number): PlainTerminalLaunch {
   const plain = plainTerminalOf(sessionId, ssh)
   const sudo = sudoAnswerOf(ssh, plain.postCommand)
   const sudoLaunch = sudo ? sudoLaunchOf(remoteHelperCommands(m, remoteSessionId(sessionId)), sudo.token) : undefined
-  const spec = remotePlainLaunchSpec(m, plain, terminalEnv, ssh.remotePath, cols, rows, sudoLaunch)
+  const entersContainer = !plain.partner && isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)
+  const spec = remotePlainLaunchSpec(m, plain, terminalEnv, entersContainer ? undefined : ssh.remotePath, cols, rows, sudoLaunch)
   return { plain, sudo, spec }
 }
 
@@ -1313,10 +1321,11 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     plain = launch.plain
     sudo = launch.sudo
     const spec = launch.spec
-    // A partner whose folder there cannot be opened opens in the home folder,
-    // as the usual path's failed cd line left it (review fix round).
+    // A plain terminal whose folder there cannot be opened opens in the home
+    // folder, as the usual path's failed cd line left it (review fix round;
+    // 2.1.3-beta.37: a Terminal only tab's too, now opened in its folder).
     // planning #489: from an exec kept open for it, on a machine whose logind ends a login's processes.
-    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), ...(sudo ? { sudo } : {}), log: d.log })
+    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', cwdFallback: m.home, ...(sudo ? { sudo } : {}), log: d.log })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
   }

@@ -783,11 +783,17 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
   // CI runner's), and taken as given elsewhere.
   const INTERACTIVE = '$(case $- in (*i*) echo i;; (*) echo n;; esac)'
   const LOGIN = (): string => (/\/bash$/.test(machine.shell) ? '$(shopt -q login_shell && echo L || echo n)' : 'L')
-  it('a Terminal only tab: its login shell, interactive, in the home folder, the rc files read; no session folder written; exit ends it (planning #485)', async () => {
+  // 2.1.3-beta.37 (the remote Terminal-only folder report): in its config's
+  // folder there, as a Terminal only tab on this computer opens in its own
+  // (it opened in the home folder before).
+  it('a Terminal only tab: its login shell, interactive, in its config\'s folder there, the rc files read; no session folder written; exit ends it', async () => {
     const id = 'e2e-plain-1'
+    const d = remoteFakeDir
+    expect(d).toMatch(/aicc-e2e\./)
     const plain = plainTerminalOf(id, {})
     expect(plain).toEqual({ partner: false })
-    const spec = remotePlainLaunchSpec(machine, plain, { COLORFGBG: '15;0' }, '~/not-used', 100, 30)
+    const spec = remotePlainLaunchSpec(machine, plain, { COLORFGBG: '15;0' }, d, 100, 30)
+    expect(spec.cwd).toBe(d)
     note('plain-1-argv', spec.argv)
     inUse = 1
     const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', log: sessionLog })
@@ -798,7 +804,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     try {
       // Each marker reads only once the shell expanded it, never in the echo of the typed line.
       pty.write(`echo "P1:$(pwd):${LOGIN()}:${INTERACTIVE}:\${COLORFGBG}"\r`)
-      await until('the shell\'s answer', () => out.includes(`P1:${machine.home}:L:i:15;0`))
+      await until('the shell\'s answer', () => out.includes(`P1:${d}:L:i:15;0`))
       if (expectRc) {
         expect(out).toContain(`rc file: hello from ${LEG.rcFile}`)
         pty.write('echo "R1:${AICC_RC_MARK:-unset}"\r')
@@ -983,6 +989,84 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       expect(exited).toBeUndefined()
       // No sleep of the command is left running for the tab.
       expect(sshRun('pgrep -u "$(id -u)" -f -- "^sleep 120$" | wc -l').out.trim()).toBe('0')
+    } finally {
+      pty.kill()
+      await pty.ended
+      inUse = 0
+      if (OUT) fs.writeFileSync(path.join(OUT, `${id}.txt`), out)
+    }
+    await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+  })
+
+  // 2.1.3-beta.37 (the zsh Ctrl-C report): a reading. A Ctrl-C that lands
+  // after a post-connect command's output but before its program has the
+  // terminal reaches the program's shell and not the program (a race, which
+  // the check above does not run into: it waits for the program). Here that
+  // case is made on purpose: SIGINT sent to the wrapper's shell alone while
+  // its program runs. Read: the process groups (the program's own, and the
+  // terminal's foreground group), whether the shell's stop (postConnectStopGuard)
+  // ran at once or only once the program ended, and the same at the
+  // interactive shell after it, as at the usual path's prompt. Each time a
+  // Ctrl-C to the terminal then leaves an interactive shell, the tab not
+  // ended, no program left. Readings: ctrl-c-shell-only, and a line in the
+  // job's log.
+  it('a Terminal only tab whose post-connect command runs, with SIGINT sent to its shell alone, as a Ctrl-C before its program has the terminal is: when the shell\'s stop runs is read, and the same at the interactive shell after it; a Ctrl-C then leaves an interactive shell each time, the tab not ended', async () => {
+    const id = 'e2e-plain-7'
+    const running = (sleep: string): string => `pgrep -u "$(id -u)" -f -- "^${sleep}$" | wc -l`
+    // The program's shell's pid on a line of its own, then that shell's and the program's pid, ppid, process group, the terminal's foreground group, state and name.
+    const groupsOf = (sleep: string): string => sshRun(`s=$(pgrep -u "$(id -u)" -f -- "^${sleep}$" | head -n 1); [ -n "$s" ] || { echo none; exit 0; }; p=$(ps -o ppid= -p "$s" | tr -d ' '); echo "shell $p"; ps -o pid=,ppid=,pgid=,tpgid=,stat=,comm= -p "$p"; ps -o pid=,ppid=,pgid=,tpgid=,stat=,comm= -p "$s"`).out.trim()
+    const shellOf = (groups: string): string => {
+      const pid = /^shell (\d+)$/m.exec(groups)?.[1]
+      if (pid === undefined) throw new Error(`no shell read for the program: ${groups}`)
+      return pid
+    }
+    const plain = plainTerminalOf(id, { postCommand: 'echo "T9:$((4+5))"; sleep 117' })
+    const spec = remotePlainLaunchSpec(machine, plain, {}, '~', 100, 30)
+    note(`${id}-argv`, spec.argv)
+    inUse = 1
+    const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', log: sessionLog })
+    let out = ''
+    let exited: number | undefined
+    pty.onData((x) => { out += x })
+    pty.onExit((e) => { exited = e.exitCode })
+    /** Ctrl-C to the terminal, then a line asked again each second (the terminal may flush one) until the shell answers with `marker`. */
+    const ctrlCThenShell = async (line: string, marker: string): Promise<number> => {
+      const from = out.length
+      const at = Date.now()
+      pty.write('\x03')
+      while (!out.slice(from).includes(marker)) {
+        if (exited !== undefined) throw new Error(`the tab ended after Ctrl-C (exit ${exited}), where the usual path leaves a prompt`)
+        if (Date.now() - at > 30_000) throw new Error('no interactive shell answered after Ctrl-C')
+        pty.write(line)
+        await new Promise((r) => setTimeout(r, 1000))
+      }
+      return Date.now() - at
+    }
+    try {
+      await until('the post-connect command to run', () => out.includes('T9:9'))
+      await untilHost('the command\'s sleep to run on the host', running('sleep 117'), '1')
+      const groups = groupsOf('sleep 117')
+      const wrapper = shellOf(groups)
+      sshRun(`kill -INT ${wrapper}`)
+      await new Promise((r) => setTimeout(r, 5000))
+      // The wrapper's stop starts the interactive shell in its place (exec, the same pid): its command line is then no longer the wrapper's.
+      const stopAtOnce = !sshRun(`ps -ww -o args= -p ${wrapper}`).out.includes('aicc_post_connect')
+      const programRanOn = sshRun(running('sleep 117')).out.trim() === '1'
+      const shellMs = await ctrlCThenShell(`echo "T10:\${AICC_POST_CONNECT-unset}:\${aicc_post_connect-gone}:${INTERACTIVE}"\r`, 'T10:unset:gone:i')
+      await untilHost('no sleep of the command left', running('sleep 117'), '0')
+      // The interactive shell after it, as the usual path's prompt: a line typed there, its program, SIGINT to the shell alone.
+      pty.write('sleep 116\r')
+      await untilHost('the typed sleep to run on the host', running('sleep 116'), '1')
+      const typedGroups = groupsOf('sleep 116')
+      sshRun(`kill -INT ${shellOf(typedGroups)}`)
+      await new Promise((r) => setTimeout(r, 3000))
+      const typedRanOn = sshRun(running('sleep 116')).out.trim() === '1'
+      const typedMs = await ctrlCThenShell(`echo "T11:${INTERACTIVE}"\r`, 'T11:i')
+      await untilHost('no typed sleep left', running('sleep 116'), '0')
+      expect(exited).toBeUndefined()
+      const reading = { shell: machine.shell, wrapper: { groups, stopAtOnce, programRanOn, shellAfterCtrlCMs: shellMs }, interactive: { groups: typedGroups, programRanOn: typedRanOn, promptAfterCtrlCMs: typedMs } }
+      note('ctrl-c-shell-only', reading)
+      console.log(`Ctrl-C reading, SIGINT to the shell alone (${LEG.row.id}, ${LEG.os} ${LEG.arch}): ${JSON.stringify(reading)}`)
     } finally {
       pty.kill()
       await pty.ended
