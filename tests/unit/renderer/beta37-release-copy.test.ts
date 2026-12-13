@@ -225,8 +225,10 @@ describe('the lines brought up to date', () => {
     expect(knowledge).toContain('With the remote sessions preview on (see The Machines page), a Terminal only tab')
   })
 
-  it('a throwaway account becomes inactive on its day: the tip', () => {
-    expect(tip('tip.accounts-throwaway')!.variants.primary.body).toContain('on the day it says **Free plan** and becomes inactive; make it active again in its details and it stays active.')
+  it('a throwaway account becomes inactive on its day, with the exceptions: the tip', () => {
+    // src/main/throwaway-expiry.ts: never the primary or the last active
+    // account of its store, and a running session is left alone.
+    expect(tip('tip.accounts-throwaway')!.variants.primary.body).toContain('on the day it says **Free plan** and becomes inactive (never the primary or your last active account; a running session runs on); make it active again in its details and it stays active.')
   })
 
   it('the freeze the app never comes back from and Compact view: the README', () => {

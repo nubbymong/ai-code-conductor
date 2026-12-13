@@ -1669,7 +1669,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Mark an account that drops to the free plan',
         title: 'Throwaway Accounts',
-        body: 'An account you only pay for until a day, a trial or a month you will not renew, can be marked **throwaway**: right-click its card on the **Accounts** page and choose **Mark as throwaway**, then enter **the date it drops to the free plan** in its details. The app cannot detect that day, so it asks you.\n\nFrom 7 days out its card counts the days left, such as **5d left**, and on the day it says **Free plan** and becomes inactive; make it active again in its details and it stays active. A saved view with the **Throwaway** or **Expires within** rule lists them together.',
+        body: 'An account you only pay for until a day, a trial or a month you will not renew, can be marked **throwaway**: right-click its card on the **Accounts** page and choose **Mark as throwaway**, then enter **the date it drops to the free plan** in its details. The app cannot detect that day, so it asks you.\n\nFrom 7 days out its card counts the days left, such as **5d left**, and on the day it says **Free plan** and becomes inactive (never the primary or your last active account; a running session runs on); make it active again in its details and it stays active. A saved view with the **Throwaway** or **Expires within** rule lists them together.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
