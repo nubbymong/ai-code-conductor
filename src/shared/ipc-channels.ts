@@ -6,6 +6,9 @@
 export const IPC = {
   // App info
   APP_IS_DEV: 'app:isDev',
+  // Command buttons v1 (ADR-040): this computer's home folder, for the header
+  // of this computer's partner terminal. No argument; the app's window only.
+  APP_HOME_DIR: 'app:homeDir',
 
   // Config management
   CONFIG_LOAD_ALL: 'config:loadAll',
@@ -259,6 +262,11 @@ export const IPC = {
   // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the helpers' reports
   // for the Services overlay; true while it is open -> HelperHealthSnapshot.
   HELPER_HEALTH_GET: 'serviceHealth:helpers',
+  // 2.1.3-beta.36 (lane SVB): usage, read once each time the overlay's
+  // Advanced view opens it. The app's own -> AppUsage; one machine's, by its
+  // key (a length-capped string) -> MachineUsage.
+  APP_USAGE_GET: 'serviceHealth:appUsage',
+  MACHINE_USAGE_GET: 'serviceHealth:machineUsage',
 
   // Machines page (2.1.3-beta.6): This computer's session helper and the
   // terminals it holds. All four are renderer -> main invokes; the page reads

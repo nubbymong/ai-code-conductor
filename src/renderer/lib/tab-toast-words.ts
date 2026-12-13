@@ -301,7 +301,22 @@ export const PARTNER_NOT_TYPED = {
   nothingStarted: { text: 'Not typed: partner not started', hint: 'see partner view' },
   /** Still connecting: sign in there if it asks, then press again. */
   connecting: { text: 'Not typed: partner connecting', hint: 'sign in, retry' },
+  /** Command buttons v1 (ADR-040, PR 2): a partner on this computer (a
+   *  tab's on this computer, or this computer's of a session on another
+   *  machine) that had not started by the press's cap; it has no connection
+   *  to wait for, and is most likely up by now. */
+  notUp: { text: 'Not typed: partner not up', hint: 'press again' },
 } as const satisfies Record<string, ToastWordsPlain>
+
+/** The notice of a partner button that typed nothing: its words, and, on a
+ *  tab whose session runs on another machine (two partners: Command buttons
+ *  v1, ADR-040, PR 2), the partner it was for as the toast's where chip: the
+ *  machine by its given name, or This computer. A tab on this computer has
+ *  one partner and no chip. */
+export function partnerNotTyped(words: ToastWordsPlain, where?: string): { text: string; hint: readonly ToastHintPart[]; where?: string } {
+  const at = where?.trim()
+  return at ? { text: words.text, hint: [words.hint], where: at } : { text: words.text, hint: [words.hint] }
+}
 
 /** Words with a plain hint, as the bar's own notes give them. */
 export interface ToastWordsPlain {

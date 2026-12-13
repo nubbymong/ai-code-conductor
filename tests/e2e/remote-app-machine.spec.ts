@@ -14,7 +14,20 @@
  *      job put on the login PATH answers what is typed, runs in the config's
  *      folder, and sees what the login shell's rc file exported.
  *   E6 Its partner terminal: a login shell on the machine, through the
- *      session helper too, in the session's folder.
+ *      session helper too, in the session's folder. (Command buttons v1: on
+ *      a tab on another machine the Partner tool opens the Partner menu, and
+ *      the machine's own name in it opens this partner.)
+ *   E17 (Command buttons v1, ADR-040; right after E6) Its second partner:
+ *      This computer in the Partner menu opens a shell on this computer, as
+ *      the app's own account, in the app's home folder; the machine's partner
+ *      stays open (the menu says open), and the header's switch moves between
+ *      the two.
+ *   E18 (Command buttons v1, PR 2; right after E17) Its command buttons: a
+ *      Global button with a secret set to This computer ends in the This
+ *      computer mark and its hover is the place; pressed, it types into this
+ *      computer's partner, which finds the secret's variable, and the
+ *      machine's partner does not; a button set to the session's machine
+ *      types into the machine's partner, in the session's folder.
  *   E3 Its connection dropped (the bridge's ssh on this computer ended): the
  *      tab comes back by itself on a new connection to the same program.
  *   E5 A tab whose config has a post-connect command: the command first, then
@@ -249,7 +262,7 @@
  * user's profile, stays with the pre-stable pass.
  */
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { spawnSync } from 'child_process'
+import { execFile, spawnSync } from 'child_process'
 import { randomBytes } from 'crypto'
 import fs from 'fs'
 import os from 'os'
@@ -260,6 +273,7 @@ import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
 import { approvalMarkerLineFor } from '../../src/shared/canvas-marker-line'
 import { CLAUDE_NOT_READY_WHYS, claudeWhyOfTag } from '../../src/shared/claude-screen'
+import { commandSecretEnvName, commandSecretKey } from '../../src/shared/command-secret'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
 /** Keeps the app's own storage choice under Playwright (Linux and macOS; see the file). */
@@ -330,6 +344,14 @@ const USUAL = { id: 'cfgE2eAppUsual', label: 'E2E usual path' }
  *  arguments are the owner's form, a development channel. */
 const CHANNEL = { id: 'cfgE2eAppChannel', label: 'E2E channel' }
 const CHANNEL_WORDS = ['--dangerously-load-development-channels', 'server:aicc-e2e-channel'] as const
+/** E18 (Command buttons v1, PR 2): two Global command buttons, seeded. The
+ *  first carries a secret and runs on This computer; the second runs on the
+ *  session's machine (no place: the session's, as a partner button always ran).
+ *  Ids of the app's own shape (the secret's key and variable are made of them). */
+const HERE_BUTTON = { id: `cbE2eHere${RUN}`, label: 'E2E here' }
+const MACHINE_BUTTON = { id: `cbE2eMachine${RUN}`, label: 'E2E machine' }
+/** E18: the here button's secret, saved by E17 before this computer's partner starts. */
+const HERE_SECRET = `hs${RUN}`
 /** E13 (planning #543): the label of the config made in the New Session dialog (its id is the app's). */
 const DIALOG_LABEL = 'E2E dialog drive path'
 /** E13, Windows: the folder that config names, a drive path under the account's profile folder (a name
@@ -415,16 +437,25 @@ const SAY = {
   postConnect: (): string => !IS_WIN ? `export AICC_APP_PC=${PC_MARK}` : winShell === 'cmd' ? `set "AICC_APP_PC=${PC_MARK}"` : `$env:AICC_APP_PC = '${PC_MARK}'`,
   /** E6: the partner's folder (and on POSIX a sum, so the typed line is not the answer). */
   partner: (): string => !IS_WIN ? 'echo "PARTNER:$((6*7)):$(pwd -P)"' : winShell === 'cmd' ? 'echo PARTNER:%CD%' : "Write-Output ('PARTNER:' + (Get-Location).Path)",
+  /** E17: this computer's partner of the tab, in this computer's shell (a local tab's: Windows PowerShell on Windows, the login shell elsewhere): the account and the folder. */
+  here: (): string => !IS_WIN ? 'echo "HERE:$((6*7)):$(id -un):$(pwd -P)"' : "Write-Output ('HERE:' + $env:USERNAME + ':' + (Get-Location).Path)",
+  /** E18: the machine button's line, in the machine's partner: its folder (and on POSIX a sum). */
+  machine: (): string => !IS_WIN ? 'echo "MACHINE:$((6*7)):$(pwd -P)"' : winShell === 'cmd' ? 'echo MACHINE:%CD%' : "Write-Output ('MACHINE:' + (Get-Location).Path)",
+  /** E18: the here button's secret variable, read in the machine's partner (cmd leaves an unset one as typed). */
+  secretOnMachine: (name: string): string => !IS_WIN ? `echo "MSECRET:\${${name}}:END"` : winShell === 'cmd' ? `echo MSECRET:%${name}%:END` : `Write-Output ('MSECRET:' + $env:${name} + ':END')`,
   /** The password case's Terminal only tab: a sum on POSIX, the account's name on Windows. */
   password: (): string => !IS_WIN ? 'echo "PW:$((6*7))"' : winShell === 'cmd' ? 'echo PW:%USERNAME%' : "Write-Output ('PW:' + $env:USERNAME)",
   /** E9 (Windows): the usual path's Terminal only tab, the account's name. */
   usual: (): string => winShell === 'cmd' ? 'echo USUAL:%USERNAME%' : "Write-Output ('USUAL:' + $env:USERNAME)",
 }
 
+/** Windows: every process as JSON (its id, its parent's, its command line), for processes() and processesAsync() (the RC1 row's start readings). */
+const PROCESS_LIST_PS = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json -Compress -Depth 2 -InputObject @(Get-CimInstance -ClassName Win32_Process | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; args = [string]$_.CommandLine } })"
+
 /** Every process on this runner: its id, its parent's and its command line, whole (on Windows through WMI, every account's: the runner's account is an administrator). */
 function processes(): Array<{ pid: number; ppid: number; args: string }> {
   if (IS_WIN) {
-    const read = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json -Compress -Depth 2 -InputObject @(Get-CimInstance -ClassName Win32_Process | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; args = [string]$_.CommandLine } })"
+    const read = PROCESS_LIST_PS
     const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', read], { encoding: 'utf8', timeout: 60_000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 })
     let got: unknown
     try { got = JSON.parse(String(r.stdout ?? '')) } catch { throw new Error(`the process list did not read (exit ${r.status}): ${String(r.stderr ?? '').slice(0, 300)}`) }
@@ -616,6 +647,14 @@ function seed(dir: string): void {
   // Linux, macOS and Windows: a Terminal only config on the password-only sshd, its password saved by the app (below).
   if (SAVED_PASSWORD_CASE) configs.push({ ...base, id: PASSWORD.id, label: PASSWORD.label, shellOnly: true, sshConfig: ssh(Number(passwordPort), { username: passwordUser, detachable: false, hasPassword: true }) })
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
+  // E18: the two Global command buttons; this computer's runs `echo` with its
+  // secret, the machine's prints its folder. The upgrade review is marked done.
+  const buttons = [
+    { id: HERE_BUTTON.id, label: HERE_BUTTON.label, scope: 'global', kind: 'shell', target: 'partner', place: 'here', prompt: 'echo', defaultArgs: ['HSECRET:{secret}:END'], hasSecretArg: true, color: '#A6E3A1', order: 0 },
+    { id: MACHINE_BUTTON.id, label: MACHINE_BUTTON.label, scope: 'global', kind: 'shell', target: 'partner', prompt: SAY.machine(), color: '#89DCEB', order: 1 },
+  ]
+  fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify(buttons, null, 2))
+  fs.writeFileSync(path.join(config, 'command-bar-ui.json'), JSON.stringify({ upgradeReviewVersion: 1 }, null, 2))
   // macOS: the app's own home names the run's keychain as its default, as the account does for the run.
   if (IS_MAC) note('app-home-keychain', useRunKeychain(isolatedHomeDir(dir)))
   // The Allow Multi Spawn page: a start that finds saved configs shows it once
@@ -784,6 +823,37 @@ async function shows(page: Page, ptyId: string, want: string | RegExp, what: str
   }
   note(`screen-${what}`, screen.split('\n').filter((l) => l.trim()).slice(-30))
   throw new Error(`${what}: the terminal did not show ${String(want)} within ${ms} ms; its rows:\n${screen.split('\n').filter((l) => l.trim()).slice(-30).join('\n')}`)
+}
+
+/** The approved Command buttons v1 shots' two sizes, 1600 by 1000 and 1280 by 720 (the viewport emulated: the runner's screen
+ *  may be smaller), `fn` run at each; then the window's own size again, so the checks after it see what they saw before. */
+async function atShotSizes(page: Page, fn: (width: number) => Promise<void>): Promise<void> {
+  const own = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  try {
+    for (const [width, height] of [[1600, 1000], [1280, 720]] as const) {
+      let emulated = true
+      try { await page.setViewportSize({ width, height }) } catch { emulated = false }
+      await sleep(600)
+      const drawn = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+      note(`shot-size-${width}`, { asked: { width, height }, emulated, drawn, own })
+      await fn(width)
+    }
+  } finally {
+    try { await page.setViewportSize(own) } catch { /* never emulated */ }
+    await sleep(600)
+  }
+}
+
+/** At rest for a shot: the pointer off everything, and every motion inside `selector` over (a tool's colour going back once
+ *  its partner left view: the first command-row-far.png caught the Partner tool half green). An endless one is not waited
+ *  for, and nothing waits past 3 s. */
+async function atRest(page: Page, selector: string): Promise<void> {
+  await page.mouse.move(1, 1)
+  await sleep(300)
+  await page.locator(selector).first().evaluate((el) => Promise.race([
+    Promise.all(el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => undefined))),
+    new Promise((resolve) => setTimeout(resolve, 3000)),
+  ]))
 }
 
 /** The main process's line for tab `ptyId`'s start, among its lines from `from` on: through the session helper (its session id), or the reason it was not. */
@@ -1074,7 +1144,7 @@ async function holdersGone(did: string, ms: number): Promise<string[]> {
 
 // --- the run ---
 /** What the steps hand on. */
-const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string; dialogFolderReal?: string; e15Tab?: string; e15Line?: string } = {}
+const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string; dialogFolderReal?: string; e15Tab?: string; e15Line?: string; hereSecret?: boolean } = {}
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9 and planning #543\'s E13 and E14; E9 and E14 on the windows-x64 entry only)', () => {
@@ -1212,7 +1282,10 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     const page = pageOf()
     const id = run.keyTab!
     const from = mainLines.length
+    // A tab on another machine: the Partner tool opens the Partner menu; the
+    // machine, by its own name, opens this partner (Command buttons v1).
     await page.locator('[data-testid="partner-toggle"]').click()
+    await page.locator('[data-testid="partner-menu-machine"]').click()
     const partner = `${id}-partner`
     const route = await routeOf(partner, from)
     note('E6-route', route.line)
@@ -1224,6 +1297,177 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     else await shows(page, partner, `PARTNER:42:${run.folderReal}`, 'E6-partner')
     await page.locator('[data-testid="partner-toggle"]').click()
     await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+  })
+
+  // Command buttons v1 (ADR-040): a tab on another machine has a second
+  // partner terminal, on this computer. Picked from the Partner menu, it is a
+  // shell here as the app's own account, in the app's home folder (no ssh, no
+  // folder sent: main starts it at home); the machine's partner E6 opened
+  // stays open, and the header's switch moves between the two.
+  test('E17: This computer in the Partner menu opens a shell here, as the app\'s own account in its home folder; both partners stay open and the header switches between them', async () => {
+    test.setTimeout(120_000)
+    const page = pageOf()
+    const id = run.keyTab!
+    const partner = `${id}-partner`
+    const here = `${id}-partner-here`
+    await page.locator('[data-testid="partner-toggle"]').click()
+    const menu = page.locator('[data-testid="partner-menu"]')
+    await expect(menu).toHaveCount(1)
+    // E6 opened the machine's partner: the menu says so.
+    await expect(menu.locator('[data-testid="partner-menu-machine"]')).toContainText('open')
+    await expect(menu.locator('[data-testid="partner-menu-this-computer"]')).not.toContainText('open')
+    // Photographed beside the approved Command buttons v1 (the window is this suite's own size).
+    if (OUT) await menu.screenshot({ path: path.join(OUT, 'partner-menu.png') })
+    // E18's secret, saved first: main puts a command button's secret in a
+    // shell's environment when that shell starts. The save needs this start's
+    // storage to encrypt. Linux's first start cannot (Playwright starts the
+    // app with its basic text store, which Electron's storage does not
+    // encrypt with; the saved password case starts the app again without
+    // it), so there E18 reads the variable empty on both sides and says so;
+    // on macOS and Windows the storage must encrypt.
+    const store = await storageOf(live!.app)
+    note('E17-secret-store', { available: store.available, backend: store.backend })
+    run.hereSecret = store.available
+    if (store.available) {
+      const secretSaved = await page.evaluate(([k, v]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(k, v), [commandSecretKey(HERE_BUTTON.id), HERE_SECRET] as const)
+      expect(secretSaved, `the app did not save the button's secret; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
+    } else {
+      expect(IS_LINUX, `Electron's storage cannot encrypt in this start (back end ${store.backend ?? 'unknown'}); only Linux's first start is expected not to`).toBe(true)
+    }
+    await menu.locator('[data-testid="partner-menu-this-computer"]').click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    const head = page.locator('[data-testid="partner-header"]:visible')
+    // The app's home folder: the isolated one this run gives it (isolated-env.ts).
+    const appHome = isolatedHomeDir(dataDir)
+    await expect(head.locator('[data-testid="partner-folder"]')).toHaveText(appHome, { timeout: 10_000 })
+    await sleep(IS_WIN ? 3000 : 1500)
+    await type(page, here, `${SAY.here()}\r`)
+    const user = os.userInfo().username
+    // On Windows the folder as the shell names it: the run's temporary folder
+    // can be given in its short 8.3 form (RUNNER~1), which PowerShell shows
+    // long; either form, its letters in either case.
+    if (IS_WIN) await shows(page, here, new RegExp(`HERE:${escape(user)}:(${escape(appHome)}|${escape(fs.realpathSync.native(appHome))})\\\\?$`, 'mi'), 'E17-here')
+    else await shows(page, here, `HERE:42:${user}:${fs.realpathSync(appHome)}`, 'E17-here')
+    // The header with this computer's partner in view, and the tool that is green while a partner is.
+    if (OUT) await head.screenshot({ path: path.join(OUT, 'partner-header-here.png') })
+    if (OUT) await page.locator('[data-testid="partner-toggle"]').screenshot({ path: path.join(OUT, 'partner-tool-in-view.png') })
+    // Both stay open: each its own terminal, each switch's dot filled.
+    await expect(page.locator(`[data-terminal-session="${partner}"]`)).toHaveCount(1)
+    await expect(page.locator(`[data-terminal-session="${here}"]`)).toHaveCount(1)
+    await expect(head.locator('[data-testid="partner-switch-machine"]')).toHaveAttribute('data-s', 'ok')
+    await expect(head.locator('[data-testid="partner-switch-this-computer"]')).toHaveAttribute('aria-pressed', 'true')
+    // The header's switch moves between them.
+    await head.locator('[data-testid="partner-switch-machine"]').click()
+    await expect(page.locator(`[data-terminal-session="${partner}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+    await expect(head.locator('[data-testid="partner-switch-machine"]')).toHaveAttribute('aria-pressed', 'true')
+    if (OUT) await head.screenshot({ path: path.join(OUT, 'partner-header-machine.png') })
+    await head.locator('[data-testid="partner-switch-this-computer"]').click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+    // And back to the agent, both left open.
+    await head.locator('[data-testid="partner-back"]').click()
+    await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+    await expect(page.locator(`[data-terminal-session="${here}"]`)).toHaveCount(1)
+    note('E17', { here: 'open', machine: 'open' })
+  })
+
+  // Command buttons v1, PR 2: where a button runs. On this tab (on another
+  // machine) a button set to This computer ends in the This computer mark,
+  // its hover the place; pressed, it brings this computer's partner into view
+  // and types there, and that shell has the button's secret (E17 saved it
+  // before the shell started), which the machine's partner has not. A button
+  // set to the session's machine types into the machine's partner.
+  test('E18: a Global button with a secret set to This computer types into this computer\'s partner, which finds its variable and the machine\'s does not; a session\'s machine button types into the machine\'s partner', async () => {
+    test.setTimeout(240_000)
+    const page = pageOf()
+    const id = run.keyTab!
+    const partner = `${id}-partner`
+    const here = `${id}-partner-here`
+    const name = commandSecretEnvName(HERE_BUTTON.id)!
+    const chip = (b: { id: string }) => page.locator(`[data-testid="command-row"] [data-testid="command-chip"][data-command-id="${b.id}"]`)
+    await expect(chip(HERE_BUTTON)).toBeVisible({ timeout: 15_000 })
+    await expect(chip(MACHINE_BUTTON)).toBeVisible()
+    // The mark and the hover: the place, and nothing else.
+    await expect(chip(HERE_BUTTON).locator('[data-testid="command-here-mark"]')).toHaveCount(1)
+    await expect(chip(MACHINE_BUTTON).locator('[data-testid="command-here-mark"]')).toHaveCount(0)
+    await expect(chip(HERE_BUTTON)).toHaveAttribute('title', 'This computer')
+    const machineHover = await chip(MACHINE_BUTTON).getAttribute('title')
+    note('E18-hover', { here: 'This computer', machine: machineHover })
+    expect(machineHover, 'the machine button\'s hover names no place').toBeTruthy()
+    expect(machineHover).not.toBe('This computer')
+    // The far tab's half of the approved shots (review fix round), each asserted before it is taken: the row at rest at
+    // both sizes (no partner in view, so the Partner tool is not green), then the dialog a press of Add opens here.
+    const tool = page.locator('[data-testid="partner-toggle"]')
+    await expect(tool).not.toHaveAttribute('data-on', '')
+    const dialog = page.locator('[data-ux-id="cb-dialog"]')
+    const whereRow = (key: string) => page.locator(`[data-testid="command-where-${key}"]`)
+    await atShotSizes(page, async (w) => {
+      await atRest(page, '[data-testid="command-bar"]:visible')
+      if (OUT) await page.locator('[data-testid="command-row"]').screenshot({ path: path.join(OUT, `command-row-far-${w}.png`) })
+      // New button on this tab (its config saved: Session), on Command: the machine by its name ending in its connection
+      // mark, chosen, then This computer ending in this computer's mark; More closed.
+      await page.locator('[data-testid="command-add-button"]').click()
+      await expect(dialog).toBeVisible({ timeout: 10_000 })
+      await expect(page.locator('[data-testid="command-kind-shell"]')).toHaveAttribute('aria-checked', 'true')
+      await page.locator('[data-testid="command-label"]').fill('Deploy')
+      await page.locator('[data-testid="command-text"]').fill('make deploy')
+      await expect(whereRow('session').locator('.nd-row-n')).toHaveText(machineHover!)
+      await expect(whereRow('session')).toHaveAttribute('aria-checked', 'true')
+      await expect(whereRow('session').locator('[data-testid^="place-mark-"]')).toHaveCount(1)
+      await expect(whereRow('session').locator('[data-testid="place-mark-local"]')).toHaveCount(0)
+      await expect(whereRow('here').locator('.nd-row-n')).toHaveText('This computer')
+      await expect(whereRow('here').locator('[data-testid="place-mark-local"]')).toHaveCount(1)
+      await expect(page.locator('[data-testid="command-more"]')).toHaveAttribute('aria-expanded', 'false')
+      await atRest(page, '[data-ux-id="cb-dialog"]')
+      const box = await dialog.evaluate((el) => ({ width: (el as HTMLElement).offsetWidth, height: (el as HTMLElement).offsetHeight }))
+      note(`E18-dialog-far-${w}`, { box, where: await page.locator('[data-testid="command-field-runs"]').innerText() })
+      expect(box.width).toBe(440)
+      if (OUT) await dialog.screenshot({ path: path.join(OUT, `command-dialog-far-${w}.png`) })
+      // More open, Shows in Global: the machine's row notes it is the session's machine; with the machine chosen, Secret is
+      // off and unavailable, this computer only.
+      await page.locator('[data-testid="command-more"]').click()
+      await page.locator('[data-testid="command-scope-global"]').click()
+      await expect(whereRow('session').locator('[data-ux-id="cb-where-session-machine-note"]')).toHaveText('session\'s machine')
+      await expect(page.locator('[data-testid="command-secret-unavailable"]')).toHaveText('this computer only')
+      await expect(page.locator('[data-testid="command-secret-toggle"]')).toBeDisabled()
+      await atRest(page, '[data-ux-id="cb-dialog"]')
+      if (OUT) await dialog.screenshot({ path: path.join(OUT, `command-dialog-far-more-${w}.png`) })
+      // This computer chosen, the secret can be had.
+      await whereRow('here').click()
+      await expect(page.locator('[data-testid="command-secret-toggle"]')).toBeEnabled()
+      await expect(page.locator('[data-testid="command-secret-unavailable"]')).toHaveCount(0)
+      // Escape closes it, nothing made.
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('[data-testid="command-row"] [data-testid="command-chip"][data-command-id^="cbE2e"]')).toHaveCount(2)
+    })
+    // The here button: this computer's partner comes into view and has the
+    // secret (where E17 could save it: see there).
+    await chip(HERE_BUTTON).click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    await shows(page, here, run.hereSecret ? `HSECRET:${HERE_SECRET}:END` : 'HSECRET::END', 'E18-here-secret')
+    // The session's machine button: the machine's partner comes into view,
+    // the line runs in the session's folder. (A terminal out of view is not
+    // drawn, so each is read while it is in view.)
+    await chip(MACHINE_BUTTON).click()
+    await expect(page.locator(`[data-terminal-session="${partner}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    if (IS_WIN) await shows(page, partner, new RegExp(`MACHINE:(${escape(FOLDER)}|${escape(run.folderReal!)})\\\\?$`, 'mi'), 'E18-machine')
+    else await shows(page, partner, `MACHINE:42:${run.folderReal}`, 'E18-machine')
+    // The machine's partner: the variable is not there.
+    await type(page, partner, `${SAY.secretOnMachine(name)}\r`)
+    const machineScreen = await shows(page, partner, new RegExp(`^MSECRET:(%${escape(name)}%)?:END\\s*$`, 'm'), 'E18-machine-no-secret')
+    expect(machineScreen.includes(HERE_SECRET), 'the secret reached the machine\'s partner').toBe(false)
+    // This computer's partner, in view again: the machine button typed nothing there.
+    const head = page.locator('[data-testid="partner-header"]:visible')
+    await head.locator('[data-testid="partner-switch-this-computer"]').click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+    await sleep(1000)
+    const hereScreen = await screenOf(page, here)
+    expect(hereScreen.includes(run.hereSecret ? `HSECRET:${HERE_SECRET}:END` : 'HSECRET::END'), 'this computer\'s partner is not the one E18 pressed into').toBe(true)
+    expect(hereScreen.includes('MACHINE:'), 'the machine button typed into this computer\'s partner').toBe(false)
+    // Back to the agent, both partners left open.
+    await head.locator('[data-testid="partner-back"]').click()
+    await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+    note('E18', { here: run.hereSecret ? 'secret found' : 'typed here; no secret saved in this start', machine: 'no secret; typed' })
   })
 
   // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): the Services overlay
@@ -1246,7 +1490,8 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     // Read when the overlay opens, then every 10 s.
     // Each figure is its own part (textContent runs them together: the
     // first dispatch read "2 sessions0.1% CPU4 MBreachable").
-    await expect(stats.locator(':scope > *').first()).toHaveText(/^[1-9][0-9]* sessions?$/, { timeout: 30_000 })
+    // (The "Helper" word and its separator lead the line in Advanced; in Simple they are there, out of sight.)
+    await expect(stats.locator(':scope > :not(.svc-who):not(.svc-sep)').first()).toHaveText(/^[1-9][0-9]* sessions?$/, { timeout: 30_000 })
     await expect(stats).toContainText(/% CPU| MB| GB/, { timeout: 30_000 })
     await expect(stats).not.toContainText('No report')
     await expect(panel.locator('[data-helper="this-computer"]')).toHaveCount(1)
@@ -1261,6 +1506,47 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await sleep(800)
     if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-advanced.png') })
     note('S1-advanced', (await card.innerText()).split('\n').filter((l) => l.trim()))
+    // 2.1.3-beta.36 (lane SVB, the approved Services and Sentinel v4, canvas
+    // 2db7e0ab91292cecba6c3577): the usage reads, each one press in
+    // Advanced. The app's own (getAppMetrics, read twice): its main part
+    // holds memory, and the read says when it was made. The machine's,
+    // through this branch's helper on its links: the Helper line, then one
+    // line per session, E2's tab by its sidebar name and E6's partner as its
+    // terminal, each with memory read.
+    await expect(card.locator('[data-testid$="-stats-who"]')).toHaveText('Helper')
+    await panel.locator('[data-testid="svc-app-expand"]').click()
+    await expect(panel.locator('[data-testid="svc-app-usage"]')).toHaveAttribute('data-read', '', { timeout: 10_000 })
+    await expect(panel.locator('[data-testid="svc-app-usage-time"]')).toHaveText(/^\d\d:\d\d:\d\d$/)
+    await expect(panel.locator('[data-testid="svc-app-usage-app-main"] [data-cell="mem"]')).toHaveText(/\d/)
+    note('S1-app-usage', (await panel.locator('[data-testid="svc-app-usage"]').innerText()).split('\n').filter((l) => l.trim()))
+    const chevron = card.locator('button.svc-exp')
+    await expect(chevron).not.toHaveAttribute('aria-disabled', 'true')
+    await chevron.click()
+    const use = card.locator('.svc-use')
+    await expect(use).toHaveAttribute('data-read', '', { timeout: 10_000 })
+    await expect(use.locator('.svc-use-r[data-total]').first().locator('[data-cell="mem"]')).toHaveText(/\d/)
+    // A session line by its whole name (a partner's is its tab's and "terminal").
+    const sessionRow = (name: string) => use.locator('.svc-use-r[data-session]').filter({ has: page.locator('.svc-use-n').filter({ hasText: new RegExp(`^${name}$`) }) })
+    const own = sessionRow(KEY.label)
+    await expect(own).toHaveCount(1)
+    await expect(own.locator('[data-cell="mem"]')).toHaveText(/\d/)
+    await expect(own.locator('[data-cell="cpu"]')).toHaveText(/\d/)
+    await expect(sessionRow(`${KEY.label} terminal`)).toHaveCount(1)
+    note('S1-machine-usage', (await use.innerText()).split('\n').filter((l) => l.trim()))
+    // The opened card is whole in the list's box, its last session line in view: the block opened with its
+    // lines in place and the list moved once (a real read takes 400 ms or more, so the lines are not new when it lands).
+    const inBox = () => card.evaluate((el) => {
+      const box = el.closest('[data-testid="svc-main-scroll"]')!.getBoundingClientRect()
+      const at = el.getBoundingClientRect()
+      return { boxBottom: Math.round(box.bottom), cardBottom: Math.round(at.bottom), cardTop: Math.round(at.top), boxTop: Math.round(box.top) }
+    })
+    await expect.poll(async () => { const w = await inBox(); return w.cardBottom <= w.boxBottom + 1 && w.cardTop >= w.boxTop - 1 }, { timeout: 5_000 }).toBe(true)
+    note('S1-card-in-box', await inBox())
+    await sleep(500)
+    if (OUT) await panel.screenshot({ path: path.join(OUT, 'services-usage.png') })
+    await chevron.click()
+    await expect(chevron).toHaveAttribute('aria-expanded', 'false')
+    await panel.locator('[data-testid="svc-app-expand"]').click()
     await panel.locator('[data-testid="services-view-simple"]').click()
     await pill.click()
     await expect(panel).toHaveCount(0, { timeout: 10_000 })
@@ -1492,6 +1778,38 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await shows(page, again, 'echo: before-quit', 'E4-replay', 60_000)
     await type(page, again, 'after-quit\r')
     await shows(page, again, 'echo: after-quit', 'E4-after')
+  })
+
+  // Command buttons v1, PR 2 (review fix round): the first press of a button set to This computer, on a partner never
+  // opened in this start (E4's quit ended this computer's partner, and a start opens none). The press opens it and types
+  // its line at the shell's first output, so each system's own shell must take what is typed before its prompt: once, no
+  // keystroke lost. This start keeps the app's own storage choice (keep-store-choice.cjs), so the button's secret is
+  // saved here on Linux too (E17's first start could not), before this computer's partner starts, and that shell has it.
+  test('E19: a button set to This computer, pressed before this computer\'s partner was ever opened in this start, opens it and runs its line once, with its secret', async () => {
+    test.setTimeout(120_000)
+    const page = pageOf()
+    const id = await openSession(page, KEY.label)
+    const here = `${id}-partner-here`
+    const store = await storageOf(live!.app)
+    note('E19-secret-store', { available: store.available, backend: store.backend })
+    const secretAgain = await page.evaluate(([k, v]) => (window as unknown as { electronAPI: { credentials: { save: (id: string, pw: string) => Promise<boolean> } } }).electronAPI.credentials.save(k, v), [commandSecretKey(HERE_BUTTON.id), HERE_SECRET] as const)
+    expect(secretAgain, `the app did not save the button's secret in this start; its credentials lines: ${mainLines.filter((l) => l.includes('[credentials]')).slice(-5).join(' | ') || 'none'}`).toBe(true)
+    // Never opened in this start: no terminal of it yet.
+    await expect(page.locator(`[data-terminal-session="${here}"]`)).toHaveCount(0)
+    const chip = page.locator(`[data-testid="command-row"] [data-testid="command-chip"][data-command-id="${HERE_BUTTON.id}"]`)
+    await expect(chip).toBeVisible({ timeout: 15_000 })
+    await chip.click()
+    await expect(page.locator(`[data-terminal-session="${here}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    const want = `HSECRET:${HERE_SECRET}:END`
+    await shows(page, here, want, 'E19-first-press', 45_000)
+    // Once: a second write of the line would print it again.
+    await sleep(IS_WIN ? 3000 : 1500)
+    const screen = await screenOf(page, here)
+    const times = screen.split(want).length - 1
+    note('E19', { times, rows: screen.split('\n').filter((l) => l.trim()).slice(-8).map((l) => l.split(HERE_SECRET).join('<secret>')) })
+    expect(times, 'the first press ran its line more than once').toBe(1)
+    await page.locator('[data-testid="partner-header"]:visible [data-testid="partner-back"]').click()
+    await expect(page.locator(`[data-terminal-session="${id}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
   })
 
   test('E7: every tab closed, the kept one ended, Remove takes the machine away: its folder is gone and no helper process of it is left', async () => {
@@ -1739,6 +2057,84 @@ let rc1App: Awaited<ReturnType<typeof launchIsolatedApp>> | null = null
 let rc1Base = ''
 let rc1Log = ''
 
+/**
+ * The row's app start, read step by step (beta.36: in one run the row's beforeAll ran out of its two minutes inside
+ * launchIsolatedApp, before any tab, with nothing said of where). Each step's time from the start of the beforeAll's
+ * launch; what the main process printed, Playwright's call log when electron.launch threw, the app's own log, and the
+ * start's processes, kept for the readings when the start did not finish. A start that finishes runs as before.
+ */
+type Rc1Snapshot = { label: string; ms: number; processes?: Array<{ pid: number; ppid: number; args: string }>; appLog?: string | null; error?: string }
+type Rc1Start = { at: string; steps: Array<{ step: string; ms: number }>; error?: string; output?: string; appLog?: string | null; debugFiles?: string[]; snapshots: Rc1Snapshot[] }
+/** electron.launch's own limit for the row's start: under the beforeAll's 120 s, so a launch that hangs throws its call log (the main process's lines) instead of the hook running out. */
+const RC1_LAUNCH_LIMIT_MS = 90_000
+/** When the start, not yet ready, is read while it waits (ms from the start of the beforeAll's launch). */
+const RC1_SNAPSHOT_AT_MS = [45_000, 80_000]
+/** The row's app's data dir as soon as it is made (launchIsolatedApp's probe), so a start that never returns can be read. */
+let rc1DataDir = ''
+/** What the row's main process printed after electron.launch returned, its last 64 KB. */
+let rc1Output = ''
+/** The reads of the start taken while it waited, each settled before the readings are written. */
+const rc1Snapshots: Array<Promise<void>> = []
+
+/** Every process, without blocking this process (the launch it reads goes on meanwhile). */
+function processesAsync(): Promise<Array<{ pid: number; ppid: number; args: string }>> {
+  return new Promise((resolve, reject) => {
+    const parse = (rows: unknown): Array<{ pid: number; ppid: number; args: string }> => (Array.isArray(rows) ? rows : [rows])
+      .map((p) => ({ pid: Number((p as { pid: unknown }).pid), ppid: Number((p as { ppid: unknown }).ppid), args: String((p as { args: unknown }).args ?? '') }))
+    if (IS_WIN) {
+      execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-Command', PROCESS_LIST_PS], { encoding: 'utf8', timeout: 30_000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
+        if (err) { reject(err); return }
+        try { resolve(parse(JSON.parse(String(stdout)))) } catch (e) { reject(e) }
+      })
+      return
+    }
+    execFile('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'ppid=', '-o', 'args='], { encoding: 'utf8', timeout: 15_000, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
+      if (err) { reject(err); return }
+      resolve(String(stdout).split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m)
+        .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), args: m[3] })))
+    })
+  })
+}
+
+/** The last `bytes` of a file, or null when it does not read. */
+function fileTail(file: string, bytes: number): string | null {
+  try {
+    const buf = fs.readFileSync(file)
+    return buf.subarray(Math.max(0, buf.length - bytes)).toString('utf8')
+  } catch { return null }
+}
+
+/** The app's own log in its data dir (debug-logger.ts: <data dir>/debug/app.log), its last 64 KB. */
+const rc1AppLog = (dataDir: string): string | null => fileTail(path.join(dataDir, 'debug', 'app.log'), 64 * 1024)
+
+/** The start's processes: those whose command line names its data dir, and every process under them (a child the main process started names no data dir), each command line's first 400 characters. */
+async function rc1StartProcesses(dataDir: string): Promise<Array<{ pid: number; ppid: number; args: string }>> {
+  const all = await processesAsync()
+  const ids = new Set(all.filter((p) => p.pid !== process.pid && p.args.includes(dataDir)).map((p) => p.pid))
+  for (let grew = true; grew;) {
+    grew = false
+    for (const p of all) if (!ids.has(p.pid) && ids.has(p.ppid)) { ids.add(p.pid); grew = true }
+  }
+  return all.filter((p) => ids.has(p.pid)).map((p) => ({ pid: p.pid, ppid: p.ppid, args: p.args.slice(0, 400) }))
+}
+
+/** What a start that did not finish leaves to read in its data dir, into `start`: the main process's output, its app log and its debug files. A read that finds nothing (the dir is already removed) keeps what an earlier one found. */
+function rc1ReadStart(start: Rc1Start, dir: string): void {
+  start.output = rc1Output
+  start.appLog = rc1AppLog(dir) ?? start.appLog
+  try { start.debugFiles = fs.readdirSync(path.join(dir, 'debug')) } catch { start.debugFiles = start.debugFiles ?? [] }
+}
+
+/** A read of the start while it waits, added to `start` when it settles. */
+function rc1Snapshot(start: Rc1Start, label: string, t0: number): void {
+  const dir = rc1DataDir
+  if (!dir) return
+  rc1Snapshots.push(rc1StartProcesses(dir).then(
+    (procs) => { start.snapshots.push({ label, ms: Date.now() - t0, processes: procs, appLog: rc1AppLog(dir) }) },
+    (err) => { start.snapshots.push({ label, ms: Date.now() - t0, error: String((err as Error)?.message ?? err).slice(0, 500), appLog: rc1AppLog(dir) }) },
+  ))
+}
+
 type Rc1Record = { t: string; at: number; pid: number; session: string; text?: unknown; reason?: unknown; event?: unknown; key?: unknown; raw?: unknown; commandHooks?: unknown; cols?: unknown; rows?: unknown }
 
 /** The fake CLI's records (one JSON object a line, every run of it the row started), in order. */
@@ -1983,16 +2379,58 @@ if (HOSTS) {
       fs.rmSync(rc1Log, { force: true })
       const folderReal = fs.realpathSync(folder)
       rc1.leg = { platform: process.platform, arch: process.arch, row: process.env.REMOTE_HELPER_ROW ?? null }
-      rc1App = await launchIsolatedApp({
-        seedExtra: (dir) => seedRc1(dir, folderReal),
-        env: () => ({ PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: rc1Log }),
-      })
+      // The start, step by step (Rc1Start): read while it waits, and kept when it does not finish.
+      const t0 = Date.now()
+      const start: Rc1Start = { at: new Date(t0).toISOString(), steps: [], snapshots: [] }
+      rc1.start = start
+      let lastStep = 'none'
+      const timers = RC1_SNAPSHOT_AT_MS.map((ms) => setTimeout(() => { if (lastStep !== 'ready') rc1Snapshot(start, `${ms / 1000} s, last step ${lastStep}`, t0) }, ms))
+      try {
+        rc1App = await launchIsolatedApp({
+          seedExtra: (dir) => seedRc1(dir, folderReal),
+          env: () => ({ PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: rc1Log }),
+          probe: {
+            step: (name, at, dir) => {
+              rc1DataDir = dir
+              start.steps.push({ step: name, ms: at - t0 })
+              lastStep = name
+            },
+            output: (stream, text) => { rc1Output = `${rc1Output}[${stream}] ${text}`.slice(-64 * 1024) },
+            launchTimeoutMs: RC1_LAUNCH_LIMIT_MS,
+            // A start that failed after the app launched: the helper then closes the app and removes its data dir, so what is left of it is read first.
+            beforeClose: async (dir, err) => {
+              start.error = String((err as Error)?.message ?? err).slice(-32 * 1024)
+              rc1ReadStart(start, dir)
+              rc1Snapshot(start, 'start failed', t0)
+              await Promise.allSettled(rc1Snapshots)
+            },
+          },
+        })
+      } catch (err) {
+        start.error = String((err as Error)?.message ?? err).slice(-32 * 1024)
+        throw err
+      } finally {
+        for (const t of timers) clearTimeout(t)
+      }
       rc1App.app.on('console', (m) => { rc1Lines.push(m.text()) })
     })
 
     test.afterAll(async () => {
       test.setTimeout(120_000)
       const dataDir = rc1App?.dataDir ?? ''
+      // A start that did not finish: the reads taken while it waited (each bounded), then its output, its app log and
+      // what is left of its processes, into the readings.
+      const start = rc1.start as Rc1Start | undefined
+      if (start && rc1App === null) {
+        await Promise.race([Promise.allSettled(rc1Snapshots), sleep(25_000)])
+        start.output = rc1Output
+        if (rc1DataDir) {
+          rc1ReadStart(start, rc1DataDir)
+          const t0 = Date.parse(start.at)
+          rc1Snapshot(start, 'afterAll', t0)
+          await Promise.race([Promise.allSettled(rc1Snapshots), sleep(35_000)])
+        }
+      }
       if (OUT) {
         fs.mkdirSync(OUT, { recursive: true })
         fs.writeFileSync(path.join(OUT, 'app-machine-rc1-readings.json'), JSON.stringify({ readings: rc1, mainLines: rc1MainLines(), fakeCli: rc1Records() }, null, 2))

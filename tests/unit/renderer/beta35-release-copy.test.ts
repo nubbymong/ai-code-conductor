@@ -226,9 +226,10 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     // the Feature Guide still says it is the one control.
     expect(source('src/renderer/components/RestartControl.tsx')).toContain('Every press opens the warning (RestartWarning)')
     expect(section('statusline')).toContain('There is no separate update pill or Restart menu: Restart is the one control.')
-    // The SSH tab: the close still kills the PTY on the calling thread, and
-    // the Feature Guide still lists the hold as a known issue.
-    expect(source('src/main/pty-manager.ts')).toContain('try { entry.ptyProcess.kill() } catch (err) {')
+    // The SSH tab: the close still kills the PTY on the calling thread, through the release table's kill row
+    // (S2.5.1), and the Feature Guide still lists the hold as a known issue.
+    expect(source('src/main/pty-manager.ts')).toContain('kill: ({ id, run }) =>')
+    expect(source('src/main/pty-manager.ts')).toContain('try { run.ptyProcess.kill() } catch (err) {')
     expect(section('known-issues')).toContain('Closing an SSH tab on the usual SSH path while it waits at its password prompt can hold the window for about 5 seconds')
     // Switch account: the list is still one machine\'s, and Sign in still
     // leaves the dialog open.

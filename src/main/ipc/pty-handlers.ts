@@ -2,6 +2,7 @@ import { ipcMain, BrowserWindow, app } from 'electron'
 import { z } from 'zod'
 import { spawnPty, writePty, resizePty, killPty, getSshFlow, endSshRemoteDetailed, endSshRemoteForRestart, probeTmuxLive, holdsCodexLaunchLease, codexLaunchLeaseTaken, beginSpawnPreparation, isSessionWritable, isSessionLiveOrStarting, SSHOptions, SshEndTarget, getKeptCodexConversation, getKeptCodexConversationSource, codexRunEnded, codexConversationHeldElsewhere, endAgentRunsInFolder } from '../pty-manager'
 import type { CodexLaunch } from '../pty-manager'
+import { closeTab } from '../sessions/close-tab'
 import { forgetRemoteHelperTab, machineSystems, noteRestoredRemoteTabs, remoteHelperFlowState, remoteHelperLiveness } from '../remote-helper'
 import { handOffAskQuestion, submitCliCommand, submitPrompt, type PromptButtonMode } from '../session-input'
 import { ensureHelpWorkspace, helpWorkspaceDir, prepareHelpWorkspaceAhead } from '../help-workspace'
@@ -18,10 +19,11 @@ import { getGateway } from '../hooks'
 import { providerLaunchRefusal } from '../provider-launch-gate'
 import { localSignInProvider } from '../local-sign-in-tab'
 import { claimConfigLaunch, settleConfigLaunch, discardConfigLaunch, noteConfigLaunchPreparation, type ConfigLaunchTicket } from '../launch-one-at-a-time'
-import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
+import { isPartnerPtyId, isHerePartnerOverSsh, PARTNER_HERE_ONLY_MESSAGE } from '../../shared/multi-spawn-rule'
 import type { AccountLease, AccountsService } from '../providers/core'
 import { providerCapability, tryGetProvider, tryGetProviderPackage } from '../providers/core'
 import type { ConversationCarryNotice } from '../../shared/providers'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { forgetCanvasMarkers } from '../canvas/canvas-marker-delivery'
 import { logUserInput, isDebugModeEnabled } from '../debug-capture'
 import { logInfo } from '../debug-logger'
@@ -1207,6 +1209,15 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
      *  the renderer sent and built below from the accounts service. */
     codexLaunch?: CodexLaunch
   }) => {
+    // Command buttons v1 (ADR-040): this computer's partner of a session on
+    // another machine (`<id>-partner-here`) is a plain shell HERE. With an
+    // ssh block it is refused at the door, before the request is read,
+    // repaired or parsed and before anything is spawned or loaded; the
+    // launch gate below refuses the same shape (launch-one-at-a-time.ts).
+    if (isHerePartnerOverSsh(sessionId, options)) {
+      logWarn("[pty] a spawn of this computer's partner carried an ssh block; refused")
+      return { started: false as const, refused: { code: 'partner-needs-session' as const, providerId: options?.provider ?? DEFAULT_PROVIDER_ID, message: PARTNER_HERE_ONLY_MESSAGE } }
+    }
     // 2.1.3-beta.31 (plan step L10.2, planning #543; decision D11): the
     // remote OS of an SSH spawn is its config's own Windows, else Windows
     // where its machine was added as a Windows machine, else the config's
@@ -1947,10 +1958,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // P3.13 (round 3): a ticket still pending now belongs to a spawn that
       // pty-manager did not take (it threw, or returned early). Forget it. A
       // ticket settled on the way is already gone, so this does nothing then.
-      // Round 4: except a spawn that reached pty-manager and threw after the
-      // PTY was registered: that session is running, so it counts as a copy
-      // (settled). A spawn that never reached it is forgotten even when the
-      // same session id is live (a forged same-id spawn must not re-point it).
+      // Round 4: except a spawn that reached pty-manager and left its session
+      // live or starting (it returned early on a wait): that counts as a copy
+      // (settled). A throw after the PTY was registered ends that run and its
+      // session first (S2.6 H3), so its ticket is forgotten here too. A spawn
+      // that never reached it is forgotten even when the same session id is
+      // live (a forged same-id spawn must not re-point it).
       if (claim.ticket) {
         if (claim.spawnCalled && isSessionLiveOrStarting(sessionId)) settleConfigLaunch(claim.ticket)
         else discardConfigLaunch(claim.ticket)
@@ -1971,9 +1984,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
 
   ipcMain.on('pty:kill', (_event, sessionId: string, reason?: unknown) => {
     // P3.16a round 2 (Q5): a Restart's kill (its next process follows) is not
-    // the session's end; any other kill is a close. Only the exact string
-    // 'restart' is a Restart's.
-    killPty(sessionId, { reason: reason === 'restart' ? 'restart' : 'close' })
+    // the session's end; any other kill is a close: the tab's close (plan
+    // S2.5.2, closeTab: its run's end as a close, then what the tab holds).
+    // Only the exact string 'restart' is a Restart's.
+    if (reason === 'restart') killPty(sessionId, { reason: 'restart' })
+    else closeTab(sessionId)
     // 2.1.3-beta.17 A2: a remote tab whose start failed is over already, so killPty does not reach it.
     // 2.1.3-beta.19: a Restart keeps the path the tab started on; a close forgets it.
     forgetRemoteHelperTab(sessionId, reason === 'restart')

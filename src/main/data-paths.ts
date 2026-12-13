@@ -2,7 +2,7 @@ import * as path from 'path'
 import * as fs from 'fs'
 import { homedir } from 'os'
 import { devDataRoot, fullLocalAppData, runsFromAppArchive } from './dev-data-root'
-import { readRegistry, writeRegistry } from './registry'
+import { readRegistry, writeRegistry, RegistryTimeoutError } from './registry'
 import { logInfo } from './debug-logger'
 
 // Default data dir. Uses os.homedir() (not Electron's app.getPath('home')) so
@@ -63,6 +63,54 @@ let cachedDataDir: string | null = null
 let cachedResourcesDir: string | null = null
 let dataDirFromRegistry = false // true if DataDirectory was found in registry
 
+// A folder read the registry did not answer, on its second and longer try
+// too (registry.ts readRegistry): kept for this run, and thrown again at
+// every later ask without asking reg.exe again. Never read as "not set":
+// for DataDirectory that is the default folder and first-run setup over a
+// user whose data is elsewhere, for ResourcesDirectory CONFIG in another
+// folder. The start stops on it with a short error (dataFoldersUnreadable).
+let folderReadFailure: RegistryTimeoutError | null = null
+
+// True while a folder read waits on reg.exe. A log line written then (registry.ts
+// writes one for a call that did not answer, or was slow) makes the logger look
+// for its own folder here, before any is cached: a second read of the same
+// registry, with its own two waits, inside the first. It is refused, and the
+// logger writes that line to the console only (debug-logger.ts getStream).
+let folderReadBusy = false
+
+function readFolderSetting(valueName: 'DataDirectory' | 'ResourcesDirectory'): string | null {
+  if (folderReadFailure) throw folderReadFailure
+  if (folderReadBusy) throw new Error('The data and resources folders are being read from the registry')
+  folderReadBusy = true
+  try {
+    return readRegistry(valueName)
+  } catch (err) {
+    if (err instanceof RegistryTimeoutError) folderReadFailure = err
+    throw err
+  } finally {
+    folderReadBusy = false
+  }
+}
+
+/** What the start says, before it stops, when the registry did not answer
+ *  for the data or resources folder. */
+export const DATA_FOLDERS_NO_ANSWER = 'The Windows registry did not answer when asked where your data is. Nothing was changed. Start the app again.'
+
+/** The start's check of its data and resources folders, made before
+ *  anything reads or writes them (index.ts, first thing once the app is
+ *  ready): null when both resolved, DATA_FOLDERS_NO_ANSWER when the registry
+ *  did not answer for either. Any other failure is left to the code that
+ *  asks for the folders, as before this check. */
+export function dataFoldersUnreadable(): string | null {
+  try {
+    getDataDirectory()
+    getResourcesDirectory()
+  } catch (err) {
+    if (err instanceof RegistryTimeoutError) return DATA_FOLDERS_NO_ANSWER
+  }
+  return null
+}
+
 /**
  * The dev or end-to-end data root, by the one rule (dev-data-root.ts
  * devDataRoot), with the name of the variable that applies, for the log.
@@ -115,8 +163,10 @@ export function getDataDirectory(): string {
 
   // With no root, the registry's folder, else the default one. A root that is
   // not a full path, in a run that is not installed (devFolder): a `dev`
-  // folder inside that folder, treated as configured, as a root is.
-  const regVal = readRegistry('DataDirectory')
+  // folder inside that folder, treated as configured, as a root is. A
+  // registry that did not answer throws (readFolderSetting): no folder is
+  // cached, and isSetupComplete throws rather than answer "not set".
+  const regVal = readFolderSetting('DataDirectory')
   const folder = regVal || getDefaultDataDir()
   cachedDataDir = devFolder ? path.join(folder, 'dev') : folder
   if (regVal || devFolder) dataDirFromRegistry = true
@@ -195,7 +245,9 @@ export function getResourcesDirectory(): string {
     return cachedResourcesDir
   }
 
-  const regVal = readRegistry('ResourcesDirectory')
+  // As DataDirectory: a registry that did not answer throws, never the
+  // fallback below.
+  const regVal = readFolderSetting('ResourcesDirectory')
   if (regVal) {
     cachedResourcesDir = regVal
     logInfo(`[setup] Resources directory from registry: ${cachedResourcesDir}`)

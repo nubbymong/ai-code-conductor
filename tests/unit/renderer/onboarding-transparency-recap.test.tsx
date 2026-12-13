@@ -208,12 +208,14 @@ describe('Transparency, the Sentinel card (P3.9)', () => {
     expect(cardText()).toBe('Watches Codex updates for changes that could break your setup and proposes fixes. Off by default because it spends Codex usage when Codex updates. Takes effect after a restart.')
   })
 
-  it('both on: both are watched; the analysis spends the tokens of the one Ask Conductor runs on', () => {
+  // 2.1.3-beta.36 (lane SVS): each assistant is checked on its own account,
+  // whatever Ask Conductor runs on.
+  it('both on: both are watched, each checked on its own account; Ask Conductor changes nothing', () => {
+    const both = 'Watches Claude Code and Codex updates for changes that could break your setup and proposes fixes. Each is checked on its own account: Claude tokens when Claude Code updates, Codex usage when Codex updates. Off by default. Takes effect after a restart.'
     renderWith({ claudeEnabled: true, codexEnabled: true, codexAnswered: true })
-    expect(cardText()).toContain('Watches Claude Code and Codex updates')
-    expect(cardText()).toContain('its analysis spends Claude tokens when either updates.')
+    expect(cardText()).toBe(both)
     renderWith({ claudeEnabled: true, codexEnabled: true, codexAnswered: true, askConductorProvider: 'codex' } as Partial<Settings>)
-    expect(cardText()).toContain('its analysis spends Codex usage when either updates.')
+    expect(cardText()).toBe(both)
   })
 })
 

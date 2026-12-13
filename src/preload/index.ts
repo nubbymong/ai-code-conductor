@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, ptyDataChannel, ptyExitChannel, ptyPlanModeNoteChannel, ptyReplayAtHolderSizeChannel, ptyUsualPathNoteChannel } from '../shared/ipc-channels'
 import { REMOTE_USUAL_PATH_NOTE_MAX } from '../shared/remote-machines'
+import { USAGE_MACHINE_KEY_MAX } from '../shared/service-health'
 import { readHelperUpdateNotice } from '../shared/helper-update'
 import { readHeldLinkWord, readHeldReconnectAnswer, type HeldLinkWord, type HeldReconnectAnswer } from '../shared/held-link'
 import { randomId } from '../shared/id'
@@ -14,7 +15,7 @@ import type { UpdateKeepCounts, UpdateKeepTabs } from '../shared/update-keep'
 import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
 import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
 import type { ModelRegistry } from '../shared/model-registry'
-import type { SentinelStateSnapshot } from '../shared/sentinel-types'
+import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
 import type {
   CanvasAnnotationDraft,
   CanvasChangedEvent,
@@ -126,6 +127,8 @@ export interface ElectronAPI {
   /** True when this is a dev build (npm run dev / ccc), false for a packaged
    *  prod install. Drives DEV window labeling (title + badge + accent). */
   appIsDev: () => Promise<boolean>
+  /** Command buttons v1 (ADR-040): this computer's home folder, or null. */
+  appHomeDir: () => Promise<string | null>
   config: {
     /** `readFailed` = the CONFIG dir could not be reached (nothing read);
      *  `failedKeys` = files that exist but could not be read or parsed. Either
@@ -419,8 +422,10 @@ export interface ElectronAPI {
     getState(): Promise<SentinelStateSnapshot | null>
     apply(id: string): Promise<{ ok: boolean; error?: string }>
     revert(id: string): Promise<void>
-    setStatus(id: string, status: 'dismissed' | 'muted'): Promise<void>
-    rerun(): Promise<void>
+    /** 2.1.3-beta.36: 'open' is Unmute (a muted finding only). */
+    setStatus(id: string, status: 'dismissed' | 'muted' | 'open'): Promise<void>
+    /** 2.1.3-beta.36: one assistant's check alone, or every one. */
+    rerun(harness?: SentinelProvider): Promise<void>
     onUpdate(cb: (snap: SentinelStateSnapshot) => void): () => void
   }
   accountIdentity: {
@@ -705,7 +710,8 @@ export interface ElectronAPI {
     onFrameNavigated: (cb: (e: { sessionId: string; canvasId: string; route: string }) => void) => () => void
   }
   update: {
-    check: () => Promise<boolean>
+    /** 2.1.3-beta.36: available, none or failed with a reason (shared/update-check). */
+    check: () => Promise<import('../shared/update-check').UpdateCheckResult>
     getVersion: () => Promise<string>
     /** `discarded`: the user chose "Close sessions" on the update dialog. */
     installAndRestart: (choice?: { discarded?: boolean }) => Promise<boolean>
@@ -969,6 +975,10 @@ export interface ElectronAPI {
     /** 2.1.3-beta.32 (planning #552): the helpers' reports; `true` while the
      *  Services overlay is open. `wait` false: the figures held now, at once. */
     helpers: (watching?: boolean, wait?: boolean) => Promise<import('../shared/service-health').HelperHealthSnapshot>
+    /** 2.1.3-beta.36 (lane SVB): the app's own usage, one read. */
+    appUsage: () => Promise<import('../shared/service-health').AppUsage>
+    /** 2.1.3-beta.36 (lane SVB): one machine's usage (its key), one read. */
+    machineUsage: (machine: string) => Promise<import('../shared/service-health').MachineUsage>
   }
   /** The Machines page: This computer's session helper and the terminals it holds. */
   machines: {
@@ -1165,6 +1175,7 @@ interface GitHubBridge {
 
 const electronAPI: ElectronAPI = {
   appIsDev: () => ipcRenderer.invoke(IPC.APP_IS_DEV),
+  appHomeDir: () => ipcRenderer.invoke(IPC.APP_HOME_DIR),
   config: {
     loadAll: () => ipcRenderer.invoke(IPC.CONFIG_LOAD_ALL),
     save: (key, data) => ipcRenderer.invoke(IPC.CONFIG_SAVE, key, data),
@@ -1322,8 +1333,9 @@ const electronAPI: ElectronAPI = {
     getState: () => ipcRenderer.invoke(IPC.SENTINEL_GET_STATE),
     apply: (findingId: string) => ipcRenderer.invoke(IPC.SENTINEL_APPLY, findingId),
     revert: (findingId: string) => ipcRenderer.invoke(IPC.SENTINEL_REVERT, findingId),
-    setStatus: (findingId: string, status: 'dismissed' | 'muted') => ipcRenderer.invoke(IPC.SENTINEL_SET_STATUS, findingId, status),
-    rerun: () => ipcRenderer.invoke(IPC.SENTINEL_RERUN),
+    setStatus: (findingId: string, status: 'dismissed' | 'muted' | 'open') => ipcRenderer.invoke(IPC.SENTINEL_SET_STATUS, findingId, status),
+    // 2.1.3-beta.36: one assistant by its id (a short string), else none.
+    rerun: (harness?: SentinelProvider) => (typeof harness === 'string' && harness.length <= 32 ? ipcRenderer.invoke(IPC.SENTINEL_RERUN, harness) : ipcRenderer.invoke(IPC.SENTINEL_RERUN)),
     onUpdate: (callback) => onChannel<SentinelStateSnapshot>(IPC.SENTINEL_STATE_UPDATE, callback),
   },
   accountIdentity: {
@@ -1639,6 +1651,12 @@ const electronAPI: ElectronAPI = {
     // only `watching === true` crosses as true, and only `wait === false` as false.
     helpers: (watching?: boolean, wait?: boolean): Promise<import('../shared/service-health').HelperHealthSnapshot> =>
       ipcRenderer.invoke(IPC.HELPER_HEALTH_GET, watching === true, wait !== false),
+    // 2.1.3-beta.36 (lane SVB): usage, one read each time it is opened. Only
+    // a string crosses as the machine's key, cut to its longest.
+    appUsage: (): Promise<import('../shared/service-health').AppUsage> =>
+      ipcRenderer.invoke(IPC.APP_USAGE_GET),
+    machineUsage: (machine: string): Promise<import('../shared/service-health').MachineUsage> =>
+      ipcRenderer.invoke(IPC.MACHINE_USAGE_GET, typeof machine === 'string' ? machine.slice(0, USAGE_MACHINE_KEY_MAX) : ''),
   },
   machines: {
     status: (): Promise<import('../shared/machines').MachineStatus> =>

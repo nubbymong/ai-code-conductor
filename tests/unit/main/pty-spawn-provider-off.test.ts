@@ -306,6 +306,18 @@ describe('the partner shell of an SSH session stays a plain shell', () => {
     expect(flow.runPostCommand).not.toHaveBeenCalled()
   })
 
+  // Command buttons v1 (ADR-040): this computer's partner of the same session
+  // is a plain shell as well, and it has no connection to run a command in.
+  // Mutation to prove this can fail: leave the second partner's id out of isPartnerPtyId.
+  it('this computer\'s partner is refused both too: nothing is written, nothing is counted', async () => {
+    const H = SID + '-partner-here'
+    await expect(launchClaude({}, H)).resolves.toBeUndefined()
+    await runPostCommand({}, H)
+    expect(flow.launchClaude).not.toHaveBeenCalled()
+    expect(flow.runPostCommand).not.toHaveBeenCalled()
+    expect(countSshClaudeLaunches()).toBe(0)
+  })
+
   it('the session itself keeps both (the control)', async () => {
     await runPostCommand({}, SID)
     expect(flow.runPostCommand).toHaveBeenCalledTimes(1)

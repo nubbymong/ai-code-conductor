@@ -287,7 +287,9 @@ fn a_holder_reports_its_own_figures_within_their_bounds_and_its_uptime_grows() {
     let held = Held(hold(&store_dir, sid));
     let mut app = App::connect(&held.0, &APP_CAPS);
     assert_eq!(app.client.hello.caps, HOLDER_CAPS.iter().map(|c| c.to_string()).collect::<Vec<String>>());
-    assert_eq!(app.client.hello.caps.last().map(String::as_str), Some("health"));
+    // Last until `usage` came after it (helper 0.4.0).
+    let caps: Vec<&str> = app.client.hello.caps.iter().map(String::as_str).collect();
+    assert_eq!(caps[caps.len().saturating_sub(2)..].to_vec(), vec!["health", "usage"], "{caps:?}");
 
     // Before a launch: nothing held, no error sent yet.
     let first = app.report();

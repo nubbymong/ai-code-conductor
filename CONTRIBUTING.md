@@ -354,6 +354,8 @@ last one, and either update it or satisfy yourself it needs nothing:
 | Tips | `src/renderer/tips-library.ts` | Tips for deleted features; nothing for anything shipped recently |
 | Guided tour + Feature Guide cards | tour steps, guide cards | A whole page nothing mentions |
 | README + screenshots | `README.md` | Describes features that were never built |
+| Vulnerability ids in the release notes | `src/renderer/changelog.ts` | A fixed runtime vulnerability, a dependency one included, with no CVE or GHSA id in the notes |
+| OpenSSF Best Practices answers | `.bestpractices.json` and the project's entry at bestpractices.dev | An answer that no longer matches what the project does |
 
 Ship anything with a known workaround? Add it to the **known-issues** section of
 `app-knowledge.ts` in the same PR, so users hitting it can be told the fix rather

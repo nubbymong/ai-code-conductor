@@ -1,17 +1,22 @@
 /**
- * Pure helpers for the Sentinel panel (severe-breaking-only): the open
- * breaking findings + plain-text rendering, so the panel's Copy buttons and the
- * rendered list share ONE definition of what is shown (copy can never drift from
- * the rendered report). Kept pure + framework-free so it is unit-tested without
- * rendering. No default export (project convention).
+ * Pure helpers for the Sentinel overlay: the words a finding's evidence
+ * shows (where the app meets it), and the plain-text report the head's Copy
+ * report and a finding's Copy put on the clipboard. Kept pure and
+ * framework-free so it is unit-tested without rendering. No default export
+ * (project convention).
  *
- * P3.9: Sentinel watches each assistant in use (Claude Code, Codex or both),
- * so the version line, the all-clear line and the wording that says what it
- * watches and spends name the assistants in use (a provider that is off shows
- * nothing), and a Codex finding says it is Codex's.
+ * 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4, canvas
+ * 2db7e0ab91292cecba6c3577): one row for each assistant in use (Claude
+ * Code, Codex), so the report is one section for each, the assistant first:
+ * its name and version, its result, its checks, then its findings. A finding
+ * that does not reach this setup is neither listed nor counted in the
+ * overlay; the report keeps it, under its assistant, apart.
  */
-import type { SentinelFinding, SentinelProvider, SentinelStateSnapshot } from '../../../shared/sentinel-types'
-import { findingReachesUser, type ReachabilityContext } from '../../../shared/sentinel-reachability'
+import { SENTINEL_HARNESS_NAME, type SentinelFinding, type SentinelProvider, type SentinelStateSnapshot } from '../../../shared/sentinel-types'
+import type { ReachabilityContext } from '../../../shared/sentinel-reachability'
+import {
+  failWords, findingHarness, findingListed, harnessFindings, harnessLabel, harnessRecord, harnessResult, modelsWord,
+} from '../../../shared/sentinel-result'
 
 const SURFACE_LABEL: Record<number, string> = {
   1: 'session launch',
@@ -31,150 +36,80 @@ const CODEX_SURFACE_LABEL: Record<number, string> = {
 
 const SURFACES: Readonly<Record<SentinelProvider, Record<number, string>>> = { claude: SURFACE_LABEL, codex: CODEX_SURFACE_LABEL }
 
-/** The tag a finding of each provider wears beside its surface: none for
- *  Claude Code's (as before), "Codex" for Codex's. */
-const PROVIDER_TAG: Readonly<Record<SentinelProvider, string | null>> = { claude: null, codex: 'Codex' }
-
-/** Human label for a breaking finding's CCC surface (1-4), or null. */
+/** Where a finding meets the app (its surface, 1-4), in the words of its
+ *  own assistant; null with none. */
 export function surfaceLabel(surface?: number, provider?: SentinelProvider): string | null {
   if (surface == null) return null
-  const table = Object.hasOwn(SURFACES, provider ?? 'claude') ? SURFACES[provider ?? 'claude'] : SURFACE_LABEL
-  return table[surface] ?? null
+  return SURFACES[findingHarness({ provider })][surface] ?? null
 }
 
-/** The provider tag a finding wears (P3.9), or null. */
-export function providerTag(finding: Pick<SentinelFinding, 'provider'>): string | null {
-  const p = finding.provider
-  return p && Object.hasOwn(PROVIDER_TAG, p) ? PROVIDER_TAG[p] : null
-}
-
-/** Which assistants are in use, for the lines that name them (P3.9). */
+/** Which assistants are in use, for the Transparency card's line. */
 export interface SentinelScope { claudeOn: boolean; codexOn: boolean }
 
-/** Claude Code alone: every line reads as it did before Codex. */
-export const CLAUDE_ONLY_SCOPE: SentinelScope = Object.freeze({ claudeOn: true, codexOn: false })
+/** A finding's severity, as the report tags it. */
+const SEVERITY_TAG: Readonly<Record<SentinelFinding['severity'], string>> = { high: '[BREAKING]', warn: '[WARNING]', info: '[INFO]' }
 
-/** The scope as it can be shown: neither in use (a state setup never
- *  leaves) reads as Claude Code alone. */
-function shown(scope: SentinelScope): SentinelScope {
-  return scope.claudeOn || scope.codexOn ? scope : CLAUDE_ONLY_SCOPE
-}
+/** Whose a finding is, as its copy tags it: none for Claude Code's (its
+ *  copy reads as before P3.9). */
+const OWNER_TAG: Readonly<Record<SentinelProvider, string | null>> = { claude: null, codex: SENTINEL_HARNESS_NAME['codex'] }
 
-/** The separator the panel's subtitle and the report's header use. */
-export const SENTINEL_SEPARATOR = ' \u00b7 '
-
-/** Each assistant in use and the version the panel names for it: the one
- *  installed at its last completed check (an update not analysed to the end
- *  yet is not named; a downgrade is, with no analysis; fixer 11). One with
- *  no completed check yet says so ("Codex not checked yet"). */
-export function sentinelVersionParts(snap: SentinelStateSnapshot | null, scope: SentinelScope = CLAUDE_ONLY_SCOPE): string[] {
-  const s = shown(scope)
-  const out: string[] = []
-  if (s.claudeOn) out.push(snap?.lastSeenCcVersion ? `CC ${snap.lastSeenCcVersion}` : 'Claude Code not checked yet')
-  if (s.codexOn) out.push(snap?.lastSeenCodexVersion ? `Codex ${snap.lastSeenCodexVersion}` : 'Codex not checked yet')
-  return out
-}
-
-/** What the all-clear says is compatible: "Claude Code 2.1.0", "Codex
- *  0.155.1", or both joined; and whether that reads as plural. Only an
- *  assistant with a completed check is named: one not checked yet is never
- *  called compatible, and with none checked the text is empty (the panel
- *  and the report then say SENTINEL_NOTHING_CHECKED instead). */
-export function sentinelCompatibleSubject(snap: SentinelStateSnapshot | null, scope: SentinelScope = CLAUDE_ONLY_SCOPE): { text: string; plural: boolean } {
-  const s = shown(scope)
-  const names: string[] = []
-  if (s.claudeOn && snap?.lastSeenCcVersion) names.push(`Claude Code ${snap.lastSeenCcVersion}`)
-  if (s.codexOn && snap?.lastSeenCodexVersion) names.push(`Codex ${snap.lastSeenCodexVersion}`)
-  return { text: names.join(' and '), plural: names.length > 1 }
-}
-
-/** Said in place of the all-clear when no assistant in use has a completed
- *  check: no verdict, and how to get one. */
-export const SENTINEL_NOTHING_CHECKED = 'No check has completed yet, so there is no verdict. Sentinel checks at startup, or use Re-run.'
-
-/** The line shown while an analysis runs: whose update it is. */
-export function sentinelAnalyzingText(snap: SentinelStateSnapshot | null): string {
-  return snap?.analyzingProvider === 'codex'
-    ? 'Analyzing the Codex update... this can take a few minutes.'
-    : 'Analyzing the Claude Code update\u2026 this can take a few minutes.'
-}
-
-/** The names of the assistants Sentinel watches. */
-export function sentinelWatchedNames(scope: SentinelScope): string {
-  const s = shown(scope)
-  return s.claudeOn && s.codexOn ? 'Claude Code and Codex' : s.codexOn ? 'Codex' : 'Claude Code'
-}
-
-/** What an analysis spends, on the assistant it runs on. */
-function spends(runsOn: SentinelProvider | null): string {
-  return runsOn === 'codex' ? 'Codex usage' : 'Claude tokens'
-}
-
-/** Settings, Sentinel: the line under "Enable Sentinel". Claude Code alone
- *  reads exactly as before. */
-export function sentinelSettingsText(scope: SentinelScope, runsOn: SentinelProvider | null): string {
-  const s = shown(scope)
-  if (s.claudeOn && !s.codexOn) return 'Detects Claude Code updates and proposes registry fixes. Off by default because it spends Claude tokens on a Claude update. Takes effect after restart.'
-  if (!s.claudeOn) return 'Detects Codex updates and proposes registry fixes. Off by default because it spends Codex usage on a Codex update. Takes effect after restart.'
-  return `Detects Claude Code and Codex updates and proposes registry fixes. Off by default because its analysis spends ${spends(runsOn)} on an update. Takes effect after restart.`
-}
-
-/** The onboarding Transparency page's Sentinel card: what it watches and
- *  runs on (P3.9, left there by P3.4). Claude Code alone reads as before. */
-export function sentinelTransparencyText(scope: SentinelScope, runsOn: SentinelProvider | null): string {
-  const s = shown(scope)
-  if (s.claudeOn && !s.codexOn) return 'Watches Claude Code updates for changes that could break your setup and proposes fixes. Off by default because it spends Claude tokens when Claude updates. Takes effect after a restart.'
-  if (!s.claudeOn) return 'Watches Codex updates for changes that could break your setup and proposes fixes. Off by default because it spends Codex usage when Codex updates. Takes effect after a restart.'
-  return `Watches Claude Code and Codex updates for changes that could break your setup and proposes fixes. Off by default because its analysis spends ${spends(runsOn)} when either updates. Takes effect after a restart.`
-}
-
-/**
- * The open breaking findings the panel and the Copy report surface. A finding
- * shows only when it is open AND actually reaches the user's install
- * (`findingReachesUser`) -- the SAME gate the dot uses, so the panel can never
- * again disagree with the dot. This drops dismissed/muted/applied, legacy
- * info/registry-proposal findings, and -- the reason the panel used to cry wolf
- * -- the info/warn "reviewed" changes the AI logged that don't touch CCC
- * (managed-only settings like `enforceAvailableModels`, and the
- * `ANTHROPIC_DEFAULT_*_MODEL` env vars CCC never sets). Null snap -> [].
- */
-export function selectBreakingFindings(
-  snap: SentinelStateSnapshot | null,
-  ctx: ReachabilityContext = {},
-): SentinelFinding[] {
-  return (snap?.findings ?? []).filter((f) => f.status === 'open' && findingReachesUser(f, ctx))
-}
-
-/** One finding as copyable plain text: title (+ surface), what breaks, evidence.
- *  The prefix reads the severity (2026-09-02): only 'high' is a severe break;
- *  'warn' findings (the model-coverage arm) are compatibility notices, and the
- *  copyable text must not shout [BREAKING] about a model that breaks nothing.
- *  P3.9: a Codex finding says so beside its surface. */
+/** One finding as copyable plain text: its severity and title (whose it is
+ *  when not Claude Code's, where it meets the app, and muted when it is),
+ *  what breaks, then the evidence. */
 export function formatFindingText(finding: SentinelFinding): string {
-  const sfc = surfaceLabel(finding.surface, finding.provider)
-  const prefix = finding.severity === 'high' ? '[BREAKING]' : '[NOTICE]'
-  const tags = [providerTag(finding), sfc].filter((t): t is string => !!t)
-  const lines = [`${prefix} ${finding.title}${tags.length ? ` (${tags.join(', ')})` : ''}`]
+  const tags = [OWNER_TAG[findingHarness(finding)], surfaceLabel(finding.surface, finding.provider), finding.status === 'muted' ? 'muted' : null].filter((t): t is string => !!t)
+  const lines = [`${SEVERITY_TAG[finding.severity] ?? '[INFO]'} ${finding.title}${tags.length ? ` (${tags.join(', ')})` : ''}`]
   if (finding.badgeText) lines.push(finding.badgeText)   // whatBreaks
   if (finding.evidence) lines.push(finding.evidence)
   return lines.join('\n')
 }
 
-/** The whole report as copyable plain text: header + each breaking change, or a
- *  clean all-clear line. `scope` (P3.9): the assistants in use. O8: the header
- *  reads the severity, as the panel's count line and each item's prefix do: a
- *  report of compatibility notices only is not headed "Breaking Changes". */
-export function formatSentinelReportText(snap: SentinelStateSnapshot | null, scope: SentinelScope = CLAUDE_ONLY_SCOPE): string {
-  const breaking = selectBreakingFindings(snap)
-  const when = snap?.lastAnalysisAt ? new Date(snap.lastAnalysisAt).toISOString() : 'no analysis yet'
-  const noticesOnly = breaking.length > 0 && !breaking.some((f) => f.severity === 'high')
-  const heading = noticesOnly ? 'Sentinel: Compatibility Notices' : 'Sentinel: Breaking Changes'
-  const out: string[] = [heading, [...sentinelVersionParts(snap, scope), when].join(SENTINEL_SEPARATOR), '']
-  if (breaking.length === 0) {
-    const subject = sentinelCompatibleSubject(snap, scope)
-    out.push(subject.text ? `No breaking changes. ${subject.text} ${subject.plural ? 'are' : 'is'} compatible.` : SENTINEL_NOTHING_CHECKED)
-  } else {
-    for (const f of breaking) out.push(formatFindingText(f), '')
+/** One assistant's section of the report: the assistant first. */
+function harnessSection(snap: SentinelStateSnapshot | null, h: SentinelProvider, ctx: ReachabilityContext): string[] {
+  const r = harnessRecord(snap, h)
+  const out = [`${harnessLabel(snap, h)}: ${harnessResult(snap, h, ctx).word}`]
+  const why = failWords(r?.failed)
+  if (why) out.push(`Not checked: ${why}`)
+  if (r?.checkedAt) out.push(`${r.failed ? 'Last checked' : 'Checked'} ${new Date(r.checkedAt).toISOString()}`)
+  if (r?.installed || r?.tested) out.push(`Version ${r.installed ?? '-'}, tested ${r.tested ?? '-'}${r.versionState ? `: ${r.versionState}` : ''}`)
+  const models = modelsWord(r?.modelsFound ?? null, r?.modelsKnown ?? null)
+  if (models) out.push(`Models ${r!.modelsFound} found, ${r!.modelsKnown} known: ${models.word}`)
+  for (const f of harnessFindings(snap, h, ctx)) out.push('', formatFindingText(f))
+  const apart = (snap?.findings ?? []).filter((f) => findingHarness(f) === h && (f.status === 'open' || f.status === 'muted') && f.kind !== 'registry-proposal' && !findingListed(f, ctx))
+  if (apart.length) {
+    out.push('', 'Not reaching this setup:')
+    for (const f of apart) out.push('', formatFindingText(f))
   }
-  return out.join('\n').trim() + '\n'
+  return out
+}
+
+/** The whole report as copyable plain text: a section for each assistant in
+ *  use, the assistant first; `first` (the row open, if any) leads. The last
+ *  check's notes, when it left any (a finding that could not be matched, a
+ *  refusal, an update recorded as checked unverified), close it: the overlay
+ *  says states, the report says why. */
+export function formatSentinelReportText(
+  snap: SentinelStateSnapshot | null,
+  inUse: readonly SentinelProvider[],
+  opts: { first?: SentinelProvider | null; ctx?: ReachabilityContext } = {},
+): string {
+  const lead = opts.first && inUse.includes(opts.first) ? [opts.first] : []
+  const order = [...lead, ...inUse.filter((h) => !lead.includes(h))]
+  const sections = order.map((h) => harnessSection(snap, h, opts.ctx ?? {}).join('\n'))
+  // Its problem, then what it recorded as checked with a note (an update
+  // whose findings never matched; the old overlay's callout).
+  for (const said of [snap?.lastAnalysisError, snap?.lastAnalysisNote]) {
+    const note = said?.trim()
+    if (note) sections.push(`Note: ${note}`)
+  }
+  return sections.join('\n\n').trim() + '\n'
+}
+
+/** The onboarding Transparency page's Sentinel card: what it watches and
+ *  what it spends (P3.9, left there by P3.4). 2.1.3-beta.36: each assistant
+ *  is checked on its own account. Claude Code alone reads as before. */
+export function sentinelTransparencyText(scope: SentinelScope): string {
+  if (scope.codexOn && !scope.claudeOn) return 'Watches Codex updates for changes that could break your setup and proposes fixes. Off by default because it spends Codex usage when Codex updates. Takes effect after a restart.'
+  if (!scope.codexOn) return 'Watches Claude Code updates for changes that could break your setup and proposes fixes. Off by default because it spends Claude tokens when Claude updates. Takes effect after a restart.'
+  return 'Watches Claude Code and Codex updates for changes that could break your setup and proposes fixes. Each is checked on its own account: Claude tokens when Claude Code updates, Codex usage when Codex updates. Off by default. Takes effect after a restart.'
 }

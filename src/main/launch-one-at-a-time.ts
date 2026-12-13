@@ -77,6 +77,15 @@
 //   held as a copy of the config, and the session it belongs to, starting
 //   after it, would be refused as "already running" by its own partner. An
 //   SSH partner exists beside its session or not at all.
+//   - Command buttons v1 (ADR-040): this computer's partner of a session that
+//     runs on another machine, the id `<session id>-partner-here`, in the
+//     local partner's exact shape above (no ssh block). It is a plain shell
+//     here, never a copy, and it never counts, as the local partner. 'here'
+//     can only mean this computer: the same id WITH an ssh block is REFUSED
+//     (`partner-needs-session`, with its own line) before anything else is
+//     asked, whatever the request names, and nothing is recorded for it. The
+//     spawn handler refuses it at its door too (pty-handlers.ts), so no
+//     process ever starts for one.
 //
 // A spawn is recorded as a copy only once it is ACCEPTED: claimConfigLaunch hands
 // back a TICKET and pty:spawn settles that ticket straight after pty-manager took
@@ -103,9 +112,10 @@
 // renderer being the only place the rule lived: a launch surface that forgot to
 // ask, a stale render, a second path.
 import { findSavedConfig } from './spawn-credential-binding'
-import { isOneAtATimeBlocked, alreadyRunningRefusalMessage, isPartnerPtyId, parentOfPartnerPtyId, isPartnerSshOf, PARTNER_NEEDS_SESSION_MESSAGE } from '../shared/multi-spawn-rule'
+import { isOneAtATimeBlocked, alreadyRunningRefusalMessage, isPartnerPtyId, parentOfPartnerPtyId, isPartnerSshOf, PARTNER_NEEDS_SESSION_MESSAGE, isHerePartnerOverSsh, PARTNER_HERE_ONLY_MESSAGE } from '../shared/multi-spawn-rule'
 import { stripSpoofableText } from '../shared/safe-text'
 import type { ProviderId, SpawnRefusal } from '../shared/providers'
+import { DEFAULT_PROVIDER_ID } from '../shared/providers/ids'
 import { logWarn } from './debug-logger'
 
 /** What the rule reads of a spawn request. */
@@ -295,6 +305,12 @@ function configsOf(sessionId: string): string[] {
  * ahead.
  */
 export function claimConfigLaunch(sessionId: string, request: ConfigLaunchRequest | undefined, deps: ConfigLaunchDeps): ConfigLaunchClaim {
+  // ADR-040: this computer's partner never connects anywhere. Asked first,
+  // config or none, so no shape of the request gets it past.
+  if (isHerePartnerOverSsh(sessionId, request)) {
+    logWarn(`[launch] partner shell ${sessionId} refused: this computer's partner carries an ssh block`)
+    return { refused: { code: 'partner-needs-session', providerId: request?.provider ?? DEFAULT_PROVIDER_ID, message: PARTNER_HERE_ONLY_MESSAGE } }
+  }
   const configId = request?.configId
   if (!request || typeof configId !== 'string' || configId === '') return notACopy(sessionId, deps)
   if (isPartnerShell(sessionId, request)) return notACopy(sessionId, deps)

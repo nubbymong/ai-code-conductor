@@ -272,6 +272,17 @@ impl Pty {
         self.pid as u32
     }
 
+    /// The session's figures for a usage read (`usage.rs`, helper 0.4.0):
+    /// every process whose session id is the child's (setsid above). Only
+    /// while the child has not been reaped: from then on its id may name
+    /// another process's session (the module comment), so no figure.
+    pub fn session_usage(&self) -> crate::usage::Session {
+        if self.exit.is_some() || self.tree_gone || self.pid <= 1 {
+            return crate::usage::Session::NONE;
+        }
+        crate::usage::of_session(self.pid as u32)
+    }
+
     /// A wait for the child's exit, for a thread that blocks on it without
     /// the terminal (`ExitWatch::wait`). It never reaps: the caller then
     /// reaps through `try_wait`.

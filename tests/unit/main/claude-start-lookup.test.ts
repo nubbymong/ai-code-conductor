@@ -104,6 +104,7 @@ const { POWERSHELL_PROFILE_LOOKUP_TIMEOUT_MS } = await import('../../../src/main
 const { findClaudeOnWindowsAsync, claudeOnWindowsPathAsync, setClaudeProfileLookupAllowed, CLAUDE_NOT_ON_PATH, CLAUDE_LOOKUP_UNDER_WAY, _resetClaudeCliProbeForTest, _resetClaudeWindowsLookupForTest, _resetClaudeLoginShellLookupForTest } =
   await import('../../../src/main/claude-cli-probe')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
+const { profileReadWantedAfterStartLookup, profileQuestionBoundLine } = await import('../../../src/main/profile-read-at-start')
 
 const SYSTEM = 'C:\\Windows\\System32'
 const LOCAL_BIN = 'C:\\Users\\me\\.local\\bin'
@@ -887,6 +888,42 @@ describe('what at start reads PATH and nothing waits for (the look for each prov
     expect(discoveredOn, 'the registry is still being read').toBe(SYSTEM)
     expect(claudeStartLookupPending()).toBe(true)
     expect(startLog()).toEqual([DISCOVERY_GAVE_UP])
+  })
+
+  // Lane SNAPD1's review: the PowerShell profile's question at start
+  // (profile-read-at-start.ts) waits here too, armed at the app's start, before
+  // the look for each CLI; when the look ran past the bound, the question's
+  // wait said the look's line (that the look was going ahead on the PATH there
+  // is), and the look's own wait said it again. Mutations to prove this can
+  // fail: ignore `onBound` (the look's line is said for the question); say the
+  // look's line as well as `onBound`'s; hand the question no bound line of its
+  // own (profile-read-at-start.ts).
+  it('a wait that hands its own bound line (the PowerShell profile\'s question at start) says that line and never the look\'s; the look\'s own wait beside it still says its line, once', async () => {
+    process.env.PATH = SYSTEM
+    h.registryUser = LOCAL_BIN
+    h.holdRegistry = true
+    startClaudeAtBoot(boot())
+    await settle()
+    vi.useFakeTimers()
+    let answer: boolean | null = null
+    void profileReadWantedAfterStartLookup().then((v) => { answer = v })
+    await vi.advanceTimersByTimeAsync(CLAUDE_START_LOOKUP_WAIT_MS - 1)
+    expect(answer, 'the question waits for the look').toBeNull()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(answer, 'past the bound it answers on what is known: no Claude Code known, so the profile is read, as before').toBe(true)
+    expect(h.log.filter((l) => l.includes('[login-env]'))).toEqual([`info: ${profileQuestionBoundLine(CLAUDE_START_LOOKUP_WAIT_MS)}`])
+    expect(profileQuestionBoundLine(CLAUDE_START_LOOKUP_WAIT_MS)).toBe(`[login-env] the look for Claude Code at start still running after ${CLAUDE_START_LOOKUP_WAIT_MS / 1000} s; whether the PowerShell profile is read at start is answered on what is known`)
+    expect(startLog(), 'the question says no [start] line').toEqual([])
+    expect(h.log.filter((l) => l.includes('each provider\'s CLI')), 'nor the look\'s sentence').toEqual([])
+    expect(claudeStartLookupPending(), 'the registry is still being read').toBe(true)
+    // The look for each CLI, armed later (after the accounts work), waits by
+    // its own bound and says its own line, once; the question's is not said again.
+    let discoveredOn: string | undefined
+    void claudeStartLookupSettled().then(() => { discoveredOn = process.env.PATH })
+    await vi.advanceTimersByTimeAsync(CLAUDE_START_LOOKUP_WAIT_MS)
+    expect(discoveredOn).toBe(SYSTEM)
+    expect(startLog()).toEqual([DISCOVERY_GAVE_UP])
+    expect(h.log.filter((l) => l.includes('[login-env]'))).toHaveLength(1)
   })
 
   // Mutation to prove this can fail: release it with the launches, after the version probe.

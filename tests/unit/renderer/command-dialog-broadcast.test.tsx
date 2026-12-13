@@ -3,7 +3,10 @@
  * #399 (2.1.3-beta.16, plan section B4): the button dialog's "Send to every
  * open session" option. The owner: "Per-button option", and "Broadcasty
  * should onlly be for simple prompts": it is offered on a Global prompt with
- * no arguments, and any other button shows it off with one line saying why.
+ * no arguments. Command buttons v1 (ADR-040, PR 2): it is More's Send to all
+ * row, on a prompt only; a prompt that cannot take it says why in a word or
+ * two ("Global only", the full reason on a rest of the pointer), and a shell
+ * line or a page has no such row.
  * A save always writes the field (the store merges, so turning it off must
  * clear it), and a button that takes it forgets its remembered Ctrl+click
  * arguments, so it never carries any.
@@ -38,6 +41,7 @@ afterEach(() => {
 const byTest = <T extends Element = HTMLElement>(id: string) => container.querySelector(`[data-testid="${id}"]`) as T | null
 const toggle = () => byTest<HTMLInputElement>('command-broadcast-toggle')!
 const hint = () => byTest('command-broadcast-hint')!.textContent
+const hintTitle = () => byTest('command-broadcast-hint')!.getAttribute('title')
 
 function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
@@ -66,7 +70,10 @@ describe('"Send to every open session" in the button dialog (#399)', () => {
     const { onConfirm } = newPrompt()
     expect(toggle().disabled).toBe(false)
     expect(toggle().checked).toBe(false)
-    expect(byTest('command-field-broadcast')!.textContent).toContain('Send to every open session')
+    expect(toggle().getAttribute('role')).toBe('switch')
+    expect(byTest('command-field-broadcast')!.textContent).toBe('Send to all')
+    expect(toggle().getAttribute('aria-label')).toBe('Send to every open session')
+    expect(byTest('command-broadcast-hint')).toBeNull()
     act(() => { toggle().click() })
     expect(toggle().checked).toBe(true)
     save()
@@ -85,7 +92,8 @@ describe('"Send to every open session" in the button dialog (#399)', () => {
   it('a Session button cannot, and says why; making it Global offers it', () => {
     newPrompt({ configId: 'cfg' })
     expect(toggle().disabled).toBe(true)
-    expect(hint()).toBe('Only a Global button can go to every open session.')
+    expect(hint()).toBe('Global only')
+    expect(hintTitle()).toBe('Only a Global button can go to every open session.')
     act(() => { byTest('command-scope-global')!.click() })
     expect(toggle().disabled).toBe(false)
   })
@@ -93,11 +101,13 @@ describe('"Send to every open session" in the button dialog (#399)', () => {
   it('a prompt with an argument cannot (simple prompts only), and an edit that adds one clears the option on save', () => {
     const { onConfirm } = render({ initial: { ...PROMPT, broadcast: true } })
     expect(toggle().checked).toBe(true)
+    act(() => { byTest('command-arg-add')!.click() })
     act(() => { type(byTest<HTMLInputElement>('command-arg-input')!, '--verbose') })
-    act(() => { (Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Add' && !b.closest('[data-testid="command-add"]')) as HTMLButtonElement).click() })
+    act(() => { byTest('command-arg-confirm')!.click() })
     expect(toggle().disabled).toBe(true)
     expect(toggle().checked).toBe(false)
-    expect(hint()).toBe('Only a prompt with no arguments can go to every open session.')
+    expect(hint()).toBe('No arguments')
+    expect(hintTitle()).toBe('Only a prompt with no arguments can go to every open session.')
     save()
     expect(onConfirm.mock.calls[0][0].defaultArgs).toEqual(['--verbose'])
     expect(onConfirm.mock.calls[0][0].broadcast).toBeUndefined()
@@ -118,19 +128,17 @@ describe('"Send to every open session" in the button dialog (#399)', () => {
     expect(onConfirm.mock.calls[0][0].broadcast).toBeUndefined()
   })
 
-  it('a shell line cannot take it (one press would run a command in every terminal), and saving one clears it', () => {
+  it('a shell line cannot take it (one press would run a command in every terminal): it has no such row, and saving one clears it', () => {
     const { onConfirm } = render({ initial: { id: 's1', label: 'Tests', prompt: 'npm test', scope: 'global', kind: 'shell', target: 'partner', broadcast: true } })
-    expect(toggle().disabled).toBe(true)
-    expect(toggle().checked).toBe(false)
-    expect(hint()).toBe('Only a prompt can go to every open session.')
+    expect(byTest('command-field-broadcast')).toBeNull()
+    expect(byTest('command-broadcast-toggle')).toBeNull()
     save()
     expect(onConfirm.mock.calls[0][0].broadcast).toBeUndefined()
   })
 
   it('a page button cannot take it either, and saving one clears it', () => {
     const { onConfirm } = render({ initial: { id: 'g1', label: 'Docs', prompt: '', scope: 'global', kind: 'page', pageUrl: 'https://docs.example.com/', broadcast: true } })
-    expect(toggle().disabled).toBe(true)
-    expect(hint()).toBe('Only a prompt can go to every open session.')
+    expect(byTest('command-field-broadcast')).toBeNull()
     save()
     expect(onConfirm.mock.calls[0][0].broadcast).toBeUndefined()
   })

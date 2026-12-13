@@ -31,6 +31,7 @@ import { readRegistry, writeRegistry } from './registry'
 import { getDataDirectory } from './data-paths'
 import { ghStartCommand } from './github/gh-program'
 import { effectiveUpdateChannel, type SavedUpdateChannel } from '../shared/build-identity'
+import type { UpdateCheckFailure } from '../shared/update-check'
 import macosFloorsJson from '../../resources/macos-release-floors.json'
 
 const execFileAsync = promisify(execFile)
@@ -71,7 +72,38 @@ export function installerExtForPlatform(platform: NodeJS.Platform): string {
 
 const INSTALLER_EXT = installerExtForPlatform(process.platform)
 
-const DEFAULT_REPO = 'nubbymong/claude-command-center'
+/**
+ * The project's first name on GitHub (2.0 and earlier). GitHub still answers
+ * it, through its rename redirect (followed under the pin below), and it stays
+ * an allowed GitHubRepo setting: a build may have it saved.
+ */
+const ORIGINAL_REPO = 'nubbymong/claude-command-center'
+
+/**
+ * The project's name on GitHub since 2026-10-12. The updater reads it when no
+ * setting names another and the next name is not live yet (getRepo,
+ * adoptRenamedRepoIfLive), so a first check needs no redirect.
+ */
+export const PREVIOUS_REPO = 'nubbymong/ai-code-conductor'
+
+/**
+ * The name the repository is renamed to after 2.1.3 stable
+ * (ai-code-conductor -> ai-dev-conductor). A build released before the rename
+ * follows it with no user action: adoptRenamedRepoIfLive() adopts this name
+ * once GitHub answers it with this repository's own id (REPO_ID), and until
+ * then a release fetch follows GitHub's rename redirect to that id
+ * (pinnedRenameRedirect). Same owner (a GitHub rename keeps it).
+ */
+export const RENAMED_REPO = 'nubbymong/ai-dev-conductor'
+
+/**
+ * This repository's numeric id on GitHub. GitHub keeps it through a rename or
+ * a transfer, answers it as `id` on GET /repos/<owner>/<name>, and points its
+ * rename redirect at /repositories/<id>/... A constant only: never read from a
+ * response, a setting or IPC. Adoption (repoIsLive) and the redirect follow
+ * (pinnedRenameRedirect) both compare against it.
+ */
+export const REPO_ID = 1154156419
 
 /**
  * A syntax check on the GitHub `owner/repo` slug repoIsLive builds into its
@@ -82,20 +114,12 @@ const DEFAULT_REPO = 'nubbymong/claude-command-center'
 const REPO_PATTERN = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/
 
 /**
- * The repo the app will be RENAMED to after 2.1 ships
- * (claude-command-center -> ai-code-conductor). A build released BEFORE the
- * rename follows it automatically via adoptRenamedRepoIfLive() below. Same owner
- * (a GitHub rename keeps it); change here if that ever differs.
- */
-export const RENAMED_REPO = 'nubbymong/ai-code-conductor'
-
-/**
  * The repositories the updater reads releases from: this project's own, under
- * its current name and the name it is moving to. The GitHubRepo setting (the
- * registry on Windows, platform-config.json elsewhere) chooses between these
- * two, compared exactly, and nothing else.
+ * each of its names, oldest first. The GitHubRepo setting (the registry on
+ * Windows, platform-config.json elsewhere) chooses between these, compared
+ * exactly, and nothing else. They are all one repository (REPO_ID).
  */
-const ALLOWED_REPOS: ReadonlySet<string> = new Set([DEFAULT_REPO, RENAMED_REPO])
+const ALLOWED_REPOS: ReadonlySet<string> = new Set([ORIGINAL_REPO, PREVIOUS_REPO, RENAMED_REPO])
 
 /** `value` when it names one of ALLOWED_REPOS, else null. Any other non-empty
  *  value is logged and then treated as if the setting were absent. */
@@ -107,15 +131,19 @@ function allowedRepoSetting(value: string | null | undefined): string | null {
 }
 
 function getRepo(): string {
-  return allowedRepoSetting(readRegistry('GitHubRepo')) ?? DEFAULT_REPO
+  return allowedRepoSetting(readRegistry('GitHubRepo')) ?? PREVIOUS_REPO
 }
 
 // The repo the updater currently talks to. Resolved lazily from the GitHubRepo
-// setting when it names one of ALLOWED_REPOS (else DEFAULT_REPO) and cached;
+// setting when it names one of ALLOWED_REPOS (else PREVIOUS_REPO) and cached;
 // the startup probe may switch it to the renamed repo and persist that. Every
 // fetch/download reads this, so a switch takes effect the same session, not
 // only after a restart.
 let activeRepoCache: string | null = null
+
+/** Whether a release fetch has followed GitHub's rename redirect this session
+ *  and so asked for the start-up probe once more (reprobeOnceAfterRedirect). */
+let reprobedAfterRedirect = false
 
 /** The GitHub `owner/repo` the updater currently uses. */
 export function activeRepo(): string {
@@ -126,27 +154,22 @@ export function activeRepo(): string {
 /** Test seam: forget the cached resolution. */
 export function _resetActiveRepoForTest(): void {
   activeRepoCache = null
+  reprobedAfterRedirect = false
 }
 
-/** How many of a repository's newest releases the renamed-repo probe reads.
- *  More than one, so a newest release whose tag the updater does not offer
- *  (a `-dev` build, for example) does not hide the releases behind it. */
-const PROBE_RELEASES_PAGE = 30
-
-/** True iff the GitHub repo `slug` is serving releases right now: a definite
- *  2xx whose list of its newest PROBE_RELEASES_PAGE releases holds at least one
- *  with a tag this updater understands (parseTag). No releases, none with a tag
- *  it understands among them, a 404 (not renamed yet) or ANY error/timeout
- *  returns false: never adopt on uncertainty. */
+/** True iff GitHub answers the repository `slug` as THIS repository: a 2xx
+ *  for GET /repos/<slug>, not followed if it is a redirect, whose `id` is
+ *  REPO_ID (a number, compared exactly). A repository of that name with any
+ *  other id (a placeholder, another project), a 404 (not renamed yet), a 3xx
+ *  (that name has moved on), a body that is not one repository, or ANY
+ *  error/timeout returns false: never adopt on uncertainty. One anonymous
+ *  request. */
 async function repoIsLive(slug: string): Promise<boolean> {
   if (!REPO_PATTERN.test(slug)) return false
   try {
-    const { status, body } = await httpGetJson<unknown[]>(`https://api.github.com/repos/${slug}/releases?per_page=${PROBE_RELEASES_PAGE}`)
-    if (status < 200 || status >= 300 || !Array.isArray(body)) return false
-    return body.some((r) => {
-      const tag = (r as { tag_name?: unknown } | null)?.tag_name
-      return typeof tag === 'string' && parseTag(tag) !== null
-    })
+    const { status, body } = await httpGetJson<unknown>(`https://api.github.com/repos/${slug}`)
+    if (status < 200 || status >= 300 || body === null || typeof body !== 'object' || Array.isArray(body)) return false
+    return (body as { id?: unknown }).id === REPO_ID
   } catch {
     return false
   }
@@ -157,8 +180,8 @@ export interface AdoptRenamedDeps {
   readOverride: () => string | null
   /** Persist a GitHubRepo override; returns whether it stuck. */
   writeOverride: (slug: string) => boolean
-  /** Is this repo slug serving releases the updater understands right now?
-   *  (repoIsLive in production.) */
+  /** Does GitHub answer this repo slug as this repository (REPO_ID) right
+   *  now? (repoIsLive in production.) */
   probe: (slug: string) => Promise<boolean>
 }
 
@@ -170,31 +193,37 @@ const nodeAdoptRenamedDeps: AdoptRenamedDeps = {
 
 /**
  * Pre-emptive repo-rename handling (built before the rename so a shipped build
- * follows it with no user action). Run once at startup:
- *   - a GitHubRepo setting naming one of ALLOWED_REPOS (a prior adopt, or a
- *     manual choice between the two) WINS and nothing is probed; any other
- *     value is ignored (allowedRepoSetting logs it) and the steps below run as
- *     if no setting existed;
- *   - otherwise probe RENAMED_REPO. GitHub 404s it until the rename happens; the
- *     moment it serves releases (repoIsLive), use it from now on and persist
- *     the setting. A failed or throwing write keeps it for this session only;
- *   - any probe error/timeout leaves the app on DEFAULT_REPO (fail-safe).
- * This changes only WHICH of the project's own repos releases come from, never
- * how they are verified (checksums/signature are enforced regardless), and the
+ * follows it with no user action). Run once at startup, and once more in a
+ * session after a release fetch has followed GitHub's rename redirect
+ * (reprobeOnceAfterRedirect):
+ *   - a GitHubRepo setting naming RENAMED_REPO (a prior adopt) WINS and
+ *     nothing is probed. A setting naming an older name of the project does
+ *     not stop the probe; any other value is ignored (allowedRepoSetting logs
+ *     it) and the steps below run as if no setting existed;
+ *   - probe RENAMED_REPO. GitHub 404s it until the rename happens; the moment
+ *     it answers as THIS repository (repoIsLive: its id is REPO_ID), use it
+ *     from now on and persist the setting. A repository of that name with
+ *     another id is never adopted, so it cannot capture updates. A failed or
+ *     throwing write keeps it for this session only;
+ *   - otherwise (not live, or any probe error/timeout) stay on the allowed
+ *     setting, or PREVIOUS_REPO when there is none (fail-safe).
+ * This changes only WHICH of the project's own names releases are read under,
+ * never how they are verified (checksums are enforced regardless), and the
  * target is a hardcoded slug, not anything a caller supplies (ADR-009: updater
  * path).
  */
 export async function adoptRenamedRepoIfLive(deps: AdoptRenamedDeps = nodeAdoptRenamedDeps): Promise<string> {
   const setting = allowedRepoSetting(deps.readOverride())
-  if (setting) {
+  if (setting === RENAMED_REPO) {
     activeRepoCache = setting
     return setting
   }
+  const stay = setting ?? PREVIOUS_REPO
   let live = false
   try {
     live = (await deps.probe(RENAMED_REPO)) === true
   } catch (e) {
-    logInfo(`[github-update] renamed-repo probe failed, staying on ${DEFAULT_REPO}: ${(e as Error)?.message ?? e}`)
+    logInfo(`[github-update] renamed-repo probe failed, staying on ${stay}: ${(e as Error)?.message ?? e}`)
   }
   if (live) {
     activeRepoCache = RENAMED_REPO
@@ -203,10 +232,21 @@ export async function adoptRenamedRepoIfLive(deps: AdoptRenamedDeps = nodeAdoptR
     logInfo(`[github-update] renamed repo ${RENAMED_REPO} is live -> adopting it for updates${persisted ? ' (persisted)' : ' (persist failed; this session only)'}`)
     return RENAMED_REPO
   }
-  // No usable setting (read above) and the renamed repo is not serving
-  // releases: the default, without reading the setting a second time.
-  activeRepoCache = DEFAULT_REPO
+  // The renamed repo is not this repository under that name yet: the allowed
+  // setting, or the current name, without reading the setting a second time.
+  activeRepoCache = stay
   return activeRepoCache
+}
+
+/** After a release fetch has followed GitHub's rename redirect, the name the
+ *  updater reads has moved on: run the start-up probe once more, in the
+ *  background, so a live RENAMED_REPO is adopted now and each later check is
+ *  one request, not two, against the anonymous limit of 60 an hour. Once in a
+ *  session; a probe that finds nothing leaves the follow doing the work. */
+function reprobeOnceAfterRedirect(): void {
+  if (reprobedAfterRedirect) return
+  reprobedAfterRedirect = true
+  void adoptRenamedRepoIfLive().catch(() => { /* the probe fails safe on its own */ })
 }
 
 export type UpdateChannel = 'stable' | 'beta'
@@ -437,9 +477,35 @@ export function macosMajorAtLeast(systemVersion: string | null | undefined, runn
  * which those updaters never match, so a Mac on an earlier build is offered
  * nothing from a release it might not open (not even an older release: that
  * updater stops at the newest one). This updater matches both kinds.
+ *
+ * It also matches the names of the repository's next name, `AI-Dev-Conductor-*`
+ * and `AIDevConductor-<version>-macosNN.dmg` (2.1.3-beta.36), so the release
+ * that first carries them is found by this build. Releases still publish the
+ * current names. Both lists run oldest name first, and when one release holds
+ * more than one installer for this machine the newest name wins
+ * (installerNameRank), so the pick never depends on the order of the list.
+ * Which file that is changes nothing about verification: CHECKSUMS.txt from
+ * the same release must name it.
  */
-const INSTALLER_PREFIXES = ['ClaudeCommandCenter-', 'AI-Code-Conductor-']
-const MAC_FLOORED_DMG = /^AICodeConductor-[0-9A-Za-z.+-]+-macos(\d{1,3})\.dmg$/
+const INSTALLER_PREFIXES = ['ClaudeCommandCenter-', 'AI-Code-Conductor-', 'AI-Dev-Conductor-']
+const MAC_FLOORED_DMG = /^(AICodeConductor|AIDevConductor)-[0-9A-Za-z.+-]+-macos(\d{1,3})\.dmg$/
+/** The floored Mac names, oldest first, ranked as INSTALLER_PREFIXES are. */
+const MAC_FLOORED_NAMES: Readonly<Record<string, number>> = { AICodeConductor: 1, AIDevConductor: 2 }
+
+/**
+ * How new an installer's name is: its INSTALLER_PREFIXES index, or the rank
+ * of its floored Mac name (AICodeConductor sits with AI-Code-Conductor-,
+ * AIDevConductor with AI-Dev-Conductor-); -1 for a name the updater does not
+ * take. The pick prefers the highest.
+ */
+export function installerNameRank(name: string): number {
+  const mac = MAC_FLOORED_DMG.exec(name)
+  if (mac) return MAC_FLOORED_NAMES[mac[1]] ?? -1
+  for (let i = INSTALLER_PREFIXES.length - 1; i >= 0; i--) {
+    if (name.startsWith(INSTALLER_PREFIXES[i])) return i
+  }
+  return -1
+}
 
 /**
  * The Mac downloads of a release this updater accepts, each with the macOS it
@@ -454,7 +520,7 @@ export function macInstallers<A extends { name: string }>(assets: ReadonlyArray<
   for (const a of assets ?? []) {
     const name = typeof a?.name === 'string' ? a.name : ''
     const m = MAC_FLOORED_DMG.exec(name)
-    if (m) out.push({ asset: a, floor: Math.max(parseInt(m[1], 10), tagFloor) })
+    if (m) out.push({ asset: a, floor: Math.max(parseInt(m[2], 10), tagFloor) })
     else if (tagFloor === 0 && name.endsWith('.dmg') && INSTALLER_PREFIXES.some((p) => name.startsWith(p))) out.push({ asset: a, floor: 0 })
   }
   return out
@@ -505,10 +571,87 @@ export function getUpdateChannel(): UpdateChannel {
   return effectiveUpdateChannel(settings, getRunningVersion())
 }
 
+// ── GitHub's rename redirect, pinned ─────────────────────────────────────
+
+/** The statuses GitHub answers an API path of a renamed repository with. */
+const RENAME_REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 307, 308])
+const GITHUB_API_ORIGIN = 'https://api.github.com'
+/** A request the follow may start from: /repos/<owner>/<name>, then its own path. */
+const REPOS_PATH = /^\/repos\/([^/]+)\/([^/]+)(\/.*)?$/
+
+/**
+ * Where a release fetch may follow GitHub's rename redirect to, or null.
+ *
+ * After a rename, GitHub answers /repos/<old owner>/<old name>/<path> with a
+ * 301 to https://api.github.com/repositories/<id>/<path>, the query kept. The
+ * updater follows that, and only that: a redirect is followed when ALL hold,
+ *   - the status is 301, 302, 307 or 308;
+ *   - the request was https://api.github.com/repos/<owner>/<name><path> for
+ *     one of ALLOWED_REPOS (a release fetch, never anything else);
+ *   - Location is text and parses (relative to the request, as HTTP says);
+ *   - it is https, on host api.github.com exactly (a trailing dot, another
+ *     host, an IP, user info before a host are all other hosts), with no
+ *     port, no user name, no password and no fragment;
+ *   - its path is /repositories/REPO_ID followed by the request's own <path>,
+ *     and its query is the request's own, compared after the URL parser has
+ *     settled them (dot segments resolved; an encoded slash, a `;`, a trailing
+ *     slash or an extra part is a different path and refused).
+ * The answer is the address built from REPO_ID and the request's own path and
+ * query, never the Location text, so nothing in the response chooses where
+ * the request goes. REPO_ID is a constant (never read from a response, a
+ * setting or IPC). A default port spelled out (:443) and the host in capitals
+ * are the same address after parsing and are accepted.
+ *
+ * The probe of the next name (repoIsLive) never follows: adoption needs the
+ * name itself to answer. The download leg (httpsDownload) has its own rules.
+ */
+export function pinnedRenameRedirect(requestUrl: string, status: number, location: unknown): string | null {
+  if (!RENAME_REDIRECT_STATUSES.has(status)) return null
+  if (typeof location !== 'string' || location === '') return null
+  let req: URL
+  let to: URL
+  try {
+    req = new URL(requestUrl)
+    to = new URL(location, requestUrl)
+  } catch {
+    return null
+  }
+  if (req.protocol !== 'https:' || req.origin !== GITHUB_API_ORIGIN || req.username !== '' || req.password !== '') return null
+  const m = REPOS_PATH.exec(req.pathname)
+  if (!m || !ALLOWED_REPOS.has(`${m[1]}/${m[2]}`)) return null
+  if (to.protocol !== 'https:' || to.hostname !== 'api.github.com' || to.port !== '') return null
+  if (to.username !== '' || to.password !== '' || to.hash !== '') return null
+  const pinned = new URL(`${GITHUB_API_ORIGIN}/repositories/${REPO_ID}${m[3] ?? ''}${req.search}`)
+  if (to.pathname !== pinned.pathname || to.search !== pinned.search) return null
+  return pinned.href
+}
+
 // ── Public GitHub API (anonymous) ────────────────────────────────────────
 
-function httpGetJson<T = unknown>(url: string, timeoutMs = 10000, authToken?: string): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: T | null }> {
+interface JsonAnswer<T> {
+  status: number
+  headers: Record<string, string | string[] | undefined>
+  body: T | null
+  /** Whether this answer came from following GitHub's rename redirect. */
+  followed: boolean
+}
+
+/**
+ * GET `url` as JSON from the GitHub API. A 2xx body is parsed; any other is
+ * null. A 3xx is never read: the response is destroyed at once, not drained
+ * (the lesson of httpsDownload, #174: a redirect with an endless body must not
+ * hold a socket or the main process). With `followRename`, a 3xx that
+ * pinnedRenameRedirect accepts is followed ONE hop, the token (if any) going
+ * only to that pinned api.github.com address; the follow itself never follows,
+ * so a second 3xx comes back as its status. Without it (the probe), a 3xx
+ * comes back as its status.
+ */
+function httpGetJson<T = unknown>(url: string, timeoutMs = 10000, authToken?: string, followRename = false): Promise<JsonAnswer<T>> {
   return new Promise((resolve, reject) => {
+    // Settled once: after a 3xx is handed to the follow, a late error or
+    // timeout on this request must not answer for it.
+    let settled = false
+    const done = (fn: () => void): void => { if (!settled) { settled = true; fn() } }
     const hdrs: Record<string, string> = {
       'User-Agent': 'claude-command-center-updater',
       'Accept': 'application/vnd.github+json',
@@ -519,30 +662,44 @@ function httpGetJson<T = unknown>(url: string, timeoutMs = 10000, authToken?: st
       headers: hdrs,
       timeout: timeoutMs,
     }, (res) => {
+      const status = res.statusCode || 0
+      const headers = res.headers as Record<string, string | string[] | undefined>
+      if (status >= 300 && status < 400) {
+        res.destroy()
+        const next = followRename ? pinnedRenameRedirect(url, status, headers.location) : null
+        if (next === null) {
+          done(() => resolve({ status, headers, body: null, followed: false }))
+          return
+        }
+        done(() => {
+          httpGetJson<T>(next, timeoutMs, authToken, false)
+            .then((a) => resolve({ ...a, followed: true }), reject)
+        })
+        return
+      }
       const chunks: Buffer[] = []
       res.on('data', (c) => chunks.push(c))
       res.on('end', () => {
         const text = Buffer.concat(chunks).toString('utf-8')
-        const status = res.statusCode || 0
-        const headers = res.headers as Record<string, string | string[] | undefined>
         try {
           const body = status >= 200 && status < 300 ? JSON.parse(text) as T : null
-          resolve({ status, headers, body })
+          done(() => resolve({ status, headers, body, followed: false }))
         } catch {
-          resolve({ status, headers, body: null })
+          done(() => resolve({ status, headers, body: null, followed: false }))
         }
       })
     })
-    req.on('error', reject)
+    req.on('error', (err) => done(() => reject(err)))
     req.on('timeout', () => { req.destroy(new Error('timeout')) })
   })
 }
 
 /** Public API fetch result — lets callers distinguish "should fall back" from "give up". */
 type PublicFetchResult =
-  | { kind: 'ok'; releases: GitHubRelease[] }
+  | { kind: 'ok'; releases: GitHubRelease[]; followed: boolean }
   | { kind: 'not-found' }        // 404 — repo might be private, try gh CLI
   | { kind: 'rate-limited' }     // 403 with rate-limit header — don't fall back, just wait
+  | { kind: 'moved' }            // a 3xx it does not follow (pinnedRenameRedirect) — try gh CLI, which follows renames
   | { kind: 'error' }            // Network error or unexpected status — try gh CLI as best-effort
 
 /**
@@ -564,10 +721,17 @@ const RELEASE_FETCH_LIMIT = 100
 async function fetchReleasesPublic(limit = RELEASE_FETCH_LIMIT): Promise<PublicFetchResult> {
   try {
     const url = `https://api.github.com/repos/${activeRepo()}/releases?per_page=${limit}`
-    const { status, headers, body } = await httpGetJson<GitHubRelease[]>(url)
+    const { status, headers, body, followed } = await httpGetJson<GitHubRelease[]>(url, 10000, undefined, true)
 
     if (status >= 200 && status < 300 && Array.isArray(body)) {
-      return { kind: 'ok', releases: body }
+      if (followed) logInfo(`[github-update] Public API: ${activeRepo()} has moved; read its releases by repository id ${REPO_ID}`)
+      return { kind: 'ok', releases: body, followed }
+    }
+
+    if (status >= 300 && status < 400) {
+      // Status only: the Location is the response's text and stays out of the log.
+      logInfo(`[github-update] Public API answered ${status}, a redirect the updater does not follow — will try gh CLI`)
+      return { kind: 'moved' }
     }
 
     if (status === 404) {
@@ -613,8 +777,10 @@ async function getGhToken(): Promise<string | null> {
   }
 }
 
-/** Fetch releases using an authenticated GitHub API call */
-async function fetchReleasesAuthenticated(limit = RELEASE_FETCH_LIMIT): Promise<GitHubRelease[] | null> {
+/** Fetch releases using an authenticated GitHub API call. It follows GitHub's
+ *  rename redirect as the public leg does (pinnedRenameRedirect), so the token
+ *  goes only to api.github.com: the asked path, then the pinned one. */
+async function fetchReleasesAuthenticated(limit = RELEASE_FETCH_LIMIT): Promise<{ releases: GitHubRelease[]; followed: boolean } | null> {
   const token = await getGhToken()
   if (!token) {
     logInfo('[github-update] No gh auth token available — skipping authenticated API')
@@ -623,11 +789,11 @@ async function fetchReleasesAuthenticated(limit = RELEASE_FETCH_LIMIT): Promise<
 
   try {
     const url = `https://api.github.com/repos/${activeRepo()}/releases?per_page=${limit}`
-    const { status, body } = await httpGetJson<GitHubRelease[]>(url, 10000, token)
+    const { status, body, followed } = await httpGetJson<GitHubRelease[]>(url, 10000, token, true)
 
     if (status >= 200 && status < 300 && Array.isArray(body)) {
-      logInfo(`[github-update] Authenticated API returned ${body.length} releases`)
-      return body
+      logInfo(`[github-update] Authenticated API returned ${body.length} releases${followed ? ` (by repository id ${REPO_ID})` : ''}`)
+      return { releases: body, followed }
     }
 
     logInfo(`[github-update] Authenticated API returned status ${status}`)
@@ -735,27 +901,75 @@ async function fetchReleasesGhCli(wanted: ReleaseWanted, limit = RELEASE_FETCH_L
  *      last resort, may fail if gh isn't on PATH
  *
  * Rate-limited → give up (no fallback will help, user should wait)
+ *
+ * The answer says whether GitHub was asked at all: `ok` carries what a leg
+ * read (from the gh leg, already only the releases the check could offer, so
+ * an empty list there means nothing on the channel is newer); `failed` says
+ * why no leg could answer. An API leg's 2xx with no releases is `failed`
+ * ('empty'): this project always has releases, so an empty list is not an
+ * answer to trust as Up to date. With every leg failed, the reason is the
+ * public leg's, the one most users have.
  */
-async function fetchReleases(wanted: ReleaseWanted): Promise<GitHubRelease[] | null> {
+type ReleasesFetched =
+  | { kind: 'ok'; releases: GitHubRelease[]; followed: boolean }
+  | { kind: 'failed'; reason: UpdateCheckFailure }
+
+const PUBLIC_LEG_FAILURE: Readonly<Record<'not-found' | 'moved' | 'error', UpdateCheckFailure>> = {
+  'not-found': 'not-found',
+  'moved': 'moved',
+  'error': 'unreachable',
+}
+
+async function fetchReleases(wanted: ReleaseWanted): Promise<ReleasesFetched> {
   const publicResult = await fetchReleasesPublic()
 
-  if (publicResult.kind === 'ok') return publicResult.releases
-  if (publicResult.kind === 'rate-limited') return null
+  if (publicResult.kind === 'ok') {
+    return publicResult.releases.length > 0
+      ? { kind: 'ok', releases: publicResult.releases, followed: publicResult.followed }
+      : { kind: 'failed', reason: 'empty' }
+  }
+  if (publicResult.kind === 'rate-limited') return { kind: 'failed', reason: 'rate-limited' }
 
-  // not-found or error — try authenticated API first, then gh CLI
+  // not-found, moved or error — try authenticated API first, then gh CLI
   logInfo('[github-update] Falling back to authenticated API')
   const authed = await fetchReleasesAuthenticated()
-  if (authed) return authed
+  if (authed) {
+    return authed.releases.length > 0
+      ? { kind: 'ok', releases: authed.releases, followed: authed.followed }
+      : { kind: 'failed', reason: 'empty' }
+  }
 
   logInfo('[github-update] Falling back to gh CLI')
-  return fetchReleasesGhCli(wanted)
+  const viaGh = await fetchReleasesGhCli(wanted)
+  if (viaGh) return { kind: 'ok', releases: viaGh, followed: false }
+  return { kind: 'failed', reason: PUBLIC_LEG_FAILURE[publicResult.kind] }
 }
 
 // ── Main API ─────────────────────────────────────────────────────────────
 
 /**
+ * An update check that could not ask GitHub: every leg failed, the hourly
+ * limit was reached, GitHub answered a redirect the updater does not follow,
+ * or an API answered an empty release list. It is never Up to date: the IPC
+ * handler answers it as `{ state: 'failed', reason }` (shared/update-check),
+ * and the install path installs nothing from it. `reason` is one of a fixed
+ * set; nothing from the response is in it or in the message.
+ */
+export class UpdateCheckFailedError extends Error {
+  readonly reason: UpdateCheckFailure
+  constructor(reason: UpdateCheckFailure) {
+    super(`The update check could not ask GitHub (${reason})`)
+    this.name = 'UpdateCheckFailedError'
+    this.reason = reason
+  }
+}
+
+/**
  * Check GitHub for the latest release matching the current channel.
- * Returns release info if a newer version exists, null otherwise.
+ * Resolves the release info when a newer version this machine can install
+ * exists, and null when GitHub answered and nothing newer is installable here
+ * (Up to date). REJECTS with UpdateCheckFailedError when it could not ask
+ * GitHub: a failure is never answered as Up to date.
  */
 export async function checkGitHubRelease(): Promise<ReleaseInfo | null> {
   const currentVersion = getRunningVersion()
@@ -763,9 +977,17 @@ export async function checkGitHubRelease(): Promise<ReleaseInfo | null> {
   logInfo(`[github-update] Checking for updates (current: v${currentVersion}, channel: ${channel})`)
 
   const wanted: ReleaseWanted = { channel, currentVersion }
-  const releases = await fetchReleases(wanted)
-  if (!releases || releases.length === 0) {
-    logInfo('[github-update] No releases fetched')
+  const fetched = await fetchReleases(wanted)
+  if (fetched.kind === 'failed') {
+    logInfo(`[github-update] Could not check for updates (${fetched.reason})`)
+    throw new UpdateCheckFailedError(fetched.reason)
+  }
+  if (fetched.followed) reprobeOnceAfterRedirect()
+  const releases = fetched.releases
+  // Only the gh leg answers an empty list (an API leg's is 'empty' above): it
+  // listed the releases and none on the channel is newer.
+  if (releases.length === 0) {
+    logInfo(`[github-update] Up to date (channel: ${channel})`)
     return null
   }
 
@@ -807,17 +1029,18 @@ export async function checkGitHubRelease(): Promise<ReleaseInfo | null> {
     return null
   }
 
-  // Windows and Linux: an installer under either name prefix
-  // (INSTALLER_PREFIXES), as before. A Mac: a download this Mac can open
-  // (macInstallers), the one that needs the newest macOS first, since that is
-  // the build made for it.
+  // Windows and Linux: an installer under one of the name prefixes
+  // (INSTALLER_PREFIXES), the newest name when there are several. A Mac: a
+  // download this Mac can open (macInstallers), the one that needs the newest
+  // macOS first, since that is the build made for it, and of those the newest
+  // name. Sorts are stable, so two of the same rank keep the release's order.
   const installer = platform === 'darwin'
     ? macInstallers(best.release.assets, best.tag)
       .filter((d) => d.floor <= macMajor)
-      .sort((a, b) => b.floor - a.floor)[0]?.asset
-    : best.release.assets.find((a) =>
-      a.name.endsWith(INSTALLER_EXT) && INSTALLER_PREFIXES.some((p) => a.name.startsWith(p))
-    )
+      .sort((a, b) => b.floor - a.floor || installerNameRank(b.asset.name) - installerNameRank(a.asset.name))[0]?.asset
+    : best.release.assets
+      .filter((a) => typeof a?.name === 'string' && a.name.endsWith(INSTALLER_EXT) && installerNameRank(a.name) >= 0)
+      .sort((a, b) => installerNameRank(b.name) - installerNameRank(a.name))[0]
 
   // If there's no installer for the current platform, don't offer the update.
   // Otherwise the user would see "update available" but clicking Install fails.

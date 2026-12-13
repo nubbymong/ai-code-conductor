@@ -11,22 +11,26 @@ import { pasteImageFromOutside } from '../utils/imagePaste'
 import { useAppMetaStore } from '../stores/appMetaStore'
 import { deriveOnboarding } from '../onboarding/gate'
 import { useHelloCodexStore } from '../onboarding/hello-codex-open'
-import { PARTNER_PTY_SUFFIX } from '../../shared/multi-spawn-rule'
+import { partnerPtyIdOf, PARTNER_PLACES, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import type { ViewType } from '../types/views'
 
 /**
- * P3.16a (N9): whether the tab's partner shell is the pane on screen. The
- * partner view shows the partner shell (its own PTY, `<session id>-partner`)
- * in place of the session's terminal, which is hidden then. TerminalView marks
- * its pane with data-terminal-session (the PTY id) and the one pane on screen
+ * P3.16a (N9): which of the tab's partner shells is the pane on screen, if
+ * one is. The partner view shows a partner shell (its own PTY,
+ * multi-spawn-rule partnerPtyIdOf: the session's machine's, or this
+ * computer's of a session on another machine, Command buttons v1) in place
+ * of the session's terminal, which is hidden then. TerminalView marks its
+ * pane with data-terminal-session (the PTY id) and the one pane on screen
  * with data-terminal-active, as the Ctrl+Alt+R handler below reads them. The
  * id is compared as a value, never put into a selector.
  */
-function partnerOnScreen(sessionId: string): boolean {
-  const partnerId = sessionId + PARTNER_PTY_SUFFIX
-  return Array.from(document.querySelectorAll('[data-terminal-session]')).some(
-    (el) => el.getAttribute('data-terminal-session') === partnerId && el.hasAttribute('data-terminal-active'),
-  )
+function partnerOnScreen(sessionId: string): PartnerPlace | null {
+  const panes = Array.from(document.querySelectorAll('[data-terminal-session]'))
+  for (const place of PARTNER_PLACES) {
+    const partnerId = partnerPtyIdOf(sessionId, place)
+    if (panes.some((el) => el.getAttribute('data-terminal-session') === partnerId && el.hasAttribute('data-terminal-active'))) return place
+  }
+  return null
 }
 
 /**

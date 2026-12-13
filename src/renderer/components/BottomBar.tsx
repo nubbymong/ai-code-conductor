@@ -14,6 +14,7 @@ import { providerAccountActions } from '../stores/providerAccountsStore'
 import { InstallRecipeList, afterInstallMessage, type RunnableRecipe } from '../onboarding/InstallRecipeList'
 import { PathHintNotice, cliHelpLooksText, pathHintIsNote } from '../onboarding/PathHintNotice'
 import { openInstallTab, useInstallTabRunning, type InstallTab } from '../utils/installTab'
+import { updateCheckResultFrom } from '../../shared/update-check'
 
 /** Where the confirmation says the line runs. */
 const CONFIRM_WHERE = 'Run this in a new terminal tab? It types the line below, and the app checks again when the command ends.'
@@ -169,8 +170,11 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
     let live = true
     const runCheck = () => {
       lastCheckedAt = Date.now()
-      window.electronAPI.update.check().then((available: boolean) => {
+      // Only `available` shows the pill (2.1.3-beta.36): none, failed and any
+      // answer of another shape (updateCheckResultFrom) hide it.
+      window.electronAPI.update.check().then((answer: unknown) => {
         if (!live) return
+        const available = updateCheckResultFrom(answer).state === 'available'
         setUpdateAvailable(available)
         if (!available) { setOfferedVersion(null); return }
         void readOfferedVersion().then((v) => { if (live) setOfferedVersion(v) })

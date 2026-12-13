@@ -13,6 +13,13 @@
 // Dependabot bumps, top-level copy only: electron 45.6.1, vitest 5.1.2, jsdom
 // 31.0.1 and marked 18.4.0 (mermaid keeps its own marked 16 on purpose).
 //
+// Beta.35 (lane DEP) moves both build-tooling floors up a major: tar 8.1.7 (the
+// tar alerts fixed only in 8.0.0) and minimatch 11.0.12 (the alert fixed only in
+// 11.0.8), each held by an override with every copy checked. node-gyp 13.2.0 is
+// held with them, every copy, because node-gyp 12 cannot take tar 8; its override
+// is an object, so its range is the one under ".". vite 8.4.2 and electron-vite
+// 6.0.0 are the round's build moves, top-level copy only.
+//
 // dompurify is the security floor: 3.5.0 closes the SAFE_FOR_TEMPLATES bypasses
 // fixed in 3.4.18 and 3.5.0. The app never sets SAFE_FOR_TEMPLATES, so they were
 // not reachable, but the runtime copy the installer ships (and the one mermaid
@@ -50,7 +57,11 @@ const FLOORS: Floor[] = [
   { name: 'zod', floor: '4.6.5', was: '4.5.4', sites: ['dependencies'], allCopies: false },
   { name: 'ws', floor: '8.22.0', was: '8.21.3', sites: ['dependencies'], allCopies: false },
   { name: '@types/ws', floor: '8.18.2', was: '8.18.1', sites: ['devDependencies'], allCopies: false },
-  { name: 'tar', floor: '7.5.24', was: '7.5.22', sites: ['overrides'], allCopies: true },
+  { name: 'tar', floor: '8.1.7', was: '7.5.24', sites: ['overrides'], allCopies: true },
+  { name: 'minimatch', floor: '11.0.12', was: '10.2.5', sites: ['overrides'], allCopies: true },
+  { name: 'node-gyp', floor: '13.2.0', was: '12.4.0', sites: ['overrides'], allCopies: true },
+  { name: 'vite', floor: '8.4.2', was: '7.3.8', sites: ['devDependencies'], allCopies: false },
+  { name: 'electron-vite', floor: '6.0.0', was: '5.0.0', sites: ['devDependencies'], allCopies: false },
   { name: 'unzipper', floor: '0.12.4', was: '0.12.3', sites: ['overrides'], allCopies: true },
   { name: 'electron', floor: '45.6.1', was: '44.11.3', sites: ['devDependencies'], allCopies: false },
   { name: 'vitest', floor: '5.1.2', was: '4.1.12', sites: ['devDependencies'], allCopies: false },
@@ -79,7 +90,9 @@ function belowFloor(pkg: Manifest, lock: Lock): string[] {
   for (const f of FLOORS) {
     const floor = triple(f.floor)!
     for (const site of f.sites) {
-      const range = pkg[site]?.[f.name]
+      // An override can be an object: its own range then sits under ".".
+      const raw = pkg[site]?.[f.name]
+      const range = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>)['.'] : raw
       const lo = typeof range === 'string' ? triple(range) : null
       if (!lo || !atLeast(lo, floor)) out.push(`package.json ${site}.${f.name} is ${JSON.stringify(range)}, floor ${f.floor}`)
     }
@@ -135,5 +148,17 @@ describe('dependency floors', () => {
     const nestedZustand = clone(lock)
     nestedZustand.packages['node_modules/tunnel-rat/node_modules/zustand'] = { version: '4.5.7' }
     expect(belowFloor(pkg, nestedZustand)).toEqual([])
+  })
+
+  it('reads an object override by its own range, and goes red when only that range is put back', () => {
+    const nodeGyp = pkg.overrides?.['node-gyp'] as Record<string, unknown>
+    expect(typeof nodeGyp).toBe('object')
+    expect(typeof nodeGyp['.']).toBe('string')
+    const mutant = clone(pkg)
+    mutant.overrides!['node-gyp'] = { ...nodeGyp, '.': '^12.4.0' }
+    expect(belowFloor(mutant, lock).some((line) => line.startsWith('package.json overrides.node-gyp '))).toBe(true)
+    const noRange = clone(pkg)
+    noRange.overrides!['node-gyp'] = { undici: nodeGyp.undici }
+    expect(belowFloor(noRange, lock).some((line) => line.startsWith('package.json overrides.node-gyp '))).toBe(true)
   })
 })

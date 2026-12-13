@@ -16,7 +16,7 @@
  * The assertion that matters most is the negative: the VALUE must never appear
  * as its own argument, and must never appear in the emitted line at all.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { execFileSync } from 'child_process'
 import { mkdtempSync, writeFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
@@ -39,6 +39,28 @@ const CANDIDATES: Shell[] = isWin
     ]
   : [{ name: 'sh', exe: '/bin/sh', argsFor: (l) => ['-c', l] }]
 
+/** The most a single shell start may take here (execFileSync's own bound in runArgv). */
+const SPAWN_BOUND_MS = 60_000
+/**
+ * beta.36 (lane SVB, review round 3): the room each case, and the probe before them, has. A case starts one real shell
+ * per runnable shell (two on Windows: Windows PowerShell 5.1 and PowerShell 7), and each start is bounded at
+ * SPAWN_BOUND_MS, so a case may spend SPAWN_BOUND_MS on each shell it has inside its own bounds: 120 s on Windows, four
+ * times the 30 s a case gets by default (vitest.config.ts; 120 s on windows-11-arm). The slow cases are the unsafe placements,
+ * whose lines start a word that is no command in Windows PowerShell (vitest.config.ts records such a start at about
+ * 20 s on windows-11-arm), and their times vary a great deal from one runner to the next.
+ * CI run 48871428966 (windows-2025, the lane's tip) ended two of them at 30000 ms (TestTimeoutError): "a token after
+ * "; " in the arguments field" at 44.6 s and "an escaped quote elsewhere on the line" at 64.2 s. The file took 152.6 s
+ * there against 13.3 s in run 48860145919 of the same lane, which does not touch it or what it imports, and every file
+ * that starts shells in that job was slower too (session-folder-real-shell 448 s against 368 s, the launcher lookup
+ * file 148 s against 122 s, the user arguments file 95 s against 65 s), while the same part on windows-11-arm passed. So
+ * the cause is the runner, and the budget measures the runner, not the code: the assertions are the same, and a start
+ * that goes past its own bound still ends there. The precedent is owner-only-folders-real.test.ts on the beta.35 line
+ * (REAL_RIGHTS_BUDGET, also set with vi.setConfig). The probe in beforeAll starts each shell once, so it has the same room as a case. This
+ * suite is host-quarantined and runs only in CI and on the VM.
+ */
+const SHELL_BUDGET_MS = CANDIDATES.length * SPAWN_BOUND_MS + 30_000
+vi.setConfig({ testTimeout: SHELL_BUDGET_MS, hookTimeout: SHELL_BUDGET_MS })
+
 /** Shells that actually run here — probed ONCE, so a case can never pass by
  *  silently skipping. A shell that is absent is dropped from the matrix with a
  *  warning; if NONE run, the suite fails rather than proving nothing. */
@@ -48,7 +70,7 @@ function runArgv(shell: Shell, line: string): string[] {
   const out = execFileSync(shell.exe, shell.argsFor(line), {
     encoding: 'utf8',
     env: { ...process.env, CCC_ARG_SECRET: SECRET },
-    timeout: 60_000,
+    timeout: SPAWN_BOUND_MS,
   })
   const last = out.trim().split(/\r?\n/).filter(Boolean).pop() ?? '[]'
   return JSON.parse(last) as string[]

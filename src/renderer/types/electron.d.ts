@@ -60,7 +60,7 @@ import type {
   SecretDeposit, KnownAuthState, ProviderId as ProviderAccountsProviderId, ResolveConflictRequest, SetReviewerDefaultRequest,
   ProviderAccountUsageView, ProviderUsageStreamResult,
 } from '../../shared/providers'
-import type { SentinelStateSnapshot } from '../../shared/sentinel-types'
+import type { SentinelProvider, SentinelStateSnapshot } from '../../shared/sentinel-types'
 export type { SentinelStateSnapshot, SentinelFinding, FindingKind, FindingSeverity, FindingStatus } from '../../shared/sentinel-types'
 import type {
   CanvasAnnotationDraft, CanvasChangedEvent, CanvasRenderSource, CanvasReviewChangedEvent,
@@ -149,6 +149,10 @@ export interface WatchdogPublicState {
 export interface ElectronAPI {
   /** True for a dev build (npm run dev / ccc); drives DEV window labeling. */
   appIsDev: () => Promise<boolean>
+  /** Command buttons v1 (ADR-040): this computer's home folder, for the
+   *  header of this computer's partner terminal; null when main does not
+   *  answer. Asked once, on demand (utils/homeFolder.ts). */
+  appHomeDir: () => Promise<string | null>
   config: {
     loadAll: () => Promise<{ data: Record<string, unknown>; needsMigration: boolean; readFailed?: boolean; failedKeys?: string[] }>
     save: (key: string, data: unknown) => Promise<boolean>
@@ -434,8 +438,10 @@ export interface ElectronAPI {
     getState(): Promise<SentinelStateSnapshot | null>
     apply(id: string): Promise<{ ok: boolean; error?: string }>
     revert(id: string): Promise<void>
-    setStatus(id: string, status: 'dismissed' | 'muted'): Promise<void>
-    rerun(): Promise<void>
+    /** 2.1.3-beta.36: 'open' is Unmute (a muted finding only). */
+    setStatus(id: string, status: 'dismissed' | 'muted' | 'open'): Promise<void>
+    /** 2.1.3-beta.36: one assistant's check alone, or every one. */
+    rerun(harness?: SentinelProvider): Promise<void>
     onUpdate(cb: (snap: SentinelStateSnapshot) => void): () => void
   }
   accountIdentity: {
@@ -744,7 +750,10 @@ export interface ElectronAPI {
     onFrameNavigated: (cb: (e: { sessionId: string; canvasId: string; route: string }) => void) => () => void
   }
   update: {
-    check: () => Promise<boolean>
+    /** 2.1.3-beta.36: available, none (GitHub answered, nothing newer) or
+     *  failed with a reason (the check could not ask). Read it through
+     *  updateCheckResultFrom (shared/update-check). */
+    check: () => Promise<import('../../shared/update-check').UpdateCheckResult>
     /** The version the last check offered, prerelease part kept
      *  ('2.1.3-beta.11'); null before a check has found one. */
     getVersion: () => Promise<string | null>
@@ -908,6 +917,10 @@ export interface ElectronAPI {
     /** 2.1.3-beta.32 (planning #552): the helpers' reports; `true` while the
      *  Services overlay is open. `wait` false: the figures held now, at once. */
     helpers: (watching?: boolean, wait?: boolean) => Promise<import('../../shared/service-health').HelperHealthSnapshot>
+    /** 2.1.3-beta.36 (lane SVB): the app's own usage, one read. */
+    appUsage: () => Promise<import('../../shared/service-health').AppUsage>
+    /** 2.1.3-beta.36 (lane SVB): one machine's usage (its key), one read. */
+    machineUsage: (machine: string) => Promise<import('../../shared/service-health').MachineUsage>
   }
   /** The Machines page: This computer's session helper and the terminals it holds. */
   machines: {

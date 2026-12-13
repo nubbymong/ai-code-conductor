@@ -211,6 +211,11 @@ export interface Session {
    *  scrollback, stays as it is (utils/heldTerminalLost.ts). Ephemeral, like
    *  ptyExited: not persisted. */
   partnerGeneration?: number
+  /** Command buttons v1 (ADR-040): the same count for this computer's partner
+   *  terminal of a session on another machine (`<id>-partner-here`), which
+   *  starts again on its own as the session's machine's does. Ephemeral: not
+   *  persisted. */
+  herePartnerGeneration?: number
   /** 2.1.3-beta.24 (the recheck of aicc_planning#473): how many times the
    *  session terminal's own view was mounted again on its own, without the
    *  tab's (part of its key, utils/tabViewKeys.ts sessionViewKey): a session
@@ -572,6 +577,8 @@ export const STRUCTURAL_SESSION_FIELDS = [
   // (PartnerTerminalPane): a partner whose held terminal was lost is mounted
   // again by it alone, and only a re-render of the shell does that.
   'partnerGeneration',
+  // Command buttons v1: this computer's partner's own key, as the above.
+  'herePartnerGeneration',
   // The same for the session terminal's own key (App.tsx, sessionViewKey): a
   // session terminal that starts again on its own while its partner runs on
   // is mounted again by it alone (the recheck of aicc_planning#473).

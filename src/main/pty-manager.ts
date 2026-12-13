@@ -68,6 +68,8 @@ import { isShFamilyShell, localSessionShell } from './login-shell'
 import { claudeDirectStart, claudeShellLine, claudeStartWay } from './claude-direct-launch'
 import { dispatchSSHStatuslineUpdate, cleanupStatusFile } from './statusline-watcher'
 import { forgetSession } from './background-context'
+import { forgetSessionEffort } from './effort-tracker'
+import { forgetCaptureSlot } from './canvas/canvas-evidence'
 import { getGateway } from './hooks'
 import { injectHooks } from './hooks/session-hooks-writer'
 import { writeLocalSessionSettings, writeLocalSessionMcpConfig } from './hooks/per-session-settings'
@@ -94,9 +96,11 @@ import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, 
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, isCurrent, isLiveOrStarting, markRestart, pendingStart, pendingStarts, runningIds, runsById, setPendingStart, takeRestart, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, runsById, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
-import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, type KeptSessionTakenOver } from './sessions/launch-bindings'
+import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
+import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
+import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
 
 import * as path from 'path'
 import * as fs from 'fs'
@@ -106,7 +110,7 @@ import * as fs from 'fs'
  * spawn time (see spawnPty's SSH branch) and read by both the setup/stage/
  * push writers (to bake it into the scripts they build) and the onData
  * parsers (to require it in the sentinels they accept). Cleared in
- * cleanupSessionResources so a stale nonce can never leak into a future,
+ * the cleanup rows (CLEANUP_ROWS) so a stale nonce can never leak into a future,
  * unrelated spawn of the same sessionId.
  */
 const sshNonceBySession = new Map<string, string>()
@@ -127,7 +131,7 @@ export function _getSshNonceForTest(sessionId: string): string | undefined {
  * current one, so a delayed IN from an earlier attempt can never promote a
  * later one. The watch reads the flow's own closure variable (entryNonce); this
  * map MIRRORS it for the test getter below, so a test can print the genuine
- * sentinel. Cleared with it on failure/exit and in cleanupSessionResources.
+ * sentinel. Cleared with it on failure/exit and in the cleanup rows.
  */
 const sshEntryNonceBySession = new Map<string, string>()
 
@@ -249,9 +253,9 @@ function emitSshSessionInfo(win: BrowserWindow, sessionId: string, info: { tmuxP
 // isProfileInUseByLiveSession -- the usage page could rotate the token under a
 // /login in progress, and the account could be deleted under an open shell.
 // Each such session holds a transient-consumer ref instead, keyed by session id.
-// Re-established per spawn (spawnPty opens with killPty -> cleanupSessionResources,
+// Re-established per spawn (spawnPty opens with killPty -> the cleanup rows,
 // which releases the previous hold) and released on both exit paths through
-// cleanupSessionResources. Interactive Claude sessions are NOT here: the
+// the cleanup rows. Interactive Claude sessions are NOT here: the
 // identity maps already cover them.
 const shellOnlyProfileHolds = new Map<string, () => void>()
 
@@ -280,7 +284,7 @@ export interface CodexLaunch {
 // WP2 (plan A10): the account lease of each running Codex session, so a
 // session in use blocks sign-out, deactivation and switching the provider
 // off. Taken over right before its PTY spawns; released with the session's
-// resources on a natural exit (cleanupSessionResources), once the process
+// resources on a natural exit (the cleanup rows), once the process
 // has ended on a kill (a close, a sweep, or the killPty a respawn opens with
 // -- the PREVIOUS spawn's lease, never the new one), and by a spawn that
 // fails.
@@ -322,23 +326,11 @@ export function codexLaunchLeaseTaken(lease: AccountLease): boolean {
   return takenCodexLeases.has(lease)
 }
 
-/** A killed PTY's process is ended asynchronously (node-pty closes the
- *  pseudo-console, then kills its processes; on Windows that can take
- *  seconds). The account stays leased until it has actually gone -- no
- *  sign-out or folder removal beside a Codex still winding down -- or, if no
- *  exit is ever reported, for a bounded grace. */
-export const CODEX_LEASE_EXIT_GRACE_MS = 6_000
-function releaseCodexLeaseOnExit(proc: pty.IPty, lease: AccountLease): void {
-  let done = false
-  const release = (): void => {
-    if (done) return
-    done = true
-    try { lease.release() } catch { /* idempotent; never breaks a teardown */ }
-  }
-  try { proc.onExit(() => release()) } catch { release(); return }
-  const timer = setTimeout(release, CODEX_LEASE_EXIT_GRACE_MS)
-  ;(timer as unknown as { unref?: () => void }).unref?.()
-}
+/** A killed PTY's process is ended asynchronously. The account stays leased
+ *  until it has actually gone -- no sign-out or folder removal beside a Codex
+ *  still winding down -- or, if no exit is ever reported, for a bounded grace:
+ *  the process-gone point's (sessions/process-gone.ts, releaseLeaseWhenGone). */
+export const CODEX_LEASE_EXIT_GRACE_MS = EXIT_GRACE_MS
 
 /** Something drawn on the screen: a character that is neither a space nor a
  *  control (once escape sequences are stripped). */
@@ -358,14 +350,14 @@ function watchBundledConptyEarlyExit(sessionId: string, proc: pty.IPty): void {
   let drew = false
   let data: { dispose(): void } | null = null
   try { data = proc.onData((d) => { if (!drew && DRAWN_ON_SCREEN_RE.test(stripAnsiForSentinel(d))) drew = true }) } catch { return }
-  try {
-    proc.onExit(() => {
-      try { data?.dispose() } catch { /* already gone */ }
-      if (drew || Date.now() - startedAt > BUNDLED_EARLY_EXIT_MS) return
-      if (currentRun(sessionId)?.ptyProcess !== proc) return
-      bundledConptyFailed(`a Codex session under it ended within ${BUNDLED_EARLY_EXIT_MS / 1000} s with nothing on screen`)
-    })
-  } catch { try { data?.dispose() } catch { /* already gone */ } }
+  // The process-gone point's earlyExit row: asked at the exit, before the session's end drops the run.
+  const armed = checkWhenGone(proc, sessionId, () => {
+    try { data?.dispose() } catch { /* already gone */ }
+    if (drew || Date.now() - startedAt > BUNDLED_EARLY_EXIT_MS) return
+    if (currentRun(sessionId)?.ptyProcess !== proc) return
+    bundledConptyFailed(`a Codex session under it ended within ${BUNDLED_EARLY_EXIT_MS / 1000} s with nothing on screen`)
+  })
+  if (!armed) { try { data?.dispose() } catch { /* already gone */ } }
 }
 
 /** A PTY input or output error as a log line names it: its code, or its message. */
@@ -399,9 +391,9 @@ function guardSessionPty(win: BrowserWindow, sessionId: string, run: Run): void 
     const timer = setTimeout(() => {
       if (!isCurrent(run)) return // it ended, or was replaced, by itself
       logWarn(`[pty] session ${sessionId} did not end within ${PTY_IO_FAILED_GRACE_MS} ms of its ${side} failing: ending it`)
-      // Main's own line (session-output.ts MAIN_LINE): sent, never counted or fed.
+      // Main's own line (session-output.ts MAIN_LINE): sent, never counted or fed. Then the run ends as a write error's (S2.6 H4).
       emitSessionOutput(win, sessionId, PTY_IO_FAILED_TEXT, MAIN_LINE)
-      try { proc.kill() } catch { /* already gone */ }
+      endRun(sessionId, 'io')
     }, PTY_IO_FAILED_GRACE_MS)
     ;(timer as unknown as { unref?: () => void }).unref?.()
   })
@@ -702,30 +694,6 @@ function noteClaudeFolder(sessionId: string, launchCwd: string): void {
   }
 }
 
-/** P3.16 (M1): the window closer waiting on each killed process, run by the
- *  process's exit handler (spawnPty registers one for every PTY; no second
- *  listener is added). */
-const windowClosersOnExit = new WeakMap<pty.IPty, () => void>()
-
-/** P3.12 (K1), P3.16 (M1): a killed session's windows stay open while its
- *  process winds down, and close, only those windows, when its exit is
- *  reported (its exit handler) or the grace the account lease uses passes. */
-function closeWindowWhenEnded(proc: pty.IPty, close: (ts: number) => void): void {
-  let done = false
-  const settle = (): void => {
-    if (done) return
-    done = true
-    clearTimeout(timer)
-    if (windowClosersOnExit.get(proc) === settle) windowClosersOnExit.delete(proc)
-    try { close(Date.now()) } catch { /* best-effort */ }
-  }
-  const timer = setTimeout(settle, CODEX_LEASE_EXIT_GRACE_MS)
-  ;(timer as unknown as { unref?: () => void }).unref?.()
-  // A closer already waiting on this process (a second kill) settles now.
-  try { windowClosersOnExit.get(proc)?.() } catch { /* best-effort */ }
-  windowClosersOnExit.set(proc, settle)
-}
-
 /** P3.12 (row 65): the rollout a Codex session's watcher holds (and its
  *  realm's sessions folder), for the GitHub Session Context; null when none. */
 export function codexRolloutForSessionContext(sessionId: string): { path: string; sessionsDir: string } | null {
@@ -944,23 +912,6 @@ function askLaunchFolderHolds(folder: string | undefined, launchFolder: string):
   return folderSpelling(ran) === folderSpelling(launch)
 }
 
-/** ADR-009 round 1 (PR 4): the folder each local agent process was started
- *  in, by process, until its exit is reported (a killed process stays here
- *  while it winds down), and that exit. */
-const agentRunFolders = new Map<pty.IPty, { sessionId: string; folder: string; ended: Promise<void> }>()
-
-function noteAgentRunFolder(proc: pty.IPty, sessionId: string, folder: string): void {
-  let ended!: () => void
-  const done = new Promise<void>((resolve) => { ended = resolve })
-  agentRunFolders.set(proc, { sessionId, folder, ended: done })
-  try {
-    proc.onExit(() => { agentRunFolders.delete(proc); ended() })
-  } catch {
-    agentRunFolders.delete(proc)
-    ended()
-  }
-}
-
 /** For ending runs, the same folder however it is spelled: by the real path
  *  when it exists, case-folded where names are (Windows, macOS). Ending one
  *  run too many is the safe side. */
@@ -979,7 +930,7 @@ function sameFolderForEnding(folder: string, target: string): boolean {
  * ADR-009 round 1 (PR 4): before the help folder is rebuilt for an Ask launch,
  * every local agent run (either assistant) started in it, or in a folder
  * inside it, is ended -- the tab's own previous run included -- with the
- * session's own kill (endLiveRun, as killPty ends a run, without cancelling a
+ * session's own kill (endRun with `folder`, as killPty ends a run, without cancelling a
  * spawn the session is preparing), and its exit is waited for: nothing that
  * is still running writes into the folder after it is rebuilt. A run already
  * killed (a Restart's kill does not wait) is waited for too. True when every
@@ -988,27 +939,26 @@ function sameFolderForEnding(folder: string, target: string): boolean {
  * running, and then the caller starts nothing.
  */
 export async function endAgentRunsInFolder(folder: string, timeoutMs: number): Promise<boolean> {
-  const runs: Array<[pty.IPty, { ended: Promise<void> }]> = []
-  for (const [proc, run] of [...agentRunFolders]) {
-    if (!sameFolderForEnding(run.folder, folder)) continue
-    if (currentRun(run.sessionId)?.ptyProcess === proc) {
-      logInfo(`[pty] Session ${run.sessionId} runs in the help folder; it is ended before the folder is rebuilt`)
-      endLiveRun(run.sessionId)
+  // The runs' folders are on their processes' end records in the session directory (plan S2.5.2), each until its exit.
+  const runs = runFolders().filter((end) => end.folder !== null && sameFolderForEnding(end.folder, folder))
+  for (const end of runs) {
+    if (end.sessionId !== null && currentRun(end.sessionId)?.ptyProcess === end.proc) {
+      logInfo(`[pty] Session ${end.sessionId} runs in the help folder; it is ended before the folder is rebuilt`)
+      endRun(end.sessionId, 'folder')
     }
-    runs.push([proc, run])
   }
   if (runs.length === 0) return true
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), Math.max(0, timeoutMs)) })
   let allEnded: boolean
   try {
-    allEnded = await Promise.race([Promise.all(runs.map(([, run]) => run.ended)).then(() => true), late])
+    allEnded = await Promise.race([Promise.all(runs.map((end) => end.exited)).then(() => true), late])
   } finally {
     if (timer) clearTimeout(timer)
   }
   if (allEnded) return true
-  const running = runs.filter(([proc]) => agentRunFolders.has(proc) && !processGone(proc.pid))
-  for (const [proc] of runs) if (!running.some(([p]) => p === proc)) agentRunFolders.delete(proc)
+  const running = runs.filter((end) => end.folder !== null && !processGone(end.proc.pid))
+  for (const end of runs) if (!running.includes(end)) setRunFolder(end, null)
   if (running.length > 0) logWarn(`[pty] ${running.length} run(s) in the help folder did not end within ${timeoutMs} ms`)
   return running.length === 0
 }
@@ -1124,31 +1074,12 @@ export function codexConversationHeldElsewhere(sessionId: string, uuid: string):
 
 // P3.6 (row 22; quality round 1): a Switch account carries the conversation
 // only once the session's previous Codex process has ended, so nothing it
-// writes after the copy is lost. killPty records the end of each Codex run it
-// kills; the respawn waits for it, bounded. An entry settles true when its
-// process reports its end, and false once the grace its account lease is
-// released after (releaseCodexLeaseOnExit) has passed with no end reported;
-// either way it then goes, and from then on the run counts as over, as its
+// writes after the copy is lost. A kill of a leased run arms the run-ended
+// settle (sessions/process-gone.ts, awaitRunEnded): the kill's awaited end
+// settles true when its process reports its end, and false once the grace
+// passed with no end reported; from then on the run counts as over, as its
 // lease does (lines such a run writes later can be missed). A later kill of
-// the session replaces it.
-const endingCodexRuns = new Map<string, Promise<boolean>>()
-
-function noteCodexRunEnding(sessionId: string, proc: pty.IPty, onEnded?: () => void): void {
-  let settleWith!: (reported: boolean) => void
-  const done = new Promise<boolean>((resolve) => { settleWith = resolve })
-  endingCodexRuns.set(sessionId, done)
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const settle = (reported: boolean): void => {
-    if (timer) clearTimeout(timer)
-    settleWith(reported)
-    if (endingCodexRuns.get(sessionId) === done) endingCodexRuns.delete(sessionId)
-    // P3.12 (K1): whatever waited for the process to end (a not-indexed window).
-    try { onEnded?.() } catch { /* best-effort */ }
-  }
-  timer = setTimeout(() => settle(false), CODEX_LEASE_EXIT_GRACE_MS)
-  ;(timer as unknown as { unref?: () => void }).unref?.()
-  try { proc.onExit(() => settle(true)) } catch { settle(true) }
-}
+// the session is the one waited for (the session directory's `awaitedEnd`).
 
 /** P3.6: true when this session has no Codex run still going: none live,
  *  and none killed whose end is awaited (the last one killed reported its
@@ -1158,7 +1089,7 @@ function noteCodexRunEnding(sessionId: string, proc: pty.IPty, onEnded?: () => v
  *  first with no end reported. */
 export async function codexRunEnded(sessionId: string, timeoutMs: number): Promise<boolean> {
   if (codexLaunchLeases.has(sessionId)) return false
-  const ending = endingCodexRuns.get(sessionId)
+  const ending = awaitedEndOf(sessionId)?.ended
   if (!ending) return true
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs) })
@@ -1238,7 +1169,7 @@ const sshTargetBySession = new Map<string, SshEndTarget>()
  *  their close dispatches no second exec. End's own command is the session's
  *  removal, whatever its outcome: the close does not wait for it (the
  *  renderer sends the close right after the End). Dropped at the end of
- *  endLiveRun, every kill; a Restart after the End keeps no target or setup
+ *  endRun's kill tail, every kill; a Restart after the End keeps no target or setup
  *  mark for a later close. */
 const endDispatchedBySession = new Set<string>()
 
@@ -1256,8 +1187,8 @@ const endDispatchedBySession = new Set<string>()
  *  before that launch sets Claude up removes them, also when it never started
  *  connecting or names another host), except for a run left running in tmux,
  *  whose files its remote session still uses until its next run writes its
- *  setup again, and a session whose End was dispatched. A close drops it, at
- *  the end of endLiveRun. */
+ *  setup again, and a session whose End was dispatched. A close drops it, in
+ *  endRun's kill tail. */
 const sshSetupTargetBySession = new Map<string, SshEndTarget>()
 
 /** The target End and a close's removal reach for a LIVE session: the one its
@@ -1273,10 +1204,10 @@ function sshEndTargetOf(sessionId: string): SshEndTarget | undefined {
 // these SURVIVES a local PTY teardown, so close/quit must DETACH, never destroy:
 //   - a close removes none of the session's files on the host (Leave running
 //     keeps them; the End-remote exec removes them), and no session has
-//     anything typed into its terminal at close (endLiveRun);
+//     anything typed into its terminal at close (endRun);
 //   - gracefulExitPty (app quit) must NOT send `/exit` -- inside tmux that quits
 //     Claude and tears the session down; killing the local PTY detaches instead.
-// Dropped at the end of endLiveRun, every kill.
+// Dropped in endRun's kill tail, every kill.
 const sshTmuxWrappedBySession = new Set<string>()
 
 /**
@@ -1416,7 +1347,7 @@ export function endSshRemote(sessionId: string, fallbackTarget?: SshEndTarget): 
 }
 
 /**
- * `filesOnly` (a close of a non-persistent session, endLiveRun): remove the
+ * `filesOnly` (a close of a non-persistent session, endRun): remove the
  * session's files on the host over the same exec machinery (the key exec, or
  * the password PTY answering only ssh's prompt) -- no tmux kill, no container
  * step. Main-internal: the End IPC never passes it.
@@ -2337,7 +2268,7 @@ function deferSpawnUntil<T>(
   win: BrowserWindow,
   sessionId: string,
   profileId: string,
-  inheritedTeardown: (() => void) | undefined,
+  parkedEnd: ParkedEnd | undefined,
   pending: Promise<T>,
   why: string,
   next: (settled: T) => SpawnPtyOptions,
@@ -2357,18 +2288,15 @@ function deferSpawnUntil<T>(
   setPendingStart(sessionId, {
     cancel: () => { cancelled = true; clearPendingStart(sessionId); release() },
     // Carried over from the wait this spawn superseded (see spawnPty).
-    abandonedTeardown: inheritedTeardown,
+    parkedEnd, seq: spawnSeq(sessionId),
     window: win,
     agent,
   })
   logInfo(`[profiles] session ${sessionId}: ${why}`)
   // A failed re-entry, or a wait that itself failed, with no PTY registered:
   // end the session the replaced PTY's exit was told to leave alone, or tell
-  // a fresh session's renderer that the start ended. Only when the failed
-  // spawn registered no PTY (quality round 3, M2): a throw AFTER registration
-  // leaves a live PTY that killPty ends later, exactly as a synchronous spawn
-  // that throws there does, and the teardown would delete that PTY's entry and
-  // report an exit the renderer would act on.
+  // a fresh session's renderer that the start ended. A throw AFTER the
+  // adoption ended its run and the session itself (S2.6 H3): its reason only.
   //
   // Every way out says WHY in the terminal before the exit, and the window is
   // told of ONE exit, whichever of three states the session is in:
@@ -2381,11 +2309,13 @@ function deferSpawnUntil<T>(
   //    and sends the exit when it arrives;
   //  - the session had no process (a first launch): the reason and the
   //    start's own `pty:exit -1`.
-  const failWithoutPty = (wait: { abandonedTeardown?: () => void } | undefined, err: unknown): void => {
+  const failed: { sessionEnded?: true } = {}
+  const failWithoutPty = (wait: { parkedEnd?: ParkedEnd } | undefined, err: unknown): void => {
     if (currentRun(sessionId)) return
-    if (wait?.abandonedTeardown) {
+    if (failed.sessionEnded) { writeDeferredSpawnFailureReason(win, sessionId, err); return }
+    if (wait?.parkedEnd) {
       writeDeferredSpawnFailureReason(win, sessionId, err)
-      wait.abandonedTeardown()
+      finishParkedEnd(wait.parkedEnd)
     } else if (!win.isDestroyed()) {
       // ADR-009 round 3 (Codex finding 3): a FRESH deferred spawn has no
       // predecessor teardown. Its pty:spawn IPC already resolved, so without
@@ -2418,7 +2348,7 @@ function deferSpawnUntil<T>(
     // the session its predecessor's exit deferred, release the hold, and stop.
     if (win.isDestroyed()) {
       logInfo(`[profiles] session ${sessionId}: window destroyed during the wait -- not spawning`)
-      wait?.abandonedTeardown?.()
+      if (wait?.parkedEnd) finishParkedEnd(wait.parkedEnd)
       release()
       return
     }
@@ -2446,9 +2376,10 @@ function deferSpawnUntil<T>(
       // the test rework of 2026-09-22).
       const nextOptions = next(settled)
       const reentry = carriedResume && !nextOptions.resume ? { ...nextOptions, resume: carriedResume } : nextOptions
-      spawnPtyResolved(win, sessionId, reentry, wait?.abandonedTeardown, localLaunchForSpawn(sessionId, reentry))
+      spawnPtyResolved(win, sessionId, reentry, wait?.parkedEnd, localLaunchForSpawn(sessionId, reentry), failed)
     } catch (err) {
       logError(`[profiles] session ${sessionId}: the spawn after the wait failed: ${(err as Error)?.message ?? err}`)
+      dropSpawnClaims(sessionId) // S2.6 H1: a failure before the adoption leaves no claim (none after it: adopted)
       failWithoutPty(wait, err)
     } finally {
       release()
@@ -2466,7 +2397,7 @@ function deferSpawnUntil<T>(
     clearPendingStart(sessionId)
     logError(`[profiles] session ${sessionId}: the wait before the spawn failed: ${(err as Error)?.message ?? err}`)
     try {
-      if (win.isDestroyed()) wait?.abandonedTeardown?.()
+      if (win.isDestroyed()) { if (wait?.parkedEnd) finishParkedEnd(wait.parkedEnd) }
       else failWithoutPty(wait, err)
     } finally {
       release()
@@ -2502,7 +2433,7 @@ export interface SpawnPreparation {
  *  on WP2 commit 4). */
 export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, agent: 'claude' | 'codex' | null): SpawnPreparation {
   const superseded = pendingStart(sessionId)
-  const inheritedTeardown = superseded?.abandonedTeardown
+  const parkedEnd = superseded?.parkedEnd
   if (superseded) {
     logInfo(`[pty] Session ${sessionId} was still waiting to spawn; this spawn supersedes that wait`)
     superseded.cancel()
@@ -2513,7 +2444,7 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
       cancelled = true
       clearPendingStart(sessionId, entry)
     },
-    abandonedTeardown: inheritedTeardown,
+    parkedEnd, seq: spawnSeq(sessionId),
     window: win,
     agent,
   }
@@ -2524,13 +2455,15 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
     spawn(options) {
       if (!isNewest()) throw new Error('this spawn was cancelled or superseded while it was prepared')
       clearPendingStart(sessionId)
-      const teardown = entry.abandonedTeardown
+      const parked = entry.parkedEnd
+      const failed: { sessionEnded?: true } = {}
       try {
-        spawnPtyResolved(win, sessionId, options, teardown, localLaunchForSpawn(sessionId, options))
+        spawnPtyResolved(win, sessionId, options, parked, localLaunchForSpawn(sessionId, options), failed)
       } catch (err) {
-        if (teardown && !currentRun(sessionId)) {
+        dropSpawnClaims(sessionId) // S2.6 H1: a failure before the adoption leaves no claim (none after it: adopted)
+        if (parked && !currentRun(sessionId) && !failed.sessionEnded) {
           logInfo(`[pty] Session ${sessionId}: the prepared spawn failed before it had a PTY -- ending the session its predecessor's exit was told to leave alone`)
-          teardown()
+          finishParkedEnd(parked)
         }
         throw err
       }
@@ -2539,7 +2472,7 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
       if (pendingStart(sessionId) !== entry) return
       clearPendingStart(sessionId)
       cancelled = true
-      entry.abandonedTeardown?.()
+      if (entry.parkedEnd) finishParkedEnd(entry.parkedEnd)
     },
   }
 }
@@ -2551,17 +2484,19 @@ export function spawnPty(win: BrowserWindow, sessionId: string, options?: SpawnP
   // follow is followed by no process (localLaunchForSpawn).
   const localLaunch = localLaunchForSpawn(sessionId, options)
   const supersededWait = pendingStart(sessionId)
-  const inheritedTeardown = supersededWait?.abandonedTeardown
+  const parkedEnd = supersededWait?.parkedEnd
   if (supersededWait) {
     logInfo(`[pty] Session ${sessionId} was still waiting to spawn (a profile refresh or a preparation); this spawn supersedes that wait`)
     supersededWait.cancel()
   }
+  const failed: { sessionEnded?: true } = {}
   try {
-    spawnPtyResolved(win, sessionId, options, inheritedTeardown, localLaunch)
+    spawnPtyResolved(win, sessionId, options, parkedEnd, localLaunch, failed)
   } catch (err) {
-    if (inheritedTeardown && !currentRun(sessionId)) {
+    dropSpawnClaims(sessionId) // S2.6 H1: a failure before the adoption leaves no claim (none after it: adopted)
+    if (parkedEnd && !currentRun(sessionId) && !failed.sessionEnded) { // a throw after the adoption ended it itself (H3)
       logInfo(`[pty] Session ${sessionId}: the superseding spawn failed before it had a PTY -- ending the session its predecessor's exit was told to leave alone`)
-      inheritedTeardown()
+      finishParkedEnd(parkedEnd)
     }
     throw err
   }
@@ -2665,10 +2600,10 @@ function spawnPtyResolved(
      *  pty:spawn in main; never accepted from the renderer. */
     codexLaunch?: CodexLaunch
   },
-  /** MAIN-INTERNAL: the teardown carried over from a superseded refresh wait
-   *  (see spawnPty). Attached to this spawn's own wait if it parks; dropped
-   *  once its PTY is registered. */
-  inheritedTeardown: (() => void) | undefined,
+  /** MAIN-INTERNAL: the session end parked on a superseded wait (see
+   *  spawnPty): carried to this spawn's own wait if it parks; dropped once its
+   *  PTY is registered. */
+  parkedEnd: ParkedEnd | undefined,
   /** MAIN-INTERNAL: the provider a LOCAL launch starts, looked up in the
    *  registry by the caller before this runs (localLaunchFor: an id that is
    *  not registered, or whose provider declares no session launches, was
@@ -2676,6 +2611,7 @@ function spawnPtyResolved(
    *  not asked and takes its own branch below unchanged, and for a terminal
    *  tab, which starts no provider. */
   localLaunch: LocalLaunch | null,
+  failed: { sessionEnded?: true } = {}, // S2.6 H3: a throw after the adoption ended the session; a caller writes its reason only
 ): void {
   // P3.16a round 2 (Q5): a Restart's mark is for the exit of the process it
   // ended before this spawn; this spawn's own process ends as any other does.
@@ -2693,6 +2629,7 @@ function spawnPtyResolved(
   const capturedResumeTarget = captureResumeTarget(sessionId, !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude')
 
   killPty(sessionId)
+  openScopes(sessionId, createScope) // S2.6 H1: before this spawn acquires anything; its keys are claimed through it
 
   if (capturedResumeTarget) {
     lastResumeTarget.set(sessionId, capturedResumeTarget)
@@ -2887,7 +2824,7 @@ function spawnPtyResolved(
       })
     } catch (err) {
       // node-pty refused the start: no PTY was registered, so its exit path
-      // (cleanupSessionResources) never runs for this launch. Release the
+      // (the cleanup rows) never runs for this launch. Release the
       // MCP record issued above here, then pass the refusal on.
       releaseMcpSessionProvider(sessionId)
       throw err
@@ -3070,7 +3007,7 @@ function spawnPtyResolved(
     // those two fixed tokens -- there is no longer a wire-reported operand
     // for tier 1/2 to substitute (see parseTmuxSentinel's own doc comment).
     // Registered in sshNonceBySession so the (test-only) _getSshNonceForTest
-    // accessor and cleanupSessionResources' teardown can both reach it.
+    // accessor and the cleanup rows' teardown can both reach it.
     const sshNonce = randomId()
     sshNonceBySession.set(sessionId, sshNonce)
     // item 4: this run's connection target, so a deliberate End can reach the
@@ -3080,7 +3017,7 @@ function spawnPtyResolved(
     // which End and a close's removal reach first: after a Restart whose next
     // run names another host, or never connects, they still reach the host
     // that was set up, with its own password. Kept through a natural exit (for
-    // a later End or close); dropped at the end of endLiveRun unless that kill
+    // a later End or close); dropped in endRun's kill tail unless that kill
     // keeps the session's setup mark (a Restart or a spawn's own kill), and
     // replaced here by the next spawn.
     // The structured runtime + sudo password ride along for the SAME reason the
@@ -5997,7 +5934,7 @@ function spawnPtyResolved(
     if (resolvedProfileId && !options?.refreshAwaited) {
       const pending = pendingProfileRefresh(resolvedProfileId)
       if (pending) {
-        deferSpawnUntil(win, sessionId, resolvedProfileId, inheritedTeardown, pending,
+        deferSpawnUntil(win, sessionId, resolvedProfileId, parkedEnd, pending,
           `profile ${resolvedProfileId} is mid-refresh -- holding the spawn until it settles`,
           () => ({ ...options, refreshAwaited: true }),
           heldAgent)
@@ -6065,7 +6002,7 @@ function spawnPtyResolved(
           const dirs = [...new Set([...handed.launch, ...handed.clean])]
           return { verdict, dirs }
         })
-      deferSpawnUntil(win, sessionId, resolvedProfileId, inheritedTeardown, pending,
+      deferSpawnUntil(win, sessionId, resolvedProfileId, parkedEnd, pending,
         `checking the project settings in ${gateDirs.map(describePathForLog).join(' and ')}${managedPickerLaunch(options) ? ' and every worktree the resume picker may open' : ''} before the managed launch`,
         ({ verdict, dirs }) => ({ ...options, refreshAwaited: true, projectGate: verdict, projectGateDirs: dirs }),
         heldAgent)
@@ -6417,7 +6354,7 @@ function spawnPtyResolved(
         })
         localStarted = started
         // ADR-009 round 1 (PR 4): where this run works, until it has ended.
-        noteAgentRunFolder(started, sessionId, claudeCwd)
+        holdRunFolder(started, sessionId, claudeCwd)
         // 2.1.3-beta.19 section 2: its bindings, by Claude Code's lifecycle object.
         provider.lifecycle?.bind({ sessionId, resolvedProfileId, claudeCwd, resolvedCwd, designatedWorktree }, lifecycleCore())
         return started
@@ -6478,7 +6415,7 @@ function spawnPtyResolved(
         // per-session clone gets no statusLine key and Claude runs without the
         // bundled script. Sessions already running keep theirs until restarted.
         const statusLineOn = appSettings?.statusLineEnabled !== false
-        const sesPath = writeLocalSessionSettings(sessionId, {
+        const sesPath = takeKey(sessionId, 'launchFiles', () => writeLocalSessionSettings(sessionId, {
           disableWorkflows,
           resourcesDir: statusLineOn ? getResourcesDirectory() : undefined,
           // SEC-BATCH FLAG (2026-08-14): pre-allow CCC's own canvas tools so
@@ -6486,7 +6423,7 @@ function spawnPtyResolved(
           // transcript lost 11 minutes to one). Additive allow only — a user
           // deny still wins under Claude's permission semantics.
           allowCanvasTools: conductorOn,
-        })
+        }), () => releaseRunFiles(sessionId))
         // injectHooks rewrites the per-session settings file to point Claude's
         // hook events at our local gateway, which drives the session attention
         // pulse, statusline ingest, and conversation logging. Skipped only when
@@ -6496,7 +6433,7 @@ function spawnPtyResolved(
         const gwStatus = gw?.status()
         if (gw && gwStatus?.listening && gwStatus.port) {
           try {
-            const secret = gw.registerSession(sessionId)
+            const secret = takeKey(sessionId, 'gatewayToken', () => gw.registerSession(sessionId), () => releaseRunToken(sessionId))
             // P3.10 round 1 (B1): this token is a Claude launch's.
             noteGatewayToken(sessionId, false)
             injectHooks({ sessionId, settingsPath: sesPath, port: gwStatus.port, secret, cwd: claudeCwd })
@@ -6635,7 +6572,7 @@ function spawnPtyResolved(
         try { localStarted.kill() } catch { /* already gone */ }
         dropGatewayToken(sessionId)
         removeFailedLaunchFiles(sessionId)
-        try { cleanupSessionResources(sessionId) } catch { /* best-effort */ }
+        try { walkCleanup(CLEANUP_ROWS, sessionId) } catch { /* best-effort */ }
         try { clearClaudeAccount(sessionId) } catch { /* best-effort */ }
         try { stopWatchingAccountIdentity(sessionId) } catch { /* best-effort */ }
       }
@@ -6650,247 +6587,146 @@ function spawnPtyResolved(
   // makes it count as the provider it starts in use while it is open
   // (Run.signInProvider).
   run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : (options?.provider ?? 'claude'), appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
-  // 2.1.3-beta.19 section 2: whose lifecycle object its teardown's first part asks.
-  if (localLaunch) noteLaunchProvider(sessionId, localLaunch.id)
-  // P3.15 rounds 3 and 4 (K1, P4): every session's PTY, of every kind: an
-  // error on its input or its output never quits the app.
-  guardSessionPty(win, sessionId, run)
-  updateSessionMeta({ id: sessionId, label: options?.configLabel ?? sessionId, cwd: options?.cwd, provider: options?.provider ?? 'claude' })
-  // Watchdog (#235): any interactive Claude session — LOCAL or SSH (owner
-  // 2026-08-31: it observes the PTY, which an SSH session has too; the headless
-  // xterm renders the escapes and the retry send() reaches the remote claude).
-  // LOCAL arms here at spawn (the PTY runs claude directly). SSH arms LATER, at
-  // the claude-running latch inside the SSH flow (see setFlowState) — at spawn
-  // its PTY carries the handshake (auth prompts, remote-controlled MOTD), which
-  // the watchdog must never be in a position to type into.
-  // Never a bare shell (shellOnly), or an Ask Conductor one-shot (#266
-  // MAJOR-5: an ephemeral ask surface must not grow a retry badge). No-op when
-  // the feature is off (default). feedData already flows for every session.
-  // P3.10 (row 43): a LOCAL Codex session too, with Codex's own patterns
-  // (watchdog/codex-patterns.ts); a Codex session on another machine is the
-  // session helper's (remote-helper/index.ts), and is not watched yet.
-  const watchdogProvider = options?.provider ?? 'claude'
-  if (!options?.shellOnly && !options?.ssh && (watchdogProvider === 'claude' || watchdogProvider === 'codex')) {
-    getWatchdogManager()?.startWatchdog(sessionId, {
-      provider: watchdogProvider,
-      ssh: false,
-      shellOnly: false,
-      // Explicit kind flag (#266 MAJOR-5), never the askPrompt heuristic: that
-      // was false for a question-less Ask launch and after every restart.
-      ask: options?.isAsk === true,
-      cols: options?.cols,
-      rows: options?.rows,
+  const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
+  try {
+    armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))
+    openScopes(sessionId, createScope) // the session's and the tab's (opened by the spawn; again if its session ended since)
+    // 2.1.3-beta.19 section 2: whose lifecycle object its teardown's first part asks.
+    if (localLaunch) noteLaunchProvider(sessionId, localLaunch.id)
+    // P3.15 rounds 3 and 4 (K1, P4): every session's PTY, of every kind: an
+    // error on its input or its output never quits the app.
+    guardSessionPty(win, sessionId, run)
+    updateSessionMeta({ id: sessionId, label: options?.configLabel ?? sessionId, cwd: options?.cwd, provider: options?.provider ?? 'claude' })
+    // Watchdog (#235): any interactive Claude session — LOCAL or SSH (owner
+    // 2026-08-31: it observes the PTY, which an SSH session has too; the headless
+    // xterm renders the escapes and the retry send() reaches the remote claude).
+    // LOCAL arms here at spawn (the PTY runs claude directly). SSH arms LATER, at
+    // the claude-running latch inside the SSH flow (see setFlowState) — at spawn
+    // its PTY carries the handshake (auth prompts, remote-controlled MOTD), which
+    // the watchdog must never be in a position to type into.
+    // Never a bare shell (shellOnly), or an Ask Conductor one-shot (#266
+    // MAJOR-5: an ephemeral ask surface must not grow a retry badge). No-op when
+    // the feature is off (default). feedData already flows for every session.
+    // P3.10 (row 43): a LOCAL Codex session too, with Codex's own patterns
+    // (watchdog/codex-patterns.ts); a Codex session on another machine is the
+    // session helper's (remote-helper/index.ts), and is not watched yet.
+    const watchdogProvider = options?.provider ?? 'claude'
+    if (!options?.shellOnly && !options?.ssh && (watchdogProvider === 'claude' || watchdogProvider === 'codex')) {
+      getWatchdogManager()?.startWatchdog(sessionId, {
+        provider: watchdogProvider,
+        ssh: false,
+        shellOnly: false,
+        // Explicit kind flag (#266 MAJOR-5), never the askPrompt heuristic: that
+        // was false for a question-less Ask launch and after every restart.
+        ask: options?.isAsk === true,
+        cols: options?.cols,
+        rows: options?.rows,
+      })
+    }
+
+    const { logSup, codexLocalRun } = bindLoggingRun({
+      sessionId, options, localLaunch, effectiveLaunchCwd, resumeUuidForBind, resolvedProfileId, codexLaunchedAt, claudeLaunchedAt,
+      runProvider: (options?.provider ?? 'claude') === 'codex' ? 'codex' : 'claude',
+      codexRunProvider: !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'codex',
+      claudeRunProvider: !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude',
+      provider: options?.provider ?? 'claude',
     })
+    // The session's end ends its logging run (finishSession's loggingRun row).
+    run.logSup = logSup
+    // Logs v2 (Task 8): arm the heuristic transcript-discovery fallback for this run.
+    // The exact sources (hooks + statusline) bind first; if neither has bound ~20s
+    // later, the binder scans ~/.claude/projects for the newest matching JSONL.
+    // Gated on logSup (the consolidated shouldRegisterRun decision) + a known cwd,
+    // and on a Claude run (P3.12: a Codex run is registered too, and has its own).
+    if (logSup && effectiveLaunchCwd && !codexLocalRun) {
+      // FIX 4: register with the effective launch cwd so the 20s heuristic
+      // fallback scans the folder Claude ran in (the resume override when active).
+      const binder = getTranscriptBinder()
+      takeKey(sessionId, 'binderRun', () => binder?.registerRun(sessionId, effectiveLaunchCwd, Date.now()), () => endBinderRun(sessionId))
+      // Part A: DETERMINISTIC RESUME-BIND. When an exact-resume applied we already
+      // know the conversation's uuid + the real launch cwd, so we can bind that
+      // exact transcript IMMEDIATELY — no waiting for the hooks/statusline exact
+      // sources or the 20s heuristic. This fixes the observed first-/resumed-session
+      // `nt=0` race at boot (the exact sources lose to boot wiring; the heuristic's
+      // one-shot didn't recover it). Routed through notifyTranscriptPath so the
+      // existing debounce + idempotent canonicalize apply; a stale path just no-ops.
+      if (binder && resumeUuidForBind) {
+        const resumePath = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
+        if (resumePath) {
+          logInfo(`[binder] resume-bind sid=${sessionId} path=${resumePath}`)
+          binder.notifyTranscriptPath(sessionId, resumePath)
+        }
+      }
+    }
+
+    // Debug capture only — the transcripts worker tails Claude's own transcript
+    // files, so PTY bytes are no longer recorded for logging.
+    ptyProcess.onData((data) => {
+      if (isDebugModeEnabled()) {
+        logPtyOutput(sessionId, data)
+      }
+    })
+
+    // A PTY IS RUNNING FOR THIS ID, marked last (the canvas ownership lease reads this fact, not the metadata map).
+    markPtySessionAlive(sessionId)
+    if (parkedEnd) letGoOfParkedKeys(parkedEnd) // S2.6 H1: the start landed; the replaced runs' keys it did not take go
+  } catch (err) {
+    failAdoptedRun(exiting, err)
+    failed.sessionEnded = true
+    throw err
   }
+}
 
-  const { logSup, codexLocalRun } = bindLoggingRun({
-    sessionId, options, localLaunch, effectiveLaunchCwd, resumeUuidForBind, resolvedProfileId, codexLaunchedAt, claudeLaunchedAt,
-    runProvider: (options?.provider ?? 'claude') === 'codex' ? 'codex' : 'claude',
-    codexRunProvider: !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'codex',
-    claudeRunProvider: !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude',
-    provider: options?.provider ?? 'claude',
-  })
-  // Logs v2 (Task 8): arm the heuristic transcript-discovery fallback for this run.
-  // The exact sources (hooks + statusline) bind first; if neither has bound ~20s
-  // later, the binder scans ~/.claude/projects for the newest matching JSONL.
-  // Gated on logSup (the consolidated shouldRegisterRun decision) + a known cwd,
-  // and on a Claude run (P3.12: a Codex run is registered too, and has its own).
-  if (logSup && effectiveLaunchCwd && !codexLocalRun) {
-    // FIX 4: register with the effective launch cwd so the 20s heuristic
-    // fallback scans the folder Claude ran in (the resume override when active).
-    const binder = getTranscriptBinder()
-    binder?.registerRun(sessionId, effectiveLaunchCwd, Date.now())
-    // Part A: DETERMINISTIC RESUME-BIND. When an exact-resume applied we already
-    // know the conversation's uuid + the real launch cwd, so we can bind that
-    // exact transcript IMMEDIATELY — no waiting for the hooks/statusline exact
-    // sources or the 20s heuristic. This fixes the observed first-/resumed-session
-    // `nt=0` race at boot (the exact sources lose to boot wiring; the heuristic's
-    // one-shot didn't recover it). Routed through notifyTranscriptPath so the
-    // existing debounce + idempotent canonicalize apply; a stale path just no-ops.
-    if (binder && resumeUuidForBind) {
-      const resumePath = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
-      if (resumePath) {
-        logInfo(`[binder] resume-bind sid=${sessionId} path=${resumePath}`)
-        binder.notifyTranscriptPath(sessionId, resumePath)
-      }
-    }
+/**
+ * A run's process reported its exit: the session's end, by the rule that
+ * decides whether it is one. The restart race: the renderer's Restart kills
+ * the old process and spawns again with the SAME id, and node-pty reports the
+ * old exit asynchronously, after the new run is the record's. Ending the
+ * session then would delete the NEW run's settings file, unregister its hook
+ * secret and drop its run, so:
+ *  - this run is still its session's (or the session has no run and no start
+ *    pending): the session's end, at once;
+ *  - a start of the id is pending (rc.15 review R3: a respawn waiting for its
+ *    profile's refresh, the project gate or a preparation): the exit is stale
+ *    only if that start lands, so the end is parked on it (ADR-009 Lens C:
+ *    the first one parked is kept; a second only swapped which exit code the
+ *    one pty:exit carried), and run by its cancel or a failure with no process;
+ *  - a newer run took over: stale, nothing runs and the tab is not told
+ *    (rc.14 review F8: the event is keyed by id only, so the tab would mark
+ *    the LIVE replacement exited). The current run's own exit tells it.
+ */
+function runExited(run: Run, exitCode: number): void {
+  const sessionId = run.session.id
+  // P3.15 round 2 (J1): under node-pty's bundled ConPTY a Codex that quits by
+  // itself can end before its exit code is known: said as unknown.
+  const exitCodeKnown = typeof exitCode === 'number' && Number.isFinite(exitCode)
+  logInfo(`[pty] PTY exited for session ${sessionId} with code ${exitCodeKnown ? exitCode : 'unknown'}`)
+  const current = currentRun(sessionId)
+  const pendingWait = current ? undefined : pendingStart(sessionId)
+  const weAreCurrent = current ? current.ptyProcess === run.ptyProcess : !pendingWait
+  if (weAreCurrent) {
+    finishSession(run, exitCode)
+    return
   }
+  if (pendingWait) {
+    logInfo(`[pty] Exit of the replaced PTY for ${sessionId} while its respawn waits for a profile refresh -- teardown handed to the wait`)
+    if (!pendingWait.parkedEnd) pendingWait.parkedEnd = { run, exitCode }
+    // S2.6 H1: a later exit the start does not keep (the first one parked is the session's end if the start does not land;
+    // either may be the older run). Its run's keys wait with the parked end: not let go of now (the start has not claimed
+    // anything yet, and a release of the launch files goes by the tab's id), but when the start lands, or before that end.
+    else (pendingWait.parkedEnd.later ??= []).push(run)
+    return
+  }
+  logInfo(`[pty] Stale exit for ${sessionId} — newer PTY has taken over, skipping cleanup and exit notification`)
+  letGoOfRunKeys(run) // S2.6 H1: what it still holds of the five keys (the newer run did not take them again)
+}
 
-  // Debug capture only — the transcripts worker tails Claude's own transcript
-  // files, so PTY bytes are no longer recorded for logging.
-  ptyProcess.onData((data) => {
-    if (isDebugModeEnabled()) {
-      logPtyOutput(sessionId, data)
-    }
-  })
-
-  // A PTY IS RUNNING FOR THIS ID — armed HERE, immediately beside the exit
-  // handler that clears it, and deliberately NOT beside `updateSessionMeta`
-  // above.
-  //
-  // Recorded separately from the metadata map because that map is also written
-  // by github-handlers for sessions that never spawn, and the canvas ownership
-  // lease needs the lifecycle fact rather than "somebody described this id".
-  //
-  // Recorded LATE because of what sits between: `spawnPty` runs from an
-  // uncaught `ipcMain.on('pty:spawn')`, and the ninety-odd lines after the
-  // metadata write (config reads, run registration, the data hook) can throw.
-  // A throw there used to leave the id marked live with no exit handler ever
-  // armed to unmark it — stranding that session's canvas as un-resumable,
-  // un-dismissable and invisible for the rest of the run, which is the exact
-  // failure this signal exists to end. The mark and its only eraser are now
-  // adjacent, so the window is one statement wide.
-  markPtySessionAlive(sessionId)
-  ptyProcess.onExit(({ exitCode }) => {
-    // P3.16 (M1): a killed Claude session's not-indexed windows close now that
-    // its process has ended (closeWindowWhenEnded), whichever session the id
-    // belongs to by now.
-    try { windowClosersOnExit.get(ptyProcess)?.() } catch { /* best-effort */ }
-    // P3.15 round 2 (J1): under node-pty's bundled ConPTY a Codex that quits by
-    // itself can end before its exit code is known: said as unknown, and the
-    // run recorded as exited, not crashed.
-    const exitCodeKnown = typeof exitCode === 'number' && Number.isFinite(exitCode)
-    logInfo(`[pty] PTY exited for session ${sessionId} with code ${exitCodeKnown ? exitCode : 'unknown'}`)
-    // Restart-race guard: the renderer's restart flow kills the old PTY
-    // and re-spawns synchronously with the SAME sessionId. node-pty's
-    // exit callback is async — by the time it fires, the new PTY has
-    // already written its settings file, registered its hook secret,
-    // and become the tab record's run. If we ran the old exit's
-    // cleanup unconditionally we'd:
-    //   - delete the NEW PTY's settings file → claude --settings fails
-    //     with "Settings file not found" on the new spawn
-    //   - unregister the NEW PTY's hook secret in the gateway → 404s
-    //   - drop the record's run, which is the new ptyProcess
-    // Check the record: only run cleanup when its run is still
-    // OUR ptyProcess (or it has no run at all).
-    const current = currentRun(sessionId)
-    // rc.15 review R3: while a respawn of this id is still waiting for its
-    // profile's refresh there is no run either -- but the exit of the PTY it
-    // replaced is STALE, not the session's end (the deferred spawn is the
-    // session's next process). Without this, a Switch account under a
-    // mid-refresh profile marked the session exited and dropped its resume
-    // target and canvas link while the new PTY was seconds away.
-    const pendingWait = current ? undefined : pendingStart(sessionId)
-    const weAreCurrent = current ? current.ptyProcess === ptyProcess : !pendingWait
-    // Everything that ends the session, as ONE unit: run at once when this exit
-    // is the session's own, or handed to the pending respawn wait (below) so a
-    // wait that never lands can still end the session its spawn replaced.
-    const finishSession = (): void => {
-      // item 5 (resume cascade): an SSH session whose ssh process exited before
-      // reaching claude-running failed to connect -- tell the overlay so it can
-      // offer Retry (never strand). Runs only while the flow still exists (a
-      // deliberate close destroys it first). CRITICAL: this MUST sit inside the
-      // weAreCurrent guard. sshFlows is keyed by sessionId only, so on a restart
-      // it holds the NEW flow while the OLD pty exits; poking it here (as the
-      // first cut did, above this guard) flipped a healthy just-respawned session
-      // to failed('connection'), and the overlay's only escape was Retry -> the
-      // same restart -> the same stale exit, wedged forever (adversarial review,
-      // 2026-08-18, BLOCKER). When we are NOT current a newer spawn owns the flow;
-      // its own onExit handles its own drops.
-      if (sshFlows.has(sessionId)) {
-        try { getSshFlow(sessionId)?.handlePtyExit() } catch { /* best-effort */ }
-      }
-      dropRun(sessionId, 'ended')
-      clearSessionMeta(sessionId)
-      // ...and the PTY is gone. Paired with the spawn-side mark above; a
-      // canvas this session owned becomes ownerless from here, which is what
-      // makes it resumable again.
-      markPtySessionGone(sessionId)
-      // Close the run (the worker final-drains + retires its transcript tails).
-      // Gated on weAreCurrent so the restart-race stale exit can't end the
-      // just-respawned session's run. No-op when logging is disabled / this
-      // session was never recorded (logSup null).
-      logSup?.runEnd(sessionId, Date.now(), !exitCodeKnown || exitCode === 0 ? 'exited' : 'crashed')
-      indexedRuns.delete(sessionId)
-      // Logs v2 (Task 8): cancel any pending heuristic timer + clear the binder's
-      // per-session bind state so a reused sessionId (restart) binds fresh.
-      getTranscriptBinder()?.endRun(sessionId)
-      // P3.12: and the Codex log binder's (a Codex run's claims).
-      getCodexLogBinder()?.endRun(sessionId)
-      // #536: retire any remembered CCC name so a renamed-but-never-bound session
-      // does not leak an entry in the pending-name registry for the process life.
-      forgetSessionName(sessionId)
-      // P3.16a round 2 (Q5): the exit of a process a Restart ended, with its
-      // next process not started yet (a Restart pressed in the partner view
-      // starts the main's next one when its view is shown), restarts the
-      // count quietly; any other end is the session's end, with its event.
-      if (takeRestart(sessionId)) getPtyIntegrityMonitor()?.resetSession(sessionId)
-      else getPtyIntegrityMonitor()?.endSession(sessionId)
-      // (watchdog teardown now lives UNCONDITIONALLY in cleanupSessionResources
-      //  below — see FINDING 1 — so the restart-race stale exit tears it down too)
-      unbindLaunchFiles(sessionId)
-      // P6: clear opt-in registration and per-session usage record.
-      unregisterCodexReviewSession(sessionId)
-      disposeCodexReviewUsage(sessionId)
-      // Locality fix: stop the Codex telemetry tail poller + drop the
-      // per-session write buffers (the channel paste queue (session-input) /
-      // sshOscBuffers) and the SSH flow on NATURAL exit too — previously only
-      // killPty did this, so a session whose process exited on its own (Codex
-      // exit/quit, crash) leaked the 2Hz full-file telemetry read + its maps
-      // until the tab was closed.
-      cleanupSessionResources(sessionId)
-      // Phase R: clear spawn-time Claude account capture so the map can't grow unbounded.
-      // Capture the watched profileId BEFORE stopWatching clears it.
-      const exitProfileId = getWatchedProfileId(sessionId)
-      clearClaudeAccount(sessionId)
-      stopWatchingAccountIdentity(sessionId)
-      // Bug 2: snapshot any token refresh from the shared profile home into the
-      // account's canonical backup. Email-guarded, so a mid-session /login that
-      // switched the home to a different account can never corrupt canonical.
-      // No-op for default (no-profile) sessions.
-      if (exitProfileId) { try { backupProfileHomeToCanonical(exitProfileId) } catch { /* best-effort */ } }
-      // Auth-outside-CCC fix: this session may have rotated the primary account's
-      // OAuth token; push the freshest token back to the real global ~/.claude so an
-      // external `claude -p` keeps working. Freshest-wins + email-guarded; no-op when
-      // the exiting session wasn't the primary account.
-      try { syncPrimaryCredentialsWithGlobal() } catch { /* best-effort */ }
-      // Bug 4: release this session's pinned vision browser target/context.
-      try { teardownVisionSession(sessionId) } catch { /* best-effort */ }
-      // Canvas link state (the cwd / resume uuid / profile used to LABEL and
-      // order the reclaim list). `forgetSessionForCanvas` had no caller at all
-      // until now, so spawnInfo grew for the life of the install and a dead
-      // session's project directory kept ordering other sessions' reclaim
-      // lists (adversarial review, 2026-08-15).
-      //
-      // It is HERE and not in cleanupSessionResources on purpose: the entry is
-      // written by the pty:spawn IPC handler BEFORE spawnPty runs, and spawnPty
-      // opens with killPty → cleanupSessionResources, so clearing it there
-      // would wipe every restart's stamps a moment after they were set. This
-      // block only runs when no newer PTY has taken the session over — i.e.
-      // when the PTY really is gone for good, which is the contract the
-      // function documents.
-      forgetSessionForCanvas(sessionId)
-      if (win.isDestroyed()) {
-        logDebug(`[pty] Window already destroyed, skipping exit notification for ${sessionId}`)
-        return
-      }
-      win.webContents.send(`pty:exit:${sessionId}`, exitCode)
-    }
-    if (weAreCurrent) {
-      finishSession()
-      return
-    }
-    if (pendingWait) {
-      // rc.15 review R3 (review round 2): stale only if the deferred spawn lands.
-      // If the wait is cancelled (the card closed meanwhile) or the re-entry
-      // fails, nothing else ends this session: the wait carries the teardown.
-      logInfo(`[pty] Exit of the replaced PTY for ${sessionId} while its respawn waits for a profile refresh -- teardown handed to the wait`)
-      // ADR-009 (Lens C): two predecessors can exit stale before the wait
-      // settles (respawn twice under one mid-refresh profile). Keep the FIRST
-      // teardown rather than clobbering it -- both do the same session-global
-      // cleanup, so one run ends the session once; overwriting merely swapped
-      // which exit code the single pty:exit carried.
-      if (!pendingWait.abandonedTeardown) pendingWait.abandonedTeardown = finishSession
-      return
-    }
-    // Skip the renderer notification too (rc.14 review F8): the event above
-    // is keyed by session id only, so TerminalView would mark the LIVE
-    // replacement as exited (ptyExited + spawn tracker cleared), Ask
-    // Conductor would treat a healthy session as dead and respawn it, and a
-    // remount would spawn yet again. The exit that matters -- the current
-    // PTY's -- still reaches the renderer through finishSession.
-    logInfo(`[pty] Stale exit for ${sessionId} — newer PTY has taken over, skipping cleanup and exit notification`)
-  })
+/** S2.6 H3: a launch that threw after its adoption: the run ends as `failed` (killed), then the session's end, once. */
+function failAdoptedRun(run: Run, err: unknown): void {
+  logWarn(`[pty] Spawn for ${run.session.id} failed after its process was adopted; the process is ended (${(err as Error)?.message ?? err})`)
+  endRun(run.session.id, 'failed')
+  sessionEndedBeforeExit(run)
+  finishSession(run, -1)
 }
 
 // Large writes to WinPTY/ConPTY can overflow the console input buffer,
@@ -6927,16 +6763,16 @@ setLaunchBindingPorts({
   ptySessions: runsById, codexHookFiles, codexHookedLaunches, codexLaunchLeases, takenCodexLeases, codexAskSessions, codexTelemetrySources, indexedRuns, codexGatewayTokens,
   notIndexedSessions, codexContextRollouts, keptCodexConversations, lastCodexHookRollout, claudeTranscripts, claudeFolders, codexFolders,
   noteGatewayToken, dropGatewayToken, forgetCodexHooks, keepCodexConversation, markCodexConversationUncertain, clearCodexDoubtFromHook,
-  noteCodexContextRollout, endSessionNotIndexed, noteCodexFolder, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder, codexRunWriters,
-  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, windowClosersOnExit, codexHooksHeard, codexResumedById, codexRefusedHookLogged, agentRunFolders, uncertainCodexConversations, endingCodexRuns, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
+  noteCodexContextRollout, endSessionNotIndexed, noteCodexFolder, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
+  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, codexHooksHeard, codexResumedById, codexRefusedHookLogged, uncertainCodexConversations, lastResumeTarget, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
 /** 2.1.3-beta.19 section 2: what a provider's local launch group is handed
  *  (SessionProvider.localLaunch): its lifecycle core (the launch bindings'),
  *  and this module's records and doors a launch uses, so no package imports
  *  this module. */
 const localLaunchCore: LocalLaunchCore = {
-  ...lifecycleCore(), bindCodexLease, bindCodexPane, mintCodexHooks, keepCodexHooks, keptCodexConversations, codexResumedById, takenCodexLeases, releaseCodexLeaseOnExit,
-  closeRunScreens, forgetCodexHooks, codexConversationsOpenElsewhere, typeAskQuestion, askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder, watchBundledConptyEarlyExit,
+  ...lifecycleCore(), bindCodexLease, bindCodexPane, mintCodexHooks, keepCodexHooks, keptCodexConversations, codexResumedById, takenCodexLeases, releaseCodexLeaseOnExit: releaseLeaseWhenGone,
+  closeRunScreens, forgetCodexHooks, codexConversationsOpenElsewhere, typeAskQuestion, askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder: holdRunFolder, watchBundledConptyEarlyExit,
 }
 
 export function writePty(sessionId: string, data: string): void {
@@ -6999,11 +6835,9 @@ export function writePty(sessionId: string, data: string): void {
     }
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code
-    if (code === 'EPIPE' || code === 'EIO') {
-      dropRun(sessionId, 'detached')
-    } else {
-      throw err
-    }
+    // S2.6 H4: a broken pipe ends the run (killed, its rows let go; its exit is the session's end), never left running.
+    if (code === 'EPIPE' || code === 'EIO') endRun(sessionId, 'io')
+    else throw err
   }
 }
 
@@ -7017,91 +6851,106 @@ export function resizePty(sessionId: string, cols: number, rows: number): void {
     resizeRunScreens(sessionId, cols, rows)
   } catch (err: unknown) {
     const code = (err as NodeJS.ErrnoException)?.code
-    if (code === 'EPIPE' || code === 'EIO') {
-      dropRun(sessionId, 'detached')
-    }
-    // ignore all resize errors
+    if (code === 'EPIPE' || code === 'EIO') endRun(sessionId, 'io') // S2.6 H4, as a write's; any other resize error is ignored
   }
 }
 
-/**
- * Per-session resource + map hygiene shared by killPty (explicit kill) and the
- * natural-exit onExit cleanup block. Idempotent — every step is a no-op when the
- * entry is already absent — so it is safe to run on both paths (a user-kill fires
- * killPty AND later the async onExit with weAreCurrent, and a natural exit fires
- * only onExit). Consolidating here is what fixes the locality minors: codex
- * telemetry + the per-session buffers (sshOscBuffers / the channel paste
- * queue) used to be cleaned only by killPty, leaking on naturally-exiting
- * sessions. A run's input goes with the run (plan S2.4).
- */
-function cleanupSessionResources(sessionId: string): void {
-  // #48: release the shell-only profile hold. No-op for every other session.
-  const profileHold = shellOnlyProfileHolds.get(sessionId)
-  if (profileHold) {
-    shellOnlyProfileHolds.delete(sessionId)
-    profileHold()
-  }
-  unbindLaunchProvider(sessionId)
-  // P3.16 (M5): the integrity monitor's count of the PTY this ends starts again
-  // (round 1, N8: quietly, with no "session ended" event; the session's own
-  // exit ends the record). A Restart (and every respawn: spawnPty runs killPty
-  // first) starts a new process, and the renderer counts the bytes of each
-  // terminal mount from 0, so the new process's count starts from 0 too, on
-  // either ConPTY. A no-op when there is none.
-  getPtyIntegrityMonitor()?.resetSession(sessionId)
-  sshOscBuffers.delete(sessionId)
-  // #242 finding I1: drop ALL of this session's sentinel buffers alongside its
-  // OSC sibling above -- same per-session-map shape, same leak risk if omitted.
-  // All three kinds, not just 'setup': a session can die with its stage or arch
-  // sentinel still unresolved, and a per-kind clear only runs on resolve.
-  clearAllSshLineBuffers(sessionId)
-  // #242 finding F1 (b): drop this session's nonce so it can never leak into
-  // a future, unrelated spawn reusing the same sessionId.
-  sshNonceBySession.delete(sessionId)
-  sshEntryNonceBySession.delete(sessionId)
-  // item 4: the SSH connection target + tmux-persistence flag are DELIBERATELY
-  // NOT cleared here -- cleanupSessionResources runs on a natural PTY exit (a
-  // transient drop) too, where the tab stays and a later End must still reach
-  // the host. They are cleared only on deliberate close, in killPty (a respawn
-  // overwrites them, so a stale entry from an exited-but-open session is bounded
-  // and self-healing). See the maps' doc comment (adversarial review 2026-08-18).
-  cancelPastes(sessionId) // the channel paste queue: stop draining + drop pending (P1.5)
-  // Delete the per-session statusline status file so the watcher's poll
-  // fan-out stays bounded between boot sweeps (the reaper only unlinks
-  // files older than 3 days).
-  cleanupStatusFile(sessionId)
-  // Drop the session's background-context state (subagent depth + main
-  // transcript anchor) so those maps don't grow for the life of the install.
-  forgetSession(sessionId)
-  // T8b: drop any captured resume target so it can't leak into a future,
-  // unrelated spawn of the same sessionId. The respawn path captures fresh
-  // BEFORE calling killPty, so the just-captured target survives this clear.
-  clearLastResumeTarget(sessionId)
-  unbindLaunchTelemetry(sessionId)
-  // P3.10 round 1 (Q1): a Codex turn's pending idle mark goes with the run it
-  // was for (an exit, a Restart, a Switch), so a fresh run is never marked
-  // for its predecessor's turn.
-  clearCodexIdleAttention(sessionId)
-  // Clear the SSH flow controller too -- otherwise a stale entry keeps
-  // a closure over the old ptyProcess and a renderer click after
-  // session restart would write to a dead pty.
-  const flow = sshFlows.get(sessionId)
-  if (flow) {
-    try { flow.destroy() } catch { /* noop */ }
-    sshFlows.delete(sessionId)
-  }
-  unbindLaunchRegistrations(sessionId)
-  // SECURITY (adversarial review, FINDING 1): tear the session watchdog down
-  // here too, for the identical per-spawn isolation invariant. This runs from
-  // BOTH killPty (restart / deliberate close) and the natural-exit cleanup, and
-  // UNCONDITIONALLY — unlike onExit's own stopWatchdog, which sat under the
-  // weAreCurrent guard that a restart's stale exit skips. Without this, a
-  // watchdog armed by a local-Claude spawn survived a same-sessionId restart
-  // into a Codex / SSH / shell-only session and could send() its retry into that
-  // new PTY (shell-only + a custom retryMessage = arbitrary command execution).
-  // spawnPty calls killPty → here before the new spawn arms its own, so the new
-  // session inherits no watcher. Idempotent (no-op when none was running).
-  try { getWatchdogManager()?.stopWatchdog(sessionId) } catch { /* best-effort teardown */ }
+/** The cleanup rows (T3) of the release table (sessions/release-table.ts, where each row's why is written): what a run held,
+ *  by session id. Walked at every kill, again at the session's end, and by a local spawn that fails after its process
+ *  started; each call is a no-op when there is nothing to release. Not here on purpose: the SSH targets and the tmux flag
+ *  (the kill tail's), which a natural exit (a transient drop) keeps for a later End (adversarial review 2026-08-18). */
+const CLEANUP_ROWS: CleanupCalls = {
+  profileHold: (id) => { const hold = shellOnlyProfileHolds.get(id); if (hold) { shellOnlyProfileHolds.delete(id); hold() } },
+  launchProvider: (id) => unbindLaunchProvider(id),
+  integrityCount: (id) => getPtyIntegrityMonitor()?.resetSession(id),
+  statusTail: (id) => { sshOscBuffers.delete(id) },
+  sentinelBuffers: (id) => clearAllSshLineBuffers(id),
+  nonce: (id) => { sshNonceBySession.delete(id) },
+  entryNonce: (id) => { sshEntryNonceBySession.delete(id) },
+  pastes: (id) => cancelPastes(id),
+  statusFile: (id) => cleanupStatusFile(id),
+  backgroundContext: (id) => forgetSession(id),
+  resumeTarget: (id) => clearLastResumeTarget(id),
+  telemetry: (id) => unbindLaunchTelemetry(id),
+  idleMarks: (id) => clearCodexIdleAttention(id),
+  sshFlow: (id) => { const flow = sshFlows.get(id); if (!flow) return; try { flow.destroy() } catch { /* noop */ } sshFlows.delete(id) },
+  registrations: (id) => unbindLaunchRegistrations(id),
+  // SECURITY (adversarial review, FINDING 1): unconditionally, at every kill too, so no Watchdog outlives its run.
+  watchdog: (id) => { try { getWatchdogManager()?.stopWatchdog(id) } catch { /* best-effort teardown */ } },
+}
+
+/** The transcript binder's run for the session goes: its session-end row's call, and the release its key's claim gives
+ *  (S2.6 H1), one function. */
+function endBinderRun(sessionId: string): void { getTranscriptBinder()?.endRun(sessionId) }
+
+/** What the session's end reads first, handed to each of its rows. The watched profile is read by the account-capture row,
+ *  before the watch's stop clears it, for the profile backup after it. */
+interface SessionEnd {
+  readonly id: string
+  readonly run: Run
+  readonly exitCode: number
+  readonly exitCodeKnown: boolean
+  profileId: string | undefined
+}
+
+/** The session's end rows (T5) of the release table (sessions/release-table.ts: each row's why), in finishSession's order,
+ *  the cleanup rows walked again between them. Each its own try (R1); a keyed row leaves a key a newer run holds (H1). */
+const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
+  // item 5 (resume cascade): only while the flow still exists (a deliberate close destroyed it first). Never for a stale
+  // exit: sshFlows is keyed by id, and on a Restart it holds the NEW flow (adversarial review 2026-08-18, BLOCKER).
+  flowExit: ({ id }) => { if (sshFlows.has(id)) { try { getSshFlow(id)?.handlePtyExit() } catch { /* best-effort */ } } },
+  sessionRun: ({ id }) => dropRun(id, 'ended'),
+  sessionMeta: ({ id }) => clearSessionMeta(id),
+  liveMark: ({ id }) => markPtySessionGone(id),
+  loggingRun: ({ id, run, exitCode, exitCodeKnown }) => { run.logSup?.runEnd(id, Date.now(), !exitCodeKnown || exitCode === 0 ? 'exited' : 'crashed') },
+  indexedRun: ({ id }) => { indexedRuns.delete(id) },
+  transcriptBinder: ({ id, run }) => { if (!keyHeldByNewer(run, 'binderRun')) endBinderRun(id) },
+  logBinder: ({ id }) => { getCodexLogBinder()?.endRun(id) },
+  sessionName: ({ id }) => forgetSessionName(id),
+  // P3.16a round 2 (Q5): a Restart's mark (its next process not started yet) restarts the count quietly.
+  servicesRecord: ({ id }) => { if (takeRestart(id)) getPtyIntegrityMonitor()?.resetSession(id); else getPtyIntegrityMonitor()?.endSession(id) },
+  launchFiles: ({ id, run }) => unbindLaunchFiles(id, (key) => keyHeldByNewer(run, key)),
+  reviewSession: ({ id }) => unregisterCodexReviewSession(id),
+  reviewUsage: ({ id }) => disposeCodexReviewUsage(id),
+  accountCapture: (end) => { end.profileId = getWatchedProfileId(end.id); if (!keyHeldByNewer(end.run, 'accountCapture')) clearClaudeAccount(end.id) },
+  accountWatch: ({ id, run }) => { if (!keyHeldByNewer(run, 'accountWatch')) stopWatchingAccountIdentity(id) },
+  profileBackup: ({ run, profileId }) => { if (profileId && !keyHeldByNewer(run, 'accountWatch')) { try { backupProfileHomeToCanonical(profileId) } catch { /* best-effort */ } } },
+  credentialSync: ({ run }) => { if (!keyHeldByNewer(run, 'accountWatch')) { try { syncPrimaryCredentialsWithGlobal() } catch { /* best-effort */ } } },
+  vision: ({ id }) => { try { teardownVisionSession(id) } catch { /* best-effort */ } },
+  canvasLink: ({ id }) => forgetSessionForCanvas(id),
+  effort: ({ id }) => forgetSessionEffort(id),
+  captureTime: ({ id }) => forgetCaptureSlot(id),
+  sessionScope: ({ id }) => releaseSessionScope(id),
+  exitNotice: ({ id, run, exitCode }) => {
+    if (run.window.isDestroyed()) {
+      logDebug(`[pty] Window already destroyed, skipping exit notification for ${id}`)
+      return
+    }
+    run.window.webContents.send(`pty:exit:${id}`, exitCode)
+  },
+}
+
+/** The session's end (T5): every session-end row of the release table once, in its order, with the cleanup rows walked
+ *  again at T3's place. Reads the window and the logging run from the run whose exit it is. */
+function finishSession(run: Run, exitCode: number): void {
+  const exitCodeKnown = typeof exitCode === 'number' && Number.isFinite(exitCode)
+  walkSessionEnd(SESSION_END_ROWS, CLEANUP_ROWS, { id: run.session.id, run, exitCode, exitCodeKnown, profileId: undefined })
+}
+
+/** S2.6 H1: the keys the runs a parked end carries (its own, and the later exits it did not keep) still hold, each run's
+ *  let go of by the release its claim gave: when the start they waited on landed (its own claims replaced what they
+ *  share), or just before the session's end of that parked end (a key a newer run of the carried ones holds would be
+ *  left by that end's rows). A run holds the keys of its own identity only (takeRunKeys): nothing of a newer run's. */
+function letGoOfParkedKeys(parked: ParkedEnd): void {
+  for (const run of parked.later?.splice(0) ?? []) letGoOfRunKeys(run)
+  letGoOfRunKeys(parked.run)
+}
+
+/** The session's end a start that did not land hands to its parked end (S2.5.2): its carried runs' keys first, then the
+ *  end of the run whose exit was parked, once. */
+function finishParkedEnd(parked: ParkedEnd): void {
+  for (const run of parked.later?.splice(0) ?? []) letGoOfRunKeys(run)
+  finishSession(parked.run, parked.exitCode)
 }
 
 /** P3.16a round 2 (Q5): a session a Restart killed whose next process has not
@@ -7113,10 +6962,10 @@ function cleanupSessionResources(sessionId: string): void {
  *  bounded here (an id past the bound just ends as a close would). */
 export const RESTART_KILLS_MAX = 512
 
-/** Why a kill came (the `pty:kill` IPC): a Restart's (its next process
- *  follows) or a close (the session's end). Absent: neither (a spawn's own
- *  kill of the process it replaces, a quit). */
-export interface KillPtyOptions { reason?: 'restart' | 'close' }
+/** Why a kill came: a Restart's (the `pty:kill` IPC; its next process
+ *  follows), a close (the session's end) or a sweep's (`quit`: killAllPty, a quit's
+ *  pending starts and forced kills). Absent: a spawn's own kill of the process it replaces. */
+export interface KillPtyOptions { reason?: 'restart' | 'close' | 'quit' }
 
 /** 2.1.3-beta.34 (FL2): the End a Restart of a tab under tmux sends first
  *  (`ssh:endRemote` with `restart`, restartRun.ts). Ending the remote session
@@ -7151,7 +7000,7 @@ export async function endSshRemoteForRestart(sessionId: string, fallbackTarget?:
 }
 
 export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
-  noteKillForResume(sessionId, opts.reason) // T8b: a Restart's kill reads the conversation first (restart-resume-target.ts)
+  noteKillForResume(sessionId, opts.reason === 'quit' ? undefined : opts.reason) // T8b: a Restart's kill reads the conversation first (restart-resume-target.ts)
   if (opts.reason === 'restart') markRestart(sessionId, RESTART_KILLS_MAX)
   else if (opts.reason === 'close') takeRestart(sessionId)
   // rc.15 review R3: a spawn still waiting for its profile's refresh has no PTY
@@ -7162,8 +7011,8 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
     waiting.cancel()
     // The replaced PTY's exit, if it already arrived, was left to this spawn to
     // supersede; with the spawn cancelled it ends the session now (once).
-    if (waiting.abandonedTeardown) {
-      waiting.abandonedTeardown()
+    if (waiting.parkedEnd) {
+      finishParkedEnd(waiting.parkedEnd)
     } else if (!waiting.window.isDestroyed()) {
       // ADR-009 round 2 (Lens C2): a FRESH parked wait (no predecessor PTY) has
       // no teardown to run, so nothing tells the renderer its card is done. On a
@@ -7175,112 +7024,71 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
       waiting.window.webContents.send(`pty:exit:${sessionId}`, -1)
     }
   }
-  endLiveRun(sessionId, opts)
+  endRun(sessionId, opts.reason ?? 'replaced')
 }
 
-/** The part of killPty that ends the session's running process and drops
- *  what it held, leaving a spawn the session is preparing in place (ADR-009
- *  round 1: endAgentRunsInFolder ends a run while its own respawn waits). */
-function endLiveRun(sessionId: string, opts: KillPtyOptions = {}): void {
-  const entry = currentRun(sessionId)
-  // WP2: a killed Codex PTY keeps its account lease until its process has
-  // ended (see releaseCodexLeaseOnExit); cleanupSessionResources below then
-  // finds no lease to release.
-  const dyingLease = entry ? codexLaunchLeases.get(sessionId) : undefined
-  if (entry && dyingLease) {
-    codexLaunchLeases.delete(sessionId)
-    releaseCodexLeaseOnExit(entry.ptyProcess, dyingLease)
-    // P3.12 (K1): a not-indexed window this session holds stays open until the
-    // process has ended (a killed Codex goes on writing while it winds down, and
-    // a Switch's carry copies what it writes), or the grace passes with no end
-    // reported; it is closed then, at that moment, and only that window.
+/** Why a run ends (plan 2.4). Only `close` and `restart` change what happens; `replaced` covers every kill with no reason (a
+ *  spawn's own kill of the process it replaces, and the failed-launch kill in ipc/pty-handlers.ts), and `folder`
+ *  (endAgentRunsInFolder), `quit` (sweeps), `io` (a write/resize error: S2.6 H4), `failed` (S2.6 H3) do what it does. */
+type EndWhy = 'close' | 'restart' | 'replaced' | 'folder' | 'quit' | 'io' | 'failed'
+/** What endRun reads before the kill head, handed to each of its rows. `tmuxPersistent` is read there once: the tail's keep
+ *  rule uses the head's answer, as before. */
+interface RunEnd { readonly id: string; readonly why: EndWhy; readonly run: Run | null; readonly tmuxPersistent: boolean }
+
+/** The kill head (T2), the kill and the kill tail (T4) rows of the release table (sessions/release-table.ts, each row's why). */
+const RUN_END_ROWS: RunEndCalls<RunEnd> = {
+  windDown: ({ id, run }) => {
+    if (!run) return
+    // WP2: a killed Codex PTY keeps its account lease until its process has ended (the process-gone point's lease row),
+    // so the cleanup finds none.
+    const lease = codexLaunchLeases.get(id)
+    if (lease) { codexLaunchLeases.delete(id); releaseLeaseWhenGone(run.ptyProcess, lease) }
+    // P3.12 (K1), P3.16 (M1): its not-indexed window stays open until its exit is reported or the grace passes, then closes
+    // (only that window). P3.6: a leased run's end is what a Switch account's carry waits for. (None opened for a shell or SSH.)
     let closeWindow: ((ts: number) => void) | null = null
-    try { closeWindow = releaseNotIndexedWindow(sessionId) } catch { /* best-effort */ }
-    // P3.6: a Switch account's carry waits for this process to end.
-    noteCodexRunEnding(sessionId, entry.ptyProcess, closeWindow ? () => closeWindow?.(Date.now()) : undefined)
-  } else if (entry) {
-    // P3.16 (M1): a killed Claude session's window the same way: open while
-    // its process winds down, closed when its exit is reported or the grace
-    // passes, and only that window. (None was opened for a shell or SSH.)
-    let closeWindow: ((ts: number) => void) | null = null
-    try { closeWindow = releaseNotIndexedWindow(sessionId) } catch { /* best-effort */ }
-    if (closeWindow) closeWindowWhenEnded(entry.ptyProcess, closeWindow)
-  }
-  // P3.10 round 2 (R8): a killed Codex session's gateway token goes now, so the gateway refuses its dying process's late hooks; the record that its
-  // hooks are Codex's stays until the process exits (codexGatewayTokens). B1e: not one served while its tab was not shown (no process here):
-  // its take-over writes its own over it, and the gateway keeps the tab's events (launch-bindings.ts keepServedToken; settleServedToken settles it).
-  if (codexGatewayTokens.has(sessionId) && !keepServedToken(sessionId)) {
-    try { getGateway()?.unregisterSession(sessionId) } catch { /* the gateway may have stopped */ }
-  }
-  // Read persistence BEFORE cleanupSessionResources runs (it no longer clears
-  // these, but killPty does, at the end).
-  const tmuxPersistent = sshTmuxWrappedBySession.has(sessionId)
-  // U8: a CLOSE of a non-persistent SSH session removes the per-session files
-  // the app wrote for it on the host over a SEPARATE connection (the End exec
-  // machinery, files only; the target is read here, before it can be dropped
-  // below), fire-and-forget with that exec's bounded lifetime. Its terminal
-  // may still be there or its connection may already have ended (a dropped
-  // network, a remote exit): the target and the setup mark outlive a natural
-  // exit, so a close removes the files either way. Nothing is typed into the
-  // session's terminal. Never on a Restart or a spawn's own kill: the next
-  // launch of this id re-creates the same files, and a late removal would
-  // take the new launch's (it replaces leftovers itself); both keep the setup
-  // mark, with the host the setup was written to, so a close before the next
-  // launch sets Claude up removes the files the earlier run wrote, from that
-  // host, also when that launch never started connecting or names another
-  // host. Not after an End for this session either: End's own
-  // command is the removal (the close does not wait for its outcome). A
-  // tmux-persistent session writes and dispatches nothing, its connection
-  // dropped or not: Leave running keeps its files, End removes them; after a
-  // Restart or a new launch over it, that holds until its next run writes its
-  // setup again. A session whose Claude setup was never written there (a
-  // terminal over SSH) has no files to remove and opens no second connection.
-  const removeHostFilesAtClose = opts.reason === 'close' && !tmuxPersistent && !endDispatchedBySession.has(sessionId) && sshSetupTargetBySession.has(sessionId)
-  if (entry) {
-    logInfo(`[pty] Killing PTY for session ${sessionId}${tmuxPersistent ? ' (tmux-persistent: detach only)' : ''}`)
-  }
-  if (removeHostFilesAtClose) {
-    // A teardown never throws: a dispatch that cannot start is logged.
-    try {
-      void endSshRemoteDetailed(sessionId, undefined, { filesOnly: true })
-    } catch (err) {
-      logWarn(`[ssh] ${sessionId}: the session's files on the host could not be removed at close: ${(err as Error)?.message ?? err}`)
+    try { closeWindow = releaseNotIndexedWindow(id) } catch { /* best-effort */ }
+    const close = closeWindow ? (): void => closeWindow?.(Date.now()) : null
+    if (lease) awaitRunEnded(run, close)
+    else if (close) closeWhenGone(run.ptyProcess, close)
+  },
+  // P3.10 round 2 (R8), B1e: a Codex launch's token now, not one served while its tab was not shown (launch-bindings.ts keepServedToken).
+  gatewayToken: ({ id }) => {
+    if (!codexGatewayTokens.has(id) || keepServedToken(id)) return
+    try { getGateway()?.unregisterSession(id) } catch { /* the gateway may have stopped */ }
+  },
+  // U8: a close of a non-persistent SSH tab with a setup mark, no End sent: its host files, over a separate connection.
+  hostFiles: ({ id, why, tmuxPersistent }) => {
+    if (why !== 'close' || tmuxPersistent || endDispatchedBySession.has(id) || !sshSetupTargetBySession.has(id)) return
+    try { void endSshRemoteDetailed(id, undefined, { filesOnly: true }) } catch (err) { // a teardown never throws: logged
+      logWarn(`[ssh] ${id}: the session's files on the host could not be removed at close: ${(err as Error)?.message ?? err}`)
     }
-  }
-  if (entry) {
-    // Every session, SSH or not: kill now (a tmux-persistent session's kill
-    // detaches its tmux client; the remote survives for reattach).
-    try { entry.ptyProcess.kill() } catch (err) {
-      logError(`[pty] Error killing PTY ${sessionId}:`, err)
-    }
-    dropRun(sessionId, 'ending')
-  }
-  cleanupSessionResources(sessionId)
-  // P3.16a round 2 (Q5): a close with no process left to report its end (it
-  // ended before, or a Restart's exit restarted its count quietly and no next
-  // process started) is the session's end on the Services page now. A no-op
-  // when the record already went with the process's end.
-  if (!entry && opts.reason === 'close') getPtyIntegrityMonitor()?.endSession(sessionId)
-  // NOW drop the persistence flag and the End record, and (see the maps' doc)
-  // the end-target unless it is kept below. A natural exit reaches
-  // cleanupSessionResources but not here, so the target survives a transient
-  // drop for a later End.
-  // A Restart or a spawn's own kill keeps the setup mark, with the host the
-  // setup was written to, and the session's run target with it: the files
-  // stay on that host until a close or an End removes them, and a close or
-  // an End before the next launch writes its setup still reaches that host,
-  // whatever host the next launch names (a launch that writes its setup
-  // replaces it). A close drops both, and so do two other cases: a run left
-  // running in tmux (its remote session keeps running after the kill and
-  // still uses those files, so they are not a close's to remove) and a
-  // session whose End was dispatched (End's own command is the removal).
-  const keepSetupMark = opts.reason !== 'close' && !tmuxPersistent && !endDispatchedBySession.has(sessionId) && sshSetupTargetBySession.has(sessionId)
-  if (!keepSetupMark) {
-    sshTargetBySession.delete(sessionId)
-    sshSetupTargetBySession.delete(sessionId)
-  }
-  sshTmuxWrappedBySession.delete(sessionId)
-  endDispatchedBySession.delete(sessionId)
+  },
+  kill: ({ id, run }) => {
+    if (!run) return
+    try { run.ptyProcess.kill() } catch (err) { logError(`[pty] Error killing PTY ${id}:`, err) }
+    dropRun(id, 'ending')
+    confirmEndAtGrace(run) // S2.6 H2: its session ends at the grace when its exit is never reported and it is gone
+  },
+  // P3.16a round 2 (Q5): a close with no process left to report its end ends the Services record now.
+  integrityEnd: ({ id, why, run }) => { if (!run && why === 'close') getPtyIntegrityMonitor()?.endSession(id) },
+  // Item 4: dropped here, never at a natural exit. Kept with the setup mark by a kill that is not a close, not tmux, no End.
+  sshTargets: ({ id, why, tmuxPersistent }) => {
+    if (why !== 'close' && !tmuxPersistent && !endDispatchedBySession.has(id) && sshSetupTargetBySession.has(id)) return
+    sshTargetBySession.delete(id)
+    sshSetupTargetBySession.delete(id)
+  },
+  tmuxFlag: ({ id }) => { sshTmuxWrappedBySession.delete(id) },
+  endMark: ({ id }) => { endDispatchedBySession.delete(id) },
+}
+
+/** The end of a run (plan S2.5.1): every row of the release table, in its order, by session id; windDown and kill do nothing
+ *  without a run. A tab with no run walks the table too (a cancelled start, a process already ended: its cleanup and kill
+ *  tail). Leaves a pending start in place (ADR-009 round 1: endAgentRunsInFolder ends a run while its own respawn waits);
+ *  killPty cancels one first. */
+function endRun(sessionId: string, why: EndWhy): void {
+  const end: RunEnd = { id: sessionId, why, run: currentRun(sessionId), tmuxPersistent: sshTmuxWrappedBySession.has(sessionId) }
+  if (end.run) logInfo(`[pty] Killing PTY for session ${sessionId}${end.tmuxPersistent ? ' (tmux-persistent: detach only)' : ''}`)
+  walkRunEnd(RUN_END_ROWS, CLEANUP_ROWS, end)
 }
 
 export function killAllPty(): void {
@@ -7295,7 +7103,7 @@ export function killAllPty(): void {
   logInfo(`[pty] Killing all PTYs (${running.length} active, ${waiting.length} parked on a refresh wait)`)
   // The app often exits before node-pty reports these ends, so each session's own files go now, not at its exit
   // (aicc_planning#385), bar a session an update keeps (S16 step 4). A Codex launch's record stays until its exit (P3.10 B1, R8).
-  for (const id of ids) { killPty(id); if (!codexGatewayTokens.has(id)) unbindLaunchFiles(id) }
+  for (const id of ids) { killPty(id, { reason: 'quit' }); if (!codexGatewayTokens.has(id)) unbindLaunchFiles(id) }
 }
 
 /**
@@ -7312,8 +7120,8 @@ export function gracefulExitPty(sessionId: string, timeoutMs = 5000): Promise<vo
       return
     }
 
-    // Attach exit listener BEFORE writing to avoid race condition
-    entry.ptyProcess.onExit(() => {
+    // Attach exit listener BEFORE writing to avoid race condition (the process-gone point's quitWait row)
+    onQuitGone(entry.ptyProcess, () => {
       clearTimeout(timeout)
       dropRun(sessionId, 'ended')
       resolve()
@@ -7322,7 +7130,7 @@ export function gracefulExitPty(sessionId: string, timeoutMs = 5000): Promise<vo
     const timeout = setTimeout(() => {
       // Timeout: a forced kill. The quit goes on before node-pty reports this end, so the files go now (aicc_planning#385).
       logInfo(`[pty-manager] Graceful exit timeout for ${sessionId}, force killing`)
-      killPty(sessionId); if (!codexGatewayTokens.has(sessionId)) unbindLaunchFiles(sessionId)
+      killPty(sessionId, { reason: 'quit' }); if (!codexGatewayTokens.has(sessionId)) unbindLaunchFiles(sessionId)
       resolve()
     }, timeoutMs)
 
@@ -7367,7 +7175,7 @@ export async function gracefulExitAllPty(timeoutMs = 5000): Promise<void> {
   // deferred spawn would start a PTY after this graceful shutdown returns. A
   // cancel releases the hold and ends the session its predecessor's exit was
   // told to leave alone.
-  for (const [id] of pendingStarts()) killPty(id)
+  for (const [id] of pendingStarts()) killPty(id, { reason: 'quit' })
   const sessionIds = runningIds()
   if (sessionIds.length === 0) return
 

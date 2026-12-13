@@ -1,13 +1,22 @@
-import { ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
 import { IPC } from '../../shared/ipc-channels'
-import type { HelperHealthSnapshot } from '../../shared/service-health'
+import { USAGE_MACHINE_KEY_MAX, type AppUsage, type HelperHealthSnapshot, type MachineUsage } from '../../shared/service-health'
 import type { ServiceRegistry } from '../services/service-registry'
 import { HelperHealthCollector } from '../helper-health'
+import { createMachineUsageReader } from '../helper-usage'
+import { createAppUsageReader } from '../services/app-usage'
 import { openHolderLinks } from '../session-helper/connection'
 import { logDebug } from '../debug-logger'
 
 /** What the helpers' channel needs of the collector (src/main/helper-health.ts). */
 export type HelperHealthSource = Pick<HelperHealthCollector, 'read'>
+
+/** What the two usage channels need (2.1.3-beta.36, lane SVB): the app's own
+ *  read (services/app-usage.ts) and a machine's (helper-usage.ts). */
+export interface UsageSource {
+  app: () => Promise<AppUsage>
+  machine: (key: string) => Promise<MachineUsage>
+}
 
 let helpers: HelperHealthCollector | null = null
 
@@ -22,6 +31,19 @@ function helperHealth(): HelperHealthCollector {
   return helpers
 }
 
+/** 2.1.3-beta.36 (lane SVB): the usage readers. Neither runs until asked,
+ *  and neither rides the collector above. */
+function usageReaders(): UsageSource {
+  const appReader = createAppUsageReader({ metrics: () => app.getAppMetrics() })
+  const machineReader = createMachineUsageReader({ links: openHolderLinks, log: (line) => logDebug(line) })
+  return { app: () => appReader.read(), machine: (key) => machineReader.read(key) }
+}
+
+/** A read that could not be made: every figure not read. */
+function noAppUsage(): AppUsage {
+  return { at: Date.now(), main: { cpu: null, mem: null }, window: { cpu: null, mem: null }, gpu: { cpu: null, mem: null } }
+}
+
 /** The diagnostics IPC. Both channels are answered by the one service registry
  *  (src/main/services/service-registry.ts): the snapshot is every row it
  *  lists, and a restart goes to whatever owns that row. With hooks off in
@@ -33,11 +55,35 @@ function helperHealth(): HelperHealthCollector {
  *  reads as false. A second argument of exactly `false` answers the figures
  *  held now at once (the overlay's first read as it opens), anything else
  *  waits for the asks. Typed figures only (shared/service-health.ts
- *  HelperHealthSnapshot). */
-export function registerServiceHealthHandlers(registry: Pick<ServiceRegistry, 'snapshot' | 'restart'>, source: () => HelperHealthSource = helperHealth): void {
+ *  HelperHealthSnapshot).
+ *
+ *  2.1.3-beta.36 (lane SVB): and usage, read once each time the overlay's
+ *  Advanced view opens it: the app's own (APP_USAGE_GET, no argument), and
+ *  one machine's (MACHINE_USAGE_GET): its one argument is the machine's key,
+ *  taken only as a string of 1 to USAGE_MACHINE_KEY_MAX characters; any
+ *  other answers empty and asks nothing. Typed figures only. */
+export function registerServiceHealthHandlers(
+  registry: Pick<ServiceRegistry, 'snapshot' | 'restart'>,
+  source: () => HelperHealthSource = helperHealth,
+  usage: () => UsageSource = usageReaders,
+): void {
   ipcMain.handle(IPC.SERVICE_HEALTH_GET, async () => registry.snapshot())
   ipcMain.handle(IPC.SERVICE_RESTART, async (_e, serviceId: string) => registry.restart(serviceId))
   // Made now, so it asks once a minute from the start, open or not.
   const helpersSource = source()
   ipcMain.handle(IPC.HELPER_HEALTH_GET, async (_e, watching: unknown, wait: unknown): Promise<HelperHealthSnapshot> => helpersSource.read(watching === true, wait !== false))
+  const reads = usage()
+  ipcMain.handle(IPC.APP_USAGE_GET, async (): Promise<AppUsage> => {
+    try {
+      return await reads.app()
+    } catch (err) {
+      logDebug(`[app-usage] not read: ${(err as Error)?.message ?? String(err)}`)
+      return noAppUsage()
+    }
+  })
+  ipcMain.handle(IPC.MACHINE_USAGE_GET, async (_e, machine: unknown): Promise<MachineUsage> => {
+    const key = typeof machine === 'string' && machine.length > 0 && machine.length <= USAGE_MACHINE_KEY_MAX ? machine : ''
+    if (key === '') return { machine: '', at: Date.now(), helper: { cpu: null, mem: null }, sessions: [], unread: 0 }
+    return reads.machine(key)
+  })
 }

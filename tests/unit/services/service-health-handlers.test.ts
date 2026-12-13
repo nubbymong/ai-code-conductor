@@ -3,11 +3,16 @@
 // service-registry.test.ts; here only that the two channels hand over to it.
 // 2.1.3-beta.32 (lane L17 step L17.2, planning #552): and the third, the
 // helpers' reports, hands over to the collector (helper-health.test.ts).
+// 2.1.3-beta.36 (lane SVB): and the two usage channels hand over to their
+// readers (app-usage.test.ts, helper-usage.test.ts); a machine's key is taken
+// only as a string of 1 to USAGE_MACHINE_KEY_MAX characters.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 import { ipcMain } from 'electron'
 import { registerServiceHealthHandlers } from '../../../src/main/ipc/service-health-handlers'
 import { IPC } from '../../../src/shared/ipc-channels'
-import type { DiagnosticsSnapshot, HelperHealthSnapshot } from '../../../src/shared/service-health'
+import { USAGE_MACHINE_KEY_MAX, type AppUsage, type DiagnosticsSnapshot, type HelperHealthSnapshot, type MachineUsage } from '../../../src/shared/service-health'
 
 const handle = ipcMain.handle as unknown as ReturnType<typeof vi.fn>
 
@@ -24,12 +29,52 @@ function helpersSource() {
   return { read, source: () => ({ read }) }
 }
 
+/** Stand-in usage readers: what they were asked, and their answers. */
+const APP: AppUsage = { at: 3, main: { cpu: 100, mem: 1 }, window: { cpu: null, mem: 2 }, gpu: { cpu: 0, mem: 3 } }
+function usageSource() {
+  const app = vi.fn(async () => APP)
+  const machine = vi.fn(async (key: string): Promise<MachineUsage> => ({ machine: key, at: 4, helper: { cpu: 1, mem: 2 }, sessions: [], unread: 0 }))
+  return { app, machine, source: () => ({ app, machine }) }
+}
+
 beforeEach(() => { handle.mockClear() })
 
 describe('service-health-handlers', () => {
-  it('registers the GET, RESTART and helpers channels, and nothing else', () => {
-    registerServiceHealthHandlers({ snapshot: () => SNAP, restart: () => ({ ok: true }) }, helpersSource().source)
-    expect([...registered().keys()].sort()).toEqual([IPC.SERVICE_HEALTH_GET, IPC.SERVICE_RESTART, IPC.HELPER_HEALTH_GET].sort())
+  it('registers the GET, RESTART, helpers and two usage channels, and nothing else', () => {
+    registerServiceHealthHandlers({ snapshot: () => SNAP, restart: () => ({ ok: true }) }, helpersSource().source, usageSource().source)
+    expect([...registered().keys()].sort()).toEqual([IPC.SERVICE_HEALTH_GET, IPC.SERVICE_RESTART, IPC.HELPER_HEALTH_GET, IPC.APP_USAGE_GET, IPC.MACHINE_USAGE_GET].sort())
+  })
+
+  it('the app usage channel answers its reader, once per call; a read that throws answers every figure null', async () => {
+    const u = usageSource()
+    registerServiceHealthHandlers({ snapshot: () => SNAP, restart: () => ({ ok: true }) }, helpersSource().source, u.source)
+    const call = registered().get(IPC.APP_USAGE_GET)!
+    await expect(call({})).resolves.toBe(APP)
+    expect(u.app).toHaveBeenCalledTimes(1)
+    u.app.mockRejectedValueOnce(new Error('no metrics'))
+    const none = await call({}) as AppUsage
+    expect([none.main, none.window, none.gpu]).toEqual([{ cpu: null, mem: null }, { cpu: null, mem: null }, { cpu: null, mem: null }])
+  })
+
+  it('the machine usage channel takes only a string key of 1 to USAGE_MACHINE_KEY_MAX characters; any other answers empty and reads nothing', async () => {
+    const u = usageSource()
+    registerServiceHealthHandlers({ snapshot: () => SNAP, restart: () => ({ ok: true }) }, helpersSource().source, u.source)
+    const call = registered().get(IPC.MACHINE_USAGE_GET)!
+    await expect(call({}, 'this-computer')).resolves.toMatchObject({ machine: 'this-computer' })
+    await call({}, 'x'.repeat(USAGE_MACHINE_KEY_MAX))
+    for (const bad of ['', 'x'.repeat(USAGE_MACHINE_KEY_MAX + 1), 7, null, undefined, { machine: 'a' }, ['a']]) {
+      await expect(call({}, bad)).resolves.toMatchObject({ machine: '', sessions: [], unread: 0, helper: { cpu: null, mem: null } })
+    }
+    expect(u.machine.mock.calls.map((c) => c[0])).toEqual(['this-computer', 'x'.repeat(USAGE_MACHINE_KEY_MAX)])
+  })
+
+  it('the preload exposes exactly the two usage functions, each one invoke, the key cut to its longest', () => {
+    const preload = readFileSync(resolve(__dirname, '../../../src/preload/index.ts'), 'utf8').replace(/\r\n/g, '\n')
+    expect(preload).toContain("    appUsage: (): Promise<import('../shared/service-health').AppUsage> =>\n      ipcRenderer.invoke(IPC.APP_USAGE_GET),")
+    expect(preload).toContain("    machineUsage: (machine: string): Promise<import('../shared/service-health').MachineUsage> =>\n      ipcRenderer.invoke(IPC.MACHINE_USAGE_GET, typeof machine === 'string' ? machine.slice(0, USAGE_MACHINE_KEY_MAX) : ''),")
+    expect(preload.match(/IPC\.(APP|MACHINE)_USAGE_GET/g)).toEqual(['IPC.APP_USAGE_GET', 'IPC.MACHINE_USAGE_GET'])
+    expect(IPC.APP_USAGE_GET).toBe('serviceHealth:appUsage')
+    expect(IPC.MACHINE_USAGE_GET).toBe('serviceHealth:machineUsage')
   })
 
   it("the helpers channel answers the collector's read: watching only for a true, anything else reads as closed", async () => {

@@ -212,7 +212,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Shift+click a Global prompt to send it to many sessions',
         title: 'Send One Prompt to Many Sessions',
-        body: '**Shift+click** a Global prompt button and the app asks where to send that one press: **All** sends it to every open Claude Code and Codex session, SSH and background tabs included; **Choose sessions** lists them with every one ticked, so you untick the ones to skip and press **Send**. Enter picks All, and **Cancel** or Escape sends nothing.\n\nWant a button that asks this on a plain click? Edit it and tick **Send to every open session**; it then carries a small **all** pill.\n\nOnly a prompt with no arguments can do this. Terminal-only tabs and Ask Conductor are never listed, and each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
+        body: '**Shift+click** a Global prompt button and the app asks where to send that one press: **All** sends it to every open Claude Code and Codex session, SSH and background tabs included; **Choose sessions** lists them with every one ticked, so you untick the ones to skip and press **Send**. Enter picks All, and **Cancel** or Escape sends nothing.\n\nWant a button that asks this on a plain click? Edit it and turn on **Send to all**, under **More**; it then carries a small **all** pill.\n\nOnly a prompt with no arguments can do this. Terminal-only tabs and Ask Conductor are never listed, and each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
         focusHint: 'Command bar -- your Global prompt buttons',
       },
     },
@@ -263,9 +263,9 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['commands.create-command'],
     variants: {
       primary: {
-        shortText: 'Target commands at your partner terminal',
-        title: 'Command Targeting',
-        body: 'You use partner terminals -- did you know **each command button can target a specific terminal**?\n\nWhen editing a command, set **Target** to:\n• **The assistant** -- always runs in the Claude or Codex pane\n• **Partner** -- always runs in your partner shell\n• **Any** (default) -- runs in whichever pane is active\n\nGreat for `git status`, `npm test`, `docker ps` -- commands you want in the shell, not typed into the assistant\'s prompt.',
+        shortText: 'Run a command here or on the machine',
+        title: 'Where a Command Runs',
+        body: 'You use partner terminals -- **a Command button runs in a partner**, and its dialog says which in **Where it runs**:\n• On a session on another machine: **the machine**, by its own name, or **This computer** -- a partner of its own here, opened and brought into view when you press the button\n• On a session on this computer: **This computer**, its one partner\n• A **Prompt** runs in the **Agent**\n\nA button that runs here from a remote tab ends in a small computer mark, and hovering a button there shows where it runs. A secret reaches a shell on this computer only.',
       },
     },
   },
@@ -299,12 +299,12 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Add a partner shell next to Claude or Codex',
         title: 'Partner Terminal',
-        body: 'A **partner terminal** is a second shell that runs in the same session tab, alongside Claude or Codex. One click on the Partner button in the command bar toggles between them — every session has one, no setup needed.\n\nUse it to:\n• Run `npm run dev` while the assistant edits code\n• Keep a test watcher running\n• Run git commands without the assistant\'s interference\n• Tail a log file\n\nOn a local session it opens in the session\'s working directory on this PC. On an SSH session it is a plain shell on the host, in the config\'s remote folder there; the strip above it says which. If it does not recognise the host\'s shell prompt, or you type in it before that prompt shows (a password typed by hand counts), it opens in your home folder there instead (see Known issues in the Feature Guide).',
+        body: 'A **partner terminal** is a second shell that runs in the same session tab, alongside Claude or Codex. The Partner button in the command bar opens it and takes you back — every session has one, no setup needed.\n\nUse it to:\n• Run `npm run dev` while the assistant edits code\n• Keep a test watcher running\n• Run git commands without the assistant\'s interference\n• Tail a log file\n\nOn a local session it opens in the session\'s working directory on This computer. On an SSH session it is a plain shell on the host, in the config\'s remote folder there, and a second one on **This computer** sits beside it: Partner opens a menu of the two, and the header above a partner names where it runs and switches between them. If it does not recognise the host\'s shell prompt, or you type in it before that prompt shows (a password typed by hand counts), it opens in your home folder there instead (see Known issues in the Feature Guide).',
       },
       postUse: {
-        shortText: 'Route command buttons to your partner shell',
-        title: 'Target Commands at Partner',
-        body: 'Now that you use partner terminals: **each command button can target a specific terminal**. When editing a command, set **Target: Partner** and it\'ll always run in the partner shell.\n\nGreat for `git status`, `npm test`, `docker ps` -- anything you want in the shell instead of sent to Claude or Codex as a prompt.',
+        shortText: 'Run command buttons in a partner',
+        title: 'Commands in the Partner',
+        body: 'Now that you use partner terminals: a **Command** button types its line into a partner. On a session on another machine, choose in **Where it runs** whether it runs on the machine or on **This computer**; a press opens that partner first.\n\nGreat for `git status`, `npm test`, `docker ps` -- anything you want in the shell instead of sent to Claude or Codex as a prompt.',
       },
     },
   },
@@ -532,7 +532,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'A browser pane beside every session',
         title: 'The Browser Pane',
-        body: 'Every session has a **Browser** button next to Snap, Canvas and Logs. It opens a real Chrome view in place of the terminal, with an address bar, back/forward, a home page, saved **favourites** (the star) and **open in your real browser** for anything that needs more than a sandbox.\n\nA command button can point it at a page too:\n• Tick **Watch for a page** on a command that starts a server and give it the URL. The poll starts the moment the command is sent and runs for up to 30 s -- the Browser button pulses **blue** while waiting, turns **green** the moment the page answers, **red** on timeout. Any other command press re-checks the URL, so a stopped server goes red without background polling.\n• Make an **Open a page** button -- the one kind that types nothing. Click it and the browser goes there.\n\nPages load in a sandbox with every permission off (no camera, microphone, location or notifications). The **Freeze** button snapshots the page into Excalidraw for annotation.',
+        body: 'Every session has a **Browser** button next to Snap, Canvas and Logs. It opens a real Chrome view in place of the terminal, with an address bar, back/forward, a home page, saved **favourites** (the star) and **open in your real browser** for anything that needs more than a sandbox.\n\nA command button can point it at a page too:\n• Turn on **Page watch** (under **More** in the button\'s dialog) on a command that starts a server and give it the URL. The poll starts the moment the command is sent and runs for up to 30 s -- the Browser button pulses **blue** while waiting, turns **green** the moment the page answers, **red** on timeout. Any other command press re-checks the URL, so a stopped server goes red without background polling.\n• Make a **Page** button -- the one kind that types nothing. Click it and the browser goes there.\n\nPages load in a sandbox with every permission off (no camera, microphone, location or notifications). The **Freeze** button snapshots the page into Excalidraw for annotation.',
       },
     },
   },
@@ -1003,7 +1003,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Choose which assistant answers Ask Conductor',
         title: 'Ask Conductor on Codex',
-        body: 'Ask Conductor runs on the assistant you use. With Claude Code and Codex both on, **Settings > General** has **Ask Conductor runs on**: Claude Code (the default) or Codex. It decides which assistant answers your Ask Conductor questions, and so whose allowance they use; Sentinel\'s analysis follows the same choice, and turning an assistant off never changes it.\n\nWhile both are on, the **Ask Conductor** card at the foot of the sidebar wears the mark of the assistant it runs on. A tab that is already open keeps its assistant; the choice applies the next time Ask Conductor starts.',
+        body: 'Ask Conductor runs on the assistant you use. With Claude Code and Codex both on, **Settings > General** has **Ask Conductor runs on**: Claude Code (the default) or Codex. It decides which assistant answers your Ask Conductor questions, and so whose allowance they use; turning an assistant off never changes it.\n\nWhile both are on, the **Ask Conductor** card at the foot of the sidebar wears the mark of the assistant it runs on. A tab that is already open keeps its assistant; the choice applies the next time Ask Conductor starts.',
         focusHint: 'Settings > General -- under Show Ask Conductor',
       },
     },
@@ -1018,10 +1018,25 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Let Sentinel check each new Claude Code or Codex version',
         title: 'Sentinel',
-        body: '**Sentinel** checks a new version of the assistants you use, Claude Code, Codex or both, for changes that could affect your setup, and proposes registry fixes you apply yourself; nothing changes on its own.\n\nIt is **off by default**, because its analysis spends the usage of the assistant it runs on: the one you use, or with both on, the one Ask Conductor runs on. Turn it on in **Settings > General**, under **Sentinel**, which takes effect after a restart. The account it runs as is chosen there too, and a new choice applies to the next analysis or Re-run. At start it analyses only a version newer than the newest one it has checked, and its findings show in the **Sentinel** chip in the title bar.',
+        body: '**Sentinel** checks a new version of the assistants you use, Claude Code, Codex or both, for changes that could affect your setup; nothing changes on its own.\n\nIt is **off by default**, because each assistant is checked on its own account and spends that assistant\'s usage. Turn it on in **Settings > General**, under **Sentinel**, which takes effect after a restart; each assistant has an **Account** there, **Auto** by default. At start it analyses only a version newer than the newest one it has checked.\n\nPress **Sentinel** in the title bar to open it beside Services: one row for each assistant, with its result.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
-        focusHint: 'Settings > General -- under Sentinel',
+        focusHint: 'Title bar -- Sentinel; Settings > General -- under Sentinel',
+      },
+    },
+  },
+
+  {
+    id: 'tip.sentinel-mark',
+    category: 'transparency',
+    complexity: 'intermediate',
+    priority: 42,
+    variants: {
+      primary: {
+        shortText: 'A count on an assistant\'s logo is Sentinel\'s',
+        title: 'Sentinel\'s count',
+        body: 'With **Sentinel** on, an assistant\'s group in the title bar carries a small count when Sentinel found something in that assistant\'s new version: **red** for breaking findings, **amber** for warnings. Info findings and the ones you muted raise none.\n\nPoint at it for the result; press it to open Sentinel at that assistant\'s row, with its findings.',
+        focusHint: 'Title bar -- the count on an assistant\'s logo',
       },
     },
   },
@@ -1560,7 +1575,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The command bar is one row now -- right-click it',
         title: 'The One-Row Command Bar',
-        body: 'The command bar is **one row by default**: core tools on the left as icons, then your Global commands, then this config\'s Session ones -- and anything that does not fit folds into a **"N more" pill** at the end of its band instead of wrapping. (Settings can give it a second row before folding.)\n\nThe bar is worth a right-click. **Right-click empty bar** for Add command… and Add section…; **right-click a command** to edit, move, or retarget it; **right-click a core tool** to hide it from the row.\n\nHidden core tools come back under **Settings > Custom Commands**, which also has the switch for the whole row. And **Ctrl+click** any command that takes arguments still opens the one-run arguments editor.',
+        body: 'The command bar is **one row by default**: core tools on the left as icons, then your Global commands, then this config\'s Session ones -- and anything that does not fit folds into a **"N more" pill** at the end of its band instead of wrapping. (Settings can give it a second row before folding.)\n\nThe bar is worth a right-click. **Right-click empty bar** for Add command… and Add section…; **right-click a command** to edit or move it (its dialog says where it runs); **right-click a core tool** to hide it from the row.\n\nHidden core tools come back under **Settings > Custom Commands**, which also has the switch for the whole row. And **Ctrl+click** any command that takes arguments still opens the one-run arguments editor.',
         focusHint: 'The command bar above the terminal -- try a right-click',
       },
     },
@@ -1750,7 +1765,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Services shows what runs in the background',
         title: 'The Services Overlay',
-        body: '**Services**, beside Sentinel in the title bar\'s first group, is a dot for the app\'s background services, with a word when one is needed. Click it for the overlay: a row each for the **Hooks gateway**, **Session logging**, **Tokenomics**, the **Watchdog** and the **MCP server**, and under **Session helpers** a card for the session helper on each machine, This computer first, with its sessions, CPU and memory.\n\nIts dot turns **amber with no word**, and beats a few times, while the helper on a machine you added needs you; the overlay shows which. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced adds each helper\'s last half hour, PTY integrity, the Watchdog and the event log.\n\nA service that could not start says why (for example **Port 19333 is in use**), and the **MCP server** has **Relaunch**, which starts it again without restarting the app.',
+        body: '**Services**, beside Sentinel in the title bar\'s first group, is a dot for the app\'s background services, with a word when one is needed. Click it for the overlay: a row each for the **Hooks gateway**, **Session logging**, **Tokenomics**, the **Watchdog** and the **MCP server**, and under **Session helpers** a card for the session helper on each machine, This computer first, with its sessions, CPU and memory.\n\nIts dot turns **amber with no word**, and beats a few times, while the helper on a machine you added needs you; the overlay shows which. A card\'s menu has **Open machine**, which shows that machine on the Machines page. **Simple** or **Advanced** stays as you left it; Advanced adds each helper\'s last half hour, PTY integrity, the Watchdog and the event log. In Advanced, the **chevron** on the **App** head or beside a machine\'s name reads its usage once: the app\'s main, window and GPU, or a machine\'s helper and each of its sessions. Nothing is read until you press it.\n\nA service that could not start says why (for example **Port 19333 is in use**), and the **MCP server** has **Relaunch**, which starts it again without restarting the app.',
         focusHint: 'Title bar -- Services, in the first group',
       },
     },

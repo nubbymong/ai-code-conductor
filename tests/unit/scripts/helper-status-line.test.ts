@@ -85,11 +85,12 @@ describe('the holder\'s report and the app\'s contract name the same things', ()
     expect(str('CAP')).toBe(HELPER_STATUS_CAP)
     expect(str('READ')).toBe(HELPER_STATUS_READ)
     expect(str('REPORT')).toBe(HELPER_STATUS_REPORT)
-    // A holder offers it last, on every system.
+    // A holder offers it on every system, last until `usage` (helper 0.4.0)
+    // came after it.
     expect(SERVE).toContain('pub const HEALTH_CAP: &str = health::CAP;')
     const lists = [...SERVE.matchAll(/^pub const HOLDER_CAPS: \[&str; \d+\] = \[([^\]]*)\];$/gm)]
     expect(lists.length).toBe(3)
-    for (const l of lists) expect(l[1].endsWith('INBOX_CAP, HEALTH_CAP')).toBe(true)
+    for (const l of lists) expect(l[1].endsWith('INBOX_CAP, HEALTH_CAP, USAGE_CAP')).toBe(true)
   })
 
   it('the report\'s fields and its history\'s, in the order the holder writes them', () => {

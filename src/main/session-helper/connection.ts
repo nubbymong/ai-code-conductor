@@ -103,6 +103,7 @@ import {
   type StatusFrame,
 } from './protocol'
 import { HELPER_STATUS_CAP, HELPER_STATUS_READ } from '../../shared/helper-status'
+import { HELPER_USAGE_CAP, HELPER_USAGE_READ } from '../../shared/helper-usage'
 
 /** A refusal or failure, with the protocol's code when the holder named one. */
 export class HolderError extends Error {
@@ -428,6 +429,11 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
    *  since it allows one read-only request and nothing else (section 15,
    *  "The holder's report"). Only then may readHealth() ask. */
   readonly health: boolean
+  /** 2.1.3-beta.36 (lane SVB): true when the holder offered `usage` (helper
+   *  0.4.0): it is acked then, on every connection, since it allows one
+   *  read-only request and nothing else (section 15, "The usage read").
+   *  Only then may readUsage() ask. */
+  readonly usage: boolean
   /** The added machine the holder runs on (ConnectionOptions.machine); null
    *  for a holder on this computer. */
   readonly machine: string | null
@@ -484,6 +490,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.sudo = opts.sudo === true && hello.caps.includes(SUDO_CAP)
     this.inbox = opts.inbox === true && hello.caps.includes(INBOX_CAP)
     this.health = hello.caps.includes(HELPER_STATUS_CAP)
+    this.usage = hello.caps.includes(HELPER_USAGE_CAP)
     this.machine = typeof opts.machine === 'string' && opts.machine !== '' ? opts.machine : null
     this.holder = { session: opts.record.session, started: opts.record.started }
     this.replyTimeoutMs = opts.replyTimeoutMs ?? REPLY_TIMEOUT_MS
@@ -495,6 +502,8 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     // `health` last, and only where the holder offered it (an older holder
     // offers none, and its ack is as before).
     if (this.health) ack.caps.push(HELPER_STATUS_CAP)
+    // `usage` after it, the same way (helper 0.4.0).
+    if (this.usage) ack.caps.push(HELPER_USAGE_CAP)
     stream.write(encodeJsonFrame(ack))
     openLinks.add(this)
     if (rest.length > 0) this.onBytes(rest)
@@ -664,6 +673,22 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     if (!this.health) throw new HolderError('unknown-type', 'this connection did not ack health')
     let size = 0
     const reply = await this.request({ t: HELPER_STATUS_READ }, (_m, s) => { size = s })
+    return { reply, size }
+  }
+
+  /**
+   * 2.1.3-beta.36 (lane SVB; section 15, "The usage read"): one
+   * `usage.read`, on a connection that acked `usage`. Resolves the holder's
+   * reply as it came and its size in bytes, unread: the caller reads it
+   * strictly (src/main/helper-usage.ts readUsageReport). Rejects on a
+   * connection that did not ack `usage` (nothing is sent: an older holder
+   * would answer `unknown-type` and close the connection), and as request()
+   * rejects. Asking changes nothing in the session.
+   */
+  async readUsage(): Promise<{ reply: Json; size: number }> {
+    if (!this.usage) throw new HolderError('unknown-type', 'this connection did not ack usage')
+    let size = 0
+    const reply = await this.request({ t: HELPER_USAGE_READ }, (_m, s) => { size = s })
     return { reply, size }
   }
 

@@ -6,7 +6,8 @@ import { atomicWriteFileSync } from '../atomic-write'
 import { analysisFindingKey } from './sentinel-quote'
 import { compareVersions } from '../../shared/version-order'
 import { findingReachesUser } from '../../shared/sentinel-reachability'
-import type { SentinelFinding, SentinelStateSnapshot, FindingStatus, SentinelProvider } from '../../shared/sentinel-types'
+import type { SentinelFinding, SentinelStateSnapshot, FindingStatus, SentinelProvider, SentinelHarnessRecord } from '../../shared/sentinel-types'
+import { SENTINEL_PROVIDERS, SENTINEL_FAIL_CODES, emptyHarnessRecord } from '../../shared/sentinel-types'
 
 /** An analysis finding's id: a Claude Code update's or a Codex update's. */
 const ANALYSIS_ID = /^(cc|codex-update):/
@@ -41,6 +42,45 @@ const higher = (a: string | null, b: string | null): string | null => (a === nul
 const SHOWN_FIELD = { claude: 'lastSeenCcVersion', codex: 'lastSeenCodexVersion' } as const satisfies Record<SentinelProvider, keyof SentinelStateSnapshot>
 const CHECKED_FIELD = { claude: 'highestCheckedCcVersion', codex: 'highestCheckedCodexVersion' } as const satisfies Record<SentinelProvider, keyof SentinelStateSnapshot>
 
+/** 2.1.3-beta.36 (lane SVS): a stored version string, bounded. */
+const shortText = (v: unknown, max = 64): string | null => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null)
+/** A stored count: a whole number from 0, bounded. */
+const count = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 100_000 ? v : null)
+const VERSION_STATES = new Set(['in range', 'newer', 'untested'])
+
+/** 2.1.3-beta.36 (lane SVS): an assistant's record as a file holds it, each
+ *  field taken only in its own shape (anything else is none) and nothing
+ *  else kept, so only these fields ever ride the state push; never running
+ *  after a load (no check outlives the app). */
+export function storedHarnessRecord(v: unknown): SentinelHarnessRecord | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  const acct = o.account && typeof o.account === 'object' ? o.account as Record<string, unknown> : null
+  const id = acct ? shortText(acct.id, 128) : null
+  return {
+    installed: shortText(o.installed),
+    tested: shortText(o.tested),
+    versionState: typeof o.versionState === 'string' && VERSION_STATES.has(o.versionState) ? o.versionState as SentinelHarnessRecord['versionState'] : null,
+    modelsFound: count(o.modelsFound),
+    modelsKnown: count(o.modelsKnown),
+    checkedAt: typeof o.checkedAt === 'number' && Number.isFinite(o.checkedAt) ? o.checkedAt : null,
+    running: false,
+    failed: typeof o.failed === 'string' && (SENTINEL_FAIL_CODES as readonly string[]).includes(o.failed) ? o.failed as SentinelHarnessRecord['failed'] : null,
+    account: id ? { id, auto: acct!.auto === true } : null,
+  }
+}
+
+/** The records of a file, by assistant; none when it holds none. */
+function storedHarnesses(v: unknown): SentinelStateSnapshot['harnesses'] {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
+  const out: NonNullable<SentinelStateSnapshot['harnesses']> = {}
+  for (const h of SENTINEL_PROVIDERS) {
+    const r = storedHarnessRecord((v as Record<string, unknown>)[h])
+    if (r) out[h] = r
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
 export class SentinelState {
   private file: string
   private state: SentinelStateSnapshot = {
@@ -69,7 +109,9 @@ export class SentinelState {
             lastSeenCodexVersion: codex,
             highestCheckedCcVersion: higher(storedVersion(loaded.highestCheckedCcVersion), cc),
             highestCheckedCodexVersion: higher(storedVersion(loaded.highestCheckedCodexVersion), codex),
+            harnesses: storedHarnesses(loaded.harnesses),
           }
+          if (!this.state.harnesses) delete this.state.harnesses
         }
       }
     } catch { /* corrupt -> empty (fail-open) */ }
@@ -242,7 +284,29 @@ export class SentinelState {
    *  owner answers review): the error is a failed analysis (the title-bar
    *  chip says the analysis did not complete); cleared when a new one starts. */
   setAnalyzing(analyzing: boolean, error: string | null = null, provider: SentinelProvider | null = null, note: string | null = null, failed = false): void {
-    this.state = { ...this.state, analyzing, analyzingProvider: analyzing ? provider : null, lastAnalysisError: error, lastAnalysisFailed: analyzing ? false : failed, lastAnalysisNote: analyzing ? null : note, lastAnalysisAt: analyzing ? this.state.lastAnalysisAt : Date.now() }
+    // 2.1.3-beta.36 (lane SVS): a run that ends ends every assistant's check
+    // with it (one superseded or cancelled left its own flag up).
+    const harnesses = analyzing ? this.state.harnesses : this.stoppedHarnesses()
+    this.state = { ...this.state, analyzing, analyzingProvider: analyzing ? provider : null, lastAnalysisError: error, lastAnalysisFailed: analyzing ? false : failed, lastAnalysisNote: analyzing ? null : note, lastAnalysisAt: analyzing ? this.state.lastAnalysisAt : Date.now(), ...(harnesses ? { harnesses } : {}) }
     this.persist()
+  }
+  /** 2.1.3-beta.36 (lane SVS): an assistant's last check, or null before its first. */
+  harness(h: SentinelProvider): SentinelHarnessRecord | null {
+    return this.state.harnesses?.[h] ?? null
+  }
+  /** 2.1.3-beta.36 (lane SVS): an assistant's record changed; every other
+   *  assistant's is left as it is. */
+  setHarness(h: SentinelProvider, patch: Partial<SentinelHarnessRecord>): void {
+    const was = this.state.harnesses?.[h] ?? emptyHarnessRecord()
+    this.state = { ...this.state, harnesses: { ...(this.state.harnesses ?? {}), [h]: { ...was, ...patch } } }
+    this.persist()
+  }
+  /** The records with no check running. */
+  private stoppedHarnesses(): SentinelStateSnapshot['harnesses'] {
+    const all = this.state.harnesses
+    if (!all || !Object.values(all).some((r) => r?.running)) return all
+    const out: NonNullable<SentinelStateSnapshot['harnesses']> = {}
+    for (const [h, r] of Object.entries(all) as Array<[SentinelProvider, SentinelHarnessRecord]>) out[h] = r.running ? { ...r, running: false } : r
+    return out
   }
 }

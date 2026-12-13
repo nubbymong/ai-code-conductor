@@ -2,7 +2,7 @@
 // provider its analysis runs on. Pure.
 import { describe, it, expect } from 'vitest'
 import { codexVersionFindings } from '../../src/main/sentinel/sentinel-codex'
-import { askConductorProviderChoice, sentinelAnalysisProvider, ASK_CONDUCTOR_PROVIDER_SETTING } from '../../src/shared/ask-conductor-provider'
+import { askConductorProviderChoice, askConductorProviderFor, ASK_CONDUCTOR_PROVIDER_SETTING } from '../../src/shared/ask-conductor-provider'
 import { findingReachesUser } from '../../src/shared/sentinel-reachability'
 
 const RANGE = { minimum: '0.153.4', maximumTested: '0.156.1' }
@@ -66,16 +66,16 @@ describe('Codex version drift against the supported range', () => {
   })
 })
 
-describe("which assistant runs Sentinel's analysis (OD27 M4)", () => {
+describe("which assistant Ask Conductor runs on (OD27 M4)", () => {
   it('the one that is on; with both on, the Ask Conductor choice, Claude Code by default', () => {
-    expect(sentinelAnalysisProvider(true, false, null)).toBe('claude')
-    expect(sentinelAnalysisProvider(false, true, null)).toBe('codex')
-    expect(sentinelAnalysisProvider(false, true, { [ASK_CONDUCTOR_PROVIDER_SETTING]: 'claude' })).toBe('codex')
-    expect(sentinelAnalysisProvider(true, false, { [ASK_CONDUCTOR_PROVIDER_SETTING]: 'codex' })).toBe('claude')
-    expect(sentinelAnalysisProvider(true, true, null)).toBe('claude')
-    expect(sentinelAnalysisProvider(true, true, {})).toBe('claude')
-    expect(sentinelAnalysisProvider(true, true, { [ASK_CONDUCTOR_PROVIDER_SETTING]: 'codex' })).toBe('codex')
-    expect(sentinelAnalysisProvider(false, false, { [ASK_CONDUCTOR_PROVIDER_SETTING]: 'codex' })).toBeNull()
+    expect(askConductorProviderFor(true, false, null)).toBe('claude')
+    expect(askConductorProviderFor(false, true, null)).toBe('codex')
+    expect(askConductorProviderFor(false, true, { [ASK_CONDUCTOR_PROVIDER_SETTING]: 'claude' })).toBe('codex')
+    expect(askConductorProviderFor(true, false, { [ASK_CONDUCTOR_PROVIDER_SETTING]: 'codex' })).toBe('claude')
+    expect(askConductorProviderFor(true, true, null)).toBe('claude')
+    expect(askConductorProviderFor(true, true, {})).toBe('claude')
+    expect(askConductorProviderFor(true, true, { [ASK_CONDUCTOR_PROVIDER_SETTING]: 'codex' })).toBe('codex')
+    expect(askConductorProviderFor(false, false, { [ASK_CONDUCTOR_PROVIDER_SETTING]: 'codex' })).toBeNull()
   })
 
   it('reads the saved choice strictly: only exactly "codex" is Codex', () => {

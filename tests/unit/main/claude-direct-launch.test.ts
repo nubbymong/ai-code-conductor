@@ -22,7 +22,7 @@ vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
 
 import {
   CLAUDE_NOT_FULL_PATH, CLAUDE_NOT_NATIVE, DIRECT_COMMAND_LINE_LIMIT, START_IN_POWERSHELL_ON,
-  buildClaudeDirectLaunch, claudeDirectStart, claudeShellLine, claudeStartWay, optionArguments, windowsArgument, type ClaudeDirectLaunchOptions,
+  buildClaudeDirectLaunch, claudeDirectStart, claudeShellLine, claudeStartWay, optionArguments, profileReadWantedAtStart, windowsArgument, type ClaudeDirectLaunchOptions,
 } from '../../../src/main/claude-direct-launch'
 import { AGENTS_ENV } from '../../../src/main/terminal-launch-line'
 import { AGENTS_LAUNCHER_ROOM, CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, buildClaudeLaunchCommand, quoteArgForShell } from '../../../src/main/spawn-claude-command'
@@ -193,6 +193,39 @@ describe('which way a start goes', () => {
       `[pty-manager] Claude tab-2 starts through PowerShell: ${START_IN_POWERSHELL_ON}`,
       `[pty-manager] Claude tab-3 starts through PowerShell: ${CLAUDE_NOT_NATIVE}`,
     ])
+  })
+})
+
+describe('whether the profile is worth a PowerShell at the app\'s start (beta.36 lane SNAPD1)', () => {
+  it('the launch\'s own rule: a native claude.exe by its full path, the switch off: yes; the rule is the one claudeStartWay answers by, and asks no reading', () => {
+    expect(profileReadWantedAtStart({ claudeBin: CLAUDE, startInPowerShell: false })).toBe(true)
+    expect(profileReadWantedAtStart({ claudeBin: '\\\\server\\share\\claude.exe', startInPowerShell: false })).toBe(true)
+    // Every answer matches the way a start would go with a reading in hand.
+    for (const bin of [CLAUDE, `${HOME}\\AppData\\Roaming\\npm\\claude.cmd`, 'C:\\x\\claude.bat', 'claude.exe', '.\\claude.exe']) {
+      for (const startInPowerShell of [false, true]) {
+        const way = claudeStartWay({ platform: 'win32', claudeBin: bin, startInPowerShell, profile: () => ({ ok: true, reading: null }) })
+        expect(profileReadWantedAtStart({ claudeBin: bin, startInPowerShell }), `${bin} ${startInPowerShell}`).toBe(way.direct)
+      }
+    }
+  })
+
+  it('an npm install, a claude.exe not named by its full path, the switch on: no start would use the reading, so no', () => {
+    for (const bin of [`${HOME}\\AppData\\Roaming\\npm\\claude.cmd`, 'C:\\x\\claude.bat', 'C:\\x\\claude.ps1', 'C:\\x\\claude', 'claude.exe', '.\\claude.exe']) {
+      expect(profileReadWantedAtStart({ claudeBin: bin, startInPowerShell: false }), bin).toBe(false)
+    }
+    expect(profileReadWantedAtStart({ claudeBin: CLAUDE, startInPowerShell: true })).toBe(false)
+  })
+
+  it('Claude Code not found yet: yes, the reading is made as before (it may be a native one by the time a start asks)', () => {
+    expect(profileReadWantedAtStart({ claudeBin: null, startInPowerShell: false })).toBe(true)
+    expect(profileReadWantedAtStart({ claudeBin: null, startInPowerShell: true })).toBe(true)
+  })
+
+  it('says nothing: no log line, whatever it answers', () => {
+    h.infos.length = 0
+    profileReadWantedAtStart({ claudeBin: CLAUDE, startInPowerShell: false })
+    profileReadWantedAtStart({ claudeBin: 'C:\\x\\claude.cmd', startInPowerShell: false })
+    expect(h.infos).toEqual([])
   })
 })
 

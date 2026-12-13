@@ -77,6 +77,34 @@ instance of it. You can run many sessions from the same config.
   and a Codex config in a container does not start. A config whose container
   name or folder the app does not accept keeps the usual SSH path, which
   refuses it and says why.
+- **A second partner on This computer.** Every SSH tab has two partner
+  terminals: the machine's, and one on **This computer**, a plain shell here
+  in your home folder. **Partner** opens a menu of the two (the machine by its
+  own name, and This computer; `open` beside one that is already open). Both
+  stay open once opened. The header above a partner names the two, switches
+  between them, shows the folder of the one in view, and goes back to the
+  assistant by its name. A tab on this computer has its one partner, and
+  Partner opens it as before. With *Plain terminals through the session
+  helper* on, This computer's partner is kept by the session helper on this
+  computer, as a local partner is.
+- **Command buttons, here or on the machine.** On an SSH tab, a **Command**
+  button runs where its dialog's **Where it runs** says: on the machine (by
+  its own name), or on **This computer**. A press of a This computer button
+  opens This computer's partner, brings it into view and types the line once
+  its shell is up; the button ends in a small This computer mark, and
+  hovering a button on the tab shows where it runs. A secret reaches a shell
+  on this computer only: a button with a secret set to the machine is greyed
+  with *this computer only*. A Windows program a This computer button starts
+  is checked, and captured, in your home folder here. On a tab on this
+  computer every button runs in its one partner.
+- **The button dialog.** **New button** (or **Edit button**) with the button
+  drawn beside it; one switch, **Prompt**, **Command** or **Page** (a new
+  button opens on Command); the label and the prompt, command or page;
+  **Where it runs** (a prompt runs in the **Agent**; a terminal-only tab
+  offers **This terminal** first). **More** holds its icon, colour, section,
+  **Shows in** (Global or Session), arguments, secret, **Send to all** (a
+  Global prompt with no arguments) and **Page watch**. Settings, **Custom
+  Commands** lists each button's kind, where it runs and where it shows.
 - **Sudo in a post-connect command on another machine.** With the same
   preview on, a `sudo` in an *After connecting, run* command (and the
   container engine's own sudo, *The container engine needs sudo* in Runtime)
@@ -293,6 +321,19 @@ every machine you added, with its sessions and the CPU and memory its helper
 reports. **Advanced** opens them all, with each helper's last half hour,
 PTY integrity, the Session Watchdog and the event log; on a beta it also lists
 *Freezes today* (see below). The overlay opens in the view you chose last.
+
+In **Advanced**, a card's line of figures starts with **Helper**: those are
+its session helper's own. The chevron after **App**, or after a machine's
+name, reads where the CPU and memory go, once, when you press it; nothing
+reads usage in the background. The app's read gives the **AICC app**'s total,
+then main (the main process and its services), window and GPU. A machine's
+gives its **Helper**, then **Sessions**: their total and one line per session,
+named and coloured as in the sidebar. CPU is a share of one core over the
+0.4 s of the read; a dash is a figure that could not be read (a session on a
+helper older than 0.4.0 shows a line of dashes until its tab restarts, and one
+with no tab open in this window until you open its tab). Press
+the chevron again to close it; opening it again reads again. When the window
+is short, the sections scroll under the overlay's head.
 
 - **A card that needs you** says why. A failed helper on this computer has
   **Start**, and Services in the title bar reads **Down** in red; a machine

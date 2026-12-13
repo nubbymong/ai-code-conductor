@@ -293,15 +293,27 @@ export function reviewCommandsForUpgrade(
   return changed ? out : (commands as CustomCommand[])
 }
 
-/** Plain words for a reason, for the dialog banner and the Settings list. */
+/** A reason in at most three words, for the dialog's one review line
+ *  (Command buttons v1, question 6); describeReviewReason says it in full on
+ *  a rest of the pointer. */
+export const REVIEW_WORDS: Readonly<Record<CommandReviewReason, string>> = Object.freeze({
+  'secret-like-arg': 'Secret in argument',
+  'prompt-inert-on-shell-configs': 'Greyed on terminals',
+  'section-dissolved': 'Section merged',
+  'ssh-partner-is-local': 'Check its place',
+})
+
+/** Plain words for a reason, said in full: the hover of the dialog's review
+ *  line. */
 export function describeReviewReason(reason: CommandReviewReason): string {
   switch (reason) {
     case 'secret-like-arg': return 'An argument looks like a token or password. Store it as a secret so it never reaches your shell history.'
     case 'prompt-inert-on-shell-configs': return 'This Global button sends a prompt, so it cannot run in your terminal-only sessions; it sits in their "more" list, greyed.'
     case 'section-dissolved': return 'Its section was named "Global" and has been merged into the Global band.'
     // #86 (2.1.1): the partner shell of an SSH session moved to the host. A
-    // button tagged for it was written when the partner ran on this PC; the
-    // id is stored, so it stays, and the words say what is true now.
-    case 'ssh-partner-is-local': return 'On an SSH config the partner shell now runs on the host, not on this PC -- check this button still runs where you meant.'
+    // button tagged for it was written when the partner ran on this
+    // computer; the id is stored, so it stays, and the words say what is true
+    // now. Command buttons v1: the dialog's This computer row is its fix.
+    case 'ssh-partner-is-local': return 'On an SSH config the partner shell now runs on the host, not on this computer -- choose This computer to run it here.'
   }
 }

@@ -772,6 +772,20 @@ describe('a crash: held terminals come back', () => {
     expect(status.sessions[0]).toMatchObject({ id: sid, kind: 'partner', label: 'Payments, partner terminal', attached: false, tabOpen: true })
     expect(await second.reattach(sid)).toEqual({ ok: true, tab: { id: 'abcdef0123456789abcdef13', label: 'Payments, partner terminal', open: false, partner: true } })
   })
+
+  it("this computer's partner of a far tab (Command buttons v1): Re-attach names its place, so the tab shows that one", async () => {
+    const first = await started(makeManager())
+    setSessionHelper(first)
+    spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef14-partner-here' }, SHELL, [], opts())
+    const sid = heldSessionId('abcdef0123456789abcdef14-partner-here')
+    await until(() => !!helper.holders.get(sid)?.attached, 'attached')
+    crash(first)
+    const second = await started(makeManager())
+    second.noteSavedTabs([{ id: 'abcdef0123456789abcdef14', label: 'API', customName: 'Payments' }])
+    const status = await second.status()
+    expect(status.sessions[0]).toMatchObject({ id: sid, kind: 'partner', label: 'Payments, partner terminal', attached: false, tabOpen: true })
+    expect(await second.reattach(sid)).toEqual({ ok: true, tab: { id: 'abcdef0123456789abcdef14', label: 'Payments, partner terminal', open: false, partner: true, place: 'here' } })
+  })
 })
 
 describe('a normal quit ends every terminal through the helper', () => {

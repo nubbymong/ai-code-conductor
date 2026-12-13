@@ -56,7 +56,7 @@ function Tab({ id }: { id: string }) {
   return (
     <div key={tabViewKey(s)}>
       <TerminalView key={sessionViewKey(s)} sessionId={s.id} />
-      <PartnerTerminalPane session={s} ptyId={s.id + '-partner'} agentName="Claude" isActive={false} onBack={() => {}} />
+      <PartnerTerminalPane session={s} inView={null} open={['session']} agentName="Claude" isActive={false} onShow={() => {}} onBack={() => {}} />
     </div>
   )
 }

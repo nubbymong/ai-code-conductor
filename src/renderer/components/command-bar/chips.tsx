@@ -3,8 +3,11 @@ import type { CustomCommand, CommandSection } from '../../stores/commandStore'
 import type { SessionCapabilities } from '../../lib/session-capabilities'
 import { CommandIcon } from '../command-icons'
 import { DEFAULT_COMMAND_COLOR } from '../../lib/command-swatches'
-import { chipTitle, clusterTitle, effectiveKind, isShellCluster, type ClusterKind } from './layout'
+import { chipHover, clusterTitle, effectiveKind, isShellCluster, type ClusterKind } from './layout'
 import { isBroadcastButton, BROADCAST_PILL_LABEL } from '../../lib/commandBroadcast'
+import { chipShowsHere, PLACE_WORDS } from '../../lib/command-place'
+import { CardGlyph } from '../sidebar/Badges'
+import type { CommandBand } from '../../lib/command-bands'
 
 /** The neutral chip every Core tool and user button shares (D1, D4). */
 export const CHIP_CLASS = 'flex items-center gap-1.5 px-2 h-7 text-xs rounded-md border whitespace-nowrap shrink-0 transition-colors duration-150 focus-ring'
@@ -79,15 +82,14 @@ function Mark({ d, size = 11, className, style }: { d: string; size?: number; cl
   )
 }
 
-/** The small badge that says which COMPUTER, shown only when the panes differ (SSH). */
-export function MachineBadge({ text, className }: { text: string; className?: string }) {
+/** Command buttons v1 (approved 2026-12-11; ADR-040, PR 2): the one new mark
+ *  on the row. A button that runs on this computer, on a tab whose session
+ *  runs on another machine, ends in the sidebar's own this-computer mark,
+ *  10 px and muted (styles.css .cb-here). Its name is This computer. */
+export function HereMark({ uxId, gone = false }: { uxId?: string; gone?: boolean }) {
   return (
-    <span
-      className={`inline-block rounded px-1 text-[7.5px] font-bold uppercase tracking-wide leading-[11px] border ${className ?? ''}`}
-      style={{ background: 'var(--surface-overlay)', borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
-      data-testid="command-machine-badge"
-    >
-      {text}
+    <span className="cb-here" role={gone ? undefined : 'img'} aria-label={gone ? undefined : PLACE_WORDS.thisComputer} aria-hidden={gone || undefined} data-gone={gone ? '' : undefined} data-ux-id={uxId} data-testid="command-here-mark">
+      <CardGlyph name="here" />
     </span>
   )
 }
@@ -96,9 +98,8 @@ export function MachineBadge({ text, className }: { text: string; className?: st
  * #399: the pill on a button that sends to every open session, or the
  * sessions picked (a press asks, #413). The owner
  * asked for "a pill on the button to differenttae ... somehting subtle": a
- * small rounded tag in the bar's muted surface and text tones (the tones
- * MachineBadge uses, a step quieter), a broadcast mark and a tiny "all". The
- * tooltip and the screen reader say what it means.
+ * small rounded tag in the bar's muted surface and text tones, a broadcast
+ * mark and a tiny "all". The tooltip and the screen reader say what it means.
  */
 export function BroadcastPill({ className }: { className?: string }) {
   return (
@@ -119,28 +120,26 @@ export function BroadcastPill({ className }: { className?: string }) {
 /** The muted mark that opens a shell cluster inside a band (D4). Since
  *  2.1.3-beta.31 (aicc_planning#538 change 5, #539) only a shell cluster has
  *  one: the agent's prompts and the pages open with nothing, so this draws
- *  nothing for them, on the bar and in the "N more" list alike. */
-export function TargetMark({ kind, caps }: { kind: ClusterKind; caps: SessionCapabilities }) {
+ *  nothing for them, on the bar and in the "N more" list alike. Command
+ *  buttons v1 (ADR-040, PR 2): the partner's is ONE mark named Partner
+ *  terminal, which the session's machine's and this computer's buttons share,
+ *  in one cluster; each button that runs on this computer carries its own
+ *  mark (HereMark). No machine badge beside it. `band` names it for the
+ *  approved design (cb-shell-mark-global, cb-shell-mark-session). */
+export function TargetMark({ kind, band }: { kind: ClusterKind; band?: CommandBand }) {
   if (!isShellCluster(kind)) return null
-  const d = Paths.shell
-  // harmonise-remote Phase 3 (owner, 2026-08-30): keep ONLY the "this PC" mark
-  // on the partner cluster — it earns its place, since the partner shell really
-  // does run locally while the main pane is remote. The "remote" badge on the
-  // main-shell/agent clusters is dropped: the cluster tooltip (clusterTitle)
-  // and the header's "SSH: user@host" line already say where those run, so the
-  // extra floating pill was redundant chrome over the command buttons (#570
-  // had already cut the raw-IP version of it down to a side label).
-  const badge = caps.panesOnDifferentMachines && kind === 'partner' ? 'this PC' : null
+  const name = clusterTitle(kind)
   return (
     <span
       className="relative inline-flex items-center justify-center w-4 h-4 shrink-0"
       style={{ color: 'var(--text-muted)' }}
-      title={clusterTitle(kind, caps)}
-      aria-label={clusterTitle(kind, caps)}
+      role="img"
+      title={name}
+      aria-label={name}
       data-testid={`command-cluster-${kind}`}
+      data-ux-id={band && kind === 'partner' ? `cb-shell-mark-${band === 'global' ? 'global' : 'session'}` : undefined}
     >
-      <Mark d={d} />
-      {badge && <MachineBadge text={badge} className="absolute -top-1.5 left-3" />}
+      <Mark d={Paths.shell} />
     </span>
   )
 }
@@ -251,21 +250,75 @@ export interface CommandChipProps {
   tabIndex?: number
   onKeyDown?: (e: React.KeyboardEvent) => void
   buttonRef?: (el: HTMLButtonElement | null) => void
+  /** The dialog's preview (Command buttons v1): a chip that is not pressed,
+   *  dragged or hovered, drawn with `className`; `emptyLabel`: the label is
+   *  the muted stand-in (Button) while none is typed. */
+  preview?: { className?: string; uxId?: string; emptyLabel?: boolean }
+}
+
+/** A chip's ux id in the approved design: cb-chip-<label>. */
+const uxSlug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'button'
+
+/**
+ * The right-edge marks of a user button, the same on the bar and in the
+ * dialog's preview (D12): the "all" pill, lock, browser, chevron (it has
+ * arguments), pin, and the amber review dot. The this-computer mark comes
+ * after them, drawn by each caller (the preview keeps it mounted to fade).
+ */
+function ChipMarks({ cmd }: { cmd: CustomCommand }) {
+  const hasArgs = !!(cmd.defaultArgs?.length || cmd.lastCustomArgs?.length)
+  return (
+    <>
+      {isBroadcastButton(cmd) && <BroadcastPill />}
+      {cmd.hasSecretArg && <Mark d={Paths.lock} size={9} style={{ color: 'var(--color-yellow)' }} />}
+      {cmd.webView?.enabled && <Mark d={Paths.browser} size={9} style={{ color: 'var(--color-blue)' }} />}
+      {hasArgs && (
+        <svg width="7" height="7" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.3" className="shrink-0 opacity-50" style={{ color: 'var(--text-muted)' }} aria-hidden data-testid="command-args-mark">
+          <path d="M2 3.5l3 3 3-3" />
+        </svg>
+      )}
+      {cmd.pinned && <Mark d={Paths.pin} size={9} style={{ color: 'var(--text-muted)' }} />}
+      {!!cmd.needsReview?.length && (
+        <span className="inline-block w-1.5 h-1.5 rounded-full shrink-0" style={{ background: 'var(--status-warning)' }} aria-label="needs review" data-testid="command-review-mark" />
+      )}
+    </>
+  )
 }
 
 /**
  * A user button: icon + label like the Core tools, the colour in the ICON
  * (glyph or monogram tile) never on the surface, and right-edge marks only
  * -- the "all" pill (a broadcast button, #399, #413), lock (carries a
- * secret), browser (watches a page), chevron (has args), pin (pinned), and an
- * amber dot when the upgrade review wants a look (D13).
+ * secret), browser (watches a page), chevron (has args), pin (pinned), an
+ * amber dot when the upgrade review wants a look (D13), and last (Command
+ * buttons v1) the this-computer mark on a button that runs on this computer
+ * while its tab's session runs on another machine. Its hover is its place on
+ * such a tab and nothing else; no hover on a tab on this computer.
  */
 export function CommandChip(p: CommandChipProps) {
   const { cmd, caps } = p
   const color = cmd.color || DEFAULT_COMMAND_COLOR
   const kind = effectiveKind(cmd, caps)
-  const hasArgs = !!(cmd.defaultArgs?.length || cmd.lastCustomArgs?.length)
-  const needsReview = !!cmd.needsReview?.length
+  const here = chipShowsHere(cmd, caps)
+  const preview = p.preview
+  if (preview) {
+    return (
+      <span
+        className={`${CHIP_CLASS} ${preview.className ?? ''}`}
+        style={{ ...CHIP_STYLE, borderColor: 'var(--border-strong)', cursor: 'default' }}
+        title={chipHover(cmd, caps)}
+        data-testid="command-chip"
+        data-command-id={cmd.id}
+        data-kind={kind}
+        data-ux-id={preview.uxId}
+      >
+        {kind === 'page' ? <PageGlyph color={color} /> : <CommandIcon icon={cmd.icon} color={color} label={cmd.label} size={13} />}
+        <span className="truncate max-w-[150px]" style={preview.emptyLabel ? { color: 'var(--text-muted)' } : undefined} data-empty={preview.emptyLabel ? '' : undefined} data-testid="command-chip-label">{cmd.label}</span>
+        <ChipMarks cmd={cmd} />
+        <HereMark gone={!here} uxId={preview.uxId ? `${preview.uxId}-mark` : undefined} />
+      </span>
+    )
+  }
   return (
     <button
       type="button"
@@ -290,33 +343,30 @@ export function CommandChip(p: CommandChipProps) {
       }}
       onMouseEnter={(e) => { if (!p.isDragging) { e.currentTarget.style.background = 'var(--surface-overlay)'; e.currentTarget.style.color = 'var(--text-primary)' } }}
       onMouseLeave={(e) => { if (!p.isDropTarget) { e.currentTarget.style.background = 'var(--surface-raised)'; e.currentTarget.style.color = 'var(--text-secondary)' } }}
-      title={chipTitle(cmd, caps, p.sectionName)}
+      title={chipHover(cmd, caps)}
       data-testid="command-chip"
       data-command-id={cmd.id}
       data-kind={kind}
+      data-ux-id={`cb-chip-${uxSlug(cmd.label)}`}
     >
       {kind === 'page' ? (
-        // A page button is drawn with a small globe in its colour, so a button
-        // that runs nothing cannot be mistaken for one that does.
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0" aria-hidden data-testid="command-page-glyph">
-          <path d={Paths.globe} />
-        </svg>
+        <PageGlyph color={color} />
       ) : (
         <CommandIcon icon={cmd.icon} color={color} label={cmd.label} size={13} />
       )}
       <span className="truncate max-w-[160px]" data-testid="command-chip-label">{cmd.label}</span>
-      {isBroadcastButton(cmd) && <BroadcastPill />}
-      {cmd.hasSecretArg && <Mark d={Paths.lock} size={9} style={{ color: 'var(--color-yellow)' }} />}
-      {cmd.webView?.enabled && <Mark d={Paths.browser} size={9} style={{ color: 'var(--color-blue)' }} />}
-      {hasArgs && (
-        <svg width="7" height="7" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.3" className="shrink-0 opacity-50" style={{ color: 'var(--text-muted)' }} aria-hidden data-testid="command-args-mark">
-          <path d="M2 3.5l3 3 3-3" />
-        </svg>
-      )}
-      {cmd.pinned && <Mark d={Paths.pin} size={9} style={{ color: 'var(--text-muted)' }} />}
-      {needsReview && (
-        <span className="inline-block w-1.5 h-1.5 rounded-full shrink-0" style={{ background: 'var(--status-warning)' }} aria-label="needs review" data-testid="command-review-mark" />
-      )}
+      <ChipMarks cmd={cmd} />
+      {here && <HereMark uxId={`cb-mark-this-computer-${uxSlug(cmd.label)}`} />}
     </button>
+  )
+}
+
+/** A page button is drawn with a small globe in its colour, so a button that
+ *  runs nothing cannot be mistaken for one that does. */
+function PageGlyph({ color }: { color: string }) {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0" aria-hidden data-testid="command-page-glyph">
+      <path d={Paths.globe} />
+    </svg>
   )
 }

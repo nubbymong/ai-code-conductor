@@ -88,7 +88,34 @@ describe('closing or restarting the session drops a kept report', () => {
     kill.mockClear()
     markSpawned('s-2-partner')
     killSessionPty('s-2')
-    expect(kill.mock.calls).toEqual([['s-2'], ['s-2-partner']])
+    expect(kill.mock.calls).toEqual([['s-2'], ['s-2-partner'], ['s-2-partner-here']])
+  })
+
+  // Command buttons v1 (ADR-040): a session on another machine has two
+  // partners; closing the tab kills both, a Restart each that runs.
+  it('this computer\'s partner of a far tab goes with it: a close kills both partners; a Restart each one started', async () => {
+    const kill = vi.fn()
+    ;(globalThis as any).window = (globalThis as any).window ?? {}
+    ;(globalThis as any).window.electronAPI = { ...((globalThis as any).window.electronAPI ?? {}), pty: { kill } }
+    const { killSessionPty, markSpawned, hasSpawned } = await import('../../../src/renderer/ptyTracker')
+    markSpawned('s-4-partner')
+    markSpawned('s-4-partner-here')
+    killSessionPty('s-4', { restart: true })
+    expect(kill.mock.calls).toEqual([['s-4', 'restart'], ['s-4-partner', 'restart'], ['s-4-partner-here', 'restart']])
+    expect(hasSpawned('s-4-partner-here')).toBe(false)
+    kill.mockClear()
+    markSpawned('s-4-partner-here')
+    killSessionPty('s-4', { restart: true })
+    expect(kill.mock.calls).toEqual([['s-4', 'restart'], ['s-4-partner-here', 'restart']])
+    kill.mockClear()
+    markSpawned('s-4-partner-here')
+    killSessionPty('s-4', { restart: true, keepPartner: true })
+    expect(kill.mock.calls).toEqual([['s-4', 'restart']])
+    expect(hasSpawned('s-4-partner-here')).toBe(true)
+    kill.mockClear()
+    killSessionPty('s-4')
+    expect(kill.mock.calls).toEqual([['s-4'], ['s-4-partner'], ['s-4-partner-here']])
+    expect(hasSpawned('s-4-partner-here')).toBe(false)
   })
 
   // Fixer 3 (F1): a close kills the partner whether or not its process was
@@ -107,6 +134,6 @@ describe('closing or restarting the session drops a kept report', () => {
     expect(kill.mock.calls).toEqual([['s-3', 'restart']])
     kill.mockClear()
     killSessionPty('s-3')
-    expect(kill.mock.calls).toEqual([['s-3'], ['s-3-partner']])
+    expect(kill.mock.calls).toEqual([['s-3'], ['s-3-partner'], ['s-3-partner-here']])
   })
 })

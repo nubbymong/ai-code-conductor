@@ -19,7 +19,7 @@ import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 vi.mock('../../../src/renderer/components/ThemeToggle', () => ({ default: () => createElement('div') }))
-vi.mock('../../../src/renderer/components/sentinel/SentinelDot', () => ({ default: () => createElement('div') }))
+vi.mock('../../../src/renderer/components/sentinel/SentinelDot', () => ({ default: () => createElement('div'), useSentinelInUse: () => [] }))
 
 const { default: TitleBar } = await import('../../../src/renderer/components/TitleBar')
 

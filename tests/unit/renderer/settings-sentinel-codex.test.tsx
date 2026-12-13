@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 /**
- * P3.9 (row 42): Settings, General, Sentinel, the same way for Codex. The line
- * under "Enable Sentinel" says what it watches (the assistants in use) and
- * what its analysis spends; the "Analysis account" select lists the accounts
- * of the assistant the analysis runs on (the one in use; with both on, the
- * one Ask Conductor runs on, Claude Code by default), and a Codex choice is
- * saved as its own setting. Claude Code alone reads exactly as before.
+ * P3.9 (row 42): Settings, General, Sentinel, the same way for Codex.
+ * 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4, canvas
+ * 2db7e0ab91292cecba6c3577): Sentinel checks each assistant in use on its
+ * own account, so the section is Enable Sentinel and one Account select for
+ * each assistant in use (Claude Code first), Auto first in each and stored as
+ * unset, and no sentence. A Codex choice is saved as its own setting; the
+ * account Ask Conductor runs on moves neither.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -80,54 +81,77 @@ describe('Settings, Sentinel for Codex (P3.9)', () => {
   })
 
   const render = () => act(() => { root.render(React.createElement(SettingsPage as React.ComponentType<{ initialTab?: string }>, { initialTab: 'general' })) })
-  const analysisSelect = () => {
-    const label = [...container.querySelectorAll('label, span, div')].find((e) => e.textContent === 'Analysis account')
-    expect(label, 'the Analysis account field').toBeTruthy()
-    const select = label!.parentElement!.querySelector('select')!
-    return select as HTMLSelectElement
+  const accountSelect = (h: 'claude' | 'codex') => container.querySelector(`[data-testid="sentinel-account-${h}"] select`) as HTMLSelectElement | null
+  /** The Sentinel section's own words (a select's options left out), each
+   *  text as it is drawn. */
+  const sectionWords = (): string[] => {
+    const section = container.querySelector('[data-testid="settings-sentinel"]')!
+    const walk = document.createTreeWalker(section, NodeFilter.SHOW_TEXT)
+    const out: string[] = []
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (n.parentElement?.closest('select')) continue
+      const t = n.textContent?.trim()
+      if (t) out.push(t)
+    }
+    return out
   }
   const options = (s: HTMLSelectElement) => [...s.options].map((o) => `${o.value}=${o.textContent}`)
 
-  it('Claude Code alone: the line and the Claude account select, exactly as before', () => {
+  it('Claude Code alone: Enable Sentinel and one Account select, Auto first; no sentence, no Auto-open', () => {
     render()
-    expect(container.textContent).toContain('Detects Claude Code updates and proposes registry fixes. Off by default because it spends Claude tokens on a Claude update. Takes effect after restart.')
-    expect(options(analysisSelect())).toEqual(['=Primary account (default)', 'p1=Home (home@example.com)'])
+    expect(accountSelect('codex')).toBeNull()
+    expect(options(accountSelect('claude')!)).toEqual(['=Auto', 'p1=Home (home@example.com)'])
+    expect(accountSelect('claude')!.value).toBe('')
+    expect(accountSelect('claude')!.closest('[data-testid]')!.textContent).toContain('Claude Code account')
+    expect(container.textContent).not.toContain('Detects Claude Code updates')
+    expect(container.textContent).not.toContain('Auto-open findings panel')
+    expect(container.textContent).not.toContain('Analysis account')
   })
 
-  it("Codex alone: the line names Codex, and the select lists the Codex accounts that can run it unattended; a choice is saved as Codex's own", () => {
+  it("Codex alone: one Account select, Auto first, then the Codex accounts that can run unattended; a choice is saved as Codex's own", () => {
     store.settings = { sentinelEnabled: true, claudeEnabled: false, codexEnabled: true, codexAnswered: true }
     render()
-    expect(container.textContent).toContain('Detects Codex updates and proposes registry fixes. Off by default because it spends Codex usage on a Codex update. Takes effect after restart.')
-    const select = analysisSelect()
-    expect(select.getAttribute('aria-label')).toBe("Codex account for Sentinel's analysis")
+    expect(accountSelect('claude')).toBeNull()
+    const select = accountSelect('codex')!
+    expect(select.getAttribute('aria-label')).toBe('Codex account for Sentinel')
     // The unverified and the inactive accounts are not offered.
-    expect(options(select)).toEqual(['=Codex review account (default)', 'work=Work', 'play=Play'])
+    expect(options(select)).toEqual(['=Auto', 'work=Work', 'play=Play'])
     act(() => {
       select.value = 'play'
       select.dispatchEvent(new Event('change', { bubbles: true }))
     })
     expect(saved).toEqual([{ sentinelCodexAccountId: 'play' }])
     expect(saved[0]).not.toHaveProperty('sentinelAccountProfileId')
+    expect(container.textContent).not.toContain('Detects Codex updates')
   })
 
-  it('a stored Codex choice that is no longer offered shows the default', () => {
+  it('a stored Codex choice that is no longer offered shows Auto', () => {
     store.settings = { sentinelEnabled: true, claudeEnabled: false, codexEnabled: true, codexAnswered: true, sentinelCodexAccountId: 'unv' }
     render()
-    expect(analysisSelect().value).toBe('')
+    expect(accountSelect('codex')!.value).toBe('')
     store.settings = { ...store.settings, sentinelCodexAccountId: 'work' }
     render()
-    expect(analysisSelect().value).toBe('work')
+    expect(accountSelect('codex')!.value).toBe('work')
   })
 
-  it('both on: the analysis runs on Claude Code by default, and on Codex when Ask Conductor does', () => {
-    store.settings = { sentinelEnabled: true, claudeEnabled: true, codexEnabled: true, codexAnswered: true }
+  it('both on: one Account select for each, Claude Code first, Auto first in each; Auto is saved as unset; Ask Conductor moves neither', () => {
+    store.settings = { sentinelEnabled: true, claudeEnabled: true, codexEnabled: true, codexAnswered: true, sentinelAccountProfileId: 'p1' }
     render()
-    expect(container.textContent).toContain('Detects Claude Code and Codex updates and proposes registry fixes. Off by default because its analysis spends Claude tokens on an update. Takes effect after restart.')
-    expect(options(analysisSelect())[0]).toBe('=Primary account (default)')
+    const both = [...container.querySelectorAll('[data-testid^="sentinel-account-"]')].map((e) => e.getAttribute('data-testid'))
+    expect(both).toEqual(['sentinel-account-claude', 'sentinel-account-codex'])
+    expect(options(accountSelect('claude')!)[0]).toBe('=Auto')
+    expect(options(accountSelect('codex')!)[0]).toBe('=Auto')
+    expect(accountSelect('claude')!.value).toBe('p1')
+    act(() => {
+      accountSelect('claude')!.value = ''
+      accountSelect('claude')!.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(saved).toEqual([{ sentinelAccountProfileId: null }])
     store.settings = { ...store.settings, askConductorProvider: 'codex' }
     render()
-    expect(container.textContent).toContain('its analysis spends Codex usage on an update.')
-    expect(options(analysisSelect())[0]).toBe('=Codex review account (default)')
+    expect([...container.querySelectorAll('[data-testid^="sentinel-account-"]')]).toHaveLength(2)
+    // States and names only: no sentence in the section.
+    expect(sectionWords()).toEqual(['Sentinel', 'Enable Sentinel', 'Claude Code account', 'Codex account'])
   })
 
   // [host] WP2 PR 4, P4.3 (OD27 M4, option B): the Settings, General row
@@ -149,7 +173,7 @@ describe('Settings, Sentinel for Codex (P3.9)', () => {
     expect(options(runsOnSelect()!)).toEqual(['claude=Claude Code (default)', 'codex=Codex'])
   })
 
-  it('P4.3: Claude Code by default; choosing Codex saves exactly that, and Sentinel follows the row', () => {
+  it('P4.3: Claude Code by default; choosing Codex saves exactly that, and Sentinel keeps an Account for each assistant', () => {
     store.settings = { sentinelEnabled: true, claudeEnabled: true, codexEnabled: true, codexAnswered: true }
     render()
     expect(runsOnSelect()!.value).toBe('claude')
@@ -158,11 +182,13 @@ describe('Settings, Sentinel for Codex (P3.9)', () => {
       runsOnSelect()!.dispatchEvent(new Event('change', { bubbles: true }))
     })
     expect(saved).toEqual([{ askConductorProvider: 'codex' }])
-    // What the row wrote is what Sentinel's analysis reads (the same key, the same reading).
+    // 2.1.3-beta.36: each assistant is checked on its own account, so the
+    // row moves no Sentinel account.
     store.settings = { ...store.settings, ...saved[0] }
     render()
     expect(runsOnSelect()!.value).toBe('codex')
-    expect(container.textContent).toContain('its analysis spends Codex usage on an update.')
+    expect(accountSelect('claude')).not.toBeNull()
+    expect(accountSelect('codex')).not.toBeNull()
     act(() => {
       runsOnSelect()!.value = 'claude'
       runsOnSelect()!.dispatchEvent(new Event('change', { bubbles: true }))

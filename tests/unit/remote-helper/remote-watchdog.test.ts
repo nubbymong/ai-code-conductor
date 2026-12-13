@@ -33,7 +33,7 @@ vi.mock('../../../src/main/session-signals/hooks', () => ({ onHookEvent: () => (
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { endRemoteTab, forgetRemoteHelperTab, remoteHelperPty, setRemoteHelperDeps, type RemoteHelperDeps } from '../../../src/main/remote-helper'
+import { endRemoteTab, forgetRemoteHelperTab, remoteHelperPty as remoteHelperDoor, setRemoteHelperDeps, type RemoteHelperDeps } from '../../../src/main/remote-helper'
 import { RemoteHelperPty, remoteSessionId } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { HolderRecord } from '../../../src/main/session-helper/protocol'
@@ -44,6 +44,14 @@ import { WatchdogManager, getWatchdogManager, setWatchdogManagerForTest } from '
 import { setSessionOutputWatchdog } from '../../../src/main/session-output'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result } from './fake-ssh'
+import { adoptRun } from '../../../src/main/sessions/session-directory'
+/** pty-manager.ts's door: the terminal remoteHelperPty returns is adopted at once as its session's run, as the spawn
+ *  does (S2.6 H4: a helper tab's output reaches its tab while that run is current, the one answer every output site gives). */
+const remoteHelperPty = (...a: Parameters<typeof remoteHelperDoor>): ReturnType<typeof remoteHelperDoor> => {
+  const pty = remoteHelperDoor(...a)
+  if (pty) adoptRun(a[1], { ptyProcess: pty, window: a[0], agent: null, appStartedCli: false })
+  return pty
+}
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {

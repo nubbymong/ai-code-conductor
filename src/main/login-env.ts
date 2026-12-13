@@ -14,6 +14,18 @@
 // with the app's own variables always winning.
 //
 //  - No profile file: nothing is run at all, and a start applies nothing.
+//  - The read at the app's start is made only where a start would use it
+//    (beta.36 lane SNAPD1): main hands startClaudeProfileRead the launch's own
+//    rule for the Claude Code its start found (claude-direct-launch.ts
+//    profileReadWantedAtStart), asked once the start's look for it is over.
+//    For an npm claude.cmd, or with the switch "Start in PowerShell" on, no
+//    start uses the reading, and the Windows PowerShell for it would only run
+//    beside the tab's own (on a fresh computer the first Windows PowerShell is
+//    slow, and each one started with it is slower still). Nothing is then
+//    read at start, and a line says so; the first start that asks
+//    (profileForLaunch) reads it, as a start with no reading in hand always
+//    has. A read held for that answer counts as under way (profileReadPending),
+//    so a tab restored at start waits for it as before.
 //  - The difference is kept in memory only. No value ever reaches a log or
 //    the window: the log says how many variables the profile changes, and
 //    why a reading failed, in fixed sentences.
@@ -62,6 +74,8 @@ export const PROFILE_NOT_READ_YET = 'the PowerShell profile has not been read ye
 export const PROFILE_READ_TIMED_OUT = 'the PowerShell profile could not be read in 10 seconds'
 export const PROFILE_READ_FAILED = 'the PowerShell profile could not be read'
 export const POWERSHELL_PATH_UNKNOWN = 'the system folder, which holds Windows PowerShell, is not known'
+/** What the log says when the read at the app's start is left for the first start that asks (a fixed sentence: never a path or a value). */
+export const PROFILE_NOT_READ_AT_START = '[login-env] the PowerShell profile is not read at start: no start of the Claude Code found here would use it (it is not a native claude.exe, or Start in PowerShell is on); the first start that asks reads it'
 
 /** Names Windows PowerShell has for itself at its start, whatever the
  *  profile does: its module path, and the processor architecture Windows
@@ -430,6 +444,14 @@ type ProfileState =
 let deps: LoginEnvDeps | null = null
 let state: ProfileState = { kind: 'unknown' }
 let running: Promise<void> | null = null
+/** A start has asked for the reading (profileForLaunch) since the app's start
+ *  read began: a read the start-up rule held back then goes ahead. */
+let startAsked = false
+
+/** Whether the read at the app's start is wanted: asked once, after the
+ *  start's look for Claude Code. True (or anything it cannot answer) reads,
+ *  false leaves the read for the first start that asks. */
+export type ProfileReadWantedAtStart = () => boolean | Promise<boolean>
 
 /** The profile files' fingerprint now, and whether the profile must be read:
  *  a file there, one whose look failed, or no Documents folder to look in.
@@ -465,11 +487,21 @@ function stateFingerprint(s: ProfileState): string | null {
  * minutes (`force`), or a failure is a minute old. One at a time; a call
  * while one runs gets that one. Never rejects.
  */
-function refresh(force = false): Promise<void> {
+function refresh(force = false, wantedAtStart: ProfileReadWantedAtStart | null = null): Promise<void> {
   const d = deps
   if (!d || d.platform !== 'win32' || !d.allowed()) return Promise.resolve()
   if (running) return running
   const run = (async (): Promise<void> => {
+    // The read at the app's start (only): is any start going to use it? The
+    // wait is part of the run, so the read counts as under way meanwhile.
+    if (wantedAtStart !== null) {
+      let wanted = true
+      try { wanted = (await wantedAtStart()) !== false } catch { /* not known: read, as before the rule */ }
+      if (!wanted && !startAsked) {
+        d.log(PROFILE_NOT_READ_AT_START)
+        return
+      }
+    }
     const look = await fingerprintNow(d)
     if (look === null) {
       if (state.kind !== 'failed' || state.why !== POWERSHELL_PATH_UNKNOWN) d.log(`[login-env] ${POWERSHELL_PATH_UNKNOWN}; a Claude Code tab starts through PowerShell until it is`)
@@ -510,6 +542,7 @@ function refresh(force = false): Promise<void> {
  * waits a minute first): the next start uses that.
  */
 export function profileForLaunch(): ProfileForLaunch {
+  startAsked = true
   const d = deps
   const s = state
   const old = s.kind === 'read' && d !== null && d.now() - s.reading.at > PROFILE_READING_MAX_AGE_MS
@@ -557,8 +590,9 @@ export function awaitProfileRead(waitMs: number = PROFILE_FIRST_READ_WAIT_MS): P
 }
 
 /** Main, once at start (src/main/index.ts): on Windows, look at the profile
- *  files and read the profile in the background. Elsewhere nothing. */
-export function startClaudeProfileRead(documents: () => string, allowed: () => boolean): void {
+ *  files and read the profile in the background, once `wantedAtStart` says a
+ *  start would use it (none handed: at once). Elsewhere nothing. */
+export function startClaudeProfileRead(documents: () => string, allowed: () => boolean, wantedAtStart?: ProfileReadWantedAtStart): void {
   if (process.platform !== 'win32') return
   deps = {
     platform: process.platform,
@@ -570,13 +604,25 @@ export function startClaudeProfileRead(documents: () => string, allowed: () => b
     now: () => Date.now(),
     log: logInfo,
   }
-  void refresh()
+  beginStartUpRead(wantedAtStart)
+}
+
+/** The read at the app's start, with this module's world as it is. */
+function beginStartUpRead(wantedAtStart?: ProfileReadWantedAtStart): void {
+  startAsked = false
+  void refresh(false, wantedAtStart ?? null)
+}
+
+/** Test seam: the read at the app's start (startClaudeProfileRead's), in the world _configureLoginEnvForTest set. */
+export function _beginStartUpReadForTest(wantedAtStart?: ProfileReadWantedAtStart): void {
+  beginStartUpRead(wantedAtStart)
 }
 
 /** Test seam: this module with `d` as its world, and nothing read yet. */
 export function _configureLoginEnvForTest(d: Partial<LoginEnvDeps> | null): void {
   state = { kind: 'unknown' }
   running = null
+  startAsked = false
   deps = d === null ? null : {
     platform: 'win32', env: () => ({}), documents: () => 'C:\\Users\\someone\\Documents', allowed: () => true,
     look: async () => ({ kind: 'missing' }), capture: async () => ({ ok: false, why: PROFILE_READ_FAILED }), now: () => Date.now(), log: () => {},

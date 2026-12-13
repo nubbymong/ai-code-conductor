@@ -21,6 +21,7 @@ import { registerResumeHandlers } from './ipc/resume-handlers'
 import { registerCliHandlers } from './ipc/cli-handlers'
 import { registerClipboardHandlers } from './ipc/clipboard-handlers'
 import { registerPasteHandlers } from './ipc/paste-handlers'
+import { registerAppHomeHandlers } from './ipc/app-home-handlers'
 import { buildAndSetAppMenu } from './app-menu'
 import { registerLogs2Handlers, registerLogsWipeHandlers } from './ipc/logs2-handlers'
 import { initIndexingGaps, flushIndexingGaps } from './logging/indexing-gaps'
@@ -43,6 +44,7 @@ import { initProviderAccounts, getAccountsService, runStartupProviderMigrations,
 import { probeClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
 import { startClaudeProfileRead } from './login-env'
+import { profileReadWantedAfterStartLookup } from './profile-read-at-start'
 import { armSpawnFoldersAhead } from './spawn-folders-ahead'
 import { findClaudeOnWindowsAsync, claudeOnWindowsPathAsync } from './claude-cli-probe'
 import { refreshWindowsPath } from './windows-path-refresh'
@@ -58,7 +60,7 @@ import { registerSetupHandlers, getResourcesDirectory, getDataDirectory, killCli
 // Direct from data-paths, not the handlers barrel: this runs at module scope
 // before app-ready, so it must not pull the IPC registration side of that module
 // in ahead of time.
-import { devSessionDataDir, onResourcesDirectoryChanged } from './data-paths'
+import { devSessionDataDir, onResourcesDirectoryChanged, dataFoldersUnreadable } from './data-paths'
 import { fullLocalAppData } from './dev-data-root'
 import { ensureHelpWorkspace } from './help-workspace'
 import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
@@ -314,6 +316,7 @@ function registerMainWindowIpc(): void {
   registerClipboardHandlers()
   // ADR-032: the clipboard image paste's one channel (paste:imageKey).
   registerPasteHandlers(() => mainWindow)
+  registerAppHomeHandlers(() => mainWindow)
 
   // Encrypted credential storage using safeStorage. save/delete are keyed to the
   // app's own id shape (credentials-handlers.ts): a renderer can address the
@@ -507,6 +510,20 @@ if (!gotTheLock) {
   installClientCertificatePolicy(app)
 
   app.whenReady().then(() => {
+    // 2.1.3-beta.36: the data and resources folders, before anything reads or
+    // writes them. When the Windows registry did not answer for either, on a
+    // second and longer try too (registry.ts readRegistry), the start stops
+    // here with a short error: read as "not set", the data folder would show
+    // first-run setup over the user's data, and the resources folder would
+    // put CONFIG in another folder. No window has been made yet.
+    const foldersUnreadable = dataFoldersUnreadable()
+    if (foldersUnreadable) {
+      logError(`[main] ${foldersUnreadable}`)
+      dialog.showErrorBox('AI Code Conductor cannot start', foldersUnreadable)
+      app.exit(1)
+      return
+    }
+
     // aicc_planning#452: the CONFIG folder follows the resources folder, and
     // this comes FIRST, before anything reads or writes CONFIG. Once: a first
     // session an earlier build wrote to the default folder after the user
@@ -657,7 +674,10 @@ if (!gotTheLock) {
     // planning #556: on Windows, what the user's PowerShell profile changes in
     // the environment, read once in the background for a direct Claude Code
     // start (login-env.ts); with no profile file nothing runs. Elsewhere nothing.
-    startClaudeProfileRead(() => app.getPath('documents'), claudeCliProbeAllowed)
+    // Only where a start would use it (beta.36, lane SNAPD1,
+    // profile-read-at-start.ts): an npm claude.cmd, or the switch "Start in
+    // PowerShell" on, leaves the read for the first start that asks.
+    startClaudeProfileRead(() => app.getPath('documents'), claudeCliProbeAllowed, profileReadWantedAfterStartLookup)
     // From here a local Claude Code start on Windows makes its folders
     // owner-only before its spawn, off the main thread (spawn-folders-ahead.ts,
     // aicc_planning#451), rather than in the spawn, on it. Armed before the
@@ -837,7 +857,9 @@ if (!gotTheLock) {
     // Pre-emptive repo-rename handling: if the app has been renamed on GitHub
     // (claude-command-center -> ai-code-conductor) adopt + persist the new repo
     // for updates; else stay on the current one. Non-blocking, fail-safe.
-    void adoptRenamedRepoIfLive()
+    // A registry that did not answer for GitHubRepo rejects it (registry.ts
+    // RegistryTimeoutError); nothing is written, and the line says why.
+    void adoptRenamedRepoIfLive().catch((err) => logWarn(`[github-update] renamed-repo check skipped: ${(err as Error)?.message ?? err}`))
     registerSetupHandlers()
     // getConfigDir, asked at each use: a read that ends after a Resources
     // folder is chosen at first-run setup keeps its copy in the chosen

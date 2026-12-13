@@ -15,26 +15,30 @@ export type CapState = 'ok' | 'warn' | 'down' | 'off' | 'wait'
 /** The tint of a part that is not fine. */
 export type CapTone = 'info' | 'warn' | 'partial' | 'down'
 
-/** One joined group: `label` names it to a reader. */
-export function Cap({ label, testId, title, children }: { label: string; testId?: string; title?: string; children: React.ReactNode }) {
+/** One joined group: `label` names it to a reader. `uxId`: the approved
+ *  mockup's name for the group (data-ux-id), where it has one. */
+export function Cap({ label, testId, title, uxId, children }: { label: string; testId?: string; title?: string; uxId?: string; children: React.ReactNode }) {
   return (
-    <span className="cap" role="group" aria-label={label} title={title} data-testid={testId}>
+    <span className="cap" role="group" aria-label={label} title={title} data-testid={testId} data-ux-id={uxId}>
       {children}
     </span>
   )
 }
 
 /** The group's logo segment. `brand`: the app's own (aicc) or GitHub's;
- *  `harness`: a CLI's, in its harness colour; `conn`: SSH's, by how it is kept. */
-export function CapLogo({ brand, harness, conn, testId, children }: {
+ *  `harness`: a CLI's, in its harness colour; `conn`: SSH's, by how it is kept;
+ *  `partner`: the partner terminal's (Command buttons v1), in green, its shell
+ *  mark and its name. */
+export function CapLogo({ brand, harness, conn, partner, testId, children }: {
   brand?: 'aicc' | 'github'
   harness?: string
   conn?: 'ssh' | 'pssh' | 'box'
+  partner?: boolean
   testId?: string
   children: React.ReactNode
 }) {
   return (
-    <span className="cap-logo" data-brand={brand} data-harness={harness} data-conn={conn} aria-hidden data-testid={testId}>
+    <span className="cap-logo" data-brand={brand} data-harness={harness} data-conn={conn} data-partner={partner ? '' : undefined} aria-hidden data-testid={testId}>
       {children}
     </span>
   )
@@ -67,6 +71,8 @@ interface CapPartProps {
   word?: string
   title?: string
   testId?: string
+  /** The approved mockup's name for the part (data-ux-id), where it has one. */
+  uxId?: string
   /** A dot of the part's own (an account's colour); else the state's dot. */
   dot?: React.ReactNode
   /** The part is a button: pressed, it does this. */
@@ -79,7 +85,7 @@ interface CapPartProps {
 }
 
 /** One part of a group: its dot, its name, its word, then its action. */
-export function CapPart({ name, s, tone, word, title, testId, dot, onPress, pressed, hasPopup, ariaLabel, children }: CapPartProps) {
+export function CapPart({ name, s, tone, word, title, testId, uxId, dot, onPress, pressed, hasPopup, ariaLabel, children }: CapPartProps) {
   const inner = (
     <>
       {dot ?? <span className="cap-dot" aria-hidden />}
@@ -95,6 +101,7 @@ export function CapPart({ name, s, tone, word, title, testId, dot, onPress, pres
     'data-say': word && !tone ? '' : undefined,
     title,
     'data-testid': testId,
+    'data-ux-id': uxId,
   }
   if (onPress) {
     return (

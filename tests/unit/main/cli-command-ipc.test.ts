@@ -118,6 +118,8 @@ describe('pty:submitCommand', () => {
 
   it("[host] refuses a partner terminal's id: it runs no CLI", async () => {
     expect(await submit(fromApp, { sessionId: `${SID}-partner`, command: '/compact' })).toEqual(GONE)
+    // Command buttons v1 (ADR-040): this computer's partner of a far session too.
+    expect(await submit(fromApp, { sessionId: `${SID}-partner-here`, command: '/compact' })).toEqual(GONE)
     expect(h.commands).toEqual([])
   })
 })

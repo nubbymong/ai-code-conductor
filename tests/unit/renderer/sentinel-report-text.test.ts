@@ -1,18 +1,17 @@
 import { describe, it, expect } from 'vitest'
 import {
-  selectBreakingFindings,
   surfaceLabel,
   formatFindingText,
   formatSentinelReportText,
-  sentinelAnalyzingText,
-  sentinelSettingsText,
   sentinelTransparencyText,
-  sentinelWatchedNames,
-  sentinelVersionParts,
-  sentinelCompatibleSubject,
-  SENTINEL_NOTHING_CHECKED,
 } from '../../../src/renderer/components/sentinel/sentinel-report-text'
-import type { SentinelFinding, SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
+import type { SentinelFinding, SentinelHarnessRecord, SentinelProvider, SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
+
+// 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4, canvas
+// 2db7e0ab91292cecba6c3577): the copied report is a section for each
+// assistant in use, the assistant first (the open row's leads): its result,
+// why it was not checked, when it was, its Version and Models checks, its
+// findings as the overlay lists them, and those reaching nothing here apart.
 
 function finding(over: Partial<SentinelFinding> = {}): SentinelFinding {
   return {
@@ -27,16 +26,25 @@ function finding(over: Partial<SentinelFinding> = {}): SentinelFinding {
     proposedPatch: over.proposedPatch,
     status: over.status ?? 'open',
     createdAt: over.createdAt ?? 1,
+    ...(over.provider ? { provider: over.provider } : {}),
   }
 }
+const AT = 1700000000000
+const rec = (over: Partial<SentinelHarnessRecord> = {}): SentinelHarnessRecord => ({
+  installed: '2.1.177', tested: '2.1.177', versionState: 'in range', modelsFound: null, modelsKnown: null, checkedAt: AT, running: false, failed: null, account: null, ...over,
+})
 
 const snap = (over: Partial<SentinelStateSnapshot> = {}): SentinelStateSnapshot => ({
   lastSeenCcVersion: over.lastSeenCcVersion ?? '2.1.177',
   analyzing: over.analyzing ?? false,
-  lastAnalysisAt: over.lastAnalysisAt ?? 1700000000000,
+  lastAnalysisAt: over.lastAnalysisAt ?? AT,
   lastAnalysisError: over.lastAnalysisError ?? null,
+  lastAnalysisNote: over.lastAnalysisNote ?? null,
   findings: over.findings ?? [],
+  harnesses: over.harnesses ?? { claude: rec() },
 })
+const CLAUDE: SentinelProvider[] = ['claude']
+const BOTH: SentinelProvider[] = ['claude', 'codex']
 
 describe('surfaceLabel', () => {
   it('maps 1-4 to human labels, null otherwise', () => {
@@ -44,39 +52,6 @@ describe('surfaceLabel', () => {
     expect(surfaceLabel(3)).toBe('statusline hook')
     expect(surfaceLabel(undefined)).toBeNull()
     expect(surfaceLabel(9)).toBeNull()
-  })
-})
-
-describe('selectBreakingFindings', () => {
-  it('keeps only open compat findings; drops muted/dismissed/applied and legacy info/proposal', () => {
-    const findings: SentinelFinding[] = [
-      finding({ id: 'b1', kind: 'compat', status: 'open' }),
-      finding({ id: 'b2', kind: 'compat', status: 'open' }),
-      finding({ id: 'i1', kind: 'info', status: 'open' }),               // legacy info: excluded
-      finding({ id: 'p1', kind: 'registry-proposal', status: 'open' }),  // legacy proposal: excluded
-      finding({ id: 'm1', kind: 'compat', status: 'muted' }),
-      finding({ id: 'a1', kind: 'compat', status: 'applied' }),
-      finding({ id: 'd1', kind: 'compat', status: 'dismissed' }),
-    ]
-    expect(selectBreakingFindings(snap({ findings })).map((f) => f.id)).toEqual(['b1', 'b2'])
-  })
-
-  it('drops findings that do not reach this install: compat/info, managed-only, and unused model-env', () => {
-    // The exact shapes that leaked into the panel as "[BREAKING]" before the
-    // reachability gate: legacy info-severity compat findings, and warn findings
-    // about managed-only settings / ANTHROPIC_DEFAULT_*_MODEL env vars CCC never
-    // sets. Only the genuinely reaching high finding survives.
-    const findings: SentinelFinding[] = [
-      finding({ id: 'real', severity: 'high', title: 'Statusline stdin fields renamed', evidence: 'model.id removed from the statusline JSON' }),
-      finding({ id: 'ci', kind: 'compat', severity: 'info', title: 'New sandbox.credentials key', evidence: 'Added sandbox.credentials setting' }),
-      finding({ id: 'managed', kind: 'compat', severity: 'warn', title: 'enforceAvailableModels constrains --model', evidence: 'Added enforceAvailableModels managed setting' }),
-      finding({ id: 'env', kind: 'compat', severity: 'warn', title: 'ANTHROPIC_DEFAULT_*_MODEL blocked', evidence: 'alias picks can no longer be redirected via ANTHROPIC_DEFAULT_*_MODEL env vars' }),
-    ]
-    expect(selectBreakingFindings(snap({ findings })).map((f) => f.id)).toEqual(['real'])
-  })
-
-  it('returns [] for a null snapshot', () => {
-    expect(selectBreakingFindings(null)).toEqual([])
   })
 })
 
@@ -98,64 +73,87 @@ describe('formatFindingText', () => {
 })
 
 describe('formatSentinelReportText', () => {
-  it('includes the CC version header and each breaking change', () => {
+  it("a section for the assistant: its result, when it was checked, its version check, then each finding listed", () => {
     const findings: SentinelFinding[] = [
-      finding({ id: 'b1', title: 'Hooks contract changed', surface: 3, evidence: 'ev one' }),
+      finding({ id: 'b1', title: 'Hooks contract changed', surface: 3, evidence: 'statusline payload drops model.id' }),
     ]
-    const text = formatSentinelReportText(snap({ findings }))
-    expect(text).toContain('Sentinel: Breaking Changes')
-    expect(text).toContain('CC 2.1.177')
-    expect(text).toContain(new Date(1700000000000).toISOString())
-    expect(text).toContain('[BREAKING] Hooks contract changed (statusline hook)')
+    expect(formatSentinelReportText(snap({ findings }), CLAUDE)).toBe([
+      'Claude Code 2.1.177: 1 breaking',
+      `Checked ${new Date(AT).toISOString()}`,
+      'Version 2.1.177, tested 2.1.177: in range',
+      '',
+      '[BREAKING] Hooks contract changed (statusline hook)',
+      'statusline payload drops model.id',
+      '',
+    ].join('\n'))
   })
 
-  it('renders a clean all-clear line when nothing is breaking', () => {
-    const text = formatSentinelReportText(snap({ findings: [] }))
-    expect(text).toContain('No breaking changes')
+  it('nothing found: the result says no issues', () => {
+    expect(formatSentinelReportText(snap(), CLAUDE).split('\n')[0]).toBe('Claude Code 2.1.177: no issues')
   })
 
-  it('handles a null snapshot without throwing', () => {
-    expect(() => formatSentinelReportText(null)).not.toThrow()
-    expect(formatSentinelReportText(null)).toContain('Sentinel: Breaking Changes')
+  it('handles a null snapshot without throwing: each assistant not checked', () => {
+    expect(() => formatSentinelReportText(null, BOTH)).not.toThrow()
+    expect(formatSentinelReportText(null, BOTH)).toBe('Claude Code: not checked\n\nCodex: not checked\n')
   })
 
-  // O8: the header reads the severity, as the panel's count line and each
-  // item's prefix do. The owner's copied report of three model notices was
-  // headed "Breaking Changes".
-  it('a report of compatibility notices only is headed Compatibility Notices', () => {
-    const findings: SentinelFinding[] = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'].map((id) =>
-      finding({ id: `models:missing:${id}`, severity: 'warn', title: `Claude Code offers ${id}, but it is not in the model picker` }))
-    const lines = formatSentinelReportText(snap({ findings })).split('\n')
-    expect(lines[0]).toBe('Sentinel: Compatibility Notices')
-    expect(lines.join('\n')).not.toContain('Breaking Changes')
-    expect(lines.filter((l) => l.startsWith('[NOTICE] '))).toHaveLength(3)
-  })
-
-  it('a report that holds a breaking change among notices keeps the Breaking Changes header', () => {
+  it('breaking first, then warnings, then info; a muted one says so; those reaching nothing here apart, at the end', () => {
     const findings: SentinelFinding[] = [
-      finding({ id: 'models:missing:claude-opus-6', severity: 'warn', title: 'Claude Code offers claude-opus-6, but it is not in the model picker' }),
-      finding({ id: 'cc:2.1.177:1', severity: 'high', title: 'Hooks contract changed' }),
+      finding({ id: 'w', severity: 'warn', title: 'A warning', evidence: 'statusline payload drops cost' }),
+      finding({ id: 'b', severity: 'high', title: 'A break', evidence: 'statusline payload drops model.id' }),
+      finding({ id: 'm', severity: 'warn', status: 'muted', title: 'A muted one', evidence: 'statusline payload drops cwd' }),
+      finding({ id: 'managed', severity: 'warn', title: 'enforceAvailableModels constrains --model', evidence: 'Added enforceAvailableModels managed setting' }),
+      finding({ id: 'gone', severity: 'high', status: 'dismissed', title: 'Dismissed' }),
     ]
-    expect(formatSentinelReportText(snap({ findings })).split('\n')[0]).toBe('Sentinel: Breaking Changes')
+    const text = formatSentinelReportText(snap({ findings }), CLAUDE)
+    const heads = text.split('\n').filter((l) => l.startsWith('['))
+    expect(heads).toEqual(['[BREAKING] A break', '[WARNING] A warning', '[WARNING] A muted one (muted)', '[WARNING] enforceAvailableModels constrains --model'])
+    expect(text.indexOf('Not reaching this setup:')).toBeGreaterThan(text.indexOf('A muted one'))
+    expect(text.indexOf('Not reaching this setup:')).toBeLessThan(text.indexOf('enforceAvailableModels'))
+    expect(text).not.toContain('Dismissed')
+    expect(text.split('\n')[0]).toBe('Claude Code 2.1.177: 1 breaking')
   })
 
-  it('a muted notice beside an open breaking change does not change the header, nor does a muted breaking change beside a notice', () => {
-    const notice = finding({ id: 'n', severity: 'warn', title: 'A notice' })
-    const severe = finding({ id: 'b', severity: 'high', title: 'A break' })
-    expect(formatSentinelReportText(snap({ findings: [{ ...notice, status: 'muted' }, severe] })).split('\n')[0]).toBe('Sentinel: Breaking Changes')
-    expect(formatSentinelReportText(snap({ findings: [notice, { ...severe, status: 'muted' }] })).split('\n')[0]).toBe('Sentinel: Compatibility Notices')
+  it("the last check's note closes the report", () => {
+    const text = formatSentinelReportText(snap({ lastAnalysisError: 'One finding could not be matched to its changelog; use Re-run again.' }), CLAUDE)
+    expect(text.endsWith('\n\nNote: One finding could not be matched to its changelog; use Re-run again.\n')).toBe(true)
+  })
+
+  it('an update recorded as checked with a note: the note closes the report too, after the problem', () => {
+    const recorded = 'One finding from the analysis of Claude Code 2.1.177 could not be matched to its changelog after 3 analyses, so it is not shown and the update is recorded as checked.'
+    expect(formatSentinelReportText(snap({ lastAnalysisNote: recorded }), CLAUDE).endsWith(`\n\nNote: ${recorded}\n`)).toBe(true)
+    const both = formatSentinelReportText(snap({ lastAnalysisError: 'claude --version unavailable', lastAnalysisNote: recorded }), CLAUDE)
+    expect(both.endsWith(`\n\nNote: claude --version unavailable\n\nNote: ${recorded}\n`)).toBe(true)
+    expect(formatSentinelReportText(snap({ lastAnalysisNote: '  ' }), CLAUDE)).not.toContain('Note:')
+  })
+
+  it('a check that could not run says why; untested and new models say so', () => {
+    const text = formatSentinelReportText(snap({ harnesses: { claude: rec({ failed: 'limit', checkedAt: null, installed: '2.1.178', versionState: 'untested', modelsFound: 6, modelsKnown: 4 }) } }), CLAUDE)
+    expect(text.split('\n')).toEqual([
+      'Claude Code 2.1.178: not checked',
+      'Not checked: Limit reached',
+      'Version 2.1.178, tested 2.1.177: untested',
+      'Models 6 found, 4 known: 2 new',
+      '',
+    ])
+  })
+
+  it('the time of a check that could not run is the last one that ran, and says so', () => {
+    const lines = formatSentinelReportText(snap({ harnesses: { claude: rec({ failed: 'limit', installed: '2.1.178', tested: '2.1.178' }) } }), CLAUDE).split('\n')
+    expect(lines.slice(0, 3)).toEqual(['Claude Code 2.1.178: not checked', 'Not checked: Limit reached', `Last checked ${new Date(AT).toISOString()}`])
+    // A check that ran says Checked.
+    expect(formatSentinelReportText(snap({ harnesses: { claude: rec() } }), CLAUDE)).toContain(`\nChecked ${new Date(AT).toISOString()}\n`)
   })
 })
 
-// P3.9 (row 42): Sentinel watches each assistant in use. The version line,
-// the all-clear and the wording of what it watches and spends name only the
-// assistants in use; Claude Code alone reads exactly as before.
+// P3.9 (row 42): Sentinel watches each assistant in use. 2.1.3-beta.36: the
+// report is a section for each, the open row's first; Claude Code alone is
+// its one section.
 describe('Sentinel for Codex: the lines that name the assistants (P3.9)', () => {
   const both = { claudeOn: true, codexOn: true }
   const codexOnly = { claudeOn: false, codexOn: true }
   const claudeOnly = { claudeOn: true, codexOn: false }
-  const s = snap({ findings: [] })
-  const withCodex: SentinelStateSnapshot = { ...s, lastSeenCodexVersion: '0.155.1' }
+  const withCodex = snap({ harnesses: { claude: rec(), codex: rec({ installed: '0.155.1', tested: '0.155.1' }) } })
 
   it("a Codex surface 3 is its session files, not Claude's statusline hook", () => {
     expect(surfaceLabel(3, 'codex')).toBe('session files')
@@ -166,68 +164,45 @@ describe('Sentinel for Codex: the lines that name the assistants (P3.9)', () => 
   })
 
   it("a Codex finding's copy says it is Codex's; Claude's copy is unchanged", () => {
-    const codex = { ...finding({ surface: 3, badgeText: 'status line readouts die' }), provider: 'codex' as const }
+    const codex = finding({ surface: 3, badgeText: 'status line readouts die', provider: 'codex' })
     expect(formatFindingText(codex).split('\n')[0]).toBe('[BREAKING] Session spawn flag renamed (Codex, session files)')
-    const noSurface = { ...finding({ severity: 'warn', surface: undefined }), provider: 'codex' as const }
-    expect(formatFindingText(noSurface).split('\n')[0]).toBe('[NOTICE] Session spawn flag renamed (Codex)')
+    const noSurface = finding({ severity: 'warn', surface: undefined, provider: 'codex' })
+    expect(formatFindingText(noSurface).split('\n')[0]).toBe('[WARNING] Session spawn flag renamed (Codex)')
     expect(formatFindingText(finding({ surface: 3 })).split('\n')[0]).toBe('[BREAKING] Session spawn flag renamed (statusline hook)')
   })
 
-  it('the report names the version of each assistant in use, and the all-clear names them', () => {
-    const at = new Date(1700000000000).toISOString()
-    expect(formatSentinelReportText(withCodex).split('\n').slice(0, 4)).toEqual(['Sentinel: Breaking Changes', `CC 2.1.177 \u00b7 ${at}`, '', 'No breaking changes. Claude Code 2.1.177 is compatible.'])
-    expect(formatSentinelReportText(withCodex, claudeOnly)).toBe(formatSentinelReportText(withCodex))
-    expect(formatSentinelReportText(withCodex, both).split('\n').slice(1, 4)).toEqual([`CC 2.1.177 \u00b7 Codex 0.155.1 \u00b7 ${at}`, '', 'No breaking changes. Claude Code 2.1.177 and Codex 0.155.1 are compatible.'])
-    expect(formatSentinelReportText(withCodex, codexOnly).split('\n').slice(1, 4)).toEqual([`Codex 0.155.1 \u00b7 ${at}`, '', 'No breaking changes. Codex 0.155.1 is compatible.'])
-    expect(formatSentinelReportText(s, codexOnly)).toContain('Codex not checked yet')
-    // Neither in use (a state setup never leaves) reads as Claude Code alone.
-    expect(formatSentinelReportText(withCodex, { claudeOn: false, codexOn: false })).toBe(formatSentinelReportText(withCodex))
+  it('a section for each assistant in use, Claude Code first unless the Codex row is open', () => {
+    const at = new Date(AT).toISOString()
+    const claude = ['Claude Code 2.1.177: no issues', `Checked ${at}`, 'Version 2.1.177, tested 2.1.177: in range']
+    const codexLines = ['Codex 0.155.1: no issues', `Checked ${at}`, 'Version 0.155.1, tested 0.155.1: in range']
+    expect(formatSentinelReportText(withCodex, BOTH)).toBe([...claude, '', ...codexLines, ''].join('\n'))
+    expect(formatSentinelReportText(withCodex, BOTH, { first: 'codex' })).toBe([...codexLines, '', ...claude, ''].join('\n'))
+    expect(formatSentinelReportText(withCodex, ['codex'])).toBe([...codexLines, ''].join('\n'))
+    expect(formatSentinelReportText(withCodex, CLAUDE)).toBe([...claude, ''].join('\n'))
+    // A row open that is not in use changes nothing.
+    expect(formatSentinelReportText(withCodex, CLAUDE, { first: 'codex' })).toBe([...claude, ''].join('\n'))
   })
 
   // Owner findings 2026-10-11: with Codex on and no Codex check completed,
   // the panel and the report said "Codex unknown" and called it compatible.
-  it('an assistant with no completed check is "not checked yet", and the all-clear names only the ones checked', () => {
-    const at = new Date(1700000000000).toISOString()
-    expect(sentinelVersionParts(s, both)).toEqual(['CC 2.1.177', 'Codex not checked yet'])
-    expect(sentinelCompatibleSubject(s, both)).toEqual({ text: 'Claude Code 2.1.177', plural: false })
-    expect(formatSentinelReportText(s, both).split('\n').slice(1, 4)).toEqual([`CC 2.1.177 · Codex not checked yet · ${at}`, '', 'No breaking changes. Claude Code 2.1.177 is compatible.'])
-    const noClaude: SentinelStateSnapshot = { ...withCodex, lastSeenCcVersion: null }
-    expect(sentinelVersionParts(noClaude, both)).toEqual(['Claude Code not checked yet', 'Codex 0.155.1'])
-    expect(formatSentinelReportText(noClaude, both)).toContain('No breaking changes. Codex 0.155.1 is compatible.')
-    for (const text of [formatSentinelReportText(s, both), formatSentinelReportText(noClaude, both)]) expect(text).not.toContain('unknown')
+  it('an assistant with no completed check is not checked, and nothing calls it clear', () => {
+    const text = formatSentinelReportText(snap(), BOTH)
+    expect(text).toContain('Codex: not checked')
+    expect(text).toContain('Claude Code 2.1.177: no issues')
+    expect(text).not.toContain('unknown')
+    expect(text).not.toContain('compatible')
   })
 
-  it('nothing checked: no assistant is called compatible, and the report says there is no verdict yet', () => {
-    const none: SentinelStateSnapshot = { ...s, lastSeenCcVersion: null, lastSeenCodexVersion: null }
-    for (const scope of [both, codexOnly, claudeOnly]) {
-      expect(sentinelCompatibleSubject(none, scope).text).toBe('')
-      const text = formatSentinelReportText(none, scope)
-      expect(text).not.toContain('compatible')
-      expect(text).not.toContain('unknown')
-      expect(text).toContain(SENTINEL_NOTHING_CHECKED)
-    }
-    expect(sentinelVersionParts(none, both)).toEqual(['Claude Code not checked yet', 'Codex not checked yet'])
-    expect(SENTINEL_NOTHING_CHECKED).toBe('No check has completed yet, so there is no verdict. Sentinel checks at startup, or use Re-run.')
+  it("a Codex finding is in Codex's section", () => {
+    const f = finding({ id: 'x', surface: 3, evidence: 'session file layout changed', provider: 'codex' })
+    const text = formatSentinelReportText({ ...withCodex, findings: [f] }, BOTH)
+    expect(text.indexOf('[BREAKING] Session spawn flag renamed (Codex, session files)')).toBeGreaterThan(text.indexOf('Codex 0.155.1: 1 breaking'))
   })
 
-  it('while an analysis runs, the line says whose update it is', () => {
-    expect(sentinelAnalyzingText({ ...s, analyzing: true, analyzingProvider: 'codex' })).toBe('Analyzing the Codex update... this can take a few minutes.')
-    expect(sentinelAnalyzingText({ ...s, analyzing: true, analyzingProvider: 'claude' })).toBe('Analyzing the Claude Code update\u2026 this can take a few minutes.')
-    expect(sentinelAnalyzingText({ ...s, analyzing: true })).toBe('Analyzing the Claude Code update\u2026 this can take a few minutes.')
-  })
-
-  it('Settings says what Sentinel watches and what its analysis spends; Claude Code alone reads as before', () => {
-    expect(sentinelSettingsText(claudeOnly, 'claude')).toBe('Detects Claude Code updates and proposes registry fixes. Off by default because it spends Claude tokens on a Claude update. Takes effect after restart.')
-    expect(sentinelSettingsText(codexOnly, 'codex')).toBe('Detects Codex updates and proposes registry fixes. Off by default because it spends Codex usage on a Codex update. Takes effect after restart.')
-    expect(sentinelSettingsText(both, 'claude')).toBe('Detects Claude Code and Codex updates and proposes registry fixes. Off by default because its analysis spends Claude tokens on an update. Takes effect after restart.')
-    expect(sentinelSettingsText(both, 'codex')).toBe('Detects Claude Code and Codex updates and proposes registry fixes. Off by default because its analysis spends Codex usage on an update. Takes effect after restart.')
-  })
-
-  it('the Transparency card says what Sentinel watches and runs on (left there by P3.4); Claude Code alone reads as before', () => {
-    expect(sentinelTransparencyText(claudeOnly, 'claude')).toBe('Watches Claude Code updates for changes that could break your setup and proposes fixes. Off by default because it spends Claude tokens when Claude updates. Takes effect after a restart.')
-    expect(sentinelTransparencyText(codexOnly, 'codex')).toBe('Watches Codex updates for changes that could break your setup and proposes fixes. Off by default because it spends Codex usage when Codex updates. Takes effect after a restart.')
-    expect(sentinelTransparencyText(both, 'codex')).toBe('Watches Claude Code and Codex updates for changes that could break your setup and proposes fixes. Off by default because its analysis spends Codex usage when either updates. Takes effect after a restart.')
-    for (const t of [sentinelTransparencyText(codexOnly, 'codex'), sentinelSettingsText(codexOnly, 'codex')]) expect(t).not.toMatch(/Claude/)
-    expect(sentinelWatchedNames(both)).toBe('Claude Code and Codex')
+  it('the Transparency card says what Sentinel watches and that each is checked on its own account; Claude Code alone reads as before', () => {
+    expect(sentinelTransparencyText(claudeOnly)).toBe('Watches Claude Code updates for changes that could break your setup and proposes fixes. Off by default because it spends Claude tokens when Claude updates. Takes effect after a restart.')
+    expect(sentinelTransparencyText(codexOnly)).toBe('Watches Codex updates for changes that could break your setup and proposes fixes. Off by default because it spends Codex usage when Codex updates. Takes effect after a restart.')
+    expect(sentinelTransparencyText(both)).toBe('Watches Claude Code and Codex updates for changes that could break your setup and proposes fixes. Each is checked on its own account: Claude tokens when Claude Code updates, Codex usage when Codex updates. Off by default. Takes effect after a restart.')
+    expect(sentinelTransparencyText(codexOnly)).not.toMatch(/Claude/)
   })
 })

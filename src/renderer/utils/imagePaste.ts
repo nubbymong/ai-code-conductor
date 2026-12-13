@@ -22,7 +22,7 @@ import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { hasSpawned } from '../ptyTracker'
-import { PARTNER_PTY_SUFFIX } from '../../shared/multi-spawn-rule'
+import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import { PASTE_SENTENCE, type PasteKeyResult, type PasteNotPastedReason, type SnapItem } from '../../shared/clipboard-paste'
 import { sendFetchRequestFor } from './imageTransfer'
 import type { Session } from '../stores/sessionStore'
@@ -41,9 +41,12 @@ export type PasteSession = Pick<Session, 'id' | 'shellOnly' | 'sessionType'> & P
  *  agent session. */
 export type OutsidePasteTarget = { kind: 'key'; ptyId: string; running: boolean } | { kind: 'main' }
 
-export function outsidePasteTarget(session: PasteSession, showingPartner: boolean): OutsidePasteTarget {
-  if (showingPartner) {
-    const ptyId = session.id + PARTNER_PTY_SUFFIX
+/** `partnerInView`: the partner shell on show, which takes the key (true:
+ *  the session's own, as before Command buttons v1; 'here': this computer's
+ *  partner of a session on another machine). */
+export function outsidePasteTarget(session: PasteSession, partnerInView: boolean | PartnerPlace | null): OutsidePasteTarget {
+  if (partnerInView) {
+    const ptyId = partnerPtyIdOf(session.id, partnerInView === 'here' ? 'here' : 'session')
     return { kind: 'key', ptyId, running: hasSpawned(ptyId) }
   }
   if (session.shellOnly) return { kind: 'key', ptyId: session.id, running: !session.ptyExited && !session.neverStarted }
@@ -153,10 +156,10 @@ export async function reportSnapPaste(sessionId: string, token: string, item: Sn
 }
 
 /** Alt+V with the focus outside the terminal, for the active session. */
-export function pasteImageFromOutside(sessionId: string, showingPartner: boolean): void {
+export function pasteImageFromOutside(sessionId: string, partnerInView: boolean | PartnerPlace | null): void {
   const session = useSessionStore.getState().sessions.find((s) => s.id === sessionId)
   if (!session) return
-  const target = outsidePasteTarget(session, showingPartner)
+  const target = outsidePasteTarget(session, partnerInView)
   if (target.kind === 'key') {
     if (!target.running) usePasteHintStore.getState().show(sessionId, NOT_RUNNING_NOTE)
     else writeSessionInput(target.ptyId, ALT_V_KEY)

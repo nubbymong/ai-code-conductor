@@ -1,0 +1,240 @@
+/**
+ * 2.1.3-beta.36 (Command buttons v1, PR 2): the command row, the short button
+ * dialog and the partner of a This computer tab, shot in the built app with
+ * its real stylesheet, dark, beside the approved Command buttons v1 mockup
+ * (canvas b02fbd202cb3fb4394897d10, approved with no notes). Each shot is
+ * asserted on what it must show before it is taken:
+ *
+ * - command-row-1600.png and command-row-1280.png: the command row of a tab
+ *   on this computer, at 1600 by 1000 and 1280 by 720: a Prompt, two
+ *   Commands (one with arguments) and a Page, the one Partner terminal mark
+ *   before the Commands, no This computer mark on any button (a tab on this
+ *   computer has one partner), and no hover on any of them.
+ * - partner-tool-rest.png: the Partner tool at rest (no partner in view).
+ * - command-dialog-1600.png and command-dialog-1280.png: New button, opened
+ *   on Command, the button drawn beside its name, Where it runs with This
+ *   computer, More closed; then command-dialog-more.png, More open (the
+ *   dialog scrolls inside the window at 1280 by 720).
+ * - partner-header-this-computer.png: the header of that tab's partner: one
+ *   place, This computer, its folder, and Back; the Partner tool green.
+ *
+ * The far tab's half (a button that runs on This computer ending in its mark,
+ * its hover the place) is shot by the app machine check on its Linux leg
+ * (remote-app-machine.spec.ts, E18), where a machine is there to run on.
+ *
+ * One Claude Code tab is restored from a seeded session list on a stand-in
+ * for the CLI first on the app's PATH (as sidebar-refresh.spec.ts does). Four
+ * Global buttons are seeded, the upgrade review marked done so none carries
+ * its mark.
+ *
+ * The shots and command-buttons-readings.json go to COMMAND_BUTTONS_E2E_OUT
+ * (default test-results/command-buttons); each reading is printed as one
+ * `[command-buttons]` line.
+ *
+ * It runs on CI as a step of the dispatched Snap e2e job (ci.yml, the Windows
+ * runner); no pull request or push runs it.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+
+const OUT = process.env.COMMAND_BUTTONS_E2E_OUT ?? path.resolve(__dirname, '../../test-results/command-buttons')
+const TAB = 'command-e2e-1'
+
+/** The four Global buttons: a Prompt, two Commands (one with arguments), a Page. */
+const BUTTONS = [
+  { id: 'cbe2ereview', label: 'Review', kind: 'prompt', target: 'claude', prompt: 'Review the diff', color: '#89B4FA' },
+  { id: 'cbe2etest', label: 'Test', kind: 'shell', target: 'partner', prompt: 'npm test', color: '#A6E3A1' },
+  { id: 'cbe2ebuild', label: 'Build', kind: 'shell', target: 'partner', prompt: 'npm run build', defaultArgs: ['--watch'], color: '#F9E2AF' },
+  { id: 'cbe2edocs', label: 'Docs', kind: 'page', pageUrl: 'https://example.com', prompt: '', color: '#94E2D5' },
+].map((b, order) => ({ scope: 'global', order, ...b }))
+
+let ctx: IsolatedApp | undefined
+const readings: Record<string, unknown> = {}
+
+function record(key: string, value: unknown): void {
+  readings[key] = value
+  console.log(`[command-buttons] ${key} ${JSON.stringify(value)}`)
+  fs.mkdirSync(OUT, { recursive: true })
+  fs.writeFileSync(path.join(OUT, 'command-buttons-readings.json'), JSON.stringify(readings, null, 2))
+}
+
+/** A quiet stand-in for the CLI: a ready line, then nothing. */
+function installStandIn(dir: string): string {
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'stand-in.js'), [
+    'const argv = process.argv.slice(2)',
+    "if (argv.includes('--version') || argv.includes('-v')) { process.stdout.write('2.1.332 (Claude Code)' + String.fromCharCode(10)); process.exit(0) }",
+    'if (!process.stdin.isTTY) process.exit(0)',
+    "process.stdout.write('Command buttons stand-in: ready' + String.fromCharCode(13, 10))",
+    'if (process.stdin.setRawMode) process.stdin.setRawMode(true)',
+    "process.stdin.on('data', (c) => { if (String(c).includes(String.fromCharCode(3))) process.exit(0) })",
+    "process.stdin.on('end', () => process.exit(0))",
+    '',
+  ].join('\n'))
+  fs.writeFileSync(path.join(dir, 'claude.cmd'), [
+    '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0',
+    `SET "_prog=${process.execPath}"`,
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%stand-in.js" %*', '',
+  ].join('\r\n'))
+  return dir
+}
+
+/** The tab to restore, the four buttons, the upgrade review done. */
+function seed(dataDir: string): void {
+  const work = path.join(dataDir, 'work')
+  fs.mkdirSync(work, { recursive: true })
+  const config = path.join(dataDir, 'resources', 'CONFIG')
+  fs.mkdirSync(config, { recursive: true })
+  const sessions = [{ id: TAB, label: 'App Dev', workingDirectory: work, color: '', identityColorKey: 'slate-blue', sessionType: 'local', provider: 'claude' }]
+  fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: TAB, savedAt: Date.now() }, null, 2))
+  fs.writeFileSync(path.join(config, 'commands.json'), JSON.stringify(BUTTONS, null, 2))
+  fs.writeFileSync(path.join(config, 'command-bar-ui.json'), JSON.stringify({ upgradeReviewVersion: 1 }, null, 2))
+}
+
+const page = (): Page => {
+  if (!ctx) throw new Error('the app did not start')
+  return ctx.page
+}
+const row = (): Locator => page().locator('[data-testid="command-row"]')
+const chip = (id: string): Locator => row().locator(`[data-testid="command-chip"][data-command-id="${id}"]`)
+const tool = (): Locator => page().locator('[data-testid="partner-toggle"]')
+const dialog = (): Locator => page().locator('[data-ux-id="cb-dialog"]')
+
+/** The window on the primary display at this size, shown; what was drawn is recorded. */
+async function size(width: number, height: number): Promise<void> {
+  const app = ctx!.app
+  const area = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
+  const win = await app.browserWindow(page())
+  await win.evaluate((w, b) => { w.setBounds(b); w.show() }, { x: area.x, y: area.y, width: Math.min(width, area.width), height: Math.min(height, area.height) })
+  let emulated = true
+  try { await page().setViewportSize({ width, height }) } catch { emulated = false }
+  await page().waitForTimeout(600)
+  const drawn = await page().evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  record(`size-${width}x${height}`, { asked: { width, height }, workArea: { width: area.width, height: area.height }, emulated, drawn })
+}
+
+/** At rest: the pointer off everything, so no hover fill is in the shot. */
+async function rest(): Promise<void> {
+  await page().mouse.move(1, 1)
+  await page().waitForTimeout(250)
+}
+
+/** The dialog once its opening motion has ended: its own size, as laid out
+ *  (a box read during the motion is the scaled one). */
+async function settled(): Promise<{ width: number; height: number }> {
+  return dialog().evaluate(async (el) => {
+    await Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined)))
+    const box = el as HTMLElement
+    return { width: box.offsetWidth, height: box.offsetHeight }
+  })
+}
+
+test.describe('Command buttons v1 on a tab on this computer: the row, the dialog, the partner (beta.36, PR 2)', () => {
+  test.describe.configure({ mode: 'serial' })
+  test.skip(process.platform !== 'win32', 'the dispatched Snap e2e job runs it on the Windows runner (the stand-in is a cmd shim)')
+
+  test.beforeAll(async () => {
+    test.setTimeout(150_000)
+    fs.mkdirSync(OUT, { recursive: true })
+    ctx = await launchIsolatedApp({
+      seedExtra: seed,
+      env: (dataDir) => {
+        const bin = installStandIn(path.join(dataDir, 'stand-in'))
+        return { PATH: [bin, process.env.PATH ?? ''].join(path.delimiter) }
+      },
+    })
+    await size(1600, 1000)
+    const prompt = page().getByRole('dialog', { name: /Resume previous sessions/i })
+    await expect(prompt).toBeVisible({ timeout: 30_000 })
+    await prompt.getByRole('button', { name: 'Resume' }).click()
+    await expect(page().locator(`[data-terminal-session="${TAB}"] .xterm`)).toHaveCount(1, { timeout: 45_000 })
+    await expect(row()).toBeVisible({ timeout: 30_000 })
+    for (const b of BUTTONS) await expect(chip(b.id)).toBeVisible({ timeout: 15_000 })
+  })
+
+  test.afterAll(async () => {
+    await closeIsolatedApp(ctx)
+  })
+
+  test('the row: four buttons, one Partner terminal mark, no This computer mark and no hover; the Partner tool at rest', async () => {
+    for (const [w, h] of [[1600, 1000], [1280, 720]] as const) {
+      await size(w, h)
+      await rest()
+      const kinds = await row().locator('[data-testid="command-chip"]').evaluateAll((els) => els.map((e) => ({ id: e.getAttribute('data-command-id'), kind: e.getAttribute('data-kind'), title: e.getAttribute('title') })))
+      record(`row-${w}`, kinds)
+      for (const b of BUTTONS) expect(kinds.find((k) => k.id === b.id)?.kind, b.label).toBe(b.kind)
+      // A tab on this computer: no hover on any button, no This computer mark.
+      for (const k of kinds) expect(k.title, String(k.id)).toBeNull()
+      await expect(row().locator('[data-testid="command-here-mark"]')).toHaveCount(0)
+      // One shell mark, Partner terminal, before the Commands.
+      const mark = row().locator('[data-ux-id="cb-shell-mark-global"]')
+      await expect(mark).toHaveCount(1)
+      await expect(mark).toHaveAttribute('aria-label', 'Partner terminal')
+      await expect(row()).not.toContainText(/this PC/i)
+      await row().screenshot({ path: path.join(OUT, `command-row-${w}.png`) })
+    }
+    await expect(tool()).not.toHaveAttribute('data-on', '')
+    await expect(tool()).toHaveAttribute('title', 'Partner terminal')
+    await tool().screenshot({ path: path.join(OUT, 'partner-tool-rest.png') })
+  })
+
+  test('the dialog: New button on Command, the button beside its name, Where it runs with This computer, More closed then open', async () => {
+    for (const [w, h] of [[1600, 1000], [1280, 720]] as const) {
+      await size(w, h)
+      await page().locator('[data-testid="command-add-button"]').click()
+      await expect(dialog()).toBeVisible({ timeout: 10_000 })
+      await expect(page().locator('[data-testid="command-dialog-title"]')).toContainText('New button')
+      await expect(page().locator('[data-testid="command-kind-shell"]')).toHaveAttribute('aria-checked', 'true')
+      await expect(page().locator('[data-testid="command-preview"] [data-testid="command-chip"]')).toHaveCount(1)
+      await page().locator('[data-testid="command-label"]').fill('Lint')
+      await page().locator('[data-testid="command-text"]').fill('npm run lint')
+      await expect(page().locator('[data-testid="command-preview"]')).toContainText('Lint')
+      // A tab on this computer: Where it runs has This computer.
+      const where = await page().locator('[data-testid="command-field-runs"]').innerText()
+      record(`dialog-where-${w}`, where)
+      expect(where).toContain('This computer')
+      await expect(page().locator('[data-testid="command-more"]')).toHaveAttribute('aria-expanded', 'false')
+      const box = await settled()
+      const view = await page().evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+      record(`dialog-box-${w}`, { box, view })
+      expect(box.width).toBe(440)
+      expect(box.height).toBeLessThanOrEqual(view.height - 32)
+      await rest()
+      await dialog().screenshot({ path: path.join(OUT, `command-dialog-${w}.png`) })
+      if (w === 1280) {
+        await page().locator('[data-testid="command-more"]').click()
+        await expect(page().locator('[data-testid="command-more"]')).toHaveAttribute('aria-expanded', 'true')
+        const after = await settled()
+        record('dialog-more-box', after)
+        expect(after.height).toBeLessThanOrEqual(view.height - 32)
+        await rest()
+        await dialog().screenshot({ path: path.join(OUT, 'command-dialog-more.png') })
+      }
+      // Escape closes it, nothing made.
+      await page().keyboard.press('Escape')
+      await expect(dialog()).toHaveCount(0)
+      await expect(row().locator('[data-testid="command-chip"]')).toHaveCount(BUTTONS.length)
+    }
+  })
+
+  test('the partner of a tab on this computer: one place, This computer, its folder and Back; the Partner tool green', async () => {
+    await size(1600, 1000)
+    await tool().click()
+    const partner = `${TAB}-partner`
+    await expect(page().locator(`[data-terminal-session="${partner}"][data-terminal-active]`)).toHaveCount(1, { timeout: 15_000 })
+    const head = page().locator('[data-testid="partner-header"]:visible')
+    await expect(head).toHaveCount(1)
+    await expect(head.locator('[data-testid="partner-switch-this-computer"]')).toHaveCount(1)
+    await expect(head.locator('[data-testid="partner-switch-machine"]')).toHaveCount(0)
+    await expect(head.locator('[data-testid="partner-folder"]')).not.toHaveText('', { timeout: 10_000 })
+    await expect(tool()).toHaveAttribute('data-on', '')
+    record('partner-header', { text: await head.innerText(), folder: await head.locator('[data-testid="partner-folder"]').innerText() })
+    await rest()
+    await head.screenshot({ path: path.join(OUT, 'partner-header-this-computer.png') })
+    await tool().screenshot({ path: path.join(OUT, 'partner-tool-in-view-this-computer.png') })
+    await head.locator('[data-testid="partner-back"]').click()
+    await expect(page().locator(`[data-terminal-session="${TAB}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+  })
+})

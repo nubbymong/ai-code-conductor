@@ -132,6 +132,7 @@ import { nodeSshRunner, execArgv, sshEnv, newNonce, readScriptResult, runScript,
 import { POST_CONNECT_CLI_WRAPPER, RemoteHelperPty, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId } from '../../src/main/remote-helper/session'
 import { HolderConnection, openHolderLinks } from '../../src/main/session-helper/connection'
 import { HelperHealthCollector } from '../../src/main/helper-health'
+import { createMachineUsageReader } from '../../src/main/helper-usage'
 import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MAX, encodeRawFrame, readRecord } from '../../src/main/session-helper/protocol'
 import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
@@ -673,6 +674,20 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       expect(mine!.version![0] * 1_000_000 + mine!.version![1] * 1_000 + mine!.version![2]).toBeGreaterThanOrEqual(3_000)
       expect(mine!.started).toBeGreaterThan(0)
       expect(mine!.mem === null || mine!.mem > 0).toBe(true)
+      // 2.1.3-beta.36 (lane SVB): the usage read reaches the holder on this
+      // tab's link, as the Services overlay makes it when this machine's card
+      // is opened (src/main/helper-usage.ts): two readings 400 ms apart, the
+      // helper's own figures and this session's, at helper 0.4.0 or later.
+      const usage = await createMachineUsageReader({ links: openHolderLinks }).read(m.did)
+      note('session-1-usage', usage)
+      console.log(`SVB machine usage over a real link (${LEG.row.id}, ${LEG.os} ${LEG.arch}): ${JSON.stringify({ helper: usage.helper, sessions: usage.sessions.map((x) => ({ cpu: x.cpu, mem: x.mem })), unread: usage.unread })}`)
+      expect(usage.unread, 'the helper built for this run gave no usage').toBe(0)
+      const own = usage.sessions.find((x) => x.session === plan.helper.sid)
+      expect(own, 'this session is not in its machine\'s usage').toBeDefined()
+      expect(own!.mem, 'no memory read for this session').toBeGreaterThan(0)
+      expect(own!.cpu, 'no CPU share read for this session').not.toBeNull()
+      expect(usage.helper.mem, 'no memory read for the helper').toBeGreaterThan(0)
+      expect(usage.helper.cpu, 'no CPU share read for the helper').not.toBeNull()
       // The package's CLI variable and core's terminal variable reach the program on the host.
       pty.write('env CLAUDE_CODE_DISABLE_MOUSE\r')
       await until('the package\'s variable', () => out.includes('env CLAUDE_CODE_DISABLE_MOUSE=1'))

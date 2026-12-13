@@ -2,11 +2,11 @@
 // (owner decision 2026-09-27, OD27 M4, row 53, option B): a Settings row,
 // "Ask Conductor runs on: Claude Code / Codex", shown only while both are on,
 // Claude Code by default; turning a provider off never rewrites the saved
-// choice. With both on, Sentinel's analysis runs on the provider this names
-// (completion plan, P3.9). The Settings row and Ask on Codex are built with
-// row 53 (PR 4, P4.3); until the row writes the key it reads as Claude Code
-// (DEFAULT_SETTINGS holds 'claude'), the decided default. The one reading
-// of the saved key, for both.
+// choice. Only Ask Conductor reads it: Sentinel checks each assistant on its
+// own account (2.1.3-beta.36, lane SVS) and no longer follows it. The Settings
+// row and Ask on Codex are built with row 53 (PR 4, P4.3); until the row
+// writes the key it reads as Claude Code (DEFAULT_SETTINGS holds 'claude'),
+// the decided default. The one reading of the saved key, for Ask Conductor.
 export type AskConductorProvider = 'claude' | 'codex'
 
 /** The saved key, as PR 4's Settings row writes it. */
@@ -21,9 +21,10 @@ export function askConductorProviderChoice(settings: unknown): AskConductorProvi
   return v === 'codex' ? 'codex' : 'claude'
 }
 
-/** Which assistant runs Sentinel's analysis (P3.9, row 42): the one that is
- *  on; with both on, the one Ask Conductor runs on. Null with neither. */
-export function sentinelAnalysisProvider(claudeOn: boolean, codexOn: boolean, settings: unknown): AskConductorProvider | null {
+/** Which assistant runs Ask Conductor: the one that is on; with both on, the
+ *  saved choice. Null with neither. (It also chose Sentinel's analysis until
+ *  2.1.3-beta.36, which checks each assistant on its own account.) */
+export function askConductorProviderFor(claudeOn: boolean, codexOn: boolean, settings: unknown): AskConductorProvider | null {
   if (claudeOn && codexOn) return askConductorProviderChoice(settings)
   return claudeOn ? 'claude' : codexOn ? 'codex' : null
 }

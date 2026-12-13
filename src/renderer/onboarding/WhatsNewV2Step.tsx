@@ -243,6 +243,10 @@ const SECTIONS_213: WhatsNewSection[] = [
       // build records freezes and shows none, so the line says "on a beta".
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Memory, as one tree.', desc: 'The Memory page shows Claude Code\'s memory and rules in one tree: this computer and each machine you added.', needsClaude: true },
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Freezes are recorded.', desc: 'Every freeze of 2 s or more is logged; on a beta, 5 s or more shows Froze on the tab, with Copy report.' },
+      // 2.1.3-beta.36 (the release sweep before the cut): the Services usage
+      // read and Sentinel beside Services, worded from the changelog.
+      { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Usage on a press.', desc: 'In Services, Advanced, a chevron reads the app\'s or a machine\'s CPU and memory once, when you press it.' },
+      { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Sentinel beside Services.', desc: 'Turn it on in Settings, General: one row for each assistant, and a count on its group in the title bar.' },
     ],
   },
   // 2.1.3-beta.33 (the VM review of the candidate, finding 1): the release's
@@ -269,6 +273,9 @@ const SECTIONS_213: WhatsNewSection[] = [
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'One Restart.', desc: 'Restart, at the right of every session\'s status line, replaces its update pill and Restart menu.' },
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'A notice after an update.', desc: 'After Keep running, a notice says what came back; Start the rest starts every tab still waiting.' },
       { since: '2.1.3-beta.34', upgradeOnly: true, title: 'Tab name, session name.', desc: 'Claude Code starts with the tab\'s name, and /rename in it renames the tab.', needsClaude: true },
+      // 2.1.3-beta.36: the second partner terminal and where a button runs.
+      { since: '2.1.3-beta.36', upgradeOnly: true, title: 'A partner on This computer.', desc: 'A session on another machine has a second partner terminal here; Partner opens a menu of the two.' },
+      { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Buttons run where they say.', desc: 'A shorter button dialog: Prompt, Command or Page, then Where it runs: the machine or This computer.' },
     ],
   },
 ]

@@ -59,7 +59,12 @@ export function getClaudeAccount(sessionId: string): string | null { return bySe
 /** The profileId a session spawned under (undefined => default/single-account). */
 export function getClaudeProfileId(sessionId: string): string | undefined { return profileBySession.get(sessionId) }
 export function getClaudeAccountMap(): ReadonlyMap<string, string> { return bySession }
-export function clearClaudeAccount(sessionId: string): void { bySession.delete(sessionId); profileBySession.delete(sessionId); remoteProfileBySession.delete(sessionId) }
+/** What captureClaudeAccount took for the session (its account and profile), and nothing else: S2.6 H1, a run's own
+ *  release when its process is gone and its tab goes on, so the account mark of a newer run of the tab on another
+ *  machine (below) stays. */
+export function forgetClaudeAccountCapture(sessionId: string): void { bySession.delete(sessionId); profileBySession.delete(sessionId) }
+/** The session's end: its capture, and the account mark it had on another machine. */
+export function clearClaudeAccount(sessionId: string): void { forgetClaudeAccountCapture(sessionId); remoteProfileBySession.delete(sessionId) }
 
 // nubbymong/aicc_planning#509: a session on another machine (an SSH tab) runs
 // on that machine's own sign-in, so it never enters the maps above. Its status

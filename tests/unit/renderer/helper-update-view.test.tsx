@@ -141,9 +141,15 @@ describe('main\'s word on a tab\'s helper update', () => {
 
   it('a partner terminal starts again alone', () => {
     helperUpdateNotice({ sessionId: `tab-1${PARTNER_PTY_SUFFIX}`, state: 'updated' }, deps())
-    expect(restart.partner).toHaveBeenCalledWith(TAB)
+    expect(restart.partner).toHaveBeenCalledWith(TAB, 'session')
     expect(restart.session).not.toHaveBeenCalled()
     expect(useTabLinkStore.getState().links[`tab-1${PARTNER_PTY_SUFFIX}`]).toBe('attaching')
+  })
+
+  it('this computer\'s partner of a tab on another machine starts again alone, by its own place (Command buttons v1)', () => {
+    helperUpdateNotice({ sessionId: 'tab-1-partner-here', state: 'updated' }, deps())
+    expect(restart.partner).toHaveBeenCalledWith(TAB, 'here')
+    expect(restart.session).not.toHaveBeenCalled()
   })
 
   it('failed: Helper update failed, one reason line by its code, and Retry, the tab\'s Restart', () => {

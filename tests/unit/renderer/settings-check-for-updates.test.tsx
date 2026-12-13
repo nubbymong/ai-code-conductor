@@ -54,17 +54,21 @@ const click = async (el: HTMLElement) => {
   })
 }
 
-/** Stub the update IPC surface the field touches. */
-function stubUpdateApi(opts: { available: boolean; version?: string }) {
+/** Stub the update IPC surface the field touches. update:check answers a
+ *  result object since 2.1.3-beta.36 (shared/update-check); `answer`, when
+ *  given, is sent as it is. */
+function stubUpdateApi(opts: { available: boolean; version?: string; answer?: unknown }) {
   const installAndRestart = vi.fn().mockResolvedValue(true)
+  const openExternal = vi.fn().mockResolvedValue(undefined)
   ;(globalThis as any).window.electronAPI = {
     update: {
-      check: vi.fn().mockResolvedValue(opts.available),
+      check: vi.fn().mockResolvedValue('answer' in opts ? opts.answer : { state: opts.available ? 'available' : 'none' }),
       getVersion: vi.fn().mockResolvedValue(opts.version ?? '9.9.9'),
       installAndRestart,
     },
+    shell: { openExternal },
   }
-  return { installAndRestart }
+  return { installAndRestart, openExternal }
 }
 
 describe('Settings > Check for Updates (#142)', () => {
@@ -112,6 +116,73 @@ describe('Settings > Check for Updates (#142)', () => {
     expect(container.textContent).toContain('Up to date')
     // #250: up-to-date state also surfaces the installed version + channel.
     expect(container.textContent).toContain('v9.9.9-test (stable)')
+  })
+
+  // 2.1.3-beta.36: Up to date only when GitHub answered. A check that could
+  // not ask says Couldn't check, its reason in a word or two, and offers the
+  // Releases page; an answer of any other shape is read the same way.
+  it.each([
+    ['unreachable', 'GitHub unreachable'],
+    ['rate-limited', 'Rate limited'],
+    ['moved', 'Repository moved'],
+    ['not-found', 'Releases not found'],
+    ['empty', 'No releases'],
+    ['error', 'Check failed'],
+  ])('a check that failed (%s) says Couldn\'t check and why, never Up to date', async (reason, words) => {
+    stubUpdateApi({ available: false, answer: { state: 'failed', reason } })
+    const { container, unmount } = renderComponent(<CheckForUpdatesField />)
+    cleanup = unmount
+
+    await click(buttonByText(container, 'Check now')!)
+
+    expect(container.textContent).toContain("Couldn't check")
+    expect(container.textContent).toContain(words)
+    expect(container.textContent).not.toContain('Up to date')
+    expect(buttonByText(container, 'Install now')).toBeUndefined()
+    expect(buttonByText(container, 'Check now')).toBeTruthy()
+  })
+
+  it.each([
+    ['the boolean false of earlier builds', false],
+    ['the boolean true of earlier builds', true],
+    ['nothing', undefined],
+    ['an unknown state', { state: 'up-to-date' }],
+    ['a reason outside the known set', { state: 'failed', reason: '<b>x</b>' }],
+  ])('an answer that is %s is a check that failed, not Up to date', async (_label, answer) => {
+    stubUpdateApi({ available: false, answer })
+    const { container, unmount } = renderComponent(<CheckForUpdatesField />)
+    cleanup = unmount
+
+    await click(buttonByText(container, 'Check now')!)
+
+    expect(container.textContent).toContain("Couldn't check")
+    expect(container.textContent).toContain('Check failed')
+    expect(container.textContent).not.toContain('Up to date')
+    expect(container.textContent).not.toContain('<b>')
+    expect(buttonByText(container, 'Install now')).toBeUndefined()
+  })
+
+  it('a check whose call throws is Couldn\'t check, not a silent return to idle', async () => {
+    stubUpdateApi({ available: false })
+    ;(globalThis as any).window.electronAPI.update.check = vi.fn().mockRejectedValue(new Error('ipc gone'))
+    const { container, unmount } = renderComponent(<CheckForUpdatesField />)
+    cleanup = unmount
+
+    await click(buttonByText(container, 'Check now')!)
+
+    expect(container.textContent).toContain("Couldn't check")
+    expect(container.textContent).not.toContain('Up to date')
+  })
+
+  it('Releases opens the project\'s Releases page in the browser', async () => {
+    const { openExternal } = stubUpdateApi({ available: false, answer: { state: 'failed', reason: 'unreachable' } })
+    const { container, unmount } = renderComponent(<CheckForUpdatesField />)
+    cleanup = unmount
+
+    await click(buttonByText(container, 'Check now')!)
+    await click(buttonByText(container, 'Releases')!)
+
+    expect(openExternal).toHaveBeenCalledWith('https://github.com/nubbymong/ai-code-conductor/releases')
   })
 
   it('Install now calls onUpdateRequested (App saves sessions) and NOT installAndRestart', async () => {
@@ -192,16 +263,16 @@ describe('Settings > Check for Updates after a change of update channel (aicc_pl
 
   it('a check still out on the beta channel does not bring its offer back after a switch to stable', async () => {
     stubUpdateApi({ available: true, version: '2.1.3-beta.23' })
-    let answerOnBeta: (available: boolean) => void = () => {}
+    let answerOnBeta: (answer: { state: string }) => void = () => {}
     ;(globalThis as any).window.electronAPI.update.check = vi.fn(
-      () => new Promise<boolean>((resolve) => { answerOnBeta = resolve }),
+      () => new Promise<{ state: string }>((resolve) => { answerOnBeta = resolve }),
     )
     const { container, unmount } = renderComponent(<CheckForUpdatesField />)
     cleanup = unmount
     await click(buttonByText(container, 'Check now')!)
 
     changeChannel('stable')
-    await act(async () => { answerOnBeta(true) })
+    await act(async () => { answerOnBeta({ state: 'available' }) })
 
     expect(buttonByText(container, 'Install now')).toBeUndefined()
     expect(buttonByText(container, 'Check now')).toBeTruthy()

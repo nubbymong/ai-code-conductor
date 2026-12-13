@@ -278,6 +278,19 @@
             "screen"
           ]
         }
+      },
+      {
+        "name": "the app's ack that reads the holder's report and its usage (helper 0.4.0)",
+        "json": "{\"t\":\"hello.ack\",\"proto\":1,\"caps\":[\"core\",\"local\",\"health\",\"usage\"]}",
+        "expect": {
+          "proto": 1,
+          "caps": [
+            "core",
+            "local",
+            "health",
+            "usage"
+          ]
+        }
       }
     ],
     "invalid": [

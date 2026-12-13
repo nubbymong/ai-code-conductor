@@ -54,7 +54,7 @@ describe('emitRunOutput', () => {
     const prepare = (raw: string) => { calls.push(['prepare', raw]); return raw }
     adopt(id, window)
     expect(emitRunOutput(old, 'late', { prepare, screen }), 'replaced').toBeNull()
-    for (const phase of ['ending', 'detached', 'ended'] as const) {
+    for (const phase of ['ending', 'ended'] as const) {
       const run = adopt(id, window)
       dir.dropRun(id, phase)
       expect(emitRunOutput(run, 'late', { prepare, screen }), phase).toBeNull()
@@ -87,7 +87,7 @@ describe('emitRunOutput', () => {
       ['not adopted yet', () => null],
       ['adopted', () => adopt(id, window)],
       ['replaced in place', () => { const old = adopt(id, window); adopt(id, window); return old }],
-      ...(['ending', 'detached', 'ended'] as const).map((phase): [string, () => dir.Run | null] => [`dropped, ${phase}`, () => { const run = adopt(id, window); dir.dropRun(id, phase); return run }]),
+      ...(['ending', 'ended'] as const).map((phase): [string, () => dir.Run | null] => [`dropped, ${phase}`, () => { const run = adopt(id, window); dir.dropRun(id, phase); return run }]),
       ['of a record that went, its id open again', () => { const old = adopt(id, window); dir.dropRun(id, 'ended'); adopt(id, window); return old }],
     ]
     const current: string[] = []

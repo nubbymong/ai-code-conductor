@@ -417,7 +417,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // Fixer 13 (gate 3 F16, fixer 12 quality NIT 1): the Re-run moves the
     // newest checked once its analysis is done, and an unmatched one of a
     // version no start analyses asks for another Re-run.
-    expect(s).toMatch(/At start it analyses only a version newer than the newest one it has checked, so going back to an older version runs no analysis and the panel names the version installed\. Re-run analyses the installed version and, once that analysis is done, makes it the newest one checked, so a newer version you go back to afterwards is an update again, with the same limit of three analyses\. When a version no start analyses has a finding that cannot be matched, the panel asks you to use Re-run again\./)
+    expect(s).toMatch(/At start it analyses only a version newer than the newest one it has checked, so going back to an older version runs no analysis and the panel names the version installed\. Re-run analyses the installed version and, once that analysis is done, makes it the newest one checked, so a newer version you go back to afterwards is an update again, with the same limit of three analyses\. When a version no start analyses has a finding that cannot be matched, use Re-run again; Copy report carries the note\./)
     expect(s).not.toMatch(/the last one it checked/)
     const all = top.changes.map((c) => c.description).join('\n')
     expect(all).toMatch(/Sentinel no longer runs an analysis at start when you go back to an older Claude Code version \(Codex works the same way\): it analyses only a version newer than the newest one it has checked/)
@@ -1558,7 +1558,7 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
   // seen; lane review NIT). Pinned whole, so a later change to the paragraph
   // is made here on purpose too.
   it('the SSH partner on a Mac host whose shell is zsh: no surface says its prompt opens in the folder, and Known issues lists it with the cases that open at home', () => {
-    const PARTNER_PARA = "An SSH session's partner shell is a connection of its own to the host. It does not survive a dropped connection the way an SSH Persistent session does. It opens in the config's remote folder only when it recognises the host's first shell prompt as that prompt appears: a prompt that ends in $, #, >, ~, or a % on its own or after a space. It types that folder line (cd and the folder) only before you type anything in the partner: the first key you type there (a letter, Enter, an arrow key or a paste), or a password you type there by hand, gives the line up for that connection, so it never lands in a command you are typing. The terminal's own automatic replies to the host do not count as typing. Otherwise it opens in your home folder. That happens on a Windows host; on a Mac host whose shell is zsh (the Mac's default), and possibly on another host whose shell is zsh, at least when the app runs on Windows: that prompt ends in a % after a space, but it arrives redrawn with empty lines after it, which the partner does not read as a prompt; on a host whose prompt ends in anything else (some prompt themes end in an arrow or another symbol, or draw on the right of the line), a zsh prompt whose % follows other text directly (such as box% or [user@box]~%) included; on a host whose sign-in banner, message of the day or shell startup draws a box with rounded corners; when the host is slow to show its first prompt (a slow link, or an extra sign-in step such as a verification code); when the first prompt, or the line just above it, names a sign-in word (password, passphrase, passcode, a one-time, verification or authenticator code, OTP, TOTP, token, PIN, 2FA or MFA), which also covers a shell prompt that contains one, such as a host named pin, and a notice just above the prompt that your password expires soon; when the app typed a saved password and the shell prompt that follows is only $, #, > or %, or a two-line prompt whose last line is only one of them. With a bare prompt like that after a saved password, the partner can take up to about 13 seconds to settle; typing in it meanwhile is fine, and nothing is typed for you. On a host whose first prompt is not a shell but ends in one of those marks and names none of those words, such as a jump-host menu ending in > or a code prompt worded differently, the partner can take that prompt for its shell and type its folder line into it; answer the prompt again, then type cd and the folder at the shell. With a saved password, a sign-in banner whose last line ends in one of those marks (a row of # signs, or a percentage written after a space, such as 45 %), with no line break before the password prompt, is taken for the shell prompt too: the partner does not type the saved password, and its folder line (cd and the folder) can arrive ahead of the password prompt; if the prompt then says the password was wrong, that line was taken as the password, which counts as one attempt. On a host that asks for a verification code or a key passphrase, or when you type the password by hand and take more than about 13 seconds, a partner command button pressed while that sign-in prompt is waiting types its command into the prompt. On a host whose sign-in banner, message of the day or shell startup draws a box with rounded corners, partner command buttons type nothing, and the note says the partner has not reported its shell prompt. Workaround: after a drop, show the partner and press Restart to open it again; where it opened in your home folder, type cd and the folder; where it did not type the saved password, type the password at the partner's prompt yourself, then type cd and the folder; sign in to the partner first, and press partner buttons only once its shell prompt shows; where partner buttons type nothing, type the command in the partner view."
+    const PARTNER_PARA = "An SSH session's partner shell is a connection of its own to the host. It does not survive a dropped connection the way an SSH Persistent session does. It opens in the config's remote folder only when it recognises the host's first shell prompt as that prompt appears: a prompt that ends in $, #, >, ~, or a % on its own or after a space. It types that folder line (cd and the folder) only before you type anything in the partner: the first key you type there (a letter, Enter, an arrow key or a paste), or a password you type there by hand, gives the line up for that connection, so it never lands in a command you are typing. The terminal's own automatic replies to the host do not count as typing. Otherwise it opens in your home folder. That happens on a Windows host; on a Mac host whose shell is zsh (the Mac's default), and possibly on another host whose shell is zsh, at least when the app runs on Windows: that prompt ends in a % after a space, but it arrives redrawn with empty lines after it, which the partner does not read as a prompt; on a host whose prompt ends in anything else (some prompt themes end in an arrow or another symbol, or draw on the right of the line), a zsh prompt whose % follows other text directly (such as box% or [user@box]~%) included; on a host whose sign-in banner, message of the day or shell startup draws a box with rounded corners; when the host is slow to show its first prompt (a slow link, or an extra sign-in step such as a verification code); when the first prompt, or the line just above it, names a sign-in word (password, passphrase, passcode, a one-time, verification or authenticator code, OTP, TOTP, token, PIN, 2FA or MFA), which also covers a shell prompt that contains one, such as a host named pin, and a notice just above the prompt that your password expires soon; when the app typed a saved password and the shell prompt that follows is only $, #, > or %, or a two-line prompt whose last line is only one of them. With a bare prompt like that after a saved password, the partner can take up to about 13 seconds to settle; typing in it meanwhile is fine, and nothing is typed for you. On a host whose first prompt is not a shell but ends in one of those marks and names none of those words, such as a jump-host menu ending in > or a code prompt worded differently, the partner can take that prompt for its shell and type its folder line into it; answer the prompt again, then type cd and the folder at the shell. With a saved password, a sign-in banner whose last line ends in one of those marks (a row of # signs, or a percentage written after a space, such as 45 %), with no line break before the password prompt, is taken for the shell prompt too: the partner does not type the saved password, and its folder line (cd and the folder) can arrive ahead of the password prompt; if the prompt then says the password was wrong, that line was taken as the password, which counts as one attempt. On a host that asks for a verification code or a key passphrase, or when you type the password by hand and take more than about 13 seconds, a partner command button pressed while that sign-in prompt is waiting types its command into the prompt. On a host whose sign-in banner, message of the day or shell startup draws a box with rounded corners, partner command buttons type nothing, and the note says the partner has not reported its shell prompt. Workaround: after a drop, show the partner on the machine (Partner, then the machine's name) and press Restart to open it again; where it opened in your home folder, type cd and the folder; where it did not type the saved password, type the password at the partner's prompt yourself, then type cd and the folder; sign in to the partner first, and press partner buttons only once its shell prompt shows; where partner buttons type nothing, type the command in the partner view."
     const paras = body('known-issues').split('\n')
     expect(paras.filter((p) => p.startsWith("An SSH session's partner shell is a connection of its own"))).toEqual([PARTNER_PARA])
     expect(PARTNER_PARA).toMatch(/^[\x20-\x7E]+$/)
@@ -2075,11 +2075,17 @@ describe('2.1.1: the stable entry and its known issues', () => {
   })
 
   it('has a Known issues entry with a workaround for each issue new in the stable text', () => {
-    const update = paraStarting('Check for Updates can say Up to date when a newer release is out.')
+    // The two update-check issues of 2.1.1 (Up to date after the move, and Up
+    // to date when GitHub cannot be reached) are fixed in 2.1.3-beta.36: a
+    // check reads the old name through GitHub's redirect, and a check that
+    // could not ask says Couldn't check. The entry, which Ask Conductor reads
+    // today, says what the app does now; the 2.1.1 rows above stay as history.
+    const update = paraStarting('Check for Updates says Up to date only when GitHub answered.')
     expect(update).toBeDefined()
-    expect(update).toContain('Workaround: restart the app once while online, then check again.')
-    expect(update).toContain('Check for Updates also says Up to date when it cannot reach GitHub at all')
-    expect(update).toContain('Workaround: restart the app and check again later, or see the newest release on the Releases page on GitHub.')
+    expect(update).toContain("it says Couldn't check, with the reason in a word or two.")
+    expect(update).toContain('Workaround: check again later, or press Releases beside it to see the newest release on the Releases page on GitHub.')
+    expect(update).not.toContain('restart the app once while online')
+    expect(update).not.toContain('also says Up to date when it cannot reach GitHub')
     const mac = paraStarting('A Mac on 2.1.0 is not offered 2.1.1 in the app')
     expect(mac).toBeDefined()
     expect(mac).toContain('On macOS 12, stay on 2.1.0.')
@@ -2221,8 +2227,9 @@ describe('the 2.1.3-beta.6 sweep', () => {
 
   it('the Machines section says which terminals start inside the helper and which never do', () => {
     const m = body('machines')
-    expect(m).toContain('a Terminal only tab on this computer and the partner terminal beside a session on this computer start inside the session helper')
-    expect(m).toContain('SSH sessions and their partner terminals, a terminal run as administrator')
+    // Command buttons v1 (ADR-040): This computer's partner of a session on another machine is a plain shell here, so it starts inside the helper too.
+    expect(m).toContain('a Terminal only tab on this computer, the partner terminal beside a session on this computer, and This computer\'s partner terminal beside a session on another machine start inside the session helper')
+    expect(m).toContain('SSH sessions and the partner terminal on their machine, a terminal run as administrator')
     expect(m).toContain("Where Windows keeps the session helper inside the app's own job")
   })
 
@@ -3784,7 +3791,8 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
       'and your Codex accounts are on the Accounts page. Test connection is now Check sign-in, in the Sign-in part of each Codex account\'s details there',
       "To stop confirming, add a Codex account with Add account on the Accounts page and choose Make default in its details' menu.",
       'its Accounts link opens the Accounts page, where Add account adds one.',
-      'or to add a Codex account with Add account on the Accounts page and choose it as the Analysis account.',
+      // 2.1.3-beta.36 (lane SVS): one Account for each assistant under Sentinel.
+      'or to add a Codex account with Add account on the Accounts page and choose it there.',
       'the Accounts page lists your Codex accounts and whether each is signed in',
       // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
       "On the Accounts page, such an account reads Can't check here (point at it for why), not Signed out.",
@@ -4371,5 +4379,63 @@ describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
     expect(body('known-issues')).toContain('for a machine, press Check on the Machines page so the app reads the new version; then press Restart.')
     expect(body('statusline')).toContain('its update is advertised only where its install step can run')
     expect(body('statusline')).toContain('the warning says newer than tested beside it')
+  })
+})
+
+// 2.1.3-beta.36 (lane SVS), Sentinel beside Services: the account each
+// assistant is checked on is its own, and a row whose check could not run
+// still names the findings it counts (the UX review of the shots, 12 Dec).
+describe('Sentinel: its account and its counts (2.1.3-beta.36)', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+
+  it('Ask Conductor\'s choice is Ask Conductor\'s alone: no surface says Sentinel follows it', () => {
+    expect(body('ask-conductor')).toContain('turning one of them off never changes what it is set to. While both are on')
+    const surfaces = [
+      ...APP_KNOWLEDGE_SECTIONS.map((x) => x.body),
+      ...TIPS_LIBRARY.flatMap((x) => Object.values(x.variants).map((v) => v.body)),
+      ...trainingSteps.map((x) => JSON.stringify(x)),
+    ].join('\n')
+    expect(surfaces).not.toMatch(/Sentinel's analysis follows/)
+    expect(surfaces).not.toMatch(/Sentinel follows (the same choice|it)/)
+  })
+
+  it('when a check could not run the findings still count: the row names them first, and says not checked alone only with none', () => {
+    const sentinel = body('sentinel')
+    expect(sentinel).toContain('When a check could not run, a finding that reaches your setup')
+    expect(sentinel).toContain('stays listed and counted, so the row names it first (N breaking or N warnings), its mark and the dot keep their colour, and its Checks say not checked where the time stands')
+    expect(sentinel).toContain('The row says not checked alone only when it has none of them.')
+    // The old reading, a not-checked row beside a red mark, is gone.
+    expect(sentinel).not.toContain('A row that says not checked can still carry a count and a mark')
+    expect(sentinel).toContain('and Setting unread when a Re-run found the app could not read whether the assistant is on')
+  })
+
+  it('the Sentinel tip names the title bar as well as Settings', () => {
+    const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.sentinel')!.variants.primary
+    expect(tip.focusHint).toBe('Title bar -- Sentinel; Settings > General -- under Sentinel')
+  })
+})
+
+// Command buttons v1 (2.1.3-beta.36, ADR-040): a session on another machine has a
+// second partner terminal, on This computer. What the knowledge and the Feature
+// Guide say about it is what the code does (a review of the first build found the
+// session helper text and a Restart sentence saying otherwise).
+describe('the second partner terminal (Command buttons v1)', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+  const guide = () => JSON.stringify(trainingSteps)
+
+  it('the session helper text: This computer\'s partner of an SSH tab starts inside it, the machine\'s partner does not', () => {
+    // main starts it as a plain shell here (no ssh block), so a plain-terminal spawn hands it to the helper.
+    const k = body('machines')
+    expect(k).toContain('and This computer\'s partner terminal beside a session on another machine start inside the session helper')
+    expect(k).toContain('SSH sessions and the partner terminal on their machine, a terminal run as administrator')
+    expect(k).not.toContain('SSH sessions and their partner terminals, a terminal run as administrator')
+    expect(guide()).toContain('SSH tabs and the partner terminal on their machine, a terminal run as administrator')
+    expect(guide()).toContain('or This computer\'s partner terminal of a session on another machine, keeps running if the app crashes on Windows')
+  })
+
+  it('no sentence promises a Restart of the partner in view: the Retry of the connection screen, and the session\'s Restart, are what exist', () => {
+    const k = body('sessions')
+    expect(k).not.toContain('Restart in the partner view restarts the partner in view')
+    expect(k).toContain('Retry on the connection screen over the machine\'s partner starts that partner again, and only it; Restart on the session ends both partners with it, and the ones you had open start again.')
   })
 })

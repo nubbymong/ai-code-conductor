@@ -47,6 +47,7 @@ pub mod tools;
 pub mod transport;
 #[cfg(unix)]
 mod umask;
+pub mod usage;
 pub mod wait;
 #[cfg(target_os = "linux")]
 pub mod wayland;

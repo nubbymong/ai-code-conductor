@@ -1,14 +1,18 @@
 /**
  * sentinel-store-autopen.test.ts
  *
- * Tests the applyUpdate pure transition in useSentinelStore (spec §6).
- * We call applyUpdate directly — no IPC needed.
- * useSettingsStore state is seeded via its hydrate() to avoid module mocking.
+ * 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4, canvas
+ * 2db7e0ab91292cecba6c3577): Sentinel never opens itself. Before, the store
+ * opened the panel once when an analysis completed with open findings (spec
+ * section 6, the "Auto-open findings panel" setting, on by default). Now a
+ * state push is the mirror only, at start-up and after every check, whatever
+ * a stored "Auto-open" says; the overlay opens on a press alone: the
+ * Sentinel part (setPanelOpen) or an assistant's mark (openAt, its row open).
+ * We call the store directly: no IPC needed.
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { SentinelStateSnapshot, SentinelFinding } from '../../src/shared/sentinel-types'
-
-// Keep a stable reference to the store across tests
+import { SENTINEL_PROVIDERS } from '../../src/shared/sentinel-types'
 import { useSentinelStore } from '../../src/renderer/stores/sentinelStore'
 import { useSettingsStore } from '../../src/renderer/stores/settingsStore'
 
@@ -23,99 +27,50 @@ function makeSnap(overrides: Partial<SentinelStateSnapshot> = {}): SentinelState
   }
 }
 
-function openFinding(id = 'f1'): SentinelFinding {
-  return {
-    id,
-    kind: 'info',
-    severity: 'info',
-    title: 'Test finding',
-    evidence: 'test',
-    status: 'open',
-    createdAt: Date.now(),
-  }
+function openFinding(id = 'f1', severity: SentinelFinding['severity'] = 'high'): SentinelFinding {
+  return { id, kind: 'compat', severity, title: 'Test finding', evidence: 'test', status: 'open', createdAt: 1 }
 }
 
 beforeEach(() => {
-  // Reset store to initial state
-  useSentinelStore.setState({
-    snap: null,
-    panelOpen: false,
-    autoOpenedForAnalysisAt: null,
-  })
-  // Ensure sentinelAutoOpen is true (default)
-  useSettingsStore.getState().hydrate({
-    ...useSettingsStore.getState().settings,
-    sentinelAutoOpen: true,
-  })
+  useSentinelStore.setState({ snap: null, panelOpen: false, focus: null })
 })
 
-describe('useSentinelStore.applyUpdate (spec §6)', () => {
-  it('analyzing → done with open findings: opens panel and stamps timestamp', () => {
-    const AT = 1_000_000
-    // Seed: analyzing = true
+describe('Sentinel never opens itself (2.1.3-beta.36)', () => {
+  it('an analysis that completes with open findings, breaking ones included, opens nothing', () => {
     useSentinelStore.setState({ snap: makeSnap({ analyzing: true }) })
-
-    // Transition: analysis complete, 1 open finding
-    const next = makeSnap({ analyzing: false, lastAnalysisAt: AT, findings: [openFinding()] })
+    const next = makeSnap({ analyzing: false, lastAnalysisAt: 1_000_000, findings: [openFinding('a'), openFinding('b', 'warn')] })
     useSentinelStore.getState().applyUpdate(next)
-
-    const state = useSentinelStore.getState()
-    expect(state.panelOpen).toBe(true)
-    expect(state.autoOpenedForAnalysisAt).toBe(AT)
-    expect(state.snap).toBe(next)
+    const s = useSentinelStore.getState()
+    expect(s.panelOpen).toBe(false)
+    expect(s.focus).toBeNull()
+    expect(s.snap).toBe(next)
   })
 
-  it('same lastAnalysisAt again: panel not re-opened', () => {
-    const AT = 1_000_000
-    // Already auto-opened for this AT
-    useSentinelStore.setState({
-      snap: makeSnap({ analyzing: true }),
-      panelOpen: false,
-      autoOpenedForAnalysisAt: AT,
-    })
-
-    const next = makeSnap({ analyzing: false, lastAnalysisAt: AT, findings: [openFinding()] })
-    useSentinelStore.getState().applyUpdate(next)
-
-    expect(useSentinelStore.getState().panelOpen).toBe(false)
+  it('the first push at start-up opens nothing, nor does a stored Auto-open that is on', () => {
+    // A value an older build saved: it is ignored.
+    useSettingsStore.getState().hydrate({ ...useSettingsStore.getState().settings, sentinelAutoOpen: true } as never)
+    for (const at of [null, 1, 2, 3]) {
+      useSentinelStore.getState().applyUpdate(makeSnap({ lastAnalysisAt: at, findings: [openFinding()] }))
+      expect(useSentinelStore.getState().panelOpen).toBe(false)
+    }
   })
 
-  it('sentinelAutoOpen false: panel never opens', () => {
-    useSettingsStore.getState().hydrate({
-      ...useSettingsStore.getState().settings,
-      sentinelAutoOpen: false,
-    })
-    useSentinelStore.setState({ snap: makeSnap({ analyzing: true }) })
-
-    const next = makeSnap({ analyzing: false, lastAnalysisAt: 999, findings: [openFinding()] })
-    useSentinelStore.getState().applyUpdate(next)
-
-    expect(useSentinelStore.getState().panelOpen).toBe(false)
-  })
-
-  it('analysis done but NO open findings: panel not opened', () => {
-    useSentinelStore.setState({ snap: makeSnap({ analyzing: true }) })
-
-    const dismissedFinding: SentinelFinding = { ...openFinding(), status: 'dismissed' }
-    const next = makeSnap({ analyzing: false, lastAnalysisAt: 500, findings: [dismissedFinding] })
-    useSentinelStore.getState().applyUpdate(next)
-
-    expect(useSentinelStore.getState().panelOpen).toBe(false)
-  })
-
-  it('was not analyzing (push-only update): panel not opened', () => {
-    useSentinelStore.setState({ snap: makeSnap({ analyzing: false }) })
-
-    const next = makeSnap({ analyzing: false, lastAnalysisAt: 700, findings: [openFinding()] })
-    useSentinelStore.getState().applyUpdate(next)
-
-    expect(useSentinelStore.getState().panelOpen).toBe(false)
-  })
-
-  it('setPanelOpen works independently of autoOpen', () => {
+  it('a press on the part opens and closes it; closing forgets the row asked for', () => {
     useSentinelStore.getState().setPanelOpen(true)
-    expect(useSentinelStore.getState().panelOpen).toBe(true)
+    expect(useSentinelStore.getState()).toMatchObject({ panelOpen: true, focus: null })
+    useSentinelStore.getState().openAt(SENTINEL_PROVIDERS[0])
+    expect(useSentinelStore.getState().focus).toMatchObject({ harness: SENTINEL_PROVIDERS[0] })
     useSentinelStore.getState().setPanelOpen(false)
-    expect(useSentinelStore.getState().panelOpen).toBe(false)
+    expect(useSentinelStore.getState()).toMatchObject({ panelOpen: false, focus: null })
+  })
+
+  it("a press on an assistant's mark opens it at that assistant's row, and each press asks again", () => {
+    const h = SENTINEL_PROVIDERS[0]
+    useSentinelStore.getState().openAt(h)
+    const first = useSentinelStore.getState().focus
+    expect(useSentinelStore.getState().panelOpen).toBe(true)
+    expect(first?.harness).toBe(h)
+    useSentinelStore.getState().openAt(h)
+    expect(useSentinelStore.getState().focus?.seq).toBe((first?.seq ?? 0) + 1)
   })
 })

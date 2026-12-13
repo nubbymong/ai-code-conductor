@@ -13,6 +13,8 @@
  *   main reports the shell ('shell-only', pushed or caught up) -> typed
  *   the connection could not be made ('failed') -> nothing, and says so
  *   a Restart (new session record) -> not at its shell again until main says so
+ *   a Restart or Retry of the machine's partner alone (its own count, not the
+ *   record's createdAt) -> the same: a new connection, whatever the old one reached
  *   a partner on this PC -> typed as before (open, then the line 100 ms later)
  *
  * Main's idle fallback also reports
@@ -35,9 +37,10 @@
  * assistant CLI run there, a lazygit or btop border, a pnpm update box) moves its
  * flow from 'shell-only' to 'claude-running' for good, and the bar used to
  * refuse every press after that until a Restart, with the 'connecting' note.
- * The bar now latches "reached its shell" once per connection (a Restart or
- * Retry is a new connection), and keeps it when it is remounted on a tab
- * switch. Pinned:
+ * The bar now latches "reached its shell" once per connection (a Restart of
+ * the session moves the record's createdAt, a Restart or Retry of the
+ * machine's partner alone moves that partner's own count; either is a new
+ * connection), and keeps it when it is remounted on a tab switch. Pinned:
  *
  *   'shell-only' then 'claude-running' -> typed, no note
  *   the same after the bar is remounted (caught up as 'claude-running') -> typed
@@ -449,6 +452,65 @@ describe('a partner through the session helper on its machine', () => {
     pastTheDelay()
     expect(ptyWrite).not.toHaveBeenCalled()
     expect(noteText()).toBe(NOTHING_NOTE)
+  })
+})
+
+// Command buttons v1, PR 1 (review, fix round 2): a Restart or a Retry of the
+// session's machine's partner moves its own count (partnerGeneration), not the
+// session record's createdAt (b2521ee19: a partner restarts alone). The bar's
+// connection key is both, so that count is a new connection to the bar too.
+describe("a restart of the machine's partner alone (its own count moves, createdAt does not)", () => {
+  it('after it reached its shell, the new connection is not typed into until main says so', async () => {
+    render(true)
+    await settle()
+    push('shell-only')
+    press()
+    expect(partnerWrites()).toHaveLength(1)
+    // The Restart: the same session record, the partner's own count one up.
+    // Main does not announce 'connecting' for the new connection.
+    SESSION = { ...SESSION, partnerGeneration: 1 }
+    render(true)
+    await settle()
+    press()
+    pastTheDelay()
+    expect(partnerWrites()).toHaveLength(1)
+    expect(noteText()).toBe('Not typed: partner connecting')
+    expect(noteHint()).toBe('sign in, retry')
+    push('shell-only')
+    press()
+    expect(partnerWrites()).toHaveLength(2)
+  })
+
+  it('after a failed connection, a Retry reads as connecting, not as the old failure', async () => {
+    render(true)
+    await settle()
+    push('failed', 'connection')
+    press()
+    expect(noteText()).toBe('Not typed: partner not connected')
+    // Retry on the connection screen: main has pushed nothing for the new one
+    // yet, and the screen shows 'Connecting...'; the bar says the same.
+    SESSION = { ...SESSION, partnerGeneration: 1 }
+    render(true)
+    await settle()
+    press()
+    pastTheDelay()
+    expect(ptyWrite).not.toHaveBeenCalled()
+    expect(noteText()).toBe('Not typed: partner connecting')
+    expect(noteHint()).toBe('sign in, retry')
+  })
+
+  it("this computer's partner restarting (its own count) is not a new connection of the machine's partner", async () => {
+    render(true)
+    await settle()
+    push('shell-only')
+    press()
+    expect(partnerWrites()).toHaveLength(1)
+    SESSION = { ...SESSION, herePartnerGeneration: 1 }
+    render(true)
+    await settle()
+    press()
+    expect(partnerWrites()).toHaveLength(2)
+    expect(noteText()).toBe('')
   })
 })
 

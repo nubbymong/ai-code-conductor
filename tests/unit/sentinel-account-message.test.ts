@@ -301,10 +301,20 @@ describe('which account the analysis ran on, and why', () => {
     expect(claudeAnalysisAccountLabel({ chosen: 'profile-c', used: 'profile-c', profiles })).toBe('profile-c, the account chosen in Settings')
   })
 
-  it('Codex: the chosen account, the review account, and a fallback from a choice that stands', () => {
+  // 2.1.3-beta.36 (lane SVS): a chosen account that cannot start is said,
+  // never swapped for another, so there is no fallback label any more; a
+  // run on the account Auto picked says so.
+  it('Codex: the chosen account, the one Auto picked, and the review account', () => {
     expect(codexAnalysisAccountLabel('Work', 'chosen')).toBe('Work, the account chosen in Settings')
+    expect(codexAnalysisAccountLabel('Work', 'auto')).toBe('Work, picked by Auto')
     expect(codexAnalysisAccountLabel('Work', 'default')).toBe('Work, the Codex review account')
-    expect(codexAnalysisAccountLabel('Work', 'fell-back')).toBe('Work; auto-picked, your chosen analysis account could not be used')
+  })
+
+  it('Claude Code: a run on the account Auto picked says so; with a choice that stands, the choice rules', () => {
+    expect(claudeAnalysisAccountLabel({ chosen: null, used: 'profile-b', profiles, auto: 'profile-b' })).toBe('ACCOUNT-B, picked by Auto')
+    // Auto's pick could not be used (its folder gone): the run's own reason, as before.
+    expect(claudeAnalysisAccountLabel({ chosen: null, used: 'profile-a', profiles, auto: 'profile-b' })).not.toContain('picked by Auto')
+    expect(claudeAnalysisAccountLabel({ chosen: 'profile-b', used: 'profile-b', profiles, auto: 'profile-b' })).toBe('ACCOUNT-B, the account chosen in Settings')
   })
 })
 

@@ -81,6 +81,10 @@ const BETA = offer('v2.1.3-beta.23')
 const OLDER_BETA = offer('v2.1.3-beta.22')
 const STABLE = offer('v2.1.4')
 
+/** What update:check answers (shared/update-check, 2.1.3-beta.36). */
+const AVAILABLE = { state: 'available' }
+const NONE = { state: 'none' }
+
 const call = (channel: string): Promise<unknown> => Promise.resolve(handlers.get(channel)!())
 const check = (): Promise<unknown> => call('update:check')
 const offeredVersion = (): Promise<unknown> => call('update:getVersion')
@@ -98,7 +102,7 @@ async function question(n: number): Promise<(typeof gh.questions)[number]> {
 async function anOfferIsShowing(): Promise<void> {
   const shown = check()
   ;(await question(1)).answer(BETA)
-  expect(await shown).toBe(true)
+  expect(await shown).toEqual(AVAILABLE)
   expect(await offeredVersion()).toBe('2.1.3-beta.23')
 }
 
@@ -119,7 +123,7 @@ describe('a check that finds nothing clears the offer (aicc_planning#461)', () =
     await anOfferIsShowing()
     const onStable = check()
     ;(await question(2)).answer(null)
-    expect(await onStable).toBe(false)
+    expect(await onStable).toEqual(NONE)
     expect(await offeredVersion()).toBeNull()
   })
 })
@@ -131,12 +135,12 @@ describe('checks that answer out of order keep the newer answer (aicc_planning#4
     const onStable = check()
     const askedOnStable = await question(2)
     askedOnStable.answer(null)
-    expect(await onStable).toBe(false)
+    expect(await onStable).toEqual(NONE)
     askedOnBeta.answer(BETA)
     const lateAnswer = await onBeta
     expect(await offeredVersion()).toBeNull()
     // Its caller is told what the newer check found, not of an offer that is gone.
-    expect(lateAnswer).toBe(false)
+    expect(lateAnswer).toEqual(NONE)
   })
 
   it('a late beta answer does not replace the stable release the newer check found', async () => {
@@ -145,7 +149,7 @@ describe('checks that answer out of order keep the newer answer (aicc_planning#4
     const onStable = check()
     const askedOnStable = await question(2)
     askedOnStable.answer(STABLE)
-    expect(await onStable).toBe(true)
+    expect(await onStable).toEqual(AVAILABLE)
     askedOnBeta.answer(BETA)
     await onBeta
     expect(await offeredVersion()).toBe('2.1.4')
@@ -157,9 +161,9 @@ describe('checks that answer out of order keep the newer answer (aicc_planning#4
     const second = check()
     const askedSecond = await question(2)
     askedSecond.answer(STABLE)
-    expect(await second).toBe(true)
+    expect(await second).toEqual(AVAILABLE)
     askedFirst.fail(new Error('GitHub could not be reached'))
-    expect(await first).toBe(true)
+    expect(await first).toEqual(AVAILABLE)
     expect(await offeredVersion()).toBe('2.1.4')
   })
 
@@ -170,9 +174,31 @@ describe('checks that answer out of order keep the newer answer (aicc_planning#4
     const askedSecond = await question(2)
     askedFirst.answer(OLDER_BETA)
     askedSecond.answer(BETA)
-    expect(await first).toBe(true)
-    expect(await second).toBe(true)
+    expect(await first).toEqual(AVAILABLE)
+    expect(await second).toEqual(AVAILABLE)
     expect(await offeredVersion()).toBe('2.1.3-beta.23')
+  })
+})
+
+describe('a check that could not ask GitHub is never Up to date (2.1.3-beta.36)', () => {
+  it('answers failed with the reason the updater gave, and the offer shown stays as it was', async () => {
+    await anOfferIsShowing()
+    const failed = check()
+    ;(await question(2)).fail(Object.assign(new Error('The update check could not ask GitHub (rate-limited)'), { name: 'UpdateCheckFailedError', reason: 'rate-limited' }))
+    expect(await failed).toEqual({ state: 'failed', reason: 'rate-limited' })
+    expect(await offeredVersion()).toBe('2.1.3-beta.23')
+  })
+
+  it('a check that throws anything else answers failed, reason error', async () => {
+    const failed = check()
+    ;(await question(1)).fail(new Error('something unexpected'))
+    expect(await failed).toEqual({ state: 'failed', reason: 'error' })
+  })
+
+  it('a reason outside the known set is read as error, so nothing from an error reaches the screen', async () => {
+    const failed = check()
+    ;(await question(1)).fail(Object.assign(new Error('x'), { reason: '<b>not a reason</b>' }))
+    expect(await failed).toEqual({ state: 'failed', reason: 'error' })
   })
 })
 
@@ -204,7 +230,7 @@ describe('the install path installs only what its own re-check found (aicc_plann
   it('a re-check that finds a release downloads that release, not the earlier offer', async () => {
     const shown = check()
     ;(await question(1)).answer(OLDER_BETA)
-    expect(await shown).toBe(true)
+    expect(await shown).toEqual(AVAILABLE)
     const outcome = install()
     ;(await question(2)).answer(BETA)
     await outcome
@@ -218,7 +244,7 @@ describe('the install path installs only what its own re-check found (aicc_plann
     const askedOnStable = await question(2)
     askedForInstall.answer(BETA)
     askedOnStable.answer(null)
-    expect(await onStable).toBe(false)
+    expect(await onStable).toEqual(NONE)
     const result = await outcome
     expect(gh.downloads).toEqual([])
     expect(result).toMatch(/Installer not found/)

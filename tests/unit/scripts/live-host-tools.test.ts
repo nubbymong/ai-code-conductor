@@ -98,7 +98,7 @@ describe('windowsTools: PowerShell texts that call .NET only, and their readers'
   const bodies = [
     t.hostFacts, t.sha256(['C:\\a.txt']), t.size(['C:\\a.txt']), t.ownerAndAccess(['C:\\a']), t.process(4), t.commandLine(4),
     // Lane L7 part 2b's tools, and its fix round's.
-    t.exists(['C:\\a']), t.text(['C:\\a.txt']), t.processesWith('aicc-e2e'), t.processesNamed('PING'), t.killTree(4),
+    t.exists(['C:\\a']), t.text(['C:\\a.txt']), t.processesWith('aicc-e2e'), t.processesNamed('PING'), t.killTree([{ pid: 4, parent: 1, created: '20261212100000.000000+000', name: 'a.exe' }]),
     t.tree(4), t.controlWith('aicc-e2e'), t.runWith('C:\\a.exe', ['-c', 'x'], '{}', 1000), t.exchange('C:\\a.exe', ['relay'], '{}', '"id":1', 1000),
     // Step L7.5.2's Windows host actions (each one body text).
     ...(() => {
@@ -159,9 +159,10 @@ describe('windowsTools: PowerShell texts that call .NET only, and their readers'
     expect(t.readProcessesWith(`AICC-PWITH ${hex('4242')} ${hex('aicc-helper.exe')}\nAICC-PWITH ${hex('7')} ${hex('cmd.exe')}\n`)).toEqual([{ pid: 4242, name: 'aicc-helper.exe' }, { pid: 7, name: 'cmd.exe' }])
     expect(t.readProcessesWith('')).toEqual([])
     expect(t.readProcessesNamed(`AICC-PNAMED ${hex('11')}\r\nAICC-PNAMED ${hex('12')}\r\n`)).toEqual([11, 12])
-    expect(t.readKillTree(`AICC-KILLED ${hex('5')}\nAICC-KILLED ${hex('6')}\nAICC-LEFT ${hex('6')}\n`)).toEqual({ killed: [5, 6], left: [6] })
-    expect(t.readKillTree('')).toEqual({ killed: [], left: [] })
-    expect(t.readTree(`AICC-TREE ${hex('5')} ${hex('1')} ${hex('aicc-helper.exe')}\nAICC-TREE ${hex('9')} ${hex('5')} ${hex('claude.exe')}\n`)).toEqual([{ pid: 5, parent: 1, name: 'aicc-helper.exe' }, { pid: 9, parent: 5, name: 'claude.exe' }])
+    expect(t.readKillTree(`AICC-KILLED ${hex('5')}\nAICC-KILLED ${hex('6')}\nAICC-LEFT ${hex('6')}\n`)).toEqual({ killed: [5, 6], left: [6], skipped: [] })
+    expect(t.readKillTree('')).toEqual({ killed: [], left: [], skipped: [] })
+    expect(t.readKillTree(`AICC-KILLED ${hex('5')}\nAICC-SKIPPED ${hex('6')} ${hex('id reused: made 20261212100009.000000+000')}\n`).skipped).toEqual([{ pid: 6, why: 'id reused: made 20261212100009.000000+000' }])
+    expect(t.readTree(`AICC-PROW ${hex('5')} ${hex('1')} ${hex('20261212100000.000000+000')} ${hex('aicc-helper.exe')}\nAICC-PROW ${hex('9')} ${hex('5')} ${hex('20261212100001.000000+000')} ${hex('claude.exe')}\nAICC-PROW ${hex('1')} ${hex('0')} - ${hex('sshd-session.exe')}\n`, 5)).toEqual([{ pid: 5, parent: 1, created: '20261212100000.000000+000', name: 'aicc-helper.exe' }, { pid: 9, parent: 5, created: '20261212100001.000000+000', name: 'claude.exe' }])
     expect(t.readControl(`AICC-CONTROL ${hex('77')}\nAICC-PWITH ${hex('77')} ${hex('cmd.exe')}\n`)).toBe(77)
     expect(t.readControl('')).toBeNull()
     expect(t.readRunWith(`AICC-RUN code ${hex('0')}\nAICC-RUN out -\nAICC-RUN err ${hex('w\u00e9')}\n`)).toEqual({ code: 0, out: '', err: 'w\u00e9' })

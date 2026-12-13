@@ -809,10 +809,10 @@ fn a_hook_run_against_a_holder_that_never_answers_ends_by_its_deadline() {
     assert_eq!(hello::parse_ack(&ack), Some((1, ["core", "local", "hooks", "inbox"].iter().map(|c| c.to_string()).collect::<Vec<String>>())), "{}", ack.to_json());
 
     // A holder from before the inbox (2.1.3-beta.8 to beta.30): no `inbox`
-    // in its hello (nor `health`, which came after it), and the ack is the
-    // three.
+    // in its hello (nor `health` or `usage`, which came after it), and the
+    // ack is the three.
     let sid = "hooks-mute-0003";
-    let before: Vec<&str> = HOLDER_CAPS.iter().copied().filter(|c| *c != "inbox" && *c != "health").collect();
+    let before: Vec<&str> = HOLDER_CAPS.iter().copied().filter(|c| *c != "inbox" && *c != "health" && *c != "usage").collect();
     let read = stand_in(&store_dir, sid, Some(&before[..]));
     let ran = hook_to(&store_dir, sid, input.as_bytes());
     assert!(ran.quiet() && ran.took < HOOK_BOUND, "{}", ran.say());
@@ -1233,7 +1233,8 @@ fn a_hook_run_turned_away_at_the_door_tries_again_and_its_event_is_taken() {
 
 /// The session's inbox (2.1.3-beta.31, plan steps L13.2 and L13.3): a launch
 /// asks for it with `true` alone. The holder offers `inbox` last (from
-/// helper 0.3.0 just before `health`, the holder's own report); to a
+/// helper 0.3.0 just before `health`, the holder's own report, and from
+/// helper 0.4.0 `usage` after that); to a
 /// connection that did not ack it (an app from before), each of its frames
 /// is a type the connection does not allow: `unknown-type`, and the
 /// connection closes.
@@ -1246,7 +1247,7 @@ fn a_launch_asks_for_the_inbox_and_a_connection_that_did_not_ack_it_sends_none_o
     let held = Held(hold(&store_dir, sid));
     let mut app = App::connect(&held.0, &ACK_CAPS);
     let caps: Vec<&str> = app.client.hello.caps.iter().map(String::as_str).collect();
-    assert_eq!(caps[caps.len().saturating_sub(2)..].to_vec(), vec!["inbox", "health"], "{caps:?}");
+    assert_eq!(caps[caps.len().saturating_sub(3)..].to_vec(), vec!["inbox", "health", "usage"], "{caps:?}");
     for bad in [Value::uint(1), Value::Bool(false), Value::str("true"), Value::Null] {
         let refused = launch_answer(&mut app, &work, vec![("inbox", bad.clone())]);
         assert_eq!((t_of(&refused), refused.get("code").and_then(Value::as_str)), ("error", Some("bad-field")), "inbox {}: {}", bad.to_json(), refused.to_json());

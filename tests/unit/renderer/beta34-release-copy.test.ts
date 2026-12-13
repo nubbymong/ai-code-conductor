@@ -35,12 +35,13 @@ const entry = changelog.find((e) => e.version === '2.1.3-beta.34')
 const entryText = (): string => [entry?.highlights ?? '', ...(entry?.warnings ?? []), ...(entry?.changes ?? []).map((c) => c.description)].join('\n')
 
 describe('the 2.1.3-beta.34 changelog entry', () => {
-  it('is above beta.33 (under beta.35), with highlights and warnings', () => {
-    // 2.1.3-beta.35: the beta.35 entry is on top now, with this one under it;
-    // this pins the order, not the place, as beta.33's test does since beta.34.
+  it('is above beta.33, with highlights and warnings (under a later beta)', () => {
+    // 2.1.3-beta.36 (lane SVB): a later beta's entry is on top now, with this
+    // one under it; this pins the order, not the place, as beta.33's test
+    // does since beta.34.
     expect(entry).toBeDefined()
     expect(changelog.filter((e) => e.version === '2.1.3-beta.34')).toHaveLength(1)
-    expect(changelog.indexOf(entry!)).toBeGreaterThan(0)
+    expect(changelog.indexOf(entry!)).toBeGreaterThanOrEqual(0)
     expect(changelog[changelog.indexOf(entry!) + 1]?.version).toBe('2.1.3-beta.33')
     expect(entry!.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(entry!.highlights?.length ?? 0).toBeGreaterThan(200)

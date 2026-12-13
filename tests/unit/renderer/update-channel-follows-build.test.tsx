@@ -23,7 +23,7 @@ import { act } from 'react'
 
 vi.mock('../../../src/renderer/components/ThemeToggle', () => ({ default: () => React.createElement('div') }))
 vi.mock('../../../src/renderer/components/ConductorHealthPill', () => ({ default: () => React.createElement('div') }))
-vi.mock('../../../src/renderer/components/sentinel/SentinelDot', () => ({ default: () => React.createElement('div') }))
+vi.mock('../../../src/renderer/components/sentinel/SentinelDot', () => ({ default: () => React.createElement('div'), useSentinelInUse: () => [] }))
 
 const configSave = vi.fn(() => Promise.resolve(true))
 const updateCheck = vi.fn(() => Promise.resolve(false))

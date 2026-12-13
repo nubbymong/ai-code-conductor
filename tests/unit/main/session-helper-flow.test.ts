@@ -120,8 +120,8 @@ function rig(o: {
   provider?: ProviderId
   /** A tab's terminal: its tab is told when its holder is gone at an attach again (aicc_planning#473). */
   restartsWhenLost?: boolean
-  /** A partner terminal's (its label ends in -partner): 2.1.3-beta.34, it never waits for a Reconnect. */
-  partner?: boolean
+  /** A partner terminal's (its label ends in -partner, or -partner-here for this computer's partner of a session on another machine): 2.1.3-beta.34, it never waits for a Reconnect. */
+  partner?: boolean | 'here'
   /** The app's process id for a launch's or an attach's `appPid` (aicc_planning#473). */
   appPid?: HelperPtyDriver['appPid']
   before?: (h: FakeHolder) => void
@@ -170,7 +170,7 @@ function rig(o: {
   }
   const p = new HelperPty({
     sid: h.sid,
-    label: o.partner ? `${app}-partner` : app,
+    label: o.partner === 'here' ? `${app}-partner-here` : o.partner ? `${app}-partner` : app,
     spec: { argv: ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'], cwd: 'C:\\Users\\someone', env: { Path: 'C:\\Windows' }, cols: o.cols ?? 80, rows: o.rows ?? 24, ...o.spec },
     ...(o.adopt ? { adopt: h.record() } : {}),
     ...(o.redraw ? { redraw: o.redraw } : {}),
@@ -427,13 +427,15 @@ describe('a stalled app process: the holder dropped the connection after 60 s wi
     expect(told).toEqual([])
   })
 
-  it('a partner terminal whose connection dropped four times in a minute (an app stalling in short bursts) is told too, once before its exit, and its holder is ended (a tab\'s own terminal waits for its Reconnect instead: 2.1.3-beta.34, below)', async () => {
+  // Command buttons v1 (ADR-040): the same for the second partner terminal, this
+  // computer's of a session on another machine (its label ends -partner-here).
+  for (const place of [true, 'here'] as const) it(`a partner terminal (${place === 'here' ? 'this computer\'s' : 'the session\'s'}) whose connection dropped four times in a minute (an app stalling in short bursts) is told too, once before its exit, and its holder is ended (a tab\'s own terminal waits for its Reconnect instead: 2.1.3-beta.34, below)`, async () => {
     const told: Array<{ id: string; exitsSoFar: number }> = []
     const said: string[] = []
     setHeldLinkNotice((id, link) => { said.push(`${id} ${link}`) })
     let flapping: Rig | null = null
     setHeldTerminalLostNotice((id) => { told.push({ id, exitsSoFar: flapping?.exits.length ?? -1 }) })
-    flapping = rig({ restartsWhenLost: true, partner: true })
+    flapping = rig({ restartsWhenLost: true, partner: place })
     const r = flapping
     await attached(r)
     for (let i = 0; i < 3; i++) {
@@ -447,7 +449,7 @@ describe('a stalled app process: the holder dropped the connection after 60 s wi
     await until(() => r.exits.length === 1, 'the exit after the fourth drop')
     await r.p.ended
     expect(r.exits).toEqual([LOST_EXIT_CODE])
-    expect(r.p.label.endsWith('-partner')).toBe(true)
+    expect(r.p.label.endsWith(place === 'here' ? '-partner-here' : '-partner')).toBe(true)
     expect(told).toEqual([{ id: r.p.label, exitsSoFar: 0 }])
     expect(r.h.ended).toBe(true)
     expect(r.logs.some((l) => /attached again 3 times within a minute/.test(l))).toBe(true)

@@ -97,7 +97,7 @@ import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
 import { getSessionMeta } from '../session-registry'
-import { currentRun, isLive, launchProviderOf, pendingStart, restartPending, setLaunchProvider } from './session-directory'
+import { awaitedEndOf, currentRun, isLive, launchProviderOf, pendingStart, processEndOf, restartPending, runFolders, setLaunchProvider, takeKey } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -163,11 +163,11 @@ export interface LaunchBindingPorts {
 
 /** What the ledger asks of a store: whether it holds a key. A map, a set and a weak map all answer, and none can be written through this. */
 type Held = Pick<ReadonlySet<unknown>, 'has'>
-/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 17 and no other (a misspelt or a missing one does not compile). */
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 14 and no other (a misspelt or a missing one does not compile). */
 export interface LedgerStores {
   sshNonceBySession: Held; sshEntryNonceBySession: Held; sshFlows: Held; shellOnlyProfileHolds: Held
-  windowClosersOnExit: Held; codexHooksHeard: Held; codexResumedById: Held; codexRefusedHookLogged: Held
-  agentRunFolders: Pick<ReadonlyMap<unknown, { sessionId: string }>, 'values'>; uncertainCodexConversations: Held; endingCodexRuns: Held; lastResumeTarget: Held
+  codexHooksHeard: Held; codexResumedById: Held; codexRefusedHookLogged: Held
+  uncertainCodexConversations: Held; lastResumeTarget: Held
   sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held
 }
 
@@ -243,7 +243,7 @@ export function mintCodexHooks(sessionId: string, provider: SessionProvider): Co
   const gwStatus = gw?.status()
   if (gw && gwStatus?.listening && gwStatus.port && provider.prepareSessionHooks) {
     try {
-      const secret = gw.registerSession(sessionId)
+      const secret = takeKey(sessionId, 'gatewayToken', () => gw.registerSession(sessionId), () => releaseRunToken(sessionId))
       tokenMinted = true
       noteGatewayToken(sessionId, true)
       // Round 1 (A5): in the app's own data folder; round 4 (P1): in the
@@ -495,7 +495,12 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
     noteLaunchProvider(b.sessionId, b.launch.id)
     recordHeldToolSession(b.sessionId, b.launch.id)
     ports().noteAgentRunFolder(proc, b.sessionId, launchCwd)
-    profileId = lifecycle.takeOver(b, proc, kept, launchCwd, lifecycleCore())
+    // S2.6 H1: what its launch left, kept for the update, is this run's from the take-over on: the session's gateway
+    // token (its lifecycle may write a new one) and the three files (the settings, the tool config and the status
+    // address, each carrying a token; its lifecycle may write the address again). Each a key, claimed here, before the
+    // take-over acquires anything, with the release that asks its door first (one function each, above), so a Restart
+    // of the tab as another kind lets go of them when this run's process is gone.
+    profileId = takeKey(b.sessionId, 'gatewayToken', () => takeKey(b.sessionId, 'launchFiles', () => lifecycle.takeOver(b, proc, kept, launchCwd, lifecycleCore()), () => releaseRunFiles(b.sessionId)), () => releaseRunToken(b.sessionId))
   } catch (err) {
     // As a launch that failed after its process started: its CLI is ended
     // (the holder's end), what was bound goes, and the throw goes on to the
@@ -633,10 +638,25 @@ export function holdsCodexGatewayToken(sessionId: string): boolean {
  *  its start set aside and did not use go back to the store with them
  *  (planning #579 review round 3: here and at a failed launch, not at a kept
  *  session's cleanup). */
-export function unbindLaunchFiles(sessionId: string): void {
-  const { dropGatewayToken } = ports()
-  // (P3.10 round 1, B1: with the record that a Codex launch minted it.)
-  dropGatewayToken(sessionId)
+export function unbindLaunchFiles(sessionId: string, heldByNewer: (key: 'gatewayToken' | 'launchFiles') => boolean = () => false): void {
+  // (P3.10 round 1, B1: with the record that a Codex launch minted it.) S2.6 H1: each part left when a newer run of
+  // the tab holds its key (the session's end of an older run). The files are the release a run's claim of them gives
+  // (one function, below); the token is the port that release lets go through, with no door here, as before.
+  if (!heldByNewer('gatewayToken')) ports().dropGatewayToken(sessionId)
+  if (!heldByNewer('launchFiles')) releaseRunFiles(sessionId)
+}
+
+/** S2.6 H1: a run's gateway token, let go of when its process is gone, its session goes on and the key is still its
+ *  own (process-gone.ts letGoOfRunKeys). The door first, unchanged: a token a served session holds is not a run's. */
+export function releaseRunToken(sessionId: string): void {
+  if (unseenServed.has(sessionId) || servedTokens.has(sessionId)) return
+  ports().dropGatewayToken(sessionId)
+}
+
+/** The three per-session files (and the token files its start set aside and did not use): the session's end's
+ *  (unbindLaunchFiles), and S2.6 H1 the release a run's claim of them gives. The door first, unchanged: files kept for
+ *  an update stay. */
+export function releaseRunFiles(sessionId: string): void {
   if (launchKeptForUpdate(sessionId)) return
   forgetSessionTokenFiles(sessionId)
   removeLocalSessionSettings(sessionId)
@@ -697,7 +717,11 @@ export function lifecycleCore(): LifecycleCore {
  * (restartKills) and the live mark (livePtySessions). Three more are the
  * current run's input since S2.4, read the same way: its launch line's hold
  * (launchPendingSessions), the writes held behind it (pendingWrites) and its
- * last submitted write (recentWrites). The ledger names no
+ * last submitted write (recentWrites). Three more since S2.5.2 are what waits
+ * on a process's end, read from its end record and the tab's record: the run's
+ * folder (agentRunFolders), the window closer of a killed run
+ * (windowClosersOnExit, by the process) and the killed run's end a carry
+ * waits for (endingRuns: the record's awaitedEnd). The ledger names no
  * provider, so a store of the second provider's launch is answered under its
  * name with that provider's word dropped (SESSION_STORE_NAMES gives the real
  * one). A store keyed by a process, a lease or a conversation is answered over
@@ -706,18 +730,18 @@ export function lifecycleCore(): LifecycleCore {
  * so itself; nothing here reads "not held" by default.
  */
 export const SESSION_STORE_NAMES = {
-  ptySessions: 'session-directory run', refreshWaitSpawns: 'session-directory starting', restartKills: 'session-directory restartMark', agentRunFolders: 'agentRunFolders',
+  ptySessions: 'session-directory run', refreshWaitSpawns: 'session-directory starting', restartKills: 'session-directory restartMark', agentRunFolders: 'session-directory end.folder',
   launchPendingSessions: 'session-directory run.input.launchPending', pendingWrites: 'session-directory run.input.pending', recentWrites: 'session-directory run.input.lastSubmit',
   sshNonceBySession: 'sshNonceBySession', sshEntryNonceBySession: 'sshEntryNonceBySession', sshFlows: 'sshFlows', sshOscBuffers: 'sshOscBuffers',
   sshTargetBySession: 'sshTargetBySession', sshSetupTargetBySession: 'sshSetupTargetBySession', endDispatchedBySession: 'endDispatchedBySession',
   sshTmuxWrappedBySession: 'sshTmuxWrappedBySession',
   launchLeases: 'codexLaunchLeases', takenLeases: 'takenCodexLeases', telemetrySources: 'codexTelemetrySources', hookFiles: 'codexHookFiles',
   hookedLaunches: 'codexHookedLaunches', hooksHeard: 'codexHooksHeard', gatewayTokens: 'codexGatewayTokens', resumedById: 'codexResumedById',
-  refusedHookLogged: 'codexRefusedHookLogged', lastHookRollout: 'lastCodexHookRollout', askSessions: 'codexAskSessions', endingRuns: 'endingCodexRuns',
+  refusedHookLogged: 'codexRefusedHookLogged', lastHookRollout: 'lastCodexHookRollout', askSessions: 'codexAskSessions', endingRuns: 'session-directory awaitedEnd',
   folderSpellings: 'codexFolders', keptConversations: 'keptCodexConversations', contextRollouts: 'codexContextRollouts',
   uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'lastResumeTarget', indexedRuns: 'indexedRuns',
   notIndexedSessions: 'notIndexedSessions', claudeTranscripts: 'claudeTranscripts', claudeFolders: 'claudeFolders',
-  windowClosersOnExit: 'windowClosersOnExit', shellOnlyProfileHolds: 'shellOnlyProfileHolds',
+  windowClosersOnExit: 'session-directory end.closer', shellOnlyProfileHolds: 'shellOnlyProfileHolds',
   livePtySessions: 'session-directory live', sessionMeta: 'session-registry registry',
 } as const
 export type SessionStoreFact = keyof typeof SESSION_STORE_NAMES
@@ -728,10 +752,12 @@ export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly 
     keyed && keyed.length > 0 && typeof (store as { has?: unknown } | undefined)?.has === 'function' ? keyed.some((k) => (store as { has(k: unknown): boolean }).has(k)) : null
   const facts = {} as Record<SessionStoreFact, boolean | null>
   for (const [fact, name] of Object.entries(SESSION_STORE_NAMES) as Array<[SessionStoreFact, string]>) facts[fact] = over([sessionId], stores[name])
-  const runFolders = ledgerStores.agentRunFolders
-  facts.agentRunFolders = typeof runFolders?.values === 'function' ? [...runFolders.values()].some((r) => r?.sessionId === sessionId) : null
+  // S2.5.2: the run's folder, the window closer and the ending run are fields of the processes' end records and of the
+  // tab's record in the session directory (a process's record also before, or without, its adoption).
+  facts.agentRunFolders = runFolders().some((end) => end.sessionId === sessionId)
   facts.takenLeases = over(keys.leases, stores.takenCodexLeases)
-  facts.windowClosersOnExit = over(keys.runs, stores.windowClosersOnExit)
+  facts.windowClosersOnExit = keys.runs && keys.runs.length > 0 ? keys.runs.some((proc) => (processEndOf(proc)?.closer ?? null) !== null) : null
+  facts.endingRuns = awaitedEndOf(sessionId) !== null
   facts.uncertainConversations = over(keys.conversations?.map((c) => c.toLowerCase()), stores.uncertainCodexConversations)
   facts.ptySessions = currentRun(sessionId) !== null
   const input = currentRun(sessionId)?.input

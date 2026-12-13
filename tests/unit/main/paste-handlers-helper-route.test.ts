@@ -127,6 +127,22 @@ describe('the paste channel registers the helper tab\'s route', () => {
     }
   })
 
+  // Command buttons v1 (ADR-040): a session on another machine has two partner
+  // terminals, and the image key reaches neither: a partner is a plain shell,
+  // and the picture goes to the assistant's terminal only. Each id is one a
+  // press would otherwise send (a helper tab and an old-path tab), so a refusal
+  // that missed the second partner's id would send the picture.
+  it('a press in either partner terminal is refused, whichever machine\'s it is, and nothing is sent', async () => {
+    h.helper = new Set(['h1-partner', 'h1-partner-here'])
+    h.ssh = new Set(['s1-partner', 's1-partner-here'])
+    for (const id of ['h1-partner', 'h1-partner-here', 's1-partner', 's1-partner-here']) {
+      expect(await press(id, true), id).toMatchObject({ outcome: 'not-pasted', reason: 'not-available' })
+    }
+    expect(h.puts).toEqual([])
+    expect(h.door).toEqual([])
+    expect(h.saves).toBe(0)
+  })
+
   it('a tab on the old SSH path is unchanged: today\'s request by file name, and nothing is sent by file.put', async () => {
     expect(await press('s1')).toEqual({ outcome: 'fetch', filename: 'clipboard-9-abcd.jpg' })
     expect(h.puts).toEqual([])

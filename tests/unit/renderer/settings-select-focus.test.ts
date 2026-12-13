@@ -1,5 +1,5 @@
-// Keyboard focus on the Settings selects (the Sentinel "Analysis account" among
-// them): the VM capture at 38cbc9d7 found only a faint border tint, with no
+// Keyboard focus on the Settings selects (Sentinel's Account select among
+// them; one for each assistant in use since 2.1.3-beta.36): the VM capture at 38cbc9d7 found only a faint border tint, with no
 // outline and no ring. Every <select> in SettingsPage now draws the strong
 // focus ring the switches use (.focus-ring-strong, pinned for contrast in
 // token-contrast.test.ts). Read from the source: the page is too large to
@@ -35,8 +35,8 @@ describe('Settings selects: a clearly visible keyboard focus', () => {
     }
   })
 
-  it('the Sentinel "Analysis account" select is one of them', () => {
-    const at = SRC.indexOf('<Field label="Analysis account">')
+  it('the Sentinel Account select is one of them', () => {
+    const at = SRC.indexOf('data-testid={`sentinel-account-${h}`}')
     expect(at).toBeGreaterThan(-1)
     expect(selectClassNames(SRC.slice(at))[0]).toContain('focus-ring-strong')
   })

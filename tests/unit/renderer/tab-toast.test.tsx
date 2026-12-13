@@ -421,6 +421,30 @@ describe('announced, and on the keyboard', () => {
       other.remove()
     }
   })
+
+  // Command buttons v1 (ADR-040): a tab on another machine has a second
+  // partner, on this computer; with it on show, the keyboard goes there.
+  it('this computer\'s partner of a far tab on show is the shown terminal; its run counts in the tab\'s', () => {
+    const here = document.createElement('div')
+    here.setAttribute('data-terminal-session', 's1-partner-here')
+    here.setAttribute('data-terminal-active', '')
+    const machine = document.createElement('div')
+    machine.setAttribute('data-terminal-session', 's1-partner')
+    document.body.append(here, machine)
+    try {
+      expect(shownTerminalOf('s1')).toBe('s1-partner-here')
+      here.removeAttribute('data-terminal-active')
+      machine.setAttribute('data-terminal-active', '')
+      expect(shownTerminalOf('s1')).toBe('s1-partner')
+    } finally {
+      here.remove()
+      machine.remove()
+    }
+    // A stamp of a tab with no second partner's count reads as it always did;
+    // a Restart of that partner alone changes it.
+    expect(tabRunStamp({ createdAt: 5, sessionGeneration: 1, partnerGeneration: 2 } as never)).toBe('5/1/2')
+    expect(tabRunStamp({ createdAt: 5, sessionGeneration: 1, partnerGeneration: 2, herePartnerGeneration: 1 } as never)).toBe('5/1/2/1')
+  })
 })
 
 // Review MAJOR (fix round 1): the approved mockup's "Review 1 not delivered"

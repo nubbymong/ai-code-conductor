@@ -35,7 +35,7 @@ function renderShellWithSecret(platform: string) {
   const onConfirm = vi.fn()
   act(() => { root.render(React.createElement(CommandDialog, { onConfirm, onCancel: vi.fn() } as never)) })
   act(() => { byTest('command-kind-shell')!.click() })
-  act(() => { type(q<HTMLInputElement>('input[placeholder^="e.g."]')!, 'Deploy') })
+  act(() => { type(byTest<HTMLInputElement>('command-label')!, 'Deploy') })
   act(() => { type(byTest<HTMLTextAreaElement>('command-text')!, 'deploy.ps1 -Token {secret}') })
   act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
   return { onConfirm }

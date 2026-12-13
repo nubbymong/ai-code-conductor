@@ -38,6 +38,16 @@ describe('Re-attach shows the tab the helper named', () => {
     expect(show).toHaveBeenCalledWith('newtab0123456789abcdef01', { partner: false })
   })
 
+  it("this computer's partner of a far tab: that tab, on that partner (Command buttons v1)", () => {
+    expect(showHeldTerminalTab({ id: 's-open', label: 'API, partner terminal', open: false, partner: true, place: 'here' })).toBe(true)
+    expect(show).toHaveBeenCalledWith('s-open', { partner: true, place: 'here' })
+  })
+
+  it('a place it does not know is read as none: a closed set', () => {
+    expect(showHeldTerminalTab({ id: 's-open', label: 'API, partner terminal', open: false, partner: true, place: 'mars' } as never)).toBe(true)
+    expect(show).toHaveBeenCalledWith('s-open', { partner: true })
+  })
+
   it('a partner terminal whose tab is open: that tab, on its partner terminal', () => {
     expect(showHeldTerminalTab({ id: 's-open', label: 'API, partner terminal', open: false, partner: true })).toBe(true)
     expect(useSessionStore.getState().sessions).toHaveLength(1)

@@ -48,7 +48,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => ({
 }))
 vi.mock('../../../src/renderer/components/ThemeToggle', () => ({ default: () => React.createElement('div') }))
 vi.mock('../../../src/renderer/components/ConductorHealthPill', () => ({ default: () => React.createElement('div') }))
-vi.mock('../../../src/renderer/components/sentinel/SentinelDot', () => ({ default: () => React.createElement('div') }))
+vi.mock('../../../src/renderer/components/sentinel/SentinelDot', () => ({ default: () => React.createElement('div'), useSentinelInUse: () => [] }))
 
 const h = React.createElement
 const { OnboardingShell } = await import('../../../src/renderer/onboarding/OnboardingShell')

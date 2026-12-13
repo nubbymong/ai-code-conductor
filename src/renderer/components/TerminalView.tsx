@@ -79,7 +79,7 @@ import { noteActivityGrace } from '../stores/activeStore'
 import type { ProviderId, CodexOptions, TerminalOptions } from '../../shared/types'
 import { spawnRefusalOf, refusedTabText, DEFAULT_PROVIDER_ID } from '../../shared/providers'
 import { copySelection, copySelectionOneLine, copySelectionAsShown, CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type TuiWrap } from '../lib/smartCopy'
-import { parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
+import { parentOfPartnerPtyId, partnerPlaceOfPtyId } from '../../shared/multi-spawn-rule'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { reportImagePaste, terminalTakesImagePaste } from '../utils/imagePaste'
 import { useThroughHelper } from '../hooks/useThroughHelper'
@@ -200,7 +200,7 @@ function raiseDisconnected(ptyId: string, sentence: string): void {
   const reconnect = () => {
     const live = useSessionStore.getState().getSession(tabId)
     if (!live) return
-    if (partnerOf !== null) restartPartnerNow(live, undefined, { alone: true })
+    if (partnerOf !== null) restartPartnerNow(live, undefined, { place: partnerPlaceOfPtyId(ptyId) ?? 'session' })
     else restartSessionNow(live, undefined, { keepPartner: true })
   }
   usePasteHintStore.getState().notify(tabId, {

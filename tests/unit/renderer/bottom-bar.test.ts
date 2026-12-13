@@ -34,12 +34,14 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 
 // --- electronAPI surface the footer touches ---
 let updateAvailableResolved = false
+/** When set, what update:check answers instead (2.1.3-beta.36: a result object). */
+let checkAnswer: unknown = undefined
 let offeredVersion: string | null = null
 const updateInstall = vi.fn()
 ;(globalThis as any).window.electronAPI = {
   cli: { check: () => Promise.resolve(true) },
   update: {
-    check: () => Promise.resolve(updateAvailableResolved),
+    check: () => Promise.resolve(checkAnswer !== undefined ? checkAnswer : { state: updateAvailableResolved ? 'available' : 'none' }),
     getVersion: () => Promise.resolve(offeredVersion),
     onAvailable: () => () => {},
     installAndRestart: updateInstall,
@@ -57,6 +59,7 @@ beforeEach(() => {
   root = createRoot(container)
   updateInstall.mockReset()
   updateAvailableResolved = false
+  checkAnswer = undefined
   offeredVersion = null
 })
 
@@ -122,6 +125,19 @@ describe('BottomBar -- slim runtime footer', () => {
 
   it('does NOT render the Update pill when no update is available', async () => {
     updateAvailableResolved = false
+    await render()
+    expect(buttonByText('Update')).toBeUndefined()
+  })
+
+  // 2.1.3-beta.36: only `available` shows the pill. A check that could not ask
+  // GitHub, and an answer of any other shape (the boolean of earlier builds
+  // included), show none.
+  it.each([
+    ['a failed check', { state: 'failed', reason: 'unreachable' }],
+    ['a boolean true', true],
+    ['nothing', null],
+  ])('does NOT render the Update pill for %s', async (_label, answer) => {
+    checkAnswer = answer
     await render()
     expect(buttonByText('Update')).toBeUndefined()
   })

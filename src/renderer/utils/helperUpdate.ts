@@ -17,7 +17,7 @@
 import type { HelperUpdateNotice } from '../../shared/helper-update'
 import { helperUpdateReason } from '../../shared/helper-update'
 import { MACHINE_REASON_WORDS } from '../../shared/machine-reason-words'
-import { parentOfPartnerPtyId } from '../../shared/multi-spawn-rule'
+import { parentOfPartnerPtyId, partnerPlaceOfPtyId, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import { restartPartnerNow, restartSessionNow } from '../hooks/useRestartSession'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -39,15 +39,15 @@ export interface HelperUpdateDeps {
   getSession: (id: string) => Session | undefined
   /** The tab's own Restart of its session terminal, keeping its partner. */
   restartSession: (session: Session) => boolean
-  /** The tab's own Restart of its partner terminal, alone. */
-  restartPartner: (session: Session) => boolean
+  /** The tab's own Restart of its partner terminal at `place`, alone. */
+  restartPartner: (session: Session, place: PartnerPlace) => boolean
 }
 
 function appDeps(): HelperUpdateDeps {
   return {
     getSession: (id) => useSessionStore.getState().getSession(id),
     restartSession: (session) => restartSessionNow(session, undefined, { keepPartner: true }),
-    restartPartner: (session) => restartPartnerNow(session, undefined, { alone: true }),
+    restartPartner: (session, place) => restartPartnerNow(session, undefined, { place }),
   }
 }
 
@@ -56,7 +56,7 @@ function startAgain(ptyId: string, deps: HelperUpdateDeps): boolean {
   const parent = parentOfPartnerPtyId(ptyId)
   const tab = deps.getSession(parent ?? ptyId)
   if (!tab) return false
-  return parent ? deps.restartPartner(tab) : deps.restartSession(tab)
+  return parent ? deps.restartPartner(tab, partnerPlaceOfPtyId(ptyId) ?? 'session') : deps.restartSession(tab)
 }
 
 /** Main's word on terminal `n.sessionId`'s update, acted on. */

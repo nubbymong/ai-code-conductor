@@ -16,7 +16,9 @@ import { isHomeOrAncestor } from '../../path-utils'
 import { emitSessionOutput, type SessionOutputRoute } from '../../session-output'
 import { designatedWorktreeDir } from '../../canvas/canvas-worktree'
 import { getLocalSessionStatusUrlPath, writeLocalSessionStatusUrl, removeLocalSessionStatusUrl, noteKeptLaunchStatusLine } from '../../hooks/per-session-settings'
-import { captureClaudeAccount, getClaudeProfileId, pushAccountIdentity, startWatchingAccountIdentity } from '../../claude-account-identity'
+import { captureClaudeAccount, forgetClaudeAccountCapture, getClaudeProfileId, getWatchedProfileId, pushAccountIdentity, startWatchingAccountIdentity, stopWatchingAccountIdentity } from '../../claude-account-identity'
+import { backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal } from '../../account-profiles'
+import { takeKey } from '../../sessions/session-directory'
 import { registerCodexReviewSession, getConductorMcpPort } from '../../conductor-mcp-server'
 import { registerCanvasUatRoot, designateCanvasWorktreeRoot, canvasRootRefusalReason, describeCanvasRootRefusal, setCanvasRootRefusal, isAppHelpFolder } from '../../canvas/canvas-store'
 
@@ -45,12 +47,26 @@ function bindClaudeLaunch(binding: ClaudeLaunchBinding): void {
   // no map entry is created (no leak), and shell-only sessions never reach
   // here. resolvedProfileId is undefined when no explicit or primary profile
   // resolved, so identity comes from the default account in that case.
-  captureClaudeAccount(sessionId, resolvedProfileId)
+  // S2.6 H1: each claimed for this run before it is taken (a key), so an older
+  // run's end leaves it, and this run's process gone with the tab going on as
+  // another kind lets go of it: of the capture only what it took (the account
+  // mark a newer run of the tab on another machine notes is that run's).
+  takeKey(sessionId, 'accountCapture', () => captureClaudeAccount(sessionId, resolvedProfileId), () => forgetClaudeAccountCapture(sessionId))
   pushAccountIdentity(sessionId)
   // Watch for a mid-session account change (user runs /login in the terminal
   // without a respawn), so the strip/card/statusline follow the new account.
-  startWatchingAccountIdentity(sessionId, resolvedProfileId)
+  takeKey(sessionId, 'accountWatch', () => startWatchingAccountIdentity(sessionId, resolvedProfileId), () => endAccountWatch(sessionId))
   registerClaudeLaunchTools({ sessionId, claudeCwd, resolvedCwd, designatedWorktree })
+}
+
+/** S2.6 H1: the account watch's release, as the session's end lets go of it (pty-manager.ts's accountWatch,
+ *  profileBackup and credentialSync rows): the watched profile read first, the watch stopped, that profile's token
+ *  backed up to its canonical copy and the primary's synced, each best-effort. */
+function endAccountWatch(sessionId: string): void {
+  const profileId = getWatchedProfileId(sessionId)
+  stopWatchingAccountIdentity(sessionId)
+  if (profileId) { try { backupProfileHomeToCanonical(profileId) } catch { /* best-effort */ } }
+  try { syncPrimaryCredentialsWithGlobal() } catch { /* best-effort */ }
 }
 
 /**

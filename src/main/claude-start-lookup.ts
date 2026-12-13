@@ -273,10 +273,20 @@ export function awaitClaudeStartLookup(waitMs: number = CLAUDE_START_LOOKUP_WAIT
  *  `waitMs` (then it runs on the PATH there is, and that is logged). It does
  *  not wait for the version probe. At once when they have answered, when
  *  the start's deadline has passed, or when nothing started them. Never
- *  rejects. */
-export function claudeStartLookupSettled(waitMs: number = CLAUDE_START_LOOKUP_WAIT_MS): Promise<void> {
+ *  rejects.
+ *
+ *  `onBound`: what is said when the bound ends this wait, in place of the
+ *  look for each provider's CLI's own line, for a wait that is not that look
+ *  (the PowerShell profile's question at start, profile-read-at-start.ts,
+ *  says its own [login-env] line). It gets `waitMs`; one that throws still
+ *  ends the wait. */
+export function claudeStartLookupSettled(waitMs: number = CLAUDE_START_LOOKUP_WAIT_MS, onBound?: (waitMs: number) => void): Promise<void> {
   if (!lookupRunning) return Promise.resolve()
   return waitIn(lookupWaiters, waitMs, () => {
+    if (onBound) {
+      onBound(waitMs)
+      return
+    }
     logInfo(`[start] PATH from the registry and the first Claude Code lookup still running after ${waitMs / 1000} s; each provider's CLI is looked for on the PATH there is`)
   })
 }

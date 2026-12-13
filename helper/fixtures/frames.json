@@ -73,6 +73,30 @@
       "channel": 0,
       "payload_text": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
       "hex": "0000004500000000005b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d"
+    },
+    {
+      "name": "usage.read, app to helper (helper 0.4.0, capability usage)",
+      "flow": "app_to_helper",
+      "kind": "json",
+      "channel": 0,
+      "payload_text": "{\"t\":\"usage.read\",\"id\":2}",
+      "hex": "0000001e00000000007b2274223a2275736167652e72656164222c226964223a327d"
+    },
+    {
+      "name": "usage.report answers the read: the holder and its session",
+      "flow": "helper_to_app",
+      "kind": "json",
+      "channel": 0,
+      "payload_text": "{\"t\":\"usage.report\",\"re\":2,\"at\":61250,\"own\":{\"cpu_us\":1250000,\"rss\":4329472},\"session\":{\"cpu_us\":84600000,\"rss\":512753664,\"procs\":3}}",
+      "hex": "0000008a00000000007b2274223a2275736167652e7265706f7274222c227265223a322c226174223a36313235302c226f776e223a7b226370755f7573223a313235303030302c22727373223a343332393437327d2c2273657373696f6e223a7b226370755f7573223a38343630303030302c22727373223a3531323735333636342c2270726f6373223a337d7d"
+    },
+    {
+      "name": "usage.report with every figure the system did not give",
+      "flow": "helper_to_app",
+      "kind": "json",
+      "channel": 0,
+      "payload_text": "{\"t\":\"usage.report\",\"re\":4,\"at\":61650,\"own\":{\"cpu_us\":null,\"rss\":null},\"session\":{\"cpu_us\":null,\"rss\":null,\"procs\":null}}",
+      "hex": "0000007e00000000007b2274223a2275736167652e7265706f7274222c227265223a342c226174223a36313635302c226f776e223a7b226370755f7573223a6e756c6c2c22727373223a6e756c6c7d2c2273657373696f6e223a7b226370755f7573223a6e756c6c2c22727373223a6e756c6c2c2270726f6373223a6e756c6c7d7d"
     }
   ],
   "invalid": [

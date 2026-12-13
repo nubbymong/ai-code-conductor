@@ -54,9 +54,9 @@ beforeEach(() => {
   })
 })
 
-describe('cleanupSessionResources drops the session`s queued canvas markers', () => {
+describe('the cleanup rows drop the session`s queued canvas markers', () => {
   // Mutation to prove this can fail: remove the `forgetCanvasMarkers(sessionId)`
-  // call from cleanupSessionResources (pty-manager.ts) — the marker then
+  // call the registrations row reaches (launch-bindings.ts) — the marker then
   // survives the teardown and the NEW conversation's first SessionStart flushes
   // it into the fresh agent.
   it('a marker held across a respawn is NOT written into the new conversation', () => {

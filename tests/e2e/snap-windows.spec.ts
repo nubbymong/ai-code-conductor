@@ -93,12 +93,52 @@
  *      menu that has not closed when the picture is taken), the page not
  *      slowed: the menu is seen in all 6 pictures (Rectangle and Whole
  *      screen, 3 runs each), so the check can fail. Then the page's CPU slowed
- *      by CDP (Emulation.setCPUThrottlingRate) at 4x and at 20x, from just
- *      before the Rectangle click until the overlay is up: 3 runs each of
- *      Rectangle and Whole screen at each rate, and the menu is seen in none of
- *      the 12. The slowing itself is read (a fixed loop's time on the page at
- *      rate 1 and at the rate) and is at least half the rate, or the run did
- *      not make its condition. Every box's two pictures differ on at least
+ *      by CDP (Emulation.setCPUThrottlingRate) about 4 and about 20 times,
+ *      from just before the Rectangle click until the overlay is up: 3 runs
+ *      each of Rectangle and Whole screen at each, and the menu is seen in none
+ *      of the 12. The slowing is read, not assumed: the rate asked of CDP is not
+ *      the slowing the page takes (run 48932433404: 9.1x when asked for 20, 89
+ *      ms at rate 1 and 810 ms at 20). Each slowed part reads a fixed loop's
+ *      time on the page (the median of 3, after one warm-up) at rate 1, then at
+ *      a rate that starts at the target and is raised (times 1.5, up to 3
+ *      times the target) until the page runs at least 0.8 of the target
+ *      slower; the presses of that part run at the rate that got there, and
+ *      every rate tried and factor read is in the D12 log line
+ *      (helpers/cpu-slowing.ts). A part that 3 times its target cannot bring to
+ *      0.8 of it fails the run, naming the part, the rates tried and the
+ *      factors read. A rate that reached the target by more than 2 times it is
+ *      stepped back once (divided by 1.5, and only where no rate was read from
+ *      there up to it), and the lower rate is kept only if it still reaches 0.8
+ *      of the target.
+ *      The waits a slowed page must meet scale with the slowing that part
+ *      reached: pressNew's two overlay waits (for the overlay's pages, and for
+ *      each page's picture), the only fixed waits D12 runs while the page is
+ *      slowed (from just before the Rectangle click to overlayUp; the rest of
+ *      a press runs at rate 1), are OVERLAY_MS times the part's factor over 10,
+ *      never under OVERLAY_MS and at most 6 times it. Run 48962568028
+ *      (windows-2025, 08bc61b3e): the page read 4.46 and 27.02 times, the four
+ *      presses before the fifth at the 20 showed their overlay in 0.69 to
+ *      1.15 s, and the fifth got no overlay page within the fixed 10 s. The
+ *      control and a part slowed 10 times or less keep OVERLAY_MS; no other
+ *      wait is changed, and the presses still run at the rate the search
+ *      reached. The D12 log line carries each part's rate, factor and wait.
+ *      That wait is a bound, not the cause: in that run main's own 'overlay
+ *      pages ready' took 107 to 145 ms at the 20 (the control's 100 to 124),
+ *      and the test's overlay time at the 20 was about 2 times the control's
+ *      (0.28 to 0.49 s), not 27 times, so the fixed 10 s left about 9 times
+ *      the slowest press. So a red overlay wait, any press's, says what main
+ *      did with the press (overlayWaitFailed): it looks on up to 5 s more for the
+ *      overlay (less when the test has less left: redWaitLookOnMs keeps 7 s for
+ *      the three reads of 2 s and a margin, none of the look when less is left),
+ *      reads main's [snap] and [screenshot] lines since the press,
+ *      the windows Playwright knows, every page main holds and the app page's
+ *      Snap menu and button, records them under the press's label
+ *      (readings.menuOverlayWaitFailure for D12, also in the D12 log line)
+ *      and fails with fallback (main gave the press to the previous Snap,
+ *      whose window is not an overlay page: no longer wait helps), late (the
+ *      overlay was up in the look), unseen (main says its pages were ready,
+ *      the test did not see them), other, or lost (no line from main at all).
+ *      Every box's two pictures differ on at least
  *      MENU_MIN_PIXELS pixels, or the box was not read. One test, so a red
  *      press still leaves every reading; it runs last, so a red one skips
  *      nothing.
@@ -202,6 +242,39 @@
  * from the file to its path. Each picture test now ends at its own Enter,
  * within OVERLAY_MS: about four and a half times that 2.2 s, not ten, and not
  * raised.
+ * D1's FIRST POWERSHELL (2.1.3-beta.36, lane SNAPD1). D1 failed in 3 of 27
+ * runs on image windows-2025-vs2026 20261207.335.1 (48847597876, 48849160117,
+ * 48943198704): D1's 30 s wait ended before the stand-in started, the tab's
+ * PowerShell showing its banner only (two runs) or its prompt at 29.2 s (one),
+ * spawn to prompt 24.2 s or more where the 24 passes took a median of 1.1 s.
+ * In all 3 the app's own read of the user's PowerShell profile (login-env.ts,
+ * bound 10 s) ran out its bound; in none of 10 sampled passes. D1 is the
+ * job's first app, and nothing before the spec runs Windows PowerShell 5.1,
+ * so the app's own PowerShells (the scripts folders' check, the profile read
+ * and the tab's shell) were the first on a fresh VM, started together, on the
+ * empty module analysis cache coldPowerShellEnv gives them (the runner image
+ * warms that cache for its own account only). The launch is late, not lost:
+ * the app types the line once, 300 ms after the spawn, and PowerShell runs it
+ * when its prompt arrives (the unit test pty-powershell-late-prompt.test.ts
+ * pins one write, no retry, no kill). So the first beforeAll of part one runs
+ * Windows PowerShell 5.1 twice before the app starts, in the runner's own
+ * environment (no coldPowerShellEnv): `exit 0` with no profile, then
+ * `exit 0` with the profile loaded. Each run's time, exit status and signal,
+ * and the error code of a run that timed out (ETIMEDOUT) or could not be
+ * started (ENOENT, say), are kept in readings.psWarmMs and said in the log, so
+ * a warm-up that failed is not read as a slow or a fast one. The app still
+ * starts on its empty module analysis cache, so the bare-cmdlet guard above
+ * is still tested; what the warm-up takes out is the first PowerShell of a
+ * fresh VM, which a user's computer has long passed. No timeout is raised:
+ * LAUNCH_MS and TAB_MS are as they were, and the warm-up has a bound of its
+ * own (two runs, each at powershell()'s bound), in its own hook. Since lane
+ * SNAPD1 the app also skips the profile read at start where no start would
+ * use it, as for the npm claude.cmd stand-in here (profile-read-at-start.ts):
+ * D1's first app starts the scripts folders' check and the tab's shell only,
+ * not the profile read, and its '[login-env]' evidence line is expected to
+ * read "the PowerShell profile is not read at start", not a timeout. The
+ * launch evidence keeps the profile read's '[login-env]' lines
+ * (helpers/launch-evidence.ts), so a red D1 shows what that read did.
  * The readings go to the log and to $SNAP_E2E_OUT/readings.json. Whatever D1
  * answers, part one also keeps main's lines about the first tab's start
  * (aicc_planning#513): $SNAP_E2E_OUT/part1-main-lines.json, its console lines
@@ -309,7 +382,7 @@
  * begins to wait for the turn, once main has logged the paste sent.
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
-import { execFile, spawn, spawnSync } from 'child_process'
+import { execFile, spawn, spawnSync, type SpawnSyncReturns } from 'child_process'
 import fs from 'fs'
 import { createRequire } from 'module'
 import path from 'path'
@@ -320,6 +393,7 @@ import { pathWithoutCodex } from './helpers/fake-codex'
 import { isolatedHomeDir } from './helpers/isolated-env'
 import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, showsPowerShellPrompt, type EvidenceScrub } from './helpers/launch-evidence'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
+import { RED_WAIT_READ_MS, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, redWaitLookOnMs, scaledWaitMs, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  onboarding-provider-select.spec.ts's stand-in answers). */
@@ -342,6 +416,8 @@ const CANCEL_MS = 5_000
 const PRESS_TEST_MS = 30_000
 /** The engine's own bound on the helper (helper-capture.ts HELPER_CAPTURE_BOUND_MS). */
 const HELPER_BOUND_MS = 2_000
+/** One run of powershell() below at the most, and the warm-up's two runs of it (the hook bounds itself at twice this, and a little over). */
+const POWERSHELL_RUN_BOUND_MS = 60_000
 
 const readings: Record<string, unknown> = {
   pressMs: [] as number[], helperMs: [] as number[], overlayMs: [] as number[], overlayReadyMs: [] as number[],
@@ -591,14 +667,101 @@ const overlayPages = (app: ElectronApplication): Page[] => app.windows().filter(
 
 const snapButton = () => ctx!.page.locator('[data-testid="snap-button"]').first()
 
+/** When the running test began (its beforeEach hook runs first in its time),
+ *  for the time it has left: redWaitLookOnMs (lane SNAPD12C). */
+let testStartMs = Date.now()
+test.beforeEach(() => { testStartMs = Date.now() })
+
+/** What `read` answers within `ms`, or what stopped it ('unread: ...'): a red
+ *  wait's evidence must not hang on a page, or a main, that does not answer. */
+async function within<T>(read: Promise<T>, ms: number): Promise<T | string> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      read.catch((e: unknown) => `unread: ${e instanceof Error ? e.message : String(e)}`),
+      new Promise<string>((resolve) => { timer = setTimeout(() => resolve(`unread: no answer in ${ms} ms`), ms) }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/** One overlay page per display, each with its picture: what pressNew's two waits wait for. */
+async function overlayIsUp(app: ElectronApplication, displays: number): Promise<boolean> {
+  const pages = overlayPages(app)
+  if (pages.length !== displays) return false
+  for (const p of pages) if ((await p.locator('body.pictured').count()) === 0) return false
+  return true
+}
+
+/** A red overlay wait in pressNew (lane SNAPD12B, review round: run
+ *  48962568028's red said only "Expected 1, Received 0"). Looks on for the
+ *  overlay (up to RED_WAIT_LOOK_ON_MS more, cut to the time the test has left,
+ *  redWaitLookOnMs: lane SNAPD12C), then reads main's '[snap]' and
+ *  '[screenshot]' lines since the press, the windows Playwright knows (a
+ *  previous Snap's window would show there), every page main holds (a
+ *  BrowserView's too), and the app page's Snap menu and button; records them
+ *  in the readings under the press's label (readings.<prefix>OverlayWaitFailure)
+ *  and answers the error to throw: overlayWaitLine (fallback, late, unseen,
+ *  other or lost), the record, then the wait's own error. The look and each
+ *  read have their own bound (the three reads RED_WAIT_READ_MS each, which
+ *  redWaitLookOnMs keeps time for); a look that fails still answers the wait's
+ *  own error. */
+async function overlayWaitFailed(err: unknown, a: { label: string; prefix?: string; stage: 'pages' | 'pictures'; waitMs: number; started: number; from: Mark; displays: number }): Promise<Error> {
+  const own = err instanceof Error ? err.message : String(err)
+  try {
+    const { app, page } = ctx!
+    const ended = performance.now()
+    const waitedMs = Math.round(ended - a.started)
+    // What the test has left decides the look: a red in the pictures stage of a 30 s press test has used 20 s, and the
+    // look, the read of a check still running and the two reads below would pass the test's own timeout (SNAPD12C).
+    const lookOnMs = redWaitLookOnMs(test.info().timeout, Date.now() - testStartMs)
+    let seenAfterMs: number | null = null
+    while (performance.now() - ended < lookOnMs) {
+      if ((await within(overlayIsUp(app, a.displays), RED_WAIT_READ_MS)) === true) {
+        seenAfterMs = Math.round(performance.now() - ended)
+        break
+      }
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    const lines = [...linesSince(a.from, '[snap]'), ...linesSince(a.from, '[screenshot]')]
+    const windows = app.windows().map((p) => {
+      try { return { url: p.url().slice(-200), closed: p.isClosed() } } catch { return { url: 'unread', closed: true } }
+    })
+    const inMain = await within(app.evaluate(({ webContents, BrowserWindow }) => webContents.getAllWebContents().map((c) => {
+      const w = BrowserWindow.fromWebContents(c)
+      return { id: c.id, type: c.getType(), url: c.getURL().slice(-200), visible: w && !w.isDestroyed() ? w.isVisible() : null }
+    })), RED_WAIT_READ_MS)
+    const onPage = await within(page.evaluate(() => ({
+      menuOpen: Array.from(document.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Rectangle'),
+      snapButtonDisabled: (document.querySelector('[data-testid="snap-button"]') as HTMLButtonElement | null)?.disabled ?? null,
+      visibility: document.visibilityState,
+      focused: document.hasFocus(),
+    })), RED_WAIT_READ_MS)
+    const record = {
+      stage: a.stage, waitMs: a.waitMs, waitedMs, lookOnMs, seenAfterMs, outcome: overlayWaitOutcome(lines, seenAfterMs),
+      lines, windows, inMain, onPage,
+    }
+    ;((readings[named(a.prefix, 'overlayWaitFailure')] ??= {}) as Record<string, unknown>)[a.label] = record
+    return new Error(`${overlayWaitLine({ label: a.label, stage: a.stage, waitMs: a.waitMs, waitedMs, lookOnMs, seenAfterMs, lines })}\n${JSON.stringify(record)}\n\n${own}`)
+  } catch (look) {
+    return new Error(`${a.label}: the overlay wait ran out, and what main did could not be read (${look instanceof Error ? look.message : String(look)})\n\n${own}`)
+  }
+}
+
 /** Press Snap, Rectangle with the new Snap: wait for one overlay page per
  *  display, each with its picture; answer which page is the display holding
  *  the app's window, and where the drag starts there (over the app's window,
  *  below the overlay's bar). D12 passes `menuOpen` (run with the menu open,
  *  just before the Rectangle click), `overlayUp` (run once every overlay page
- *  has its picture) and `prefix` (its readings' names). */
-async function pressNew(opts: { menuOpen?: () => Promise<void>; overlayUp?: () => Promise<void>; prefix?: string } = {}): Promise<{ overlay: Page; display: Disp; start: { x: number; y: number }; from: Mark }> {
+ *  has its picture), `prefix` (its readings' names), `waitMs` (its two
+ *  overlay waits while the page is slowed; OVERLAY_MS when it passes none)
+ *  and `label` (the press's name). A red overlay wait fails with what main
+ *  did with the press (overlayWaitFailed), its bound unchanged. */
+async function pressNew(opts: { menuOpen?: () => Promise<void>; overlayUp?: () => Promise<void>; prefix?: string; waitMs?: number; label?: string } = {}): Promise<{ overlay: Page; display: Disp; start: { x: number; y: number }; from: Mark }> {
   const { app, page } = ctx!
+  const waitMs = opts.waitMs ?? OVERLAY_MS
+  const label = opts.label ?? named(opts.prefix, 'press')
   const displays = await electronDisplays(app)
   await expect(snapButton()).toBeEnabled({ timeout: CANCEL_MS })
   const from = mark()
@@ -607,9 +770,16 @@ async function pressNew(opts: { menuOpen?: () => Promise<void>; overlayUp?: () =
   if (opts.menuOpen) await opts.menuOpen()
   const started = performance.now()
   await page.getByRole('button', { name: 'Rectangle' }).click()
-  await expect.poll(() => overlayPages(app).length, { timeout: OVERLAY_MS, intervals: [50] }).toBe(displays.length)
-  const pages = overlayPages(app)
-  for (const p of pages) await expect(p.locator('body.pictured')).toBeAttached({ timeout: OVERLAY_MS })
+  let stage: 'pages' | 'pictures' = 'pages'
+  let pages: Page[] = []
+  try {
+    await expect.poll(() => overlayPages(app).length, { timeout: waitMs, intervals: [50] }).toBe(displays.length)
+    stage = 'pictures'
+    pages = overlayPages(app)
+    for (const p of pages) await expect(p.locator('body.pictured')).toBeAttached({ timeout: waitMs })
+  } catch (err) {
+    throw await overlayWaitFailed(err, { label, prefix: opts.prefix, stage, waitMs, started, from, displays: displays.length })
+  }
   if (opts.overlayUp) await opts.overlayUp()
   push(named(opts.prefix, 'overlayMs'), Math.round(performance.now() - started))
   const ready = linesSince(from, '[snap] overlay pages ready').map((l) => /in (\d+) ms/.exec(l)?.[1]).filter(Boolean)
@@ -818,7 +988,9 @@ const MENU_PIXEL_GAP = 48
 /** A box whose two page pictures differ on fewer pixels than this is not read. */
 const MENU_MIN_PIXELS = 50
 /** D12's three parts: the control (the page not slowed, the copy of the
- *  menu), then the page's CPU slowed 4 and 20 times (plan C3). */
+ *  menu), then the page's CPU slowed about 4 and about 20 times (plan C3). A
+ *  part's `rate` is its target slowing; the CDP rate its presses use is
+ *  searched for (readSlowing). */
 const MENU_PARTS = [{ rate: 1, copy: true }, { rate: 4, copy: false }, { rate: 20, copy: false }] as const
 
 type Box = { x: number; y: number; width: number; height: number }
@@ -905,6 +1077,48 @@ const pageLoopMs = () => ctx!.page.evaluate(() => {
   return { ms: performance.now() - started, x }
 }).then((r) => r.ms)
 
+/** How many times the loop is read for one figure (its median is taken). */
+const SLOWING_READS = 3
+
+/** The middle of SLOWING_READS readings of the loop, in ms. */
+async function pageLoopMedianMs(): Promise<number> {
+  const ms: number[] = []
+  for (let i = 0; i < SLOWING_READS; i++) ms.push(await pageLoopMs())
+  return medianMs(ms)
+}
+
+/** One D12 part's slowing, read: the loop at rate 1 (after a warm-up), then at
+ *  the target and, while the page runs under 0.8 of the target slower, at
+ *  higher rates up to 3 times the target; a rate that reached it by more than
+ *  2 times it is stepped back once (nextSlowing). The page is back at rate 1
+ *  after each reading. The part's rate, factor and loop time are the
+ *  search's (the step back when it held), and its `waitMs` is `baseWaitMs`
+ *  scaled by that factor (scaledWaitMs). */
+async function readSlowing(target: number, set: (rate: number) => Promise<void>, baseWaitMs: number): Promise<SlowingReading> {
+  await pageLoopMs()
+  const atOneMs = await pageLoopMedianMs()
+  const tried: SlowingTry[] = []
+  const atRate = new Map<number, number>()
+  let step = nextSlowing(target, tried)
+  while (step.kind === 'try') {
+    await set(step.rate)
+    let ms = atOneMs
+    try { ms = await pageLoopMedianMs() } finally { await set(1) }
+    atRate.set(step.rate, ms)
+    tried.push({ rate: step.rate, factor: slowingFactor(atOneMs, ms) })
+    step = nextSlowing(target, tried)
+  }
+  const last = tried[tried.length - 1]
+  const kept = step.kind === 'reached' ? step : last
+  const hundredths = (n: number) => Math.round(n * 100) / 100
+  const factor = hundredths(kept.factor)
+  return {
+    target, rate: kept.rate, atOneMs: Math.round(atOneMs), atRateMs: Math.round(atRate.get(kept.rate) ?? atOneMs), factor,
+    reached: step.kind === 'reached', tried: tried.map((t) => ({ rate: t.rate, factor: hundredths(t.factor) })),
+    waitMs: scaledWaitMs(baseWaitMs, factor),
+  }
+}
+
 /** A saved picture's box (all of it, or `crop` in its pixels) read against the
  *  page's two pictures of it, each brought to the box's size: on the pixels
  *  where those two differ by MENU_PIXEL_GAP or more, how many are nearer the
@@ -956,8 +1170,11 @@ const readMenuBox = (file: string, crop: Box | null, open: string, closed: strin
  *  press (the page slowed to `rate` from just before the Rectangle click until
  *  the overlay is up; with `copy`, the control's copy of the menu), the
  *  answer (Rectangle drawn over the box, or Whole screen), and the saved
- *  picture's box read. Its three pictures go to $SNAP_E2E_OUT/menu. */
-async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: number, copy: boolean, cpu: (rate: number) => Promise<void>): Promise<MenuRead> {
+ *  picture's box read. Its three pictures go to $SNAP_E2E_OUT/menu. `waitMs`
+ *  is the press's two overlay waits while the page is slowed (its part's
+ *  scaled wait; OVERLAY_MS for the control); a red one is recorded under
+ *  `label` in readings.menuOverlayWaitFailure. */
+async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: number, copy: boolean, cpu: (rate: number) => Promise<void>, waitMs: number): Promise<MenuRead> {
   const page = ctx!.page
   const rectangleItem = () => page.getByRole('button', { name: 'Rectangle' })
   const before = jpegs()
@@ -976,6 +1193,8 @@ async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: num
   try {
     pressed = await pressNew({
       prefix: 'menu',
+      waitMs,
+      label,
       menuOpen: async () => {
         expect((await menuBox()).screen, 'the menu opens where it was read').toEqual(menu.screen)
         await rectangleItem().hover()
@@ -1059,6 +1278,42 @@ test.describe('Snap on Windows', () => {
   test.describe.configure({ mode: 'serial' })
   test.skip(process.platform !== 'win32', 'Snap on Windows: the runner is Windows')
   test.skip(!HELPER, 'the snap-e2e job only (ci.yml): it needs SNAP_E2E_HELPER, the helper that job built')
+
+  // D1's first PowerShell (see the header): Windows PowerShell 5.1, run twice in
+  // the runner's own environment before the app starts, so the app's own
+  // PowerShells are not the first to run on a fresh VM. Its own hook, with a
+  // bound of its own: the start hook below keeps LAUNCH_MS + 10 s. It records
+  // each run's time with how it ended (exit status and signal, and the error
+  // code of a run that timed out or could not be started: spawnSync throws for
+  // neither), says a timeout or a failure to start as such, and never fails
+  // the group.
+  test.beforeAll(() => {
+    test.setTimeout(2 * POWERSHELL_RUN_BOUND_MS + 10_000)
+    fs.mkdirSync(OUT, { recursive: true })
+    type WarmRun = { ms: number; status: number | null; signal: string | null; error?: string; out?: string }
+    const run = (profile: boolean): WarmRun => {
+      const t0 = performance.now()
+      const r = powershellRun('exit 0', { profile, runnerEnv: true })
+      const ms = Math.round(performance.now() - t0)
+      const error = r.error ? ((r.error as NodeJS.ErrnoException).code ?? r.error.message) : undefined
+      const out = powershellOutput(r).slice(0, 200)
+      return { ms, status: r.status, signal: r.signal, ...(error ? { error } : {}), ...(out ? { out } : {}) }
+    }
+    const said = (w: WarmRun, what: string): string => {
+      if (w.error === 'ETIMEDOUT') return `${what}: TIMED OUT at its ${POWERSHELL_RUN_BOUND_MS / 1000} s bound (${w.ms} ms, signal ${w.signal ?? 'none'})`
+      if (w.error) return `${what}: COULD NOT BE RUN (${w.error}) after ${w.ms} ms`
+      return `${what}: ${w.ms} ms, ${w.status === null ? `ended by signal ${w.signal ?? 'none'}` : `exit ${w.status}`}${w.status === 0 ? '' : ' (NOT a clean exit)'}${w.out ? `, output ${JSON.stringify(w.out)}` : ''}`
+    }
+    try {
+      const noProfile = run(false)
+      const withProfile = run(true)
+      readings.psWarmMs = { noProfile, withProfile }
+      console.log(`[snap-e2e] Windows PowerShell 5.1 warm-up in the runner's own environment: ${said(noProfile, 'no profile')}; ${said(withProfile, 'with the profile')}`)
+    } catch (e) {
+      readings.psWarmMs = { error: e instanceof Error ? e.message : String(e) }
+      console.log(`[snap-e2e] Windows PowerShell 5.1 warm-up failed: ${(readings.psWarmMs as { error: string }).error}`)
+    }
+  })
 
   test.beforeAll(async () => {
     test.setTimeout(LAUNCH_MS + 10_000)
@@ -1388,20 +1643,20 @@ test.describe('Snap on Windows', () => {
     await win.evaluate((w) => { w.setAlwaysOnTop(true); w.moveTop() })
     const cpu = await pageCpuRate()
     const reads: MenuRead[] = []
-    const slowing: Array<{ rate: number; atOneMs: number; atRateMs: number }> = []
+    const slowing: SlowingReading[] = []
     try {
-      for (const { rate, copy } of MENU_PARTS) {
-        if (rate !== 1) {
-          await pageLoopMs()
-          const atOneMs = await pageLoopMs()
-          await cpu.set(rate)
-          let atRateMs: number
-          try { atRateMs = await pageLoopMs() } finally { await cpu.set(1) }
-          slowing.push({ rate, atOneMs: Math.round(atOneMs), atRateMs: Math.round(atRateMs) })
+      for (const { rate: target, copy } of MENU_PARTS) {
+        let rate: number = target
+        let waitMs = OVERLAY_MS
+        if (target !== 1) {
+          const slowed = await readSlowing(target, cpu.set, OVERLAY_MS)
+          slowing.push(slowed)
+          rate = slowed.rate
+          waitMs = slowed.waitMs
         }
         for (let run = 1; run <= RUNS; run++) {
           for (const answerWith of ['rectangle', 'whole'] as const) {
-            reads.push(await pressReadingMenu(`${copy ? 'control' : `x${rate}`}-${answerWith}-${run}`, answerWith, rate, copy, cpu.set))
+            reads.push(await pressReadingMenu(`${copy ? 'control' : `x${target}`}-${answerWith}-${run}`, answerWith, rate, copy, cpu.set, waitMs))
           }
         }
       }
@@ -1411,9 +1666,9 @@ test.describe('Snap on Windows', () => {
       readings.menuCpuVia = cpu.via
       readings.menuSlowing = slowing
       readings.menuReads = reads
-      console.log(`[snap-e2e] D12 ${JSON.stringify({ via: cpu.via, slowing, reads })}`)
+      console.log(`[snap-e2e] D12 ${JSON.stringify({ via: cpu.via, slowing, reads, overlayWaitFailure: readings.menuOverlayWaitFailure })}`)
     }
-    expect(slowing.filter((s) => s.atRateMs * 2 < s.atOneMs * s.rate), 'the page slowed to at least half of each rate').toEqual([])
+    expect(slowing.filter((s) => !s.reached).map(unreachedLine), 'the page slowed to at least 0.8 of each target, within 3 times the target').toEqual([])
     expect(reads.filter((r) => r.differing < MENU_MIN_PIXELS).map((r) => r.label), 'every box read: its two page pictures differ').toEqual([])
     expect(reads.filter((r) => !r.app).map((r) => r.label), 'every box shows the app, not another window').toEqual([])
     expect(reads.filter((r) => r.copy && !r.seen).map((r) => r.label), 'the control: the copy of the menu is seen').toEqual([])
@@ -1960,14 +2215,32 @@ function cpuSampler(name: string): () => void {
 }
 
 /** Run a PowerShell script (Windows PowerShell 5.1, -Sta) with a minimal
- *  environment; answers its output. */
-function powershell(script: string): string {
+ *  environment; answers spawnSync's outcome whole: a run that timed out
+ *  (error ETIMEDOUT) or could not be started (ENOENT, say) does not throw, so
+ *  a caller that must tell those from a slow or a fast run reads its status,
+ *  signal and error here (the warm-up before the app starts). `profile`: with
+ *  the profile files, as the app's own Windows PowerShells run (no
+ *  -NoProfile). `runnerEnv`: in the runner's own environment, whole
+ *  (process.env itself, not a spread of it: e2e-isolated-env.test.ts bans the
+ *  spread, for Electron launches), rather than the minimal one: the warm-up,
+ *  which sets no PSModuleAnalysisCachePath. */
+function powershellRun(script: string, opts: { profile?: boolean; runnerEnv?: boolean } = {}): SpawnSyncReturns<string> {
   const temp = path.join(PASTE_OUT, 'ps-temp')
   fs.mkdirSync(temp, { recursive: true })
-  const r = spawnSync(path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Sta', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
-    encoding: 'utf8', timeout: 60_000, windowsHide: true, env: minimalEnv({ TEMP: temp, TMP: temp, PSModulePath: path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules') }),
+  return spawnSync(path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), [...(opts.profile ? [] : ['-NoProfile']), '-NonInteractive', '-Sta', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
+    encoding: 'utf8', timeout: POWERSHELL_RUN_BOUND_MS, windowsHide: true,
+    env: opts.runnerEnv ? process.env : minimalEnv({ TEMP: temp, TMP: temp, PSModulePath: path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'Modules') }),
   })
+}
+
+/** What a run of powershellRun printed: its output, then its errors. */
+function powershellOutput(r: SpawnSyncReturns<string>): string {
   return `${r.stdout ?? ''}${r.stderr ? ` [stderr] ${r.stderr}` : ''}`.trim()
+}
+
+/** Run a PowerShell script as powershellRun does; answers its output. */
+function powershell(script: string, opts: { profile?: boolean; runnerEnv?: boolean } = {}): string {
+  return powershellOutput(powershellRun(script, opts))
 }
 
 /** PW2's Win32 reading of the clipboard: its formats, and what GetImage reads. */
