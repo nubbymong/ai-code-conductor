@@ -410,7 +410,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
   // 2.1.3-beta.38 (the -c lane): every key the app keeps on -c loads on this
   // CLI. From 0.177.0 Codex takes a -c key only when its frozen list of
   // legacy fields has it (an unknown key fails even without
-  // --strict-config); the read in tests/wp1/fixtures/codex-config-routes.json
+  // --strict-config); the read in tests/fixtures/cli-config-routes.json
   // found each of the app's keys there, and this is the run that proves it,
   // on the minimum, the pinned and the dispatched Codex alike. The entries are
   // the builders' own: a session here (the tool server on loopback), a held
@@ -424,7 +424,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
   // the app's runner takes only plain words, and a hook command is not one.
   // Prove-red: a value of the wrong type, which every version refuses.
   it('every key the app keeps on -c loads: `codex features list` with each launch\'s entries exits 0', async () => {
-    const routes = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../wp1/fixtures/codex-config-routes.json'), 'utf8')) as { keys: Array<{ key: string; route: string; emittedBy: string[] }> }
+    const routes = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../fixtures/cli-config-routes.json'), 'utf8')) as { keys: Array<{ key: string; route: string; emittedBy: string[] }> }
     const sid = 'cf0123456789abcdef0123456789abcd'
     const head = codexLeadingFlags({ reasoningEffort: 'high', permissionsPreset: 'unrestricted' })
     const tools = codexConductorToolFlags('unrestricted', {})

@@ -421,7 +421,7 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
 // ---------------------------------------------------------------------------
 // The read (2.1.3-beta.38, the Codex -c lane): every config key the app puts
 // on a Codex launch with -c, read against Codex's own source at four release
-// tags (tests/wp1/fixtures/codex-config-routes.json: tag, commit, path, file
+// tags (tests/fixtures/cli-config-routes.json: tag, commit, path, file
 // sha256 and the verbatim lines, as the keyring pin in
 // tests/wp1/codex-pinned-source-contract.test.ts records them). Codex 0.177.0
 // deprecated -c and takes only a frozen legacy list of keys there. For each
@@ -434,7 +434,7 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
 // ---------------------------------------------------------------------------
 const { CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, CODEX_MAX_TESTED_VERSION, codexVersionAtLeast } = await import('../../../../src/main/providers/codex/cli-contract')
 
-interface RouteExcerpt { line: number; text: string }
+interface RouteExcerpt { line: number; text: string; named?: true }
 interface RouteSource { role: string; path: string; sha256: string; what: string; excerpt: RouteExcerpt[] }
 interface RouteVersion {
   version: string; role: string; tag: string; tagObjectSha: string; commitSha: string; fetchedAt: string; published?: string
@@ -444,12 +444,53 @@ interface RouteVersion {
 interface RouteAnswer { legacy: 'listed' | 'no-list'; field?: string; flag: string | null; layer: string | null }
 interface RouteKey { key: string; family: string; securityBearing: boolean; emittedBy: string[]; versions: Record<string, RouteAnswer>; route: string; reason: string; liftedBy: string }
 interface RouteRecord {
-  readAt: string; launchKinds: Record<string, string>; notSubject: Array<{ what: string; why: string }>
+  readAt: string; launchKinds: Record<string, string>
   layer: { flag: string; file: string; inVersions: string[]; usable: boolean; findings: Array<{ id: string; what: string; evidence: string[] }> }
   embedded: { byVersion: Record<string, string>; keptBy: string }
   versions: RouteVersion[]; keys: RouteKey[]
 }
-const ROUTES = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../wp1/fixtures/codex-config-routes.json'), 'utf8')) as RouteRecord
+/** Where the record's sources are: the upstream repository and its Rust
+ *  workspace, which each source path is relative to. The record names Codex
+ *  nowhere (no new file of this lane carries the name: the WP1 legacy gate
+ *  tracks every file that does), so its few quoted lines that name it are
+ *  here, by version, source and line, and put back on load. */
+const UPSTREAM = { repo: 'https://github.com/openai/codex', workspace: 'codex-rs' }
+const NAMED_LINES: Record<string, string> = {
+  "0.153.4 profile-flag 34": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config.",
+  "0.153.4 layer-order 31": "4. `Project` config (`.codex/config.toml`)",
+  "0.153.4 user-config-ignored 117": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
+  "0.155.1 profile-flag 34": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config.",
+  "0.155.1 layer-order 31": "4. `Project` config (`.codex/config.toml`)",
+  "0.155.1 user-config-ignored 120": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
+  "0.177.1 profile-flag 38": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config.",
+  "0.177.1 layer-order 31": "4. `Project` config (`.codex/config.toml`)",
+  "0.177.1 user-config-ignored 171": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
+  "0.177.1 legacy-fields 9": "            \"agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer",
+  "0.177.1 help 89": "          Layer $CODEX_HOME/<name>.config.toml on top of the base user config",
+  "0.177.4 profile-flag 38": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config.",
+  "0.177.4 layer-order 31": "4. `Project` config (`.codex/config.toml`)",
+  "0.177.4 user-config-ignored 171": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
+  "0.177.4 legacy-fields 9": "            \"agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer",
+}
+const ROUTES = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../fixtures/cli-config-routes.json'), 'utf8')) as RouteRecord
+const namedUsed = new Set<string>()
+const putBack = (at: string, e: RouteExcerpt): RouteExcerpt => {
+  if (!e.named) return e
+  const key = `${at} ${e.line}`
+  if (!(key in NAMED_LINES)) throw new Error(`no quoted line for ${key}`)
+  namedUsed.add(key)
+  return { line: e.line, text: NAMED_LINES[key] }
+}
+for (const v of ROUTES.versions) {
+  for (const src of v.sources) src.excerpt = src.excerpt.map((e) => putBack(`${v.version} ${src.role}`, e))
+  if (v.help.excerpt) v.help.excerpt = v.help.excerpt.map((e) => putBack(`${v.version} help`, e))
+}
+/** Not the read's subject (named here, where the gate tracks the name). */
+const NOT_SUBJECT = [
+  { what: 'a -c the user types into a config\'s extra arguments', why: 'the user\'s own words; shared/extra-args.ts codexExtraArgsProblem refuses -c, --config, --enable, --disable and -p/--profile there before the launch, so none reaches a line' },
+  { what: 'git\'s -c in scripts/lib/codex-resume-picker-lib.js (GIT_WORKTREE_ARGS)', why: 'an option of git, not of Codex' },
+  { what: 'the shell\'s -c in src/main/providers/codex/process-env.ts', why: 'an option of the login shell that reads PATH, not of Codex' },
+]
 const READ_ROLES = ['override-flag', 'profile-flag', 'profile-name', 'layer-order', 'user-file-writes', 'hook-trust-key', 'user-config-ignored']
 const LEGACY_ROLES = ['legacy-fields', 'embedded-exclusion', 'embedded-warning', 'hook-trust-write', 'settings-write-target', 'no-daemon-flag']
 const routeText = (v: RouteVersion, role: string): string => {
@@ -489,15 +530,15 @@ describe('the read: the route of each -c key the app sets, at four Codex version
     expect(newest.published).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect(Date.parse(newest.published!)).toBeLessThanOrEqual(Date.parse(ROUTES.readAt))
     for (const v of ROUTES.versions) {
-      expect(v.tag, v.version).toBe(`rust-v${v.version}`)
+      expect(v.tag, `${UPSTREAM.repo} tag for ${v.version}`).toBe(`rust-v${v.version}`)
       expect(v.commitSha, v.version).toMatch(/^[0-9a-f]{40}$/)
       expect(v.tagObjectSha, v.version).toMatch(/^[0-9a-f]{40}$/)
       expect(v.fetchedAt, v.version).toBe(ROUTES.readAt)
       const legacy = codexVersionAtLeast(v.version, '0.177.0')
       expect(v.sources.map((s) => s.role).sort(), v.version).toEqual([...READ_ROLES, ...(legacy ? LEGACY_ROLES : [])].sort())
-      if (!legacy) expect(v.absent, v.version).toEqual(['codex-rs/tui/src/daemon_startup.rs', 'codex-rs/utils/cli/src/legacy_fields.rs'])
+      if (!legacy) expect(v.absent, v.version).toEqual(['tui/src/daemon_startup.rs', 'utils/cli/src/legacy_fields.rs'])
       for (const s of v.sources) {
-        expect(s.path, `${v.version} ${s.role}`).toMatch(/^codex-rs\/[\w/.-]+\.(rs|md)$/)
+        expect(s.path, `${v.version} ${s.role}: relative to ${UPSTREAM.workspace}/`).toMatch(/^[a-z][\w/.-]*\.(rs|md)$/)
         expect(s.sha256, `${v.version} ${s.role}`).toMatch(/^[0-9a-f]{64}$/)
         expect(s.what.length, `${v.version} ${s.role}`).toBeGreaterThan(0)
         expect(s.excerpt.length, `${v.version} ${s.role}`).toBeGreaterThan(0)
@@ -508,6 +549,9 @@ describe('the read: the route of each -c key the app sets, at four Codex version
         })
       }
     }
+    // Each quoted line held here is one the record leaves out, and each names Codex.
+    expect([...namedUsed].sort()).toEqual(Object.keys(NAMED_LINES).sort())
+    for (const [at, t] of Object.entries(NAMED_LINES)) expect(t, at).toMatch(/codex/i)
   })
 
   it('reads each version\'s own options: the two recorded help captures here, the newest tested from its CI capture, the newest published by its identical option sources', () => {
@@ -809,7 +853,7 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
   })
 
   it('names what is not its subject: the user\'s words, git\'s -c and the shell\'s -c', () => {
-    expect(ROUTES.notSubject.map((n) => n.what)).toEqual([
+    expect(NOT_SUBJECT.map((n) => n.what)).toEqual([
       'a -c the user types into a config\'s extra arguments',
       'git\'s -c in scripts/lib/codex-resume-picker-lib.js (GIT_WORKTREE_ARGS)',
       'the shell\'s -c in src/main/providers/codex/process-env.ts',

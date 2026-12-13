@@ -40,7 +40,7 @@ export const CONDUCTOR_TOOL_TIMEOUT_SEC = '1000.0'
  *  `--no-daemon` or `--disable daemon_auto_start`: 0.153.4 to 0.155.1 exit
  *  on both. From 0.177.0 `-c` is deprecated but still takes every key the
  *  app sets (Codex's frozen list of legacy fields has each; the read in
- *  tests/wp1/fixtures/codex-config-routes.json), and no key has a flag or
+ *  tests/fixtures/cli-config-routes.json), and no key has a flag or
  *  a per-launch layer the app can use at every supported version, so each
  *  stays on `-c`. */
 export const CODEX_DAEMON_AUTO_START_OFF = 'features.daemon_auto_start=false'

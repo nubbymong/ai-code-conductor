@@ -1,37 +1,22 @@
 {
-  "about": "Every config key the app puts on a Codex launch with -c, read against Codex's own source at four release tags: the minimum supported, the pinned, the newest tested and the newest published on the day of the read. Per key and version: whether -c still takes it (from 0.177.0 only a frozen legacy list), whether a dedicated flag sets it, and whether a per-launch config layer could carry it. Then the rule's answer: a dedicated flag every supported version has, else a per-launch layer every supported version has, else the key stays on -c on the closed list (the scan in tests/unit/providers/codex/spawn-daemon-auto-start.test.ts). Re-read on every change of CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION or CODEX_MAX_TESTED_VERSION.",
-  "upstream": "https://github.com/openai/codex",
+  "about": "Every config key the app puts on a launch of the second provider's CLI with -c, read against the CLI's own source at four release tags (rust-v<version>): the minimum supported, the pinned, the newest tested and the newest published on the day of the read. Per key and version: whether -c still takes it (from 0.177.0 only a frozen legacy list), whether a dedicated flag sets it, and whether a per-launch config layer could carry it. Then the rule's answer: a dedicated flag every supported version has, else a per-launch layer every supported version has, else the key stays on -c on the closed list the scan holds the launches to. Source paths are relative to the upstream Rust workspace; the test that reads this file names the repository, the workspace and the few quoted lines that name the CLI (NAMED_LINES). Re-read on every change of the minimum, pinned or newest tested version.",
   "license": "Apache-2.0 (excerpts quoted with their source named)",
   "fetchedVia": "GitHub API: refs/tags and git/tags for each tag and its commit; contents/<path>?ref=<commitSha> (raw) for each file; git/trees/<commitSha>?recursive=1 for a file a tag does not have",
   "readAt": "2026-12-13",
   "launchKinds": {
-    "session": "a session on this computer: the direct route, the npm launcher's cmd.exe line, an exact resume and the resume list (spawn.ts buildCodexSpawn)",
+    "session": "a session on this computer: the direct route, the npm launcher's cmd.exe line, an exact resume and the resume list (spawn.ts)",
     "helper": "a session through the session helper on this computer: the line its holder runs, the same words as session",
-    "remote": "a session on another machine through its session helper (remote-launch.ts codexRemoteArgs)",
-    "relay": "a held session's relay form: the tool server started as the helper's relay (held-tool-launch.ts codexHeldToolLaunch)",
-    "review": "a review, here and on another machine (cli-runner.ts codexReviewArgs and codexReviewCommandLine; remote-review.ts)",
-    "analysis": "an analysis run and an Insights run (cli-runner.ts codexCommandLine)",
-    "agent": "an agent run (agent-run.ts codexAgentArgs)",
-    "probe": "the two Windows MXC checks (cli-runner.ts codexCommandLine sandbox-mxc and sandbox-mxc-deny)",
-    "deny-profile": "a launch's deny profile, built (session-flags.ts codexDenyProfileArgs) but given by no launch; the conformance job feeds it to a real Codex"
+    "remote": "a session on another machine through its session helper (remote-launch.ts)",
+    "relay": "a held session's relay form: the tool server started as the helper's relay (held-tool-launch.ts)",
+    "review": "a review, here and on another machine (cli-runner.ts; remote-review.ts)",
+    "analysis": "an analysis run and an Insights run (cli-runner.ts)",
+    "agent": "an agent run (agent-run.ts)",
+    "probe": "the two Windows MXC checks (cli-runner.ts sandbox-mxc and sandbox-mxc-deny)",
+    "deny-profile": "a launch's deny profile, built (session-flags.ts) but given by no launch; the conformance job feeds it to the real CLI"
   },
-  "notSubject": [
-    {
-      "what": "a -c the user types into a config's extra arguments",
-      "why": "the user's own words; today shared/extra-args.ts codexExtraArgsProblem refuses -c, --config, --enable, --disable and -p/--profile there before the launch, so none reaches a line"
-    },
-    {
-      "what": "git's -c in scripts/lib/codex-resume-picker-lib.js (GIT_WORKTREE_ARGS)",
-      "why": "an option of git, not of Codex"
-    },
-    {
-      "what": "the shell's -c in src/main/providers/codex/process-env.ts",
-      "why": "an option of the login shell that reads PATH, not of Codex"
-    }
-  ],
   "layer": {
     "flag": "-p/--profile <name>",
-    "file": "$CODEX_HOME/<name>.config.toml (CODEX_HOME is the account's folder)",
+    "file": "<home>/<name>.config.toml (the CLI's home folder is the account's folder)",
     "inVersions": [
       "0.153.4",
       "0.155.1",
@@ -42,7 +27,7 @@
     "findings": [
       {
         "id": "F1",
-        "what": "The file can only be $CODEX_HOME/<plain name>.config.toml: inside the account's folder (on this computer the account's own folder, the user's ~/.codex for an adopted account; on another machine ~/.aicc/accounts/<id>/), never where a session's other per-launch files are, and on another machine never in the session's own folder there.",
+        "what": "The file can only be <home>/<plain name>.config.toml, <home> being the CLI's home folder: inside the account's folder (on this computer the account's own folder, the user's own home folder of the CLI for an adopted account; on another machine ~/.aicc/accounts/<id>/), never where a session's other per-launch files are, and on another machine never in the session's own folder there.",
         "evidence": [
           "profile-flag",
           "profile-name"
@@ -50,14 +35,14 @@
       },
       {
         "id": "F2",
-        "what": "It ranks below a trusted project's .codex/config.toml, where -c ranks above it: a project file could then replace the app's Windows sandbox, tool server, approvals, hooks, reasoning effort and Ask bounds. That changes what wins, for security-bearing values among them.",
+        "what": "It ranks below a trusted project's own config file, where -c ranks above it: a project file could then replace the app's Windows sandbox, tool server, approvals, hooks, reasoning effort and Ask bounds. That changes what wins, for security-bearing values among them.",
         "evidence": [
           "layer-order"
         ]
       },
       {
         "id": "F3",
-        "what": "Codex saves its own settings into the top user layer, the selected profile file: a hook's trust (and any other setting saved in a session) would go into the per-launch file and be lost with it.",
+        "what": "The CLI saves its own settings into the top user layer, the selected profile file: a hook's trust (and any other setting saved in a session) would go into the per-launch file and be lost with it.",
         "evidence": [
           "user-file-writes",
           "hook-trust-write",
@@ -85,17 +70,17 @@
     "byVersion": {
       "0.153.4": "No shared background server exists (no tui/src/daemon_startup.rs, no --no-daemon): every launch runs embedded.",
       "0.155.1": "No shared background server exists (no tui/src/daemon_startup.rs, no --no-daemon): every launch runs embedded.",
-      "0.177.1": "Any -c key outside suppress_unstable_features_warning, tui.fullscreen_transcript and boolean features.<name> runs Codex embedded (daemon_startup.rs config_exclusion); --profile and --no-daemon do too. The warning row shows only while automatic server start is on; features.daemon_auto_start=false turns it off (startup_orchestration.rs).",
+      "0.177.1": "Any -c key outside suppress_unstable_features_warning, tui.fullscreen_transcript and boolean features.<name> runs the CLI embedded (daemon_startup.rs config_exclusion); --profile and --no-daemon do too. The warning row shows only while automatic server start is on; features.daemon_auto_start=false turns it off (startup_orchestration.rs).",
       "0.177.4": "As 0.177.1 (the same files, byte for byte)."
     },
-    "keptBy": "Unchanged by this read: the app's own -c keys run Codex embedded, and features.daemon_auto_start=false, last of the app's keys, keeps the warning off (session-flags.ts codexDaemonAutoStartOffArgs). A launch with none of the app's -c keys (no effort, built-in tools off, hooks off, not on Windows) keeps whatever Codex does with its server, as before.",
+    "keptBy": "Unchanged by this read: the app's own -c keys run the CLI embedded, and features.daemon_auto_start=false, last of the app's keys, keeps the warning off (session-flags.ts). A launch with none of the app's -c keys (no effort, built-in tools off, hooks off, not on Windows) keeps whatever the CLI does with its server, as before.",
     "byRoute": {
       "-c": "embedded, no warning (as today)",
       "profile": "embedded on 0.177.x (--profile is an exclusion); the warning hidden only with features.daemon_auto_start=false in the file",
       "--no-daemon": "embedded, no warning, from 0.156.0; 0.153.4 and 0.155.1 exit on it"
     }
   },
-  "keptSession": "A Codex session an app update kept running keeps the line it was started with; its next Restart builds the same line, since no key moved. held-tool-launch.ts finds and replaces the tool server's three entries by position, unchanged.",
+  "keptSession": "A session an app update kept running keeps the line it was started with; its next Restart builds the same line, since no key moved. held-tool-launch.ts finds and replaces the tool server's three entries by position, unchanged.",
   "versions": [
     {
       "version": "0.153.4",
@@ -107,7 +92,7 @@
       "sources": [
         {
           "role": "override-flag",
-          "path": "codex-rs/utils/cli/src/config_override.rs",
+          "path": "utils/cli/src/config_override.rs",
           "sha256": "7edda8533dd3395b22214f140eb2c93a45b7dad2595635f57691099d408ce071",
           "what": "The -c/--config option and, from 0.177.0, the check of each explicit key against the fixed legacy list.",
           "excerpt": [
@@ -131,13 +116,13 @@
         },
         {
           "role": "profile-flag",
-          "path": "codex-rs/utils/cli/src/shared_options.rs",
+          "path": "utils/cli/src/shared_options.rs",
           "sha256": "59e822adc01329c01a42c3b0d6f8845946f98bec80027cad3af15dee04be6fc6",
-          "what": "The one per-launch config layer: -p/--profile, a single-value option naming $CODEX_HOME/<name>.config.toml.",
+          "what": "The one per-launch config layer: -p/--profile, a single-value option naming <home>/<name>.config.toml in the CLI's home folder.",
           "excerpt": [
             {
               "line": 34,
-              "text": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config."
+              "named": true
             },
             {
               "line": 35,
@@ -151,9 +136,9 @@
         },
         {
           "role": "profile-name",
-          "path": "codex-rs/protocol/src/config_types.rs",
+          "path": "protocol/src/config_types.rs",
           "sha256": "96b4050a2498275ba5a11da0021bc75d5fb2fd2c50802f0930629aa7716a282a",
-          "what": "A profile name is a plain word: the file is always in CODEX_HOME, never a path of the app's choosing.",
+          "what": "A profile name is a plain word: the file is always in the CLI's home folder, never a path of the app's choosing.",
           "excerpt": [
             {
               "line": 135,
@@ -175,9 +160,9 @@
         },
         {
           "role": "layer-order",
-          "path": "codex-rs/config/src/loader/README.md",
+          "path": "config/src/loader/README.md",
           "sha256": "98f0251ec2669627da874bb56e56ac4dbe96c17f9438e46e97638cbfd7611154",
-          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's .codex/config.toml, the profile layer below it.",
+          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it.",
           "excerpt": [
             {
               "line": 26,
@@ -189,7 +174,7 @@
             },
             {
               "line": 31,
-              "text": "4. `Project` config (`.codex/config.toml`)"
+              "named": true
             },
             {
               "line": 32,
@@ -203,9 +188,9 @@
         },
         {
           "role": "user-file-writes",
-          "path": "codex-rs/config/src/state.rs",
+          "path": "config/src/state.rs",
           "sha256": "d989ea05f8d02e4283b873030d02155fc42609e9ce4faf1775a4245c00a2add4",
-          "what": "The file Codex writes its own settings into during a session is the TOP user layer: the profile file when one is selected.",
+          "what": "The file the CLI writes its own settings into during a session is the TOP user layer: the profile file when one is selected.",
           "excerpt": [
             {
               "line": 315,
@@ -231,7 +216,7 @@
         },
         {
           "role": "hook-trust-key",
-          "path": "codex-rs/hooks/src/engine/discovery.rs",
+          "path": "hooks/src/engine/discovery.rs",
           "sha256": "fd05ee932079df2b5128f170beaf0d8e5c8630a56eadbcf9de9f25806e772b04",
           "what": "A hook's trust is keyed by the path of the layer that declares it: the -c layer has one fixed name, a profile file's path would be new on every launch.",
           "excerpt": [
@@ -251,13 +236,13 @@
         },
         {
           "role": "user-config-ignored",
-          "path": "codex-rs/config/src/loader/mod.rs",
+          "path": "config/src/loader/mod.rs",
           "sha256": "6fc44b60c64065994c9aa18df248eb521dba6b0e9917a8cf69fc60e0035ac56a",
           "what": "With --ignore-user-config (every review, analysis and Insights run) the user layers, a selected profile among them, are not read.",
           "excerpt": [
             {
               "line": 117,
-              "text": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected"
+              "named": true
             },
             {
               "line": 190,
@@ -275,11 +260,11 @@
         }
       ],
       "absent": [
-        "codex-rs/tui/src/daemon_startup.rs",
-        "codex-rs/utils/cli/src/legacy_fields.rs"
+        "tui/src/daemon_startup.rs",
+        "utils/cli/src/legacy_fields.rs"
       ],
       "help": {
-        "from": "tests/fixtures/codex/cli/0.153.4/help/",
+        "from": "the two help captures recorded in the repo for this version (help.txt and exec-help.txt)",
         "flags": {
           "top": [
             "--add-dir",
@@ -346,7 +331,7 @@
       "sources": [
         {
           "role": "override-flag",
-          "path": "codex-rs/utils/cli/src/config_override.rs",
+          "path": "utils/cli/src/config_override.rs",
           "sha256": "7edda8533dd3395b22214f140eb2c93a45b7dad2595635f57691099d408ce071",
           "what": "The -c/--config option and, from 0.177.0, the check of each explicit key against the fixed legacy list.",
           "excerpt": [
@@ -370,13 +355,13 @@
         },
         {
           "role": "profile-flag",
-          "path": "codex-rs/utils/cli/src/shared_options.rs",
+          "path": "utils/cli/src/shared_options.rs",
           "sha256": "6eefb5fcf0545fca54ffa1f80a6d3630c8d9b61ec449466d5834ac9c489f76d8",
-          "what": "The one per-launch config layer: -p/--profile, a single-value option naming $CODEX_HOME/<name>.config.toml.",
+          "what": "The one per-launch config layer: -p/--profile, a single-value option naming <home>/<name>.config.toml in the CLI's home folder.",
           "excerpt": [
             {
               "line": 34,
-              "text": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config."
+              "named": true
             },
             {
               "line": 35,
@@ -390,9 +375,9 @@
         },
         {
           "role": "profile-name",
-          "path": "codex-rs/protocol/src/config_types.rs",
+          "path": "protocol/src/config_types.rs",
           "sha256": "96b4050a2498275ba5a11da0021bc75d5fb2fd2c50802f0930629aa7716a282a",
-          "what": "A profile name is a plain word: the file is always in CODEX_HOME, never a path of the app's choosing.",
+          "what": "A profile name is a plain word: the file is always in the CLI's home folder, never a path of the app's choosing.",
           "excerpt": [
             {
               "line": 135,
@@ -414,9 +399,9 @@
         },
         {
           "role": "layer-order",
-          "path": "codex-rs/config/src/loader/README.md",
+          "path": "config/src/loader/README.md",
           "sha256": "98f0251ec2669627da874bb56e56ac4dbe96c17f9438e46e97638cbfd7611154",
-          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's .codex/config.toml, the profile layer below it.",
+          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it.",
           "excerpt": [
             {
               "line": 26,
@@ -428,7 +413,7 @@
             },
             {
               "line": 31,
-              "text": "4. `Project` config (`.codex/config.toml`)"
+              "named": true
             },
             {
               "line": 32,
@@ -442,9 +427,9 @@
         },
         {
           "role": "user-file-writes",
-          "path": "codex-rs/config/src/state.rs",
+          "path": "config/src/state.rs",
           "sha256": "3b69a1afc615de3a279fa04d0619acc0f9b50d617ec56918d0e5edf60e2064ed",
-          "what": "The file Codex writes its own settings into during a session is the TOP user layer: the profile file when one is selected.",
+          "what": "The file the CLI writes its own settings into during a session is the TOP user layer: the profile file when one is selected.",
           "excerpt": [
             {
               "line": 315,
@@ -470,7 +455,7 @@
         },
         {
           "role": "hook-trust-key",
-          "path": "codex-rs/hooks/src/engine/discovery.rs",
+          "path": "hooks/src/engine/discovery.rs",
           "sha256": "fd05ee932079df2b5128f170beaf0d8e5c8630a56eadbcf9de9f25806e772b04",
           "what": "A hook's trust is keyed by the path of the layer that declares it: the -c layer has one fixed name, a profile file's path would be new on every launch.",
           "excerpt": [
@@ -490,13 +475,13 @@
         },
         {
           "role": "user-config-ignored",
-          "path": "codex-rs/config/src/loader/mod.rs",
+          "path": "config/src/loader/mod.rs",
           "sha256": "d9a360d24e4402c5229c3c2846cc9445712d3fbcdd478cc96675a2281e598800",
           "what": "With --ignore-user-config (every review, analysis and Insights run) the user layers, a selected profile among them, are not read.",
           "excerpt": [
             {
               "line": 120,
-              "text": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected"
+              "named": true
             },
             {
               "line": 193,
@@ -514,11 +499,11 @@
         }
       ],
       "absent": [
-        "codex-rs/tui/src/daemon_startup.rs",
-        "codex-rs/utils/cli/src/legacy_fields.rs"
+        "tui/src/daemon_startup.rs",
+        "utils/cli/src/legacy_fields.rs"
       ],
       "help": {
-        "from": "tests/fixtures/codex/cli/0.155.1/help/",
+        "from": "the two help captures recorded in the repo for this version (help.txt and exec-help.txt)",
         "flags": {
           "top": [
             "--add-dir",
@@ -587,7 +572,7 @@
       "sources": [
         {
           "role": "override-flag",
-          "path": "codex-rs/utils/cli/src/config_override.rs",
+          "path": "utils/cli/src/config_override.rs",
           "sha256": "3cad49488f42ba7678af588865119e976c44a081b82b243f55cf29bdab09b658",
           "what": "The -c/--config option and, from 0.177.0, the check of each explicit key against the fixed legacy list.",
           "excerpt": [
@@ -627,13 +612,13 @@
         },
         {
           "role": "profile-flag",
-          "path": "codex-rs/utils/cli/src/shared_options.rs",
+          "path": "utils/cli/src/shared_options.rs",
           "sha256": "35d5c22a758b7a37473b33f9e66841977b61269575bf9cc55db280aaff3da248",
-          "what": "The one per-launch config layer: -p/--profile, a single-value option naming $CODEX_HOME/<name>.config.toml.",
+          "what": "The one per-launch config layer: -p/--profile, a single-value option naming <home>/<name>.config.toml in the CLI's home folder.",
           "excerpt": [
             {
               "line": 38,
-              "text": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config."
+              "named": true
             },
             {
               "line": 39,
@@ -647,9 +632,9 @@
         },
         {
           "role": "profile-name",
-          "path": "codex-rs/protocol/src/config_types.rs",
+          "path": "protocol/src/config_types.rs",
           "sha256": "888b08e6b7d3a3803c3e57a9d9a27a04b43a1fcdc1621d0a060318aa4610e043",
-          "what": "A profile name is a plain word: the file is always in CODEX_HOME, never a path of the app's choosing.",
+          "what": "A profile name is a plain word: the file is always in the CLI's home folder, never a path of the app's choosing.",
           "excerpt": [
             {
               "line": 147,
@@ -671,9 +656,9 @@
         },
         {
           "role": "layer-order",
-          "path": "codex-rs/config/src/loader/README.md",
+          "path": "config/src/loader/README.md",
           "sha256": "98f0251ec2669627da874bb56e56ac4dbe96c17f9438e46e97638cbfd7611154",
-          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's .codex/config.toml, the profile layer below it.",
+          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it.",
           "excerpt": [
             {
               "line": 26,
@@ -685,7 +670,7 @@
             },
             {
               "line": 31,
-              "text": "4. `Project` config (`.codex/config.toml`)"
+              "named": true
             },
             {
               "line": 32,
@@ -699,9 +684,9 @@
         },
         {
           "role": "user-file-writes",
-          "path": "codex-rs/config/src/state.rs",
+          "path": "config/src/state.rs",
           "sha256": "a0e823df7a750c3ce3eefbd415a88e21aa171efbf1c3a7054ad03988463e9c50",
-          "what": "The file Codex writes its own settings into during a session is the TOP user layer: the profile file when one is selected.",
+          "what": "The file the CLI writes its own settings into during a session is the TOP user layer: the profile file when one is selected.",
           "excerpt": [
             {
               "line": 625,
@@ -727,7 +712,7 @@
         },
         {
           "role": "hook-trust-key",
-          "path": "codex-rs/hooks/src/engine/discovery.rs",
+          "path": "hooks/src/engine/discovery.rs",
           "sha256": "3720351b385d346c9c678361fb63606c2a05fff095890745fd6e590b22d9fde8",
           "what": "A hook's trust is keyed by the path of the layer that declares it: the -c layer has one fixed name, a profile file's path would be new on every launch.",
           "excerpt": [
@@ -747,13 +732,13 @@
         },
         {
           "role": "user-config-ignored",
-          "path": "codex-rs/config/src/loader/mod.rs",
+          "path": "config/src/loader/mod.rs",
           "sha256": "d7e87158e29e91e67468285d1c5f259792bfc40324adb0700af9cdff0f10295f",
           "what": "With --ignore-user-config (every review, analysis and Insights run) the user layers, a selected profile among them, are not read.",
           "excerpt": [
             {
               "line": 171,
-              "text": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected"
+              "named": true
             },
             {
               "line": 243,
@@ -771,7 +756,7 @@
         },
         {
           "role": "legacy-fields",
-          "path": "codex-rs/utils/cli/src/legacy_fields.rs",
+          "path": "utils/cli/src/legacy_fields.rs",
           "sha256": "b0f93d8141528b8b3052dad5f8389a6678cbd98cb9ae364d4c2dbe11561589f8",
           "what": "The frozen list -c accepts from 0.177.0: every field path the app's keys take is on it.",
           "excerpt": [
@@ -785,7 +770,7 @@
             },
             {
               "line": 9,
-              "text": "            \"agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer"
+              "named": true
             },
             {
               "line": 12,
@@ -895,7 +880,7 @@
         },
         {
           "role": "embedded-exclusion",
-          "path": "codex-rs/tui/src/daemon_startup.rs",
+          "path": "tui/src/daemon_startup.rs",
           "sha256": "8488bb1d70969766045d38299de93bfd355ba3298b475acaecd6ed010f6d45b1",
           "what": "What makes a session run embedded (without the shared background server): --no-daemon, --profile, or any -c key outside a few tui and boolean feature keys.",
           "excerpt": [
@@ -935,7 +920,7 @@
         },
         {
           "role": "embedded-warning",
-          "path": "codex-rs/tui/src/startup_orchestration.rs",
+          "path": "tui/src/startup_orchestration.rs",
           "sha256": "38bdfe78453525ee5e6db6e9c0c800633a6a16771b912aeddc12cee6e4c9d105",
           "what": "The \"Running without the shared background server\" warning shows only while automatic server start is on, which features.daemon_auto_start=false turns off.",
           "excerpt": [
@@ -963,7 +948,7 @@
         },
         {
           "role": "hook-trust-write",
-          "path": "codex-rs/tui/src/hooks_rpc.rs",
+          "path": "tui/src/hooks_rpc.rs",
           "sha256": "16eb926104fe131739fbb3a986dc34b2b4c1942cfe6af3d08df25a12433d9956",
           "what": "The hook review screen saves a hook's trust as a settings write with no file named.",
           "excerpt": [
@@ -983,7 +968,7 @@
         },
         {
           "role": "settings-write-target",
-          "path": "codex-rs/app-server/src/config_manager_service.rs",
+          "path": "app-server/src/config_manager_service.rs",
           "sha256": "906b8a1fd346609ac7bae55c8938f25bfe3a8cf7862460703ac14f6509c21760",
           "what": "A settings write with no file named goes to the user config path, which is the profile file when one is selected.",
           "excerpt": [
@@ -1007,7 +992,7 @@
         },
         {
           "role": "no-daemon-flag",
-          "path": "codex-rs/tui/src/cli.rs",
+          "path": "tui/src/cli.rs",
           "sha256": "762ef380fe544081ed67dc7a138c0638db1f95b96411f2e62ae2a5ea2dcefef7",
           "what": "The dedicated flag for embedded mode, from 0.156.0.",
           "excerpt": [
@@ -1023,7 +1008,7 @@
         }
       ],
       "help": {
-        "from": "CI run 49163747501, job \"Codex CLI rc (ubuntu-latest)\", artifact codex-conformance-ubuntu-latest-rc: help/help.txt and help/exec-help.txt",
+        "from": "CI run 49163747501, the rc leg on ubuntu-latest: help/help.txt and help/exec-help.txt of its help capture artifact",
         "sha256": {
           "top": "2ae712e087b833ba2f88af0f9151cae5fb774449eba0c1824879656a50e54275",
           "exec": "173422bab5d2aa676d70ee05b93389d20152de38e2ed0d2b56f03d29f3bcf16f"
@@ -1112,7 +1097,7 @@
           },
           {
             "line": 89,
-            "text": "          Layer $CODEX_HOME/<name>.config.toml on top of the base user config"
+            "named": true
           },
           {
             "line": 135,
@@ -1136,7 +1121,7 @@
       "sources": [
         {
           "role": "override-flag",
-          "path": "codex-rs/utils/cli/src/config_override.rs",
+          "path": "utils/cli/src/config_override.rs",
           "sha256": "3cad49488f42ba7678af588865119e976c44a081b82b243f55cf29bdab09b658",
           "what": "The -c/--config option and, from 0.177.0, the check of each explicit key against the fixed legacy list.",
           "excerpt": [
@@ -1176,13 +1161,13 @@
         },
         {
           "role": "profile-flag",
-          "path": "codex-rs/utils/cli/src/shared_options.rs",
+          "path": "utils/cli/src/shared_options.rs",
           "sha256": "35d5c22a758b7a37473b33f9e66841977b61269575bf9cc55db280aaff3da248",
-          "what": "The one per-launch config layer: -p/--profile, a single-value option naming $CODEX_HOME/<name>.config.toml.",
+          "what": "The one per-launch config layer: -p/--profile, a single-value option naming <home>/<name>.config.toml in the CLI's home folder.",
           "excerpt": [
             {
               "line": 38,
-              "text": "    /// Layer $CODEX_HOME/<name>.config.toml on top of the base user config."
+              "named": true
             },
             {
               "line": 39,
@@ -1196,9 +1181,9 @@
         },
         {
           "role": "profile-name",
-          "path": "codex-rs/protocol/src/config_types.rs",
+          "path": "protocol/src/config_types.rs",
           "sha256": "888b08e6b7d3a3803c3e57a9d9a27a04b43a1fcdc1621d0a060318aa4610e043",
-          "what": "A profile name is a plain word: the file is always in CODEX_HOME, never a path of the app's choosing.",
+          "what": "A profile name is a plain word: the file is always in the CLI's home folder, never a path of the app's choosing.",
           "excerpt": [
             {
               "line": 147,
@@ -1220,9 +1205,9 @@
         },
         {
           "role": "layer-order",
-          "path": "codex-rs/config/src/loader/README.md",
+          "path": "config/src/loader/README.md",
           "sha256": "98f0251ec2669627da874bb56e56ac4dbe96c17f9438e46e97638cbfd7611154",
-          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's .codex/config.toml, the profile layer below it.",
+          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it.",
           "excerpt": [
             {
               "line": 26,
@@ -1234,7 +1219,7 @@
             },
             {
               "line": 31,
-              "text": "4. `Project` config (`.codex/config.toml`)"
+              "named": true
             },
             {
               "line": 32,
@@ -1248,9 +1233,9 @@
         },
         {
           "role": "user-file-writes",
-          "path": "codex-rs/config/src/state.rs",
+          "path": "config/src/state.rs",
           "sha256": "a0e823df7a750c3ce3eefbd415a88e21aa171efbf1c3a7054ad03988463e9c50",
-          "what": "The file Codex writes its own settings into during a session is the TOP user layer: the profile file when one is selected.",
+          "what": "The file the CLI writes its own settings into during a session is the TOP user layer: the profile file when one is selected.",
           "excerpt": [
             {
               "line": 625,
@@ -1276,7 +1261,7 @@
         },
         {
           "role": "hook-trust-key",
-          "path": "codex-rs/hooks/src/engine/discovery.rs",
+          "path": "hooks/src/engine/discovery.rs",
           "sha256": "3720351b385d346c9c678361fb63606c2a05fff095890745fd6e590b22d9fde8",
           "what": "A hook's trust is keyed by the path of the layer that declares it: the -c layer has one fixed name, a profile file's path would be new on every launch.",
           "excerpt": [
@@ -1296,13 +1281,13 @@
         },
         {
           "role": "user-config-ignored",
-          "path": "codex-rs/config/src/loader/mod.rs",
+          "path": "config/src/loader/mod.rs",
           "sha256": "d7e87158e29e91e67468285d1c5f259792bfc40324adb0700af9cdff0f10295f",
           "what": "With --ignore-user-config (every review, analysis and Insights run) the user layers, a selected profile among them, are not read.",
           "excerpt": [
             {
               "line": 171,
-              "text": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected"
+              "named": true
             },
             {
               "line": 243,
@@ -1320,7 +1305,7 @@
         },
         {
           "role": "legacy-fields",
-          "path": "codex-rs/utils/cli/src/legacy_fields.rs",
+          "path": "utils/cli/src/legacy_fields.rs",
           "sha256": "b0f93d8141528b8b3052dad5f8389a6678cbd98cb9ae364d4c2dbe11561589f8",
           "what": "The frozen list -c accepts from 0.177.0: every field path the app's keys take is on it.",
           "excerpt": [
@@ -1334,7 +1319,7 @@
             },
             {
               "line": 9,
-              "text": "            \"agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer"
+              "named": true
             },
             {
               "line": 12,
@@ -1444,7 +1429,7 @@
         },
         {
           "role": "embedded-exclusion",
-          "path": "codex-rs/tui/src/daemon_startup.rs",
+          "path": "tui/src/daemon_startup.rs",
           "sha256": "8488bb1d70969766045d38299de93bfd355ba3298b475acaecd6ed010f6d45b1",
           "what": "What makes a session run embedded (without the shared background server): --no-daemon, --profile, or any -c key outside a few tui and boolean feature keys.",
           "excerpt": [
@@ -1484,7 +1469,7 @@
         },
         {
           "role": "embedded-warning",
-          "path": "codex-rs/tui/src/startup_orchestration.rs",
+          "path": "tui/src/startup_orchestration.rs",
           "sha256": "38bdfe78453525ee5e6db6e9c0c800633a6a16771b912aeddc12cee6e4c9d105",
           "what": "The \"Running without the shared background server\" warning shows only while automatic server start is on, which features.daemon_auto_start=false turns off.",
           "excerpt": [
@@ -1512,7 +1497,7 @@
         },
         {
           "role": "hook-trust-write",
-          "path": "codex-rs/tui/src/hooks_rpc.rs",
+          "path": "tui/src/hooks_rpc.rs",
           "sha256": "16eb926104fe131739fbb3a986dc34b2b4c1942cfe6af3d08df25a12433d9956",
           "what": "The hook review screen saves a hook's trust as a settings write with no file named.",
           "excerpt": [
@@ -1532,7 +1517,7 @@
         },
         {
           "role": "settings-write-target",
-          "path": "codex-rs/app-server/src/config_manager_service.rs",
+          "path": "app-server/src/config_manager_service.rs",
           "sha256": "906b8a1fd346609ac7bae55c8938f25bfe3a8cf7862460703ac14f6509c21760",
           "what": "A settings write with no file named goes to the user config path, which is the profile file when one is selected.",
           "excerpt": [
@@ -1556,7 +1541,7 @@
         },
         {
           "role": "no-daemon-flag",
-          "path": "codex-rs/tui/src/cli.rs",
+          "path": "tui/src/cli.rs",
           "sha256": "762ef380fe544081ed67dc7a138c0638db1f95b96411f2e62ae2a5ea2dcefef7",
           "what": "The dedicated flag for embedded mode, from 0.156.0.",
           "excerpt": [
@@ -1687,8 +1672,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "web_search",
@@ -1723,8 +1708,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); and the review, analysis and Insights runs that give it pass --ignore-user-config, under which no profile is read (F5)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); and the review, analysis and Insights runs that give it pass --ignore-user-config, under which no profile is read (F5)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "agents.enabled",
@@ -1759,8 +1744,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); and the review, analysis and Insights runs that give it pass --ignore-user-config, under which no profile is read (F5)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); and the review, analysis and Insights runs that give it pass --ignore-user-config, under which no profile is read (F5)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "project_doc_max_bytes",
@@ -1797,8 +1782,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "project_root_markers",
@@ -1835,8 +1820,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "windows.sandbox",
@@ -1877,8 +1862,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5); the MXC checks run `codex sandbox`, which names its permission profile with --permission-profile but has no flag that defines one or picks the Windows sandbox",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5); the MXC checks run the CLI's sandbox subcommand, which names its permission profile with --permission-profile but has no flag that defines one or picks the Windows sandbox",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "default_permissions",
@@ -1912,8 +1897,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); given by no launch today (codexDenyProfileArgs: the conformance job feeds it to a real Codex)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); given by no launch today (session-flags.ts builds it; the conformance job feeds it to the real CLI)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "permissions.*.extends",
@@ -1948,8 +1933,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); the MXC checks run `codex sandbox`, which names its permission profile with --permission-profile but has no flag that defines one or picks the Windows sandbox",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); the MXC checks run the CLI's sandbox subcommand, which names its permission profile with --permission-profile but has no flag that defines one or picks the Windows sandbox",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "permissions.*.filesystem",
@@ -1983,8 +1968,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); the MXC checks run `codex sandbox`, which names its permission profile with --permission-profile but has no flag that defines one or picks the Windows sandbox; given by no launch today (codexDenyProfileArgs: the conformance job feeds it to a real Codex)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); the MXC checks run the CLI's sandbox subcommand, which names its permission profile with --permission-profile but has no flag that defines one or picks the Windows sandbox; given by no launch today (session-flags.ts builds it; the conformance job feeds it to the real CLI)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "permissions.*.filesystem.*.*",
@@ -2018,8 +2003,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); the MXC checks run `codex sandbox`, which names its permission profile with --permission-profile but has no flag that defines one or picks the Windows sandbox",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); the MXC checks run the CLI's sandbox subcommand, which names its permission profile with --permission-profile but has no flag that defines one or picks the Windows sandbox",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "hooks.*",
@@ -2055,8 +2040,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.url",
@@ -2091,8 +2076,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.enabled",
@@ -2127,8 +2112,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.bearer_token_env_var",
@@ -2163,8 +2148,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.tool_timeout_sec",
@@ -2201,8 +2186,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.tools.*.approval_mode",
@@ -2239,8 +2224,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.command",
@@ -2275,8 +2260,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.args",
@@ -2311,8 +2296,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported Codex has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published Codex (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of Codex's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
+      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "features.daemon_auto_start",
@@ -2349,8 +2334,8 @@
         }
       },
       "route": "-c",
-      "reason": "--no-daemon (from 0.156.0) runs Codex embedded with no warning on its own, but 0.153.4 and 0.155.1, both supported, exit on it; a version gate is not a route, and the floor is not raised in this lane. It also stays while any other key does, since those keys are what run Codex embedded",
-      "liftedBy": "0.156.0 as the oldest supported Codex: --no-daemon replaces it"
+      "reason": "--no-daemon (from 0.156.0) runs the CLI embedded with no warning on its own, but 0.153.4 and 0.155.1, both supported, exit on it; a version gate is not a route, and the floor is not raised in this lane. It also stays while any other key does, since those keys are what run the CLI embedded",
+      "liftedBy": "0.156.0 as the oldest supported version: --no-daemon replaces it"
     }
   ]
 }
