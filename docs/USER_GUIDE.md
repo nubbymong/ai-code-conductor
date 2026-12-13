@@ -346,10 +346,20 @@ is short, the sections scroll under the overlay's head.
   restarting the app.
 - **Freezes.** The app records each freeze, its main process held for 2 s or
   more or its window not answering, as one line in `freezes.jsonl` beside
-  `app.log` (**Open logs**, in the overlay's menu). On a beta, Advanced lists
-  today's under *Freezes today* (time, length, what was in flight), and a
-  freeze of 5 s or more shows **Froze** with its length on the tab you are in,
-  with **Copy report**. A stable build records freezes and shows nothing.
+  `app.log` (**Open logs**, in the overlay's menu). An error box waiting for
+  you is not a freeze. A watcher of its own writes a freeze down while it
+  lasts (2 s in, then every 30 s, with the file the app was reading or writing
+  and its drive) and checks every 5 s that each drive the app keeps its files
+  on answers, so a freeze the app never comes back from still leaves its
+  record. When the app was ended during one, the next start says **Not
+  responding** with how long and from when (for example *Not responding 9 min
+  from 01:54. F: did not answer.*) on the tab you are in, with **Copy
+  report**. On a beta, Advanced lists today's under *Freezes today* (time,
+  length, what was in flight), a freeze of 5 s or more shows **Froze** with
+  its length on the tab you are in, with **Copy report**, and
+  `freeze-counts.jsonl` counts each hour's file calls by file name and drive.
+  A stable build records freezes too, and shows only the next start's **Not
+  responding**.
 
 ### Notices, copying and pictures
 

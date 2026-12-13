@@ -122,7 +122,11 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
     expect(t).toContain('A sleep of the PC is not a freeze and is not recorded.')
     expect(t).toContain('Services, Advanced lists today\'s freezes under Freezes today')
     expect(t).toContain('a freeze of 5 s or more shows Froze N s on the tab you are in, with Copy report')
-    expect(t).toContain('A stable build records freezes and shows nothing.')
+    // 2.1.3-beta.37 (crash recovery phase 1): a stable build now says the
+    // last run's hang at the next start, and an error box is no freeze.
+    expect(t).toContain('A stable build records freezes too, and shows only the next start\'s Not responding.')
+    expect(t).toContain('Nor is the time an error box waits for you.')
+    expect(t).toContain('Not responding 9 min from 01:54')
     // Every reason the record can give (freeze-watchdog.ts, freeze-record.ts):
     // a stable build, a test run, no shared memory or the worker did not start
     // (could not start), and not started.
@@ -166,7 +170,8 @@ describe('the tips (beta.34)', () => {
     expect(t).toContain('Froze 8 s')
     expect(t).toContain('Copy report')
     expect(t).toContain('Freezes today')
-    expect(t).toContain('A stable build records freezes too, and shows nothing.')
+    expect(t).toContain('A stable build records freezes too, and shows only **Not responding**.')
+    expect(t).toContain('Not responding 9 min from 01:54')
   })
 
   it('the notice tip says Start the rest and Dismiss, and the amber session first', () => {

@@ -2237,7 +2237,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The app records each freeze; Copy report shares it',
         title: 'When the App Freezes',
-        body: 'The app records each freeze: its main process held for **2 s or more**, or its window not answering. One line goes to **freezes.jsonl**, beside **app.log**, with how long it lasted and what was running. A sleep of the PC is not a freeze.\n\nOn a **beta**, a freeze of **5 s or more** shows **Froze 8 s** (for example) as a toast on the tab you are in, with **Copy report**, which puts that freeze\'s report on the clipboard to send with a bug report. **Services, Advanced** lists today\'s freezes under **Freezes today**.\n\nA stable build records freezes too, and shows nothing.',
+        body: 'The app records each freeze: its main process held for **2 s or more**, or its window not answering. One line goes to **freezes.jsonl**, beside **app.log**, with how long it lasted and what was running. A sleep of the PC is not a freeze, nor is an error box waiting for you.\n\nA freeze that lasts is written down while it lasts, with the file and the drive the app was waiting on. If the app had to be ended during one, the next start says **Not responding 9 min from 01:54** (for example) on the tab you are in, with **Copy report**.\n\nOn a **beta**, a freeze of **5 s or more** shows **Froze 8 s** (for example) as a toast on the tab you are in, with **Copy report**, which puts that freeze\'s report on the clipboard to send with a bug report. **Services, Advanced** lists today\'s freezes under **Freezes today**.\n\nA stable build records freezes too, and shows only **Not responding**.',
         actionLabel: 'Got it',
       },
     },
