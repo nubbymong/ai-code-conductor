@@ -286,6 +286,22 @@ function relayTomlString(s: string): string {
   return JSON.stringify(s)
 }
 
+/** The three `-c` entries that point a session here at the app's tool
+ *  server on loopback (moved from spawn.ts, 2.1.3-beta.38, so the real-CLI
+ *  conformance check loads the very entries a launch gives): its address
+ *  with the session's id as the only query parameter (a second one would
+ *  need `&`, a command separator on the npm launcher's cmd.exe line),
+ *  switched on, and the name of the variable that carries its per-session
+ *  token. A held session's launch finds these three, in this order, and
+ *  puts codexRelayEntries in their place (held-tool-launch.ts loopbackAt). */
+export function codexLoopbackToolEntries(port: number, sessionId: string): string[] {
+  return [
+    '-c', `mcp_servers.conductor.url=http://localhost:${port}/mcp?cccSessionId=${encodeURIComponent(sessionId)}`,
+    '-c', 'mcp_servers.conductor.enabled=true',
+    '-c', 'mcp_servers.conductor.bearer_token_env_var=CONDUCTOR_MCP_TOKEN',
+  ]
+}
+
 /** The two `-c` entries that start the session helper's relay as the
  *  `conductor` server (moved from held-tool-launch.ts, which re-exports it):
  *  a held session's on this computer, and a session's through the helper on

@@ -823,7 +823,7 @@ describe('the scan: every launch kind\'s -c entries against the closed list the 
     // (process-env.ts, not the scan's subject); counts only go down.
     const ALLOWED: Record<string, number> = {
       'agent-run.ts': 1, 'cli-runner.ts': 17, 'held-tool-launch.ts': 3, 'hooks.ts': 1,
-      'process-env.ts': 1, 'session-flags.ts': 12, 'spawn.ts': 5,
+      'process-env.ts': 1, 'session-flags.ts': 15, 'spawn.ts': 2,
     }
     const dir = path.resolve(__dirname, '../../../../src/main/providers/codex')
     const found: Record<string, number> = {}

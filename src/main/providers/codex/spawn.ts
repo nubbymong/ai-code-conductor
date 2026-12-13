@@ -6,7 +6,7 @@ import { getResourcesDirectory, getDataDirectory } from '../../ipc/setup-handler
 import type { SpawnOptions, ProviderSpawnCommand, PickFolderIdentity } from '../types'
 import { getConductorMcpPort, issueMcpSessionToken } from '../../conductor-mcp-server'
 import type { ConductorToolSwitches } from './conductor-tools'
-import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexWindowsSandboxChoice, type CodexWindowsSandbox } from './session-flags'
+import { codexConductorToolFlags, codexDaemonAutoStartOffArgs, codexLeadingFlags, codexLoopbackToolEntries, codexWindowsSandboxChoice, type CodexWindowsSandbox } from './session-flags'
 import { getConfigDir } from '../../config-manager'
 import { readConductorToolSwitches } from '../../conductor-tools-switch'
 import { colorFgBgValue } from '../host-color-scheme'
@@ -844,9 +844,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, sandboxChoice: CodexWindowsS
     // the gate verifies the binding the same way a Claude session's is
     // (GHSA-q83v-phcc-hgv4); Codex's tools are install-global, but the token
     // still cannot claim another session's id.
-    flags.push('-c', `mcp_servers.conductor.url=http://localhost:${mcpPort}/mcp?cccSessionId=${encodeURIComponent(opts.sessionId)}`)
-    flags.push('-c', 'mcp_servers.conductor.enabled=true')
-    flags.push('-c', 'mcp_servers.conductor.bearer_token_env_var=CONDUCTOR_MCP_TOKEN')
+    flags.push(...codexLoopbackToolEntries(mcpPort, opts.sessionId))
     // The tool timeout, the two tools every preset runs without asking, then
     // the preset's own (codexConductorToolFlags says why each).
     const conductorTail = codexConductorToolFlags(co.permissionsPreset, spawnSettings)
