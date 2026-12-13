@@ -380,10 +380,10 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   // Conversation
   'name pendingNames': { store: 'logging/session-name-sidecar.ts:86', klass: 'end', how: 'state', read: (id) => getRememberedName(id) !== null },
   'resume readableRuns': { store: 'restart-resume-target.ts:61', klass: 'close', how: 'state', read: (id) => resumeStoresForTest(id).readableRuns },
-  'background depthBySession': { store: 'background-context.ts:68', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).depthBySession },
-  'background mainTranscriptBySession': { store: 'background-context.ts:72', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).mainTranscriptBySession },
-  'background toolDepthBySession': { store: 'background-context.ts:71', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).toolDepthBySession },
-  'background namesAgentsBySession': { store: 'background-context.ts:75', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).namesAgentsBySession },
+  'background depthBySession': { store: 'background-context.ts:68', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).depthBySession, held: 'backgroundContext' },
+  'background mainTranscriptBySession': { store: 'background-context.ts:72', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).mainTranscriptBySession, held: 'backgroundContext' },
+  'background toolDepthBySession': { store: 'background-context.ts:71', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).toolDepthBySession, held: 'backgroundContext' },
+  'background namesAgentsBySession': { store: 'background-context.ts:75', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).namesAgentsBySession, held: 'backgroundContext' },
   'effort lastBySession': { store: 'effort-tracker.ts:37', klass: 'end', how: 'state', read: (id) => effortHeldForTest(id) },
   // Input and screens
   'input pasteQueues': { store: 'session-input/index.ts:794', klass: 'run', how: 'state', read: (id) => inputStoresForTest(id).pasteQueues, held: 'pastes' },
@@ -422,7 +422,7 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'transcript binder run': { store: 'logging/transcript-binder.ts:185-197 (stood in): its endRun (pty-manager.ts:6808)', klass: 'end', how: 'call', read: (id) => h.binderOpen.has(id) },
 }
 const N_FACTS = Object.keys(NEIGHBOURS)
-/** S2.9: each held row and the neighbours registered under it, in the table's order of first mention. */
+/** S2.9: each held row and the neighbours registered under it, in the order the neighbours list them. */
 const HELD_FACTS = new Map<string, string[]>()
 for (const f of N_FACTS) { const row = NEIGHBOURS[f].held; if (row) HELD_FACTS.set(row, [...(HELD_FACTS.get(row) ?? []), f]) }
 /** S2.9: the held rows each tab was seen storing something under, and the three checks made. */

@@ -341,7 +341,7 @@ describe('pty-manager.ts: the rows are the only teardown of their kind', () => {
   it('each cleanup release is made once in the file, in the row that is named for it: no caller does that work of its own', () => {
     const calls: Array<[row: string, call: string]> = [
       ['launchProvider', 'unbindLaunchProvider('], ['sentinelBuffers', 'clearAllSshLineBuffers('], ['nonce', 'sshNonceBySession.delete('],
-      ['statusFile', 'cleanupStatusFile('], ['backgroundContext', 'forgetSession('],
+      ['statusFile', 'cleanupStatusFile('],
       ['telemetry', 'unbindLaunchTelemetry('], ['registrations', 'unbindLaunchRegistrations('], ['watchdog', 'stopWatchdog('],
       // S2.7.4: the hold is the run's, taken out of it by the row (session-directory.ts takeProfileHold).
       ['profileHold', 'takeProfileHold('],
@@ -353,7 +353,7 @@ describe('pty-manager.ts: the rows are the only teardown of their kind', () => {
   })
 
   it('S2.9: a held row\'s release is never called here: its feature registers it where it takes the thing (release-table.ts hold)', () => {
-    const held: Array<[row: string, call: string]> = [['pastes', 'cancelPastes(']]
+    const held: Array<[row: string, call: string]> = [['pastes', 'cancelPastes('], ['backgroundContext', 'forgetSession(']]
     for (const [row, call] of held) {
       expect(RELEASE_ROWS.find((r) => r.row === row), `${row} is held`).toMatchObject({ held: true })
       expect(src.split(call).length - 1, `${call} in pty-manager.ts`).toBe(0)

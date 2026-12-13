@@ -66,7 +66,6 @@ import { windowsPathFolderIsFullyQualified } from './providers/windows-path-name
 import { isShFamilyShell, localSessionShell } from './login-shell'
 import { claudeDirectStart, claudeShellLine, claudeStartWay } from './claude-direct-launch'
 import { dispatchSSHStatuslineUpdate, cleanupStatusFile } from './statusline-watcher'
-import { forgetSession } from './background-context'
 import { forgetSessionEffort } from './effort-tracker'
 import { forgetCaptureSlot } from './canvas/canvas-evidence'
 import { getGateway } from './hooks'
@@ -6642,7 +6641,6 @@ const CLEANUP_ROWS: CleanupCalls = {
   nonce: (id) => { sshNonceBySession.delete(id) },
   entryNonce: (id) => { sshEntryNonceBySession.delete(id) },
   statusFile: (id) => cleanupStatusFile(id),
-  backgroundContext: (id) => forgetSession(id),
   resumeTarget: (id) => dropLastResumeTarget(id),
   telemetry: (id) => unbindLaunchTelemetry(id),
   idleMarks: (id) => clearCodexIdleAttention(id),

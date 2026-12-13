@@ -113,8 +113,9 @@ export const RELEASE_ROWS = [
   { row: 'pastes', block: 'cleanup', held: true },
   /** The status file, so the watcher's poll fan-out stays bounded. */
   { row: 'statusFile', block: 'cleanup' },
-  /** The background context (sub-agent depth, main transcript anchor). */
-  { row: 'backgroundContext', block: 'cleanup' },
+  /** The background context (sub-agent depth, main transcript anchor). Held: each of its four stores says so where
+   *  it first takes the tab (background-context.ts). */
+  { row: 'backgroundContext', block: 'cleanup', held: true },
   /** A captured resume target (T8b). A respawn captures afresh BEFORE its
    *  own kill, so its capture survives this. */
   { row: 'resumeTarget', block: 'cleanup' },
