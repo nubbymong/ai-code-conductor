@@ -128,12 +128,19 @@ Security-relevant surface added, deferred to the pre-stable ADR-009 round as the
   through these messages.
 - End all ends every held agent session (term.end to each holder by its record's endpoint and nonce),
   only after the TaskDialog confirmation, Cancel the default.
+- The tray reads every store record through store.rs held, read only: a record counts while its pid
+  is alive and did not start after the record was written; nothing is removed and no holder is asked.
 - The tray reads the app's running mark (app-running.json, at most 4 KiB) in the folder that holds
   the store, to choose its red wording. A same-user process that can write that folder could make it
   say "update" and so leave the "opening ends them" warning out; it cannot end or keep a session
   through it.
+- helper/src/askpass.rs HELPER_COMMANDS gains `tray` and `__tray`, so a run with the askpass token
+  (AICC_ASKPASS_TOKEN) set and either word first is that command, never an ssh password answer. This
+  narrows the gate; the app never passes the token to the tray (manager.ts helperEnv passes only
+  HELPER_ENV_NAMES), and no answer path changed.
 
-No IPC channel, preload, Conductor MCP server, credential or updater code is touched.
+No IPC channel, preload, Conductor MCP server or updater code is touched; the only credential code
+touched is the askpass.rs command list above.
 
 ### Open points
 

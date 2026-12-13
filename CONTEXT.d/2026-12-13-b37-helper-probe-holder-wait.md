@@ -429,13 +429,12 @@ closed):
   killSignal (SIGTERM, the default it already used) and reads the marks of its error;
   execHelper is exported for a test. No new input, and no command or argv changed.
 - src/main/session-helper/protocol.ts (h1, 6e789d837: the merge check's fix on the beta.37
-  aggregate after this lane merged): the job note
-  matcher moved here from manager.ts, and `holdReasonLine` is new and exported. It is a
-  pure string function: the first trimmed, non-empty line of a failed `hold --detach`'s
-  standard error that is not the job note, the note matched by its fixed words, never by
-  where it stands; undefined when there is no other line. manager.ts `holdFailureReason`
-  and the remote start below both use it. No new input: it reads only the standard error
-  each caller already held.
+  aggregate after this lane merged): the job note matcher moved here from manager.ts, and
+  `holdReasonLine` is new and exported. It is a pure string function: the first trimmed,
+  non-empty line of a failed `hold --detach`'s standard error that is not the job note,
+  the note matched by its fixed words, never by where it stands; undefined when there is
+  no other line. manager.ts `holdFailureReason` and the remote start below both use it. No
+  new input: it reads only the standard error each caller already held.
 - src/main/remote-helper/session.ts `startHolder` (h1, 6e789d837; about lines 2287 to
   2294 at the merge): only the wording of a failed remote hold changes. The tab's note
   now shows the first line of the remote host's standard error that is not the job note,
