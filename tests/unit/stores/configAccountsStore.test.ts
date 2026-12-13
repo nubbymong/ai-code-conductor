@@ -180,11 +180,13 @@ describe('lastAccountFor', () => {
     expect(lastAccountFor(cfg, ctx({ entries, snapshot: snapshot([account(ACCT_A, { external: true })]) }))).toBeUndefined()
   })
 
-  it('on a machine, only while a start there goes through the session helper (viaHelper)', () => {
+  // 2.1.3-beta.38 fix round (the remote cutover): no switch decides it, so a
+  // machine's record is read for every start there (the option that asked,
+  // viaHelper, always answered yes, and is gone).
+  it('on a machine, its record is read: a start there goes through the session helper', () => {
     const entries = [entry(), entry({ machineId: DID, accountId: 'profile-a' })]
-    expect(lastAccountFor(remote, ctx({ entries, viaHelper: () => true }))).toBe('profile-a')
-    expect(lastAccountFor(remote, ctx({ entries, viaHelper: () => false }))).toBeUndefined()
-    expect(lastAccountFor(local, ctx({ entries, viaHelper: () => false }))).toBe('profile-b')
+    expect(lastAccountFor(remote, ctx({ entries }))).toBe('profile-a')
+    expect(lastAccountFor(local, ctx({ entries }))).toBe('profile-b')
   })
 
   it('lastAccountFields names it in the field its provider starts on', () => {

@@ -119,16 +119,7 @@ function contextNow(): ConfigAccountContext {
     machines: useHostAccountsStore.getState().machines ?? [],
     profiles: useAccountProfilesStore.getState().profiles ?? [],
     snapshot: useProviderAccountsStore.getState().snapshot ?? null,
-    viaHelper: viaHelperNow,
   }
-}
-
-/** Whether a fresh start of a config of `providerId` on a machine goes
- *  through the session helper now: 2.1.3-beta.38 (the remote cutover,
- *  ADR-045), every provider's does, as with the remote sessions switch on
- *  until then (a NOT-YET shape's start is the route's to say, in main). */
-function viaHelperNow(_providerId: ProviderId): boolean {
-  return true
 }
 
 /** Ask main to let a config's record go (every provider's, or one's), and

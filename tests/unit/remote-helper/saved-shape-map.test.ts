@@ -384,7 +384,6 @@ function inputOf(row: Row): RouteInput {
     ...common,
     ssh,
     shellOnly: row.kind === 'terminal' || row.kind === 'partner',
-    ...(row.kind === 'partner' ? { partner: true } : {}),
     ...(standing ? { standing } : {}),
     ...(helperOnly ? { helperOnly: true } : {}),
     ...(m.updateFailed && !marked && !helperOnly ? { otherHelperFailed: true as const } : {}),
@@ -443,7 +442,7 @@ const NOT_YET_BY_HAND: Record<string, string> = {
 }
 
 describe('the closed lists', () => {
-  const keys = Object.keys(ROUTE_WHY).filter((k) => k !== 'off') as Key[]
+  const keys = Object.keys(ROUTE_WHY) as Key[]
 
   it('every reason has exactly one class, and the map names no other', () => {
     expect([...keys].sort()).toEqual(Object.keys(REMOTE_ROUTE_REASONS).sort())
