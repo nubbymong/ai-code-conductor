@@ -21,7 +21,7 @@ import { describe, it, expect } from 'vitest'
 import { CONTAINER_LEFT, HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
 import { persistentTab } from '../../../src/shared/ssh-persistent'
 import { HOLDER_LAUNCH_FAILED, POST_CONNECT_ENV, POST_CONNECT_WRAPPER, SUDO_STEP, forgetOnBash, heldLaunchFailed, postConnectStopGuard, remotePlainLaunchSpec } from '../../../src/main/remote-helper/session'
-import { plainTerminalOf } from '../../../src/main/remote-helper'
+import { plainTerminalLaunchOf, plainTerminalOf } from '../../../src/main/remote-helper'
 import { checkLaunch } from '../../../src/main/session-helper/protocol'
 import { HolderError } from '../../../src/main/session-helper/connection'
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
@@ -365,6 +365,24 @@ describe('plainTerminalOf: a partner by its PTY id, a Terminal only tab with its
     expect(plainTerminalOf('s-1', { runtime: { type: 'host' } })).toEqual({ partner: false })
     expect(plainTerminalOf('s-1-partner', { runtime })).toEqual({ partner: true })
     expect(() => plainTerminalOf('s-1', { runtime: { ...runtime, container: 'bad name' } })).toThrow(/unsafe container name/)
+  })
+
+  // 2.1.3-beta.37: a Terminal only tab that enters a container opens in the
+  // home folder there, as on the usual path, which types no folder line
+  // before the container's entry: such a config's folder is the one inside
+  // the container. A partner of it, a Runtime on the host and any other
+  // command open in the folder. Mutation to prove this can fail:
+  // plainTerminalLaunchOf giving every tab its config's folder.
+  it('a Terminal only tab that enters a container: its launch in the home folder there', () => {
+    const runtime = { type: 'container' as const, container: 'dev' }
+    const cwd = (id: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime'>): string => plainTerminalLaunchOf(id, { remotePath: '/srv/app', ...ssh }, MACHINE, {}, 100, 30).spec.cwd
+    expect(cwd('s-1', { runtime })).toBe('/home/dev')
+    expect(cwd('s-1', { postCommand: 'cd /srv', runtime })).toBe('/home/dev')
+    expect(cwd('s-1', { postCommand: 'sudo docker exec -it dev sh' })).toBe('/home/dev')
+    expect(cwd('s-1-partner', { runtime })).toBe('/srv/app')
+    expect(cwd('s-1', { runtime: { type: 'host' } })).toBe('/srv/app')
+    expect(cwd('s-1', { postCommand: ATTACH })).toBe('/srv/app')
+    expect(cwd('s-1', {})).toBe('/srv/app')
   })
 })
 

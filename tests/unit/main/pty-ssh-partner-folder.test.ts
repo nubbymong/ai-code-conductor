@@ -18,6 +18,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('os', async (importOriginal) => ({ ...(await importOriginal<typeof import('os')>()), platform: () => 'linux' }))
+// The log lines are read (a Terminal only tab's first key); each still goes to the real logger.
+vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/debug-logger')>()
+  return { ...real, logInfo: vi.fn((...a: unknown[]) => real.logInfo(...a)) }
+})
 const h = vi.hoisted(() => ({ dataCbs: [] as Array<(d: string) => void>, writes: [] as string[] }))
 vi.mock('node-pty', () => ({
   spawn: () => ({
@@ -38,6 +43,7 @@ const { spawnPty, getSshFlow, killPty, writePty } = await import('../../../src/m
 const { registerProvider } = await import('../../../src/main/providers')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { partnerFolderLine, partnerPromptTail, isPartnerShellPrompt, partnerRecentOutput, partnerRecentText, isPartnerUserInput } = await import('../../../src/main/ssh-partner-folder')
+const { logInfo } = await import('../../../src/main/debug-logger')
 registerProvider(new ClaudeProvider())
 
 const fakeWin = { webContents: { send: () => {} }, isDestroyed: () => false } as never
@@ -732,6 +738,26 @@ describe('a Terminal only SSH session', () => {
     vi.advanceTimersByTime(3000)
     expect(h.writes).toContain('tmux attach -t work\r')
     expect(cdWrites()).toEqual([])
+  })
+
+  // No folder line is made where none is typed: a post-connect command (one
+  // of spaces too, which the flow types) or a container Runtime is typed at
+  // that first prompt instead. So the first key after it gives no line up.
+  // Mutation to prove this can fail: partnerFolderLine without its
+  // post-connect and Runtime checks (a line made and never typed).
+  it('a post-connect command or a container Runtime: no folder line is made, and the first key gives none up', () => {
+    const at = { remotePath: '/srv/app' }
+    expect(partnerFolderLine(BASE, { shellOnly: true }, { ...at, postCommand: 'tmux attach -t work' })).toBeNull()
+    expect(partnerFolderLine(BASE, { shellOnly: true }, { ...at, postCommand: ' ' })).toBeNull()
+    expect(partnerFolderLine(BASE, { shellOnly: true }, { ...at, runtime: { type: 'container', container: 'dev' } })).toBeNull()
+    expect(partnerFolderLine(BASE, { shellOnly: true }, { ...at, postCommand: '', runtime: { type: 'host' } })).toBe('cd -- /srv/app\r')
+    toPrompt(BASE, { ...PLAIN, ...at, postCommand: 'tmux attach -t work' })
+    vi.advanceTimersByTime(500)
+    expect(h.writes).toContain('tmux attach -t work\r')
+    expect(getSshFlow(SID)!.getState().state).toBe('running-postcommand')
+    writePty(SID, 'x')
+    const gaveUp = vi.mocked(logInfo).mock.calls.filter(([m]) => String(m).includes(`${SID}: input typed into the partner before its folder line`))
+    expect(gaveUp).toEqual([])
   })
 })
 
