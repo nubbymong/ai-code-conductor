@@ -50,6 +50,8 @@ const h = vi.hoisted(() => ({
   emails: {} as Record<string, string>,
   /** The profiles listProfiles hands (S2.7.4's status line writer only). */
   profiles: [] as Array<{ id: string; accountEmail: string }>,
+  /** The tool host's port: 0, not serving, but for the served session's row. */
+  mcpPort: 0,
 }))
 const P1 = 'tabacctprofile1'
 const P2 = 'tabacctprofile2'
@@ -87,7 +89,7 @@ await vi.hoisted(async () => (await import('../../helpers/test-data-dir')).useTe
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => {
   const real = await importOriginal<Record<string, unknown>>()
-  const stub: Record<string, unknown> = { getConductorMcpPort: () => 0, issueMcpSessionToken: () => 'tok', releaseMcpSessionProvider: () => {} }
+  const stub: Record<string, unknown> = { getConductorMcpPort: () => h.mcpPort, issueMcpSessionToken: () => 'tok', releaseMcpSessionProvider: () => {}, recordHeldToolSession: () => {} }
   for (const name of Object.keys(real)) if (/^(register|unregister)\w*ReviewSession$|^dispose\w*ReviewUsage$/.test(name)) stub[name] = () => {}
   return stub
 })
@@ -154,7 +156,7 @@ vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => nul
 const pm = await import('../../../src/main/pty-manager')
 const { spawnPty, killPty } = pm
 const { closeTab } = await import('../../../src/main/sessions/close-tab')
-const { describeLaunch } = await import('../../../src/main/sessions/launch-bindings')
+const { describeLaunch, serveKeptLaunchUnseen, unserveKeptLaunchUnseen } = await import('../../../src/main/sessions/launch-bindings')
 const identity = await import('../../../src/main/claude-account-identity')
 const { getClaudeProfileId, getWatchedProfileId, sessionsOnProfile, isProfileInUseByLiveSession, remoteSessionsOnProfile, noteRemoteSessionProfile, getClaudeAccount, clearClaudeAccount, captureClaudeAccount, startWatchingAccountIdentity, _resetClaudeAccounts } = identity
 const { hasTransientProfileConsumer, _resetProfileConsumersForTest } = await import('../../../src/main/profile-consumers')
@@ -365,9 +367,22 @@ describe('a plain shell on a profile, on this computer', () => {
 })
 
 describe('a served session with no run', () => {
-  it('records no account (launch-bindings.ts serveKeptLaunchUnseen): every reader answers nothing for its tab', () => {
+  it('a kept session served while its tab is not shown (launch-bindings.ts serveKeptLaunchUnseen) records no account and makes no record', () => {
     const id = fresh('served')
-    expect(read(id)).toEqual(NOTHING)
+    h.mcpPort = 1
+    try {
+      expect(serveKeptLaunchUnseen({ sessionId: id, provider: W.DEFAULT, hookFolder: null, folder: cwd }, cwd), 'it is served').toBe(true)
+      expect(read(id), 'served, with no run: every reader answers nothing for its tab').toEqual(NOTHING)
+      expect(dir.session(id), 'no record').toBeUndefined()
+      expect(dir.accountOf(id)).toBeNull()
+      // A write to its tab (a start's or a status line's, with no run of it here) makes none.
+      dir.setAccount(id, { provider: W.DEFAULT, id: P1 })
+      expect([dir.accountOf(id), dir.session(id)], 'the door makes no record').toEqual([null, undefined])
+      expect(read(id)).toEqual(NOTHING)
+    } finally {
+      unserveKeptLaunchUnseen(id)
+      h.mcpPort = 0
+    }
   })
 })
 
