@@ -536,10 +536,11 @@ describe('Sign in again', () => {
   })
 
   it('the hint under "The same account as before" follows the account\'s method and sign-in: another account becomes a new account only where it is signed in now, and a key names no account', async () => {
-    render(snapshot({ accounts: [work, expired, signedOut, keyAccount] }))
-    // Signed in: signed in again in a new folder, where another account becomes a new account.
+    const keySignedIn = account({ id: 'acc-key-in', providerId: 'codex', identityId: 'id-personal', providerLabel: 'alex@home.example', lastKnownAuthState: 'signed-in', authMethod: 'apiKey' })
+    render(snapshot({ accounts: [work, expired, signedOut, keyAccount, keySignedIn] }))
+    // Signed in: signed in again in a new folder, where another account becomes a new account, or is refused when it is already one here.
     await openFor('acc-work', null)
-    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account.')
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account, or is refused when it is already one here.')
     await click('sign-in-again-cancel')
     // Expired and signed out: signed in again in the account's own folder, where an account other than the one on record is held for the user to confirm.
     for (const id of ['acc-exp', 'acc-out']) {
@@ -549,6 +550,10 @@ describe('Sign in again', () => {
     }
     // An API key, signed out: a key names no account, so another key is taken as this account.
     await openFor('acc-key', null)
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another key is taken as this account.')
+    await click('sign-in-again-cancel')
+    // An API key, signed in: the same, whatever the sign-in state (the method comes first).
+    await openFor('acc-key-in', null)
     expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another key is taken as this account.')
   })
 
