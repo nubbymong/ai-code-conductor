@@ -258,9 +258,13 @@ export interface Run {
  *  (`local`) or held by the session helper here (`local-helper`: the helper
  *  took the tab's terminal as its own at the spawn, a kept session's take-over
  *  too; a hold that fails after the spawn leaves the fact as said); on
- *  another machine, through the session helper there (`remote-helper`: a
- *  start that started nothing, or waits for that machine's helper update,
- *  included) or the old SSH path (`ssh`, a NOT-YET shape). */
+ *  another machine, through the session helper there (`remote-helper`: the
+ *  remote helper module's start door answered, so a start that started
+ *  nothing, a NOT-YET shape whose folder or user the old path refuses, or one
+ *  that waits for that machine's helper update, is `remote-helper` too) or
+ *  the old SSH path (`ssh`, a NOT-YET shape the old path took: said by that
+ *  branch alone, pty-manager.ts, the one place the deletion removes; a
+ *  remote launch whose route nobody said is `remote-helper`, never `ssh`). */
 export type LaunchRoute = 'local' | 'local-helper' | 'remote-helper' | 'ssh'
 
 /**
@@ -269,29 +273,48 @@ export type LaunchRoute = 'local' | 'local-helper' | 'remote-helper' | 'ssh'
  * (beginLaunch), with its route and a remote tab's machine said by the place
  * that decides each (sayLaunch: spawnPlainPty and spawnAgentPty, the session
  * helper's manager as it takes a terminal, the take-over, the remote helper's
- * start, the old SSH path), and placed on the
- * run at its adoption. A start that failed leaves none. Nothing in it comes
- * from a transcript, a status line, a hook event or a terminal title, or from
- * the terminal's class, and nothing of it is saved. Its provider is the run's
- * `agent`; the account is not here: the tab's is accountOf(tabId).
+ * start, the old SSH path), and placed on the run at its adoption. A start
+ * that failed leaves none. Nothing of it is saved or read from the
+ * terminal's class. Its provider is the run's `agent`; the account is not
+ * here: the tab's is accountOf(tabId).
+ *
+ * Where each field comes from, exactly (a reader that authorises on a fact
+ * reads this):
+ *  - machine, route, configuredFolder, designatedWorktree and configId come
+ *    from the launch's own options and the places that decide them, and from
+ *    nothing an agent or a remote machine writes (a transcript, a status line,
+ *    a hook event, a terminal title).
+ *  - labelFolder, resumeUuid and configLabel are labels only: nothing may
+ *    authorise on them. The first two are the launch's resume option, a
+ *    conversation target, and that target can first have been read off a
+ *    transcript (a restored tab's saved target; the one a managed launch's
+ *    Restart carries through its wait): they are not a folder the app serves.
+ *  - configuredFolder is where the config's cwd resolves on THIS computer, and
+ *    names a folder served from here only when machine is 'local' (a remote
+ *    tab's is the same resolution of its config, a folder of no root:
+ *    localServedFolders gives none for it).
  */
 export interface LaunchFacts {
   /** 'local' for a run on this computer; else the id of the registered
    *  machine its start resolved, or null when it resolved none (a NOT-YET
    *  shape whose config names no registered machine, a run with no remote
-   *  machines). Never 'local' for a tab on another machine. */
+   *  machines). Never 'local' for a tab on another machine: no say of 'local'
+   *  is taken (sayLaunch). */
   readonly machine: string | null
   readonly route: LaunchRoute
   /** The config's folder, resolved (path-utils resolveCwd(options.cwd));
-   *  never a resumed conversation's folder. */
+   *  never a resumed conversation's folder. Meaningful as a folder of this
+   *  computer only when `machine` is 'local'. */
   readonly configuredFolder: string
   /** The worktree the app designates for an agent run on this computer, from
    *  the configured folder and the tab's id (canvas-worktree.ts); null for a
    *  terminal, a sign-in tab, a run on another machine, a home (or above)
    *  folder and a folder that is not a primary git checkout. */
   readonly designatedWorktree: string | null
-  /** A label only: the resume's folder, else the config's folder as given. */
+  /** A label only: the resume's folder, else the config's folder as given.
+   *  The resume's can be a folder first read off a transcript (above). */
   readonly labelFolder: string | undefined
+  /** The resume option's conversation id, a label (above). */
   readonly resumeUuid: string | undefined
   /** The config's id, only one that passes CANVAS_CONFIG_ID_RE. */
   readonly configId: string | undefined
@@ -300,8 +323,10 @@ export interface LaunchFacts {
 /** No key of LaunchFacts names an account or a profile: npm run typecheck fails here on one (the tab's account is accountOf's). */
 type LaunchKeyNamingAnAccount = Extract<Lowercase<keyof LaunchFacts>, `${string}account${string}` | `${string}profile${string}`>
 const LAUNCH_FACTS_NAME_NO_ACCOUNT: [LaunchKeyNamingAnAccount] extends [never] ? true : never = true
+/** The machine of a launch on this computer: its own options say it (beginLaunch), no place that decides says it (sayLaunch). */
+const LOCAL_MACHINE = 'local'
 /** What the launch's own options give, read before its spawn (beginLaunch); `machine` 'local' for a launch on this computer. */
-export type LaunchOwnFacts = Omit<LaunchFacts, 'machine' | 'route' | 'designatedWorktree'> & { readonly machine?: 'local' }
+export type LaunchOwnFacts = Omit<LaunchFacts, 'machine' | 'route' | 'designatedWorktree'> & { readonly machine?: typeof LOCAL_MACHINE }
 /** What the place that decides each says during the spawn (sayLaunch). */
 export type LaunchSaid = Partial<Pick<LaunchFacts, 'machine' | 'route' | 'designatedWorktree'>>
 
@@ -1008,16 +1033,19 @@ export function beginLaunch(id: string, own: LaunchOwnFacts): void {
   underWay = { id, own, said: {} }
 }
 /** The place that decides a fact of tab `id`'s launch says it: the first say of each fact is kept, and a say for a tab
- *  with no spawn under way (after its adoption, or none) is refused. */
+ *  with no spawn under way (after its adoption, or none) is refused. A machine said is a registered machine's id (or
+ *  null: none resolved): a say of 'local' is refused here, so that no caller can make a launch on another machine
+ *  read as this computer's (a launch on this computer is 'local' by its own options, beginLaunch). */
 export function sayLaunch(id: string, said: LaunchSaid): void {
   if (underWay?.id !== id) return
   const into = underWay.said
-  if (said.machine !== undefined && into.machine === undefined) into.machine = said.machine
+  if (said.machine !== undefined && said.machine !== LOCAL_MACHINE && into.machine === undefined) into.machine = said.machine
   if (said.route !== undefined && into.route === undefined) into.route = said.route
   if (said.designatedWorktree !== undefined && into.designatedWorktree === undefined) into.designatedWorktree = said.designatedWorktree
 }
 /** The adoption takes the spawn under way's launch facts for tab `id`, whole and frozen; null when none is under way.
- *  A route none said is the one the launch's machine gives its usual start. */
+ *  A route none said is this computer's own for a launch here and the session helper's for one on another machine:
+ *  'ssh' is only ever said, by the old SSH branch (the one place that says it). */
 function takeLaunch(id: string): LaunchFacts | null {
   const u = underWay
   if (u?.id !== id) return null
@@ -1025,9 +1053,9 @@ function takeLaunch(id: string): LaunchFacts | null {
   const machine = u.own.machine ?? u.said.machine ?? null
   return Object.freeze<LaunchFacts>({
     machine,
-    route: u.said.route ?? (machine === 'local' ? 'local' : 'ssh'),
+    route: u.said.route ?? (machine === LOCAL_MACHINE ? 'local' : 'remote-helper'),
     configuredFolder: u.own.configuredFolder,
-    designatedWorktree: machine === 'local' ? u.said.designatedWorktree ?? null : null,
+    designatedWorktree: machine === LOCAL_MACHINE ? u.said.designatedWorktree ?? null : null,
     labelFolder: u.own.labelFolder,
     resumeUuid: u.own.resumeUuid,
     configId: u.own.configId,
@@ -1041,7 +1069,7 @@ function takeLaunch(id: string): LaunchFacts | null {
  *  volume root) stay its reader's: a folder named here can still be refused there. No caller yet. */
 export function localServedFolders(run: Pick<Run, 'launch' | 'agent'>): string[] {
   const launch = run.launch
-  if (!launch || launch.machine !== 'local' || run.agent === null) return []
+  if (!launch || launch.machine !== LOCAL_MACHINE || run.agent === null) return []
   return launch.designatedWorktree === null ? [launch.configuredFolder] : [launch.configuredFolder, launch.designatedWorktree]
 }
 

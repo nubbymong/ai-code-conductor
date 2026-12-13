@@ -613,6 +613,40 @@ describe('localServedFolders equals what the registration sites hand the canvas 
         // and the designated worktree; the function names the folders, and that floor stays the reader's.
         expect(handed(id)).toEqual(served.filter((d) => !(d === run.launch!.configuredFolder && isHomeOrAncestor(d))))
         if (run.agent === null) expect(served).toEqual([])
+  const remoteOwn = { machine: undefined, configuredFolder: 'F', labelFolder: 'L', resumeUuid: undefined, configId: undefined, configLabel: undefined }
+  const adopted = (id: string): LaunchFacts => {
+    const run = adoptRun(id, { ptyProcess: fakePty('x') as never, window: win, agent: null, appStartedCli: false })
+    dropRun(id, 'ended')
+    return run.launch!
+  }
+
+  it('a say of machine "local" for a launch that is not on this computer is refused, whoever says it: nothing says it for a remote tab', () => {
+    const id = tab('say_local')
+    directory.beginLaunch(id, remoteOwn)
+    directory.sayLaunch(id, { machine: 'local' })
+    directory.sayLaunch(id, { machine: '0123456789abcdef0123456789abcdef' })
+    expect(adopted(id).machine, 'the refused say took no place: the next say is the machine').toBe('0123456789abcdef0123456789abcdef')
+    directory.beginLaunch(id, remoteOwn)
+    directory.sayLaunch(id, { machine: 'local' })
+    expect(adopted(id).machine, 'and with no other say: no machine, never "local"').toBeNull()
+    // A launch on this computer is 'local' by its own options, whatever is said.
+    directory.beginLaunch(id, { ...remoteOwn, machine: 'local' })
+    directory.sayLaunch(id, { machine: '0123456789abcdef0123456789abcdef' })
+    expect(adopted(id).machine).toBe('local')
+  })
+
+  it('a route nobody said is this computer\'s own, or the helper\'s on another machine: only the old SSH branch says "ssh"', () => {
+    const id = tab('say_none')
+    directory.beginLaunch(id, { ...remoteOwn, machine: 'local' })
+    expect(adopted(id).route).toBe('local')
+    directory.beginLaunch(id, remoteOwn)
+    directory.sayLaunch(id, { machine: '0123456789abcdef0123456789abcdef' })
+    expect(adopted(id).route).toBe('remote-helper')
+    directory.beginLaunch(id, remoteOwn)
+    directory.sayLaunch(id, { route: 'ssh' })
+    expect(adopted(id).route).toBe('ssh')
+  })
+
         else expect(served).toEqual(run.launch!.designatedWorktree ? [resolveCwd(cwd), run.launch!.designatedWorktree] : [resolveCwd(cwd)])
         close(id)
       })
