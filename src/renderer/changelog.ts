@@ -44,10 +44,11 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     version: '2.1.3-beta.37',
-    date: '2026-12-12',
-    highlights: 'An account whose usage window has passed its reset with no newer reading now says No reading since reset, with the age of its last reading, instead of 0%. Refresh reads that one account now.',
+    date: '2026-12-13',
+    highlights: 'An account whose usage window has passed its reset with no newer reading now says No reading since reset, with the age of its last reading, instead of 0%. Refresh reads that one account now. A sign-in link the app opens goes to a private window of your default browser, and a Claude sign-in on this computer or a Codex sign-in that ends as another account is caught. A saved config starts on the account it last ran on. On Windows, with the session helper on, an icon in the notification area says what became of your sessions when the app stops answering or closes. A sidebar group moves by dragging its header, the command bar has a Compact view, a font change reaches the terminals already open, and a freeze the app never comes back from leaves its own record. Canvas decisions no longer ask you to type in one the agent still gets, and an approval can be taken back. Codex up to 0.177.1 is tested, and Cloud agents is being replaced in 2.2.',
     warnings: [
       'A throwaway account whose day has already passed becomes inactive the first time this version starts. Make it active again in Accounts if you still want it picked; it then stays active.',
+      'The warnings of 2.1.3-beta.36 still apply.',
     ],
     changes: [
       { type: 'feature', description: 'Compact view, in the command bar\'s right-click menu, draws each command button as its symbol alone, in a square the size of Announce, so more buttons fit on the row before N more. Point at a button for its name. A button that sends to every open session, carries a secret or runs on This computer keeps that mark in a corner, and Announce keeps its own colour and its place first. The choice is kept between runs.' },
