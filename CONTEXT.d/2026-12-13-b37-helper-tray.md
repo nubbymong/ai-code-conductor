@@ -17,22 +17,31 @@ ready, and outliving the app:
   60 s with nothing from it (serve.rs IDLE_TIMEOUT; the app pings every 15 s), so amber means no word
   from the app for about 75 s. With no session ever seen attached there is nothing to tell by, and the
   icon stays green;
-- red "AI Code Conductor closed. 5 sessions end in 2 min" when the app process is gone while agent
-  sessions are held. The countdown is each holder's away clock (120 s as the app starts them) less
-  the holder's own look (APP_LOOK_EVERY 1 s plus its clock TICK 250 ms, serve::TICK made public for
-  this), in whole minutes rounded down, "under a minute" below 60 s: it never promises more than the
-  holders keep. The tray looks again 1 ms past each minute edge, else every 5 s. The menu and the
-  Feature Guide say plainly that the next start of the app ends them all.
+- red "AI Code Conductor closed. 5 sessions end in 1 min, or when it opens" when the app process is
+  gone while agent sessions are held. The countdown is each holder's away clock (120 s as the app
+  starts them) less the holder's own look (APP_LOOK_EVERY 1 s plus its clock TICK 250 ms, serve::TICK
+  made public for this), in whole minutes rounded down, "under a minute" below 60 s: it never
+  promises more than the holders keep, so the app's 120 s reads "1 min" from the first moment. The
+  tray looks again 1 ms past each minute edge, else every 5 s. The app's next start ends them at
+  once (manager.ts, the crash path's clearAgent), so the tip says "or when it opens" and the menu's
+  header "opening ends them" (Open is the menu's default item), unless the app closed for an update:
+  the running mark it leaves in the folder that holds the store (app-running.json) then says
+  "update", that start keeps them for their tabs (keptAtStart), and the tip is the owner's words
+  alone. The tray reads the mark once, as the app goes (before a next start writes its own); no
+  mark, a mark that does not read, or the "kept" reason (a run that ended while an update's session
+  still waited for its tab, whose start keeps that one and ends the rest) all keep the warning.
+  The Feature Guide, the user guide and the changelog say the same.
 
 The app gone with no agent session held: the tray ends itself. Plain terminals are neither counted
 nor ended. The menu is Windows' own: a greyed two-line header ("AI Code Conductor closed" over
-"5 sessions held . 2 min left", with a middle dot), then Open AI Code Conductor (default item; starts
+"5 sessions held . 1 min left . opening ends them", with middle dots; after an update the last part
+is left out), then Open AI Code Conductor (default item; starts
 the installed app with the user's own environment, CreateEnvironmentBlock, as the Start menu does;
 greyed in a dev run) and End all sessions (greyed with none held). End all asks in a TaskDialog
 ("End 5 sessions?", button "End 5 sessions", Cancel the default, Escape cancels; a message box with
 Cancel the default if the dialog cannot load), then sends `term.end` to each agent holder held when
-the menu opened, as the app's End does. The icon changes only when what it says changes; nothing is
-animated.
+the menu opened, as the app's End does. The icon and its tip change only when what they show changes
+(tray.rs Look), not at each reading; nothing is animated.
 
 ### Kept from the stopped builder, and what changed
 
@@ -56,7 +65,20 @@ naming `tray` and `__tray`, the Cargo feature, helper/tests/tray_process.rs, and
   and waits up to 10 s for its window. One tray per store: a named mutex `Local\aicc-helper-tray-<key>`.
 - The tray waits on the app process handle, a change notification on the store folder (holders
   rewrite their record on attach and let-go, remove it at their end) and its window messages
-  (MsgWaitForMultipleObjects), and reads records with store::held (no probing, nothing removed).
+  (MsgWaitForMultipleObjects), and reads records with store::held (no probing, nothing removed),
+  only when a fact can have changed: the app process ends or another is handed over, the store
+  changes, the menu opens or closes, or a due look (kept as an instant) comes. A pointer over the
+  icon, or any other message, reads nothing. When the store's change notification cannot be had, or
+  stops working, it reads every 5 s in every state instead (green included); nothing logs that, as
+  the tray's standard error is a pipe nobody reads once it is up.
+- One tray per store, not per Windows user session as the brief says: the installed app keeps one
+  store per Windows user (its helper folder), so in use that is one tray per session. A dev run
+  keeps its data apart (`ccc`), so its store and tray are its own; a tray for both would watch one
+  store and leave the other's sessions unseen, or end them. Kept on purpose, for the orchestrator to
+  accept as a deviation.
+- A tray the app's job keeps (a job that forbids breakaway, detach.rs in_starters_job) ends with the
+  app's job; the starter now says so: "AICC-TRAY started <pid> inside-job", with a note on standard
+  error as `hold --detach` gives for a holder, and the app takes that line as started.
 - shell32 (Shell_NotifyIconW), comctl32 (TaskDialogIndirect, loaded under an activation context made
   from shell32's Common Controls 6 manifest, resource 124 then 2) and userenv are loaded from System32
   at run time, so no other helper mode loads them and the PE import check (user32, gdi32, shcore
@@ -78,11 +100,16 @@ windows-11-arm, macOS and Linux. The Windows unit tests in tray.rs check the two
 (976 and 160 bytes), that Shell_NotifyIconW and TaskDialogIndirect load, that each embedded icon makes
 a real HICON at each size, the user environment block, the mutex, and the wait rounding;
 tests/tray_process.rs runs the real starter and tray (one per store, hand-over, `--end`, self-end
-after the app goes, exit 3 for a second `__tray`, usage errors, exit 4 off Windows). No test reads the
+after the app goes, exit 3 for a second `__tray`, usage errors, exit 4 off Windows, and, from the
+review round, a held agent session: its record written into the store, `--end` answers kept, the
+tray stays after its app goes, and ends once the session's holder is gone). No test reads the
 icon in the notification area or opens the menu or dialog: a CI runner has no user at a taskbar, so
 no real screenshot of the tray is possible there. vitest: tests/unit/main/session-helper-tray.test.ts
 (10 cases) and one case in session-helper-app-wiring.test.ts, red first (commit 01d861de4), green with
-4109bcdc2.
+4109bcdc2. The review round added two vitest cases (a started line with inside-job; the mark's name
+and the "update" reason the manager writes), red first (0d5db7928: 2 failed of 12), green with
+de4616e19 and e5980a25a; and Rust tests for the red warning, the mark, Look and the started line
+(52b858352, ahead of its fix de4616e19; they name what the fix adds, so they cannot build without it).
 
 ### ADR-009 note (for the pre-stable round)
 
@@ -101,13 +128,17 @@ Security-relevant surface added, deferred to the pre-stable ADR-009 round as the
   through these messages.
 - End all ends every held agent session (term.end to each holder by its record's endpoint and nonce),
   only after the TaskDialog confirmation, Cancel the default.
+- The tray reads the app's running mark (app-running.json, at most 4 KiB) in the folder that holds
+  the store, to choose its red wording. A same-user process that can write that folder could make it
+  say "update" and so leave the "opening ends them" warning out; it cannot end or keep a session
+  through it.
 
 No IPC channel, preload, Conductor MCP server, credential or updater code is touched.
 
 ### Open points
 
-- Open in red after a crash starts the app, whose start ends the held agent sessions at once; the
-  texts say so in the Feature Guide and the user guide, the menu item itself does not.
+- The "opening ends them" warning sits in the tip and the menu's header, not on the Open item itself
+  (the item keeps the owner's words).
 - Amber reads the holders' attach state: an app that let go of every session on purpose while it
   runs would read as not responding after 15 s.
 - Windows 11 shows a new notification-area icon in the overflow (behind the arrow) until the user pins
