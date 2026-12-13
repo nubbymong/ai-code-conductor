@@ -29,6 +29,8 @@ import { reasonDataText } from '../../shared/machine-reason-words'
 import type { RemoteConsentAsk } from '../../shared/remote-machines'
 import { MOVE_PAGE_WORDS } from '../../shared/upgrade-move-words'
 import { useUpgradeMoveStore } from '../stores/upgradeMoveStore'
+import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
+import { persistSessionState } from '../session-persistence'
 import {
   configsText, initialLeft, initialRows, installAllTargets, leftWords, notReachedTargets, rowWords, withLeft, withRow,
   type MoveLeftView, type MoveRowView,
@@ -108,7 +110,13 @@ export function MachinesMoveStep({ onNext, isLast }: { onNext: () => void; isLas
     setLeft((ls) => withLeft(ls, sessionId, { state: 'ending' }))
     const r = await window.electronAPI.upgradeMove.answer({ kind: 'end', sessionId })
     if (!mounted.current) return
-    if (r.kind === 'ended') setLeft((ls) => withLeft(ls, sessionId, { state: 'ended' }))
+    if (r.kind === 'ended') {
+      setLeft((ls) => withLeft(ls, sessionId, { state: 'ended' }))
+      // As the Machines page's End: the entry leaves the registry and the saved set, so its
+      // config moves to the helper (main reads the saved registry). Not read yet: nothing saved.
+      const registry = useDetachedRemotesStore.getState()
+      if (registry.entries.some((e) => e.sessionId === sessionId)) { registry.remove(sessionId); void persistSessionState() }
+    }
     else if (r.kind === 'needsSudo') setLeft((ls) => withLeft(ls, sessionId, { state: 'needsSudo', command: r.command }))
     else setLeft((ls) => withLeft(ls, sessionId, { state: 'notReached', ...(r.kind === 'notReached' ? { why: r.why } : {}) }))
   }
