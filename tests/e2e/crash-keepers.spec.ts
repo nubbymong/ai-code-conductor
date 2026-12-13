@@ -21,9 +21,10 @@
  * - one holder ended beside a live one: the live one is taken over, the
  *   prompt offers the other alone.
  *
- * On macOS and Linux (the dispatched Paste e2e job), the guard: two tabs
- * resumed and shown, the app killed with SIGKILL, and the next start's Resume
- * prompt offers each tab.
+ * On macOS and Linux (the dispatched Paste e2e job), the guard, with agent
+ * sessions through the helper off and on: two tabs resumed and shown, the
+ * app killed with SIGKILL, the next start's Resume prompt offers each tab,
+ * and each comes back on its own account after Resume.
  *
  * Each reading is one `[crash-keepers]` line and is kept in
  * crash-keepers-readings.json under CRASH_E2E_OUT (default
@@ -374,32 +375,49 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
 test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
   test.skip(IS_WIN, 'the dispatched Paste e2e job runs it on its macOS and Linux runners')
 
-  test('two tabs resumed and shown, the app killed with SIGKILL: the next start\'s prompt offers each tab', async () => {
-    test.setTimeout(240_000)
-    try {
-      let env: Record<string, string> = {}
-      const ctx = await launchIsolatedApp({
-        seedExtra: (dir) => seed(dir, false),
-        env: (dir) => { env = { PATH: `${standInBin(dir)}${path.delimiter}${process.env.PATH ?? ''}` }; return env },
-      })
-      current.ctx = ctx
-      await resumeAndShow(ctx.page)
-      // The set saved with both tabs (the restore saves it at once).
-      await until('the saved set with both tabs', 30_000, () => {
-        const saved = readJson(path.join(ctx.dataDir, 'resources', 'CONFIG', 'session-state.json'))
-        const ids = Array.isArray(saved?.sessions) ? (saved.sessions as Array<{ id?: string }>).map((s) => s.id) : []
-        return ids.includes(TAB_A) && ids.includes(TAB_B)
-      })
-      kill(pidOf(ctx.app))
-      current.next = await launchAt(ctx.dataDir, 'next', env)
-      const prompt = resumePrompt(current.next.page)
-      await expect(prompt).toBeVisible({ timeout: 30_000 })
-      for (const id of [TAB_A, TAB_B]) await expect(prompt).toContainText(LABEL[id])
-      record(`resumed-${process.platform}`, { offered: [LABEL[TAB_A], LABEL[TAB_B]] })
-    } catch (e) {
-      throw withHelperState(e)
-    } finally {
-      await cleanUp()
-    }
-  })
+  // Every install, the route on or off (2.1.3-beta.38 fix round 1: both
+  // states, and each tab's own account checked after the resume).
+  for (const routeOn of [false, true]) {
+    test(`agent sessions through the helper ${routeOn ? 'on' : 'off'}: two tabs resumed and shown, the app killed with SIGKILL, the next start's prompt offers each tab, and each comes back on its own account`, async () => {
+      test.setTimeout(240_000)
+      try {
+        let env: Record<string, string> = {}
+        const ctx = await launchIsolatedApp({
+          seedExtra: (dir) => seed(dir, routeOn),
+          env: (dir) => { env = { PATH: `${standInBin(dir)}${path.delimiter}${process.env.PATH ?? ''}` }; return env },
+        })
+        current.ctx = ctx
+        await resumeAndShow(ctx.page)
+        const stateFile = path.join(ctx.dataDir, 'resources', 'CONFIG', 'session-state.json')
+        const savedSet = () => {
+          const saved = readJson(stateFile)
+          const sessions = Array.isArray(saved?.sessions) ? (saved.sessions as Array<{ id?: string; profileId?: string }>) : []
+          return { savedAt: typeof saved?.savedAt === 'number' ? saved.savedAt : 0, accounts: Object.fromEntries(sessions.map((s) => [s.id, s.profileId])) as Record<string, string | undefined> }
+        }
+        // The set saved with both tabs (the restore saves it at once).
+        const before = await until('the saved set with both tabs', 30_000, () => {
+          const set = savedSet()
+          return TAB_A in set.accounts && TAB_B in set.accounts ? set : null
+        })
+        kill(pidOf(ctx.app))
+        current.next = await launchAt(ctx.dataDir, 'next', env)
+        const prompt = resumePrompt(current.next.page)
+        await expect(prompt).toBeVisible({ timeout: 30_000 })
+        for (const id of [TAB_A, TAB_B]) await expect(prompt).toContainText(LABEL[id])
+        // Resume: each tab comes back on its own account (the restore saves the set it brought back at once).
+        await prompt.getByRole('button', { name: 'Resume' }).click()
+        await expect(prompt).toHaveCount(0, { timeout: 15_000 })
+        const after = await until('the set the resume saved', 30_000, () => {
+          const set = savedSet()
+          return set.savedAt > before.savedAt && TAB_A in set.accounts && TAB_B in set.accounts ? set : null
+        })
+        record(`resumed-${process.platform}-route-${routeOn ? 'on' : 'off'}`, { offered: [LABEL[TAB_A], LABEL[TAB_B]], accounts: after.accounts })
+        expect(after.accounts).toEqual({ [TAB_A]: ACCOUNT_A, [TAB_B]: ACCOUNT_B })
+      } catch (e) {
+        throw withHelperState(e)
+      } finally {
+        await cleanUp()
+      }
+    })
+  }
 })

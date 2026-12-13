@@ -221,10 +221,13 @@ describe('ci.yml: the Paste e2e job only reads, runs Playwright once per test, a
 
   it('has a job timeout set per part, which no step raises', () => {
     const minutes = (part: string) => Number(evalValue(job['timeout-minutes'], dispatch({ paste_e2e: part })))
-    // 2.1.3-beta.38: 60 and 50, then the crash resume check's one test (240 s).
-    expect(read('tests/e2e/crash-keepers.spec.ts')).toContain('test.setTimeout(240_000)')
-    expect(minutes('probe')).toBe(64)
-    expect(minutes('readings')).toBe(54)
+    // 2.1.3-beta.38: 60 and 50, then the crash resume check's two tests
+    // (agent sessions through the helper off and on, 240 s each).
+    const spec = read('tests/e2e/crash-keepers.spec.ts')
+    expect(spec).toContain('test.setTimeout(240_000)')
+    expect(spec).toContain('for (const routeOn of [false, true])')
+    expect(minutes('probe')).toBe(68)
+    expect(minutes('readings')).toBe(58)
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
