@@ -21,8 +21,10 @@
 // answers nothing at once (or, with no run to type into, not delivered, the
 // session gone): it hands the line to canvas/claude-marker-typing.ts, which
 // holds it and types it only at Claude Code's ready, empty prompt, and which
-// hands a marker it drops untyped (still held after its bound, its run ended,
-// or refused) to the same `onUndelivered` itself, installed below at boot. A
+// hands a marker it drops untyped (its run ended, or refused) to the same
+// `onUndelivered` itself, installed below at boot; one still held after its
+// bound is not dropped, and is not reported (2.1.3-beta.37: the record says
+// it waits). A
 // Claude Code marker is given back to the queue when, since it was handed on,
 // a marker ahead of it was typed or given back, or a turn began (Claude
 // Code's UserPromptSubmit, which the hook stream below passes on to
@@ -104,8 +106,9 @@ export interface CanvasMarkerWiring {
   subscribe?: (cb: (sessionId: string, event: string, from?: HookEventFrom) => void) => void
   /** P4.1: a marker that did not reach the agent, with the canvas it was
    *  filed on: one the submit primitive did not deliver, a Claude Code
-   *  marker claude-marker-typing.ts dropped untyped (still held after its
-   *  bound, its run ended, its session's markers cleared, or refused) or that
+   *  marker claude-marker-typing.ts dropped untyped (its run ended, its
+   *  session's markers cleared, or refused; never one still held past its
+   *  bound, 2.1.3-beta.37) or that
    *  had no run to go to, or one the queue still held when its session ended
    *  or restarted. Never called for a delivered or typed one, except a Claude
    *  Code marker whose type request was already sent when its session's

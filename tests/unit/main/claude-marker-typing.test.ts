@@ -520,23 +520,23 @@ describe('a marker dropped untyped is told to its canvas, once', () => {
   }
 
   // 2.1.3-beta.31 (aicc_planning#536, plan D9): never dropped for being held
-  // long. Its canvas is told once why it is still held.
-  it('held past the bound: told once (still held, busy), and typed once its prompt reads ready', async () => {
+  // long. 2.1.3-beta.37: nor reported as not sent (the record says it waits,
+  // and why: the test below); a "not sent" report told the canvas to have it
+  // typed by hand, and it then reached the agent twice.
+  it('held past the bound: never reported as not sent, and typed once its prompt reads ready', async () => {
     vi.useFakeTimers()
     const r = renderer()
     const t = told()
     T.queueClaudeMarkerLine('s1', 'Approved v2', () => true, 'canvasA')
-    await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_HOLD_MS - 5_000)
+    await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_HOLD_MS + 5_000)
     expect(t).toEqual([])
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(t).toEqual([{ sessionId: 's1', canvasId: 'canvasA', line: 'Approved v2', reason: 'busy-timeout' }])
     await vi.advanceTimersByTimeAsync(10 * T.CLAUDE_MARKER_HOLD_MS)
     expect(r.typed).toEqual([])
-    expect(t).toHaveLength(1)
+    expect(t).toEqual([])
     r.ready = true
     await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_SLOW_POLL_MS + 5_000)
     expect(r.typed).toEqual(['s1:Approved v2'])
-    expect(t).toHaveLength(1)
+    expect(t).toEqual([])
   })
 
   // 2.1.3-beta.31 fix round 1 (planning #536, review MINOR): the canvas was
@@ -726,9 +726,19 @@ describe('a marker dropped untyped is told to its canvas, once', () => {
     expect(t).toEqual([{ sessionId: 's1', canvasId: 'canvasA', line: 'bad', reason: 'refused-text' }])
   })
 
+  // 2.1.3-beta.37: the bound's word goes to the record (the door's late),
+  // never to the not-sent report.
   it('the bound starts when a marker\'s own turn in the chain begins', async () => {
     vi.useFakeTimers()
     const t = told()
+    const late: string[] = []
+    T.setClaudeMarkerDoor({
+      claim: async () => 'go',
+      typed: () => {},
+      release: () => {},
+      settled: () => false,
+      late: (_sid, line, _canvas, reason) => { late.push(`${line}:${reason}`) },
+    })
     // A prompt that reads ready for the lines named here only.
     const readyFor = new Set<string>()
     const typed: string[] = []
@@ -743,20 +753,21 @@ describe('a marker dropped untyped is told to its canvas, once', () => {
     T.queueClaudeMarkerLine('s1', 'first', () => true, 'canvasA')
     T.queueClaudeMarkerLine('s1', 'second', () => true, 'canvasA')
     await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_HOLD_MS + 5_000)
-    expect(t.map((u) => u.line)).toEqual(['first'])
+    expect(late).toEqual(['first:busy-timeout'])
     // The second waits behind the first, which is still held: its own bound
     // has not begun.
     await vi.advanceTimersByTimeAsync(5 * T.CLAUDE_MARKER_HOLD_MS)
-    expect(t.map((u) => u.line)).toEqual(['first'])
+    expect(late).toEqual(['first:busy-timeout'])
     // The first is typed; the second's turn, and its bound, begin then.
     readyFor.add('first')
     await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_SLOW_POLL_MS + 1_000)
     expect(typed).toEqual(['first'])
     await vi.advanceTimersByTimeAsync(T.CLAUDE_MARKER_HOLD_MS - 10_000)
-    expect(t.map((u) => u.line)).toEqual(['first'])
+    expect(late).toEqual(['first:busy-timeout'])
     await vi.advanceTimersByTimeAsync(15_000)
-    expect(t.map((u) => u.line)).toEqual(['first', 'second'])
+    expect(late).toEqual(['first:busy-timeout', 'second:busy-timeout'])
     expect(typed).toEqual(['first'])
+    expect(t).toEqual([])
   })
 
   it('no canvas named: nothing told (only a log line); no report installed: nothing told', async () => {
