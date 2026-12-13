@@ -4,8 +4,13 @@
 //! (`AICC-TRAY handed`), and asks it to end (`AICC-TRAY end asked`, or
 //! `AICC-TRAY none` with no tray). A tray whose app process is gone with no
 //! agent session held ends itself (a start that finds it so prints
-//! `AICC-TRAY ended`). The app here is a stand-in that runs until
-//! its standard input ends (`aicc-helper wait`). The tray's window is hidden
+//! `AICC-TRAY ended`). While an agent session is held it answers an end with
+//! `AICC-TRAY kept`, stays after its app goes, and ends once none is held.
+//! The app here is a stand-in that runs until its standard input ends
+//! (`aicc-helper wait`), and so is a held session's holder: its record in
+//! the store names such a stand-in, which is never asked anything (the tray
+//! reads records, `store::held`, and connects to a holder only for End all,
+//! which needs a user at its dialog). The tray's window is hidden
 //! and its icon needs the shell's notification area, which a CI runner may
 //! not have: nothing here reads the icon, only the process, its window and
 //! its answers. macOS and Linux have no tray: exit 4.
@@ -83,9 +88,11 @@ impl Drop for Tray {
     }
 }
 
+/// The tray a start reported. A runner whose job does not let a process
+/// leave it gets a tray inside that job, which the line says (`inside-job`).
 fn started(o: &Output) -> Tray {
     let out = String::from_utf8_lossy(&o.stdout);
-    let pid = out.trim().strip_prefix("AICC-TRAY started ").and_then(|p| p.parse::<u32>().ok());
+    let pid = out.trim().strip_prefix("AICC-TRAY started ").map(|p| p.strip_suffix(" inside-job").unwrap_or(p)).and_then(|p| p.parse::<u32>().ok());
     assert!(o.status.success(), "{}", text(o));
     Tray(pid.unwrap_or_else(|| panic!("no started line: {}", text(o))))
 }
@@ -103,6 +110,56 @@ fn gone_within(pid: u32, wait: Duration) -> bool {
 
 fn tray_args<'a>(store: &'a Store, app: &'a str) -> [&'a str; 5] {
     ["tray", "--store", store.path(), "--app-pid", app]
+}
+
+fn said(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).trim().to_string()
+}
+
+/// A held agent session: its record in `store`, as a holder writes it,
+/// naming a stand-in process (`aicc-helper wait`) started before the record,
+/// so the store counts it as held while the stand-in runs (`store::held`).
+/// Its end leaves the record, as a holder that crashed leaves it.
+struct HeldAgent(Child);
+
+impl HeldAgent {
+    const SESSION: &'static str = "ag0123456789abcdef0123456789abcd";
+
+    fn write(store: &std::path::Path) -> HeldAgent {
+        let child = Command::new(HELPER).arg("wait").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("start the stand-in holder");
+        let random = "0".repeat(aicc_helper::transport::ENDPOINT_RANDOM_HEX);
+        let rec = aicc_helper::store::Record {
+            session: Self::SESSION.to_string(),
+            label: "Terminal 1".to_string(),
+            pid: child.id(),
+            endpoint: aicc_helper::transport::endpoint_name(Self::SESSION, &random),
+            nonce: "0123456789abcdef0123456789abcdef".to_string(),
+            helper: aicc_helper::VERSION.to_string(),
+            started: aicc_helper::store::now_ms(),
+            lifetime: aicc_helper::store::Lifetime::Away(aicc_helper::store::DEFAULT_AWAY_SECS),
+            attached: false,
+            child: "running".to_string(),
+            code: None,
+        };
+        let held = HeldAgent(child);
+        aicc_helper::store::write(store, &rec).expect("write the held session's record");
+        assert!(aicc_helper::store::is_agent(Self::SESSION));
+        let read = aicc_helper::store::held(store).expect("read the store");
+        assert_eq!(read.iter().map(|r| r.session.as_str()).collect::<Vec<_>>(), vec![Self::SESSION], "the store does not count the stand-in's record as held");
+        held
+    }
+
+    /// The session ends; its record stays.
+    fn end(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Drop for HeldAgent {
+    fn drop(&mut self) {
+        self.end();
+    }
 }
 
 #[cfg(windows)]
@@ -162,6 +219,40 @@ fn a_tray_for_an_app_that_is_already_gone_with_nothing_held_starts_and_ends() {
         let tray = started(&o);
         assert!(gone_within(tray.0, Duration::from_secs(10)), "the tray stayed for an app that was gone");
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn with_an_agent_session_held_the_tray_keeps_at_an_end_stays_after_its_app_and_ends_once_none_is_held() {
+    // The store in a folder of the test's own, as the app keeps it: the tray
+    // reads the app's running mark beside it (none here: a crash's close).
+    let root = Store::new("held");
+    let store = root.0.join("store");
+    std::fs::create_dir_all(&store).expect("make the store");
+    let store_arg = store.to_str().expect("a Unicode temp folder").to_string();
+    let mut held = HeldAgent::write(&store);
+    let mut app = App::start();
+    let pid = app.pid();
+    let tray = started(&run(&["tray", "--store", &store_arg, "--app-pid", &pid]));
+    // A normal quit that could not end the agent session: the tray says it
+    // keeps, and stays.
+    let end = run(&["tray", "--store", &store_arg, "--end"]);
+    assert!(end.status.success(), "{}", text(&end));
+    assert_eq!(said(&end), "AICC-TRAY kept", "{}", text(&end));
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(aicc_helper::pids::alive(tray.0), "the tray ended at an end while an agent session was held");
+    // The app goes, as a crash would take it: the tray stays (red) while the
+    // session is held, and still keeps at an end.
+    app.end();
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(aicc_helper::pids::alive(tray.0), "the tray ended when its app went with an agent session held");
+    let again = run(&["tray", "--store", &store_arg, "--end"]);
+    assert_eq!(said(&again), "AICC-TRAY kept", "{}", text(&again));
+    assert!(aicc_helper::pids::alive(tray.0), "the tray ended at a second end while an agent session was held");
+    // The session ends and its record stays (nothing in the store changes):
+    // the tray reads the store again within CLOSED_LOOK while red, and ends.
+    held.end();
+    assert!(gone_within(tray.0, Duration::from_secs(12)), "the tray stayed once no agent session was held");
 }
 
 #[cfg(windows)]
