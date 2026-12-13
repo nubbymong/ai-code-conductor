@@ -1274,3 +1274,22 @@ export function parseSelfTestResult(stdout: string, nonce: string): SelfTestRepo
   }
   return { ok: v.ok, helper: typeof v.helper === 'string' ? v.helper.slice(0, 64) : '', checks }
 }
+
+/** The helper's note, printed by `hold --detach` BEFORE it waits for the holder
+ *  (helper/src/main.rs): inside a job that does not let a process leave it, the
+ *  holder runs inside the job. Matched by these fixed words, never by where
+ *  the line stands. */
+const HOLD_JOB_NOTE = /^aicc-helper: note: this process's job does not let a process leave it/
+
+/** Why a failed `hold --detach` failed, in the helper's own words: the first
+ *  line of its standard error that is not the job note, or undefined when it
+ *  said nothing else. Inside such a job the note stands first, so the first
+ *  line, or the first characters, gave the note as the reason and hid the
+ *  helper's own ("did not write its record in 15 seconds", "exited before it
+ *  was ready (...)"). The note is never the reason, not even when it is all
+ *  there is. Shared by the local start (manager.ts holdFailureReason) and the
+ *  remote one (remote-helper/session.ts startHolder), which each say what
+ *  stands in when there is none. */
+export function holdReasonLine(stderr: string): string | undefined {
+  return stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).find((l) => !HOLD_JOB_NOTE.test(l))
+}

@@ -462,6 +462,34 @@ describe('remote session: the end', () => {
   })
 })
 
+// The remote side of the local start's fix (manager.ts holdFailureReason).
+// On a Windows machine whose holders stay inside the ssh logon's job,
+// `hold --detach` prints the job note (131 characters) before it waits, so a
+// hold that exited with a code was named by the first 200 characters of its
+// standard error: the note, then about 68 of the helper's own reason. The
+// reason is the first line that is not the note (by its fixed words), cut at
+// 200 characters; with no such line, the exit alone.
+describe('remote session: a hold that exits with a code', () => {
+  const NOTE = "aicc-helper: note: this process's job does not let a process leave it, so the holder runs inside the job and ends when the job does"
+  const REASON = 'aicc-helper: the holder (process 4242) did not write its record in 15 seconds: no record file was there when the wait ended; the wait lasted 15003 ms, the longest gap between two checks was 41 ms, the last check began 12 ms before the wait ended'
+  const failedHold = (stderr: string) => (c: ExecCall): FakeAnswer => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n`, code: 1, stderr } : { code: 1 })
+
+  it('names the helper\'s own reason, not the job note printed before it, cut at 200 characters', async () => {
+    expect(REASON.length).toBeGreaterThan(200)
+    const t = tab(new FakeSsh({ answer: failedHold(`${NOTE}\r\n${REASON}\r\n`) }), 'tab-hold-job-note')
+    await until('the end', () => t.exit() !== null)
+    expect(t.out()).toContain(`could not start through the session helper on rocky.lan: the session helper on rocky.lan could not start a holder (exit 1: ${REASON.slice(0, 200)}).`)
+    expect(t.out()).not.toContain('job does not let a process leave it')
+  })
+
+  it('a hold whose only words were the job note is named by its exit alone', async () => {
+    const t = tab(new FakeSsh({ answer: failedHold(`${NOTE}\r\n`) }), 'tab-hold-only-note')
+    await until('the end', () => t.exit() !== null)
+    expect(t.out()).toContain('could not start through the session helper on rocky.lan: the session helper on rocky.lan could not start a holder (exit 1).')
+    expect(t.out()).not.toContain('job does not let a process leave it')
+  })
+})
+
 describe('remote session: an image paste', () => {
   it('the app\'s own image request is typed as it is: the tab has the image fetch tool (2.1.3-beta.18 section 3.2)', async () => {
     const sid = remoteSessionId('tab-image')

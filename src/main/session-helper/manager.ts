@@ -164,6 +164,7 @@ import {
   heldIdKind,
   heldSessionId,
   helperOs,
+  holdReasonLine,
   isAbsoluteFor,
   parseSelfTestResult,
   parseVersionLine,
@@ -898,17 +899,12 @@ function spawnWithNodePty(file: string, args: SpawnArgs, opts: SpawnOptions): IP
 const lastLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() ?? ''
 const firstLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? ''
 
-/** The helper's note, printed by `hold --detach` BEFORE it waits for the holder
- *  (helper/src/main.rs): inside a job that does not let a process leave it, the
- *  holder runs inside the job. Matched by these fixed words, never by where
- *  the line stands. */
-const JOB_NOTE = /^aicc-helper: note: this process's job does not let a process leave it/
-
 /** Why a failed `hold --detach` failed: the first line of its standard error
- *  that is not the job note. Inside such a job the note stands first, so the
- *  first line alone gave the note as the reason of every failed start and hid
- *  the helper's own ("did not write its record in 15 seconds", "exited before
- *  it was ready (...)"). The note is never the reason, not even when it is all
+ *  that is not the job note (protocol.ts holdReasonLine, shared with the
+ *  remote start). Inside such a job the note stands first, so the first line
+ *  alone gave the note as the reason of every failed start and hid the
+ *  helper's own ("did not write its record in 15 seconds", "exited before it
+ *  was ready (...)"). The note is never the reason, not even when it is all
  *  there is: the app's own wait (HOLD_TIMEOUT_MS, longer than the helper's 15
  *  seconds) ends `hold --detach` with the note as everything it said and no
  *  exit code, and the helper's failure line is then never written. Then the
@@ -918,8 +914,7 @@ const JOB_NOTE = /^aicc-helper: note: this process's job does not let a process 
  *  stopped for printing more than it reads, or one a signal ended. None of
  *  those took the wait, and none is said to. */
 export function holdFailureReason(stderr: string, code: number | null, stop: Pick<ExecResult, 'timedOut' | 'failure'> = {}): string {
-  const lines = stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-  const said = lines.find((l) => !JOB_NOTE.test(l))
+  const said = holdReasonLine(stderr)
   if (said) return said
   if (stop.timedOut) return `the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds`
   if (code !== null) return `the helper exited with ${code}`

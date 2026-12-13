@@ -115,7 +115,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
 import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
-import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
+import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, holdReasonLine, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
 import { launchFolderProblem, remoteFolderProblem } from '../../shared/remote-names'
@@ -2285,7 +2285,13 @@ export class RemoteDriver implements HelperPtyDriver {
         this.failWith(`a session the app could not end still runs for this tab on ${host}`)
       }
       // An anchored hold's exec that answered runs on (code null: planning #489).
-      if (r.code !== 0 && !r.open) this.failWith(`the session helper on ${host} could not start a holder (${exitText(r)}: ${r.stderr.trim().slice(0, 200)})`)
+      // Its reason is the helper's own line, never the job note a Windows
+      // machine's hold prints first (protocol.ts holdReasonLine, as the local
+      // start picks it), cut at 200 characters; with none, the exit alone.
+      if (r.code !== 0 && !r.open) {
+        const said = holdReasonLine(r.stderr)
+        this.failWith(`the session helper on ${host} could not start a holder (${exitText(r)}${said ? `: ${said.slice(0, 200)}` : ''})`)
+      }
       const line = afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{'))
       let held: HolderRecord | null = null
       try { held = line ? readRecord(JSON.parse(line), hostHelperOs(this.o.machine)) : null } catch { held = null }
