@@ -94,8 +94,8 @@ describe('the tested range', () => {
   // version texts read as supported without being the tested release. A
   // pre-release of the top sorts below it (semver order, as 0.153.4-alpha.1
   // sorts below the minimum), and a zero-padded number passes the parser and
-  // compares as 0.177.1. The ADR-009 pass owed before stable (aicc_planning
-  // #320 list) decides whether either should read otherwise.
+  // compares as 0.177.1. The ADR-009 pass owed before stable decides whether
+  // either should read otherwise.
   it('today a pre-release of the top and a zero-padded top read as supported', () => {
     expect(classifyCodexVersion(parseCodexVersion('codex-cli 0.177.1-alpha.1'))).toBe('supported')
     expect(parseCodexVersion('codex-cli 0.177.01')).toBe('0.177.01')

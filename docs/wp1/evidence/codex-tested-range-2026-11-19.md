@@ -1,4 +1,4 @@
-# The newest tested Codex raised to 0.157.1, then to 0.170.0 and 0.171.0 (2.1.3-beta.11, aicc_planning#185, #347), then to 0.172.0 (2.1.3-beta.19, aicc_planning#436), then to 0.177.1 (2.1.3-beta.37)
+# The newest tested Codex raised to 0.157.1, then to 0.170.0 and 0.171.0 (2.1.3-beta.11), then to 0.172.0 (2.1.3-beta.19), then to 0.177.1 (2.1.3-beta.37)
 
 The evidence for moving `CODEX_MAX_TESTED_VERSION` (`src/main/providers/codex/cli-contract.ts`) from 0.156.1 to 0.157.1, then to 0.170.0 ("Then 0.170.0", below), then to 0.171.0 ("Then 0.171.0"), in 2.1.3-beta.19 to 0.172.0 ("Then 0.172.0"), and in 2.1.3-beta.37 to 0.177.1 ("Then 0.177.1", at the end). The minimum (0.153.4) and the pinned version (0.155.1) did not move.
 
