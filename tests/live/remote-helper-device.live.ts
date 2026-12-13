@@ -244,10 +244,16 @@ async function untilHost(what: string, command: string, want: string, ms = 10_00
  * Another build of the helper, for the update that changed it (2.1.3-beta.19
  * section 1.2): REMOTE_HELPER_OTHER_BIN and REMOTE_HELPER_OTHER_MANIFEST when
  * given (a host line's artifacts). On the CI runner, built here when they are
- * not: this checkout's helper/ source at another version (`<version>-e2e` in
- * a copy of its Cargo.toml and Cargo.lock), with the toolchain and target the
- * job installed and --locked, in a folder of the run's own, and its manifest
- * written by the packaging's own writer (scripts/write-helper-manifest.mjs).
+ * not: a copy of this checkout's whole helper/ folder, all but its build
+ * output (target/), at another version (`<version>-e2e` in the copy's
+ * Cargo.toml and Cargo.lock), with the toolchain and target the job installed
+ * and --locked, in a folder of the run's own, and its manifest written by the
+ * packaging's own writer (scripts/write-helper-manifest.mjs). The whole folder,
+ * not a list of its files: a source file can read another of its folders at
+ * compile time (tray.rs's include_bytes! of assets/tray/), and a copy without
+ * that folder does not build. Its .cargo/config.toml comes too, as cargo reads
+ * it in the job's own build; its tables name Windows MSVC and 32-bit ARM musl
+ * targets only, so a Linux or Mac leg's build does not change.
  * Anywhere else it fails, never skips, without them.
  */
 async function otherBuild(): Promise<{ manifest: string; file: string }> {
@@ -258,8 +264,10 @@ async function otherBuild(): Promise<{ manifest: string; file: string }> {
   const otherDir = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'aicc-other-build-'))
   // Removed when the test that asked for it ends: its Checks upload from it until then.
   onTestFinished(() => { if (path.basename(otherDir).startsWith('aicc-other-build-')) fs.rmSync(otherDir, { recursive: true, force: true }) })
-  for (const f of ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml']) fs.copyFileSync(path.join(src, f), path.join(otherDir, f))
-  fs.cpSync(path.join(src, 'src'), path.join(otherDir, 'src'), { recursive: true })
+  // The job's own build is in helper/target, which the copy leaves out (the
+  // copy's build has its own, below); the only build output the folder holds.
+  const buildOutput = new Set(['target'])
+  fs.cpSync(src, otherDir, { recursive: true, filter: (from) => !buildOutput.has(path.relative(src, from)) })
   const toml = fs.readFileSync(path.join(otherDir, 'Cargo.toml'), 'utf8')
   const version = /^version = "([^"]+)"$/m.exec(toml)![1]
   const bumped = `${version}-e2e`
