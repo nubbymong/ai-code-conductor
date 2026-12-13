@@ -18,8 +18,11 @@
 // answer with a promise of that result, and a marker that was not delivered
 // is handed to `onUndelivered` with the canvas it was filed on, so the canvas
 // can show it on the review it belongs to (2.1.3-beta.37: except a busy or
-// question-on-screen answer while its session lives, which waits for the next
-// Stop and is told only to the record: WAITS_FOR_NEXT_STOP). A Claude Code session's write
+// question-on-screen answer while its session lives, in a session whose main
+// agent's hook events have been heard, which waits for the next Stop and is
+// told only to the record: WAITS_FOR_NEXT_STOP and `heard`; in a session that
+// has sent none, no Stop comes, so it is told to its canvas and the record
+// says nothing sends it again). A Claude Code session's write
 // answers nothing at once (or, with no run to type into, not delivered, the
 // session gone): it hands the line to canvas/claude-marker-typing.ts, which
 // holds it and types it only at Claude Code's ready, empty prompt, and which
@@ -58,7 +61,10 @@
 // 1), and a decision a hook reply carried is never typed. A decision is never
 // dropped: a marker whose write answered not delivered (the composer door),
 // and one the queue's cap pushed out (fix round 1), is written again at the
-// session's next Stop, unless the record has it delivered by then.
+// session's next Stop, unless the record has it delivered by then
+// (2.1.3-beta.37: a "not now" answer only in a session whose main agent's hook
+// events have been heard; with none heard there is no Stop, and the record
+// keeps it, with Send again, and canvas_inbox lists it).
 //
 // The teardown invariant stands with the record live (fix round 1, review
 // BLOCKER 2; sessions/launch-bindings.ts, adversarial review 2026-09-01,
@@ -88,6 +94,7 @@ import { forgetClaudeMarkers, noteClaudeMarkerTurnBegun, setClaudeMarkerDoor, se
 import { decisionInbox, decisionKeyOf, isDelivered, onDecisionsResumed, type DecisionRef } from './decision-inbox'
 import { logInfo, logWarn } from '../debug-logger'
 import type { CanvasMarkerUndelivered, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
+import { NO_TURN_EVENTS_REASON } from '../../shared/canvas-decision-notice'
 
 export interface CanvasMarkerWiring {
   /** Deliver one line to the session's agent (main appends the submit key).
@@ -110,8 +117,9 @@ export interface CanvasMarkerWiring {
   subscribe?: (cb: (sessionId: string, event: string, from?: HookEventFrom) => void) => void
   /** P4.1: a marker that did not reach the agent, with the canvas it was
    *  filed on: one the submit primitive did not deliver (not one answered
-   *  busy-timeout or prompt-on-screen while its session lives: it is written
-   *  again at the next Stop, and the record says it waits, 2.1.3-beta.37), a
+   *  busy-timeout or prompt-on-screen while its session lives, in a session
+   *  whose main agent's hook events have been heard: it is written again at
+   *  the next Stop, and the record says it waits, 2.1.3-beta.37), a
    *  Claude Code marker claude-marker-typing.ts dropped untyped (its run
    *  ended, its session's markers cleared, or refused; never one still held
    *  past its bound, 2.1.3-beta.37) or that
@@ -135,12 +143,22 @@ const again = new Map<string, Array<{ line: string; canvasId?: string }>>()
 
 /** 2.1.3-beta.37: the answers that only mean "not now" (the session was busy,
  *  or a question was on screen). A marker with one of them, while its session
- *  lives, is written again at the next Stop and is not reported to its canvas
- *  as not sent: the record's reason says it waits. The others (a line too
+ *  lives, in a session whose main agent's hook events have been heard
+ *  (`heard`), is written again at the next Stop and is not reported to its
+ *  canvas as not sent: the record's reason says it waits. The others (a line too
  *  tall for the prompt, text the prompt cannot take, a line that may still be
  *  in the prompt) will not clear by waiting, or say what to do, so they are
  *  told as before. */
 const WAITS_FOR_NEXT_STOP: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['busy-timeout', 'prompt-on-screen'])
+
+/** 2.1.3-beta.37 (recheck MAJOR): the sessions whose main agent's hook events
+ *  have been heard since their run began here (the subscribe callback), so a
+ *  main-agent Stop will come to write a marker again. A session that has sent
+ *  none (the app's Hooks gateway off, or its assistant's hooks not trusted for
+ *  the account) gets no Stop: a "not now" answer there is told to its canvas,
+ *  is not written again, and the record says so (NO_TURN_EVENTS_REASON).
+ *  Cleared with the session's other stores (forgetCanvasMarkers). */
+const heard = new Set<string>()
 
 function writeAgainLater(sessionId: string, line: string, canvasId: string | undefined): void {
   const list = again.get(sessionId) ?? []
@@ -265,16 +283,24 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
       }
       // 2.1.3-beta.31 (plan D9): never dropped. While its session lives it is
       // written again at its next Stop; the record keeps it with the reason.
+      // 2.1.3-beta.37 (recheck MAJOR): a "not now" answer waits for that Stop
+      // only in a session whose main agent's hook events have been heard. In
+      // one that has sent none no Stop comes: it is not written again (one
+      // typed by hand would otherwise reach the agent twice once a Stop did
+      // come), the record says nothing sends it again, and its canvas is told.
+      const notNow = WAITS_FOR_NEXT_STOP.has(result.reason)
+      const waits = notNow && heard.has(sessionId)
+      const kept = notNow && !waits ? NO_TURN_EVENTS_REASON : result.reason
       try {
-        if (door) door.release(sessionId, key, result.reason)
-        else decisionInbox()?.setReason(sessionId, key, result.reason)
+        if (door) door.release(sessionId, key, kept)
+        else decisionInbox()?.setReason(sessionId, key, kept)
       } catch { /* the record's own */ }
-      if (stillHeld) writeAgainLater(sessionId, line, canvasId)
+      if (stillHeld && (waits || !notNow)) writeAgainLater(sessionId, line, canvasId)
       if (!canvasId || !stillHeld) {
         logWarn(`[canvas-marker] a marker for ${sessionId} was not delivered (${result.reason}); ${canvasId ? 'the session ended or its markers were cleared since' : 'no canvas was named for it'}, so no canvas is told`)
         return
       }
-      if (WAITS_FOR_NEXT_STOP.has(result.reason)) {
+      if (waits) {
         // 2.1.3-beta.37: it is written again at the next Stop (above), and the
         // record keeps the reason, so its notices say it waits. Reporting it to
         // the canvas as not sent ended "you can type it into the session
@@ -342,6 +368,10 @@ export function startCanvasMarkerQueue(wiring: CanvasMarkerWiring): void {
       // bound during it. Told after the queue has read the event.
       if (event === 'UserPromptSubmit') noteClaudeMarkerTurnBegun(sessionId)
       const mainAgent = !(typeof from?.agentId === 'string' && from.agentId !== '')
+      // 2.1.3-beta.37 (recheck MAJOR): this session's main agent sends hook
+      // events, so its Stop will come. Not on its SessionEnd: that is its
+      // last, and may come after its session's stores were cleared.
+      if (mainAgent && event !== 'SessionEnd') heard.add(sessionId)
       // 2.1.3-beta.31 (plan D9): a marker whose write was not delivered, or
       // that the queue's cap pushed out, goes again at the main agent's next
       // Stop; one the record has delivered (a Send again, a pull) or ended
@@ -425,6 +455,8 @@ export function forgetCanvasMarkers(sessionId: string): void {
   queue?.forget(sessionId)
   awaiting.delete(sessionId)
   again.delete(sessionId)
+  // 2.1.3-beta.37: the next run is heard once it sends a hook event itself.
+  heard.delete(sessionId)
   // 2.1.3-beta.31 (plan D9): the record keeps what was not delivered, with
   // the reason. Fix round 1 (review BLOCKER 2): ENDED, so nothing hands it to
   // the tab's next run; Send again and Copy are the user's.
@@ -438,6 +470,7 @@ export function _resetCanvasMarkerQueueForTest(): void {
   stopResumed = null
   awaiting.clear()
   again.clear()
+  heard.clear()
   setClaudeMarkerUndelivered(null)
   setClaudeMarkerHoldAgain(null)
   setClaudeMarkerDoor(null)
@@ -448,5 +481,5 @@ export function _resetCanvasMarkerQueueForTest(): void {
  *  for the teardown ledger only (tests/unit/sessions/teardown-ledger-part-2.test.ts).
  *  Reads; never writes. */
 export function markerStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
-  return { again: again.has(sessionId), awaiting: awaiting.has(sessionId), queue: queue?.holdsForTest(sessionId) === true }
+  return { again: again.has(sessionId), awaiting: awaiting.has(sessionId), heard: heard.has(sessionId), queue: queue?.holdsForTest(sessionId) === true }
 }

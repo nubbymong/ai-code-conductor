@@ -5,8 +5,9 @@
 //  - a canvas skill that could not be put in the account's own skills folder,
 //    which, and why (section 10 question 5, answered C), from main's launch
 //    record; nothing while every skill is in place;
-//  - no turn events yet (its hooks not trusted), so a filed review reaches
-//    Codex when its prompt is ready, read from the hook stream;
+//  - no turn events yet (its hooks not trusted), so a filed review goes in
+//    only if Codex's prompt is ready within two minutes (2.1.3-beta.37:
+//    nothing writes it again after that), read from the hook stream;
 //  - a filed review or verdict the agent did not get, with the line and why,
 //    on the canvas it was filed on, kept while the page is closed (review
 //    A-1: src/renderer/stores/codexMarkerNoticeStore.ts) until dismissed.
@@ -129,11 +130,14 @@ describe('a Codex session\'s canvas notices', () => {
     expect(host.querySelector('[data-testid="codex-canvas-notices"]')).toBeNull()
   })
 
-  it('no turn event yet: says a filed review reaches Codex once its prompt is ready, until the first event arrives', async () => {
+  it('no turn event yet: says a filed review goes in only if its prompt is ready within two minutes, until the first event arrives', async () => {
     setProvider('codex')
     guidance = { guidance: 'full' }
     await mount()
-    expect(text('codex-canvas-no-turn-events')).toMatch(/no turn events yet .* once its prompt is ready/)
+    // 2.1.3-beta.37 (recheck MAJOR): no turn's end comes to write it again, so
+    // the strip promises no delivery after the wait.
+    expect(text('codex-canvas-no-turn-events')).toMatch(/no turn events yet .* goes in only if its prompt is ready on screen within two minutes\.$/)
+    expect(text('codex-canvas-no-turn-events')).not.toMatch(/reaches it once/)
     await act(async () => { hookListeners.forEach((cb) => cb({ sessionId: 'another', event: 'Stop', payload: {}, ts: 2 })) })
     expect(text('codex-canvas-no-turn-events')).not.toBeNull()
     await act(async () => { hookListeners.forEach((cb) => cb({ sessionId: SID, event: 'Stop', payload: {}, ts: 3 })) })

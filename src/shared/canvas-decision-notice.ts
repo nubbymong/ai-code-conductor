@@ -105,9 +105,20 @@ export function parseClosedTabDecisionNotices(raw: unknown): ClosedTabDecisionNo
 }
 
 /**
+ * 2.1.3-beta.37 (canvas decisions lane, recheck MAJOR): the record's reason
+ * for a decision whose session's input box was busy, or showed a question,
+ * for the whole wait, in a session that has sent the app no turn event (its
+ * hooks not trusted, or the app's Hooks gateway off). No turn's end comes to
+ * write it again (main/canvas/canvas-marker-delivery.ts), so its words never
+ * say it still waits: only Send again, or the user, puts it in.
+ */
+export const NO_TURN_EVENTS_REASON = 'no-turn-events'
+
+/**
  * The reasons that mean a decision did not get through: the typing's (the
  * prompt not ready in time, a question on screen, a line too tall, not drawn,
- * refused), the queue's (full), and the ENDED one. A decision listed with one
+ * refused), the delivery's (no turn events, so nothing sends it again), the
+ * queue's (full), and the ENDED one. A decision listed with one
  * of these, or ENDED, is a failure: the tab's mark says so in the danger
  * colour.
  *
@@ -122,7 +133,7 @@ export function parseClosedTabDecisionNotices(raw: unknown): ClosedTabDecisionNo
  * it.
  */
 export const DECISION_FAILURE_REASONS: ReadonlySet<string> = new Set([
-  'busy-timeout', 'prompt-on-screen', 'too-tall', 'not-drawn', 'refused-text', 'queue-full', 'session-gone', 'app-restarted',
+  'busy-timeout', 'prompt-on-screen', 'too-tall', 'not-drawn', 'refused-text', NO_TURN_EVENTS_REASON, 'queue-full', 'session-gone', 'app-restarted',
 ])
 
 /** The reasons a decision waits on its way, each with its own words below:
@@ -144,6 +155,8 @@ export const DECISION_REASON_WORDS: Readonly<Record<string, string>> = {
   'too-tall': 'the line is taller than the session\'s prompt at this pane size',
   'not-drawn': 'the app could not confirm it in the agent\'s prompt. If it is still there, send it or clear it in the session',
   'refused-text': 'the line holds characters the session\'s prompt cannot take',
+  // Nothing sends it again: the words never say it waits.
+  [NO_TURN_EVENTS_REASON]: 'the session\'s prompt was not free for two minutes, and the session sends no turn events, so nothing sends it again on its own',
   'queue-full': 'too many decisions were waiting for this session at once',
   'session-gone': 'the session ended, or was restarted, before it got there',
   'app-restarted': 'the app closed, or was updated, before it got there',

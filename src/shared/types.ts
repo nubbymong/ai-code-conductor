@@ -805,8 +805,10 @@ export type AskConductorNotice =
  *  held past its bound, 2.1.3-beta.37): the line as the canvas filed it, so
  *  the canvas can show it on the review it belongs to. The primitive's
  *  busy-timeout and prompt-on-screen answers are not raised while the session
- *  lives either: the marker is written again at the next Stop and the
- *  decision record says it waits. */
+ *  lives either, in a session whose main agent's hook events have been heard:
+ *  the marker is written again at the next Stop and the decision record says
+ *  it waits. In a session that has sent none they are raised: nothing writes
+ *  it again (2.1.3-beta.37). */
 export interface CanvasMarkerUndelivered {
   sessionId: string
   canvasId: string

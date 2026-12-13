@@ -1316,7 +1316,8 @@ if (!gotTheLock) {
       // bound, 2.1.3-beta.37), or a marker the queue held when its session
       // ended or restarted, is shown on the canvas, on the review it belongs
       // to. A busy or question-on-screen answer to the first is not shown
-      // while its session lives: it is written again at the next Stop.
+      // while its session lives, in a session that sends hook events: it is
+      // written again at the next Stop. In one that sends none it is shown.
       onUndelivered: (u) => {
         const w = getWindow()
         if (w && !w.isDestroyed()) w.webContents.send(IPC.CANVAS_AGENT_MARKER_UNDELIVERED, u)

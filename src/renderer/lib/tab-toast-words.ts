@@ -338,6 +338,7 @@ export const DECISION_HINTS: Readonly<Record<string, string>> = {
   'too-tall': 'too tall',
   'not-drawn': 'check prompt',
   'refused-text': 'text refused',
+  'no-turn-events': 'prompt not free',
   'queue-full': 'too many waiting',
   'session-gone': 'session ended',
   'app-restarted': 'app restarted',

@@ -4,7 +4,10 @@
 //  - every decision filed goes into the record first, then to the queue;
 //  - a marker whose write answered not delivered (the composer door of a
 //    provider that reads no hook reply) is kept and written again at the
-//    session's next Stop, never dropped, and the record keeps the reason;
+//    session's next Stop, never dropped, and the record keeps the reason
+//    (2.1.3-beta.37: a "not now" answer in a session whose main agent has
+//    sent no hook event is not written again: no Stop will come, and the
+//    record says so);
 //  - a session's end keeps what was not delivered, with the reason, ENDED:
 //    its next SessionStart (a Restart's new conversation under the same tab)
 //    hands none of it to the typing (fix round 1, review BLOCKER 2: the
@@ -69,6 +72,8 @@ describe('a marker whose write answered not delivered is never dropped', () => {
     const out: string[] = []
     let answer: { delivered: boolean; reason?: string } = { delivered: false, reason: 'busy-timeout' }
     const { inbox, told } = started((_s, l) => { out.push(l); return Promise.resolve(answer) }, false)
+    // The session sends hook events (2.1.3-beta.37: only such a session waits for a Stop).
+    emit!(SID, 'SessionStart')
     delivery.deliverCanvasMarker(SID, R1, CANVAS)
     await tick()
     // 2.1.3-beta.37: not told to the canvas (it waits for this Stop); the record has the reason.
@@ -96,6 +101,7 @@ describe('a marker whose write answered not delivered is never dropped', () => {
     it(`${reason}: the canvas is not told it was not sent; the record keeps it waiting, the agent's pull lists it once, and the next Stop writes nothing more`, async () => {
       const out: string[] = []
       const { inbox, told } = started((_s, l) => { out.push(l); return Promise.resolve({ delivered: false, reason }) }, false)
+      emit!(SID, 'SessionStart')
       delivery.deliverCanvasMarker(SID, R1, CANVAS)
       await tick()
       expect(told).toEqual([])
@@ -108,6 +114,32 @@ describe('a marker whose write answered not delivered is never dropped', () => {
       expect(inbox.get(SID, `${CANVAS}:R1`)?.state).toBe('pulled')
       expect((await inboxMod.pullDecisions(SID)).listed).toEqual([])
       expect(told).toEqual([])
+    })
+  }
+
+  // 2.1.3-beta.37 (recheck MAJOR): a session whose main agent has sent no
+  // hook event gets no Stop, so nothing writes a "not now" answer again. The
+  // record says that (no-turn-events), never that it still waits; its canvas
+  // is told (the canvas's words say to type it in); Send again writes it once.
+  // Mutant: drop the heard check: the record says busy-timeout ("still
+  // waiting") and the canvas is told nothing.
+  for (const reason of ['busy-timeout', 'prompt-on-screen'] as const) {
+    it(`${reason} in a session that sent no hook event: the record says nothing sends it again, the canvas is told, and only Send again writes it`, async () => {
+      const out: string[] = []
+      let answer: { delivered: boolean; reason?: string } = { delivered: false, reason }
+      const { inbox, told } = started((_s, l) => { out.push(l); return Promise.resolve(answer) }, false)
+      delivery.deliverCanvasMarker(SID, R1, CANVAS)
+      await tick()
+      expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: 'no-turn-events' })
+      expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS, line: R1, reason }])
+      emit!(SID, 'Stop')
+      await tick()
+      expect(out).toEqual([R1])
+      answer = { delivered: true }
+      expect(delivery.sendDecisionAgain(SID, `${CANVAS}:R1`)).toBe(true)
+      await tick()
+      expect(out).toEqual([R1, R1])
+      expect(inbox.get(SID, `${CANVAS}:R1`)?.state).toBe('typed')
     })
   }
 
@@ -217,6 +249,7 @@ describe('Send again', () => {
     const out: string[] = []
     const answers: Array<(v: { delivered: boolean; reason?: string }) => void> = []
     const { inbox } = started((_s, l) => { out.push(l); return new Promise((r) => { answers.push(r) }) }, false)
+    emit!(SID, 'SessionStart')
     delivery.deliverCanvasMarker(SID, R1, CANVAS)
     expect(out).toEqual([R1])
     expect(delivery.sendDecisionAgain(SID, `${CANVAS}:R1`)).toBe(true)

@@ -1642,6 +1642,9 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     // the session helper holds, and changes nothing for any other tab here.
     expect(k).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this release, and the decision still goes in at the idle prompt.')
     expect(k).toContain('What held four decisions at Claude Code\'s prompt on 6 December is not known yet')
+    // 2.1.3-beta.37 (canvas decisions lane, recheck MAJOR): a session with no
+    // turn events gets no turn's end, so nothing sends the line again there.
+    expect(k).toContain('The exception is a Codex session that has sent no turn events (its hooks not trusted for the account, or the HTTP Hooks Gateway switch off): nothing sends the line again there, and the Agent Canvas says so; press Send again, or type it into the session yourself.')
     expect(k).toContain('say it in chat ("I approved version 4", or "I sent version 4 back, there are 3 notes")')
   })
 

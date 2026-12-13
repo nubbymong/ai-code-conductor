@@ -17,10 +17,12 @@ import type { CanvasSessionGuidance, SubmitNotDeliveredReason } from '../../shar
  *    session of that account however it is started, so nothing is said while
  *    all of them are in place.
  *  - The live loop without turn events: until Codex's hooks are trusted for
- *    the account no turn event arrives, so a review filed mid-turn reaches
- *    Codex once its prompt reads ready on screen, not at the turn's end. Read
- *    from the hook stream (no event seen for this session), never from
- *    Codex's own trust record.
+ *    the account no turn event arrives, so a review filed mid-turn goes in
+ *    only if Codex's prompt reads ready on screen within the two-minute wait,
+ *    and nothing writes it again after that (2.1.3-beta.37: no turn's end
+ *    comes; main's canvas-marker-delivery.ts tells its canvas). Read from the
+ *    hook stream (no event seen for this session), never from Codex's own
+ *    trust record.
  *  - A filed review or verdict the agent did not get (main's "not
  *    delivered"), with the line it was and why, shown with the canvas it was
  *    filed on, until dismissed. Kept in codexMarkerNoticeStore for the
@@ -57,10 +59,11 @@ function missingSkillsLine(g: MissingSkills): string {
 /** After "The agent did not get <line>:". The same words for every session:
  *  a Claude Code session's dropped marker uses session-gone and refused-text
  *  (2.1.3-beta.37: one still held past two minutes was not dropped and is not
- *  reported here; the decision notices say it waits. Nor is a marker of the
- *  other provider answered busy-timeout or prompt-on-screen while its session
- *  lives: it is written again at the next Stop). Those two entries stay
- *  because the table covers every reason the type has. */
+ *  reported here; the decision notices say it waits). A marker of the other
+ *  provider answered busy-timeout or prompt-on-screen is reported only for a
+ *  session that has sent no turn event: nothing writes it again there, so
+ *  typing it in is right; in a session that sends them it is written again
+ *  at the next Stop and is not reported. */
 const UNDELIVERED_WORDS: Record<SubmitNotDeliveredReason, string> = {
   'busy-timeout': 'it stayed busy, or its prompt was not ready, for two minutes',
   'prompt-on-screen': 'it was showing a question or a prompt',
@@ -157,7 +160,7 @@ export default function CodexCanvasNotices({ sessionId, canvasId }: { sessionId:
       )}
       {noTurnEvents && (
         <div data-testid="codex-canvas-no-turn-events" className="px-3.5 py-1.5 text-[12px]" style={strip}>
-          Codex has sent this session no turn events yet (its hooks are not trusted for this account, or the app's Hooks gateway is off), so a review you file reaches it once its prompt is ready on screen.
+          Codex has sent this session no turn events yet (its hooks are not trusted for this account, or the app's Hooks gateway is off), so a review you file goes in only if its prompt is ready on screen within two minutes.
         </div>
       )}
       {undelivered.map((u) => (
