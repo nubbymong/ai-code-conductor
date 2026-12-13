@@ -195,3 +195,86 @@ describe('row 4, a different fact: the account a session\'s status line (or a he
     expect(dir.accountOf(id), 'the account is the tab\'s').toEqual({ provider: P, id: 'profile-a' })
   })
 })
+
+// ---------------------------------------------------------------------------
+// Rows 9 and 10, the two files that keep a tab's account across the app's runs, as 2.1.3-beta.37 writes them (made-up
+// ids). S2.7.4 changes neither: each loads as it is and is written back byte for byte. 2.1.2 wrote neither file (both
+// modules came after it), so there is no older shape to load.
+// ---------------------------------------------------------------------------
+describe('the saved files load as beta.37 wrote them and are written back identical', () => {
+  const fsMod = () => import('fs')
+  const tmpFile = async (name: string, text: string): Promise<string> => {
+    const [{ mkdtempSync, writeFileSync }, os, path] = [await fsMod(), await import('os'), await import('path')]
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'ccc-saved-account-')), name)
+    writeFileSync(file, text)
+    return file
+  }
+  const M1 = '0123456789abcdef0123456789abcdef'
+  const M2 = 'fedcba9876543210fedcba9876543210'
+
+  it('session-accounts.json (row 9: the window\'s saved tab, read by noteSavedSessions alone)', async () => {
+    const sa = await import('../../../src/main/session-accounts')
+    const text = JSON.stringify({ version: 1, sessions: [
+      { sessionId: 'tab-a1', providerId: P, accountId: 'tabacctprofile1', title: 'a tab', seenAt: 1000 },
+      { sessionId: 'tab-b2', providerId: Q, accountId: 'acct-0123456789abcdef', title: 'another tab', machineId: M1, seenAt: 900 },
+      { sessionId: 'tab-c3', providerId: P, accountId: 'tabacctprofile2', title: 'over ssh', overSsh: true, seenAt: 800 },
+    ] })
+    const file = await tmpFile('session-accounts.json', text)
+    sa.initSessionAccounts({ file: () => file, primaryProfileId: () => null, profileProviderId: () => P, now: () => 1000 })
+    try {
+      // Read as the page reads it (the contract's fields, without when each was last seen, and with a local one's
+      // held session id beside them).
+      const read = sa.sessionAccountEntries().map(({ heldId: _held, ...e }) => e)
+      expect(read, 'loaded as it is').toEqual((JSON.parse(text).sessions as Array<{ seenAt: number }>).map(({ seenAt: _seen, ...e }) => e))
+      // A save that changes one tab's title and then gives it back: the file is written twice, the second time as read.
+      const tab = (label: string) => ({ sessions: [{ id: 'tab-a1', provider: P, profileId: 'tabacctprofile1', sessionType: 'local', label }] })
+      sa.noteSavedSessions(tab('renamed'))
+      expect((await fsMod()).readFileSync(file, 'utf8')).not.toBe(text)
+      sa.noteSavedSessions(tab('a tab'))
+      expect((await fsMod()).readFileSync(file, 'utf8'), 'written back identical').toBe(text)
+    } finally {
+      sa._resetSessionAccountsForTest()
+    }
+  })
+
+  it('tab-launch-accounts.json (row 10: the account kept for a helper launch)', async () => {
+    const tl = await import('../../../src/main/remote-helper/tab-launch-account')
+    const text = JSON.stringify({ version: 1, tabs: [
+      { tabId: 'tab-a1', machineId: M1, profileId: 'tabacctprofile1', at: 500 },
+      { tabId: 'tab-b2', machineId: M2, profileId: null, at: 600 },
+    ] })
+    const file = await tmpFile('tab-launch-accounts.json', text)
+    tl.initTabLaunchAccounts({ file: () => file, now: () => 600 })
+    try {
+      expect([tl.tabLaunchRecord('tab-a1'), tl.tabLaunchRecord('tab-b2')], 'loaded as it is').toEqual([
+        { machineId: M1, profileId: 'tabacctprofile1', at: 500 },
+        { machineId: M2, profileId: null, at: 600 },
+      ])
+      // The newest launch noted again as it was: the file is written, as read.
+      tl.noteTabLaunch('tab-b2', M2, null)
+      expect((await fsMod()).readFileSync(file, 'utf8'), 'written back identical').toBe(text)
+    } finally {
+      tl._resetTabLaunchAccountsForTest()
+    }
+  })
+})
+
+describe('row 9, a different fact: session-accounts.json keeps the window\'s saved choice', () => {
+  it('a tab whose field names one profile is kept under the profile its saved tab names', async () => {
+    const sa = await import('../../../src/main/session-accounts')
+    const [{ mkdtempSync }, os, path] = [await import('fs'), await import('os'), await import('path')]
+    const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'ccc-saved-choice-')), 'session-accounts.json')
+    sa.initSessionAccounts({ file: () => file, primaryProfileId: () => null, profileProviderId: () => P, now: () => 1000 })
+    try {
+      const id = fresh()
+      started(id, 60)
+      dir.setAccount(id, { provider: P, id: 'profile-a' })
+      // The window saved the tab before its relaunch on profile-a (Switch's gap), or names its configured account.
+      sa.noteSavedSessions({ sessions: [{ id, provider: P, profileId: 'profile-b', sessionType: 'local', label: 'a tab' }] })
+      expect(sa.recordedAccountId(id, P)).toBe('profile-b')
+      expect(dir.accountOf(id)?.id).toBe('profile-a')
+    } finally {
+      sa._resetSessionAccountsForTest()
+    }
+  })
+})
