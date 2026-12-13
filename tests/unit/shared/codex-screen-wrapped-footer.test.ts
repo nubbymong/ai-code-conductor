@@ -47,9 +47,10 @@
 //    0.157.1's does with a footer of one row (aicc_planning#370; the corpus
 //    test lists both).
 import { describe, it, expect } from 'vitest'
+import { Terminal } from '@xterm/headless'
 import {
   readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped,
-  codexPastedContentShown, codexPlanModeOnScreen, type ScreenLine,
+  codexPastedContentShown, codexPlanModeOnScreen, codexComposerText, readXtermScreen, type ScreenLine, type XtermLike,
 } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -981,5 +982,112 @@ describe('Codex 0.177.1: the fix run\'s captures of drafts between the rules, an
       // A row under the popup or the footer that is neither: not confirmed, as before.
       expect(codexCommandTyped([...screen, plain('p11 stray row')], '/compact', null, 'work'), name).toBe(false)
     }
+  })
+})
+
+// CODEX177, after the fix run: the cell after an emoji. xterm.js's default
+// widths (Unicode 6, in the app's terminals and main's headless screen, and
+// in F6's) draw an emoji one cell wide, where Codex measures it two (ratatui,
+// by unicode-width). Codex's renderer never writes the cell after a
+// character two cells wide (codex-rs/tui/src/custom_terminal.rs at
+// rust-v0.177.1, diff_buffers: ratatui's diff skips that cell, and the draw
+// moves the cursor past it), so where xterm.js draws the emoji one wide, the
+// cell after it keeps what an earlier frame drew there. Under 0.172.0's blank
+// padding rows that was mostly a blank, which every reader drops; under
+// Codex 0.177.1 a draft that grows onto the old top rule's row keeps a rule
+// cell there. The fix run's case d read "party", the emoji, a rule cell,
+// "done" and took its text back unsent (run 49068583569, ubuntu log line
+// 464, macOS 452; the log keeps that draft as read, not its rows). Codex
+// 0.157.1's recorded update screen shows the same cell: in
+// helper/fixtures/screens/codex-macos-ready.rows.json the row after the
+// sparkles emoji (U+2728) holds the "_" of an earlier frame's ">_", and a
+// blank in the later screens. Each screen here is drawn into @xterm/headless
+// with the writes Codex's renderer makes (each changed cell, the cell after
+// the emoji skipped, a clear to the row's end), then read by readXtermScreen,
+// as main, the renderer and F6 read theirs. Red first: the cases marked
+// it.fails in this commit failed on 35ccde5b6.
+const ESC = String.fromCharCode(27)
+const cup = (y: number, x: number): string => `${ESC}[${y + 1};${x + 1}H`
+const EL = `${ESC}[K`
+const DIM = `${ESC}[2m`
+const UNDIM = `${ESC}[22m`
+const RULE_CELLS = String.fromCharCode(0x2500).repeat(W)
+const FOOTER_CELLS = `  GPT-5.5 default ${DOT} /tmp/work`
+const HINT_CELLS = `  ${ARROW} for agents ${DOT} ? for shortcuts`
+const PLACEHOLDER_CELLS = `${P} ${DIM}Ask Codex to do anything${UNDIM}`
+/** Codex 0.177.1's empty composer between its rules, rows 7 to 11 of a fresh screen. */
+const EMPTY_FRAME_177 = cup(7, 0) + RULE_CELLS + cup(8, 0) + PLACEHOLDER_CELLS + cup(9, 0) + RULE_CELLS + cup(10, 0) + FOOTER_CELLS + cup(11, 0) + HINT_CELLS
+/** Codex 0.172.0's: its padding rows (7 and 9) blank. */
+const EMPTY_FRAME_172 = cup(8, 0) + PLACEHOLDER_CELLS + cup(10, 0) + FOOTER_CELLS + cup(11, 0) + HINT_CELLS
+/** Codex hides its hint row once a text is typed: cell 0 is unchanged, the rest cleared. */
+const HINT_CLEARED = cup(11, 1) + EL
+/** The rows of a 120 by 14 @xterm/headless screen after `frames`, read by readXtermScreen. */
+async function drawnScreen(...frames: string[]): Promise<ScreenLine[]> {
+  const term = new Terminal({ cols: W, rows: 14, allowProposedApi: true, scrollback: 0 })
+  try {
+    for (const frame of frames) await new Promise<void>((done) => term.write(frame, done))
+    return readXtermScreen(term)
+  } finally {
+    term.dispose()
+  }
+}
+const DOOR_HEAD = `${P} p11 probe ann-door-emoji-1 party `
+const DOOR_TEXT = `p11 probe ann-door-emoji-1 party ${PARTY} done\nsecond line`
+/** F6 case d's text drawn into Codex 0.177.1's composer: the top rule one row
+ *  up, the draft's first row on the old top rule's row (the cell after the
+ *  emoji not written, the rest of the row cleared), its second row on the old
+ *  composer row (cell 1 unchanged, so not written), the hint row cleared. */
+const DOOR_FRAME = cup(6, 0) + RULE_CELLS + cup(7, 0) + DOOR_HEAD + PARTY + cup(7, DOOR_HEAD.length + 2) + ' done' + EL
+  + cup(8, 0) + ' ' + cup(8, 2) + 'second line' + EL + HINT_CLEARED
+/** A one-row stand-in for a terminal whose widths draw each cell `[chars, width]` as given (width 0: a wide character's second half). */
+const stubTerm = (cells: Array<[string, number]>): XtermLike => ({
+  rows: 1,
+  cols: W,
+  buffer: { active: { baseY: 0, getLine: (y: number) => (y !== 0 ? undefined : { getCell: (x: number) => {
+    const [chars, width] = cells[x] ?? [' ', 1]
+    return { getChars: () => chars, getWidth: () => width, isDim: () => false }
+  } }) } },
+})
+
+describe('Codex 0.177.1: the cell after an emoji, which Codex never writes (CODEX177)', () => {
+  it.fails('the door\'s two-line text with an emoji, grown onto the old top rule\'s row, reads as typed (the fix run\'s case d)', async () => {
+    const lines = await drawnScreen(EMPTY_FRAME_177, DOOR_FRAME)
+    // As drawn, and as every other reader still reads it: the old rule's cell after the emoji.
+    expect(lines[7].text).toBe(`${DOOR_HEAD}${PARTY}${String.fromCharCode(0x2500)} done`)
+    for (const models of [null, ['gpt-5.5']]) {
+      expect(codexComposerDraft(lines, models)).toBe(`p11probeann-door-emoji-1party${PARTY}donesecondline`)
+      expect(codexComposerRows(lines, models)).toBe(2)
+      expect(codexTextTyped(lines, DOOR_TEXT, models, 'work')).toBe(true)
+    }
+    // The reader marks the cell so; Codex's readers leave it out.
+    expect(lines[7]).toMatchObject({ staleCells: [[DOOR_HEAD.length + PARTY.length, DOOR_HEAD.length + PARTY.length + 1]] })
+    expect(codexTextTyped(lines, DOOR_TEXT.replace(PARTY, `${PARTY}${String.fromCharCode(0x2500)}`), null, 'work')).toBe(false)
+  })
+
+  it.fails('an emoji typed over Codex 0.172.0\'s dim placeholder keeps a dim letter of it in the cell after: read as typed', async () => {
+    const lines = await drawnScreen(EMPTY_FRAME_172, cup(8, 2) + PARTY + cup(8, 4) + ' hi' + EL + HINT_CLEARED)
+    expect(lines[8].text).toBe(`${P} ${PARTY}s hi`)
+    expect(lines[8].typed).toBe(`${P} ${PARTY}  hi`)
+    expect(readCodexScreen(lines)).toEqual({ screen: 'ready', text: `${PARTY} hi` })
+    expect(codexComposerText(lines)).toBe(`${PARTY} hi`)
+    expect(codexTextTyped(lines, `${PARTY} hi`, null, 'work')).toBe(true)
+  })
+
+  it('a skin tone after its emoji, or a flag\'s second letter, is in the cell after as the character\'s own: read as before', async () => {
+    const thumb = String.fromCodePoint(0x1f44d) + String.fromCodePoint(0x1f3fd)
+    const flag = String.fromCodePoint(0x1f1ec) + String.fromCodePoint(0x1f1e7)
+    // Codex writes each as one character two cells wide; xterm.js draws its
+    // two code points one in each cell, and Codex then moves past them.
+    const lines = await drawnScreen(EMPTY_FRAME_172, cup(8, 2) + thumb + cup(8, 4) + ' ok ' + flag + cup(8, 10) + ' hi' + EL + HINT_CLEARED)
+    expect(lines[8].text).toBe(`${P} ${thumb} ok ${flag} hi`)
+    expect(lines[8]).not.toHaveProperty('staleCells')
+    expect(readCodexScreen(lines)).toEqual({ screen: 'ready', text: `${thumb} ok ${flag} hi` })
+  })
+
+  it('a terminal that draws the emoji two cells wide leaves no cell out: the cell after its second half is Codex\'s own', () => {
+    const [line] = readXtermScreen(stubTerm([[P, 1], [' ', 1], [PARTY, 2], ['', 0], ['x', 1], [' ', 1], ['h', 1], ['i', 1]]))
+    expect(line.text).toBe(`${P} ${PARTY}x hi`)
+    expect(line).not.toHaveProperty('staleCells')
+    expect(codexComposerText([line])).toBe(`${PARTY}x hi`)
   })
 })

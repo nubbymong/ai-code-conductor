@@ -31,7 +31,9 @@
 // answer counts it (`leftOut`; red on 2da16e413, which left it unsent); and
 // 0.157.1's trust prompt ("Trust this folder?") reads as a prompt on screen.
 // CODEX177 (2.1.3-beta.37), the last block: Codex 0.177.1's composer between
-// two rules (`borders`), as the F6 check's CI run drew it on Linux and macOS.
+// two rules (`borders`), as the F6 check's CI run drew it on Linux and macOS,
+// and (`narrowEmoji`) the cell after an emoji as xterm.js's default widths
+// leave it there.
 import { describe, it, expect } from 'vitest'
 import {
   submitToCodexComposer, submitIngestionWindowMs, submitTextRefusal, estimateComposerRows, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY,
@@ -48,6 +50,7 @@ const CTRL_C = String.fromCharCode(3)
 const plain = (text: string): ScreenLine => ({ text, typed: text })
 const MARKER = `Review #3 ${EM} 5 notes ${DOT} canvas_review R3`
 const WORDS = 'alpha beta gamma delta epsilon zeta theta kappa lambda canvas review notes 42 probe '
+const EMOJI_RE = new RegExp('\\p{Emoji_Presentation}', 'u')
 const ascii = (n: number): string => WORDS.repeat(Math.ceil(n / WORDS.length) + 1).slice(0, n).replace(/ $/, 'x')
 
 /** `offer`: Codex 0.157.1's offer of a newer model, as the remote paste check's CI run drew it (2.1.3-beta.25). */
@@ -94,6 +97,11 @@ interface SimOptions {
   /** CODEX177: the composer between two rules, as Codex 0.177.1 draws it
    *  where the terminal does not say its background colour. */
   borders?: boolean
+  /** CODEX177: the composer's rows as readXtermScreen reads them where
+   *  xterm.js draws an emoji one cell wide: the cell after each emoji, which
+   *  Codex never writes, keeps a rule cell of an earlier frame (the fix run's
+   *  case d), marked as such (`staleCells`). */
+  narrowEmoji?: boolean
 }
 
 /** A simulated Codex composer, with the rule's deps over it. */
@@ -141,6 +149,17 @@ function sim(opts: SimOptions = {}) {
     return shown
   }
 
+  const narrowed = (row: ScreenLine): ScreenLine => {
+    if (!opts.narrowEmoji) return row
+    let text = ''
+    const staleCells: Array<[number, number]> = []
+    for (const ch of row.text) {
+      text += ch
+      if (EMOJI_RE.test(ch)) { staleCells.push([text.length, text.length + 1]); text += String.fromCharCode(0x2500) }
+    }
+    return staleCells.length === 0 ? row : Object.assign(plain(text), { staleCells })
+  }
+
   const readScreen = (): ScreenLine[] => {
     settle()
     if (quit) return [plain('PS C:\\dev\\demo>')]
@@ -154,7 +173,7 @@ function sim(opts: SimOptions = {}) {
     if (kind === 'trust157') return [plain('  Folder access'), plain('  /private/var/folders/demo/work'), plain('  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings'), plain('  can run code automatically, even without a model request. Continue only if you trust these files. Your trust'), plain('  decision will be saved.'), plain(`${P} 1. Trust and continue`), plain('  2. Quit'), plain(`  enter continue ${DOT} esc quit`)]
     if (kind === 'offer') return [...head, plain('  Meet GPT-6 Sol'), plain(''), plain('  Our latest Sol is more intelligent and more efficient so your usage limits go further.'), plain(''), plain(`${P} 1. Try new model`), plain('  2. Use existing model'), plain(''), plain(`  enter/esc confirm ${DOT} ctrl+c quit`)]
     const rule = opts.borders ? [plain(String.fromCharCode(0x2500).repeat(cols))] : []
-    return [...head, ...(busy() ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), ...rule, ...composerRows(), ...rule, footer]
+    return [...head, ...(busy() ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), ...rule, ...composerRows().map(narrowed), ...rule, footer]
   }
 
   const deps: ComposerSubmitDeps = {
@@ -947,7 +966,10 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
 // nothing typed on a1ccfe7c8. The simulated composer draws the rules
 // (`borders`) as that run captured them, the composer's rows between. Red
 // first: each case failed on a1ccfe7c8 (marked it.fails in the commit
-// before the fix).
+// before the fix). The last case is the fix run's (49068583569) case d: a
+// two-line text holding an emoji, taken back unsent (not-drawn) on 35ccde5b6
+// because the cell after the emoji kept a rule cell (`narrowEmoji`; marked
+// it.fails in the commit before its fix).
 describe('CODEX177: Codex 0.177.1\'s composer between two rules', () => {
   const LF = String.fromCharCode(10)
   const paste = (body: string): string => `${PASTE_START}${body}${PASTE_END}`
@@ -982,5 +1004,13 @@ describe('CODEX177: Codex 0.177.1\'s composer between two rules', () => {
     const s = sim({ borders: true, held: true })
     expect(await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'not-drawn' })
     expect(s.writes.map((w) => w.data)).toEqual([MARKER, TAKE_BACK_KEY])
+  })
+
+  it.fails('a two-line text holding an emoji, the cell after it left as the rule was, is confirmed and sent whole (the fix run\'s case d)', async () => {
+    const text = `p11 probe ann-door-emoji-1 party ${String.fromCodePoint(0x1f389)} done${LF}second line`
+    const s = sim({ borders: true, narrowEmoji: true })
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), ENTER])
+    expect(s.submitted).toEqual([text])
   })
 })
