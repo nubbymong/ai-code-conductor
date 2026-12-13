@@ -1,0 +1,112 @@
+/**
+ * S2.7.4: which account a tab runs on, one field of the tab's record in the session directory, and its doors
+ * (setAccount, accountOf), on their own. Written on the tab's record only (a tab with no record makes none); kept
+ * across a run's end (a kill, an exit, a Restart); gone with the record (the tab's close, or the session's end when
+ * nothing of the tab is left), and never keeping a record by itself. The default account (an id of null) is an
+ * account; none known is null.
+ *
+ * What each store's reader answers at each moment of a tab's life is pinned by tab-account-by-moment.test.ts; the
+ * writers and the readers that ask the field are pinned below it in this file.
+ */
+import { describe, expect, it } from 'vitest'
+import * as dir from '../../../src/main/sessions/session-directory'
+import { createScope } from '../../../src/main/sessions/release-table'
+import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers'
+
+let n = 0
+const fresh = (): string => `tabacct-${++n}`
+const proc = (pid: number) => ({ pid }) as never
+const fields = (pid: number) => ({ ptyProcess: proc(pid), window: {} as never, agent: null, appStartedCli: false })
+const P = DEFAULT_PROVIDER_ID
+const Q = PROVIDER_IDS.find((id) => id !== P) ?? P
+/** A tab with a live run, its scopes open, as a spawn leaves it. */
+function started(id: string, pid: number): dir.Run {
+  dir.openScopes(id, createScope)
+  const run = dir.adoptRun(id, fields(pid))
+  dir.setSessionLive(id, true)
+  return run
+}
+
+describe('the account field and its doors', () => {
+  it('is the tab\'s account as written; the default account (a null id) is not none', () => {
+    const id = fresh()
+    started(id, 1)
+    expect(dir.accountOf(id)).toBeNull()
+    dir.setAccount(id, { provider: P, id: 'profile-a' })
+    expect(dir.accountOf(id)).toEqual({ provider: P, id: 'profile-a' })
+    dir.setAccount(id, { provider: P, id: null })
+    expect(dir.accountOf(id), 'the provider\'s default account').toEqual({ provider: P, id: null })
+    expect(dir.accountOf(id)).not.toBeNull()
+    dir.setAccount(id, { provider: Q, id: 'acct-b' })
+    expect(dir.accountOf(id), 'written again: the newer account').toEqual({ provider: Q, id: 'acct-b' })
+    dir.setAccount(id, null)
+    expect(dir.accountOf(id), 'none known').toBeNull()
+  })
+
+  it('a tab with no record makes none: a served session with no run, a report for a tab main does not hold', () => {
+    const id = fresh()
+    dir.setAccount(id, { provider: P, id: 'profile-a' })
+    expect(dir.accountOf(id)).toBeNull()
+    expect(dir.session(id), 'no record was made').toBeUndefined()
+  })
+
+  it('is kept across a run\'s end: a kill, the next launch\'s adoption, the old run\'s exit', () => {
+    const id = fresh()
+    const first = started(id, 2)
+    dir.setAccount(id, { provider: P, id: 'profile-a' })
+    dir.markRestart(id, 64)
+    dir.dropRun(id, 'ending')
+    expect(dir.accountOf(id), 'killed for a Restart: its next launch has not started').toEqual({ provider: P, id: 'profile-a' })
+    dir.takeRestart(id)
+    dir.adoptRun(id, fields(3))
+    expect(dir.accountOf(id), 'the next run adopted, before its launch writes').toEqual({ provider: P, id: 'profile-a' })
+    dir.runGone(first)
+    expect(dir.accountOf(id), 'the old run\'s exit').toEqual({ provider: P, id: 'profile-a' })
+  })
+
+  it('goes with the record: at the tab\'s close; at the session\'s end when nothing of the tab is left', () => {
+    const closed = fresh()
+    started(closed, 4)
+    dir.setAccount(closed, { provider: P, id: 'profile-a' })
+    dir.dropRun(closed, 'ended')
+    dir.setSessionLive(closed, false)
+    expect(dir.session(closed), 'the field keeps no record by itself').toBeUndefined()
+    expect(dir.accountOf(closed)).toBeNull()
+    const kept = fresh()
+    started(kept, 5)
+    dir.setAccount(kept, { provider: P, id: 'profile-a' })
+    dir.setTabFact(kept, P, 'some fact', 1, 8)
+    dir.dropRun(kept, 'ended')
+    dir.setSessionLive(kept, false)
+    expect(dir.accountOf(kept), 'a record kept by another fact keeps the field').toEqual({ provider: P, id: 'profile-a' })
+    dir.dropTabFact(kept, P, 'some fact')
+    expect(dir.accountOf(kept)).toBeNull()
+  })
+
+  it('a close while the process still ends keeps it until the record goes', () => {
+    const id = fresh()
+    const run = started(id, 6)
+    dir.setAccount(id, { provider: Q, id: 'acct-b' })
+    dir.dropRun(id, 'ending')
+    dir.releaseTabScope(id)
+    expect(dir.accountOf(id), 'closed, its run still ending, its session not ended').toEqual({ provider: Q, id: 'acct-b' })
+    dir.runGone(run)
+    dir.setSessionLive(id, false)
+    expect(dir.accountOf(id), 'its end').toBeNull()
+  })
+
+  it('a walk of a run\'s end reads the walked run\'s record after the session\'s end let it go', () => {
+    const id = fresh()
+    const run = started(id, 7)
+    dir.setAccount(id, { provider: P, id: 'profile-a' })
+    const seen: Array<dir.TabAccount | null> = []
+    dir.walkingEnd(run, () => {
+      dir.dropRun(id, 'ended')
+      dir.setSessionLive(id, false)
+      seen.push(dir.accountOf(id))
+    })
+    expect(dir.session(id)).toBeUndefined()
+    expect(seen, 'inside the walk: the account the run was on').toEqual([{ provider: P, id: 'profile-a' }])
+    expect(dir.accountOf(id), 'after it: none').toBeNull()
+  })
+})

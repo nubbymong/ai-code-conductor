@@ -54,6 +54,14 @@
  * the session's end, and the mark is written between a kill and the next
  * start, when the tab has no run. A record holding either is kept.
  *
+ * A tab's record keeps which account it runs on (S2.7.4): one field, written
+ * by the launch that names it (and by a start through the helper, and by a
+ * status line on another machine), read by every store that held a copy. It
+ * lives on the record: kept across a run's end (a kill, an exit, a Restart, a
+ * Switch's gap), gone with the record (the tab's close, or the session's end
+ * when nothing of the tab is left). It keeps no record by itself: whether a
+ * run is on it now is the record's own facts, or the reader's.
+ *
  * Not here yet (each comes with its own step of the plan): what a run
  * acquired (S2.9's acquire sites fill the session's and the tab's scopes), and
  * the transport parts (S2.8).
@@ -269,6 +277,14 @@ export interface AwaitedEnd {
   readonly ended: Promise<boolean>
 }
 
+/** S2.7.4: which account a tab runs on: its provider, and the account's id
+ *  there (an app profile's id, or the provider's own id for the account),
+ *  null for the provider's default account. Never an e-mail. */
+export interface TabAccount {
+  readonly provider: ProviderId
+  readonly id: string | null
+}
+
 /** One tab's record. */
 export interface SessionRecord {
   readonly id: string
@@ -326,6 +342,8 @@ type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionR
    *  map it replaces kept a key's; let go of and held again it is the newest); the not-indexed mark. */
   indexed: IndexedRun | null; indexedOrder: number
   notIndexed: NotIndexedMark | null
+  /** S2.7.4: which account the tab runs on (accountOf). Not counted by settle. */
+  account: TabAccount | null
 }
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
@@ -335,7 +353,7 @@ let clock = 0
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null }
     records.set(id, r)
   }
   return r
@@ -849,3 +867,27 @@ export function setNotIndexed(id: string, mark: NotIndexedMark | null): void {
 
 /** The tab's not-indexed mark, or null. */
 export function notIndexedOf(id: string): NotIndexedMark | null { return records.get(id)?.notIndexed ?? null }
+
+// ---------------------------------------------------------------------------
+// S2.7.4: which account the tab runs on. Its writers: a local launch (an
+// account capture, a provider's lease becoming the tab's, a plain shell's
+// profile), a start through the helper (the account it resolved or
+// the one kept for its launch) and a status line on another machine. Its
+// readers ask it with a fact of their own (a capture held, a watch, a lease).
+// ---------------------------------------------------------------------------
+
+/** The tab runs on `account` (null: none known). Written on the tab's record
+ *  only: a tab with no record (a served session with no run, a report for a
+ *  tab main does not hold) makes none. */
+export function setAccount(id: string, account: TabAccount | null): void {
+  const r = records.get(id)
+  if (r) r.account = account
+}
+
+/** The account the tab runs on, or null. While a walk of a run's end runs
+ *  (finishSession's), after the session's end let the record go, the walked
+ *  run's record answers, as partOf's part does. */
+export function accountOf(id: string): TabAccount | null {
+  const r = records.get(id) ?? (walked?.session.id === id ? (walked.session as Slots) : undefined)
+  return r?.account ?? null
+}
