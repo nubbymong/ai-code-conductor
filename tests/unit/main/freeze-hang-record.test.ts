@@ -223,6 +223,8 @@ describe('G8: the quit guard', () => {
     expect(D.quitGuard({ exit, log, stuck: () => 1, logStuck: () => false })).toBe(true)
     expect(exit).toHaveBeenCalledTimes(1)
     expect(log).toHaveBeenCalledTimes(1)
+    expect(log).toHaveBeenCalledWith('[freeze] a drive does not answer at the quit: the app ends its own process')
+    expect(log.mock.invocationCallOrder[0]).toBeLessThan(exit.mock.invocationCallOrder[0])
   })
 
   it('the log folder\'s own drive stuck: no line (it would hold the end too), the exit all the same', () => {
@@ -231,6 +233,23 @@ describe('G8: the quit guard', () => {
     expect(D.quitGuard({ exit, log, stuck: () => 2, logStuck: () => true })).toBe(true)
     expect(exit).toHaveBeenCalledTimes(1)
     expect(log).not.toHaveBeenCalled()
+  })
+
+  it('is handed to the quit event at start, with its own line writer; with every drive answering it does nothing', () => {
+    const w = Object.assign(new EventEmitter(), { unref: vi.fn(), terminate: vi.fn(async () => 0), postMessage: vi.fn() })
+    const handed: Array<() => void> = []
+    const quitLog = vi.fn()
+    D.startFreezeWatchdog({ version: '2.1.3', env: {}, logDir: 'L', makeWorker: () => w, onQuit: (fn) => { handed.push(fn) }, quitLog })
+    expect(handed).toHaveLength(1)
+    expect(D.stuckDrives()).toBe(0)
+    handed[0]()
+    expect(quitLog).not.toHaveBeenCalled()
+  })
+
+  it('index.ts hands it to app.once(\'quit\'), and its line is appended to app.log at once', () => {
+    const src = readFileSync(join(SRC, 'index.ts'), 'utf8')
+    expect(src).toContain("onQuit: (fn) => { app.once('quit', fn) },")
+    expect(src).toMatch(/quitLog: \(m\) => \{ try \{ appendFileSync\(join\(getLogDir\(\), 'app\.log'\)/)
   })
 
   it('none stuck: never', () => {

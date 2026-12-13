@@ -179,8 +179,14 @@ export interface FreezeWatchdogOptions {
   watched?: Array<string | null | undefined>
   /** The last run left a hang: the snapshot has it now (push it). */
   onPrevious?: (notice: HangNotice) => void
-  /** Hands the quit guard to the app's 'quit' event (index.ts: app.once). */
+  /** Hands the quit guard to the app's 'quit' event (index.ts: app.once).
+   *  Measured in the built app (tests/e2e/hang-record.spec.ts, the Snap e2e
+   *  dispatch): with an io worker held in a read, a quit had not ended the
+   *  process 60 s on; with every drive answering it ended in 0.2 s. */
   onQuit?: (fn: () => void) => void
+  /** The quit guard's one line, written at once (by then app.log's stream
+   *  is closed, and the process ends right after it). */
+  quitLog?: (m: string) => void
   /** Where the worker's own lines go (app.log). */
   log?: (m: string) => void
   /** The test hooks of the e2e gate (index.ts sets it only under it). */
@@ -290,7 +296,8 @@ export function startFreezeWatchdog(opts: FreezeWatchdogOptions): boolean {
     countsTimer.unref?.()
   }
   if (opts.onQuit) {
-    try { opts.onQuit(() => { quitGuard() }) } catch { /* no quit event to hang it on */ }
+    const quitLog = opts.quitLog
+    try { opts.onQuit(() => { quitGuard(quitLog ? { log: quitLog } : {}) }) } catch { /* no quit event to hang it on */ }
   }
   return true
 }

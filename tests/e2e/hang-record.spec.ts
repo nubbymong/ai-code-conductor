@@ -21,9 +21,10 @@
  * - Main held, then the app killed (a crash, not a quit): the next start
  *   writes the gap line, its snapshot carries the notice, and the shown tab
  *   says it once, "Not responding N s from HH:MM.", with Copy report.
- * - A quit with a drive that does not answer: how long the process takes to
- *   end. This is the quit guard's proof (an io worker stuck in a read may
- *   hold the process at exit): the reading is printed either way.
+ * - A quit with a drive that does not answer: the process ends at once, and
+ *   app.log says why. The quit guard's proof: before the guard, run
+ *   49056518390 measured a quit with every drive answering at 0.2 s and one
+ *   with an io worker held in a read as not ended 60 s on.
  *
  * Each reading is one `[hang-record]` line and is kept in
  * hang-record-readings.json under HANG_E2E_OUT (default
@@ -336,6 +337,12 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
       record('quit-one-stuck', { quitMs, endedByItself: quitMs !== null })
       expect(quitMs, 'the app ends by itself after a quit while a drive does not answer').not.toBeNull()
       expect(quitMs!).toBeLessThan(10_000)
+      // The quit guard said why, in app.log, before it ended the process.
+      let log = ''
+      try { log = fs.readFileSync(path.join(third.dataDir, 'debug', 'app.log'), 'utf8') } catch { /* none */ }
+      const said = log.split('\n').filter((l) => l.includes('[freeze] a drive does not answer at the quit'))
+      record('quit-guard-line', said.map((l) => l.replace(/^\[[^\]]*\] /, '')))
+      expect(said).toHaveLength(1)
     } finally {
       for (const sock of held) sock.destroy()
       server.close()

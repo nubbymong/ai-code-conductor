@@ -4,7 +4,7 @@ import './main-thread-timing-install'
 import { app, BrowserWindow, ipcMain, dialog, session, shell, powerMonitor } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
-import { mkdirSync, readFileSync, realpathSync } from 'fs'
+import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, SPLASH_MIN_MS, SPLASH_POST_READY_MS, splashShownAt } from './splash-window'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
@@ -1364,6 +1364,11 @@ if (!gotTheLock) {
         onPrevious: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
         log: (m) => logInfo(m),
         testHooks: e2eHooks,
+        // The quit guard: a quit while an io worker is held in a call on a
+        // drive that does not answer would never end (measured in the built
+        // app), so at 'quit' the app ends its own process, after one line.
+        onQuit: (fn) => { app.once('quit', fn) },
+        quitLog: (m) => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } },
       })
       setWindowSpanListener((sinceMs) => noteWindowSpan(sinceMs))
       // Test-only, under the e2e gate alone (CCC_E2E_WATCHDOG=1, an e2e data
