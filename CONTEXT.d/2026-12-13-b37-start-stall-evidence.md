@@ -54,9 +54,11 @@ fixes nothing: it makes the next sighting say which it is.
   The error is built within about 20 s of the press (10 s for the press, up to 5 s for the
   readings, up to 5 s to keep them). The test then fails once the start has been read and closed:
   in the direct and RC1 rows their probe first reads the start's processes and log (up to 40 s),
-  then the close takes a few seconds, so by the limits in the code it ends within about 70 s of
-  the press (not measured on a real stall), elsewhere sooner; in place of running out its whole
-  limit (8 minutes for a direct row).
+  then the close runs (app.close raced against 5 s, taskkill up to 10 s, the folder's removal
+  up to 5 s: about 20 s), so by the limits in the code it ends within about 80 s of the press
+  (about 20 s for the error, up to 40 s for the probe, up to about 20 s for the close; not
+  measured on a real stall), elsewhere sooner; in place of running out its whole limit
+  (8 minutes for a direct row).
   Everything thrown by a reading, or by the keep, goes through the same scrub as the log lines
   before it is cut and kept (it can carry a path or a command line).
 - The direct rows carry the RC1 row's start probe, one function now (launchWatch in the spec):
@@ -72,7 +74,9 @@ fixes nothing: it makes the next sighting say which it is.
   afterAll). A scrub that throws writes `{ "scrubFailed": true }` in its place, never raw text.
 - The three Remote helper e2e jobs (Linux, macOS, Windows) upload the launch-stall-*.json files
   of test-results, by name and nothing else of that folder, in their remote-helper-e2e-<leg>
-  artifact (below). On a run where no start stalls there are none, and the upload says so.
+  artifact (below). On a run where no start stalls there are none, and the upload is silent about
+  it (its if-no-files-found: warn fires only when no path at all matches, and the programs' files
+  do): the artifact simply holds no launch-stall file.
 
 ### How to read it
 
@@ -85,15 +89,18 @@ fixes nothing: it makes the next sighting say which it is.
   still runs. Main's answer comes through its Node inspector, which can answer while main's own
   JavaScript is busy, so `main answered` does not show its message loop is free. What the two
   states add: a window `hidden` or `minimized`, or a page whose visibility is not `visible`
-  (hidden, or occluded), is a candidate for where the event was held; `1 window: visible` with
-  `page visible` rules that one out and leaves the rest open. A window `not focused` is no
-  candidate on its own: it is expected on a runner, where it may be the state of every healthy
-  start, and no healthy start's baseline is recorded to compare it with. The page's focus is
+  (hidden, or occluded), is a candidate for where the event was held; `1 window: visible` (focused
+  or not) with `page visible` rules that one out and leaves the rest open. A window `not focused`
+  is no candidate on its own: on a runner it may be the state of every healthy start, and no
+  healthy start's baseline is recorded to compare it with. The page's focus is
   not read at all: Playwright turns on focus emulation for every page it drives
   (Emulation.setFocusEmulationEnabled, in its core bundle, unless the browser was opened with
   noDefaults, which its Electron launch does not), so document.hasFocus() reads true whatever
   the window's focus is and would carry no information. They are readings, not a cause.
-- The file: test-results/<test folder>/launch-stall-ccc-e2e-<id>.json in the leg's artifact.
+- The file, as it sits in the leg's artifact: <repo>/<repo>/test-results/<test folder>/launch-stall-ccc-e2e-<id>.json
+  (the upload's root is the folder above the workspace, the least common ancestor of its paths:
+  `D:\a` on Windows, `/home/runner/work` on Linux, `/Users/runner/work` on macOS, as each leg's
+  upload log says).
   Each reading has its outcome (`answered`, `threw` with its message, `no answer`) and its time.
   A `no answer` is itself a reading: its 5 s ran out (the Windows process list takes about 2 s
   on an idle PC; on a starved runner it can take longer).
