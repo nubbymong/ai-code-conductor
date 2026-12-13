@@ -21,13 +21,14 @@ ADR-045; it supersedes ADR-030 D14, D15 and limit 12 for the remote half.
    the helper all the same: `sudoNotByName`, `windowsSudo`, `cleanUpUnread`), refused
    (`containerUnread`), notYet (the old path, said on the tab every time; 12 keys, each with
    its lift). A config whose machine is not added makes no exec (the route's first rule). A
-   kept tab and a helper-only tab start nothing and say their step. `windowsShell` is given by
-   no rule.
+   kept tab and a helper-only tab start nothing and say their step (from the fix round, a
+   helper-only tab says the map's state for a machine or refused reason, below).
+   `windowsShell` is given by no rule.
 3. **The state on the tab.** One closed map by key (`REMOTE_ROUTE_STATES`), never by a
    sentence, feeds the toast (lib/routeStateToast.ts), the terminal line ("Needs helper:
    Install"), the config row's chips, the Machines page's SSH Persistent row and the update
    hand-over notice. Main sends "<key>: <sentence>" on the existing `pty:usualPathNote`
-   channel; no channel was added and the preload is unchanged. Install opens the Machines
+   channel; no channel was added, and the preload changed only a comment (the fix round). Install opens the Machines
    page's Add panel filled from the tab's config (nothing connects before Connect, nothing is
    installed before consent); Check is the machine's Check, then the tab's Restart; Retry is
    the tab's Restart; End is the close dialog's End; Edit config is the sidebar's editor door.
@@ -40,7 +41,8 @@ ADR-045; it supersedes ADR-030 D14, D15 and limit 12 for the remote half.
    section 3.5 has it as built and what is owed.
 6. **Left ready:** `findByTarget` is the one lookup; Needs helper comes from "machine not
    added"; the old code is entered from one place (`usualPath`, for a notYet route only;
-   `cannotTake` starts nothing); the NOT-YET list is data and pinned, and can only shrink.
+   `cannotTake` starts nothing); the NOT-YET list is data, and its count is pinned at 12 or
+   fewer in saved-shape-map.test.ts (the closed lists), so it can only shrink.
 7. **Surfaces:** the Feature Guide (remote, Machines and Codex paragraphs; five new known
    issues: the container shapes, the post-connect shells and Windows commands, a command that
    opens a shell, a session under tmux, Not kept; the sudo entry names both sudo "all the
@@ -88,7 +90,12 @@ tool server reads where a session runs), src/renderer/components/SessionDialog.t
 sidebar/Badges.tsx, training-steps.ts (item 1's words), Sidebar.tsx (the Edit config door),
 machines/useMachineFocus.ts and machines/AddMachinePanel.tsx (Install's prefill),
 TerminalView.tsx (the keyed note), lib/update-handover.ts (the words), the new
-lib/routeStateToast.ts, and the onboarding, tour and dialog words of item 7.
+lib/routeStateToast.ts, and the onboarding, tour and dialog words of item 7. With the
+failed-update choice (Retry in place of the usual path, 7023d718a):
+src/main/remote-helper/helper-update.ts, src/shared/helper-update.ts and
+src/renderer/utils/helperUpdate.ts. The fix round: src/main/remote-helper/machines.ts
+(persistentNote's two sentences only; its add doors untouched), src/renderer/utils/configAccount.ts
+(the always-true viaHelper option gone) and src/preload/index.ts (a comment only).
 
 ### ADR-009 note
 
@@ -102,10 +109,12 @@ touches that the round must cover:
 - The default itself: every remote tab goes through the session helper, with no switch, so the
   helper's connection, holder and tool streams are now every remote user's path.
 - src/main/ipc/remote-machines-handlers.ts: the switch reads went; PREPARE, CONNECT, ADD and
-  CHECK are unchanged. The window's Add panel can now be opened filled from a config (no new
+  CHECK are unchanged. The fix round: a run with no records file marks itself
+  (setRemoteMachinesUnavailable), so its SSH tabs start nothing instead of taking the old path. The window's Add panel can now be opened filled from a config (no new
   door; consent unchanged).
 - IPC and preload: no channel added or changed in shape; `pty:usualPathNote` carries the
-  reason key before its sentence.
+  reason key before its sentence, now for a helper-only and a sign-in tab that started nothing
+  too. The preload's change is its comment on that channel.
 - Not touched: src/main/pty-manager.ts and the rest of the SSH statusline blast radius,
   src/main/sessions/, the session helper's manager and helper/.
 
@@ -127,11 +136,36 @@ parts): it found two tests the lane's lists had missed, both leaning on the swit
 installer-branding-guard pins app-builder-lib 26.18.0, and this PC's shared node_modules has
 26.15.3 (no package file changed in this lane).
 
+### Fix round (the independent review's findings)
+
+- One map for every tab that starts nothing: a helper-only tab says the map's state and action
+  (terminal and toast) for a machine or refused reason whose step is that reason's own; a
+  NOT-YET reason keeps its step there (Usual SSH path would be false for a tab with no usual
+  path), and so does a launch no Check mends. A kept tab keeps its step for every reason: its
+  mend is its kept session's (End it first), never the map's action. A sign-in tab says the
+  map's state for its route's machine or refused reason, and Launch not made for records that
+  do not read.
+- No old path without deps: a run whose remote machines have no records file marks itself, and
+  its SSH tabs start nothing and say Launch not made. The handlers register at start-up in the
+  task that makes the window, before it can ask for a spawn, so the old path's null with no
+  deps is left only to a run that never registered them (the usual path's own unit tests).
+- Surfaces: the KillUserProcesses and Windows machine known issues no longer say the usual SSH
+  path for an unread logind or a saved sudo password; the encoded PowerShell entry and the
+  Codex entry no longer name the preview's switch; the README's Codex clause and review
+  clause; the remote tip (but for the few shapes it cannot run yet; its button opens
+  Machines); the SSH Persistent row's tooltip. "A preview" as a maturity label stays: it is
+  not the switch's state, and the remote path's own pre-stable round is still owed.
+- Comments: the note channel's (ipc-channels.ts, the preload), the route's rule book opener.
+- Dead code: the always-true viaHelper option; the table's partner flag and 'off' filter.
+- A test that a hand-over answer naming helperOff is dropped. ADR-045 quotes the owner.
+
 ### Open points
 
-- machines.ts (read only for this lane) still compares host, port and user inline in its
-  candidates and in addMachines, by the same rule as findByTarget, and its persistentNote
-  sentences still say the usual path.
+- machines.ts still compares host, port and user inline in its candidates and in
+  addMachines, by the same rule as findByTarget (its add doors were read only for this lane).
+- A Claude Code tab's launch refused for a reason no Check mends (a Windows launch this build
+  does not do: only a script table without that script gives it, so none in this build) says
+  Launch not made, with Check; a helper-only tab keeps its own step there.
 - The config row changed only its chips' titles; it has no button for the action.
 - The changelog's first entry is 2.1.3-beta.38 while beta.37 is not yet released: the release
   script rewrites the first entry's version, so this must not merge before beta.37 ships.
