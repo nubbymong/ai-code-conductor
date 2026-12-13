@@ -61,6 +61,14 @@ describe('the agent-canvas skill: how a decision reaches the agent', () => {
     expect(skill).toMatch(/what they click in the Canvas library/)
   })
 
+  // Review round: the line of the approval taken back can still be on its way
+  // (the app delivers a decision once the prompt is ready), so the skill says
+  // it is stale and what shows it.
+  it('an approval line that arrives after the reopen is stale, and status shows it', () => {
+    expect(skill).toMatch(/line of theirs can still reach you after you reopened v3: it is stale/)
+    expect(skill).toMatch(/`status` shows v3 open again, so it is not a decision: do nothing for it/)
+  })
+
   it('the description names the new line and end-of-turn feedback', () => {
     const d = canvasSkillFiles().find((s) => s.name === 'agent-canvas')!.description
     expect(d).toMatch(/"Review R3 · 5 notes · canvas <id>"/)
