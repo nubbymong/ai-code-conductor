@@ -84,6 +84,12 @@ function fire(root: ParentNode, el: Element, type: string, clientY = TOP): Mouse
   act(() => { el.dispatchEvent(ev) })
   return ev
 }
+/** A dragleave of `el` as the pointer goes to `to` (null: off the page). */
+function leave(el: Element, to: Element | null): void {
+  const ev = new MouseEvent('dragleave', { bubbles: true, cancelable: true, relatedTarget: to })
+  Object.defineProperty(ev, 'dataTransfer', { value: { effectAllowed: '', dropEffect: '', setData() {}, getData() { return '' }, types: [] } })
+  act(() => { el.dispatchEvent(ev) })
+}
 /** A key as the browser sends it, from the element that has the focus. */
 function key(el: Element, k: string, mods: { altKey?: boolean; shiftKey?: boolean; ctrlKey?: boolean } = {}): KeyboardEvent {
   const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods })
@@ -293,6 +299,54 @@ describe('the Running tab: a group drags by its header among its groups, carryin
     expect(dropLine('G2')).toBe('before')
     fire(sideBox, head('G3'), 'dragend')
     expect(sideBox.querySelectorAll('[data-testid="group-drop-line"]')).toHaveLength(0)
+  })
+
+  it('the drop line stays while the pointer moves inside the block, and goes when it leaves the block', () => {
+    draw()
+    fire(sideBox, head('G3'), 'dragstart')
+    fire(sideBox, block('G1'), 'dragover', TOP)
+    expect(dropLine('G1')).toBe('before')
+    // Into one of its own cards, or its own header: still over the block.
+    leave(block('G1'), card('a2'))
+    expect(dropLine('G1')).toBe('before')
+    leave(block('G1'), head('G1'))
+    expect(dropLine('G1')).toBe('before')
+    // Out of the block, onto the next group's: the line goes.
+    leave(block('G1'), block('G2'))
+    expect(sideBox.querySelectorAll('[data-testid="group-drop-line"]')).toHaveLength(0)
+    // And off the page (no element to go to).
+    fire(sideBox, block('G1'), 'dragover', BOTTOM)
+    expect(dropLine('G1')).toBe('after')
+    leave(block('G1'), null)
+    expect(sideBox.querySelectorAll('[data-testid="group-drop-line"]')).toHaveLength(0)
+    fire(sideBox, head('G3'), 'dragend')
+    expect(storedGroups()).toEqual(['G1', 'G2', 'G3'])
+  })
+
+  it('the settle mark goes after its time, and a move within that time starts it again for the group moved last', () => {
+    draw()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      dragGroup('G2', 'G1', TOP)
+      expect(block('G2').hasAttribute('data-settle')).toBe(true)
+      act(() => { vi.advanceTimersByTime(399) })
+      expect(block('G2').hasAttribute('data-settle')).toBe(true)
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(block('G2').hasAttribute('data-settle')).toBe(false)
+      dragGroup('G3', 'G2', TOP)
+      act(() => { vi.advanceTimersByTime(300) })
+      dragGroup('G1', 'G3', TOP)
+      expect(storedGroups()).toEqual(['G1', 'G3', 'G2'])
+      expect(block('G3').hasAttribute('data-settle')).toBe(false)
+      expect(block('G1').hasAttribute('data-settle')).toBe(true)
+      // The first move's time would have run out here: the last move keeps its own.
+      act(() => { vi.advanceTimersByTime(300) })
+      expect(block('G1').hasAttribute('data-settle')).toBe(true)
+      act(() => { vi.advanceTimersByTime(100) })
+      expect(block('G1').hasAttribute('data-settle')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('the group it moved settles into its new place', () => {
