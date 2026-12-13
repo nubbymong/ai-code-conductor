@@ -278,3 +278,29 @@ describe('row 9, a different fact: session-accounts.json keeps the window\'s sav
     }
   })
 })
+
+// ---------------------------------------------------------------------------
+// Row 6: a plain shell's hold on its profile is its run's (session-directory.ts Run.profileHold), not a module map's:
+// the run that took it lets go of it, and a newer run of the tab keeps its own.
+// ---------------------------------------------------------------------------
+describe('row 6: the shell\'s profile hold is its run\'s', () => {
+  it('held by the run until its end is walked, taken by the cleanup row from that run and not from a newer one', () => {
+    const holdProfile = (dir as unknown as Record<string, (run: dir.Run, release: () => void) => void>).holdProfile
+    const takeProfileHold = (dir as unknown as Record<string, (id: string) => (() => void) | null>).takeProfileHold
+    expect(typeof holdProfile, 'the run holds the profile').toBe('function')
+    const id = fresh()
+    const first = started(id, 70)
+    const released: string[] = []
+    holdProfile(first, () => released.push('first'))
+    expect((first as unknown as { profileHold: unknown }).profileHold).not.toBeNull()
+    dir.walkingEnd(first, () => { dir.dropRun(id, 'ending'); takeProfileHold(id)?.() })
+    expect(released, 'the kill\'s cleanup let go of it').toEqual(['first'])
+    const second = dir.adoptRun(id, fields(71))
+    holdProfile(second, () => released.push('second'))
+    dir.walkingEnd(first, () => takeProfileHold(id)?.())
+    expect(released, 'the old run\'s late end does not take the newer run\'s').toEqual(['first'])
+    dir.walkingEnd(second, () => takeProfileHold(id)?.())
+    expect(released).toEqual(['first', 'second'])
+    expect(takeProfileHold(id), 'taken once').toBeNull()
+  })
+})

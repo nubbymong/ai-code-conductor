@@ -341,7 +341,8 @@ describe('pty-manager.ts: the rows are the only teardown of their kind', () => {
       ['launchProvider', 'unbindLaunchProvider('], ['sentinelBuffers', 'clearAllSshLineBuffers('], ['nonce', 'sshNonceBySession.delete('],
       ['pastes', 'cancelPastes('], ['statusFile', 'cleanupStatusFile('], ['backgroundContext', 'forgetSession('],
       ['telemetry', 'unbindLaunchTelemetry('], ['registrations', 'unbindLaunchRegistrations('], ['watchdog', 'stopWatchdog('],
-      ['profileHold', 'shellOnlyProfileHolds.delete('],
+      // S2.7.4: the hold is the run's, taken out of it by the row (session-directory.ts takeProfileHold).
+      ['profileHold', 'takeProfileHold('],
     ]
     for (const [row, call] of calls) {
       expect(src.split(call).length - 1, `${call} in the file`).toBe(1)

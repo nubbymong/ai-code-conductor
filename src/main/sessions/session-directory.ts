@@ -225,6 +225,10 @@ export interface Run {
    *  for a run whose launch made none (a terminal tab, an SSH session, the
    *  default provider's launch until S2.7's second part). */
   readonly provider: RunPart | null
+  /** S2.7.4: a plain shell's hold on the profile it was started under (its
+   *  release), for the run's life: set by holdProfile, let go of by the
+   *  cleanup row that takes it (takeProfileHold). */
+  readonly profileHold: (() => void) | null
 }
 
 /** A session's end parked on a pending start: the run whose exit it is, and
@@ -446,7 +450,7 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
   let settleEnded!: (reported: boolean) => void
   const ended = new Promise<boolean>((resolve) => { settleEnded = resolve })
   // S2.7: the provider part its spawn made is the run's from here.
-  const run: RunSlots = { ...fields, session: r, seq: r.spawnSeq ?? ++r.seqs, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null }, provider: r.spawnPart }
+  const run: RunSlots = { ...fields, session: r, seq: r.spawnSeq ?? ++r.seqs, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null }, provider: r.spawnPart, profileHold: null }
   r.spawnSeq = null
   r.spawnPart = null
   endedSettlers.set(run, settleEnded)
@@ -890,4 +894,21 @@ export function setAccount(id: string, account: TabAccount | null): void {
 export function accountOf(id: string): TabAccount | null {
   const r = records.get(id) ?? (walked?.session.id === id ? (walked.session as Slots) : undefined)
   return r?.account ?? null
+}
+
+/** S2.7.4: `run`, a plain shell on a profile, holds that profile for its life
+ *  (`release` lets go of it): the profile is in use while it runs, though no
+ *  capture names it. */
+export function holdProfile(run: Run, release: () => void): void {
+  (run as RunSlots).profileHold = release
+}
+
+/** S2.7.4: the profile hold of the run whose end is being walked, else of the
+ *  current run, taken out of it for the caller to let go of; null when it has
+ *  none. A newer run's hold is never an older run's end's. */
+export function takeProfileHold(id: string): (() => void) | null {
+  const run = (walked?.session.id === id ? walked : records.get(id)?.run ?? null) as RunSlots | null
+  const hold = run?.profileHold ?? null
+  if (run) run.profileHold = null
+  return hold
 }
