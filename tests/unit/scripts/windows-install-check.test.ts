@@ -11,6 +11,7 @@ import {
   APP_DIRS,
   BETA29,
   BETA37,
+  MACHINES_PAGE_NOT_SHOWN,
   STABLE212,
   countsLineOf,
   countsLineProblems,
@@ -35,6 +36,7 @@ import {
   recordProblems,
   scopeProblems,
   settingsFileOf,
+  settingsLine,
   versionOfInstaller,
 } from '../../../scripts/ci/windows-install-check.mjs'
 import { packageOfAppDir } from '../../../scripts/verify-native-unpack.mjs'
@@ -427,5 +429,22 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     for (const bad of [line.replace('machines 8', 'machines dev@linux1.example'), line.replace('configs 25', 'configs 10.0.0.1'), `${line} linux1.example`]) {
       expect(countsLineProblems(bad), bad).toEqual([`the counts line names a host, a user or an address: ${bad}`])
     }
+  })
+
+  it('a seeded entry says what it does not show: the machines page is not driven there, and the updated app starts on the seeded folder, not a fresh one', () => {
+    expect(MACHINES_PAGE_NOT_SHOWN).toBe('machines page: NOT SHOWN. The updated app is started on the seeded folder and its counts line read; the page is not driven here.')
+    const file = win32.join('C:\\', 'data', 'settings.json')
+    expect(settingsLine(file, true, true, false)).toBe(`settings: ${file} is still there, unchanged by the update (the updated app starts on a fresh data folder below, so whether it reads this file is not shown)`)
+    const seeded = settingsLine(file, true, true, true)
+    expect(seeded).toBe(`settings: ${file} is still there, unchanged by the update (the updated app starts on the seeded data folder below, not on this file's, so whether it reads this file is not shown)`)
+    expect(seeded).not.toContain('fresh')
+    for (const s of [false, true]) {
+      expect(settingsLine(file, false, true, s)).toBe(`settings: ${file} was CHANGED by the update`)
+      expect(settingsLine(file, false, false, s)).toBe(`settings: ${file} is GONE after the update`)
+    }
+    // update logs the page line for a seeded entry, first in its seeded block.
+    const source = readFileSync(join(ROOT, 'scripts/ci/windows-install-check.mjs'), 'utf8')
+    expect(source).toMatch(/if \(seeded\) \{\s*log\(MACHINES_PAGE_NOT_SHOWN\)/)
+    expect(source).toMatch(/log\(settingsLine\(planted\.file, same, existsSync\(planted\.file\), seeded !== null\)\)/)
   })
 })
