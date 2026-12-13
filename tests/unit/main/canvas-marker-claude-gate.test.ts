@@ -116,6 +116,8 @@ const { MARKER_FALLBACK_FLUSH_MS } = await import('../../../src/main/canvas/canv
 const typing = await import('../../../src/main/canvas/claude-marker-typing')
 const { answerClaudeMarkerAsk } = await import('../../../src/renderer/lib/claudePrompt')
 const S = await import('../shared/claude-screens')
+const inboxModule = await import('../../../src/main/canvas/decision-inbox')
+const { approvalMarkerLineFor } = await import('../../../src/shared/canvas-marker-line')
 const { setupDir } = await import('../../../src/main/ipc/setup-handlers').then((m) => ({ setupDir: m.getResourcesDirectory() }))
 
 const fakeWin = { isDestroyed: () => false, webContents: { send: () => {} } } as unknown as Parameters<typeof spawnPty>[0]
@@ -738,5 +740,57 @@ describe('a verdict the queue still holds when its session ends or restarts is t
     await vi.advanceTimersByTimeAsync(600_000)
     expect(typedMarkers()).toEqual([])
     expect(told).toHaveLength(1)
+  })
+})
+
+// beta.37 CANVASFIX (the canvas tickets on decisions reaching the session): a
+// marker still held past the bound has not been dropped, so nothing reports
+// it through the "not sent" channel. That report put a notice on the open
+// canvas saying the agent did not get the line and that the user could type
+// it into the session; the held marker is typed once the prompt reads ready,
+// so a line typed by hand as well reached the agent twice. The app's record
+// keeps the decision waiting, with why (the tab's and the canvas's decision
+// notices read the record), canvas_inbox can still pull it, and it reaches
+// the agent once.
+// Mutant this must catch: the late hold reported as not sent again.
+describe('a marker still held past the bound is not reported as not sent', () => {
+  const LINE = approvalMarkerLineFor('v2', CANVAS_A)
+  const KEY = `${CANVAS_A}:v2:approved`
+  const REF = { versionId: 'v2', verdict: 'approved' as const }
+  let record: InstanceType<typeof inboxModule.DecisionInbox>
+
+  beforeEach(() => {
+    inboxModule._resetDecisionInboxForTest()
+    record = inboxModule.startDecisionInbox({ route: () => ({ route: 'none', why: 'gateway-off' }), takesHookReply: () => true })
+  })
+  afterEach(() => { inboxModule._resetDecisionInboxForTest() })
+
+  it.fails('behind a question past the bound: nothing told as not sent; the record keeps it waiting with why; typed once when the question is answered', async () => {
+    screen = S.TOOL_QUESTION
+    expect(delivery.deliverCanvasMarker(SID, LINE, CANVAS_A, REF)).toBe('sent')
+    await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS + 5_000)
+    expect(typedMarkers()).toEqual([])
+    expect(record.get(SID, KEY)).toMatchObject({ state: 'waiting', reason: 'busy-timeout' })
+    expect(told).toEqual([])
+    screen = S.READY
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(typedMarkers()).toEqual([`${LINE}\r`])
+    expect(record.get(SID, KEY)?.state).toBe('typed')
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(typedMarkers()).toHaveLength(1)
+    expect(told).toEqual([])
+  })
+
+  it.fails('held past the bound, then pulled with canvas_inbox: listed once, never typed after, and never told as not sent', async () => {
+    screen = S.TOOL_QUESTION
+    expect(delivery.deliverCanvasMarker(SID, LINE, CANVAS_A, REF)).toBe('sent')
+    await vi.advanceTimersByTimeAsync(MARKER_FALLBACK_FLUSH_MS + 5_000)
+    const pulled = await inboxModule.pullDecisions(SID)
+    expect(pulled).toEqual({ listed: [{ key: KEY, line: LINE }], arriving: [] })
+    expect(await inboxModule.pullDecisions(SID)).toEqual({ listed: [], arriving: [] })
+    screen = S.READY
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(typedMarkers()).toEqual([])
+    expect(told).toEqual([])
   })
 })
