@@ -372,8 +372,11 @@ helper holds. **Grey**: just started. **Green**: the app is running
 but has sent nothing to the sessions it had open for over a minute
 (*AI Code Conductor is not responding. 5 sessions still running*); with no
 session held it stays green. **Red**: the app has closed while sessions are
-held (*AI Code Conductor closed. 5 sessions end in 2 min*): they end two
-minutes after the app went, and the next start of the app ends them all.
+held (*AI Code Conductor closed. 5 sessions end in 1 min, or when it opens*):
+they end just under two minutes after the app went, and opening the app ends
+them at once, as the icon and its menu say. After an app update the icon
+leaves that out: the new version keeps them for their tabs if it starts
+before they end.
 
 Click or right-click the icon for its menu: **Open AI Code Conductor** starts
 the app as the Start menu does, and **End all sessions** ends every held
