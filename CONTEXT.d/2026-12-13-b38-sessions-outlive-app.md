@@ -128,7 +128,7 @@ named gap for "remote has the same abilities as local": the crash take-over
 is Windows-local only in this PR.
 
 **Tests.** New: session-helper-launch-record (19), session-helper-crash-keep
-(16), session-persistence-crash-restore (15), the e2e crash-keepers.spec.ts
+(19), session-persistence-crash-restore (15), the e2e crash-keepers.spec.ts
 (3 Windows tests and 2 macOS and Linux tests). Changed:
 session-helper-manager (6 new cases: `--away 1800` before `--detach`, none for
 a plain terminal or a run, none on macOS or on Linux, and the guard that no
@@ -175,7 +175,11 @@ whose holder ended keeps "Helper ended while app closed"; with both, the
 reason line says each once ("Not kept · Helper ended while app closed").
 Red first: 5 cases across session-helper-crash-keep (the route-off and the
 record-less cases), the main and shared update-handover tests, and
-update-handover-notice.
+update-handover-notice. This holds for a start after a crash only: right
+after an update's mark the update notice keeps its beta.34 meaning and says
+nothing of such a session (a holder that ended still reads stopped); fix
+round 3 gates it (afterUpdateMark), with 3 update-path cases in
+session-helper-crash-keep.
 
 **Open points.**
 - Default taken, for the owner to confirm: after a crash the restore notice's

@@ -68,4 +68,6 @@ crash that takes longer to come back from ends them.
   taken for the owner to confirm. A session the start ended by its own rule
   (the route switched off since the crash, or held with no record) is said
   stopped too, with its own reason, "Not kept"; the stopped state carries
-  that reason over the existing channel.
+  that reason over the existing channel. This holds for a crash only: right
+  after an update's mark the update notice keeps its beta.34 meaning and
+  says nothing of such a session.

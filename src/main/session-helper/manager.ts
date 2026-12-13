@@ -1368,7 +1368,9 @@ export class SessionHelperManager implements MachinesSource {
           if (!explained.has(r.session)) this.deps.log(`[session-helper] ${r.session}: the last run held this agent session (${r.label}) with no record of it, so it was not kept for a take-over; it is ended (a run of the app's own is never kept; a session whose routes did not go through its holder, or whose record was not written, is not)`)
           // 2.1.3-beta.38 (fix round 2): said on screen as stopped by this
           // start's own rule (notKept), unless its tab has an answer already.
-          if (!this.handover.has(r.label)) this.handover.set(r.label, 'notKept')
+          // Fix round 3: after a crash alone; right after an update's mark
+          // the update notice keeps its beta.34 meaning (nothing is said).
+          if (!this.afterUpdateMark && !this.handover.has(r.label)) this.handover.set(r.label, 'notKept')
           void this.clearAgent(r.session, r)
           continue
         }
@@ -3327,9 +3329,10 @@ export class SessionHelperManager implements MachinesSource {
    * sessions' setting is off now; not on Windows; its tab is not among the
    * saved tabs when the saved file reads. Answers the sessions it ended, each
    * with its line logged, so the sweep after it names none of them again.
-   * Each ended one's tab is answered stopped (its holder gone) or notKept
-   * (any other reason: this start's own rule) to the restore notice
-   * (handoverOutcomes; fix round 2).
+   * Each ended one's tab is answered stopped (its holder gone) or, after a
+   * crash only, notKept (any other reason: this start's own rule) to the
+   * restore notice (handoverOutcomes; fix rounds 2 and 3). Right after an
+   * update's mark ('update') only a holder gone is answered, as in beta.34.
    */
   private keptAtStart(crashed: boolean, mark: 'update' | 'kept' | null): ReadonlySet<string> {
     const ended = new Set<string>()
@@ -3372,7 +3375,10 @@ export class SessionHelperManager implements MachinesSource {
         // during the update. Any other reason was this start's own rule:
         // 2.1.3-beta.38 (fix round 2) said stopped too, as notKept, so its
         // end is on screen with a reason true for it, never only logged.
-        this.handover.set(kept.label, why === HOLDER_ENDED ? 'stopped' : 'notKept')
+        // Fix round 3: after a crash alone; right after an update's mark the
+        // update notice keeps its beta.34 meaning (nothing is said).
+        if (why === HOLDER_ENDED) this.handover.set(kept.label, 'stopped')
+        else if (mark !== 'update') this.handover.set(kept.label, 'notKept')
         this.forgetKept(kept)
         continue
       }
@@ -3569,8 +3575,10 @@ export class SessionHelperManager implements MachinesSource {
    * the last run held that this start ended by its own rule (agent sessions
    * do not go through the session helper now, it held no record of it, or
    * another reason keptAtStart logs); its tab resumes the conversation, and
-   * the notice says it stopped with its own reason. A tab with none is left
-   * out: nothing here kept its session. It waits first, at most `waitMs`,
+   * the notice says it stopped with its own reason. After a crash only (fix
+   * round 3): right after an update's mark (afterUpdateMark) such a tab is
+   * answered nothing, as in beta.34, since the owner approved that notice. A
+   * tab with none is left out: nothing here kept its session. It waits first, at most `waitMs`,
    * for this start's bring-up (the listing) and each keeper to attach or
    * fail, so the answer is what
    * holds by then. None on a start that does not follow an update. Reads

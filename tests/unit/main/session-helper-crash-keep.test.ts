@@ -395,6 +395,54 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     expect([...notice]).toEqual([[CLAUDE_TAB, 'kept'], [OTHER_TAB, 'kept']])
   })
 
+  // Fix round 3 (recheck MINOR): the notKept answer of fix round 2 is a crash
+  // start's alone. The update notice's meaning is the owner's (beta.34), so
+  // right after an update's mark a session the start ends by its own rule is
+  // answered as before round 2: nothing at all (its tab is offered resumed,
+  // and the notice does not name it). Only a holder that ended reads stopped.
+  // Red before: each case below read notKept for the tab it ended.
+  async function updatedWithTwo(): Promise<void> {
+    const m1 = await startedWith(makeManager())
+    spawnAgentPty({ sessionId: CLAUDE_TAB, kind: 'claude' }, SHELL, [], agentOpts())
+    spawnAgentPty({ sessionId: OTHER_TAB, kind: OTHER }, SHELL, [], agentOpts())
+    await until(() => !!helper.holders.get(claudeSid)?.attached && !!helper.holders.get(otherSid)?.attached, 'both sessions to attach')
+    m1.noteSavedTabs([CLAUDE_ENTRY, OTHER_ENTRY])
+    await until(() => keptOnDisk().length === 2 && !!readKept(claudeSid).tab && !!readKept(otherSid).tab, 'both records, with their tabs')
+    expect(m1.releaseForUpdate(new Set([CLAUDE_TAB, OTHER_TAB]))).toBe(2)
+    crash(m1)
+    await until(() => helper.holders.get(claudeSid)!.conns.size === 0 && helper.holders.get(otherSid)!.conns.size === 0, 'run 1 to let go')
+    logs.length = 0
+  }
+
+  it('right after an update, a held agent session with no kept record is answered nothing at the notice, as before the crash answer (not notKept)', async () => {
+    await updatedWithTwo()
+    rmSync(join(keptDir(), `${otherSid}.json`), { force: true })
+    const m2 = await startedWith(makeManager())
+    expect(logs.some((l) => l.startsWith(`[session-helper] ${otherSid}: the last run held this agent session (${OTHER_TAB}) with no record of it`))).toBe(true)
+    const notice = await m2.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false }, { id: OTHER_TAB, terminal: false }], 50)
+    expect([...notice]).toEqual([[CLAUDE_TAB, 'kept']])
+  })
+
+  it('right after an update, the agent sessions\' setting off now answers nothing at the notice, as before the crash answer (not notKept)', async () => {
+    await updatedWithTwo()
+    const m2 = await startedWith(makeManager(), { atStartup: true, plain: true, agents: false })
+    const updateEnded = (sid: string) => (l: string) => l.startsWith(`[session-helper] ${sid}: the last run's update kept this`) && l.endsWith('because agent sessions do not go through the session helper now')
+    expect(logs.some(updateEnded(claudeSid))).toBe(true)
+    expect(logs.some(updateEnded(otherSid))).toBe(true)
+    const notice = await m2.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false }, { id: OTHER_TAB, terminal: false }], 50)
+    expect([...notice]).toEqual([])
+  })
+
+  it('right after an update, a provider with no take-over answers nothing at the notice, and a holder that ended still reads stopped', async () => {
+    await updatedWithTwo()
+    const hc = helper.holders.get(claudeSid)!
+    hc.vanish()
+    rmSync(join(root, 'store', `${hc.sid}.json`), { force: true })
+    const m2 = await startedWith(makeManager({ takeOver: 'claude' }))
+    const notice = await m2.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false }, { id: OTHER_TAB, terminal: false }], 50)
+    expect([...notice]).toEqual([[CLAUDE_TAB, 'stopped']])
+  })
+
   it('not on Windows: a record is ended, the reason logged', async () => {
     await crashedWithTwo()
     logs.length = 0
