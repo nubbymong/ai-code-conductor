@@ -73,9 +73,9 @@ Codex half of the sign-in guard (CONTEXT.d/2026-12-12-b37-sign-in-guard.md left 
   ChatGPT account's sign-in. accounts-service.ts recordFirstSignInReading: under the sign-in
   lease, before anything is staged, an account signed in with no subject on record has its own
   realm's status read and recorded by recordAuthCheck (first reading adopted, never a
-  mismatch). The decision then compares with it. A reading that holds it (the sign-in is
-  already another account here) refuses before any sign-in runs. A reading naming nobody
-  changes nothing. The staging test that pinned "nothing ran in the old folder" now allows that
+  mismatch). The decision then compares with it. A reading of another kind than the record's
+  holds the account before any sign-in runs. A reading that is already another live account's
+  records nothing (round 3, below). A reading naming nobody changes nothing. The staging test that pinned "nothing ran in the old folder" now allows that
   one status run; an account with a subject on record gets none.
 - F2 (MAJOR): the guide said the checks without their condition. It now says when the app knows
   who an account is, what is taken as the account until then (an earlier-build account signed
@@ -108,15 +108,43 @@ recordFirstSignInReading and its call in signInAgain; cli-contract.ts parseCodex
 realAuthDepsForTests; remote-helper/host-accounts.ts signInStateOf; providers/types.ts
 folderMatch (doc); shared/providers/registry.ts bound exports.
 
+### Recheck round (round 3: 1 MINOR, 3 NIT)
+
+- MINOR: the pre-read made one case worse. Two accounts an earlier build set up on one ChatGPT
+  sign-in, the first checked, the second not: Sign in again on the second recorded its old
+  reading (the first's), found it taken, and held and refused it before any login ran, a dead
+  end (Still my account fails for it with subject-conflict; the dialog pointed there). Before the
+  pre-read the same press moved it to the right account. Now the pre-read records nothing when
+  its reading is already another live account's (shared/providers/registry.ts
+  readingHeldByAnotherAccount, a pure test beside subjectTaken, asked inside the same registry
+  transition that would record it). The staged sign-in decides: as another person the account
+  moves to that person; as the taken one it is refused at the decision (subject-conflict, the
+  staged sign-in removed, nothing changed). Red first: the two-account case failed at
+  872e2356f (refused before any login) and, with the check forced off, fails again. The old pin
+  "held before any sign-in runs" changed its value on purpose; the pin that the second account
+  is held at a CHECK (WP1.45) is unchanged.
+- NIT: the Needs attention hover (providerAccountsStore accountState) reads "signed in a
+  different way or as another account" and the hint under The same account as before in Sign in
+  again says another ChatGPT account becomes a new account ("another account" for a provider
+  that is not Codex); five pins changed their value on purpose (accounts-ledger,
+  accounts-cards-page, accounts-line-parity, provider-accounts-store, accounts-dialogs).
+- NIT: the orchestrator sanctions the WP1.57 guard edit (tests/wp1/legacy-codex-retired.test.ts).
+  The two ledger entries that said CODEX_AUTH_FILE is used only by the absence probe (the
+  auth.ts entry's evidence and the account-identity.ts entry's resolvedEvidence) now name the
+  bounded identity read; text of those two fields only, no path, predicate, disposition, digest
+  or head field.
+- NIT: the codexHostProfiles doc comment in remote-launch.ts is re-wrapped (comment only).
+
+Credential paths touched in round 3 (for #320): accounts-service.ts recordFirstSignInReading
+(the new skip; its transition); shared/providers/registry.ts readingHeldByAnotherAccount (new,
+pure, writes nothing). The renderer texts and the ledger text are not credential code.
+
 ### Open points
 
-- The ledger's WP1.57 evidence text still says CODEX_AUTH_FILE is used only by the probe; the
-  orchestrator owns the ledger. The guard amendment in tests/wp1/legacy-codex-retired.test.ts
-  needs the orchestrator's sanction (ADR-043 decision 5 and its consequences record it).
 - The claim names are from the CLI's published source; no real sign-in was read here. If a
   token ever lacks both user id claims, the sign-in names nobody and is not checked.
 - On a machine the compare is by email alone (the helper reads no subject): the same person's
   two ChatGPT workspaces share an email there and are not told apart.
-- The Accounts card's hover for a held Codex account still says "signed in a different way than
-  before" (renderer ledger cell, pinned in tests/unit/renderer/accounts-ledger.test.ts), also
-  when the cause is another ChatGPT account; not this lane's file.
+- A pre-read reading that is another live account's, on an account that is also of another kind
+  than its record, records nothing and so does not hold it before the sign-in; the staged
+  sign-in's own recording still blocks a kind that differs, as before this lane.
