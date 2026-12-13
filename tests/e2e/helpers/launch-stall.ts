@@ -29,6 +29,21 @@
  * What it keeps goes into a CI artifact that anyone can download (the repo
  * is public), so command lines and log lines go through the scrub the caller
  * gives (launch-evidence.ts), and the summary holds no log text.
+ *
+ * 2.1.3-beta.38, lane SD38: the stall kept coming back on Windows runners with
+ * main and the renderer both answering, so the readings now say where the key
+ * stopped and what each hypothesis needs: whether main saw the key (Electron's
+ * before-input-event, a watch installed at load: installMainWatch) and whether
+ * the page did (a keydown and keyup listener on the window, capture and bubble
+ * phase: installPageWatch), the page's long tasks over the last 10 s (a
+ * long-task observer from load), its visibility, document.hasFocus() and its
+ * frames (requestAnimationFrame counted for a second), the window's bounds,
+ * and when the press itself finally answered: raced on beside the readings
+ * (pressLate) and, after the close, once more (settleStall, pressFinally).
+ * The watch functions run in the page or in main (page.evaluate,
+ * app.evaluate), so each is self-contained: no name from this module in it.
+ * A key's text is never kept: a named key by its name, any printable key as
+ * `char` (a later test may type a password into the same page).
  */
 import { execFile } from 'child_process'
 import fs from 'fs'
@@ -40,6 +55,14 @@ export const STALL_STEP = 'escape unanswered'
 export const PRESS_ANSWER_MS = 10_000
 /** The most any one reading, or keeping them, may take. */
 export const READING_LIMIT_MS = 5_000
+/** How long the page's animation frames are counted at a stall (SD38). */
+export const FRAME_WINDOW_MS = 1_000
+/** How far back the page's long tasks are read at a stall (SD38). */
+export const LONG_TASK_WINDOW_MS = 10_000
+/** After a stalled start's close, how long its press is waited for to settle, and its readings kept again, each (SD38). */
+export const SETTLE_LIMIT_MS = 2_000
+/** A key seen this long before the press's start still counts as its own: main, the page and this process read the clock apart. */
+export const KEY_SLACK_MS = 20
 
 export interface StallLimits { pressMs: number; readingMs: number }
 export const STALL_LIMITS: StallLimits = { pressMs: PRESS_ANSWER_MS, readingMs: READING_LIMIT_MS }
@@ -49,6 +72,32 @@ export type Reading<T> =
   | { outcome: 'answered'; ms: number; value: T }
   | { outcome: 'threw'; ms: number; error: string }
   | { outcome: 'no answer'; ms: number }
+
+/** A key event as main (Electron's before-input-event) or the page (a keydown or keyup listener on the window) saw it. `key`: a named key
+ *  (`Escape`) by its name, any printable key as `char`, its text never kept. `at`: when it was seen (epoch ms). The page's carry the listener's
+ *  phase, and a bubble-phase one whether a handler prevented it. */
+export interface KeySeen { type: string; key: string; at: number; phase?: 'capture' | 'bubble'; prevented?: boolean }
+/** A long task the page's observer saw: its start (epoch ms) and its length. */
+export interface LongTask { start: number; ms: number }
+/** What installPageWatch keeps in the page, from load. */
+export interface PageWatch { installedAt: number; keys: KeySeen[]; longTasks: LongTask[]; longTaskObserver: boolean; visibility: Array<{ state: string; at: number }> }
+/** What installMainWatch keeps in main, from load. */
+export interface MainWatch { installedAt: number; keys: KeySeen[]; hooked: number }
+
+/** What the main-process functions use of Electron's module (app.evaluate gives it as the first argument). */
+export interface MainElectron {
+  app: { commandLine: { getSwitchValue(name: string): string } }
+  BrowserWindow: {
+    getAllWindows(): Array<{
+      isVisible(): boolean
+      isMinimized(): boolean
+      isFocused(): boolean
+      getBounds(): { x: number; y: number; width: number; height: number }
+      webContents: { isLoading(): boolean; isCrashed(): boolean; on(event: 'before-input-event', listener: (event: unknown, input: { type: string; key: string }) => void): unknown }
+    }>
+  }
+  webContents: { getAllWebContents(): Array<{ getType(): string }> }
+}
 
 /** One of the app's processes: main, or one under it. */
 export interface AppProcess {
@@ -71,22 +120,34 @@ export interface StallReadings {
   press: string
   pressLimitMs: number
   readingLimitMs: number
+  /** When the press was sent (SD38): every `+N ms` in the summary, and pressLate's and pressFinally's times, count from it. */
+  pressedAt: string
   /** When the press was found not to answer. */
   at: string
-  /** Does main answer (Playwright's evaluate in the main process), and what it says of its windows: `{ windows: [{ visible, minimized, focused }] }` (windowWords). */
+  /** Does main answer (Playwright's evaluate in the main process), and what it says of its windows and the keys it saw (readMainState:
+   *  `{ windows: [{ visible, minimized, focused, bounds, loading, crashed }], contents, keys, disableFeatures }`; windowWords, keyWords). */
   main: Reading<unknown>
-  /** Does the renderer answer (Playwright's evaluate in the page), and what the page says of itself: `{ visibility }` (pageWords). */
+  /** Does the renderer answer (Playwright's evaluate in the page), and what the page says of itself (readPageState: `{ visibility, hasFocus,
+   *  active, dialogs, watch: { keys, longTasks, visibility, ... } }`; pageWords, keyWords, pageWatchWords). */
   renderer: Reading<unknown>
+  /** The page's animation frames over FRAME_WINDOW_MS (countFrames: `{ frames, ms }`): none says its frames had stopped (SD38). */
+  frames: Reading<unknown>
+  /** The same press, raced on beside the readings: answered or threw, with its time from pressedAt, or still no answer then (SD38). */
+  pressLate: Reading<unknown>
+  /** The press's final outcome, after the start was closed (settleStall), its time from pressedAt: a press that never answered rejects at the
+   *  close. Absent until then. */
+  pressFinally?: Reading<unknown>
   processes: Reading<AppProcess[]>
   /** The last lines of the app's own log, scrubbed; null when it has none. */
   appLog: Reading<string[] | null>
 }
 
-/** Every call pressOrRead makes, given to it. */
+/** Every call pressOrRead makes, given to it. main and the renderer are given the press's start (epoch ms), to read the keys seen since. */
 export interface StallCalls {
   press: () => Promise<unknown>
-  main: () => Promise<unknown>
-  renderer: () => Promise<unknown>
+  main: (pressedAt: number) => Promise<unknown>
+  renderer: (pressedAt: number) => Promise<unknown>
+  frames: () => Promise<unknown>
   processes: () => Promise<AppProcess[]>
   appLog: () => Promise<string[] | null>
   /** Keeps the readings; answers the file they are in. */
@@ -98,19 +159,24 @@ export interface StallCalls {
   scrub?: (text: string) => string
 }
 
-/** A start whose press did not answer: the step, a one-line summary of the readings, the readings and the file they are kept in. */
+/** A start whose press did not answer: the step, a one-line summary of the readings, the readings and the file they are kept in; and the press
+ *  itself (`settled`: its outcome when it settles, time from `pressedAt`; it never rejects, and may never settle), for settleStall. */
 export class LaunchStallError extends Error {
   readonly step: string
   readonly summary: string
   readonly readings: StallReadings
   readonly file: string | null
-  constructor(readings: StallReadings, summary: string, file: string | null) {
+  readonly settled: Promise<Reading<unknown>>
+  readonly pressedAt: number
+  constructor(readings: StallReadings, summary: string, file: string | null, settled: Promise<Reading<unknown>> = new Promise(() => {}), pressedAt = Date.parse(readings.pressedAt)) {
     super(`launch step "${readings.step}" (${readings.press}: no answer in ${readings.pressLimitMs} ms): ${summary}`)
     this.name = 'LaunchStallError'
     this.step = readings.step
     this.summary = summary
     this.readings = readings
     this.file = file
+    this.settled = settled
+    this.pressedAt = pressedAt
   }
 }
 
@@ -160,32 +226,119 @@ export function windowWords(value: unknown): string {
   if (windows.length === 0) return 'no window'
   const one = (w: unknown): string => {
     if (typeof w !== 'object' || w === null) return '?'
-    const s = w as { visible?: unknown; minimized?: unknown; focused?: unknown }
-    return [s.visible === true ? 'visible' : 'hidden', s.minimized === true ? 'minimized' : null, s.focused === true ? 'focused' : 'not focused'].filter(Boolean).join(', ')
+    const s = w as { visible?: unknown; minimized?: unknown; focused?: unknown; bounds?: unknown; loading?: unknown; crashed?: unknown }
+    return [
+      s.visible === true ? 'visible' : 'hidden', s.minimized === true ? 'minimized' : null, s.focused === true ? 'focused' : 'not focused',
+      boundsWords(s.bounds), s.loading === true ? 'loading' : null, s.crashed === true ? 'crashed' : null,
+    ].filter(Boolean).join(', ')
   }
   const named = windows.slice(0, WINDOWS_NAMED).map(one).join(' | ')
   const more = windows.length > WINDOWS_NAMED ? ` | ${windows.length - WINDOWS_NAMED} more` : ''
   return `${windows.length} window${windows.length === 1 ? '' : 's'}: ${named}${more}`
 }
 
-/** What the page says of itself (`{ visibility }`: document.visibilityState) in words: `page visible`; '' for an answer of another shape. Its focus is not
- *  worded: Playwright turns focus emulation on for every page it drives (Emulation.setFocusEmulationEnabled), so document.hasFocus() reads true
- *  whatever the window's focus is and says nothing. A page that is not `visible` (hidden, or occluded) can name a candidate. */
+/** A window's bounds in words (`at -10000,-10000 1280x800`); null for anything else. */
+function boundsWords(b: unknown): string | null {
+  const r = b as { x?: unknown; y?: unknown; width?: unknown; height?: unknown } | null | undefined
+  if (!r || typeof r.x !== 'number' || typeof r.y !== 'number' || typeof r.width !== 'number' || typeof r.height !== 'number') return null
+  return `at ${r.x},${r.y} ${r.width}x${r.height}`
+}
+
+/** What the page says of itself (readPageState: document.visibilityState, document.hasFocus(), the dialogs open) in words: `page visible,
+ *  hasFocus true`; '' for an answer of another shape. A page that is not `visible` (hidden, or occluded) can name a candidate. hasFocus is said as
+ *  read (SD38): Playwright turns focus emulation on for the pages it drives (Emulation.setFocusEmulationEnabled), so `true` says little and
+ *  `false` would say the emulation was off. A `focused` field is not hasFocus and is not worded. */
 export function pageWords(value: unknown): string {
-  const page = value as { visibility?: unknown } | null | undefined
+  const page = value as { visibility?: unknown; hasFocus?: unknown; dialogs?: unknown } | null | undefined
   if (typeof page?.visibility !== 'string') return ''
-  return `page ${page.visibility}`
+  const parts = [`page ${page.visibility}`]
+  if (typeof page.hasFocus === 'boolean') parts.push(`hasFocus ${page.hasFocus}`)
+  if (typeof page.dialogs === 'number' && page.dialogs > 0) parts.push(`${page.dialogs} dialog${page.dialogs === 1 ? '' : 's'} open`)
+  return parts.join(', ')
+}
+
+/** The keys a watch saw, as `keyDown +2 ms, keyUp +4 ms` from the press; for the page, its capture-phase events, each followed by `(did not
+ *  bubble)` when the window's bubble-phase listener never saw it after (stopped, or held in a handler) or `(prevented)` when a handler
+ *  prevented it. null for no list. */
+function keysSaid(keys: unknown, pressedAt: number, page: boolean): string | null {
+  if (!Array.isArray(keys)) return null
+  const seen = keys.filter((k): k is KeySeen => typeof k === 'object' && k !== null && typeof (k as KeySeen).type === 'string' && typeof (k as KeySeen).at === 'number')
+  const named = page ? seen.filter((k) => k.phase === 'capture') : seen
+  if (named.length === 0) return 'none'
+  return named.map((k) => {
+    let after = ''
+    if (page) {
+      const bubbled = seen.find((b) => b.phase === 'bubble' && b.type === k.type && b.at >= k.at)
+      after = !bubbled ? ' (did not bubble)' : bubbled.prevented === true ? ' (prevented)' : ''
+    }
+    return `${k.type} +${k.at - pressedAt} ms${after}`
+  }).join(', ')
+}
+
+/** Where the key stopped, in words (SD38): `keys: main keyDown +2 ms | page none`. Main's are the keys Electron's before-input-event gave it
+ *  (main has the key from the DevTools input path, before it is sent to the page); the page's, its window listeners'. `no watch` when the
+ *  answer has no watch (not installed, or the page reloaded since); '' when neither answer has the shape. Main saw it and the page did not:
+ *  held between the browser and the page. Neither: held before the browser handed it on. Both, with no answer: the acknowledgement was held. */
+export function keyWords(main: unknown, page: unknown, pressedAt: number): string {
+  const parts: string[] = []
+  const m = main as { keys?: unknown } | null | undefined
+  if (m && typeof m === 'object' && 'keys' in m) parts.push(`main ${keysSaid(m.keys, pressedAt, false) ?? 'no watch'}`)
+  const p = page as { watch?: unknown; visibility?: unknown } | null | undefined
+  if (p && typeof p === 'object' && 'watch' in p) {
+    const w = p.watch as { keys?: unknown } | null | undefined
+    parts.push(`page ${w && typeof w === 'object' ? (keysSaid(w.keys, pressedAt, true) ?? 'no watch') : 'no watch'}`)
+  }
+  return parts.length > 0 ? `keys: ${parts.join(' | ')}` : ''
+}
+
+/** What the page was doing (SD38): its long tasks over the last LONG_TASK_WINDOW_MS (`long tasks: none in the last 10000 ms`, `long tasks: 2 in
+ *  the last 10000 ms, longest 812 ms`, or `not observable` where the browser had no observer) and its visibility changes since load, when there
+ *  were any. '' for an answer with no watch. */
+export function pageWatchWords(value: unknown): string {
+  const w = (value as { watch?: unknown } | null | undefined)?.watch as { longTasks?: unknown; longTaskObserver?: unknown; visibility?: unknown } | null | undefined
+  if (!w || typeof w !== 'object') return ''
+  const tasks = Array.isArray(w.longTasks) ? w.longTasks.filter((t): t is LongTask => typeof (t as LongTask)?.ms === 'number') : []
+  let words = w.longTaskObserver !== true ? 'long tasks: not observable'
+    : tasks.length === 0 ? `long tasks: none in the last ${LONG_TASK_WINDOW_MS} ms`
+      : `long tasks: ${tasks.length} in the last ${LONG_TASK_WINDOW_MS} ms, longest ${Math.max(...tasks.map((t) => t.ms))} ms`
+  const changes = Array.isArray(w.visibility) ? w.visibility : []
+  if (changes.length > 0) {
+    const last = changes[changes.length - 1] as { state?: unknown } | null
+    words += `, visibility changed ${changes.length} time${changes.length === 1 ? '' : 's'} since load, last ${String(last?.state)}`
+  }
+  return words
+}
+
+/** The page's frames in words: `frames: 0 in 1000 ms`. */
+function framesSaid(r: Reading<unknown>): string {
+  const v = r.outcome === 'answered' ? r.value as { frames?: unknown; ms?: unknown } | null : null
+  if (v && typeof v.frames === 'number' && typeof v.ms === 'number') return `frames: ${v.frames} in ${v.ms} ms`
+  return said('frames', r)
+}
+
+/** The press's late outcome in words, its time from the press's start: `press: answered at 12000 ms`, `press: still unanswered at 15000 ms`. */
+function pressSaid(r: Reading<unknown>): string {
+  return r.outcome === 'answered' ? `press: answered at ${r.ms} ms` : r.outcome === 'threw' ? `press: threw at ${r.ms} ms (${r.error.slice(0, 120)})` : `press: still unanswered at ${r.ms} ms`
 }
 
 /** How many processes the summary names; the rest are counted. */
 const SUMMARY_PROCESSES = 12
 
-/** The readings on one line: whether main and the renderer answered, with the state of main's windows and of the page, the app's processes by kind and state, how much of its log was read. No log text. */
+/** The readings on one line: whether main and the renderer answered, with the state of main's windows and of the page; where the key stopped,
+ *  what the page was doing, its frames and when the press answered (SD38); the app's processes by kind and state, how much of its log was
+ *  read. No log text, and no key's text. */
 export function stallSummary(r: StallReadings): string {
+  const main = r.main.outcome === 'answered' ? r.main.value : undefined
+  const page = r.renderer.outcome === 'answered' ? r.renderer.value : undefined
+  const pressedAt = Date.parse(r.pressedAt)
   const parts = [
-    said('main', r.main, r.main.outcome === 'answered' ? windowWords(r.main.value) : ''),
-    said('renderer', r.renderer, r.renderer.outcome === 'answered' ? pageWords(r.renderer.value) : ''),
-  ]
+    said('main', r.main, main !== undefined ? windowWords(main) : ''),
+    said('renderer', r.renderer, page !== undefined ? pageWords(page) : ''),
+    keyWords(main, page, pressedAt),
+    pageWatchWords(page),
+    framesSaid(r.frames),
+    pressSaid(r.pressLate),
+  ].filter((p) => p !== '')
   if (r.processes.outcome === 'answered') {
     const list = r.processes.value
     const named = list.slice(0, SUMMARY_PROCESSES).map((p) => (p.state ? `${p.kind} ${p.state}` : p.kind))
@@ -197,28 +350,173 @@ export function stallSummary(r: StallReadings): string {
   return parts.join('; ').replace(/[\r\n]+/g, ' ')
 }
 
+/** The press, started once, as a promise of its outcome that never rejects: answered or threw (its message scrubbed), its time from `pressedAt`. */
+function pressOutcome(press: () => Promise<unknown>, pressedAt: number, scrub?: (text: string) => string): Promise<Reading<unknown>> {
+  return Promise.resolve().then(press).then(
+    (value): Reading<unknown> => ({ outcome: 'answered', ms: Date.now() - pressedAt, value }),
+    (err: unknown): Reading<unknown> => ({ outcome: 'threw', ms: Date.now() - pressedAt, error: oneLine(err, 300, scrub) }),
+  )
+}
+
 /**
  * One press, raced against `limits.pressMs`. Answered or thrown: nothing more
- * (as before). Not answered: the step is named, the readings are taken side by
- * side and kept, each bounded by `limits.readingMs`, and LaunchStallError is
- * thrown.
+ * (as before), and its outcome is given back (its time, for a healthy start's
+ * baseline). Not answered: the step is named, the readings are taken side by
+ * side and kept, each bounded by `limits.readingMs`, the same press raced on
+ * beside them (pressLate), and LaunchStallError is thrown.
  */
-export async function pressOrRead(calls: StallCalls, press: string, limits: StallLimits = STALL_LIMITS): Promise<void> {
-  const pressed = await bounded(calls.press, limits.pressMs)
-  if (pressed.outcome !== 'no answer') return
+export async function pressOrRead(calls: StallCalls, press: string, limits: StallLimits = STALL_LIMITS): Promise<Reading<unknown>> {
+  const pressedAt = Date.now()
+  const settled = pressOutcome(calls.press, pressedAt, calls.scrub)
+  const pressed = await bounded(() => settled, limits.pressMs)
+  if (pressed.outcome === 'answered') return pressed.value
   const at = new Date().toISOString()
   calls.step?.(STALL_STEP)
-  const [main, renderer, processes, appLog] = await Promise.all([
-    bounded(calls.main, limits.readingMs, calls.scrub),
-    bounded(calls.renderer, limits.readingMs, calls.scrub),
+  const [main, renderer, frames, late, processes, appLog] = await Promise.all([
+    bounded(() => calls.main(pressedAt), limits.readingMs, calls.scrub),
+    bounded(() => calls.renderer(pressedAt), limits.readingMs, calls.scrub),
+    bounded(calls.frames, limits.readingMs, calls.scrub),
+    bounded(() => settled, limits.readingMs),
     bounded(calls.processes, limits.readingMs, calls.scrub),
     bounded(calls.appLog, limits.readingMs, calls.scrub),
   ])
-  const readings: StallReadings = { step: STALL_STEP, press, pressLimitMs: limits.pressMs, readingLimitMs: limits.readingMs, at, main, renderer, processes, appLog }
+  const pressLate: Reading<unknown> = late.outcome === 'answered' ? late.value : { outcome: 'no answer', ms: Date.now() - pressedAt }
+  const readings: StallReadings = {
+    step: STALL_STEP, press, pressLimitMs: limits.pressMs, readingLimitMs: limits.readingMs, pressedAt: new Date(pressedAt).toISOString(), at,
+    main, renderer, frames, pressLate, processes, appLog,
+  }
   const kept = await bounded(() => calls.keep(readings), limits.readingMs, calls.scrub)
   const where = kept.outcome === 'answered' ? `readings in ${kept.value}`
     : kept.outcome === 'threw' ? `readings not kept (${kept.error.slice(0, 120)})` : `readings not kept (no answer in ${kept.ms} ms)`
-  throw new LaunchStallError(readings, `${stallSummary(readings)}; ${where}`, kept.outcome === 'answered' ? kept.value : null)
+  throw new LaunchStallError(readings, `${stallSummary(readings)}; ${where}`, kept.outcome === 'answered' ? kept.value : null, settled, pressedAt)
+}
+
+/**
+ * After a stalled start was closed (SD38): waits up to `limitMs` for its press
+ * to settle (a press that never answered rejects at the close), sets
+ * `pressFinally` (its outcome, its time from the press's start; `no answer`
+ * at the limit), and keeps the readings again, bounded by `limitMs` too.
+ * Never throws: diagnostics only.
+ */
+export async function settleStall(err: LaunchStallError, keep: StallCalls['keep'], limitMs: number, scrub?: (text: string) => string): Promise<StallReadings> {
+  const fin = await bounded(() => err.settled, limitMs)
+  err.readings.pressFinally = fin.outcome === 'answered' ? fin.value : { outcome: 'no answer', ms: Date.now() - err.pressedAt }
+  await bounded(() => keep(err.readings), limitMs, scrub)
+  return err.readings
+}
+
+/* The watches and readers below run in the page (page.evaluate) or in main (app.evaluate): Playwright sends each as its source text, so each is
+ * self-contained, with no name from this module in it. */
+
+/** In the page, at load (SD38): keeps the keys the window sees (keydown and keyup, a capture-phase and a bubble-phase listener), each
+ *  visibility change, and each long task (a buffered long-task observer), in `window.__cccStallWatch`. A named key by its name, any printable
+ *  key as `char`: a typed character is never kept. Once per page: `already` the second time. */
+export function installPageWatch(): string {
+  const w = window as unknown as { __cccStallWatch?: PageWatch }
+  if (w.__cccStallWatch) return 'already'
+  const watch: PageWatch = { installedAt: Date.now(), keys: [], longTasks: [], longTaskObserver: false, visibility: [] }
+  w.__cccStallWatch = watch
+  const named = (key: unknown): string => (typeof key === 'string' && /^[A-Z][A-Za-z0-9]+$/.test(key) ? key : 'char')
+  const keepLast = <T>(list: T[], item: T, max: number): void => {
+    list.push(item)
+    if (list.length > max) list.splice(0, list.length - max)
+  }
+  const onKey = (phase: 'capture' | 'bubble') => (e: Event): void => {
+    const k = e as KeyboardEvent
+    keepLast(watch.keys, phase === 'bubble' ? { type: k.type, key: named(k.key), at: Date.now(), phase, prevented: k.defaultPrevented === true } : { type: k.type, key: named(k.key), at: Date.now(), phase }, 60)
+  }
+  for (const type of ['keydown', 'keyup']) {
+    window.addEventListener(type, onKey('capture'), true)
+    window.addEventListener(type, onKey('bubble'), false)
+  }
+  document.addEventListener('visibilitychange', () => { keepLast(watch.visibility, { state: document.visibilityState, at: Date.now() }, 40) })
+  try {
+    const observer = new PerformanceObserver((list) => {
+      for (const t of list.getEntries()) keepLast(watch.longTasks, { start: Math.round(performance.timeOrigin + t.startTime), ms: Math.round(t.duration) }, 200)
+    })
+    observer.observe({ type: 'longtask', buffered: true })
+    watch.longTaskObserver = true
+  } catch {
+    watch.longTaskObserver = false
+  }
+  return 'installed'
+}
+
+/** In the page, at a stall (SD38): its visibility, document.hasFocus(), the active element's tag, how many dialogs are open, and from its watch
+ *  (null when there is none) the keys seen since the press and the long tasks that ended within the last `windowMs`. */
+export function readPageState(arg: { pressedAt: number; windowMs: number; slackMs: number }): Record<string, unknown> {
+  const watch = (window as unknown as { __cccStallWatch?: PageWatch }).__cccStallWatch
+  const now = Date.now()
+  const active = document.activeElement
+  return {
+    visibility: document.visibilityState,
+    hasFocus: document.hasFocus(),
+    active: active ? active.tagName.toLowerCase() : null,
+    dialogs: document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]').length,
+    watch: watch
+      ? {
+          installedAt: watch.installedAt,
+          keys: watch.keys.filter((k) => k.at >= arg.pressedAt - arg.slackMs),
+          longTaskObserver: watch.longTaskObserver,
+          longTasks: watch.longTasks.filter((t) => t.start + t.ms >= now - arg.windowMs),
+          visibility: watch.visibility.slice(),
+        }
+      : null,
+  }
+}
+
+/** In the page (SD38): how many animation frames come in `windowMs`. None says its frames had stopped (an occluded window's compositor
+ *  stops them, for one). Its time is the clock's, not a frame's. */
+export function countFrames(windowMs: number): Promise<{ frames: number; ms: number }> {
+  return new Promise((resolve) => {
+    const t0 = Date.now()
+    let frames = 0
+    let done = false
+    const tick = (): void => {
+      if (done) return
+      frames++
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+    setTimeout(() => {
+      done = true
+      resolve({ frames, ms: Date.now() - t0 })
+    }, windowMs)
+  })
+}
+
+/** In main, at load (SD38): keeps every key Electron's before-input-event gives each window's contents (the key from the DevTools input path,
+ *  before it is sent to the page), in `globalThis.__cccStallWatch`. A named key by its name, any printable key as `char`. Records only: it never
+ *  prevents a key. Once per process: `already` the second time. */
+export function installMainWatch(electron: MainElectron): string {
+  const g = globalThis as unknown as { __cccStallWatch?: MainWatch }
+  if (g.__cccStallWatch) return 'already'
+  const watch: MainWatch = { installedAt: Date.now(), keys: [], hooked: 0 }
+  g.__cccStallWatch = watch
+  for (const win of electron.BrowserWindow.getAllWindows()) {
+    win.webContents.on('before-input-event', (_event, input) => {
+      const key = String(input.key)
+      watch.keys.push({ type: String(input.type), key: /^[A-Z][A-Za-z0-9]+$/.test(key) ? key : 'char', at: Date.now() })
+      if (watch.keys.length > 60) watch.keys.splice(0, watch.keys.length - 60)
+    })
+    watch.hooked++
+  }
+  return `hooked ${watch.hooked}`
+}
+
+/** In main, at a stall (SD38): each window's visible, minimized, focused, bounds, and whether its page is loading or crashed; every web
+ *  contents by its type; the keys main saw since the press (null with no watch); and the disable-features switch (whether Playwright's list,
+ *  and an experiment's feature, reached the process). */
+export function readMainState(electron: MainElectron, arg: { pressedAt: number; slackMs: number }): { windows: unknown[]; contents: string[]; keys: KeySeen[] | null; disableFeatures: string } {
+  const watch = (globalThis as unknown as { __cccStallWatch?: MainWatch }).__cccStallWatch
+  return {
+    windows: electron.BrowserWindow.getAllWindows().map((w) => ({
+      visible: w.isVisible(), minimized: w.isMinimized(), focused: w.isFocused(), bounds: w.getBounds(), loading: w.webContents.isLoading(), crashed: w.webContents.isCrashed(),
+    })),
+    contents: electron.webContents.getAllWebContents().map((c) => c.getType()),
+    keys: watch ? watch.keys.filter((k) => k.at >= arg.pressedAt - arg.slackMs) : null,
+    disableFeatures: electron.app.commandLine.getSwitchValue('disable-features'),
+  }
 }
 
 /** A command line's program, by its file name ('' for none). */
