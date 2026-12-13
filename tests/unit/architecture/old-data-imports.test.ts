@@ -24,9 +24,17 @@ const DELETED = [/ssh-tmux/, /ssh-args/, /ssh-liveness/, /pty-manager/, /ssh-shi
 const LISTS: Record<string, readonly string[]> = {
   // THE READER: pure (no Node module), src/shared modules the helper path keeps.
   'src/shared/upgrade/old-data.ts': ['../container-command', '../remote-machines'],
+  // THE ENGINE and THE ENDER: the session helper path's ssh runner, shared modules, each other.
+  'src/main/upgrade/move-plan.ts': ['../../shared/machine-reason-words', '../../shared/remote-machines', '../../shared/detached-destination', '../../shared/types', '../../shared/upgrade/old-data'],
+  'src/main/upgrade/move-record.ts': ['./move-plan'],
+  'src/main/upgrade/move-engine.ts': ['../../shared/upgrade/old-data', './move-plan', './move-record'],
+  'src/main/upgrade/end-left-tmux.ts': ['../../shared/container-command', '../../shared/shell-quote', '../../shared/types', '../../shared/upgrade/old-data', '../remote-helper/ssh-exec', './move-plan'],
 }
 
-function importsOf(text: string): string[] {
+function importsOf(source: string): string[] {
+  // A template literal is text, not code (the ender's Windows clean-up is a
+  // program in one): its contents are not read as imports.
+  const text = source.replace(/`(?:\\[\s\S]|[^`\\])*`/g, '``')
   const out: string[] = []
   const re = /(?:^|\n)\s*(?:import|export)\s[^'"]*?from\s*['"]([^'"]+)['"]|(?:^|\n)\s*import\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)|require\(\s*['"]([^'"]+)['"]\s*\)/g
   let m: RegExpExecArray | null
@@ -45,7 +53,7 @@ describe('the old-data code imports only its closed list', () => {
   }
 
   it('the scan sees an import it is shown (verify the verifier)', () => {
-    const sample = "import { a } from '../a'\nimport type { B } from './b'\nexport { c } from \"../c\"\nimport './side'\nconst d = await import('../d')\n"
-    expect(importsOf(sample).sort()).toEqual(['../a', '../c', '../d', './b', './side'])
+    const sample = "import { a } from '../a'\nimport type { B } from './b'\nexport { c } from \"../c\"\nimport './side'\nconst d = await import('../d')\nconst e = require('../e')\nconst t = `require('fs')`\n"
+    expect(importsOf(sample).sort()).toEqual(['../a', '../c', '../d', '../e', './b', './side'])
   })
 })
