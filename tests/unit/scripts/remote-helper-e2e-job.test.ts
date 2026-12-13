@@ -952,6 +952,8 @@ describe('ci.yml: the Remote helper e2e job only reads, runs its file once, and 
     expect(upload.with?.name).toBe('remote-helper-e2e-${{ matrix.leg }}')
     expect(String(upload.with?.path)).toContain('helper/target/remote-helper-e2e')
     expect(String(upload.with?.path)).toContain('${{ runner.temp }}/remote-helper-e2e')
+    // 2.1.3-beta.37 (lane STALLDIAG): the app check's Playwright folder, without its page snapshots (pinned below).
+    expect(String(upload.with?.path).split('\n').map((l) => l.trim()).filter(Boolean)).toEqual(['helper/target/remote-helper-e2e', '${{ runner.temp }}/remote-helper-e2e', 'test-results', '!test-results/**/error-context.md'])
   })
 
   // Plan section 5.7's acceptance (step L5.10): each leg's summary lists the
@@ -2456,7 +2458,7 @@ describe('ci.yml: the Remote helper e2e Windows job, its first part (plan 2.1.3-
     const upload = winStep('Upload the two programs and the readings')
     expect(upload.if).toBe('always()')
     expect(upload.with?.name).toBe('remote-helper-e2e-${{ matrix.leg }}')
-    expect(String(upload.with?.path).split('\n').map((l) => l.trim()).filter(Boolean)).toEqual(['helper/target/debug/aicc-helper.exe', 'helper/target/debug/aicc-fake-cli.exe', WIN_OUT])
+    expect(String(upload.with?.path).split('\n').map((l) => l.trim()).filter(Boolean)).toEqual(['helper/target/debug/aicc-helper.exe', 'helper/target/debug/aicc-fake-cli.exe', WIN_OUT, 'test-results', '!test-results/**/error-context.md'])
   })
 })
 
@@ -3688,5 +3690,56 @@ describe('ci.yml: the journals script\'s real-shell rows on every Linux and Mac 
     expect(judge({ numTotalTests: 8, numPassedTests: 8, numFailedTests: 0, testResults: [] }).ok).toBe(true)
     expect(judge({ numTotalTests: 8, numPassedTests: 7, numFailedTests: 0, testResults: [] }).ok).toBe(false)
     expect(judge({ numTotalTests: 0, numPassedTests: 0, numFailedTests: 0, testResults: [] }).ok).toBe(false)
+  })
+})
+
+// 2.1.3-beta.37, lane STALLDIAG: an app start in the app check stalled twice
+// with nothing kept (CI runs 49049037190 and 48985535213). launchIsolatedApp
+// now names a launch step that does not answer and keeps its readings in the
+// test's output folder (tests/e2e/helpers/launch-stall.ts), under
+// test-results, the folder a `playwright test` run writes to unless --output
+// names another, and clears when it starts (Playwright's "clear output"). So
+// each Remote helper e2e job uploads test-results whatever happened, and runs
+// Playwright once, so no later run clears it first. Not its error-context.md
+// files: Playwright's page snapshot there holds each input's value (its ARIA
+// snapshot keeps an input's value unless it is a checkbox, radio or file
+// input, a password field's too), and the saved password case fills the Add
+// panel's password field with the run's throwaway password.
+describe('ci.yml: each Remote helper e2e job uploads the app check\'s Playwright folder, never its page snapshots', () => {
+  const UPLOADS = {
+    'remote-helper-e2e': 'Upload the two programs, the manifest and the readings',
+    'remote-helper-e2e-macos': 'Upload the two programs, the manifest and the readings',
+    'remote-helper-e2e-windows': 'Upload the two programs and the readings',
+  } as const
+
+  it('runs the app check as the job\'s one Playwright run, into the default folder, before the upload; the upload keeps test-results whatever happened', () => {
+    for (const [id, name] of Object.entries(UPLOADS)) {
+      const j = ci.jobs[id]
+      const runs = j.steps.filter((s) => /\bplaywright test\b/.test(String(s.run ?? '')))
+      expect(runs.map((s) => String(s.name)), id).toHaveLength(1)
+      expect(String(runs[0].run), id).toContain('playwright test tests/e2e/remote-app-machine.spec.ts ')
+      expect(String(runs[0].run), id).not.toMatch(/--output\b/)
+      expect(runs[0]['working-directory'], id).toBeUndefined()
+      const upload = j.steps.find((s) => s.name === name)
+      expect(upload, id).toBeDefined()
+      expect(j.steps.indexOf(upload!), id).toBeGreaterThan(j.steps.indexOf(runs[0]))
+      expect(j.steps.indexOf(upload!), id).toBe(j.steps.length - 1)
+      expect(String(upload!.uses), id).toMatch(/^actions\/upload-artifact@[0-9a-f]{40}$/)
+      expect(upload!.if, id).toBe('always()')
+      expect(upload!.with?.['retention-days'], id).toBe(14)
+      expect(upload!.with?.['if-no-files-found'], id).toBe('warn')
+      const paths = String(upload!.with?.path).split('\n').map((l) => l.trim()).filter(Boolean)
+      expect(paths, id).toContain('test-results')
+      // Leaves out the page snapshots only, after the folder (a later pattern wins), and nothing else of it.
+      expect(paths.filter((p) => p.startsWith('!')), id).toEqual(['!test-results/**/error-context.md'])
+      expect(paths.indexOf('!test-results/**/error-context.md'), id).toBeGreaterThan(paths.indexOf('test-results'))
+    }
+  })
+
+  it('is where the stall readings are written: the running test\'s output folder', () => {
+    const helper = read('tests/e2e/helpers/electron-app.ts')
+    expect(helper).toContain('file = test.info().outputPath(name)')
+    expect(helper).toContain("const name = `launch-stall-${path.basename(dataDir)}.json`")
+    expect(read('playwright.config.ts')).not.toMatch(/\boutputDir\b/)
   })
 })

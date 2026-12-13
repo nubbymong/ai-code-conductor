@@ -3002,8 +3002,15 @@ jobs:
   # scripts/release-gate.mjs. It only reads: no secret, read-only permissions,
   # the actions pinned by commit. What each leg uploads (remote-helper-e2e-<leg>)
   # is the two programs it built and the helper's manifest (a host line from a test
-  # PC runs the same file with them) and the readings. tests/unit/scripts/remote-helper-e2e-job.test.ts
-  # evaluates its condition.
+  # PC runs the same file with them), the readings, and from 2.1.3-beta.37 the
+  # app check's own Playwright folder, test-results: the readings of a start
+  # whose Escape press did not answer (tests/e2e/helpers/launch-stall.ts). The
+  # app check is each job's one Playwright run, so no later run clears that
+  # folder before the upload. Not its error-context.md files: Playwright's page
+  # snapshot there holds each input's value, a password field's too, and the
+  # saved password case types the run's throwaway password into the Add
+  # panel. tests/unit/scripts/remote-helper-e2e-job.test.ts evaluates its
+  # condition.
   #
   # From 2.1.3-beta.29 (plan section 5.7, aicc_planning#519) it is a matrix,
   # one leg per Linux host system, each leg's entry naming its runner, the
@@ -3941,6 +3948,8 @@ jobs:
           path: |
             helper/target/remote-helper-e2e
             ${{ runner.temp }}/remote-helper-e2e
+            test-results
+            !test-results/**/error-context.md
           if-no-files-found: warn
           retention-days: 14
 
@@ -4902,6 +4911,8 @@ jobs:
           path: |
             helper/target/remote-helper-e2e
             ${{ runner.temp }}/remote-helper-e2e
+            test-results
+            !test-results/**/error-context.md
           if-no-files-found: warn
           retention-days: 14
 
@@ -5588,6 +5599,8 @@ jobs:
             helper/target/debug/aicc-helper.exe
             helper/target/debug/aicc-fake-cli.exe
             ${{ runner.temp }}/remote-helper-e2e
+            test-results
+            !test-results/**/error-context.md
           if-no-files-found: warn
           retention-days: 14
 
