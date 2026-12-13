@@ -794,6 +794,14 @@ export function takeRunKeys(run: Run): Array<[RunKey, () => void]> {
   for (const [key, held] of keys) if (held.seq === run.seq) { keys.delete(key); own.push([key, held.release]) }
   return own
 }
+/** S2.9: whether the directory knows `id` as an open tab: it has a record, and no close let go of the tab since a
+ *  spawn opened it (the closed rule). The browser view's hold reads it (release-table.ts row browserView), so a view
+ *  under an id that is no open tab (a pane of its own, a tab closed) is never held. */
+export function isOpenTab(id: string): boolean {
+  const r = records.get(id)
+  return r !== undefined && !r.closed
+}
+
 /** The tab's close lets go of the tab's account (S2.7.4: a fact of the tab,
  *  written no more until a spawn opens the tab again). The name is the tab
  *  scope's, which S2.9 dropped (the tab-close rows hold what a tab holds). */

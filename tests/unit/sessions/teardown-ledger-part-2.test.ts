@@ -130,6 +130,13 @@ vi.mock('../../../src/main/process-alive', () => ({ processGone: (pid: unknown) 
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 vi.mock('electron', () => ({
   BrowserWindow: Object.assign(class {}, { getAllWindows: () => [], fromWebContents: () => null }),
+  // S2.9: a browser view and its partition, as far as webview-manager.ts uses them here.
+  WebContentsView: class {
+    webContents = { on() {}, setWindowOpenHandler() {}, loadURL: () => Promise.resolve(), close() {}, navigationHistory: { canGoBack: () => false, canGoForward: () => false }, isDestroyed: () => false }
+    setBounds(): void {}
+    setVisible(): void {}
+  },
+  session: { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, setDevicePermissionHandler() {}, on() {} }) },
   nativeTheme: { shouldUseDarkColors: false, on() {} },
   app: { getPath: () => os.tmpdir(), getAppPath: () => process.cwd(), getVersion: () => '0.0.0-test', on: () => {}, quit: () => {}, isPackaged: false },
   ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { handlers.set(ch, fn) }, on: (ch: string, fn: (...a: unknown[]) => unknown) => { handlers.set(ch, fn) }, removeHandler() {} },
@@ -297,6 +304,7 @@ const idle = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-idle-a
 const logBinders = await import(/* @vite-ignore */ `../../../src/main/logging/${SECOND}-log-binder`) as Record<string, (...a: unknown[]) => unknown>
 const { heldRows } = await import('../../../src/main/sessions/release-table')
 const { routeAttentionEvent } = await import('../../../src/main/attention-source')
+const { openWebview, webviewOpenForTest } = await import('../../../src/main/webview-manager')
 
 /** The transcript binder, stood in (logging/transcript-binder.ts): its registerRun is gated on the log supervisor, off here,
  *  so the run it would hold is opened by the test (seedNeighbours); its endRun is recorded; it names an exact transcript
@@ -407,6 +415,8 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'pty:kill restoredTabsNotStarted': { store: 'ipc/pty-handlers.ts:335', klass: 't1', how: 'state', read: (id) => ptyHandlerTabStoresForTest(id).restoredTabsNotStarted },
   'remote restoredTabs': { store: 'remote-helper/index.ts:245', klass: 'close', how: 'state', read: (id) => remoteTabStoresForTest(id).restoredTabs },
   'remote todayTabs': { store: 'remote-helper/index.ts:242', klass: 'close', how: 'state', read: (id) => remoteTabStoresForTest(id).todayTabs },
+  // S2.9: the tab's browser pane's view, held under the tab-close row (OUT before: only the renderer closed it).
+  'browser views': { store: 'webview-manager.ts:16 views', klass: 'close', how: 'state', read: (id) => webviewOpenForTest(id), held: 'browserView' },
   'carry accounts': { store: 'sessions/carried-journals.ts:299 (this computer\'s carries, local-journal-carries.ts)', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).accounts },
   'carry ranOn': { store: 'sessions/carried-journals.ts:303', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).ranOn },
   'carry lastId': { store: 'sessions/carried-journals.ts:304', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).lastId },
@@ -601,6 +611,8 @@ function expectLedger(kind: string, ending: string, point: string, before: Snap,
 const mainFrame = {}
 const win = { webContents: { mainFrame, send: (ch: string, d: unknown) => { h.sent.push([ch, d]) } }, isDestroyed: () => false } as never
 const fromWindow = { sender: (win as { webContents: unknown }).webContents, senderFrame: mainFrame }
+/** The window a browser pane's view is attached to (webview-manager.ts attachPaneView). */
+const paneWindow = { contentView: { addChildView() {}, removeChildView() {} }, webContents: { send() {} }, isDestroyed: () => false } as never
 let killHandler: (...a: unknown[]) => unknown
 const ipcKill = (id: string, reason?: 'restart'): void => { killHandler({}, id, reason) }
 let project = ''
@@ -814,6 +826,8 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   take('pty:kill restoredTabsNotStarted', () => { handlers.get(IPC.PTY_TABS_RESTORED)!(fromWindow, [{ id, tmuxConfigId: 'ledgerconfig1' }]) })
   take('remote restoredTabs', () => {})
   take('remote todayTabs', () => {})
+  // The tab's browser pane opens its view (the webview:open handler's own call).
+  take('browser views', () => { void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) })
   // A Switch account on a conversation arms its carry; the transcript the tab then reports is its last id and its account's.
   take('carry accounts', () => { noteLocalClaudeLaunch(id, { account: PROFILE, resumes: null }) })
   take('carry armed', () => { noteLocalClaudeLaunch(id, { account: 'ledgerprofile02', resumes: CLAUDE_RESUMED }) })
@@ -1488,7 +1502,6 @@ const OUT: Record<string, string> = {
   'review-request.ts:349, <second>-review-mcp-tool.ts:390': 'one review: its own completion, or abortSessionReviews (plan 1.3)',
   'remote-helper/review-sessions.ts:28': HELPERS,
   'ipc/github-handlers.ts:265, :304; github/session/sync-orchestrator.ts:93': 'the renderer\'s GitHub unregister, also for tabs that never ran; no PTY ending touches them (plan 1.3)',
-  'webview-manager.ts:16 views': 'OUT: the tab\'s browser pane, opened and closed by the renderer (ipc/webview-handlers.ts webview:open, webview:close) and at quit (closeAllWebviews); no PTY ending reaches it. conductor-mcp-server.ts:48 imports pushAgentUrlToWebview, which sends the renderer a page and never touches views (webview-manager.ts:323); the account web handlers import closeWebview for their own sign-in panes. The test below reads both',
   'remote-helper/index.ts transport part (session-directory.ts transportPartOf: open, started, held; before S2.8 openTabs, startedThroughHelper, heldAs)': HELPERS,
   'remote-helper/session.ts:1212 endings': HELPERS,
   'remote-helper/index.ts:235 signInTabs, :282 freshAsked, :397 programRestarts, :1235 statusModels, :1239 promptsSeen': HELPERS,
@@ -1519,11 +1532,15 @@ describe('the neighbours this file does not read', () => {
     expect(handlers, 'sshClaudeLaunches prunes itself when counted').toMatch(/for \(const id of sshClaudeLaunches\) if \(!isSessionWritable\(id\)\) sshClaudeLaunches\.delete\(id\)/)
     expect(handlers, 'sshShellSessions is reset at the next pty:spawn of the id').toMatch(/if \(options\?\.shellOnly && options\.ssh\) sshShellSessions\.add\(sessionId\)\s+else sshShellSessions\.delete\(sessionId\)/)
   })
-  it('webview-manager.ts views are out: no PTY ending reaches them (pty-manager.ts and the pty:kill handler never import it)', () => {
+  it('webview-manager.ts views (a neighbour since S2.9): only the tab\'s close reaches them, through the hold webview-manager.ts makes, and no teardown file imports it', () => {
     const src = (rel: string): string => fs.readFileSync(path.join(process.cwd(), 'src', 'main', rel), 'utf8')
     for (const rel of ['pty-manager.ts', 'ipc/pty-handlers.ts', 'sessions/launch-bindings.ts', 'sessions/session-directory.ts']) {
       expect(src(rel), `${rel} reaches the browser views`).not.toMatch(/webview-manager/)
     }
+    // The table and the close name the module in their comments only: no import.
+    for (const rel of ['sessions/release-table.ts', 'sessions/close-tab.ts']) expect(src(rel), `${rel} imports the browser views`).not.toMatch(/(from|import\()\s*['"][^'"]*webview-manager/)
+    // The one hold: for a tab the session directory knows as open, under the tab-close row, with closeWebview.
+    expect(src('webview-manager.ts').match(/hold\(sessionId, 'browserView', closeWebview\)/g)?.length, 'the view\'s hold lines').toBeGreaterThan(0)
     // The tool host's one import of the module, and that function's body: it never touches views.
     expect(src('conductor-mcp-server.ts').match(/import \{([^}]*)\} from '\.\/webview-manager'/)?.[1].trim(), 'the tool host imports only the push').toBe('pushAgentUrlToWebview')
     const manager = src('webview-manager.ts')

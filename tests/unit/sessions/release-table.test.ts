@@ -40,7 +40,8 @@ const GONE_ORDER: Array<[string, string]> = [
   ['captureTime', 'session-end-tail'],
   ['sessionScope', 'session-end-tail'], ['exitNotice', 'session-end-tail'],
   ['lease', 'gone-tail'], ['runEnded', 'gone-tail'], ['quitWait', 'gone-tail'],
-  ['closeRun', 'tab-close'], ['tabScope', 'tab-close'],
+  // S2.9: the tab's browser view, a held row (webview-manager.ts registers it), between the close of the run and the tab's account.
+  ['closeRun', 'tab-close'], ['browserView', 'tab-close'], ['tabScope', 'tab-close'],
 ]
 /** S2.9: the held rows, which no walk calls (a walk lets go of their holdings). */
 const HELD = new Set<string>(RELEASE_ROWS.filter((r) => 'held' in r && r.held).map((r) => r.row))

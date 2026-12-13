@@ -227,6 +227,9 @@ export const RELEASE_ROWS = [
   /** The tab's run ends as a close: its Restart mark taken, a pending start cancelled with its parked end (or the
    *  tab told the start ended), then the end of its run with `close`. */
   { row: 'closeRun', block: 'tab-close' },
+  /** The tab's browser pane's view, closed with the tab even when the window did not ask (its pane closes it on its
+   *  own unmount too). Held: webview-manager.ts says so when it opens a view for a tab the directory knows as open. */
+  { row: 'browserView', block: 'tab-close', held: true },
   /** The tab's account, let go of, and the tab marked closed (no account is written until a spawn opens it again).
    *  The record goes once its session has ended and nothing of it is ending. */
   { row: 'tabScope', block: 'tab-close' },

@@ -15,7 +15,7 @@ const dir = await import('../../../src/main/sessions/session-directory')
 type Calls = Record<string, (x: unknown) => void>
 
 /** The rows marked held, in the table's order (each lands with its feature's registration). */
-const HELD = ['pastes', 'backgroundContext', 'idleMarks', 'effort']
+const HELD = ['pastes', 'backgroundContext', 'idleMarks', 'effort', 'browserView']
 const heldNames = RELEASE_ROWS.filter((r) => 'held' in r && r.held).map((r) => r.row)
 const blockOf = (row: string): string => RELEASE_ROWS.find((r) => r.row === row)!.block
 
@@ -99,6 +99,17 @@ describe('point 3: each row is let go of when its block says, at the row\'s own 
       expect(at(row, w, tab(), 'sessionEnd'), `${row}: the session's end`).toBe(true)
       expect(at(row, w, tab(), 'tabClose'), `${row}: the tab's close`).toBe(false)
     }
+  })
+  it('a tab-close row: at the tab\'s close only, never at a cleanup walk, a run\'s end nor the session\'s end', () => {
+    const rows = HELD.filter((r) => blockOf(r) === 'tab-close')
+    for (const row of rows) {
+      const w = walks([])
+      expect(at(row, w, tab(), 'cleanup'), `${row}: a cleanup walk`).toBe(false)
+      expect(at(row, w, tab(), 'runEnd'), `${row}: a run's end (a kill)`).toBe(false)
+      expect(at(row, w, tab(), 'sessionEnd'), `${row}: the session's end`).toBe(false)
+      expect(at(row, w, tab(), 'tabClose'), `${row}: the tab's close`).toBe(true)
+    }
+    expect(rows.length, 'the held tab-close rows').toBeGreaterThan(0)
   })
   it('a session-end row: at the session\'s end only, never at a cleanup walk of a kill nor at the tab\'s close', () => {
     const rows = HELD.filter((r) => blockOf(r) === 'session-end' || blockOf(r) === 'session-end-tail')
