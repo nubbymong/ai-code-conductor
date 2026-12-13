@@ -635,3 +635,50 @@ describe('row 5 reads the field', () => {
     exitOf(run)
   })
 })
+
+describe('rows 7 and 10, different facts: a helper start\'s account, and the account kept for a helper launch', () => {
+  const M1 = '0123456789abcdef0123456789abcdef'
+  const told: Array<[string, string | null]> = []
+  const source = {
+    profiles: async () => [{ id: P1, accountEmail: E1 }, { id: P2, accountEmail: E2 }],
+    usage: async () => null,
+    tabSession: async (tab: string, pid: string | null) => { told.push([tab, pid]) },
+  }
+  const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); for (let i = 0; i < 20; i++) await Promise.resolve() }
+  beforeEach(() => { told.length = 0; tabLaunch.initTabLaunchAccounts({ file: () => path.join(h.root, 'tab-launch-accounts.json') }) })
+
+  it('the helper\'s end comes after the tab\'s record went: the start\'s own account still tells its usage source the session ended', async () => {
+    const tab = fresh('row7')
+    markPtySessionAlive(tab)
+    dir.adoptRun(tab, { ptyProcess: { pid: 1 } as never, window: win as never, agent: W.DEFAULT, appStartedCli: false })
+    setHelperAccount(tab, { account: E1 }, source as never)
+    noteHelperStart(tab, 'launch', M1)
+    await settle()
+    expect(dir.accountOf(tab)).toEqual({ provider: W.DEFAULT, id: P1 })
+    // The tab's session ended here first (its record let go of), then the helper says its holder ended.
+    dir.dropRun(tab, 'ended')
+    markPtySessionGone(tab)
+    expect(dir.accountOf(tab), 'the field went with the record').toBeNull()
+    told.length = 0
+    endHelperAccount(tab, false)
+    await settle()
+    expect(told, 'the start\'s own account is what told the source').toEqual([[tab, null]])
+  })
+
+  it('the account kept for a launch outlives the tab\'s record (and the app), so an attach takes it while the field knows none', async () => {
+    const tab = fresh('row10')
+    markPtySessionAlive(tab)
+    dir.adoptRun(tab, { ptyProcess: { pid: 1 } as never, window: win as never, agent: W.DEFAULT, appStartedCli: false })
+    setHelperAccount(tab, { account: E2 }, source as never)
+    noteHelperStart(tab, 'launch', M1)
+    await settle()
+    endHelperAccount(tab, true)
+    await settle()
+    dir.dropRun(tab, 'ended')
+    markPtySessionGone(tab)
+    expect(dir.accountOf(tab)).toBeNull()
+    expect(tabLaunch.tabLaunchRecord(tab), 'kept in tab-launch-accounts.json').toMatchObject({ machineId: M1, profileId: P2 })
+    endHelperAccount(tab, false)
+    await settle()
+  })
+})
