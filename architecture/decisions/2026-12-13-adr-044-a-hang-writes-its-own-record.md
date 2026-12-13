@@ -45,7 +45,13 @@ the app starts, a word to the user that it happened.
    io worker of its own, one job in flight. A probe every 5 s (a stat of a
    name that is not there); a job not answered in 1 s marks the drive as not
    answering, a 'drive' line says so, and another says when it answers again.
-   A worker stuck in a call is thrown away after its late answer. While the
+   The second starts when the io worker's thread is up (its 'online' event),
+   not when the job is posted to it, and starts again after a look of the
+   worker thread that came a second late: a thread still starting or starved
+   of the processor says nothing of the drive, and a false "F: did not
+   answer" is the misreading this record exists to prevent. A thread not up
+   in 10 s is thrown away and its job sent to a new one, with no word of the
+   drive. A worker stuck in a call is thrown away after its late answer. While the
    log folder's drive does not answer, lines wait in memory (64 at most; of
    one stall, its first and its newest).
 4. **One writer per file.** While the worker runs it is the only writer of
@@ -71,9 +77,12 @@ the app starts, a word to the user that it happened.
    every drive answering ended the process in 0.2 s (0.25 s with no
    watchdog), and a quit with one io worker held in a read had not ended it
    60 s on. So the quit guard is wired: at the app's `quit` event, while a
-   drive does not answer, the app appends one line to app.log (unless the
-   log folder's own drive is the one) and ends its own process. With every
-   drive answering it does nothing. CONTEXT.d/2026-12-13-b37-hang-record.md
+   drive does not answer, or has held a job a quarter second or more (the
+   worker keeps that count in shared memory too, so a drive that is only now
+   stopping is seen), the app appends one line to app.log (unless the log
+   folder's own drive is one of them) and ends its own process. With every
+   drive answering it does nothing. A job that stuck in the last quarter
+   second before the quit is the one window left. CONTEXT.d/2026-12-13-b37-hang-record.md
    has the readings.
 
 ## Consequences
@@ -86,9 +95,11 @@ the app starts, a word to the user that it happened.
   built app on the Windows runner the worker used 0 to 0.09 CPU s a minute,
   and the main process's memory read 186 MB with one drive against 181 MB
   with no watchdog. The
-  wrapper around each sync file call costs about 130 ns more than before
-  (the label), about 380 ns more on a beta (the counts): well under 1% of a
-  real call.
+  wrapper around each sync file call costs about 115 ns more than before
+  (the label; 60 ns before, 177 ns now), about 175 ns more on a beta (the
+  counts; 234 ns): well under 1% of a real call. It makes no object, closure
+  or key string per call: the names are two locals, a drive letter is a
+  table read, the counts are nested maps.
 - The label and the counts hold file base names and drive names. A base
   name can be telling (a project file's name); it stays on this computer, in
   the logs folder, and leaves only when the user copies a report.

@@ -92,8 +92,83 @@ decision; this is the running log of what was built.
   readings for the first four checks; its two red checks were the spec's own (the stack
   reason an app from out/main gives, and a wait on the wrong list), fixed in 992505b01 and
   30bebfc8e. With the guard
-  wired, the same check asserts that the quit ends within 10 s and that app.log holds the
-  guard's one line; its run on this lane's final head is linked from the pull request.
+  wired, the same check asserts that the quit ends within 5 s and that app.log holds the
+  guard's one line. Its run on the build's head (57c4fb88a), CI run 49058193830, read, with
+  the guard wired: the stuck quit ended the process in 308 ms, app.log holding the guard's
+  one line; the control quit (every drive answering) 1596 ms; the hang line 1.89 s into a
+  10 s hold with main still held; the heartbeat after the hold with no stall; the gap line
+  (31 448 ms) and the notice "Not responding 31 s from 02:55." with Copy report; idle with
+  one drive 2 threads, the worker 0.03 CPU s a minute, main 189 MB, with two drives 3
+  threads and main 216 MB, no watchdog 182 MB. The control's 1596 ms (against 193 ms in the
+  run before and 246 ms with no watchdog) is not explained: the session helper's 1.5 s hold
+  at will-quit (session-helper/app-wiring.ts, QUIT_WAIT_MS) was looked at first, and it
+  needs a setting turned on, which this app does not have. So the spec now takes that
+  control three times and asserts each under the plan's 5 s (a reading above it fails the
+  check, and the three readings are in the run's readings file); the review round's run
+  is linked from the pull request.
+
+### Review round (one pass, new commits on the build)
+
+An independent review of the build found eleven points, none a blocker; each is fixed or
+answered here.
+
+1. A counts line past 16,384 characters was cut to broken JSON by the worker (200 rows of
+   80-character names run to about 25 KB). Now the line is made whole: the lightest rows
+   are summed into the 'other' row until it fits (`takeSyncCountsLine`, `MAX_LINE_CHARS`),
+   and the worker writes a line from main whole or not at all (a line over
+   `MAX_APPEND_CHARS` is not written and app.log says so). `boundLine`'s 2,048 cap now has
+   tests (shrunk, untouched when small, the short last form).
+2. `dialog.showErrorBox` could be a getter or frozen on a real Electron export and the wrap
+   would be silent. `reportUserWaitFlag` (called once from the start block, when the log
+   is ready) puts one line in app.log when the wrap did not take; the e2e check asserts the
+   wrap marker on Electron's own `dialog` and that app.log holds no such line.
+3. Two gates were pinned only by comment: the worker never requires node:inspector on a
+   stable build (a test runs `run()` and reads what it asks Module._load for), and the e2e
+   hooks' three conditions (`e2eHooksOn`, a truth table; index.ts is pinned to ask only it
+   and to set the three globals only inside `if (e2eHooks)`).
+4. A drive's one-second deadline now starts when its io worker's thread is up (the
+   'online' event), not when the job is posted; a look of the worker thread that comes a
+   second or more late starts every deadline again (it cannot judge a drive by its own
+   late clock); a thread not up in 10 s is thrown away and its job sent to a new one. A
+   false "F: did not answer" in the notice was the misreading to prevent.
+5. The wrapper's hot path no longer makes an object, a closure or a key string per call
+   (two locals, a table of drive letters, the counts as nested maps). Re-measured with the
+   same bundle and harness (Node 24, a stand-in readFileSync, median of five runs of two
+   million): the lane base's wrapper 60 ns; label off 103 ns (was 155); the label, every
+   build, 177 ns (was 196); the label and the counts, a beta, 234 ns (was 443); a call on a
+   descriptor 105 to 109 ns (was 120 to 140).
+6. The quit guard also counts a drive that answers but has held a job a quarter second or
+   more (the worker keeps `late` in shared memory beside `stuck`; the log drive being late
+   suppresses the guard's app.log line as being stuck does). Only a job that stuck in the
+   last quarter second before the quit is left out.
+7. `hangWatchState` and the worker's 'ready' message were used by a test alone: removed
+   (the test reads the first heartbeat instead).
+8. The e2e spec: the quit bound is the plan's 5 s (was 10 s); the control quit is taken
+   three times; `HANG_RESULTS` is the variable's name in ci.yml as in the plan. The spec
+   still carries its own copies of `relaunchAt` and `hardKill`: importing them from the
+   Codex helper file would put the word codex into a new test file, and the WP1 gate's
+   test predicate (P13) matches any such file, which the lane may not add. The two extra
+   test globals sit under the same gate (listed above). PART 1's commit has no tests of its
+   own; they arrive with the commit that runs the worker.
+9. The control quit's 1596 ms: see Measured.
+10. A descriptor closed by an async fs.close and reused by an async fs.open keeps the old
+    names until its next openSync or closeSync: a label only, never an answer (a comment
+    says so at the map).
+11. A UNC drive reaches the lines, the notice and the Copy report as '\\server\share', as the
+    plan's drive rule says (the drive letter or the share). For the pre-stable round: whether
+    the report a user sends should name only the server. Nothing was changed.
+
+New mutants, each applied alone and killed (at least one test fails): N1 counts-line-unbounded,
+N2 long-line-written, N2b long-line-cut, N3 boundline-unbounded, N4 wrap-not-reported, N5
+index-no-report, N6 inspector-always, N7 hooks-ignore-packaged, N7b hooks-need-no-dir, N8a
+index-gate-true, N8b index-globals-ungated, N9 boot-counted, N10 boot-no-restart, N11
+late-look-old-bound, N12a late-not-stored, N12b guard-ignores-late, N12c late-not-read, N12d
+logstuck-ignores-late, N13 boot-clock-from-post, N14 drive-letter-off, N15 cap-lost-on-files,
+N16 keys-not-counted, N17 keys-not-reset, N18 report-reset-lost. N15 and N18 survived first
+(a guard the next line made redundant, which also kept an empty map per name past the cap; a
+reset nothing read): the guard was merged into one and a test now reads the reset. The first
+round's M1 to M4, M9, M19, M20, M25 and M28 were run again after the hot-path rewrite, all
+killed.
 
 ### ADR-009 surfaces (for the pre-stable adversarial round; betas skip the pass)
 
@@ -115,7 +190,10 @@ decision; this is the running log of what was built.
    the counts hold base names with hex runs folded, on betas, in the logs folder.
 7. Electron's `dialog.showErrorBox` is wrapped (same arguments, same answer; a flag around
    it), and the quit guard ends the app's own process (`process.kill` of its own pid) at
-   `quit` while a drive does not answer, after one line appended to app.log.
+   `quit` while a drive does not answer or has held a job a quarter second, after one line
+   appended to app.log.
+8. A UNC share's server and share names are the drive in a line, the notice and the Copy
+   report (see the review round, point 11).
 
 ### User-facing surfaces
 
