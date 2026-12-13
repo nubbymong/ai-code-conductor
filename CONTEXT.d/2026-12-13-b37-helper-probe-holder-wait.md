@@ -150,7 +150,7 @@ Two changes, both to what a failed `hold --detach` REPORTS, none to what it does
   was ready (...)" alike. `holdFailureReason` (src/main/session-helper/manager.ts, after
   `firstLine`) now takes the first line that is not the note, matched by the note's fixed
   words and never by position, and falls back to the first line when the note is all there
-  is. It replaces `firstLine` at the throw of the local hold (manager.ts:2275). The two
+  is (round 3 replaced that fallback, see below). It replaces `firstLine` at the throw of the local hold (manager.ts:2275). The two
   `list` throws (:2475, :3561) are not hit by the note (only `hold --detach` prints it)
   and keep `firstLine`; so does the success path's log of the note (:2279). Test first,
   red: a failed start in a job gave the note in the log line (5 red, 158 green in
@@ -187,6 +187,26 @@ One bullet per item, each with what changed.
   against three mutants (prints the longest gap as the last check; no-check case silent;
   no-check case read as a check at 0), and green against the new one.
 
+- The job note is never the reason (item 2). Round 2's `holdFailureReason` gave the note as
+  the reason when it was the only line of standard error. That is exactly what the app's
+  own wait leaves: `HOLD_TIMEOUT_MS` is 20 s (manager.ts:665, now exported for the test),
+  the helper's own wait is 15 s plus the start, and when a start runs past the app's 20 s,
+  execFile kills `hold --detach` with no exit code and standard error holding the note
+  alone (the note is printed before the wait, the helper's failure line only at its end).
+  The log then gave the note again, the defect item 1 of round 2 was about. Now
+  `holdFailureReason(stderr, code)` gives the first line that is not the note; else, with
+  no exit code, `the helper did not answer within the app's wait of 20 seconds` (the
+  number is HOLD_TIMEOUT_MS / 1000); else `the helper exited with N`. The throw's own
+  `|| the helper exited with` moved inside. A caveat: no exit code is also what a helper
+  that could not be started at all leaves (a spawn error), and it reads the same, since
+  the exec result carries no flag for a timeout. Tests (red first against round 2's
+  fallback: 3 red of 165; green with the not-held-line file: 174 of 174): the function's
+  three outcomes, and a start through the fake helper whose `hold` ends with no exit code
+  and the note alone (the log line names the wait, not the note). Five mutants, each red
+  (2 or 3 tests): the round 2 fallback; the code ignored (always the wait; always exited
+  with); the note skipped by position; the wait without its length. A mutant that writes
+  the 20 in place of HOLD_TIMEOUT_MS / 1000 is equivalent while the value is 20_000.
+
 ### How to read the new failure line
 
 `aicc-helper: <what>; the wait lasted N ms, the longest gap between two checks was G ms,
@@ -196,8 +216,11 @@ failed: <why>` added when one did. Checks start about 25 ms apart (the loop slee
 so G in the tens of ms means the waiting process ran throughout, and G in seconds means a
 check was held that long: the waiting process, or the whole runner, or the check itself
 blocked (the record read, or the check of the holder's process, say behind a filter
-driver). The line does not tell those apart. N far above 15000 says the same. L is the LAST
-gap, and it is what decides the read-back case below. `<what>`:
+driver). The line does not tell those apart. N far above 15000 says the same, but only up to
+about 20000 ms on the app's own path: the app's wait (HOLD_TIMEOUT_MS, 20 s) cuts
+`hold --detach` off before it writes the line, and a wait that runs longer leaves the app's
+log with `the helper did not answer within the app's wait of 20 seconds` and nothing of the
+helper's line. L is the LAST gap, and it is what decides the read-back case below. `<what>`:
 
 - `the holder (process P) did not write its record in 15 seconds: no record file was there
   when the wait ended` (state 1): nothing of the holder's was in the store at the end.

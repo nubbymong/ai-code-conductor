@@ -662,7 +662,7 @@ export function offStillHoldingSentence(n: number, runs = 0): string {
 }
 
 const VERSION_TIMEOUT_MS = 10_000
-const HOLD_TIMEOUT_MS = 20_000
+export const HOLD_TIMEOUT_MS = 20_000
 const LIST_TIMEOUT_MS = 15_000
 const SELF_TEST_TIMEOUT_MS = 25_000
 /** How much of the self-test's standard-error note goes in the log line. */
@@ -880,10 +880,18 @@ const JOB_NOTE = /^aicc-helper: note: this process's job does not let a process 
  *  that is not the job note. Inside such a job the note stands first, so the
  *  first line alone gave the note as the reason of every failed start and hid
  *  the helper's own ("did not write its record in 15 seconds", "exited before
- *  it was ready (...)"). When the note is all there is, that line. */
-export function holdFailureReason(stderr: string): string {
+ *  it was ready (...)"). The note is never the reason, not even when it is all
+ *  there is: the app's own wait (HOLD_TIMEOUT_MS, longer than the helper's 15
+ *  seconds) ends `hold --detach` with the note as everything it said and no
+ *  exit code, and the helper's failure line is then never written. With no exit
+ *  code the reason is that wait; with one, that the helper exited with it.
+ *  (No exit code is also what a helper that could not be started leaves; that
+ *  reads the same.) */
+export function holdFailureReason(stderr: string, code: number | null): string {
   const lines = stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-  return lines.find((l) => !JOB_NOTE.test(l)) ?? lines[0] ?? ''
+  const said = lines.find((l) => !JOB_NOTE.test(l))
+  if (said) return said
+  return code === null ? `the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds` : `the helper exited with ${code}`
 }
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -2272,7 +2280,7 @@ export class SessionHelperManager implements MachinesSource {
       if (running) return running
       throw new Error('a holder for this terminal runs already, and its record cannot be read')
     }
-    if (r.code !== 0) throw new Error(holdFailureReason(r.stderr) || `the helper exited with ${r.code}`)
+    if (r.code !== 0) throw new Error(holdFailureReason(r.stderr, r.code))
     if (/does not let a process leave/.test(r.stderr) && !this.insideJob) {
       // The holder runs, but inside the app's job: it ends with the app.
       this.insideJob = true

@@ -29,7 +29,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
 
 import { createRequire } from 'module'
-import { HELPER_SENTENCES, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
+import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
 import { HolderConnection, TOOL_STREAM_SENTENCES } from '../../../src/main/session-helper/connection'
@@ -987,28 +987,58 @@ describe('which terminals, and the hold step', () => {
   describe('holdFailureReason', () => {
     it('skips the job note by its text, wherever it stands, and names the line that says why the start failed', () => {
       const why = 'aicc-helper: the holder (process 1528) did not write its record in 15 seconds'
-      expect(holdFailureReason(`${JOB_NOTE}\n${why}\n`)).toBe(why)
-      expect(holdFailureReason(`${why}\n${JOB_NOTE}\n`)).toBe(why)
-      expect(holdFailureReason(`\r\n  ${JOB_NOTE}\r\n  ${why}  \r\n`)).toBe(why)
+      expect(holdFailureReason(`${JOB_NOTE}\n${why}\n`, 1)).toBe(why)
+      expect(holdFailureReason(`${why}\n${JOB_NOTE}\n`, 1)).toBe(why)
+      expect(holdFailureReason(`\r\n  ${JOB_NOTE}\r\n  ${why}  \r\n`, 1)).toBe(why)
       const exited = 'aicc-helper: the holder (process 77) exited before it was ready (exit code: 1): the pipe could not be bound'
-      expect(holdFailureReason(`${JOB_NOTE}\n${exited}\n`)).toBe(exited)
+      expect(holdFailureReason(`${JOB_NOTE}\n${exited}\n`, 1)).toBe(exited)
     })
 
     it('a stderr that has no note is read as before: its first line', () => {
-      expect(holdFailureReason('aicc-helper: could not start the holder: access denied\nsecond line\n')).toBe('aicc-helper: could not start the holder: access denied')
-      expect(holdFailureReason('timed out')).toBe('timed out')
-      expect(holdFailureReason('')).toBe('')
-      expect(holdFailureReason('\n  \n')).toBe('')
+      expect(holdFailureReason('aicc-helper: could not start the holder: access denied\nsecond line\n', 1)).toBe('aicc-helper: could not start the holder: access denied')
+      expect(holdFailureReason('timed out', null)).toBe('timed out')
     })
 
-    it('when the note is all there is, that line stays the reason (nothing else was said)', () => {
-      expect(holdFailureReason(`${JOB_NOTE}\n`)).toBe(JOB_NOTE)
+    it('when stderr says nothing, the reason is the exit code, or the app\'s own wait when there is none', () => {
+      const waited = `the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds`
+      expect(holdFailureReason('', 4)).toBe('the helper exited with 4')
+      expect(holdFailureReason('\n  \n', 4)).toBe('the helper exited with 4')
+      expect(holdFailureReason('', null)).toBe(waited)
+      expect(holdFailureReason('\n  \n', null)).toBe(waited)
+    })
+
+    // `hold --detach` prints the note before it waits. When the app's own wait
+    // (HOLD_TIMEOUT_MS, longer than the helper's 15 s) ends it first, execFile
+    // kills it with the note as everything it said and no exit code: the
+    // note is then the one line that says nothing of why.
+    it('the note is never the reason when it is all there is: no exit code gives the app\'s own wait, an exit code gives the code', () => {
+      expect(holdFailureReason(`${JOB_NOTE}\n`, null)).toBe(`the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds`)
+      expect(holdFailureReason(`\r\n  ${JOB_NOTE}  \r\n`, null)).toContain('did not answer')
+      expect(holdFailureReason(`${JOB_NOTE}\n`, 1)).toBe('the helper exited with 1')
+      expect(holdFailureReason(`${JOB_NOTE}\n`, 1)).not.toContain('job does not let')
+      expect(holdFailureReason(`${JOB_NOTE}\n`, null)).not.toContain('job does not let')
     })
 
     it('matches the note by its fixed words, not by the line being first or by the word note alone', () => {
-      expect(holdFailureReason('aicc-helper: note: something else the helper may say one day\naicc-helper: the holder (process 5) did not write its record in 15 seconds\n'))
+      expect(holdFailureReason('aicc-helper: note: something else the helper may say one day\naicc-helper: the holder (process 5) did not write its record in 15 seconds\n', 1))
         .toBe('aicc-helper: note: something else the helper may say one day')
     })
+  })
+
+  it('a start the app\'s own wait ended, with the job note as everything the helper said, logs the wait and not the note', async () => {
+    helper.holdFails = { code: null, stderr: `${JOB_NOTE}\n` }
+    const m = await started(makeManager())
+    setSessionHelper(m)
+    const logs: string[] = []
+    ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+    const app = 'abcdef0123456789abcdef47'
+    const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+    await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+    expect((p as HelperPty).throughHelper).toBe(false)
+    const said = logs.find((l) => l.includes('because the helper could not hold it'))
+    expect(said).toBe(`[session-helper] ${heldSessionId(app)}: starting it the usual way, because the helper could not hold it: the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds`)
+    expect(said).not.toContain('job does not let')
+    expect(said).not.toContain('exited with null')
   })
 
   it('a copy that could not be put in place is tried again by a terminal started a minute later', async () => {
