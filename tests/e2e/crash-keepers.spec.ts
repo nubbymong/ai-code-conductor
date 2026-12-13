@@ -36,6 +36,7 @@ import { spawnSync } from 'node:child_process'
 import { test, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
+import { resolveCdpPort } from '../../src/shared/cdp-ports'
 
 const IS_WIN = process.platform === 'win32'
 const OUT = process.env.CRASH_E2E_OUT ?? path.resolve(__dirname, '../../test-results/crash-keepers')
@@ -249,10 +250,7 @@ let current: { ctx?: IsolatedApp; next?: { app: ElectronApplication; page: Page 
 /**
  * A start still running, ended as closeIsolatedApp ends one: a close raced
  * against 5 s, then its process group (Playwright starts it as a group of its
- * own on macOS and Linux), then the process. The next start of the macOS and
- * Linux test presses Resume, so it runs the stand-in CLIs when the test ends;
- * killed by its main process alone, it left Playwright's worker teardown
- * waiting past its 30 s on Linux.
+ * own on macOS and Linux), then the process.
  */
 async function endStart(app: ElectronApplication | undefined): Promise<void> {
   const pid = pidOf(app)
@@ -262,7 +260,51 @@ async function endStart(app: ElectronApplication | undefined): Promise<void> {
   kill(pid)
 }
 
-async function cleanUp(): Promise<void> {
+// macOS and Linux: what a start leaves running past its end, swept as
+// paste-unix.spec.ts sweeps it. The app starts a vision browser at boot on
+// this run's port, detached, so ending the app leaves it, and it keeps the
+// app's output open: Playwright waits for that at its worker teardown, past
+// 30 s (runs 49159210874 and 49160790931, once the next start lived through
+// its Resume long enough to start one).
+const ELECTRON_DIST = path.resolve(__dirname, '../../node_modules/electron/dist')
+/** The vision browser's debug port here: the app is not packaged (out/main/index.js). */
+const VISION_PORT = resolveCdpPort(false)
+const visionBrowserOfThisPort = (args: string): boolean =>
+  new RegExp(`--remote-debugging-port=${VISION_PORT}(?![0-9])`).test(args) && new RegExp(`(?:chrome|edge)-debug-${VISION_PORT}(?![0-9])`).test(args)
+
+/** Every process now, by its pid and command line. */
+function processes(): Array<{ pid: number; args: string }> {
+  const r = spawnSync('/bin/ps', ['-A', '-o', 'pid=,args='], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 30_000 })
+  return String(r.stdout ?? '').split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m)
+    .map((m) => ({ pid: Number(m[1]), args: m[2] }))
+}
+const processKey = (p: { pid: number; args: string }) => `${p.pid} ${p.args}`
+/** Those of the kinds the sweep takes that ran before this test's first start: never swept (a developer's own). */
+let runningBefore = new Set<string>()
+function noteRunningBefore(): void {
+  runningBefore = new Set(processes().filter((p) => p.args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(p.args)).map(processKey))
+}
+
+/** This test's processes still running: its data folder, this checkout's Electron, or the vision browser on this run's port. */
+function leftovers(dataDir: string): Array<{ pid: number; args: string }> {
+  const ours = (args: string) => args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)
+  return processes().filter((p) => p.pid !== process.pid && !runningBefore.has(processKey(p)) && ours(p.args))
+}
+
+/** Each leftover stopped while it is still listed as one; what was found, refused and left after is recorded. */
+async function sweepLeftovers(dataDir: string, tag: string): Promise<void> {
+  const left = leftovers(dataDir)
+  const refused: string[] = []
+  for (const p of left) {
+    if (!leftovers(dataDir).some((q) => q.pid === p.pid && q.args === p.args)) continue
+    try { process.kill(p.pid, 'SIGKILL') } catch (e) { const code = (e as NodeJS.ErrnoException).code; if (code !== 'ESRCH') refused.push(`${p.pid} ${code}`) }
+  }
+  await sleep(500)
+  const shown = (ps: Array<{ pid: number; args: string }>) => ps.map((p) => ({ pid: p.pid, args: p.args.split(dataDir).join('<data>').slice(0, 160) }))
+  record(`teardown-${tag}`, { leftovers: shown(left), refused, after: shown(leftovers(dataDir)) })
+}
+
+async function cleanUp(tag?: string): Promise<void> {
   const { ctx, next, holders } = current
   current = { holders: [] }
   // On Windows its tree goes at once (taskkill /T /F); off Windows, as a start is closed.
@@ -271,6 +313,7 @@ async function cleanUp(): Promise<void> {
   const dataDir = ctx?.dataDir
   for (const pid of [...holders, ...(dataDir ? storeRecords(dataDir).map((s) => Number(s.pid)).filter((p) => p > 0) : [])]) kill(pid)
   await closeIsolatedApp(ctx)
+  if (!IS_WIN && dataDir) await sweepLeftovers(dataDir, tag ?? process.platform)
 }
 
 /** Run 1: the two tabs resumed and shown, each held with its record; answers the keepers and the CLI log. */
@@ -400,6 +443,7 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
       test.setTimeout(240_000)
       try {
         let env: Record<string, string> = {}
+        noteRunningBefore()
         const ctx = await launchIsolatedApp({
           seedExtra: (dir) => seed(dir, routeOn),
           env: (dir) => { env = { PATH: `${standInBin(dir)}${path.delimiter}${process.env.PATH ?? ''}` }; return env },
@@ -434,7 +478,7 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
       } catch (e) {
         throw withHelperState(e)
       } finally {
-        await cleanUp()
+        await cleanUp(`${process.platform}-route-${routeOn ? 'on' : 'off'}`)
       }
     })
   }

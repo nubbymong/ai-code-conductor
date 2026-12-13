@@ -265,19 +265,36 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(read(CRASH_SPEC)).toContain("'SIGKILL'")
   })
 
-  // Fix round 1: the next start presses Resume, so it runs the stand-in CLIs
-  // when the test ends. Off Windows it is ended as closeIsolatedApp ends a
-  // start (a close raced against 5 s, then its process group), never by its
-  // main process alone, which left Playwright's worker teardown waiting past
-  // its 30 s on Linux (run 49159210874).
+  // Fix round 1: off Windows the next start is ended as closeIsolatedApp ends
+  // a start (a close raced against 5 s, then its process group), and then
+  // what the test's starts left running is swept as paste-unix.spec.ts sweeps
+  // it: the vision browser the app starts at boot on this run's port is
+  // detached and keeps the app's output open, so Playwright's worker teardown
+  // waited past its 30 s on Linux once the next start lived through its Resume
+  // (runs 49159210874 and 49160790931).
   it('ends the next start off Windows as closeIsolatedApp ends a start, not by its main process alone', () => {
     const spec = read(CRASH_SPEC)
     const cleanUp = spec.slice(spec.indexOf('async function cleanUp('), spec.indexOf('async function firstRun('))
     expect(cleanUp).toContain('if (IS_WIN) kill(pidOf(next?.app))\n  else await endStart(next?.app)')
     const end = spec.slice(spec.indexOf('async function endStart('), spec.indexOf('async function cleanUp('))
     expect(end).toMatch(/Promise\.race\(\[app\.close\(\)[^\n]*sleep\(5_000\)\]\)/)
-    expect(end).toContain("process.kill(-pid, 'SIGKILL')")
-    expect(end.indexOf('Promise.race')).toBeLessThan(end.indexOf('process.kill(-pid'))
+    const groupKill = /process\.kill\(-pid, 'SIGKILL'\)/
+    expect(end).toMatch(groupKill)
+    expect(end.indexOf('Promise.race')).toBeLessThan(end.search(groupKill))
+  })
+
+  it('sweeps what the starts left running off Windows, the vision browser on this run\'s port included, and records it', () => {
+    const spec = read(CRASH_SPEC)
+    const cleanUp = spec.slice(spec.indexOf('async function cleanUp('), spec.indexOf('async function firstRun('))
+    expect(cleanUp).toContain('if (!IS_WIN && dataDir) await sweepLeftovers(dataDir, tag ?? process.platform)')
+    expect(cleanUp.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(cleanUp.indexOf('await sweepLeftovers('))
+    expect(spec).toContain('const VISION_PORT = resolveCdpPort(false)')
+    expect(spec).toContain('args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)')
+    expect(spec).toContain('!runningBefore.has(processKey(p))')
+    expect(spec).toContain("record(`teardown-${tag}`, { leftovers: shown(left), refused, after: shown(leftovers(dataDir)) })")
+    const test = spec.slice(spec.indexOf("test.describe('A crash offers each tab resumed (macOS, Linux)'"))
+    expect(test.indexOf('noteRunningBefore()')).toBeLessThan(test.indexOf('await launchIsolatedApp('))
+    expect(test).toContain("await cleanUp(`${process.platform}-route-${routeOn ? 'on' : 'off'}`)")
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads it with the readings', () => {
