@@ -15,7 +15,13 @@ the config load), RemoteSignInDialog (its layer, z-[110], over the onboarding pa
 NOT-YET tmux keys' lift text, the e2e helper (seedCleanConfig exported), ci.yml (the upgrade
 spec joins the app check's one Playwright run in each of the three Remote helper e2e jobs, as a
 second run would clear the stall readings' folder; three seeded update entries), its job test's
-pinned command, windows-install-check (--seed), and the spawn-site inventory (the ender's ssh).
+pinned command, windows-install-check (--seed) and its test, the spawn-site inventory (the
+ender's ssh), saved-shape-map (its saved shapes moved, unchanged, to
+tests/fixtures/upgrade/shapes.ts, which the seeds share), the two doors' wiring
+(src/preload/index.ts, src/shared/ipc-channels.ts, src/renderer/types/electron.d.ts), the
+onboarding-gate and onboarding-registry tests (the new step in the registry's order and in what
+each upgrade is shown), and the user surfaces (the changelog pair, USER_GUIDE, the helper threat
+model, app-knowledge).
 The review round added: the harness's run carries the next page's id (the notes page's hint
 says Next: Machines. when the page follows), the release-notes harness test (that hint), and a
 new test holding the page's consent block to the Add panel's (onboarding-machines-move-consent).
@@ -147,4 +153,5 @@ names the Machines page when it follows.
 - A shared consent part for the Add panel and this page (the Add panel is outside this lane);
   until then a test holds the two equal.
 - The three NOT-YET tmux keys lift with beta.39's deletion.
-- ADR numbering: this lane uses 047; two other beta.38 lanes each use 046. Check at the merge.
+- ADR numbering: 047 checked unique at the merge into the beta.38 aggregate. The
+  sessions-outlive-app lane's branch (read at 940d3fe93) carries ADR-048, free on the aggregate.
