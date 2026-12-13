@@ -1084,7 +1084,7 @@ describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered 
   const LONG_TWO = `p11 probe ann-door-long-1 ${'the first line of a longer announcement '.repeat(4).trim()}${LF}${'and its second line, kept as its own line '.repeat(3).trim()}`
   const enterAt = (writes: Array<{ at: number; data: string }>): number => writes.find((w) => w.data === ENTER)!.at
 
-  it.fails('Windows: a bracketed paste taken in as keys is drawn, then its Enter goes past the window and submits it (F6\'s >256-character case)', async () => {
+  it('Windows: a bracketed paste taken in as keys is drawn, then its Enter goes past the window and submits it (F6\'s >256-character case)', async () => {
     const s = sim({ pasteBurst: { idleMs: 60, keys: 'all' } })
     const r = await submitToCodexComposer(LONG_TWO, s.deps, { readyWaitMs: 10_000, paste: true })
     expect(s.submitted).toEqual([LONG_TWO])
@@ -1093,7 +1093,7 @@ describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered 
     expect(s.composer).toBe('')
   })
 
-  it.fails('Linux and macOS: a plain write is keys too, so the same window holds its Enter back (a canvas note)', async () => {
+  it('Linux and macOS: a plain write is keys too, so the same window holds its Enter back (a canvas note)', async () => {
     const s = sim({ pasteBurst: { idleMs: 8, keys: 'plain' } })
     const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })
     expect(s.submitted).toEqual([MARKER])
@@ -1101,7 +1101,7 @@ describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered 
     expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
   })
 
-  it.fails('the window runs from the LAST key: a text whose last key Codex takes in late, drawn just before a read, still gets its Enter past it', async () => {
+  it('the window runs from the LAST key: a text whose last key Codex takes in late, drawn just before a read, still gets its Enter past it', async () => {
     // Last key 91 ms after the write, drawn 9 ms later, at the door's first
     // read (100 ms): the window ends at 211 ms, so an Enter sent less than
     // 112 ms after that read is a line break.
@@ -1112,7 +1112,7 @@ describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered 
     expect(enterAt(s.writes) - s.writes[0].at).toBeGreaterThan(91 + 120)
   })
 
-  it.fails('a composer that still holds the text after Enter (F6 case d on Windows) is not delivered, and the text is taken back', async () => {
+  it('a composer that still holds the text after Enter (F6 case d on Windows) is not delivered, and the text is taken back', async () => {
     const text = `p11 probe ann-door-emoji-1 party done${LF}second line`
     const s = sim({ enterBreaksLine: true })
     const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })
@@ -1125,7 +1125,7 @@ describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered 
     noCtrlC(s.writes)
   })
 
-  it.fails('a placeholder still in the composer after Enter (F6\'s >1,000 code point case) is not delivered either, and taken back', async () => {
+  it('a placeholder still in the composer after Enter (F6\'s >1,000 code point case) is not delivered either, and taken back', async () => {
     const text = `p11 probe ann-door-folded-1 ${'a long first line '.repeat(10).trim()}${LF}${'x'.repeat(1_100)}`
     const s = sim({ enterBreaksLine: true })
     const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })
