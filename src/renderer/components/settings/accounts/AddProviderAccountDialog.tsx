@@ -707,7 +707,7 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
     ? 'A different kind of sign-in waits for you to confirm it in Accounts; another key is taken as this account.'
     : signedInNow
       ? 'A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account.'
-      : 'A different kind of sign-in, or an account other than the one on record, waits for you to confirm it in Accounts.'
+      : 'A different kind of sign-in, or an account other than the one on record, waits for you to confirm it in Accounts; one that is already another account here cannot be confirmed.'
 
   // Every run carries the user's answer: it runs only once they have chosen
   // "The same account as before" (main refuses a sign in again without it).

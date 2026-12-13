@@ -4460,3 +4460,45 @@ describe('the second partner terminal (Command buttons v1)', () => {
     expect(k).toContain('Retry on the connection screen over the machine\'s partner starts that partner again, and only it; Restart on the session ends both partners with it, and the ones you had open start again.')
   })
 })
+
+// A Codex sign-in that names a ChatGPT account already another live account here
+// is held, and Still my account cannot clear it (reconcileAccountSignIn refuses
+// it as a conflict). That covers an account signed in again in its own folder
+// (signed out or expired) as another of your accounts, not only two accounts an
+// earlier build set up on one sign-in; so no surface says the hold lasts "until
+// you press Still my account" without naming the case where it does not.
+describe('a Codex account held because its sign-in is already another account here', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+  const all = () => APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
+  const issue = (start: string) => body('known-issues').split('\n').find((p) => p.startsWith(start))!
+  const guide = () => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+  const tip = () => TIPS_LIBRARY.find((x) => x.id === 'tip.codex-check-sign-in')!.variants.primary.body
+  const step = () => trainingSteps.find((s) => s.id === 'provider-accounts')!.highlights!.join('\n')
+  const row = () => changelog.find((e) => e.version === '2.1.3-beta.37')!.changes.map((c) => c.description)
+    .find((d) => d.startsWith('A Codex sign-in is now checked against its account by the ChatGPT account it names'))!
+
+  it('the known issue covers both ways in, and keeps the way out', () => {
+    const k = issue('A Codex account whose sign-in is already another account here')
+    expect(k).toContain('(two accounts added before this version on one ChatGPT sign-in, where the first one checked keeps that sign-in, or one signed in again in its own folder as another of your accounts) reads Needs attention.')
+    expect(k).toContain('Still my account cannot clear it, and Sign in again is not offered while it reads Needs attention.')
+    expect(k).toContain('Workaround: if both are the same account, turn the Active switch of the one that reads Needs attention off and archive it; if not, choose Sign out of Codex in its menu, then Still my account, then Sign in again as the ChatGPT account it should be.')
+    expect(body('known-issues')).not.toContain('Two Codex accounts added before this version on one ChatGPT sign-in:')
+  })
+
+  it('each hold sentence in the Feature Guide points to it, and the no-record clause says it is held', () => {
+    expect(all()).toContain('until you press Still my account (for a sign-in that is already another account here, and the Codex sign-ins this does not cover, see Known issues and workarounds).')
+    expect(all()).not.toContain('until you press Still my account (for the Codex sign-ins this does not cover, see Known issues and workarounds).')
+    expect(all()).toContain('which checks it again and records the new sign-in, unless that sign-in is already another account here (see Known issues and workarounds).')
+    const private_ = issue('A private window does not always start a sign-in afresh.')
+    expect(private_).toContain('until you press Still my account, unless that sign-in is already another account here (see the entry below on a Codex account whose sign-in is already another account here);')
+    expect(private_).toContain('or a Sign in again while it is signed in; unless it is already another account here, when it is held)')
+  })
+
+  it('the tip, the training step, the guide and the changelog say the same', () => {
+    expect(tip()).toContain('nothing runs on it until you confirm it with **Still my account**, which cannot confirm a sign-in that is already another account here (see Known issues in the Feature Guide).')
+    expect(step()).toContain('checks it again and confirms it, unless that sign-in is already another account here (see Known issues in the Feature Guide)')
+    expect(guide()).toContain('records the new sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the way out is under *Known issues and workarounds* in the Feature Guide).')
+    expect(row()).toContain('is held until you confirm it (a sign-in that is already another account here cannot be confirmed: see Known issues in the Feature Guide).')
+    expect(row()).toContain('that first reading is taken as the account, or held when it is already another account here.')
+  })
+})

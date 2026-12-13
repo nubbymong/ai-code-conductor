@@ -544,7 +544,7 @@ describe('Sign in again', () => {
     // Expired and signed out: signed in again in the account's own folder, where an account other than the one on record is held for the user to confirm.
     for (const id of ['acc-exp', 'acc-out']) {
       await openFor(id, null)
-      expect(q('sign-in-again-same-hint')?.textContent, id).toBe('A different kind of sign-in, or an account other than the one on record, waits for you to confirm it in Accounts.')
+      expect(q('sign-in-again-same-hint')?.textContent, id).toBe('A different kind of sign-in, or an account other than the one on record, waits for you to confirm it in Accounts; one that is already another account here cannot be confirmed.')
       await click('sign-in-again-cancel')
     }
     // An API key, signed out: a key names no account, so another key is taken as this account.

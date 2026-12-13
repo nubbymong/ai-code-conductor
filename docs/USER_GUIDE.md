@@ -829,7 +829,8 @@ confirm it (see *Sign-in recovery* below).
   on record, for example with an API key where it had a ChatGPT sign-in, or as
   another ChatGPT account. Nothing launches or reviews on the account until
   you press **Still my account**, which checks it again and records the new
-  sign-in; that is the only way to clear it.
+  sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the
+  way out is under *Known issues and workarounds* in the Feature Guide).
 - A signed-out *This computer's Codex* (only there if you chose **Use this
   sign-in** in 2.1.1-beta.2): run `codex login` in a terminal, then **Check
   sign-in**, or move to a Codex account you add, as described above.
