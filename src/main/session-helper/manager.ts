@@ -292,6 +292,11 @@ export interface SessionHelperDeps {
    *  app-wiring.ts, removeOldCopiesWithHelperOff): the copy is made only once
    *  it has ended, so it never removes the copy made now. */
   copyAfter?: Promise<unknown>
+  /** The helper's tray icon (2.1.3-beta.37, lane TRAY37; Windows only): the
+   *  app process the tray watches, and the installed app its menu opens (null
+   *  in a dev run, which has none). app-wiring.ts gives this process; absent,
+   *  no tray is started (the manager's tests give none). */
+  tray?: { appPid: number; open: string | null }
 }
 
 /** What a session's tool calls through its holder need of the app
@@ -671,6 +676,14 @@ const VERSION_TIMEOUT_MS = 10_000
 export const HOLD_TIMEOUT_MS = 20_000
 const LIST_TIMEOUT_MS = 15_000
 const SELF_TEST_TIMEOUT_MS = 25_000
+/** 2.1.3-beta.37 (lane TRAY37): `tray` waits up to 10 s for a new tray's
+ *  window, and up to 5 s each for a running tray's answer or for another
+ *  copy's tray to go, at most twice (helper/src/tray.rs). */
+const TRAY_START_TIMEOUT_MS = 40_000
+/** `tray --end` waits up to 5 s for the tray's answer. */
+const TRAY_END_TIMEOUT_MS = 10_000
+/** The first word of each line `tray` prints. */
+const TRAY_LINE = 'AICC-TRAY '
 /** How much of the self-test's standard-error note goes in the log line. */
 const SELF_TEST_NOTE_CHARS = 200
 const ENDING_WAIT_MS = 5_000
@@ -973,6 +986,12 @@ export class SessionHelperManager implements MachinesSource {
   private markKeeps = false
   /** A normal quit has begun: nothing new is held or kept. */
   private quitting = false
+  /** 2.1.3-beta.37 (lane TRAY37): the tray start this run began (once):
+   *  true once a tray is up for this app (started, or a running one handed
+   *  this process). */
+  private trayStart: Promise<boolean> | null = null
+  /** How that start went: false once it failed (a quit then asks no tray to end). */
+  private trayUp: boolean | null = null
   /** An app update let go of the held terminals (releaseForUpdate): nothing
    *  new is held until reclaim() says the update did not go ahead. */
   private updating = false
@@ -1174,7 +1193,8 @@ export class SessionHelperManager implements MachinesSource {
         // and this start settles once that test has.
         const tested = this.state === 'failed' ? this.selfTestSettled() : Promise.resolve()
         this.changed()
-        return tested
+        // A setting switched on after a start with both off: the tray now.
+        return Promise.all([tested, this.startTray()]).then(() => undefined)
       }
       // A helper that could not be set up is tried again.
       this.installing = null
@@ -1334,6 +1354,10 @@ export class SessionHelperManager implements MachinesSource {
     // reads the copy (its hash) and runs it, so the self-test this start began
     // no longer has the copy open once the start settles (CI run 45341253799).
     const selfTest = this.selfTestSettled()
+    // The tray icon (2.1.3-beta.37, lane TRAY37), before the old folders go:
+    // a tray an older version started runs from its folder, and this start's
+    // tray ends it first.
+    await this.startTray()
     // Every folder of a version a listed or live holder reports is kept, the
     // current version's other builds included (#322); every other old folder
     // goes (see removeOldVersionFolders).
@@ -1341,6 +1365,64 @@ export class SessionHelperManager implements MachinesSource {
     const removed = await removeOldVersionFolders(this.root, info.folder, heldVersions)
     if (removed.length > 0) this.deps.log(`[session-helper] removed old helper folder(s): ${removed.join(', ')}`)
     await selfTest
+  }
+
+  /**
+   * The helper's tray icon (2.1.3-beta.37, lane TRAY37): on Windows, once the
+   * helper is ready with either setting on, `aicc-helper tray` from the
+   * checked copy, once a run. The tray is a process of the helper's own that
+   * outlives the app (it starts it as `hold --detach` starts a holder), one
+   * per store and Windows user session: a running one is handed this app's
+   * process instead. It shows what became of the held sessions if the app
+   * hangs or closes, and ends itself once the app is gone with no agent
+   * session held. Settles once the start has, never failing; a start that
+   * fails is logged and not tried again this run.
+   */
+  private startTray(): Promise<void> {
+    const tray = this.deps.tray
+    if (this.trayStart) return this.trayStart.then(() => undefined)
+    if (!tray || this.os !== 'windows' || !this.enabled || this.quitting || !this.info || this.state !== 'ready') return Promise.resolve()
+    const begun = this.runTrayStart(tray).then((up) => {
+      this.trayUp = up
+      return up
+    })
+    this.trayStart = begun
+    return begun.then(() => undefined)
+  }
+
+  private async runTrayStart(tray: { appPid: number; open: string | null }): Promise<boolean> {
+    try {
+      const exe = await this.checkedExe()
+      if (this.quitting) return false
+      const args = ['tray', '--store', this.store, '--app-pid', String(tray.appPid), ...(tray.open ? ['--open', tray.open] : [])]
+      const r = await this.deps.exec(exe, args, TRAY_START_TIMEOUT_MS)
+      const said = lastLine(r.stdout)
+      if (r.code === 0 && said.startsWith(TRAY_LINE)) {
+        this.deps.log(`[session-helper] tray: ${said.slice(TRAY_LINE.length)}`)
+        // `inside-job`: the app's job kept the tray (no breakaway), so it ends
+        // with the app; it is up all the same, and the line above says so.
+        return /^(started \d+( inside-job)?|handed)$/.test(said.slice(TRAY_LINE.length))
+      }
+      this.deps.log(`[session-helper] the tray icon could not be started (${r.code === null ? 'no exit code' : `exit ${r.code}`}): ${lastLine(r.stderr) || 'no answer'}`)
+    } catch (err) {
+      this.deps.log(`[session-helper] the tray icon could not be started: ${message(err)}`)
+    }
+    return false
+  }
+
+  /** At a normal quit, once its terminals have ended: the tray is asked to
+   *  end. It does only while no agent session is held (it answers `kept`
+   *  otherwise, and ends by itself once none is). Never failing. */
+  private async endTray(): Promise<void> {
+    try {
+      const exe = await this.checkedExe()
+      const r = await this.deps.exec(exe, ['tray', '--store', this.store, '--end'], TRAY_END_TIMEOUT_MS)
+      const said = lastLine(r.stdout)
+      if (r.code === 0 && said.startsWith(TRAY_LINE)) this.deps.log(`[session-helper] tray: ${said.slice(TRAY_LINE.length)}`)
+      else this.deps.log(`[session-helper] the tray icon could not be asked to end (${r.code === null ? 'no exit code' : `exit ${r.code}`}): ${lastLine(r.stderr) || 'no answer'}`)
+    } catch (err) {
+      this.deps.log(`[session-helper] the tray icon could not be asked to end: ${message(err)}`)
+    }
   }
 
   /** A self-test begun on the app's own account (not asked for from the
@@ -3237,7 +3319,9 @@ export class SessionHelperManager implements MachinesSource {
    * terminal still starting, or a keeper still connecting, is ended as soon
    * as it is up). The caller bounds the wait. The running mark goes at once:
    * this was a normal quit, so the next start ends anything left instead of
-   * taking it over. Null when nothing went through the helper.
+   * taking it over. With a tray up for this app (2.1.3-beta.37), the answer
+   * also waits for the tray to be asked to end, once those have ended. Null
+   * when nothing went through the helper and no tray is up.
    */
   shutdown(): Promise<void> | null {
     this.quitting = true
@@ -3278,7 +3362,10 @@ export class SessionHelperManager implements MachinesSource {
     this.reclaimed.clear()
     this.adoptable.clear()
     try { fs.rmSync(path.join(this.root, MARKER), { force: true }) } catch { /* the next start ends what is left */ }
-    return waits.length === 0 ? null : Promise.allSettled(waits).then(() => undefined)
+    const ended = waits.length === 0 ? null : Promise.allSettled(waits).then(() => undefined)
+    const tray = this.trayStart
+    if (!tray || this.trayUp === false) return ended
+    return Promise.all([ended, tray]).then(([, up]) => (up ? this.endTray() : undefined))
   }
 
   /** The app saved its tabs: which ones are open, what they are called, and

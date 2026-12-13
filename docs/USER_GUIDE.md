@@ -361,6 +361,29 @@ is short, the sections scroll under the overlay's head.
   A stable build records freezes too, and shows only the next start's **Not
   responding**.
 
+### The tray icon (Windows)
+
+While either of the session helper's settings is on, the helper shows an
+AI Code Conductor icon in the notification area (Windows may put it behind
+the arrow there at first). It stays when the app stops answering or closes,
+so you can still see what became of the Claude Code and Codex sessions the
+helper holds. **Grey**: just started. **Green**: the app is running
+(*AI Code Conductor: 5 sessions running*). **Amber**: the app is still open
+but has sent nothing to the sessions it had open for over a minute
+(*AI Code Conductor is not responding. 5 sessions still running*); with no
+session held it stays green. **Red**: the app has closed while sessions are
+held (*AI Code Conductor closed. 5 sessions end in 1 min, or when it opens*):
+they end just under two minutes after the app went, and opening the app ends
+them at once, as the icon and its menu say. After an app update the icon
+leaves that out: the new version keeps them for their tabs if it starts
+before they end.
+
+Click or right-click the icon for its menu: **Open AI Code Conductor** starts
+the app as the Start menu does, and **End all sessions** ends every held
+Claude Code and Codex session once you confirm **End 5 sessions** (Cancel is
+the default; Escape cancels). Plain terminals are neither counted nor ended
+there. The icon goes by itself once the app has closed with no session held.
+
 ### Notices, copying and pictures
 
 - **Notices.** A tab's notices rise as a toast out of the top-left of its
