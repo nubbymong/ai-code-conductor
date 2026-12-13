@@ -445,12 +445,12 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(c).toMatch(/still signed in signs in again inside a new folder/)
     expect(c).toMatch(/moves there only once the new sign-in is verified/)
     // The kept old sign-in shows after a move that worked, and the account can
-    // still be used; only one signed in a different way is held back.
+    // still be used; only one signed in a different way or as another account is held back.
     // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover (planning #565)
     expect(c).toMatch(/Once the account has moved, its sign-in reads Needs attention, and its details say Old sign-in left/)
     expect(c).toMatch(/can still be picked for sessions/)
-    expect(c).toMatch(/one signed in a different way than before cannot be picked until you confirm it/)
-    expect(c).toMatch(/An inactive account, or one signed in a different way than before, is greyed/)
+    expect(c).toMatch(/one signed in a different way or as another account cannot be picked until you confirm it/)
+    expect(c).toMatch(/An inactive account, or one signed in a different way or as another account, is greyed/)
     expect(c).not.toMatch(/one that needs attention/)
     expect(c).toMatch(/archiving the account removes it/)
     // 2.1.1-beta.3 (F11): the retired sign-in has no Sign in again.
@@ -537,7 +537,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     const switching = titled('Switch a Codex Session\'s Account')
     expect(switching.requires).toEqual(codexTipGate)
     expect(switching.variants.primary.body).toMatch(/click the \*\*account pill\*\* at the far left of its status line/)
-    expect(switching.variants.primary.body).toMatch(/inactive, or signed in a different way than before, is greyed/)
+    expect(switching.variants.primary.body).toMatch(/inactive, or signed in a different way or as another account, is greyed/)
     expect(titled('Codex\'s Own Commands, From the App').requires).toEqual(codexTipGate)
     expect(titled('Codex\'s Own Commands, From the App').variants.primary.body).toMatch(/start in \*\*Plan mode\*\*/)
     // The overload backoff as the Watchdog has it since P3.10 round 3.
@@ -734,15 +734,18 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(tip('tip.vision-system').body).not.toMatch(/gives Claude a real browser|that Claude can drive|showing Claude/)
     // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory, on every machine.
     expect(tip('tip.memory-visualiser').shortText).toBe('See what Claude Code remembers, on every machine')
-    expect(tip('tip.cloud-agents').shortText).toBe('Dispatch an agent to work in the background')
     expect(TIPS_LIBRARY.find((t) => t.variants.primary.title === 'Codex Sessions')!.variants.primary.body).toMatch(/The Agent Canvas, Vision and the push to the Browser pane work in Codex sessions too./)
-    expect(tip('tip.cloud-agents').body).toMatch(/runs headless agents on Claude Code or Codex in the background/)
+    // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), and its tip with it.
+    expect(TIPS_LIBRARY.filter((t) => t.id === 'tip.cloud-agents' || /Cloud Agents|cloud-agents/.test(JSON.stringify(t))).map((t) => t.id)).toEqual([])
     expect(tip('tip.transparency.vision-mcp').body).toMatch(/is offered the same vision, browser push, host screenshot and canvas tools, with `claude_review` in place of `codex_review`/)
   })
 
   it('the README says what PR 3 and PR 4 made true', () => {
     expect(readme).not.toMatch(/Ask Conductor, Cloud Agents and Insights are unavailable/)
-    expect(readme).toMatch(/With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on Codex, Cloud Agents runs Codex agents only/)
+    // 2.1.3-beta.37: cloud agents is retired, and replaced in 2.2.
+    expect(readme).toMatch(/With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on Codex, and Terminal only configs still run/)
+    expect(readme).not.toMatch(/Cloud Agents runs Codex agents only|dispatch headless agents|cloud-agent dispatch/)
+    expect(readme).toMatch(/\*\*Cloud Agents\*\* \S+ being replaced in 2\.2 with new features\. In 2\.1\.3 its page says so, no agent starts, and the agents you saved are kept for 2\.2\./)
     expect(readme).not.toMatch(/Insights is unavailable/)
     expect(readme).toMatch(/Ask Conductor opens a real session, on Claude Code or Codex,/)
     expect(readme).not.toMatch(/review what Claude built|giving Claude eighteen|dispatch headless Claude|notices when Claude Code updates|straight into Claude|sends a prompt to Claude|driven by Claude's own hooks/)
@@ -756,12 +759,16 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
 
   it('the user guide: what runs with Claude Code off, and the Codex known issues PR 4 ships with', () => {
     expect(guide).not.toMatch(/Ask Conductor, Cloud Agents and Insights are\s+unavailable/)
-    expect(guide).toMatch(/With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on\s+Codex, and Cloud Agents runs Codex agents only/)
+    // 2.1.3-beta.37: cloud agents is retired, and replaced in 2.2.
+    expect(guide).toMatch(/With Claude Code off, Insights runs for Codex accounts only and Ask Conductor runs\s+on Codex\. \*\*Terminal only\*\* configs still run\./)
+    expect(guide).not.toMatch(/Cloud Agents runs Codex agents only|its cloud agents, a code review/)
+    expect(guide.replace(/\s+/g, ' ')).toMatch(/\*\*Cloud Agents\*\* is being replaced in 2\.2 with new features: in this version no agent starts, and the agents you saved are kept\./)
     expect(guide).not.toMatch(/for Claude Code also Insights|Insights is unavailable/)
     expect(guide).not.toMatch(/for Claude Code also cloud agents and Insights/)
     // The guide wraps its lines, so a phrase is matched across a line break.
     const known = guide.slice(guide.indexOf('## Known issues with Codex'), guide.indexOf('## Logs & transcript viewer')).replace(/\s+/g, ' ')
-    for (const said of [/On the Auto preset, Codex refuses the app's own tools/, /CCC copies its three canvas skills into your own Codex skills folder/, /cannot pass on emoji/, /documentation folder cannot be rebuilt/, /A Codex cloud agent run takes its sandbox by the same rule/]) expect(known).toMatch(said)
+    for (const said of [/On the Auto preset, Codex refuses the app's own tools/, /CCC copies its three canvas skills into your own Codex skills folder/, /cannot pass on emoji/, /documentation folder cannot be rebuilt/]) expect(known).toMatch(said)
+    expect(known).not.toMatch(/cloud agent/i)
     // 2.1.3-beta.35 (CXSB fix round, review MINOR): the old advice to choose
     // Codex's administrator setup is gone from the guide.
     expect(known).not.toMatch(/choose \*1\. Set up default sandbox\*/)
@@ -782,7 +789,9 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(said).toMatch(/never a note's name or a file's text/)
     expect(said).toMatch(/the time the Memory page last read each machine/)
     expect(said).not.toMatch(/Memory page's recent sessions|The Memory page and Debug Logging|memory files Codex keeps/)
-    expect(privacy).toMatch(/A cloud agent works the same way/)
+    // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), so none runs.
+    expect(said).toMatch(/Cloud agents is being replaced in 2\.2 with new features, and no cloud agent runs in this version\./)
+    expect(said).not.toMatch(/A cloud agent works the same way|`codex exec` run/)
   })
 })
 
@@ -1633,7 +1642,34 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     // the session helper holds, and changes nothing for any other tab here.
     expect(k).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this release, and the decision still goes in at the idle prompt.')
     expect(k).toContain('What held four decisions at Claude Code\'s prompt on 6 December is not known yet')
+    // 2.1.3-beta.37 (canvas decisions lane, recheck MAJOR): a session with no
+    // turn events gets no turn's end, so nothing sends the line again there.
+    expect(k).toContain('The exception is a Codex session that has sent no turn events (its hooks not trusted for the account, or the HTTP Hooks Gateway switch off): nothing sends the line again there, and the Agent Canvas says so; press Send again, or type it into the session yourself.')
+    // 2.1.3-beta.37 (recheck round 4): a Codex session's wait holds the line until
+    // the agent's turn ends, so text typed in its input box is not "as soon as
+    // the prompt reads ready"; a Claude Code session's is.
+    expect(k).toContain('the tab and the Agent Canvas say why. In a Claude Code session the line still goes in as soon as the prompt reads ready.')
+    expect(k).toContain("In a Codex session that sends turn events the line is written again when the agent's turn ends, so text typed in its input box or a question on screen holds it until then: clear the input box or answer the question, then press Send again.")
+    // 2.1.3-beta.37 (recheck round 5): a question that came up just after the
+    // line was typed leaves it in the input box, and it is not written again.
+    expect(k).toContain('If a question came up just after the line was typed, the line may still be in the input box, and it is not written again: send it or clear it in the session.')
+    expect(k).not.toContain('say why, and the line still goes in as soon as the prompt reads ready')
     expect(k).toContain('say it in chat ("I approved version 4", or "I sent version 4 back, there are 3 notes")')
+  })
+
+  // 2.1.3-beta.37 (canvas merge check NIT): an approval that was a mistake is
+  // undone from chat (canvas_version_verdict reopen with the completed
+  // canvas's id, canvas-mcp-tool.ts reopenCompleted); with another canvas of
+  // the session open, the agent refuses and names Reopen, then Open, on the
+  // canvas's row in the Library (reopenRefusal), the page's own name.
+  it('the Agent Canvas card says how to undo an approval that was a mistake, from chat or from the Library', () => {
+    const m = body('canvas-review-model')
+    const signOff = m.indexOf('approving signs the artefact off and it moves to the project Library, where other sessions can view it read-only.')
+    const undo = m.indexOf('If the approval was a mistake, tell the agent in chat which version to go back to: it brings the canvas back with that version open for review. With another canvas of the session open, bring it back yourself with Reopen on its row in the Library, then Open, and tell the agent again.')
+    expect(signOff).toBeGreaterThan(-1)
+    expect(undo).toBeGreaterThan(signOff)
+    // The card's rule on notes and rounds still holds beside it.
+    expect(m).toContain('only you can reopen a note or a whole round, never the agent.')
   })
 
   it('Compact, model and effort: the screens on which nothing is typed, and vim mode in the Claude controls known issue', () => {
@@ -2135,21 +2171,44 @@ describe('2.1.1: the stable entry and its known issues', () => {
     expect(paraStarting('If you used Codex in 2.1.0, add your Codex account once in the app.')).toContain('or later turn Codex on in Settings, Accounts and choose Add account on the Accounts page.')
   })
 
-  it('the newer-Codex line and entry name the Providers card, which says so whether or not Sentinel is on', () => {
-    const store = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'stores', 'providerAccountsStore.ts'), 'utf8')
-    expect(store).toContain('is newer than the versions this app was tested with; it will still be used')
+  // 2.1.3-beta.37 (SENTVER, the owner's call of 13 Dec): Codex is judged as
+  // Claude Code is, by a minimum alone, so a newer Codex raises no notice of
+  // its own: the Providers card reads ready and Set up Codex Version
+  // supported, and the entry says only what Sentinel's version check shows.
+  // The 2.1.1 row is history and keeps its words.
+  it('the newer-Codex entry says it runs with no notice, as a newer Claude Code does, and what Sentinel\'s version check reads', () => {
+    const src = (...p: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', ...p), 'utf8')
+    const section = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+    expect(src('renderer', 'stores', 'providerAccountsStore.ts')).not.toContain('is newer than the versions this app was tested with')
+    expect(src('renderer', 'onboarding', 'CodexSetupStep.tsx')).not.toContain('Newer than the versions this app was tested with')
+    // The words that said otherwise elsewhere (review round): the user guide,
+    // the npm update recipe's note and a header comment.
+    const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8')
+    expect(guide).not.toContain('still runs, with a note saying so')
+    expect(guide).toContain('(0.177.1) runs with no notice')
+    // The README's requirements row says the same (2.1.3-beta.37 merge check).
+    const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')
+    expect(readme).not.toContain('a newer one still runs, with a notice')
+    expect(readme).toContain("tested up to 0.177.1 (a newer one runs with no notice; Sentinel's Codex row shows the version found against the newest tested)")
+    expect(src('main', 'providers', 'codex', 'install-recipes.ts')).not.toContain('checked against the tested range afterwards')
+    expect(src('main', 'ipc', 'program-update-handlers.ts')).not.toContain('as the supported range warns at launch')
     const row = rows().find((d) => d.startsWith('Known issue: with a Codex newer than'))
     expect(row).toContain('the Providers card in Settings, Accounts, the Set up Codex page and Sentinel (when it is on) show a notice.')
     expect(row).toContain('; in PowerShell on Windows, npm.cmd install -g @openai/codex@')
     const entry = paraStarting('This release is tested with Codex up to version')
-    expect(entry).toContain('the Providers card in Settings, Accounts says it is newer than the versions this app was tested with and will still be used')
+    expect(entry).toContain("A newer Codex runs with no notice, as a newer Claude Code does; Sentinel (when it is on) shows it in Codex's row, whose version check reads newer, or untested until Sentinel has checked that version.")
+    expect(entry).not.toMatch(/Providers card|Set up Codex|will still be used/)
     expect(entry).toContain("A closed Codex account's line on the Accounts page then shows its last reading (see the entry below on a closed account's allowance).")
+    expect(section('sentinel')).toContain('A newer version of either assistant raises no finding by itself: the analysis of its release notes says whether it breaks anything. A Codex older than the app supports is a breaking finding (Codex sessions will not start with it); it closes once Codex is updated and Sentinel checks again.')
+    expect(section('sentinel')).not.toContain('newer than it was tested with')
+    expect(section('providers')).toContain('Codex needs version 0.153.4 or newer. ')
+    expect(section('providers')).not.toContain('with a note saying so')
     const k = knownIssues()
     expect(k.indexOf("If Codex cannot check a closed account's allowance")).toBeGreaterThan(k.indexOf('This release is tested with Codex up to version'))
     expect(row).toContain('such as GPT-6.1-Sol, and Sentinel then says it is not in the model picker: choose Default: follows Codex in the config')
-    // aicc_planning#347 put GPT-6.1-Sol in the picker, so the entry names no
+    // An earlier fix put GPT-6.1-Sol in the picker, so the entry names no
     // example any more; the 2.1.1 row above is history and keeps it. From
-    // aicc_planning#362 the picker lists the installed Codex's own models, so
+    // the model-list fix the picker lists the installed Codex's own models, so
     // a newer Codex's model is no longer missing from it.
     expect(entry).toContain("A model a newer Codex adds shows up in the model picker by itself: the picker lists the installed Codex's own models.")
     expect(entry).not.toContain('Sentinel then says that model is not in the picker')
@@ -3610,7 +3669,9 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).not.toContain('about 2 minutes and doubles up to 30')
     expect(a).not.toContain('at most one every few minutes')
     expect(a).not.toContain('refresh is in flight')
-    expect(a).toContain('The page never asks for a reading itself, from Anthropic or through Codex, and has no Refresh button')
+    // Owner, 12 Dec 2026: Refresh reads one account in No reading since reset.
+    expect(a).toContain('The page asks for no reading itself, from Anthropic or through Codex, except Refresh (below)')
+    expect(a).toContain('Refresh, on such an account\'s card and in its details, reads that one account now: at most once a minute, never while a rate limit holds its host, and never renewing a sign-in')
   })
 
   it('the app renews no sign-in, and a lapsed account is shown as an estimate', () => {
@@ -3618,7 +3679,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(a).toContain('The app never renews a Claude Code sign-in itself, and reading usage never changes the file that holds it: Claude Code renews a sign-in that is still valid when you next open a session on the account')
     // #517: the line marks the figures "~"; since 2.1.3-beta.31 (#534) the
     // account's details say why (the dashboard has no open line).
-    expect(a).toContain('its figures are marked ~, and its details say Last reading, how long ago, and estimate, with each limit past its reset at 0%.')
+    expect(a).toContain('its figures are marked ~, and its details say Last reading, how long ago, and estimate, with each limit past its reset saying No reading since reset; Refresh on it says Sign-in lapsed and offers Sign in.')
     expect(a).not.toContain('claude auth status')
     expect(a).not.toContain('renews it with no window')
     expect(a).not.toContain('A renewal that fails')
@@ -3651,8 +3712,14 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     const helper = issue('Accounts page and the session helper (preview):')
     expect(helper).toBeDefined()
     expect(helper!).toContain('the figures the tab reports carry no email')
-    expect(helper!).toContain('If you sign in as another account inside that tab with /login, its figures go on showing on the first account\'s line until the tab starts again.')
+    // Owner, 12 Dec 2026: a figure that disagrees with the account's reading is not filed.
+    expect(helper!).toContain('A figure whose reset times disagree with that account\'s last reading is not filed, but if you sign in as another account inside that tab with /login, figures that do not yet disagree can go on showing on the first account\'s line until the tab starts again.')
+    expect(helper!).toContain('a tab that attaches to a kept session uses the account kept for its launch')
     expect(helper!).toContain('Workaround: change a tab\'s account with Switch Account rather than /login, or Restart the tab after a /login')
+    // The refusal's bound (ADR-042): a held reading that was another account's.
+    expect(helper!).toContain('If the account\'s last reading was itself another account\'s, filed by an earlier version of the app, the tab\'s own figures are not filed until that reading is replaced: when a session on this computer reports for the account, when its limit resets (at most 7 days for the weekly one), or, once the tab is closed and only while this computer\'s stored sign-in for the account is still valid, when the background check reads it (within about 3 hours of the close).')
+    expect(helper!).toContain('Workaround: open a session on that account on this computer; closing the tab for a while helps only while that sign-in is still valid.')
+    expect(helper!).not.toContain('Workaround: close the tab for a while, or')
     for (const text of [body('accounts'), body('privacy'), lapsed!, helper!]) expect(text).not.toContain(EM_DASH)
   })
 
@@ -3690,10 +3757,13 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     // (lane V2's mockup v2): each limit is a pie and its hours as one number.
     expect(a).not.toContain('in place of a reset time')
     expect(a).not.toContain('named over the bar')
-    expect(a).toContain('Its details show each limit the account reports (the 5-hour one only while it is used up and the week is not), each as a pie with how much is used and the hours to its reset as one number, rounded up, for example 14 h; a used-up limit counts the hours until it is back, and a limit whose reset time has passed says reset. Hover over it for the exact day and time.')
+    expect(a).toContain('Its details show each limit the account reports (the 5-hour one only while it is used up and the week is not), each as a pie with how much is used and the hours to its reset as one number, rounded up, for example 14 h; a used-up limit counts the hours until it is back, and a limit whose reset time has passed with no newer reading says No reading since reset, with the age of the last reading. Hover over it for the exact day and time.')
     expect(a).not.toContain('each with its dot, how much is used')
-    expect(a).toContain('a limit whose reset time has passed reads 0% used and says how long ago it reset, because an idle account has used none of its new window')
-    expect(a).toContain('A limit window whose reset time has passed since the last reading reads 0% used and says how long ago it reset, instead of showing an old figure.')
+    // Owner, 12 Dec 2026: a window past its reset with no newer reading is
+    // not known, never 0%.
+    expect(a).toContain('A limit whose reset time has passed with no newer reading is not known, never 0%: it says No reading since reset, with the age of the last reading')
+    expect(a).toContain('A limit window whose reset time has passed since the last reading says No reading since reset, with the age of the last reading, instead of an old figure or 0%.')
+    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('0% used and says how long ago it reset')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('with the time it reset')
     // The sort is gone: the groups order the lines, Available by room.
     expect(a).not.toContain('Sort the lines')
@@ -3703,7 +3773,8 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     // 2.1.3-beta.33 (lane V2's Accounts page v2, its words by lane SB): one card each, a pie of the week.
     expect(usageTip).toContain('The cards are grouped **In use**, **Available** (most room first) and **Not usable now**.')
     expect(usageTip).toContain('Each card is one pie of the week used, with its share beside it (53%, for example): green under 50%, yellow from 50%, red from 90%')
-    expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed reads 0% used and says how long ago it reset."))).toBe(true)
+    expect(APP_KNOWLEDGE_SECTIONS.some((s) => s.body.includes("On a Codex account's line on the Accounts page, a limit whose reset time has passed says No reading since reset, with the age of the last reading, and Refresh reads that account now."))).toBe(true)
+    expect(usageTip).toContain('a limit whose reset has passed saying **No reading since reset** and the age of that reading, never 0%')
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account (planning #534)
     expect(a).toContain("the card shows the account's last reading with its figures marked ~, and its details say it is waiting for its session's first reading")
     // 2.1.3-beta.31 (lane L2f): the page's foot is gone, and with it What
@@ -4437,5 +4508,97 @@ describe('the second partner terminal (Command buttons v1)', () => {
     const k = body('sessions')
     expect(k).not.toContain('Restart in the partner view restarts the partner in view')
     expect(k).toContain('Retry on the connection screen over the machine\'s partner starts that partner again, and only it; Restart on the session ends both partners with it, and the ones you had open start again.')
+  })
+})
+
+// A Codex sign-in that names a ChatGPT account already another live account here
+// is held, and Still my account cannot clear it (reconcileAccountSignIn refuses
+// it as a conflict). That covers an account signed in again in its own folder
+// (signed out or expired) as another of your accounts, not only two accounts an
+// earlier build set up on one sign-in; so no surface says the hold lasts "until
+// you press Still my account" without naming the case where it does not.
+describe('a Codex account held because its sign-in is already another account here', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+  const all = () => APP_KNOWLEDGE_SECTIONS.map((x) => x.body).join('\n')
+  const issue = (start: string) => body('known-issues').split('\n').find((p) => p.startsWith(start))!
+  const guide = () => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+  const tip = () => TIPS_LIBRARY.find((x) => x.id === 'tip.codex-check-sign-in')!.variants.primary.body
+  const step = () => trainingSteps.find((s) => s.id === 'provider-accounts')!.highlights!.join('\n')
+  const adr = () => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'architecture', 'decisions', '2026-12-12-adr-043-a-sign-in-link-opens-in-a-private-window-and-a-local-sign-in-is-checked-against-its-account.md'), 'utf8').replace(/\s+/g, ' ')
+  const row = () => changelog.find((e) => e.version === '2.1.3-beta.37')!.changes.map((c) => c.description)
+    .find((d) => d.startsWith('A Codex sign-in is now checked against its account by the ChatGPT account it names'))!
+
+  it('the known issue covers both ways in, and keeps the way out', () => {
+    const k = issue('A Codex account whose sign-in is already another account here')
+    expect(k).toContain('(two accounts added before this version on one ChatGPT sign-in, where the first one checked keeps that sign-in, or one signed in again in its own folder as another of your accounts) reads Needs attention.')
+    expect(k).toContain('Still my account cannot clear it, and Sign in again is not offered while it reads Needs attention.')
+    expect(k).toContain('Workaround: if both are the same account, turn the Active switch of the one that reads Needs attention off and archive it; if not, choose Sign out of Codex in its menu, then Still my account, then Sign in again as the ChatGPT account it should be.')
+    expect(body('known-issues')).not.toContain('Two Codex accounts added before this version on one ChatGPT sign-in:')
+  })
+
+  it('each hold sentence in the Feature Guide points to it, and the no-record clause says it is held', () => {
+    expect(all()).toContain('until you press Still my account (for a sign-in that is already another account here, and the Codex sign-ins this does not cover, see Known issues and workarounds).')
+    expect(all()).not.toContain('until you press Still my account (for the Codex sign-ins this does not cover, see Known issues and workarounds).')
+    expect(all()).toContain('which checks it again and records the new sign-in, unless that sign-in is already another account here (see Known issues and workarounds).')
+    const private_ = issue('A private window does not always start a sign-in afresh.')
+    expect(private_).toContain('until you press Still my account, unless that sign-in is already another account here (see the entry below on a Codex account whose sign-in is already another account here);')
+    expect(private_).toContain('or a Sign in again while it is signed in; unless it is already another account here, when it is held (a Sign in again while it is signed in refuses it))')
+  })
+
+  it('the tip, the training step, the guide and the changelog say the same', () => {
+    expect(tip()).toContain('nothing runs on it until you confirm it with **Still my account**, which cannot confirm a sign-in that is already another account here (see Known issues in the Feature Guide).')
+    expect(tip()).toContain('and one as another ChatGPT account becomes a new account to name, or is refused when it is already another account here (for an account set up before this version, see Known issues in the Feature Guide)\n')
+    expect(step()).toContain('checks it again and confirms it, unless that sign-in is already another account here (see Known issues in the Feature Guide)')
+    expect(guide()).toContain('records the new sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the way out is under *Known issues and workarounds* in the Feature Guide).')
+    expect(row()).toContain('is held until you confirm it (a sign-in that is already another account here cannot be confirmed: see Known issues in the Feature Guide).')
+    expect(row()).toContain('that first reading is taken as the account, unless it is already another account here: Check sign-in then holds the account, and Sign in again goes by the new sign-in.')
+    expect(row()).not.toContain('or held when it is already another account here')
+  })
+
+  it('ADR-043 says a first reading another live account holds is recorded by no Sign in again', () => {
+    expect(adr()).toContain('first runs a status check in its own realm and records that reading (one another live account holds records nothing, and the new sign-in decides), so the decision compares against who the account is.')
+  })
+
+  it('ADR-043 lists both unchecked cases that can name an account already here: held when signed out, refused when signed in', () => {
+    // A still-signed-in account set up before this version whose own sign-in
+    // is already another account here: recordFirstSignInReading records
+    // nothing, so decideReauth takes a sign-in as a ChatGPT account not here
+    // as the account (rebind) and refuses one already here (conflict).
+    expect(adr()).toContain('It also covers an account set up before this version that is signed out when it is signed in again, and one still signed in whose own sign-in is already another account here (decision 6).')
+    expect(adr()).toContain('In all of these, the sign-in is taken as the account and its reading is recorded from then on, except, in the last two cases, one that names a ChatGPT account already here: held in the signed-out case, refused in the signed-in one.')
+    expect(adr()).not.toContain('except, in the last case, one that names a ChatGPT account already here, which is held.')
+  })
+
+  it('the guide\'s still-signed-in bullet of Sign in again names what a sign-in as another ChatGPT account does', () => {
+    expect(guide()).toContain('A sign-in that fails or is cancelled leaves the account with the sign-in it had; so does one that turns out to be another ChatGPT account, which is added as a new account for you to name, or refused when it is already another account here (for an account set up before this version, see *Known issues and workarounds* in the Feature Guide).')
+  })
+})
+
+// 2.1.3-beta.37 (the remote Terminal-only folder report): a Terminal only tab
+// on another machine opens in its config's remote folder, on the usual SSH
+// path by the partner's folder line, through the session helper as its
+// launch folder. The Feature Guide (and so Ask Conductor) says so where it
+// said the home folder, and Known issues has the cases that still open at
+// home or can get the line typed into a prompt that is not a shell's.
+// Mutation to prove this can fail: the guide's sentences as they were.
+describe('a Terminal only tab on another machine opens in its config\'s remote folder', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+  const ISSUE = "A Terminal only SSH tab on the usual SSH path opens in the config's remote folder the way an SSH session's partner shell does, by the same folder line on the same rules, so the two entries above apply to it too. A Terminal only tab can reach a host whose first prompt is not a shell, such as a jump-host menu ending in >, network equipment, or a code prompt worded differently: the app can type its folder line into that prompt, and at a code prompt that counts as one attempt. Workaround: leave the Remote directory empty, or set it to ~, on such a config. With an After connecting, run command it opens in your home folder there: the app types that command at the first shell prompt, and no folder line. Workaround: start the command with cd, the folder and &&, for example cd work && tmux attach -t main, or run the tab through the session helper (see The Machines page), where the command runs in that folder."
+
+  it('the Feature Guide says so on the usual SSH path and through the session helper', () => {
+    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(all).not.toContain("the machine's login shell, in your home folder (a partner opens in the session's folder")
+    expect(all).not.toContain("read with your rc files, in your home folder (a partner: in the session's folder")
+    expect(body('sessions')).toContain("A Terminal only config over SSH is a terminal and nothing more, so the app never offers to start an assistant in it. It opens in the config's remote folder: the app types cd and that folder at the first shell prompt, as in the partner terminal and on the same rules (see Known issues and workarounds), unless the config has an After connecting, run command, which opens it in your home folder, or runs in a container, which the tab enters at the container's working directory.")
+    expect(body('sessions')).toContain("opens through the session helper there instead, in the config's remote folder (in your home folder when that folder is not on the machine; a tab whose config runs in a container enters the container, at the container's working directory): nothing is typed into it, and its After connecting, run command (an attach to a tmux or screen session started elsewhere, for example) runs first in the machine's login shell there, before any prompt shows")
+    expect(body('remote-sessions')).toContain("A Terminal only SSH tab, and the partner terminal beside an SSH tab, go through the session helper on such a machine too: the machine's login shell, in the config's remote folder with no cd line typed into it (in your home folder when that folder is not on the machine, and for a Terminal only tab whose config runs in a container), ended when you close the tab. A Claude Code tab's After connecting, run command goes with it: it runs first, in its login shell in your home folder,")
+    expect(body('machines')).toContain("each is the machine's login shell, read with your rc files, in the config's remote folder with nothing typed into it (in your home folder when that folder is not on the machine, as on the usual SSH path, and for a Terminal only tab whose config runs in a container), and it ends when you close it or quit.")
+  })
+
+  it('Known issues: the partner\'s rules, a host whose first prompt is not a shell, and an After connecting, run command, each with its workaround', () => {
+    const k = body('known-issues')
+    expect(k.split('\n')).toContain(ISSUE)
+    expect(k.indexOf(ISSUE)).toBeGreaterThan(k.indexOf("An SSH session's partner shell opens in your home folder there, not in the config's remote folder"))
+    expect(ISSUE).toMatch(/^[\x20-\x7E]+$/)
   })
 })

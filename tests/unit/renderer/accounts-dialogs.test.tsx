@@ -299,6 +299,60 @@ describe('Add Codex account', () => {
     assertKeyNowhere(KEY)
   })
 
+  // The sign-in guard (owner, 12 Dec 2026): the device sign-in address opens,
+  // when clicked, through main's door for the account being set up: a
+  // private window, else the normal browser with its one short reason.
+  it('the sign-in address opens through main\'s door for the account, never straight to the system browser', async () => {
+    const api = (globalThis as any).window.electronAPI
+    const door = vi.fn(async () => ({ ok: true, via: 'private' }))
+    const openExternal = vi.fn(async () => {})
+    api.accountWeb.openRegistrySignInLink = door
+    api.shell = { ...(api.shell ?? {}), openExternal }
+    try {
+      pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
+      pa.signIn.mockImplementation(() => new Promise(() => {}))
+      render(snapshot())
+      await openAdd()
+      await click('add-account-method-device')
+      act(() => { signInOutput!({ accountId: 'acc-new', text: 'Open this link: https://auth.example.com/device\nThen enter the code ABCD-EFGH' }) })
+      // A click opens it, so it does not also select the whole address.
+      expect(q('add-account-url')?.className).not.toMatch(/\bselect-all\b/)
+      await click('add-account-url')
+      expect(door).toHaveBeenCalledExactlyOnceWith('acc-new', 'https://auth.example.com/device')
+      expect(openExternal).not.toHaveBeenCalled()
+      expect(q('add-account-url-note')).toBeNull()
+
+      door.mockResolvedValueOnce({ ok: true, via: 'system', reason: 'default browser not known' } as never)
+      await click('add-account-url')
+      expect(q('add-account-url-note')?.textContent).toBe('Normal window: default browser not known')
+
+      door.mockRejectedValueOnce(new Error('gone'))
+      await click('add-account-url')
+      expect(openExternal).toHaveBeenCalledExactlyOnceWith('https://auth.example.com/device')
+    } finally {
+      delete api.accountWeb.openRegistrySignInLink
+    }
+  })
+
+  it('an address that is not https is shown, never opened', async () => {
+    const api = (globalThis as any).window.electronAPI
+    const door = vi.fn(async () => ({ ok: true, via: 'private' }))
+    api.accountWeb.openRegistrySignInLink = door
+    try {
+      pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
+      pa.signIn.mockImplementation(() => new Promise(() => {}))
+      render(snapshot())
+      await openAdd()
+      await click('add-account-method-browser')
+      act(() => { signInOutput!({ accountId: 'acc-new', text: 'Starting local login server on http://localhost:1455' }) })
+      expect(q('add-account-url')?.getAttribute('role')).toBeNull()
+      await click('add-account-url')
+      expect(door).not.toHaveBeenCalled()
+    } finally {
+      delete api.accountWeb.openRegistrySignInLink
+    }
+  })
+
   it('shows the device code and URL from the sign-in output, and Cancel stops the sign-in and drops the setup', async () => {
     let finishSignIn: (r: unknown) => void = () => {}
     pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
@@ -466,7 +520,8 @@ describe('Sign in again', () => {
     expect(q('sign-in-again-who')?.textContent).toContain('Personal')
     expect(q('sign-in-again-who')?.textContent).toContain('alex@home.example')
     expect(q('sign-in-again-same-label')?.textContent).toBe('The same account as before')
-    expect(q('sign-in-again-same-hint')?.textContent).toBe('If it is signed in a different way than before, the account waits until you confirm it in Accounts.')
+    // acc-key is an API key: a key names no account, so another key is taken as this account.
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another key is taken as this account.')
     expect(q('sign-in-again-different-label')?.textContent).toBe('A different account (add it as a new account)')
     expect(q('sign-in-again-different-hint')?.textContent).toBe('This account stays as it is.')
     const dialog = q('sign-in-again-dialog')!
@@ -476,8 +531,31 @@ describe('Sign in again', () => {
     expect(dialog.textContent).not.toContain('Not ticked')
     // The answers do not change with the choice.
     await click('sign-in-again-same')
-    expect(q('sign-in-again-same-hint')?.textContent).toBe('If it is signed in a different way than before, the account waits until you confirm it in Accounts.')
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another key is taken as this account.')
     expect(q('sign-in-again-different-hint')?.textContent).toBe('This account stays as it is.')
+  })
+
+  it('the hint under "The same account as before" follows the account\'s method and sign-in: another account becomes a new account only where it is signed in now, and a key names no account', async () => {
+    const keySignedIn = account({ id: 'acc-key-in', providerId: 'codex', identityId: 'id-personal', providerLabel: 'alex@home.example', lastKnownAuthState: 'signed-in', authMethod: 'apiKey' })
+    render(snapshot({ accounts: [work, expired, signedOut, keyAccount, keySignedIn] }))
+    // Signed in: signed in again in a new folder, where another account becomes a new account, or is refused when it is already one here;
+    // an account set up before this version may have no account on record, so the hint points to the known issue.
+    await openFor('acc-work', null)
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account, or is refused when it is already one here (for an account set up before this version, see Known issues in the Feature Guide).')
+    await click('sign-in-again-cancel')
+    // Expired and signed out: signed in again in the account's own folder, where an account other than the one on record is held for the user to confirm.
+    for (const id of ['acc-exp', 'acc-out']) {
+      await openFor(id, null)
+      expect(q('sign-in-again-same-hint')?.textContent, id).toBe('A different kind of sign-in, or an account other than the one on record, waits for you to confirm it in Accounts; one that is already another account here cannot be confirmed.')
+      await click('sign-in-again-cancel')
+    }
+    // An API key, signed out: a key names no account, so another key is taken as this account.
+    await openFor('acc-key', null)
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another key is taken as this account.')
+    await click('sign-in-again-cancel')
+    // An API key, signed in: the same, whatever the sign-in state (the method comes first).
+    await openFor('acc-key-in', null)
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another key is taken as this account.')
   })
 
   it('"The same account as before" signs it in again with the explicit yes and takes the key here (aicc_planning#289, P3.3)', async () => {

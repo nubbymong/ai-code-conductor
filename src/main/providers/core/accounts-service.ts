@@ -31,7 +31,7 @@
 import {
   beginAccountSetup, abandonAccountSetup, commitAccountSetup, markSetupCredentialsWritten, markSetupDiscarding, createIdentity, updateIdentity,
   createGroup, renameGroup, deleteGroup, linkAccountIdentity, unlinkAccountIdentity, setAccountLifecycle, restoreArchivedAccount, setProviderDefault,
-  recordAuthCheck, recordAccountPlan, reconcileAccountSignIn, resolveIdentityConflict, setReviewerDefault, chooseReviewerAccount, chooseSessionAccount,
+  recordAuthCheck, readingHeldByAnotherAccount, recordAccountPlan, reconcileAccountSignIn, resolveIdentityConflict, setReviewerDefault, chooseReviewerAccount, chooseSessionAccount,
   recordProviderMigration, resolveLaunchBinding, findAccount, findRealm, findIdentity, isLegacyLinked,
   beginAccountReauth, rebindAccountRealm, releaseReauthAsSetup, settleSupersededRealm, decideReauth, unsettledSupersededRealms, reauthJournalOf,
   earlierManagedRealms,
@@ -244,11 +244,15 @@ function observedCredential(credential: AuthCredentialKind | undefined): Credent
 
 /** The subject and authority a provider's status reported, as given: the
  *  registry judges whether they are reliable (design 5.3). Neither when it
- *  reported none, which is every provider today. */
-function subjectOf(r: AuthOperationResult): { providerSubject?: string; providerAuthorityId?: string } {
+ *  reported none (Claude's today; Codex's for an API key sign-in, or one whose
+ *  ID token did not read). CODEXID (2.1.3-beta.37): and the label it
+ *  reported with them (Codex: the sign-in's email), which the registry
+ *  records only where it blocks nothing. */
+function subjectOf(r: AuthOperationResult): { providerSubject?: string; providerAuthorityId?: string; providerLabel?: string } {
   return {
     ...(typeof r.providerSubject === 'string' ? { providerSubject: r.providerSubject } : {}),
     ...(typeof r.providerAuthorityId === 'string' ? { providerAuthorityId: r.providerAuthorityId } : {}),
+    ...(typeof r.providerLabel === 'string' ? { providerLabel: r.providerLabel } : {}),
   }
 }
 
@@ -1379,7 +1383,11 @@ export class AccountsService {
       else if (!leased.added.ok || leased.added.existing) refusal = failure('busy')
       else {
         lease = leased.added.lease
+        // Who the account is, read first when nothing says so yet (CODEXID
+        // review round, F1): a reading that holds it refuses here.
+        const held = run.controller.signal.aborted ? null : await this.recordFirstSignInReading(ctx.store, p, a.id)
         if (run.controller.signal.aborted) result = { ok: false, code: 'cancelled' }
+        else if (held) refusal = held
         else if (findAccount(ctx.store.current() ?? ctx.doc, a.id)?.lastKnownAuthState === 'signed-in') {
           // Signed in now: staged, so a sign-in that fails or is someone
           // else never costs the account the one it has.
@@ -1442,6 +1450,44 @@ export class AccountsService {
       return { ok: true, state: 'signed-in' }
     }
     return this.fromAuth(result)
+  }
+
+  /** CODEXID review round, F1: an account signed in with no subject on
+   *  record (one an earlier build set up and nothing has checked since) has
+   *  its own sign-in read before a sign in again decides anything, and that
+   *  reading recorded exactly as a status check records it (recordAuthCheck:
+   *  a first reliable reading is adopted, never a mismatch). The decision
+   *  (decideReauth) then compares the new sign-in with who the account is,
+   *  not only with the user's answer. Only a reading that names someone is
+   *  recorded here: one that cannot run, or that names nobody (an API key, a
+   *  sign-in this app cannot read), changes nothing and the user's answer
+   *  decides, as before. A reading that is already another live account's
+   *  records nothing (round 3): it says only that this account's old sign-in
+   *  is a duplicate, and the sign-in the user is about to run decides: as the
+   *  right ChatGPT account it moves the account there, as the taken one it
+   *  is refused at the decision. A reading of another kind than the record's
+   *  holds the account and refuses the sign in again before any sign-in
+   *  runs: it reads Needs attention, exactly as after Check sign-in. The
+   *  account's realm is only checked. Run under the caller's sign-in lease. */
+  private async recordFirstSignInReading(store: AccountRegistryStore, p: ProviderPackage, accountId: string): Promise<AccountsFailure | null> {
+    const doc = store.current()
+    const a = doc ? findAccount(doc, accountId) : undefined
+    if (!a || !p.auth || a.lastKnownAuthState !== 'signed-in') return null
+    if (a.providerSubject !== undefined && a.providerAuthorityId !== undefined) return null
+    if (this.cliRefusal(p.id)) return null
+    await this.ensureDiscovered(p)
+    if (this.cliRefusal(p.id)) return null
+    const status = await p.auth.status({ authRealmId: a.authRealmId }).catch(() => null)
+    if (!status?.ok || status.state !== 'signed-in' || status.providerSubject === undefined || status.providerAuthorityId === undefined) return null
+    // Decided inside the one transition that would record it, so another
+    // account taking the reading meanwhile cannot slip between the two.
+    const recorded = await store.mutate((d, t) => (readingHeldByAnotherAccount(d, accountId, status)
+      ? { ok: true as const, doc: d }
+      : recordAuthCheck(d, accountId, this.checkInput(status), t)))
+    // Not saved: nothing is decided on a reading the record does not hold.
+    const bad = this.fromStore(recorded)
+    if (bad) return bad
+    return recorded.ok && findAccount(recorded.doc, accountId)?.operationalState === 'blocked' ? failure('sign-in-changed', undefined, { state: 'signed-in' }) : null
   }
 
   /** The staged half of signInAgain (design 9.2), run while the caller holds
@@ -1993,10 +2039,10 @@ export class AccountsService {
   }
 
   /** What a status reported, as the registry records and compares it: the
-  *  state, the kind of credential, and any subject and authority the
-  *  provider reported (the registry judges whether they are reliable; no
-  *  provider reports one today). */
-  private checkInput(status: AuthOperationResult & { state: KnownAuthState }): { state: KnownAuthState; observedCredential?: CredentialClass; providerSubject?: string; providerAuthorityId?: string } {
+  *  state, the kind of credential, and any subject, authority and label the
+  *  provider reported (the registry judges whether they are reliable; Codex
+  *  reports them for a ChatGPT sign-in, CODEXID). */
+  private checkInput(status: AuthOperationResult & { state: KnownAuthState }): { state: KnownAuthState; observedCredential?: CredentialClass; providerSubject?: string; providerAuthorityId?: string; providerLabel?: string } {
     const c = status.state === 'signed-in' ? observedCredential(status.credential) : undefined
     return { state: status.state, ...(c ? { observedCredential: c } : {}), ...subjectOf(status) }
   }
@@ -2838,8 +2884,10 @@ export class AccountsService {
   /** One account's allowance view (plan section 3): an account the page saw
    *  change. With `read` a closed account is read afresh (usage track MP8),
    *  never from a kept reading; `read` is in-process only: the IPC carries no
-   *  such key (aicc_planning#509: the page never reads), and main's own
-   *  background read is backgroundUsageRead. A provider that is off, not set
+   *  such key (aicc_planning#509), and main's own read of an idle account is
+   *  backgroundUsageRead (the background check's, and a Refresh's, which the
+   *  renderer asks for on one account that says No reading since reset and
+   *  main decides on: account-usage.ts readUsageOnAsk). A provider that is off, not set
    *  up, or whose setting cannot be read reads nothing at all (D5). An
    *  archived account is not served. */
   async readAccountUsage(input: { accountId: string }, opts: { read?: boolean; signal?: AbortSignal } = {}): Promise<AccountsResult<{ usage: ProviderAccountUsageView }>> {
@@ -2992,7 +3040,10 @@ export class AccountsService {
 
   // -------------------------------------------------------------------------
   // nubbymong/aicc_planning#509: the background check (account-usage.ts,
-  // usage-checker.ts) reads idle accounts; the page never starts a read.
+  // usage-checker.ts) reads idle accounts; the page starts one only through
+  // Refresh (account-usage.ts readUsageOnAsk), the same read of one account
+  // that says No reading since reset, outside the check's spacing, at most
+  // once a minute, never during its host's pause.
   // Its read is the MP8 read above, unchanged: a usage read only, one at a
   // time app-wide, under the account's own lease and its realm, the helper's
   // end waited for, every rule asked again right before the process starts.

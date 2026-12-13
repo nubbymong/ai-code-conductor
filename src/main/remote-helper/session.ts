@@ -115,7 +115,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'crypto'
 import type { IDisposable, IEvent, IPty } from 'node-pty'
 import { HolderConnection, HolderError } from '../session-helper/connection'
 import { HelperPty, LOST_EXIT_CODE, NothingStartedError, type HelperPtyDriver } from '../session-helper/helper-pty'
-import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
+import { CLIPBOARD_CAP, HOOK_KINDS_OFFERED_WITH, SUDO_TOKEN_RE, WAYLAND_CAP, WAYLAND_SET_ENV_RE, checkLaunch, holdReasonLine, readListing, readRecord, readWaylandAnswer, type HolderRecord, type LaunchSpec, type ScreenRows, type SudoAskFrame, type WaylandAnswer } from '../session-helper/protocol'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { noteLinkGivenUp } from '../helper-health'
 import { launchFolderProblem, remoteFolderProblem } from '../../shared/remote-names'
@@ -1117,10 +1117,12 @@ export interface PreLaunch {
 
 /** 2.1.3-beta.26 (planning #485): what a plain terminal through the helper is. */
 export interface PlainTerminal {
-  /** A session's partner terminal (its PTY id ends in `-partner`): it opens in
-   *  the session's folder there, as the usual path's typed `cd` line takes it
-   *  there. Otherwise a Terminal only tab: it opens in the home folder, as the
-   *  usual path opens it. */
+  /** A session's partner terminal (its PTY id ends in `-partner`), or else a
+   *  Terminal only tab. Each opens in the session's folder there, as the
+   *  usual path's typed `cd` line takes it there (2.1.3-beta.37: a Terminal
+   *  only tab opened in the home folder before), except a Terminal only tab
+   *  that enters a container, which plainTerminalLaunchOf starts in the home
+   *  folder, as on the usual path. */
   partner: boolean
   /** A Terminal only tab's post-connect command (D20), run first; none when
    *  it is only spaces. The route sends one only to a machine whose login
@@ -1139,6 +1141,14 @@ export interface PlainTerminal {
  * POST_CONNECT_ENV. Nothing of any provider: no CLI, no session files, no
  * status line, hooks or tools. Throws for a post-connect command on a login
  * shell outside the sh family (the route keeps such a tab on the usual path).
+ *
+ * 2.1.3-beta.37 (the remote Terminal-only folder report; the owner's parity
+ * rule): in the session's folder there (sessionFolderOn), a Terminal only
+ * tab's as a partner's, as a Terminal only tab on this computer opens in its
+ * own; its post-connect command runs there. A folder not on the machine
+ * opens the home folder (index.ts gives every plain terminal cwdFallback).
+ * The folder is the one it is given: index.ts plainTerminalLaunchOf gives
+ * none (the home folder) to a Terminal only tab that enters a container.
  */
 export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sudo?: SudoLaunch): LaunchSpec {
   const postCommand = plain.postCommand !== undefined && plain.postCommand.trim() !== '' ? plain.postCommand : undefined
@@ -1164,7 +1174,7 @@ export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTermin
   // Windows wrappers, which answer no sudo (route.ts `windowsSudo`).
   const sudoEnv = runsIn === 'sh' && sudo !== undefined ? sudoLaunchEnv(sudo) : {}
   const env: Record<string, string> = { ...own, ...terminalEnv, ...(postCommand !== undefined ? { [POST_CONNECT_ENV]: postCommand, ...sudoEnv } : {}), ...(runsIn === 'git-bash' ? { [GIT_BASH_WRAPPER_ENV]: GIT_BASH_PLAIN_WRAPPER } : {}) }
-  return { argv, cwd: plain.partner ? sessionFolderOn(m, remotePath) : m.home, env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
+  return { argv, cwd: sessionFolderOn(m, remotePath), env, cols, rows, ...(line !== undefined ? { line } : {}), ...windowsLaunchFields(m) }
 }
 
 class Emitter<T> {
@@ -1316,9 +1326,10 @@ export interface RemoteSessionOptions {
   programName?: string
   /** 2.1.3-beta.26 (planning #485, review fix round): the folder its launch
    *  is made in once more when the holder could not start it in `spec.cwd`
-   *  (`io`; a later launch may try again): a partner terminal's home folder
-   *  there, as the usual path's `cd` line that failed left it at home. The
-   *  tab is told in one line. Absent: a launch that fails is the tab's end. */
+   *  (`io`; a later launch may try again): a plain terminal's home folder
+   *  there (a partner's; from 2.1.3-beta.37 a Terminal only tab's too), as
+   *  the usual path's `cd` line that failed left it at home. The tab is told
+   *  in one line. Absent: a launch that fails is the tab's end. */
   cwdFallback?: string
   /** Where the tab's status line, hook events and tool streams go. Absent:
    *  its connections ask for none of them. */
@@ -1551,7 +1562,7 @@ export class RemoteDriver implements HelperPtyDriver {
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     const plan = o.plan
     if (plan && o.signals) {
-      this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, deps: o.signals, log: o.log })
+      this.signals = new RemoteSignals({ appPtyId: o.appPtyId, provider: plan.provider, via: plan.via, launch: plan.first, tools: plan.options.tools, machineId: o.machine.did, deps: o.signals, log: o.log })
     }
     this.untilEnded = o.kind === 'until-ended'
     // planning #489: a session kept until it is ended outlives every connection; an anchored one ends with its exec.
@@ -1706,6 +1717,9 @@ export class RemoteDriver implements HelperPtyDriver {
         this.imagePasteKey = undefined
         this.adopted = true
         this.untilEnded = true
+        // An attach: the tab's usage is filed under the account its launch
+        // was on (no host read was made at this start).
+        this.signals?.started('attach')
         return { record: kept, attach: true }
       }
     }
@@ -1721,6 +1735,9 @@ export class RemoteDriver implements HelperPtyDriver {
       this.adopted = true
       this.untilEnded = true
     }
+    // Launch or attach, now that the holder answered: which account the
+    // tab's usage is filed under (statusline-watcher.ts noteHelperStart).
+    this.signals?.started(held.attach ? 'attach' : 'launch')
     if (launch) {
       this.signals?.launched(launch)
       // 2.1.3-beta.21: the key this start read for the CLI's image paste.
@@ -2268,7 +2285,13 @@ export class RemoteDriver implements HelperPtyDriver {
         this.failWith(`a session the app could not end still runs for this tab on ${host}`)
       }
       // An anchored hold's exec that answered runs on (code null: planning #489).
-      if (r.code !== 0 && !r.open) this.failWith(`the session helper on ${host} could not start a holder (${exitText(r)}: ${r.stderr.trim().slice(0, 200)})`)
+      // Its reason is the helper's own line, never the job note a Windows
+      // machine's hold prints first (protocol.ts holdReasonLine, as the local
+      // start picks it), cut at 200 characters; with none, the exit alone.
+      if (r.code !== 0 && !r.open) {
+        const said = holdReasonLine(r.stderr)
+        this.failWith(`the session helper on ${host} could not start a holder (${exitText(r)}${said ? `: ${said.slice(0, 200)}` : ''})`)
+      }
       const line = afterHashLine(r.stdout, nonce).split(/\r?\n/).find((l) => l.startsWith('{'))
       let held: HolderRecord | null = null
       try { held = line ? readRecord(JSON.parse(line), hostHelperOs(this.o.machine)) : null } catch { held = null }
@@ -2428,8 +2451,8 @@ export class RemoteDriver implements HelperPtyDriver {
         }
         if (msg.t === 'term.launch') {
           // 2.1.3-beta.26 (planning #485, review fix round): a launch with a
-          // folder to fall back on (a partner terminal's) is made once more
-          // there, as the usual path's failed cd left the partner at home.
+          // folder to fall back on (a plain terminal's: cwdFallback) is made
+          // once more there, as the usual path's failed cd left it at home.
           // Only when the holder itself answered that it could not start the
           // program (heldLaunchFailed; planning #485 recheck C1): a link that
           // closed under the launch fails the same way at once, and its tab
@@ -2583,8 +2606,10 @@ export class RemoteDriver implements HelperPtyDriver {
     // planning #489: an anchored hold's exec closes last, once the holder
     // ended and its folder went (closed sooner, the machine's logind could
     // end the holder before it dropped its record).
+    // A kept session only let go of runs on, and a Restart attaches to it
+    // again: the app is told so (the account its launch was on stays kept).
     const whole = done.catch(() => { /* ended either way */ })
-      .then(() => { try { this.o.signals?.ended(this.o.appPtyId) } catch { /* the app's own */ } })
+      .then(() => { try { this.o.signals?.ended(this.o.appPtyId, this.keepsRunning() && !this.keptGone) } catch { /* the app's own */ } })
       .then(() => (this.filesSent && !this.keepsRunning() ? this.removeFolder(sid) : undefined))
       .finally(() => this.closeAnchor())
     endings.set(sid, whole)

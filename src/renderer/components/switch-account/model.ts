@@ -26,12 +26,13 @@ import type { HostMachineAccounts } from '../../../shared/host-accounts'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import type { ProviderId } from '../../../shared/providers'
 import { usageSignInProblem, type AccountUsage, type UsageSignInProblem } from '../../../shared/usage-types'
+import { relAgo } from '../../../shared/usage-labels'
 import { ACCOUNT_STATE_WORDS, type AccountMachineState } from '../../../shared/account-state-words'
 import { ragFor, type RagState } from '../usage-dots'
 import { cardRole, cardUsage } from '../accounts/cards'
 import { signedInHere, type LedgerItem } from '../accounts/ledger'
 import { stateOn } from '../accounts/machineRows'
-import { FIGURE_WAITING, INACTIVE_WORD, NOT_READ, shareTitle, USED_BY_ANOTHER_INSTALL } from '../accounts/words'
+import { FIGURE_WAITING, INACTIVE_WORD, NOT_READ, noReadingSinceResetTitle, shareTitle, USED_BY_ANOTHER_INSTALL } from '../accounts/words'
 
 /** A share's band: the app's one rule (ragFor); `none` with no share. */
 export type SwitchBand = RagState | 'none'
@@ -89,10 +90,16 @@ export function switchBand(used: number | null): SwitchBand {
   return used === null ? 'none' : ragFor(used)
 }
 
-/** The figure and the reset of an account, as its card shows them. */
+/** The figure and the reset of an account, as its card shows them. No
+ *  reading since reset (the shared rule: not known, never 0%) has no share:
+ *  a dash, the words and the age as its hover, and it sorts after every
+ *  account with one (switchOrder). */
 export function switchFigure(item: LedgerItem, now: number): Pick<SwitchRow, 'used' | 'approx' | 'band' | 'usedTitle' | 'hours' | 'hoursTitle'> {
   const usage = cardUsage(item, now, false)
   const f = usage.figure
+  if (f.kind === 'past') {
+    return { used: null, approx: false, band: 'none', usedTitle: noReadingSinceResetTitle(f.at === null ? '' : relAgo(f.at, now)), hours: null, hoursTitle: usage.reset?.title ?? '' }
+  }
   if (f.kind !== 'figure') {
     const word = f.kind === 'inactive' ? INACTIVE_WORD : f.kind === 'pending' ? FIGURE_WAITING : f.text
     return { used: null, approx: false, band: 'none', usedTitle: word, hours: null, hoursTitle: '' }

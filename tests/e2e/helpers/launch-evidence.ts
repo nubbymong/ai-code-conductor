@@ -213,6 +213,32 @@ export function scrubEvidence(text: string, scrub: EvidenceScrub): string {
   return inputCut ? `${out}...[cut]` : out
 }
 
+/** `text` of many lines, each line scrubbed on its own (scrubEvidence cuts one line at a time, so one long line cannot take the lines after
+ *  it); a line end is read as `\n`, empty lines are kept. */
+export function scrubText(text: string, scrub: EvidenceScrub): string {
+  return text.split(/\r?\n/).map((line) => scrubEvidence(line, scrub)).join('\n')
+}
+
+/** How deep scrubValue walks: no record kept here goes this far. */
+const SCRUB_VALUE_DEPTH = 24
+
+function scrubWalk(value: unknown, scrub: EvidenceScrub, depth: number): unknown {
+  if (typeof value === 'string') return scrubText(value, scrub)
+  if (value === null || typeof value !== 'object') return value
+  if (depth >= SCRUB_VALUE_DEPTH) return '[too deep]'
+  if (Array.isArray(value)) return value.map((v) => scrubWalk(v, scrub, depth + 1))
+  const out: Record<string, unknown> = {}
+  for (const [key, v] of Object.entries(value)) out[key] = scrubWalk(v, scrub, depth + 1)
+  return out
+}
+
+/** A copy of a record (plain objects, arrays, strings, numbers, booleans, null) with every string in it scrubbed (scrubText), at any depth up to
+ *  SCRUB_VALUE_DEPTH, below which a value is not kept ('[too deep]'); `value` itself is not changed. Only own enumerable keys are read, so a
+ *  non-enumerable `toJSON` that calls this on its own object is not called again. */
+export function scrubValue<T>(value: T, scrub: EvidenceScrub): T {
+  return scrubWalk(value, scrub, 0) as T
+}
+
 /** Main's console lines on the launch path, each with the time the test saw
  *  it (Date.now(), the clock of the stand-in's `at` and readings.snapButtonAt),
  *  scrubbed. */

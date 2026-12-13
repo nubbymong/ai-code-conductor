@@ -9,6 +9,7 @@ import { switchOrder } from '../../../src/renderer/components/switch-account/mod
 import { judgedWindow, hoursToReset } from '../../../src/renderer/components/accounts/UsageCell'
 import { usedNow } from '../../../src/renderer/utils/accountUsageGrid'
 import type { UsageBucket } from '../../../src/shared/usage-types'
+import { ACCT_A, ACCT_B, INCIDENT_NOW, accountABuckets, accountBBuckets } from '../fixtures/past-reset-reading'
 
 const c = (id: string, used: number | null, extra: Partial<SentinelPickCandidate> = {}, order = 0): SentinelPickCandidate =>
   ({ id, active: true, used, hours: used === null ? null : 50, order, ...extra })
@@ -86,5 +87,39 @@ describe('parity with Switch account', () => {
     }
     expect(judgedShare(null, now)).toEqual({ used: null, hours: null })
     expect(judgedShare([], now)).toEqual({ used: null, hours: null })
+  })
+
+  it('a week past its reset with a 5h window still ahead is judged by the week (not known), never by the 5h window', () => {
+    const now = Date.parse('2026-12-11T12:00:00Z')
+    const at = (h: number) => new Date(now + h * 3_600_000).toISOString()
+    const r: UsageBucket[] = [
+      { key: 'session:', label: '5h', group: 'session', percent: 7, resetsAt: at(3), severity: 'normal' },
+      { key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 100, resetsAt: at(-1), severity: 'normal' },
+    ]
+    expect(judgedWindow(r, now)?.label).toBe('Weekly')
+    expect(judgedShare(r, now)).toEqual({ used: null, hours: null })
+  })
+})
+
+// F2 (owner, 12 Dec 2026): the incident. Account B's held weekly was past its
+// reset (another account's window), so it read about 0% and Auto would have
+// picked it as the one with the most weekly room. Its real weekly was 96%.
+describe('a window past its reset is not known: it ranks after every known figure', () => {
+  it('Auto prefers the known 96% account over the one with no reading since its reset', () => {
+    const a = { id: ACCT_A, active: true, order: 1, ...judgedShare(accountABuckets(), INCIDENT_NOW) }
+    const b = { id: ACCT_B, active: true, order: 0, ...judgedShare(accountBBuckets(), INCIDENT_NOW) }
+    expect(b.used).toBeNull()
+    expect(a.used).toBe(96)
+    expect(sentinelAutoPick([b, a])).toBe(ACCT_A)
+    expect(sentinelAutoOrder([b, a])).toEqual([ACCT_A, ACCT_B])
+    // Unknown stays usable: with no account known, it is still picked.
+    expect(sentinelAccountUsable(b)).toBe(true)
+    expect(sentinelAutoPick([b])).toBe(ACCT_B)
+  })
+
+  it('the same for a registry account (the same rule, judged from the reading the accounts service holds)', () => {
+    const roomy = { id: 'acct-roomy', active: true, order: 0, ...judgedShare(accountBBuckets().slice(0, 2), INCIDENT_NOW) }
+    const known = { id: 'acct-known', active: true, order: 1, ...judgedShare(accountABuckets(), INCIDENT_NOW) }
+    expect(sentinelAutoPick([roomy, known])).toBe('acct-known')
   })
 })

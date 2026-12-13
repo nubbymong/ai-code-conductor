@@ -21,6 +21,7 @@ import * as nodeOs from 'node:os'
 import * as path from 'node:path'
 import type { AccountProfile } from '../../src/shared/account-types'
 import type { UsageBucket, CreditsInfo } from '../../src/shared/usage-types'
+import { B_OWN_WEEKLY_RESETS, FRAME_AT, foreignFrameBuckets } from './fixtures/past-reset-reading'
 
 const h = vi.hoisted(() => ({
   root: '',
@@ -37,6 +38,12 @@ const h = vi.hoisted(() => ({
   remote: new Map<string, string>(),
   usageStatus: 200,
   requests: 0,
+  /** The log's info lines. */
+  logs: [] as string[],
+  /** The accounts list as read strictly (undefined: the profiles; null: it did not read). */
+  strict: undefined as AccountProfile[] | null | undefined,
+  /** The usage answer the faked host gives (null: the default). */
+  body: null as string | null,
 }))
 
 vi.mock('../../src/main/account-profiles', () => ({
@@ -44,6 +51,7 @@ vi.mock('../../src/main/account-profiles', () => ({
   getProfileConfigDir: (id: string) => path.join(h.root, 'homes', id),
   profileClaudeConfigDir: (id: string) => path.join(h.root, 'homes', id, '.claude'),
   readProfileAccountEmail: () => null,
+  readProfilesStrict: () => (h.strict === undefined ? h.profiles : h.strict),
 }))
 vi.mock('os', async (importOriginal) => {
   const real = await importOriginal<typeof import('os')>()
@@ -66,11 +74,11 @@ vi.mock('../../src/main/usage/usage-snapshots', async (importOriginal) => {
     saveSnapshots: (m: Map<string, unknown>) => { const o = JSON.parse(JSON.stringify(Object.fromEntries(m))); h.saves.push(o); h.disk = o; return true },
   }
 })
-vi.mock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: () => {} }))
+vi.mock('../../src/main/debug-logger', () => ({ logWarn: () => {}, logInfo: (m: string) => { h.logs.push(m) } }))
 vi.mock('https', () => {
   const request = (_opts: unknown, cb: (res: unknown) => void) => {
     h.requests++
-    const body = JSON.stringify({ five_hour: { utilization: 3, resets_at: null } })
+    const body = h.body ?? JSON.stringify({ five_hour: { utilization: 3, resets_at: null } })
     const res = {
       statusCode: h.usageStatus,
       headers: {},
@@ -131,6 +139,9 @@ beforeEach(() => {
   h.remote.clear()
   h.usageStatus = 200
   h.requests = 0
+  h.logs.length = 0
+  h.strict = undefined
+  h.body = null
   setClaudeAccountDataAllowed(() => true)
   setLiveUsageTranscriptProfile((t) => /^\/profiles\/([^/]+)\//.exec(t)?.[1])
   setLiveUsageSessionReports(null)
@@ -306,5 +317,217 @@ describe('a helper tab that ends and starts again with the same id (#509 recheck
     expect(r).toMatchObject({ inSession: true, sessionReading: false })
     // The earlier reading is still the account's last reading, with its time.
     expect(percents(r.buckets)).toEqual(['session:=41'])
+  })
+})
+
+// F1.1 (owner, 12 Dec 2026): a helper tab's frame whose 5h or weekly window
+// cannot be the account's is refused whole. One account has one reset per
+// live window: when the frame and the account's held reading both carry a
+// window with its reset still ahead, and the two resets are more than 5
+// minutes apart, the frame is another account's (a tab's first frames after
+// its CLI signed in as another account), and nothing of it is filed.
+describe('a helper tab\'s frame that names another account\'s windows is refused whole (F1.1)', () => {
+  const at = (iso: string) => Date.parse(iso)
+  const win = (key: 'session:' | 'weekly_all:', percent: number, resetsAt: string): UsageBucket =>
+    key === 'session:' ? five(percent, { resetsAt }) : { ...week(percent), resetsAt }
+  const known = () => lastKnown().map((b) => `${b.key}=${b.percent}@${b.resetsAt}`)
+  const lastKnown = () => usage.lastKnownUsage().find((u) => u.profileId === P)?.buckets ?? []
+
+  it('the incident: the account held its own week (resetting 13 Dec); a frame with a week resetting 12 Dec is not filed, and the held reading stays', () => {
+    const heldAt = at('2026-12-08T07:49:28.445Z')
+    h.disk = { [P]: { buckets: [win('weekly_all:', 40, B_OWN_WEEKLY_RESETS), model(66)], fetchedAt: heldAt } }
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+    expect(known()).toEqual([`weekly_all:=40@${B_OWN_WEEKLY_RESETS}`, 'weekly:Fable=66@'])
+    expect(usage.lastKnownUsage().find((u) => u.profileId === P)?.fetchedAt).toBe(heldAt)
+  })
+
+  it('the 5h window alone disagreeing refuses the whole frame, its week too', () => {
+    h.disk = { [P]: { buckets: [win('session:', 10, '2026-12-08T12:00:00.000Z')], fetchedAt: FRAME_AT - HOUR } }
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+    expect(known()).toEqual(['session:=10@2026-12-08T12:00:00.000Z'])
+  })
+
+  it('a frame refused says so once in the log, with the tab id and counts only', () => {
+    h.disk = { [P]: { buckets: [win('weekly_all:', 40, B_OWN_WEEKLY_RESETS)], fetchedAt: FRAME_AT - HOUR } }
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT + 1000)
+    const said = h.logs.filter((m) => m.includes('tab-1'))
+    expect(said).toHaveLength(1)
+    expect(said[0]).not.toMatch(/@/)
+  })
+})
+
+// F1.1 guards: what is not a contradiction is filed as before.
+describe('a helper tab\'s frame is filed when nothing says it is another account\'s (F1.1 guards)', () => {
+  const at = (iso: string) => Date.parse(iso)
+  const win = (key: 'session:' | 'weekly_all:', percent: number, resetsAt: string): UsageBucket =>
+    key === 'session:' ? five(percent, { resetsAt }) : { ...week(percent), resetsAt }
+  const filed = () => usage.lastKnownUsage().find((u) => u.profileId === P)?.fetchedAt
+
+  const cases: Array<[string, UsageBucket[]]> = [
+    // The held week's reset has passed: a new week began, its reset is new.
+    ['the held window is past its reset', [win('weekly_all:', 90, '2026-12-08T06:00:00.000Z')]],
+    // A reading's reset carries a fraction of a second, or a minute or two.
+    ['the two resets are within 5 minutes', [win('weekly_all:', 90, '2026-12-12T06:04:00.000Z'), win('session:', 3, '2026-12-08T10:50:00.048574+00:00')]],
+    // A held window with no reset time says nothing.
+    ['the held window has no reset time', [{ ...week(90), resetsAt: '' }]],
+    // Only one of them carries the window.
+    ['no window both carry', [model(66)]],
+  ]
+  for (const [name, held] of cases) {
+    it(`${name}: filed`, () => {
+      h.disk = { [P]: { buckets: held, fetchedAt: FRAME_AT - HOUR } }
+      noteHelperTabSession('tab-1', P)
+      recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+      expect(filed()).toBe(FRAME_AT)
+    })
+  }
+
+  it('a frame whose own reset has passed is not compared: filed', () => {
+    h.disk = { [P]: { buckets: [win('session:', 10, '2026-12-08T12:00:00.000Z')], fetchedAt: FRAME_AT - HOUR } }
+    noteHelperTabSession('tab-1', P)
+    const late = at('2026-12-08T11:00:00.000Z')
+    recordHelperTabUsage('tab-1', P, [win('session:', 7, '2026-12-08T10:50:00.000Z')], late)
+    expect(filed()).toBe(late)
+  })
+
+  it('no held reading at all: filed', () => {
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+    expect(filed()).toBe(FRAME_AT)
+  })
+})
+
+// Owner, 12 Dec 2026: a tab that attached to a kept session with no launch
+// kept for it files a frame only when it agrees with the account's held
+// reading; the first that agrees files, and the tab's frames are filed as
+// any other's from then on.
+describe('an attach with no launch kept files only on agreement', () => {
+  const win = (key: 'session:' | 'weekly_all:', percent: number, resetsAt: string): UsageBucket =>
+    key === 'session:' ? five(percent, { resetsAt }) : { ...week(percent), resetsAt }
+  const filed = () => usage.lastKnownUsage().find((u) => u.profileId === P)?.fetchedAt
+  const HELD_RESET = '2026-12-12T06:00:00.000Z'
+  beforeEach(async () => { (await import('../../src/main/remote-helper/tab-launch-account'))._resetTabLaunchAccountsForTest() })
+
+  it('nothing held to compare: nothing filed', async () => {
+    const { setFilesOnAgreement } = await import('../../src/main/remote-helper/tab-launch-account')
+    noteHelperTabSession('tab-1', P)
+    setFilesOnAgreement('tab-1', true)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+    expect(filed()).toBeUndefined()
+  })
+
+  it('a frame with no window the held reading carries ahead: not filed; the first that agrees is, and the next frames are filed as any other\'s', async () => {
+    const { filesOnAgreement, setFilesOnAgreement } = await import('../../src/main/remote-helper/tab-launch-account')
+    h.disk = { [P]: { buckets: [win('weekly_all:', 90, HELD_RESET)], fetchedAt: FRAME_AT - HOUR } }
+    noteHelperTabSession('tab-1', P)
+    setFilesOnAgreement('tab-1', true)
+    // Only a 5h window: nothing both carry, so nothing agrees.
+    recordHelperTabUsage('tab-1', P, [win('session:', 7, '2026-12-08T10:50:00.000Z')], FRAME_AT)
+    expect(filed()).toBe(FRAME_AT - HOUR)
+    // The week, its reset within a minute of the held one: agrees, filed.
+    recordHelperTabUsage('tab-1', P, [win('weekly_all:', 91, '2026-12-12T06:00:30.000Z')], FRAME_AT + 1)
+    expect(filed()).toBe(FRAME_AT + 1)
+    expect(filesOnAgreement('tab-1')).toBe(false)
+    // From then on, as any other tab's.
+    recordHelperTabUsage('tab-1', P, [win('session:', 8, '2026-12-08T10:50:00.000Z')], FRAME_AT + 2)
+    expect(filed()).toBe(FRAME_AT + 2)
+  })
+
+  it('a tab not marked files as before', () => {
+    noteHelperTabSession('tab-1', P)
+    recordHelperTabUsage('tab-1', P, foreignFrameBuckets(), FRAME_AT)
+    expect(filed()).toBe(FRAME_AT)
+  })
+})
+
+// Owner, 12 Dec 2026: what earlier builds filed is repaired once per build.
+// At start the held readings (and histories) of removed accounts go; a
+// removed account's go with it; an account's first whole reading repairs its
+// weekly history before it is counted.
+describe('the repair of what earlier builds filed', () => {
+  const GONE = 'profile-gone01-a1b2c3'
+  const BUILD = '2.1.3-beta.37'
+  const snap = (percent: number) => ({ buckets: [five(percent)], fetchedAt: Date.now() - HOUR })
+  let historyFile = ''
+  async function history() {
+    const mod = await import('../../src/main/usage/usage-history')
+    historyFile = path.join(h.root, 'usage-history.json')
+    const store = new mod.UsageHistoryStore(() => historyFile)
+    mod._setUsageHistoryForTest(store)
+    return { mod, store }
+  }
+  afterEach(async () => {
+    usage.setUsageRepairBuild(null)
+    ;(await import('../../src/main/usage/usage-history'))._setUsageHistoryForTest(null)
+  })
+
+  it('at start, once per build: a removed account\'s held reading and history go; an account on the list keeps them', async () => {
+    await history()
+    const at = Date.now() - 2 * HOUR
+    fs.writeFileSync(historyFile, JSON.stringify({ version: 1, accounts: { [`profile:${GONE}`]: { days: [], weekly: [{ at, percent: 5 }] }, [`profile:${P}`]: { days: [], weekly: [{ at, percent: 6 }] }, 'registry:acct-b': { days: [], weekly: [{ at, percent: 7 }] } } }))
+    h.disk = { [P]: snap(11), [GONE]: snap(12) }
+    usage.setUsageRepairBuild(BUILD)
+    expect(usage.pruneRemovedAccountsUsage()).toBe(1)
+    expect(Object.keys(h.disk)).toEqual([P])
+    const kept = JSON.parse(fs.readFileSync(historyFile, 'utf8'))
+    expect(Object.keys(kept.accounts).sort()).toEqual([`profile:${P}`, 'registry:acct-b'])
+    expect(kept.orphansPrunedFor).toBe(BUILD)
+    // The same build again: nothing.
+    h.disk = { [P]: snap(11), [GONE]: snap(12) }
+    _resetSnapshotsForTest()
+    expect(usage.pruneRemovedAccountsUsage()).toBeNull()
+    expect(Object.keys(h.disk).sort()).toEqual([GONE, P].sort())
+    expect(h.logs.join('\n')).not.toMatch(/@/)
+  })
+
+  it('a list that did not read, or names no account, removes nothing; with no build set nothing runs', async () => {
+    await history()
+    h.disk = { [P]: snap(11), [GONE]: snap(12) }
+    usage.setUsageRepairBuild(BUILD)
+    h.strict = null
+    expect(usage.pruneRemovedAccountsUsage()).toBeNull()
+    h.strict = []
+    expect(usage.pruneRemovedAccountsUsage()).toBeNull()
+    h.strict = undefined
+    usage.setUsageRepairBuild(null)
+    expect(usage.pruneRemovedAccountsUsage()).toBeNull()
+    expect(Object.keys(h.disk).sort()).toEqual([GONE, P].sort())
+    expect(fs.existsSync(historyFile)).toBe(false)
+  })
+
+  it('a removed account\'s held reading and history go with it; another\'s stay', async () => {
+    await history()
+    const at = Date.now() - 2 * HOUR
+    fs.writeFileSync(historyFile, JSON.stringify({ version: 1, accounts: { [`profile:${GONE}`]: { days: [], weekly: [{ at, percent: 5 }] }, [`profile:${P}`]: { days: [], weekly: [{ at, percent: 6 }] } } }))
+    h.disk = { [P]: snap(11), [GONE]: snap(12) }
+    usage.forgetAccountUsage(GONE)
+    expect(Object.keys(h.disk)).toEqual([P])
+    expect(Object.keys(JSON.parse(fs.readFileSync(historyFile, 'utf8')).accounts)).toEqual([`profile:${P}`])
+  })
+
+  it('the first whole reading this build takes repairs the account\'s weekly history, before it is counted', async () => {
+    const { store } = await history()
+    const now = Date.now()
+    const reset = now + 3 * 86_400_000
+    const otherReset = now + 86_400_000
+    // As an earlier build filed it: the account's own 30, another account's
+    // 96 with its own reset, then the account's 32 (a false reset).
+    store.note([{ ref: { source: 'profile', id: P }, reading: { at: now - 3 * HOUR, percent: 30, resetsAt: reset } }])
+    store.note([{ ref: { source: 'profile', id: P }, reading: { at: now - 2 * HOUR, percent: 96, resetsAt: otherReset } }])
+    store.note([{ ref: { source: 'profile', id: P }, reading: { at: now - HOUR, percent: 32, resetsAt: reset } }])
+    writeCreds(now + HOUR)
+    h.body = JSON.stringify({ seven_day: { utilization: 35, resets_at: new Date(reset).toISOString() } })
+    usage.setUsageRepairBuild(BUILD)
+    const r = await fetchAccountUsage(P)
+    expect(r.status).toBe('ok')
+    const rec = JSON.parse(fs.readFileSync(historyFile, 'utf8')).accounts[`profile:${P}`]
+    expect(rec.weekly.map((p: { percent: number }) => p.percent)).toEqual([30, 32])
+    expect(rec.weekly.some((p: { reset?: boolean }) => p.reset)).toBe(false)
+    expect(rec.repairedFor).toBe(BUILD)
+    expect(h.logs.some((m) => m.includes('repaired'))).toBe(true)
   })
 })

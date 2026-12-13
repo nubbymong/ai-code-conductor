@@ -4,7 +4,7 @@ import './main-thread-timing-install'
 import { app, BrowserWindow, ipcMain, dialog, session, shell, powerMonitor } from 'electron'
 import { join } from 'path'
 import { homedir } from 'os'
-import { mkdirSync, readFileSync, realpathSync } from 'fs'
+import { appendFileSync, mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, SPLASH_MIN_MS, SPLASH_POST_READY_MS, splashShownAt } from './splash-window'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
@@ -35,12 +35,15 @@ import {
 
 import { startStatuslineWatcher, setTranscriptPathSink, setStatuslineUsageSink, healGlobalStatusline } from './statusline-watcher'
 import { recordLiveUsageForSession, setClaudeAccountDataAllowed, setClaudeSignInProblem, setClaudeSignInProblems, setLiveUsageTranscriptProfile, setLiveUsageSessionReports, setProviderUsageSource, startAccountUsageChecker, stopAccountUsageChecker } from './usage/account-usage'
+import { pruneRemovedAccountsUsage, setUsageCheckerTurnHook, setUsageRepairBuild } from './usage/account-usage'
+import { throwawayExpiryTurn, type ThrowawayExpiryDeps, type ThrowawayRegistryAccount } from './throwaway-expiry'
+import { localDay } from '../shared/account-types'
 import { readClaudeSignInProblem, readClaudeSignInProblems } from './account-auth-info'
 import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-settings'
 import { getProvider, providerMembers, tryGetProvider } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
-import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId } from './provider-accounts'
+import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired } from './provider-accounts'
 import { probeClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
 import { startClaudeProfileRead } from './login-env'
@@ -73,6 +76,8 @@ import { onPartitionRevoked } from './account-web/partition-revocation'
 import { removeWebSession } from './account-web/session-store'
 // WP2 PR 4, P4.6 (row 58): a Codex account's chatgpt.com web session.
 import { wireCodexWebArchive, wireCodexWebSession } from './account-web/codex-web-wiring'
+import { privateWindowCommandNow } from './account-web/private-window'
+import { setPrivateWindowSource } from './account-web/private-window-source'
 import { wireClaudeWebSession } from './account-web/claude-web-wiring'
 import { registerInsightsHandlers } from './ipc/insights-handlers'
 import { killInsightsPty } from './insights-runner'
@@ -82,7 +87,10 @@ import { registerConfigHandlers } from './ipc/config-handlers'
 import { registerAccountProfilesHandlers } from './ipc/account-profiles-handlers'
 import { registerAccountsHandlers } from './ipc/accounts-handlers'
 import { migrateProfilesToHomeLayout, cleanupSessionHomes, syncPrimaryCredentialsWithGlobal, repairSharedProjectJunctions, startOwnerOnlyCredentialFolders, hardenDirsAheadOfExit, getPrimaryProfileId, getProfilesRoot, getProfileConfigDir, isValidProfileId } from './account-profiles'
+import { updateProfilesStrict } from './account-profiles'
 import { initSessionAccounts, SESSION_ACCOUNTS_FILE } from './session-accounts'
+import { initConfigAccounts, seedConfigAccountsOnLoad, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from './config-accounts'
+import { initTabLaunchAccounts, TAB_LAUNCH_ACCOUNTS_FILE } from './remote-helper/tab-launch-account'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
 import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
@@ -121,8 +129,10 @@ import { startEffortTracker } from './effort-tracker'
 import { startCanvasMarkerQueue } from './canvas/canvas-marker-delivery'
 import { startAttentionSource } from './attention-source'
 import { startJankDetector } from './jank-detector'
-import { startFreezeWatchdog, stopFreezeWatchdog, takeStackCapture, watchdogState, isPrereleaseVersion } from './freeze-watchdog'
-import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks } from './window-watch'
+import { startFreezeWatchdog, stopFreezeWatchdog, takeStackCapture, watchdogState, isPrereleaseVersion, appendLine, flushSyncCounts, lastHang, noteWindowSpan, HEARTBEAT_FILE, hangStateForTest, stickDriveForTest, e2eHooksOn } from './freeze-watchdog'
+import { watchWindowResponsiveness, windowStateDuring, readRendererLongTasks, setWindowSpanListener } from './window-watch'
+import { holdMainThreadForTest, reportUserWaitFlag } from './main-thread-timing'
+import { instanceRecordPath } from './session-helper/install'
 import { startFreezeRecord, stopFreezeRecord, freezesToday, noteSystemSleep } from './freeze-record'
 import { readPoolWatch } from './poolwatch-read'
 import { HooksGateway } from './hooks/hooks-gateway'
@@ -138,7 +148,7 @@ import { cleanupStaleHookEntries, cleanupStaleMcpConfigs } from './hooks/boot-cl
 import { isSentinelEnabled } from '../shared/sentinel-enabled'
 import { resolveHooksPort } from './hooks/hooks-types'
 import { fetchModelPricing } from './tokenomics/tk-pricing'
-import { killAllAgents, stopBackgroundAgentRuns, reloadCloudAgentsFromConfig } from './cloud-agent-manager'
+import { killAllAgents, stopBackgroundAgentRuns } from './cloud-agent-manager'
 import { startServiceStatusPoller, stopServiceStatusPoller, registerServiceStatusHandlers, refreshServiceStatus } from './service-status'
 import { initUpdateWatcher, stopUpdateWatcher, getProjectRootPath, isPackagedApp } from './update-watcher'
 import { startUpdateServer, stopUpdateServer } from './update-server'
@@ -182,6 +192,11 @@ app.on('web-contents-created', (_event, contents) => watchIpcMessages(contents))
 // binder is read lazily per call — it may init after this module loads.
 // Composed from main's live sources in app-session-durability.ts (tested there).
 const sessionDurability = createAppSessionDurability()
+// 2.1.3-beta.37 (crash recovery, phase 2): what the session:load step answers
+// also seeds the config accounts record: each config that has no entry takes
+// the account its saved tab names, before the user can answer Don't open
+// (config-accounts.ts). The same state is answered; nothing more is read.
+sessionDurability.loadNewest = seedConfigAccountsOnLoad(sessionDurability.loadNewest)
 
 // Multi-instance (dev alongside prod): a dev build must NOT share prod's data
 // dir (CONFIG/sessions/transcripts/profiles). Point it at a dedicated dev root
@@ -260,6 +275,14 @@ const closeCoordinator = createCloseCoordinator({
 let _hooksSupervisor: ServiceSupervisor | null = null
 function setHooksSupervisor(s: ServiceSupervisor): void { _hooksSupervisor = s }
 function getHooksSupervisor(): ServiceSupervisor | null { return _hooksSupervisor }
+
+// The running build with its full prerelease suffix, baked at build time
+// (as github-update.ts reads it); app.getVersion() where it is not.
+declare const __APP_VERSION__: string
+function runningBuild(): string {
+  try { if (typeof __APP_VERSION__ === 'string' && __APP_VERSION__) return __APP_VERSION__ } catch { /* not defined here */ }
+  return app.getVersion()
+}
 
 // rc.14 review F3 (aicc_planning#47): everything in here registers a
 // PROCESS-GLOBAL ipcMain listener. On macOS the app outlives its last window
@@ -529,10 +552,12 @@ if (!gotTheLock) {
     // session an earlier build wrote to the default folder after the user
     // chose another is copied into the chosen one (only what it lacks). Then,
     // when first-run setup chooses the folder during this run, what start-up
-    // wrote to the default CONFIG is carried over, and the cloud agent list,
-    // read at start from the old folder, is read again from the new one.
+    // wrote to the default CONFIG is carried over. (The cloud agent list was
+    // read again from the new folder here, and its stuck runs swept, until
+    // cloud agents was retired in 2.1.3: the list is now left as it is, for
+    // 2.2 to take over.)
     recoverFirstRunConfig()
-    followResourcesDirectoryChanges(() => reloadCloudAgentsFromConfig())
+    followResourcesDirectoryChanges()
 
     // Refresh the help workspace at boot (#586), not only on Ask launch: the
     // installed helper skill's body POINTS at help/app-knowledge.md, so the
@@ -636,6 +661,22 @@ if (!gotTheLock) {
       file: () => join(getConfigDir(), SESSION_ACCOUNTS_FILE),
       primaryProfileId: () => getPrimaryProfileId(),
       profileProviderId: () => profileProviderId(),
+      log: (m) => logInfo(m),
+    })
+    // 2.1.3-beta.37 (crash recovery, phase 2): each saved config's record of
+    // the account it last ran on (config-accounts.ts), beside it and on the
+    // same terms. The file read and write are its defaults (session-accounts'
+    // own) until the drive worker is handed in here as `read` and `write`.
+    initConfigAccounts({
+      file: () => join(getConfigDir(), CONFIG_ACCOUNTS_FILE),
+      profileProviderId: () => profileProviderId(),
+      log: (m) => logInfo(m),
+    })
+    // The account each tab through the session helper was launched on
+    // (tab-launch-account.ts), so an attach to its kept session files its
+    // usage under that account. Nothing is read until something asks.
+    initTabLaunchAccounts({
+      file: () => join(getConfigDir(), TAB_LAUNCH_ACCOUNTS_FILE),
       log: (m) => logInfo(m),
     })
 
@@ -842,6 +883,14 @@ if (!gotTheLock) {
     // incomplete sign-in) its panes close, so nothing writes the session back;
     // after the wipe its record goes (account-web/codex-web-wiring.ts).
     wireCodexWebSession({ getWindow, isCodexPtySession, leases: getConsumerLeases })
+    // The sign-in guard: the browser sign-in of a Codex account on this
+    // computer may open in the default browser's private window, where the
+    // CLI is proven to take it (providers/codex/cli-env.ts). The lookup is
+    // main's (account-web/private-window.ts); a failed lookup is no window.
+    setPrivateWindowSource(async () => {
+      const cmd = await privateWindowCommandNow()
+      return cmd.ok ? { program: cmd.program, flag: cmd.flag } : null
+    })
     // #216: a crash or forced quit can leave a sign-in browser profile behind, and
     // each one holds a live claude.ai session. Sweep them at boot.
     try { sweepAbandonedProfiles(getDataDirectory()) } catch { /* best effort */ }
@@ -903,8 +952,11 @@ if (!gotTheLock) {
       },
       // P3.12 round 1 (V1): a config's own logging switch turned off stops
       // indexing its running session.
-      onConfigsSaved: () => {
+      onConfigsSaved: (configs) => {
         try { applyLoggingSwitches() } catch (err) { logError('[main] logging switches failed:', err) }
+        // 2.1.3-beta.37 (crash recovery, phase 2): a config no longer in the
+        // saved list lets its last account go (an empty list removes nothing).
+        try { forgetConfigsNotIn(configs) } catch (err) { logError('[main] config accounts record not updated:', err) }
       },
     })
     // 2.1.3-beta.30 (plan step L10.5, planning #530): the one Windows installer
@@ -977,7 +1029,9 @@ if (!gotTheLock) {
     registerExeHandlers()
     registerChannelHandlers()
     startRulesEngine()
-    registerCloudAgentHandlers(getWindow)
+    // Cloud agents is retired in 2.1.3 (replaced in 2.2): its channels answer
+    // with the retirement words and start nothing.
+    registerCloudAgentHandlers()
     registerLegacyVersionHandlers(getWindow)
     // WP2 PR 4, P4.4 (row 55): each account's own memories beside Claude's
     // store, and every memory channel answering only the app window.
@@ -1074,6 +1128,8 @@ if (!gotTheLock) {
       helper: () => sessionHelperServiceState(),
       // Today's freezes (2.1.3-beta.34): betas only (freeze-record.ts).
       freezes: () => freezesToday(),
+      // The last run's hang (2.1.3-beta.37): every build (freeze-watchdog.ts).
+      hang: () => lastHang(),
     })
     const pushDiagnostics = () => emitToWindow(IPC.SERVICE_HEALTH_UPDATE, serviceRegistry.snapshot())
     const ptyMonitor = new PtyIntegrityMonitor({ emit: pushDiagnostics })
@@ -1260,9 +1316,12 @@ if (!gotTheLock) {
       // delivered.
       write: (sessionId, line, canvasId) => submitMarker(sessionId, line, canvasId),
       // P4.1: a Codex marker the primitive did not deliver, a Claude marker
-      // dropped untyped (held past its bound, its run ended, or refused), or
-      // a marker the queue held when its session ended or restarted, is
-      // shown on the canvas, on the review it belongs to.
+      // dropped untyped (its run ended, or refused; never one held past its
+      // bound, 2.1.3-beta.37), or a marker the queue held when its session
+      // ended or restarted, is shown on the canvas, on the review it belongs
+      // to. A busy or question-on-screen answer to the first is not shown
+      // while its session lives, in a session that sends hook events: it is
+      // written again at the next Stop. In one that sends none it is shown.
       onUndelivered: (u) => {
         const w = getWindow()
         if (w && !w.isDestroyed()) w.webContents.send(IPC.CANVAS_AGENT_MARKER_UNDELIVERED, u)
@@ -1273,6 +1332,9 @@ if (!gotTheLock) {
       subscribe: (cb) => {
         onHookEvent((e) => { if (e.sessionId) cb(e.sessionId, e.event, { agentId: e.agentId, toolName: e.toolName }) })
       },
+      // 2.1.3-beta.37: a hook event of a run the app no longer holds does not
+      // make the tab's next run count as one whose turn events are heard.
+      live: (sessionId) => isSessionWritable(sessionId),
     })
     // P3.10 (row 47): Codex sessions' own hook events map to attention too;
     // aicc_planning#423 (B1d): so do those of a session holding a Codex
@@ -1287,9 +1349,47 @@ if (!gotTheLock) {
     // conversation it carried takes no copy at a later id).
     startLocalJournalCarries()
     startJankDetector()
-    // 2.1.3-beta.34 (freeze tracking): betas only, never in a test: a worker
-    // captures the main thread's stack once the loop has been held 2 s.
-    try { startFreezeWatchdog({ version: app.getVersion() }) } catch (err) { logWarn('[freeze] the stack watchdog did not start:', err) }
+    // 2.1.3-beta.34 (freeze tracking), 2.1.3-beta.37 (crash recovery phase 1):
+    // every build, never in a test (CCC_E2E_WATCHDOG=1 runs it in an e2e
+    // run): a worker writes the hang record while main is held, probes the
+    // drives of the folders below, keeps the heartbeat beside app-run.json
+    // and hands back the last run's (the next start's notice); on a beta it
+    // also captures the main thread's stack once the loop has been held 2 s.
+    try {
+      const heartbeatPath = (() => {
+        try { return instanceRecordPath(HEARTBEAT_FILE, { isPackaged: app.isPackaged, userData: () => app.getPath('userData') }) } catch { return null }
+      })()
+      const e2eHooks = e2eHooksOn(process.env, app.isPackaged)
+      // The error box's wrap (main-thread-timing-install.ts) took, or one line says it did not.
+      reportUserWaitFlag((m) => logInfo(m))
+      startFreezeWatchdog({
+        version: app.getVersion(),
+        logDir: getLogDir(),
+        heartbeatPath,
+        // Under the e2e gate alone, CCC_E2E_WATCH_ALSO names one more folder
+        // (the spec's idle reading with a second drive).
+        watched: [(() => { try { return getResourcesDirectory() } catch { return null } })(), homedir(), e2eHooks ? process.env.CCC_E2E_WATCH_ALSO ?? null : null],
+        onPrevious: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
+        log: (m) => logInfo(m),
+        testHooks: e2eHooks,
+        // The quit guard: a quit while an io worker is held in a call on a
+        // drive that does not answer would never end (measured in the built
+        // app), so at 'quit' the app ends its own process, after one line.
+        onQuit: (fn) => { app.once('quit', fn) },
+        quitLog: (m) => { try { appendFileSync(join(getLogDir(), 'app.log'), `[${new Date().toISOString()}] [INFO] ${m}\n`) } catch { /* the line never stops the end */ } },
+      })
+      setWindowSpanListener((sinceMs) => noteWindowSpan(sinceMs))
+      // Test-only, under the e2e gate alone (CCC_E2E_WATCHDOG=1, an e2e data
+      // folder, an app that is not packaged): the hang record's spec reaches
+      // these through Playwright's app.evaluate. No IPC channel, nothing the
+      // preload or a page can reach; without the gate they do not exist.
+      if (e2eHooks) {
+        const g = globalThis as Record<string, unknown>
+        g.__cccHoldMainForTest = (ms: number, file: string) => holdMainThreadForTest(ms, file)
+        g.__cccHangStateForTest = () => hangStateForTest()
+        g.__cccStickDriveForTest = (file: string) => stickDriveForTest(file)
+      }
+    } catch (err) { logWarn('[freeze] the watchdog did not start:', err) }
     // One JSON line per freeze in freezes.jsonl beside app.log; today's are
     // listed in Services and toasted (5 s or more) on betas only.
     try {
@@ -1302,8 +1402,13 @@ if (!gotTheLock) {
         windowState: windowStateDuring,
         readLongTasks: (fromMs, toMs) => readRendererLongTasks(mainWindow?.webContents, fromMs, toMs),
         readPoolWatch: (fromMs, toMs) => readPoolWatch(fromMs, toMs),
-        onRecord: () => { try { pushDiagnostics() } catch { /* the next push carries it */ } },
+        onRecord: () => {
+          try { pushDiagnostics() } catch { /* the next push carries it */ }
+          // The sync-call counts so far (betas): after each recorded stall.
+          try { flushSyncCounts() } catch { /* never stops the record */ }
+        },
         log: (m) => logInfo(m),
+        appendLine: (file, line) => appendLine(file, line),
       })
       // A sleep of the PC is no freeze: on Windows the clocks run on through
       // it, so a wake would look like one as long as the sleep.
@@ -1458,7 +1563,38 @@ if (!gotTheLock) {
       candidates: () => getAccountsService()?.backgroundUsageCandidates() ?? [],
       lastReadingAt: (id) => getAccountsService()?.backgroundUsageLastAt(id) ?? null,
       read: async (id, freshMs) => (await getAccountsService()?.backgroundUsageRead(id, freshMs)) ?? 'skipped',
+      // What a Refresh of a registry account judges and answers: the view the
+      // page is shown, nothing read (its read is `read` above, the check's
+      // own, which counts the reading into the usage history).
+      view: async (id) => {
+        const r = await getAccountsService()?.readAccountUsage({ accountId: id })
+        return r && r.ok ? r.usage : null
+      },
     })
+    // Owner, 12 Dec 2026: a throwaway account becomes inactive on its day:
+    // at start (an account already past it, once), then at a checker turn
+    // once this computer's day has changed. First, then the usage repair.
+    const throwawayDeps: ThrowawayExpiryDeps = {
+      today: () => localDay(Date.now()),
+      editProfiles: (edit) => updateProfilesStrict(edit),
+      registryAccounts: () => {
+        const snap = getAccountsService()?.snapshot()
+        return snap && snap.registry.mode === 'ready' ? (snap.accounts as readonly ThrowawayRegistryAccount[]) : null
+      },
+      setRegistryInactive: async (id) => {
+        const r = await getAccountsService()?.setLifecycle({ accountId: id, lifecycle: 'inactive' })
+        return !!r && r.ok === true
+      },
+      markRegistry: (id, day) => markRegistryThrowawayExpired(id, day),
+      log: (m) => logInfo(m),
+    }
+    setUsageCheckerTurnHook(() => { void throwawayExpiryTurn(throwawayDeps) })
+    void throwawayExpiryTurn(throwawayDeps)
+    // Owner, 12 Dec 2026: what earlier builds filed is repaired once per
+    // build. At start, the readings and histories of removed accounts go;
+    // each account's first whole reading repairs its weekly history.
+    setUsageRepairBuild(runningBuild())
+    pruneRemovedAccountsUsage()
     startAccountUsageChecker()
     startStatuslineWatcher(getWindow)
 

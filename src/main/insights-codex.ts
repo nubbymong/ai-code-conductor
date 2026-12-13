@@ -829,7 +829,7 @@ Output ONLY one JSON object, with no markdown fences and nothing before or after
 
 Rules:
 - 1 to 4 items in each of bigWins, friction, features and patterns; 0 to 4 in each summary list.
-- "features" suggests Codex's own features only (for example AGENTS.md, /plan, skills, /review, the permission presets, Cloud Agents in this app), never another assistant's.
+- "features" suggests Codex's own features only (for example AGENTS.md, /plan, skills, /review, the permission presets), never another assistant's.
 - "tasksCompletedRate": your judgement, from the replies and the follow-ups, of the share of tasks completed, between 0 and 1; null if the digest cannot tell.
 - "topGoals": what the sessions were for, grouped, with how many sessions had each goal; at most 6.
 - "summary": what changed since the previous run's figures when they are given (name the figure and both numbers), otherwise what stands out in these figures.

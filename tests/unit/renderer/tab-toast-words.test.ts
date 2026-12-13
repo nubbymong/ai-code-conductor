@@ -290,6 +290,13 @@ describe('the toast\'s own words keep the rule (review NIT, fix round 1: TOAST_W
     expect(decisionName('anything else')).toBe('Decision')
     const failed = { key: 'abc123:R12', line: review, reason: 'busy-timeout', ended: false }
     expect(decisionToastWords(failed)).toEqual({ text: 'Review 12 not delivered', hint: ['agent busy'], title: decisionNoticeText(failed), sendable: true })
+    // 2.1.3-beta.37 (recheck round 4): the composer door's wait in a session whose
+    // turn events are heard has its own reason, and a short label of its own.
+    for (const [reason, hint] of [['busy-turn-end', 'input box busy'], ['question-turn-end', 'question on screen']] as const) {
+      const waiting = { ...failed, reason }
+      expect(DECISION_HINTS[reason]).toBe(hint)
+      expect(decisionToastWords(waiting)).toEqual({ text: 'Review 12 not delivered', hint: [hint], title: decisionNoticeText(waiting), sendable: true })
+    }
     expect(decisionToastWords({ ...failed, reason: 'usual-ssh' })).toBeNull()
     expect(decisionToastWords({ ...failed, reason: 'a-word-not-known', ended: true })).toMatchObject({ hint: ['session ended'] })
     expect(decisionToastWords({ ...failed, reason: undefined, ended: true })).toMatchObject({ hint: ['session ended'] })

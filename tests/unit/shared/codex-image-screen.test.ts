@@ -46,6 +46,12 @@
 // C9: the count alone kept past the placeholder; any last row with a warning
 // sign left out (not C7's anchored count); the count alone left out under an
 // empty composer.
+//
+// CODEX177 (2.1.3-beta.37), the last block: the composer row's stale cells
+// (ScreenLine.staleCells: the cell after an emoji that xterm.js draws one
+// cell wide, which Codex never writes) are left out before the placeholder
+// is cut, so the cut row reads as Codex drew it. Red first: marked it.fails
+// in the commit before the fix (on 35ccde5b6 no reader knew the cells).
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -268,5 +274,17 @@ describe('on the screens C6\'s reading recorded from Codex 0.157.1', () => {
     expect(readCodexScreen(REC_CLEARED, null, { title: 'work' })).toEqual({ screen: 'ready', text: '' })
     expect(codexScreenPastPlaceholder(REC_CLEARED, '[Image #1]')).toBeNull()
     expect(codexScreenPastPlaceholder(REC_CLEARED, '[Image #1]', ['gpt-5.5'])).toBeNull()
+  })
+})
+
+describe('CODEX177: a stale cell after an emoji in the sentence after the placeholder', () => {
+  it('is left out before the placeholder is cut, so the sentence reads as typed', () => {
+    const party = String.fromCodePoint(0x1f389)
+    const drawn = `${P} [Image #1]  ${party}x see this`
+    const at = drawn.indexOf(party) + party.length
+    const screen = withComposer(drawn).map((l) => (l.text.startsWith(P) ? Object.assign(row(drawn), { staleCells: [[at, at + 1] as [number, number]] }) : l))
+    const past = codexScreenPastPlaceholder(screen, '[Image #1]')
+    expect(codexTextTyped(past, ` ${party} see this`)).toBe(true)
+    expect(codexTextTyped(past, ` ${party}x see this`)).toBe(false)
   })
 })

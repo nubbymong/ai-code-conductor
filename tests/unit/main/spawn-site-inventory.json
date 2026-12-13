@@ -55,6 +55,11 @@
    "how": "full-path",
    "reason": "claude auth status: on Windows Claude Code by the full path found in PATH's fully qualified folders (claudeAuthStatusCommand, authStatusStart; a .cmd through the system cmd.exe); elsewhere claude through the user's shell."
   },
+  "src/main/account-web/private-window.ts :: start(cmd.program": {
+   "count": 1,
+   "how": "full-path",
+   "reason": "The default browser's own program for a private window of a sign-in link: on Windows the absolute, drive-rooted path (never a share) Electron's default https handler names, and only for chrome.exe, msedge.exe, brave.exe or firefox.exe; on macOS the program inside the handler's .app bundle; on Linux a known install path that exists (browser-paths.ts getLinuxPrivateBrowserPaths) for the handler's desktop name. Arguments are the fixed switch and the https link as one whole argument, no shell, detached, nothing piped; with none of those, nothing is started and the normal browser opens the link."
+  },
   "src/main/account-web/sign-in.ts :: spawn(bin.path": {
    "count": 1,
    "how": "full-path",

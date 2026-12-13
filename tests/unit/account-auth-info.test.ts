@@ -21,7 +21,7 @@ vi.mock('../../src/main/account-profiles', () => ({
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logWarn: (m: string) => { h.warned.push(m) } }))
 
-import { readAllProfileAuthInfo, readProfileAuthInfo, signInProblemOf, readClaudeSignInProblem, readClaudeSignInProblems } from '../../src/main/account-auth-info'
+import { readAllProfileAuthInfo, readProfileAuthInfo, signInProblemOf, readClaudeSignInProblem, readClaudeSignInProblems, signedInAsOther } from '../../src/main/account-auth-info'
 
 function seed(
   id: string,
@@ -356,5 +356,21 @@ describe('signInProblemOf / readClaudeSignInProblem', () => {
     expect(answers[3]).toBeNull()
     expect(answers).toEqual(ids.map((id) => readClaudeSignInProblem(id)))
     expect(h.warned).toEqual([])
+  })
+})
+
+// The sign-in guard (owner, 12 Dec 2026): at the end of a sign-in on this
+// computer, the home's identity against the account it was meant for (its
+// label as it stood). No label (a new account) or no identity read: nothing
+// to compare.
+describe('signedInAsOther', () => {
+  it('another account than the label: true; the same one in any case: false', () => {
+    expect(signedInAsOther('a@corp.example', 'b@corp.example')).toBe(true)
+    expect(signedInAsOther('A@Corp.Example', 'a@corp.example')).toBe(false)
+  })
+  it('no label, or no identity read: never "other"', () => {
+    for (const [label, as] of [['', 'b@x.example'], [undefined, 'b@x.example'], ['  ', 'b@x.example'], ['a@x.example', null], ['a@x.example', ''], [null, null]] as const) {
+      expect(signedInAsOther(label as never, as as never), `${label} / ${as}`).toBe(false)
+    }
   })
 })

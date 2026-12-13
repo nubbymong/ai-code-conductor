@@ -346,10 +346,43 @@ is short, the sections scroll under the overlay's head.
   restarting the app.
 - **Freezes.** The app records each freeze, its main process held for 2 s or
   more or its window not answering, as one line in `freezes.jsonl` beside
-  `app.log` (**Open logs**, in the overlay's menu). On a beta, Advanced lists
-  today's under *Freezes today* (time, length, what was in flight), and a
-  freeze of 5 s or more shows **Froze** with its length on the tab you are in,
-  with **Copy report**. A stable build records freezes and shows nothing.
+  `app.log` (**Open logs**, in the overlay's menu). An error box waiting for
+  you is not a freeze. A watcher of its own writes a freeze down while it
+  lasts (2 s in, then every 30 s, with the file the app was reading or writing
+  and its drive) and checks every 5 s that each drive the app keeps its files
+  on answers, so a freeze the app never comes back from still leaves its
+  record. When the app was ended during one, the next start says **Not
+  responding** with how long and from when (for example *Not responding 9 min
+  from 01:54. F: did not answer.*) on the tab you are in, with **Copy
+  report**. On a beta, Advanced lists today's under *Freezes today* (time,
+  length, what was in flight), a freeze of 5 s or more shows **Froze** with
+  its length on the tab you are in, with **Copy report**, and
+  `freeze-counts.jsonl` counts each hour's file calls by file name and drive.
+  A stable build records freezes too, and shows only the next start's **Not
+  responding**.
+
+### The tray icon (Windows)
+
+While either of the session helper's settings is on, the helper shows an
+AI Code Conductor icon in the notification area (Windows may put it behind
+the arrow there at first). It stays when the app stops answering or closes,
+so you can still see what became of the Claude Code and Codex sessions the
+helper holds. **Grey**: just started. **Green**: the app is running
+(*AI Code Conductor: 5 sessions running*). **Amber**: the app is still open
+but has sent nothing to the sessions it had open for over a minute
+(*AI Code Conductor is not responding. 5 sessions still running*); with no
+session held it stays green. **Red**: the app has closed while sessions are
+held (*AI Code Conductor closed. 5 sessions end in 1 min, or when it opens*):
+they end just under two minutes after the app went, and opening the app ends
+them at once, as the icon and its menu say. After an app update the icon
+leaves that out: the new version keeps them for their tabs if it starts
+before they end.
+
+Click or right-click the icon for its menu: **Open AI Code Conductor** starts
+the app as the Start menu does, and **End all sessions** ends every held
+Claude Code and Codex session once you confirm **End 5 sessions** (Cancel is
+the default; Escape cancels). Plain terminals are neither counted nor ended
+there. The icon goes by itself once the app has closed with no session held.
 
 ### Notices, copying and pictures
 
@@ -401,6 +434,11 @@ is short, the sections scroll under the overlay's head.
   another group, right-click it and choose **Move to Group** or **Move to
   Section**. A session is drawn in its config's group, and a new session joins
   the bottom of its group.
+- Drag a group by its header, a group of one too, to move it, with everything
+  in it, above or below another group of its own list (the groups of one
+  section, or the groups in no section). With the focus on its header,
+  **Alt+Up** or **Alt+Down** (**Option** on a Mac) moves it one place. The tab
+  bar follows the sidebar's order.
 
 ### Canvas decisions
 
@@ -643,8 +681,8 @@ Claude and Codex.
 
 - At least one provider always stays on.
 - A provider cannot be turned off while anything of it is running: its
-  sessions, its cloud agents, a code review, a sign-in in progress, a Sentinel
-  check or analysis, or an Insights report. The row says so (for example
+  sessions, a code review, a sign-in in progress, a Sentinel check or
+  analysis, or an Insights report. The row says so (for example
   *"Codex is in use (2)."*); close those and switch it off again.
 - Once a provider is off, nothing of it starts anywhere. Its saved configs say
   why instead of launching (*"Codex is off. Turn it on in Settings, Accounts to
@@ -652,9 +690,8 @@ Claude and Codex.
   *"Not started. Codex is off. Turn it on in Settings, Accounts, then Restart
   this tab."* The tab and its conversation are kept: turn the provider back
   on, then Restart the tab.
-- With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on
-  Codex, and Cloud Agents runs Codex agents only. **Terminal only** configs still
-  run.
+- With Claude Code off, Insights runs for Codex accounts only and Ask Conductor runs
+  on Codex. **Terminal only** configs still run.
 
 ## Codex accounts
 
@@ -693,8 +730,12 @@ Claude and Codex.
 
 - CCC creates a sign-in folder for each one inside its resources folder
   (`codex-realms/`), and Codex signs in there, so sessions never mix
-  identities. CCC never reads the sign-in Codex keeps in that folder: it asks
-  Codex whether the account is signed in.
+  identities. CCC keeps and sends no token from the sign-in Codex keeps in
+  that folder: it asks Codex whether the account is signed in, and for a
+  ChatGPT sign-in opens that file, which holds its tokens too, only to decode
+  who its ID token names (the ChatGPT user, the ChatGPT account and the email
+  address), keeps those to tell whether a later sign-in is the same account,
+  and logs nothing from it.
 - Sign in with ChatGPT (opens your browser) or with an API key. The key goes
   to Codex, and CCC never stores it. Then name the account.
 - Each account has a line on the **Accounts** page; click it for its details.
@@ -739,8 +780,9 @@ Claude and Codex.
   and **Not now**. It signs nothing out. When a session on that sign-in
   next starts, its confirmation marks the account retiring, and its
   **More** menu has **Use another account**, which opens **Switch Account**
-  for that tab. A saved config keeps the account it names until you change
-  it. To keep a restored tab's conversation, choose **Start**, then use
+  for that tab. A saved config starts on the account it last ran on, so once
+  a session of it has moved off the sign-in, its next start stays off it
+  too. To keep a restored tab's conversation, choose **Start**, then use
   **Switch account** on the running session, which carries the
   conversation over. Do that before archiving the sign-in.
 - Because CCC did not create it, its details read **Confirm each launch** and
@@ -757,8 +799,8 @@ Claude and Codex.
 To start a Codex session, open **New saved config** (the sidebar's + New, then
 Config), choose the **Codex** card and an account. The default account is
 listed first, an account you confirm at each launch says so, and an account
-signed in a different way than before cannot be picked until you confirm it
-(see *Sign-in recovery* below).
+signed in a different way or as another account cannot be picked until you
+confirm it (see *Sign-in recovery* below).
 
 - **Model and effort.** The model list is the one your installed Codex offers
   in its own picker, read from it when the app finds it, so a model a new
@@ -812,8 +854,12 @@ signed in a different way than before cannot be picked until you confirm it
     moves there only once the new sign-in is verified, with its earlier
     conversations carried over (*Carrying your earlier conversations over...*;
     with a long history this can take a few minutes). A sign-in that fails or
-    is cancelled leaves the account with the sign-in it had. Once the account
-    has moved, its sign-in reads **Needs attention** and its details say
+    is cancelled leaves the account with the sign-in it had; so does one that
+    turns out to be another ChatGPT account, which is added as a new account
+    for you to name, or refused when it is already another account here (for
+    an account set up before this version, see *Known issues and workarounds*
+    in the Feature Guide). Once
+    the account has moved, its sign-in reads **Needs attention** and its details say
     **Old sign-in left**: the
     account works on its new sign-in and can still be picked for sessions, and
     the old one stays until CCC can remove it without signing out the new one;
@@ -824,12 +870,13 @@ signed in a different way than before cannot be picked until you confirm it
     files than CCC carries over is refused with nothing changed: to keep them,
     sign out first, then sign in again, which signs in within the account's own
     folder.
-- **Needs attention** (signed in a different way than before). A check notices
-  when an account is now signed in a different way than the one on record, for
-  example with an API key where it had a ChatGPT sign-in. Nothing launches or
-  reviews on the account until you press **Still my account**, which
-  checks it again and records the new sign-in; that is the only way to clear
-  it.
+- **Needs attention** (signed in a different way or as another account). A
+  check notices when an account is now signed in a different way than the one
+  on record, for example with an API key where it had a ChatGPT sign-in, or as
+  another ChatGPT account. Nothing launches or reviews on the account until
+  you press **Still my account**, which checks it again and records the new
+  sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the
+  way out is under *Known issues and workarounds* in the Feature Guide).
 - A signed-out *This computer's Codex* (only there if you chose **Use this
   sign-in** in 2.1.1-beta.2): run `codex login` in a terminal, then **Check
   sign-in**, or move to a Codex account you add, as described above.
@@ -860,7 +907,8 @@ Claude account can be to claude.ai:
 ### Installing or updating Codex
 
 CCC needs Codex 0.153.4 or newer. A version newer than CCC was tested with
-(0.172.0) still runs, with a note saying so. When the Providers card finds
+(0.177.1) runs with no notice; Sentinel's Codex row, when it is on, shows the
+version found against the newest tested. When the Providers card finds
 Codex missing or too old, its row shows the commands from OpenAI's own README,
 OpenAI's installer first, each with **Run it for me** and **Copy**:
 
@@ -1034,10 +1082,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   to run: it asks for administrator permission, can take a long time on a large
   user folder, and gives Codex's sandbox accounts read access to most of your
   user folder. A Codex session on another Windows machine runs on the non-admin
-  sandbox. Do not run CCC as administrator. A Codex cloud agent run takes its
-  sandbox by the same rule, and with the non-admin sandbox its commands can
-  fail, because PowerShell does not start there. The Feature Guide's known
-  issues say how to remove an administrator sandbox.
+  sandbox. Do not run CCC as administrator. The Feature Guide's known issues
+  say how to remove an administrator sandbox.
 - **On the Auto preset, Codex refuses the app's own tools** other than the canvas
   snapshot and review: the Agent Canvas render and its other tools, Vision, the
   push to the in-app browser, the host screenshot fetch and the Claude review.
@@ -1159,10 +1205,12 @@ Tokenomics shows Claude Code and Codex apart once both have usage:
 
 The README covers these in depth: **Tokenomics** (cost/usage analytics),
 **Memory** page, **Sentinel**, **Conductor MCP** (incl. vision capture),
-**Cloud Agents**, **Codex** provider, **GitHub** PR context, **Combined Mode /
-Draw**, **Snap / Vision**, and **Dynamic workflows**. See the README, in
-particular *And the rest of the surface*; Codex accounts and code review are
-covered above.
+**Codex** provider, **GitHub** PR context, **Combined Mode / Draw**, **Snap /
+Vision**, and **Dynamic workflows**. See the README, in particular *And the
+rest of the surface*; Codex accounts and code review are covered above.
+
+**Cloud Agents** is being replaced in 2.2 with new features: in this version
+no agent starts, and the agents you saved are kept.
 
 ## Best practices
 
@@ -1202,7 +1250,7 @@ These two are fixed: Settings does not change them.
 | Action | Shortcut |
 |---|---|
 | Jump to session 1–9 | `Ctrl+1`…`Ctrl+9` |
-| Move the focused session card or saved config up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |
+| Move the focused session card or saved config, or the group whose header has the focus, up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |
 
 ## Removing the app
 

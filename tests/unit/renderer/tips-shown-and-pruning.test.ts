@@ -92,6 +92,11 @@ describe('pruning usage rows for features that no longer exist', () => {
     expect(saved.map(([k]) => k)).toContain('usageTracking')
   })
 
+  it('opening the retired Cloud Agents page records nothing', () => {
+    expect(Object.keys(VIEW_FEATURE_IDS)).not.toContain('cloud-agents')
+    expect(knownFeatureIds().has('agents.cloud-agent-dispatch')).toBe(false)
+  })
+
   it('keeps every id this build can still write', () => {
     const features: Record<string, { firstSeenAt: number; lastUsedAt: number; count: number }> = {}
     for (const id of knownFeatureIds()) features[id] = { firstSeenAt: 1, lastUsedAt: 1, count: 1 }
@@ -118,8 +123,11 @@ describe('pruning usage rows for features that no longer exist', () => {
     const features: Record<string, { firstSeenAt: number; lastUsedAt: number; count: number }> = {}
     for (const id of real) features[id] = { firstSeenAt: 1, lastUsedAt: 1, count: 1 }
     const out = pruneRetiredFeatures({ ...EMPTY, features })
-    expect(Object.keys(out.features)).toHaveLength(13)
+    // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2). Opening its page
+    // is no longer recorded and no tip names it, so its row goes too.
+    expect(Object.keys(out.features)).toHaveLength(12)
     expect(out.features['hooks.gateway-seen']).toBeUndefined()
+    expect(out.features['agents.cloud-agent-dispatch']).toBeUndefined()
     expect(out.features['advanced.log-viewer']).toBeDefined()
   })
 })

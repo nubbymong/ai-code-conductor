@@ -30,13 +30,19 @@
 // paste, and (plan D24) the rest, shown whole, is sent without it and the
 // answer counts it (`leftOut`; red on 2da16e413, which left it unsent); and
 // 0.157.1's trust prompt ("Trust this folder?") reads as a prompt on screen.
+// CODEX177 (2.1.3-beta.37), the second last block: Codex 0.177.1's composer
+// between two rules (`borders`), as the F6 check's CI run drew it on Linux and
+// macOS, and (`narrowEmoji`) the cell after an emoji as xterm.js's default
+// widths leave it there. The last block (CODEX177 round 3): Codex 0.174.0 and
+// later's paste burst (`pasteBurst`), where an Enter that comes too soon after
+// a text's last key is a line break, and the door's answer after its Enter.
 import { describe, it, expect } from 'vitest'
 import {
   submitToCodexComposer, submitIngestionWindowMs, submitTextRefusal, estimateComposerRows, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY,
   SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, PASTE_START, PASTE_END, needsBracketedPaste, pasteBody,
   type ComposerSubmitDeps,
 } from '../../../src/main/providers/codex/composer-submit'
-import { codexComposerDraft, type ScreenLine } from '../../../src/shared/codex-screen'
+import { codexComposerDraft, codexPickerShown, type ScreenLine } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -46,6 +52,7 @@ const CTRL_C = String.fromCharCode(3)
 const plain = (text: string): ScreenLine => ({ text, typed: text })
 const MARKER = `Review #3 ${EM} 5 notes ${DOT} canvas_review R3`
 const WORDS = 'alpha beta gamma delta epsilon zeta theta kappa lambda canvas review notes 42 probe '
+const EMOJI_RE = new RegExp('\\p{Emoji_Presentation}', 'u')
 const ascii = (n: number): string => WORDS.repeat(Math.ceil(n / WORDS.length) + 1).slice(0, n).replace(/ $/, 'x')
 
 /** `offer`: Codex 0.157.1's offer of a newer model, as the remote paste check's CI run drew it (2.1.3-beta.25). */
@@ -89,7 +96,53 @@ interface SimOptions {
   /** With busyFromWrite: the turn ends as the first take-back key arrives, so
    *  the composer reads ready once it is empty (fix round 2). */
   busyEndsAtCtrlU?: boolean
+  /** CODEX177: the composer between two rules, as Codex 0.177.1 draws it
+   *  where the terminal does not say its background colour. */
+  borders?: boolean
+  /** CODEX177: the composer's rows as readXtermScreen reads them where
+   *  xterm.js draws an emoji one cell wide: the cell after each emoji, which
+   *  Codex never writes, keeps a rule cell of an earlier frame (the fix run's
+   *  case d), marked as such (`staleCells`). */
+  narrowEmoji?: boolean
+  /** CODEX177 round 3: Codex 0.174.0 and later's paste burst
+   *  (codex-rs/tui/src/bottom_pane/paste_burst.rs at rust-v0.177.1). A write
+   *  that reaches Codex as keys, not as one paste event, is drawn only once
+   *  no key came for `idleMs` (PASTE_BURST_ACTIVE_IDLE_TIMEOUT: 60 ms on
+   *  Windows, 8 elsewhere; flush_if_due compares with `>`, so the draw is
+   *  1 ms past it). An Enter no later than 120 ms after its last key
+   *  (PASTE_ENTER_SUPPRESS_WINDOW; in_burst_window is `now <= until`) is a
+   *  line break in the burst, which starts the window again
+   *  (append_recent_paste_separator); since openai/codex PR 63785 (0.174.0)
+   *  that window outlives the draw. A take-back key ends the burst, its keys
+   *  drawn first (flush_before_modified_input). `keys`: which writes come as
+   *  keys: 'plain' (a write with no paste marks, on every system) or 'all'
+   *  (a bracketed paste too: Windows' console key records, where the
+   *  terminal reports no Win32 input mode and framed paste is not set up).
+   *  `lastKeyMs`: how long after the write Codex takes in its last key (a
+   *  long text read in several chunks); 0 by default. */
+  pasteBurst?: { idleMs: number; keys: 'plain' | 'all'; lastKeyMs?: number }
+  /** CODEX177 round 3: every Enter is a line break, however late (the F6
+   *  run's Windows case d: the whole text still in the composer after it). */
+  enterBreaksLine?: boolean
+  /** CODEX177 round 3: a prompt comes up as Enter is pressed, and stays. */
+  promptOnEnter?: Prompt
+  /** CODEX177 round 4: Enter on a text opens a picker of Codex's own that
+   *  replaces the composer and its footer (a bare `/model`: "Select Model and
+   *  Effort", as helper/fixtures/screens/codex172-windows-system-ready.json
+   *  records it, event o:3324), and it stays. */
+  pickerOnEnter?: boolean
 }
+
+/** Codex 0.172.0's model picker rows as that recording draws them (the list
+ *  shortened to three models; its hint row is the picker's own footer). */
+const PICKER_ROWS: ScreenLine[] = [
+  plain('  Select Model and Effort'),
+  plain(`${P} 1. GPT-6.2-Sol    Fast, go-to model for coding and everyday work.`),
+  plain('  2. GPT-6.2-Astra  Our most capable model for complex coding and professional work.'),
+  plain('  3. GPT-6.1 Terra  Efficient model that excels at visual understanding and computer use.'),
+  plain(String.fromCharCode(0x2193)),
+  plain(`  enter select ${DOT} esc back`),
+]
 
 /** A simulated Codex composer, with the rule's deps over it. */
 function sim(opts: SimOptions = {}) {
@@ -114,6 +167,14 @@ function sim(opts: SimOptions = {}) {
   const promptNow = (): Prompt => (opts.prompt && t >= opts.prompt.from && t < opts.prompt.to ? opts.prompt.kind : null)
   let firstWriteAt: number | null = null
   let ctrlUSeen = false
+  // CODEX177 round 3 (pasteBurst): the end of the Enter window, while one is open.
+  let burstUntil: number | null = null
+  let picker = false
+  const burstKey = (at: number, text: string): void => {
+    const idle = opts.pasteBurst?.idleMs ?? 0
+    pending = pending && burstUntil !== null && at <= burstUntil ? { text: pending.text + text, drawAt: at + idle + 1 } : { text, drawAt: at + idle + 1 }
+    burstUntil = at + 120
+  }
   const busy = (): boolean => (opts.busyUntil ?? 0) > t || (!!opts.busyFromWrite && firstWriteAt !== null && t >= firstWriteAt && !(opts.busyEndsAtCtrlU && ctrlUSeen))
 
   const composerRows = (): ScreenLine[] => {
@@ -136,9 +197,21 @@ function sim(opts: SimOptions = {}) {
     return shown
   }
 
+  const narrowed = (row: ScreenLine): ScreenLine => {
+    if (!opts.narrowEmoji) return row
+    let text = ''
+    const staleCells: Array<[number, number]> = []
+    for (const ch of row.text) {
+      text += ch
+      if (EMOJI_RE.test(ch)) { staleCells.push([text.length, text.length + 1]); text += String.fromCharCode(0x2500) }
+    }
+    return staleCells.length === 0 ? row : Object.assign(plain(text), { staleCells })
+  }
+
   const readScreen = (): ScreenLine[] => {
     settle()
     if (quit) return [plain('PS C:\\dev\\demo>')]
+    if (picker) return PICKER_ROWS
     const head = [plain('  Tip: New Build faster with Codex.')]
     const footer = plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)
     const kind = promptNow()
@@ -148,7 +221,8 @@ function sim(opts: SimOptions = {}) {
     // As the F6 check's CI run on macOS drew 0.157.1's (2.1.3-beta.31).
     if (kind === 'trust157') return [plain('  Folder access'), plain('  /private/var/folders/demo/work'), plain('  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings'), plain('  can run code automatically, even without a model request. Continue only if you trust these files. Your trust'), plain('  decision will be saved.'), plain(`${P} 1. Trust and continue`), plain('  2. Quit'), plain(`  enter continue ${DOT} esc quit`)]
     if (kind === 'offer') return [...head, plain('  Meet GPT-6 Sol'), plain(''), plain('  Our latest Sol is more intelligent and more efficient so your usage limits go further.'), plain(''), plain(`${P} 1. Try new model`), plain('  2. Use existing model'), plain(''), plain(`  enter/esc confirm ${DOT} ctrl+c quit`)]
-    return [...head, ...(busy() ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), ...composerRows(), footer]
+    const rule = opts.borders ? [plain(String.fromCharCode(0x2500).repeat(cols))] : []
+    return [...head, ...(busy() ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), ...rule, ...composerRows().map(narrowed), ...rule, footer]
   }
 
   const deps: ComposerSubmitDeps = {
@@ -158,10 +232,22 @@ function sim(opts: SimOptions = {}) {
       writes.push({ at: t, data })
       settle()
       if (data === ENTER) {
+        if (opts.promptOnEnter) opts.prompt = { kind: opts.promptOnEnter, from: t, to: Number.POSITIVE_INFINITY }
+        if (opts.enterBreaksLine || (opts.pasteBurst && burstUntil !== null && t <= burstUntil)) {
+          // A line break in the burst, drawn with its next flush.
+          burstKey(t, '\n')
+          return
+        }
         if (pending || composer === '') return // swallowed: nothing drawn yet
         submitted.push(composer)
         composer = ''
+        if (opts.pickerOnEnter) picker = true
         return
+      }
+      if ((opts.pasteBurst || opts.enterBreaksLine) && (data === TAKE_BACK_KEY || data === TAKE_BACK_JOIN_KEY)) {
+        // A key that is no character ends the burst: its keys are drawn first.
+        if (pending) { composer += pending.text; pending = null }
+        burstUntil = null
       }
       if (data === TAKE_BACK_KEY) {
         // F6: the line the cursor (at the end) is on, to its start; a folded
@@ -184,7 +270,12 @@ function sim(opts: SimOptions = {}) {
           : data.slice(PASTE_START.length, -PASTE_END.length)
         if (opts.pasteDropsAstral) text = [...text].filter((ch) => (ch.codePointAt(0) ?? 0) <= 0xffff).join('')
       }
-      pending = { text, drawAt: t + (opts.drawMs ?? ((n) => 250 + n * 0.3))([...text].length) }
+      if (opts.pasteBurst && (opts.pasteBurst.keys === 'all' || !data.startsWith(PASTE_START))) burstKey(t + (opts.pasteBurst.lastKeyMs ?? 0), text)
+      else {
+        // An explicit paste ends any burst (clear_after_explicit_paste).
+        burstUntil = null
+        pending = { text, drawAt: t + (opts.drawMs ?? ((n) => 250 + n * 0.3))([...text].length) }
+      }
       if (opts.promptOnWrite) opts.prompt = { kind: opts.promptOnWrite, from: t, to: t + (opts.promptOnWriteMs ?? Number.POSITIVE_INFINITY) }
     },
     live: () => alive && !quit,
@@ -336,6 +427,9 @@ describe('never into a prompt', () => {
     const s = sim({ prompt: { kind, from: 0, to: 60_000 } })
     const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 5_000 })
     expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    // 2.1.3-beta.37 (recheck round 5): a question that was up for the whole
+    // wait, before anything was written, carries no `typed` flag.
+    expect(r).toStrictEqual({ delivered: false, reason: 'prompt-on-screen' })
     expect(s.writes).toEqual([])
   })
 
@@ -353,14 +447,16 @@ describe('never into a prompt', () => {
     // It is up only for a moment: the re-read catches it; a later poll would not.
     const s = sim({ promptOnWrite: 'approval', promptOnWriteMs: 50 })
     const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })
-    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    // 2.1.3-beta.37 (recheck round 5): the line was written before the prompt
+    // came up, so it may still be in the input box: the answer says `typed`.
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
     expect(s.writes.map((w) => w.data)).toEqual([MARKER])
   })
 
   it('a prompt that comes up before the text is confirmed: no further key', async () => {
     const s = sim({ drawMs: () => 2_000, prompt: { kind: 'approval', from: 1_000, to: 60_000 } })
     const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })
-    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
     expect(s.writes.map((w) => w.data)).toEqual([MARKER])
   })
 })
@@ -456,7 +552,7 @@ describe('every read waits for the screen to draw what the session has sent (ADR
     let arrived = false
     const s = lagging({ onSleep: () => { if (!arrived) { arrived = true; s.receive(TRUST_SCREEN) } } })
     const r = await submitToCodexComposer('1 how do I add an account?', s.deps, { readyWaitMs: 2_000 })
-    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(r).toStrictEqual({ delivered: false, reason: 'prompt-on-screen' })
     expect(s.writes).toEqual([])
     expect(s.staleReads).toBe(0)
   })
@@ -464,7 +560,7 @@ describe('every read waits for the screen to draw what the session has sent (ADR
   it('[host] a prompt that arrived as the text was typed is read by the read after the write: no further key', async () => {
     const s = lagging({ onWrite: (data) => { if (data !== '\r') s.receive(TRUST_SCREEN) } })
     const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 2_000 })
-    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
     expect(s.writes).toEqual([MARKER])
     expect(s.logs).toContain('a prompt came up as the text was typed; no further key sent')
     expect(s.staleReads).toBe(0)
@@ -513,6 +609,91 @@ describe('the take-back key needs a reading of the screen (ADR-009 round 2)', ()
     expect(s.writes).toEqual(['1 how do I add an account'])
     expect(s.writes).not.toContain(TAKE_BACK_KEY)
     expect(s.logs).toContain('the text was not confirmed and the screen cannot be read; nothing taken back')
+  })
+
+  // 2.1.3-beta.37 (recheck round 5): the text was written and never confirmed,
+  // and a prompt comes up on the read that decides the take-back. Nothing is
+  // taken back, so the line may still be in the input box: the answer says
+  // `typed`, as the two post-write answers above do. Mutant: drop the flag at
+  // this return: this goes red.
+  it('[host] a prompt up at the take-back read, after the text was written and never confirmed: nothing taken back, answered prompt-on-screen with typed', async () => {
+    let t = 0
+    let wroteAt = -1
+    let readsAfterWindow = 0
+    const writes: string[] = []
+    const logs: string[] = []
+    const deps: ComposerSubmitDeps = {
+      // Ready and empty (the text never drawn) until the confirm window has
+      // run out; then the first read is still ready, the next is the prompt.
+      readScreen: () => {
+        if (wroteAt >= 0 && t >= wroteAt + SUBMIT_EXACT_CONFIRM_MS) readsAfterWindow++
+        return readsAfterWindow >= 2 ? TRUST_SCREEN : READY_SCREEN
+      },
+      settle: async () => true,
+      size: () => ({ cols: 120, rows: 40 }),
+      write: (data) => { writes.push(data); if (wroteAt < 0) wroteAt = t },
+      live: () => true,
+      now: () => t,
+      sleep: async (ms) => { t += Math.max(0, ms) },
+      log: (msg) => { logs.push(msg) },
+    }
+    const r = await submitToCodexComposer('1 how do I add an account', deps, { readyWaitMs: 5_000 })
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(writes).toEqual(['1 how do I add an account'])
+    expect(logs).toContain('the text was not confirmed and a prompt is up; nothing taken back')
+  })
+
+  // The merge into beta.37 (merge check NIT): a prompt that comes up while
+  // the take-back key is sent may take that key, and the text stays in the
+  // input box. Unless the composer was read empty first, the answer says
+  // `typed` as well, as a5b01dc55's answers after the write do. Red first:
+  // answered { delivered: false, reason: 'not-drawn' } before.
+  const takeBackMeetsPrompt = (emptyFirst: boolean) => {
+    // Codex takes the Enter as a line break, so the text is taken back: a
+    // round for that line break, then one for the text's own line.
+    const s = sim({ enterBreaksLine: true })
+    let started = false
+    let shownEmpty = false
+    const keys: string[] = []
+    const deps: ComposerSubmitDeps = {
+      ...s.deps,
+      write: (data) => {
+        keys.push(data)
+        if (data === TAKE_BACK_KEY) started = true
+        // Not emptyFirst: the prompt takes the key, and the text stays.
+        if (data !== TAKE_BACK_KEY || emptyFirst) s.deps.write(data)
+      },
+      readScreen: () => {
+        if (!started) return s.deps.readScreen()
+        if (!emptyFirst) return TRUST_SCREEN
+        if (s.composer !== '') return s.deps.readScreen()
+        if (shownEmpty) return TRUST_SCREEN
+        shownEmpty = true
+        // Read empty while a turn's row shows (busy, so not yet ready).
+        const rows = s.deps.readScreen()
+        return [rows[0], plain('\u2022 Working (2s \u2022 esc to interrupt)'), ...rows.slice(1)]
+      },
+    }
+    return { s, deps, keys }
+  }
+
+  it('a prompt that comes up as the text is taken back, the composer never read empty: not drawn, with typed', async () => {
+    const { s, deps, keys } = takeBackMeetsPrompt(false)
+    const logs: string[] = []
+    const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
+    expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY])
+    expect(s.submitted).toEqual([])
+    expect(logs).toContain('a prompt came up as the text was taken back; no further key sent')
+  })
+
+  it('a prompt that comes up as the text is taken back, after the composer was read empty: not drawn, no typed', async () => {
+    const { deps, keys } = takeBackMeetsPrompt(true)
+    const logs: string[] = []
+    const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, TAKE_BACK_KEY])
+    expect(logs).toContain('a prompt came up as the text was taken back; no further key sent')
   })
 
   it('[host] a composer grown to its full height, then a screen that cannot be read at the take-back: nothing taken back, reported not drawn', async () => {
@@ -929,5 +1110,354 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
     expect(needsBracketedPaste(MARKER)).toBe(false)
     expect(needsBracketedPaste(TWO_SHORT)).toBe(true)
     expect(needsBracketedPaste(`a ${PARTY}`)).toBe(true)
+  })
+})
+
+// CODEX177 (2.1.3-beta.37): Codex 0.174.0 and later draw the composer between
+// two gray rules where the terminal does not say its background colour
+// (openai/codex PR 63741: the composer's top and bottom padding rows, U+2500
+// across the pane). The F6 check's CI run drew them on Linux and macOS with
+// Codex 0.177.1 (run 49065254875), and the shared reading refused that ready
+// composer, so the door never typed: every case here is busy-timeout with
+// nothing typed on a1ccfe7c8. The simulated composer draws the rules
+// (`borders`) as that run captured them, the composer's rows between. Red
+// first: each case failed on a1ccfe7c8 (marked it.fails in the commit
+// before the fix). The last case is the fix run's (49068583569) case d: a
+// two-line text holding an emoji, taken back unsent (not-drawn) on 35ccde5b6
+// because the cell after the emoji kept a rule cell (`narrowEmoji`; marked
+// it.fails in the commit before its fix).
+describe('CODEX177: Codex 0.177.1\'s composer between two rules', () => {
+  const LF = String.fromCharCode(10)
+  const paste = (body: string): string => `${PASTE_START}${body}${PASTE_END}`
+
+  it('a plain text is typed in one write, confirmed between the rules, then Enter', async () => {
+    const s = sim({ borders: true })
+    expect(await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+    expect(s.submitted).toEqual([MARKER])
+    noCtrlC(s.writes)
+  })
+
+  it('a two-line paste is confirmed on its rows, and one of 8,000 code points by its placeholder, each then sent', async () => {
+    const two = `Stand-up in five minutes.${LF}Bring the release notes.`
+    const s = sim({ borders: true })
+    expect(await submitToCodexComposer(two, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(two), ENTER])
+    const long = Array.from({ length: 80 }, () => ascii(99)).join(LF)
+    const f = sim({ borders: true, drawMs: () => 2_850 })
+    expect(await submitToCodexComposer(long, f.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(f.writes.map((w) => w.data)).toEqual([paste(long), ENTER])
+    expect([...s.submitted, ...f.submitted]).toEqual([two, long])
+  })
+
+  it('waits while a turn runs, then delivers', async () => {
+    const s = sim({ borders: true, busyUntil: 20_000 })
+    expect(await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 120_000 })).toEqual({ delivered: true })
+    expect(s.writes[0].at).toBeGreaterThanOrEqual(20_000)
+  })
+
+  it('a write never drawn is taken back with Ctrl+U: the composer between the rules is read', async () => {
+    const s = sim({ borders: true, held: true })
+    expect(await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, TAKE_BACK_KEY])
+  })
+
+  it('a two-line text holding an emoji, the cell after it left as the rule was, is confirmed and sent whole (the fix run\'s case d)', async () => {
+    const text = `p11 probe ann-door-emoji-1 party ${String.fromCodePoint(0x1f389)} done${LF}second line`
+    const s = sim({ borders: true, narrowEmoji: true })
+    expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(text), ENTER])
+    expect(s.submitted).toEqual([text])
+  })
+})
+
+// CODEX177 round 3: the F6 check's Windows reds on Codex 0.177.1 (runs
+// 49065254875, 49068583569, 49073078273): the door said delivered, no turn
+// came, and in case d the whole text was still in the composer after its
+// Enter. The cause, from Codex's source (rust-v0.177.1): a text that reaches
+// Codex as keys is a paste burst, drawn once no key came for 60 ms on
+// Windows (8 elsewhere), and an Enter no later than 120 ms after its last key
+// is a line break (paste_burst.rs: PASTE_ENTER_SUPPRESS_WINDOW,
+// newline_should_insert_instead_of_submit; since openai/codex PR 63785, in
+// 0.174.0, that window outlives the draw). On Windows Codex reads the
+// console's key records, so even a bracketed paste comes as keys, unless the
+// terminal reports the Win32 input mode (crossterm fork's framed-paste probe:
+// xterm.js 6.0.0 answers mode 9001 with 0, not recognised). A plain write is
+// keys on every system. The door sent its Enter at the first read that
+// showed the text, 100 ms after the write: inside that window. The simulated
+// composer models the rule (`pasteBurst`). Red first: each case but the
+// last failed on the door before the fix (marked it.fails in this commit).
+describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered only once the composer is empty', () => {
+  const LF = String.fromCharCode(10)
+  const paste = (body: string): string => `${PASTE_START}${body}${PASTE_END}`
+  const LONG_TWO = `p11 probe ann-door-long-1 ${'the first line of a longer announcement '.repeat(4).trim()}${LF}${'and its second line, kept as its own line '.repeat(3).trim()}`
+  const enterAt = (writes: Array<{ at: number; data: string }>): number => writes.find((w) => w.data === ENTER)!.at
+
+  it('Windows: a bracketed paste taken in as keys is drawn, then its Enter goes past the window and submits it (F6\'s >256-character case)', async () => {
+    const s = sim({ pasteBurst: { idleMs: 60, keys: 'all' } })
+    const r = await submitToCodexComposer(LONG_TWO, s.deps, { readyWaitMs: 10_000, paste: true })
+    expect(s.submitted).toEqual([LONG_TWO])
+    expect(r).toEqual({ delivered: true })
+    expect(enterAt(s.writes) - s.writes[0].at).toBeGreaterThan(120)
+    expect(s.composer).toBe('')
+  })
+
+  it('Linux and macOS: a plain write is keys too, so the same window holds its Enter back (a canvas note)', async () => {
+    const s = sim({ pasteBurst: { idleMs: 8, keys: 'plain' } })
+    const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })
+    expect(s.submitted).toEqual([MARKER])
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+  })
+
+  it('the window runs from the LAST key: a text whose last key Codex takes in late, drawn just before a read, still gets its Enter past it', async () => {
+    // Last key 91 ms after the write, drawn 9 ms later, at the door's first
+    // read (100 ms): the window ends at 211 ms, so an Enter sent less than
+    // 112 ms after that read is a line break.
+    const s = sim({ pasteBurst: { idleMs: 8, keys: 'plain', lastKeyMs: 91 } })
+    const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })
+    expect(s.submitted).toEqual([MARKER])
+    expect(r).toEqual({ delivered: true })
+    expect(enterAt(s.writes) - s.writes[0].at).toBeGreaterThan(91 + 120)
+  })
+
+  it('a composer that still holds the text after Enter (F6 case d on Windows) is not delivered, and the text is taken back', async () => {
+    const text = `p11 probe ann-door-emoji-1 party done${LF}second line`
+    const s = sim({ enterBreaksLine: true })
+    const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.submitted).toEqual([])
+    expect(s.composer).toBe('')
+    expect(s.writes[0].data).toBe(paste(text))
+    expect(s.writes[1].data).toBe(ENTER)
+    expect(s.writes.slice(2).every((w) => w.data === TAKE_BACK_KEY || w.data === TAKE_BACK_JOIN_KEY)).toBe(true)
+    noCtrlC(s.writes)
+  })
+
+  it('a placeholder still in the composer after Enter (F6\'s >1,000 code point case) is not delivered either, and taken back', async () => {
+    const text = `p11 probe ann-door-folded-1 ${'a long first line '.repeat(10).trim()}${LF}${'x'.repeat(1_100)}`
+    const s = sim({ enterBreaksLine: true })
+    const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.submitted).toEqual([])
+    expect(s.composer).toBe('')
+  })
+
+  it('a prompt that comes up as Enter is pressed hides the composer: delivered, as the door said before (nothing more is typed)', async () => {
+    const s = sim({ promptOnEnter: 'approval' })
+    const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: true })
+    expect(s.submitted).toEqual([MARKER])
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+  })
+})
+
+// CODEX177 round 4 (the round 3 recheck, MINOR): the check after Enter decides
+// on the last READABLE reading, not on the last read. Reads that held the text
+// after the Enter, and then a last read that cannot be read (its settle not
+// drawn in time, or a prompt just coming up), were answered delivered, as the
+// door said before the check: a false "sent" for a text still in the
+// composer, in a narrower window. Red first: each case failed on 7609a8b19.
+describe('CODEX177 round 4: the check after Enter decides on the last readable reading', () => {
+  const afterEnter = (s: ReturnType<typeof sim>) => {
+    let enterAt = -1
+    return {
+      enterAt: () => enterAt,
+      sinceEnter: () => (enterAt < 0 ? -1 : s.now - enterAt),
+      write: (data: string) => { s.deps.write(data); if (data === ENTER && enterAt < 0) enterAt = s.now },
+    }
+  }
+  const APPROVAL: ScreenLine[] = [
+    plain('  Tip: New Build faster with Codex.'),
+    plain('  Allow the conductor MCP server to run tool "canvas_render"?'),
+    plain(`  ${P} 1. Allow`),
+    plain('  enter to submit | esc to cancel'),
+  ]
+
+  it('every read holds the text but the last, which was not drawn in time: not delivered, and the text taken back', async () => {
+    const s = sim({ enterBreaksLine: true })
+    const a = afterEnter(s)
+    let reads = 0
+    let undrawn = false
+    const deps: ComposerSubmitDeps = {
+      ...s.deps,
+      write: a.write,
+      // The loop's last read (2,000 ms after the Enter) is the one not drawn in time.
+      settle: async () => { reads++; if (!undrawn && a.sinceEnter() >= 1_950) { undrawn = true; return false } return true },
+    }
+    const logs: string[] = []
+    const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
+    expect(a.sinceEnter()).toBeGreaterThanOrEqual(2_000)
+    expect(reads).toBeGreaterThan(20)
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.submitted).toEqual([])
+    expect(s.composer).toBe('')
+    expect(s.writes[0].data).toBe(MARKER)
+    expect(s.writes[1].data).toBe(ENTER)
+    expect(s.writes.slice(2).length).toBeGreaterThan(0)
+    expect(s.writes.slice(2).every((w) => w.data === TAKE_BACK_KEY || w.data === TAKE_BACK_JOIN_KEY)).toBe(true)
+    expect(logs.some((m) => /could not be read after Enter/.test(m))).toBe(false)
+    noCtrlC(s.writes)
+  })
+
+  it('every read holds the text but the last, where an approval prompt came up: not delivered, no key past the Enter', async () => {
+    const s = sim({ enterBreaksLine: true })
+    const a = afterEnter(s)
+    const deps: ComposerSubmitDeps = {
+      ...s.deps,
+      write: a.write,
+      readScreen: () => (a.sinceEnter() >= 1_950 ? APPROVAL : s.deps.readScreen()),
+    }
+    const r = await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.submitted).toEqual([])
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+  })
+
+  it('a composer that cannot be read after Enter on any read is still delivered, as before (a prompt that came up with the Enter)', async () => {
+    const s = sim({ promptOnEnter: 'approval' })
+    const a = afterEnter(s)
+    const r = await submitToCodexComposer(MARKER, { ...s.deps, write: a.write }, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+  })
+
+  it('the first read after Enter that no longer holds the text answers delivered at once, whatever follows it', async () => {
+    const s = sim()
+    const a = afterEnter(s)
+    const r = await submitToCodexComposer(MARKER, { ...s.deps, write: a.write }, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: true })
+    expect(a.sinceEnter()).toBeLessThan(500)
+  })
+})
+
+// CODEX177 round 4 (the round 3 recheck, NIT): a command whose own picker
+// replaces the composer (the model pill's bare /model) leaves no composer to
+// read after its Enter, and the check after the Enter waited its whole 2 s for
+// one, with a line that read as a failure. A command ends the wait at the first
+// read that shows Codex's picker (or a question of its own): the command ran.
+// A plain text does not: whatever replaces its composer may be an answer to
+// something else, and it waits as before (delivered, nothing more typed). Red
+// first: the command case failed on fa3bd3cac (the answer 2 s after the Enter),
+// and codexPickerShown did not exist.
+describe('CODEX177 round 4: a command that opens a picker, checked after its Enter', () => {
+  const NEUTRAL = /no composer on screen/
+  const FAILURE = /could not be read/
+
+  it('codexPickerShown reads Codex\'s selection list by its own hint row, and nothing else', () => {
+    expect(codexPickerShown(PICKER_ROWS)).toBe(true)
+    // The composer on its footer, a reply that quotes the hint above it, and no screen at all.
+    const footer = plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)
+    expect(codexPickerShown([plain(`${P} Ask Codex to do anything`), footer])).toBe(false)
+    expect(codexPickerShown([plain(`  enter select ${DOT} esc back`), plain(`${P} Ask Codex to do anything`), footer])).toBe(false)
+    expect(codexPickerShown([...PICKER_ROWS.slice(0, -1)])).toBe(false)
+    expect(codexPickerShown([plain('  Select Model and Effort'), plain('  enter select, esc back')])).toBe(false)
+    expect(codexPickerShown(null)).toBe(false)
+    expect(codexPickerShown([])).toBe(false)
+  })
+
+  // The merge into beta.37 (the round 4 recheck, NIT): a list's hint row is
+  // its selected item's own when that item has a second action
+  // (ListSelectionView::active_footer_hint, list_selection_view.rs at
+  // rust-v0.177.1), and the model picker opens on the current model. Every
+  // model with one reasoning effort has one (model_popups.rs), worded by
+  // session_model_shortcut (session_model_selection.rs): "enter default",
+  // "s session", "esc back"; "enter apply" for an Ultra effort; "enter
+  // session" alone where a selection is for the session only.
+  const ONE_EFFORT_HINTS = [`enter default ${DOT} s session ${DOT} esc back`, `enter apply ${DOT} s session ${DOT} esc back`, `enter session ${DOT} esc back`]
+
+  it('codexPickerShown reads the hint rows the model picker draws for a model with one reasoning effort', () => {
+    const list = PICKER_ROWS.slice(0, -1)
+    const composer = [plain(`${P} Ask Codex to do anything`), plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)]
+    for (const hint of ONE_EFFORT_HINTS) {
+      expect(codexPickerShown([...list, plain(`  ${hint}`)]), hint).toBe(true)
+      // Quoted above a composer, or a row alone: no picker.
+      expect(codexPickerShown([plain(`  ${hint}`), ...composer]), hint).toBe(false)
+      expect(codexPickerShown([plain(`  ${hint}`)]), hint).toBe(false)
+      expect(codexPickerShown([...list, plain(hint)]), `${hint} at no indent`).toBe(false)
+    }
+    // Wordings the source does not draw, and keys the user rebound: no picker.
+    for (const hint of [`enter default ${DOT} esc back`, `enter apply ${DOT} esc back`, `enter select ${DOT} s session ${DOT} esc back`, `s session ${DOT} esc back`, `enter default, s session, esc back`, `enter choose ${DOT} esc back`]) {
+      expect(codexPickerShown([...list, plain(`  ${hint}`)]), hint).toBe(false)
+    }
+  })
+
+  it('a bare /model whose picker opens on a model with one reasoning effort is delivered at the first read that shows it', async () => {
+    for (const hint of ONE_EFFORT_HINTS) {
+      const s = sim({ pickerOnEnter: true })
+      const row = plain(`  ${hint}`)
+      const deps: ComposerSubmitDeps = { ...s.deps, readScreen: () => { const rows = s.deps.readScreen(); return rows === PICKER_ROWS ? [...rows.slice(0, -1), row] : rows } }
+      const r = await submitToCodexComposer('/model', deps, { readyWaitMs: 10_000, command: true })
+      expect(r, hint).toEqual({ delivered: true })
+      expect(s.writes.map((w) => w.data)).toEqual(['/model', ENTER])
+      expect(s.now - s.writes[1].at, hint).toBeLessThan(500)
+    }
+  })
+
+  it('a bare /model whose picker opens is delivered at the first read that shows the picker, with no further key', async () => {
+    const s = sim({ pickerOnEnter: true })
+    const logs: string[] = []
+    const r = await submitToCodexComposer('/model', { ...s.deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000, command: true })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/model', ENTER])
+    expect(s.submitted).toEqual(['/model'])
+    expect(s.now - s.writes[1].at).toBeLessThan(500)
+    expect(logs.filter((m) => FAILURE.test(m) || NEUTRAL.test(m))).toEqual([])
+  })
+
+  it('a prompt that comes up as a command is entered ends the wait the same way', async () => {
+    const s = sim({ promptOnEnter: 'approval' })
+    const r = await submitToCodexComposer('/model', s.deps, { readyWaitMs: 10_000, command: true })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/model', ENTER])
+    expect(s.now - s.writes[1].at).toBeLessThan(500)
+  })
+
+  // The round 4 recheck (MINOR): a prompt on screen ends a command's wait as
+  // delivered only while no readable read after its Enter has held the text.
+  // Here every readable read held it (Codex took the Enter as a line break)
+  // and the last read showed an approval prompt: the command never ran, and
+  // the last readable reading decides. Red first: answered delivered on the
+  // lane tip 8d3a37b84. typed: the text is still in the composer, nothing
+  // taken back (a5b01dc55's answer for a prompt after the write).
+  it('a command held on every readable read after its Enter, then a prompt: not delivered, no key past the Enter', async () => {
+    const s = sim({ enterBreaksLine: true })
+    let enterAt = -1
+    const approval: ScreenLine[] = [
+      plain('  Tip: New Build faster with Codex.'),
+      plain('  Allow the conductor MCP server to run tool "canvas_render"?'),
+      plain(`  ${P} 1. Allow`),
+      plain('  enter to submit | esc to cancel'),
+    ]
+    const deps: ComposerSubmitDeps = {
+      ...s.deps,
+      write: (data) => { s.deps.write(data); if (data === ENTER && enterAt < 0) enterAt = s.now },
+      readScreen: () => (enterAt >= 0 && s.now - enterAt >= 1_950 ? approval : s.deps.readScreen()),
+    }
+    const logs: string[] = []
+    const r = await submitToCodexComposer('/model', { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000, command: true })
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(s.submitted).toEqual([])
+    expect(s.writes.map((w) => w.data)).toEqual(['/model', ENTER])
+    expect(logs.some((m) => /opened a picker or a question/.test(m))).toBe(false)
+  })
+
+  it('a command taken as a line break still holds the text: not delivered, not cut short by the picker rule', async () => {
+    const s = sim({ enterBreaksLine: true })
+    const r = await submitToCodexComposer('/model', s.deps, { readyWaitMs: 10_000, command: true })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.submitted).toEqual([])
+    expect(s.now - s.writes[1].at).toBeGreaterThanOrEqual(2_000)
+  })
+
+  it('a plain text whose composer is replaced by a picker waits as before: delivered after the wait, nothing more typed, and the line does not read as a failure', async () => {
+    const s = sim({ pickerOnEnter: true })
+    const logs: string[] = []
+    const r = await submitToCodexComposer(MARKER, { ...s.deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+    expect(s.now - s.writes[1].at).toBeGreaterThanOrEqual(2_000)
+    expect(logs.filter((m) => FAILURE.test(m))).toEqual([])
+    expect(logs.filter((m) => NEUTRAL.test(m)).length).toBe(1)
   })
 })

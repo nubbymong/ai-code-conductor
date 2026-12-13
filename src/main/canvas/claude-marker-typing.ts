@@ -4,10 +4,13 @@
 // A marker line is typed only at Claude Code's ready, empty prompt, held until
 // then, in order, and ended with its run, as the status strip's controls type
 // only there. 2.1.3-beta.31 (aicc_planning#536, plan D9): it is never dropped
-// for being held long. Past CLAUDE_MARKER_HOLD_MS its canvas is told, once,
-// that it is still held and why (the prompt has not read ready and empty),
-// and it is read every CLAUDE_MARKER_SLOW_POLL_MS from then on. A marker
-// ended untyped (its run gone, or refused) is told to its canvas as not sent,
+// for being held long. Past CLAUDE_MARKER_HOLD_MS the app's record of the
+// decision is told, once, that it is still held and why (the prompt has not
+// read ready and empty), and it is read every CLAUDE_MARKER_SLOW_POLL_MS from
+// then on. 2.1.3-beta.37: that is never reported as not sent (it was not):
+// the tab's and the canvas's decision notices read the record, which says it
+// waits, and the line typed by hand as well would reach the agent twice.
+// A marker ended untyped (its run gone, or refused) is told to its canvas as not sent,
 // and the app's record of the decision keeps it (canvas/decision-inbox.ts).
 // Main holds no reading of a Claude session's screen here, so it asks the
 // renderer, whose terminal shows it; a run screen that reads its holder's
@@ -35,7 +38,7 @@
 //     nothing, wait CLAUDE_MARKER_POLL_MS and read again.
 // Fail closed: a marker is HELD until the prompt reads ready and empty, and is
 // never typed on any other reading. It is held while its run lives; past
-// CLAUDE_MARKER_HOLD_MS from when its turn in the chain begins its canvas is
+// CLAUDE_MARKER_HOLD_MS from when its turn in the chain begins the record is
 // told once that it is still held (unless a type request went unanswered:
 // that waits for a probe to answer, so it never reports a line the renderer
 // may have typed). It ends untyped when its run ends (the session's markers
@@ -139,7 +142,7 @@ export const CLAUDE_MARKER_ANSWER_MS = 5_000
 /** How long one marker is read every CLAUDE_MARKER_POLL_MS while the prompt
  *  does not read ready and empty, from when its turn in the session's chain
  *  begins. After it the marker is still held (2.1.3-beta.31, plan D9: never
- *  dropped), its canvas is told once why, and it is read every
+ *  dropped), the app's record is told once why, and it is read every
  *  CLAUDE_MARKER_SLOW_POLL_MS. The marker queue's own fallback bound, reused
  *  on purpose: it is also the bound the other provider's marker submit waits
  *  (session-input's submitMarker), so the canvas notice's "for two minutes"
@@ -445,9 +448,10 @@ const DROP_WORDS: Record<Dropped, string> = {
   refused: 'the renderer refused it as not well formed',
 }
 
-/** 2.1.3-beta.31 (plan D9): what the canvas is told, once, about a marker
- *  still held past CLAUDE_MARKER_HOLD_MS: the prompt has not read ready and
- *  empty. It is still held, and typed when it does. */
+/** 2.1.3-beta.31 (plan D9): what the app's record is told, once, about a
+ *  marker still held past CLAUDE_MARKER_HOLD_MS: the prompt has not read
+ *  ready and empty. It is still held, and typed when it does; 2.1.3-beta.37:
+ *  never reported as not sent (see the header). */
 const LATE_REASON: SubmitNotDeliveredReason = 'busy-timeout'
 
 /** 2.1.3-beta.31 (plan D14): a run screen's own reading of the prompt, for a
@@ -542,7 +546,7 @@ export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: 
   const giveBack = (): boolean => back !== null
     && (mine.typed !== typedBefore || mine.givenBack !== givenBackBefore || mine.turnsBegun !== turnsBegunBefore)
     && live() && back(sessionId, line, canvasId) === true
-  // Fix round 1 (review MINOR): its canvas was told it is still held past
+  // Fix round 1 (review MINOR): the record was told it is still held past
   // the bound. Its typing later is the record's change (typed, its reason
   // cleared), which onDecisionInboxChanged tells the tab and the canvas; the
   // log says so here.
@@ -569,8 +573,10 @@ export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: 
         late: () => {
           toldLate = true
           logWarn(`[canvas-marker] ${sessionId}: a marker for Claude Code is still held: its prompt did not read ready and empty within ${CLAUDE_MARKER_HOLD_MS} ms; it is typed when it does`)
+          // 2.1.3-beta.37: the record says it waits, and why; it is not
+          // reported as not sent (reportDropped), which told the canvas the
+          // agent did not get it and to type it in by hand.
           try { theDoor?.late(sessionId, line, canvasId, LATE_REASON) } catch { /* the record's own */ }
-          reportDropped(tell, sessionId, canvasId, line, LATE_REASON)
         },
       })
     } finally {
@@ -601,11 +607,11 @@ export function queueClaudeMarkerLine(sessionId: string, line: string, runLive: 
         }
       }
       try { theDoor?.typed(sessionId, line, canvasId) } catch { /* the record's own */ }
-      if (toldLate) logInfo(`[canvas-marker] ${sessionId}: a marker its canvas was told is still held was typed after all; the decision record says so`)
+      if (toldLate) logInfo(`[canvas-marker] ${sessionId}: a marker the decision record was told is still held was typed after all; the record says so`)
       return
     }
     if (result === 'delivered') {
-      logInfo(`[canvas-marker] ${sessionId}: a held marker was not typed: its decision reached the agent another way (a hook's reply, or a pull)${toldLate ? '; its canvas was told it is still held, and the decision record says it arrived' : ''}`)
+      logInfo(`[canvas-marker] ${sessionId}: a held marker was not typed: its decision reached the agent another way (a hook's reply, or a pull)${toldLate ? '; the decision record was told it is still held, and says it arrived' : ''}`)
       return
     }
     if (result === 'given-back') {

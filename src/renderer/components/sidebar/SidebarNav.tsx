@@ -8,7 +8,6 @@ interface SidebarNavProps {
   onViewChange: (view: ViewType) => void
   insightsStatus: string | null
   insightsMessage: string | null
-  cloudAgentRunning: number
   visionRunning?: boolean
   // P7.7: serverRunning replaces visionConnected for the Conductor MCP dot.
   // The dot now reflects MCP HTTP listener health, not Chrome CDP attach,
@@ -146,13 +145,12 @@ const PRIMARY_VIEWS: readonly ViewType[] = ['cloud-agents', 'insights', 'tokenom
 const RAIL_BUTTON_EXPANDED = 'flex-1 min-w-0 h-9'
 const RAIL_ICON_FIT = 'min-w-0 [&>svg]:max-w-full [&>svg]:h-auto'
 
-function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMessage, cloudAgentRunning, visionRunning, serverRunning, tokenomicsIndexComplete, isCollapsed, loggingEnabled, tooltipAlign = 'start' }: {
+function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMessage, visionRunning, serverRunning, tokenomicsIndexComplete, isCollapsed, loggingEnabled, tooltipAlign = 'start' }: {
   item: typeof navItems[0]
   currentView: ViewType
   onViewChange: (view: ViewType) => void
   insightsStatus: string | null
   insightsMessage: string | null
-  cloudAgentRunning: number
   visionRunning?: boolean
   serverRunning?: boolean
   tokenomicsIndexComplete?: boolean
@@ -173,13 +171,14 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
     : insightsStatus === 'complete' ? 'var(--status-success)'
     : insightsStatus === 'failed' ? 'var(--status-danger)'
     : null
-  // Scope to the Insights item, like isCloudAgentsRunning above. Unscoped, a
+  // Scope to the Insights item. Unscoped, a
   // running Insights job rewrote EVERY nav button's title -> aria-label (so
   // screen readers announced the whole rail as "Insights running...", and any
   // aria-label selector — the guided tour's Settings step — stopped matching)
   // and tinted every icon blue.
   const isInsightsAnimating = isInsightsActive && (insightsStatus === 'running' || insightsStatus === 'extracting_kpis')
-  const isCloudAgentsRunning = item.view === 'cloud-agents' && cloudAgentRunning > 0
+  // Cloud agents is retired in 2.1.3 (replaced in 2.2): nothing runs, so its
+  // button carries no running count, dot or tint.
   // P7.7: dot reflects MCP server health, not browser CDP attach. Show
   // the dot whenever serverRunning has been reported (defined) so users
   // see red immediately if the listener dies, not just when the browser
@@ -196,8 +195,6 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
     ? 'Turn on "Index conversation logs" in Settings'
     : isCollapsed
     ? item.label
-    : isCloudAgentsRunning
-    ? `${cloudAgentRunning} agent${cloudAgentRunning !== 1 ? 's' : ''} running`
     : isInsightsAnimating
     ? (insightsMessage || 'Insights running...')
     : item.label
@@ -224,8 +221,6 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
           : currentView === item.view
           ? 'bg-surface0 rail-active focus-ring'
           : isInsightsAnimating
-          ? 'text-blue'
-          : isCloudAgentsRunning
           ? 'text-blue'
           : 'text-overlay0 hover:text-text hover:bg-surface0/50 focus-ring'
       }`}
@@ -254,15 +249,6 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
           style={{
             backgroundColor: insightsDotColor,
             boxShadow: `0 0 6px 2px color-mix(in srgb, ${insightsDotColor} 38%, transparent)`,
-          }}
-        />
-      )}
-      {isCloudAgentsRunning && (
-        <span
-          className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full insights-pulse-dot"
-          style={{
-            backgroundColor: 'var(--status-info)',
-            boxShadow: '0 0 6px 2px color-mix(in srgb, var(--status-info) 38%, transparent)',
           }}
         />
       )}
@@ -295,7 +281,7 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
   )
 }
 
-export default function SidebarNav({ currentView, onViewChange, insightsStatus, insightsMessage, cloudAgentRunning, visionRunning, serverRunning, tokenomicsIndexComplete, collapsed }: SidebarNavProps) {
+export default function SidebarNav({ currentView, onViewChange, insightsStatus, insightsMessage, visionRunning, serverRunning, tokenomicsIndexComplete, collapsed }: SidebarNavProps) {
   const loggingEnabled = useSettingsStore((s) => s.settings.loggingEnabled)
   const helpActive = currentView === 'help'
   const helpButton = (
@@ -329,7 +315,7 @@ export default function SidebarNav({ currentView, onViewChange, insightsStatus, 
   const system = navItems.filter(i => !PRIMARY_VIEWS.includes(i.view))
   const renderItem = (item: typeof navItems[0], tooltipAlign: 'start' | 'end') => (
     <NavButton key={item.view} item={item} currentView={currentView} onViewChange={onViewChange}
-      insightsStatus={insightsStatus} insightsMessage={insightsMessage} cloudAgentRunning={cloudAgentRunning}
+      insightsStatus={insightsStatus} insightsMessage={insightsMessage}
       visionRunning={visionRunning} serverRunning={serverRunning} tokenomicsIndexComplete={tokenomicsIndexComplete}
       isCollapsed={false} loggingEnabled={loggingEnabled} tooltipAlign={tooltipAlign} />
   )
@@ -343,14 +329,14 @@ export default function SidebarNav({ currentView, onViewChange, insightsStatus, 
       >
         {primary.map(item => (
           <NavButton key={item.view} item={item} currentView={currentView} onViewChange={onViewChange}
-            insightsStatus={insightsStatus} insightsMessage={insightsMessage} cloudAgentRunning={cloudAgentRunning}
+            insightsStatus={insightsStatus} insightsMessage={insightsMessage}
             visionRunning={visionRunning} serverRunning={serverRunning} tokenomicsIndexComplete={tokenomicsIndexComplete}
             isCollapsed loggingEnabled={loggingEnabled} />
         ))}
         <span className="h-px w-6 my-1 bg-surface1" aria-hidden />
         {system.map(item => (
           <NavButton key={item.view} item={item} currentView={currentView} onViewChange={onViewChange}
-            insightsStatus={insightsStatus} insightsMessage={insightsMessage} cloudAgentRunning={cloudAgentRunning}
+            insightsStatus={insightsStatus} insightsMessage={insightsMessage}
             visionRunning={visionRunning} serverRunning={serverRunning} tokenomicsIndexComplete={tokenomicsIndexComplete}
             isCollapsed loggingEnabled={loggingEnabled} />
         ))}

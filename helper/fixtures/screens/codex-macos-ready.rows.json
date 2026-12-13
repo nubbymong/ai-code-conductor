@@ -8,7 +8,7 @@
   "screens": [
     {"after": "resize", "event": 36, "cols": 120, "rows": 40, "buffer": "alternate", "lines": [
       {"text":"╭───────────────────────────────────────────────────────────────╮","typed":"","inverse":"","width":120,"end":65},
-      {"text":"│ ✨_ Update available! 0.157.1 -> 0.170.0                       │","typed":"  ✨  Update available! 0.157.1 -> 0.170.0","inverse":"","width":120,"end":65},
+      {"text":"│ ✨_ Update available! 0.157.1 -> 0.170.0                       │","typed":"  ✨  Update available! 0.157.1 -> 0.170.0","inverse":"","width":120,"end":65,"staleCells":[[3,4]]},
       {"text":"│ See https://github.com/openai/codex for installation options. │","typed":"  See https://github.com/openai/codex for installation options.","inverse":"","width":120,"end":65},
       {"text":"│                                                               │","typed":"","inverse":"","width":120,"end":65},
       {"text":"│ See full release notes:                                       │","typed":"  See full release notes:","inverse":"","width":120,"end":65},
@@ -50,7 +50,7 @@
     ]},
     {"after": "resize", "event": 37, "cols": 120, "rows": 39, "buffer": "alternate", "lines": [
       {"text":"╭───────────────────────────────────────────────────────────────╮","typed":"","inverse":"","width":120,"end":65},
-      {"text":"│ ✨_ Update available! 0.157.1 -> 0.170.0                       │","typed":"  ✨  Update available! 0.157.1 -> 0.170.0","inverse":"","width":120,"end":65},
+      {"text":"│ ✨_ Update available! 0.157.1 -> 0.170.0                       │","typed":"  ✨  Update available! 0.157.1 -> 0.170.0","inverse":"","width":120,"end":65,"staleCells":[[3,4]]},
       {"text":"│ See https://github.com/openai/codex for installation options. │","typed":"  See https://github.com/openai/codex for installation options.","inverse":"","width":120,"end":65},
       {"text":"│                                                               │","typed":"","inverse":"","width":120,"end":65},
       {"text":"│ See full release notes:                                       │","typed":"  See full release notes:","inverse":"","width":120,"end":65},
@@ -91,7 +91,7 @@
     ]},
     {"after": "resize", "event": 46, "cols": 120, "rows": 40, "buffer": "alternate", "lines": [
       {"text":"╭───────────────────────────────────────────────────────────────╮","typed":"","inverse":"","width":120,"end":65},
-      {"text":"│ ✨  Update available! 0.157.1 -> 0.170.0                       │","typed":"  ✨  Update available! 0.157.1 -> 0.170.0","inverse":"","width":120,"end":65},
+      {"text":"│ ✨  Update available! 0.157.1 -> 0.170.0                       │","typed":"  ✨  Update available! 0.157.1 -> 0.170.0","inverse":"","width":120,"end":65,"staleCells":[[3,4]]},
       {"text":"│ See https://github.com/openai/codex for installation options. │","typed":"  See https://github.com/openai/codex for installation options.","inverse":"","width":120,"end":65},
       {"text":"│                                                               │","typed":"","inverse":"","width":120,"end":65},
       {"text":"│ See full release notes:                                       │","typed":"  See full release notes:","inverse":"","width":120,"end":65},
@@ -133,7 +133,7 @@
     ]},
     {"after": "last chunk", "event": 51, "cols": 120, "rows": 40, "buffer": "alternate", "lines": [
       {"text":"╭───────────────────────────────────────────────────────────────╮","typed":"","inverse":"","width":120,"end":65},
-      {"text":"│ ✨  Update available! 0.157.1 -> 0.170.0                       │","typed":"  ✨  Update available! 0.157.1 -> 0.170.0","inverse":"","width":120,"end":65},
+      {"text":"│ ✨  Update available! 0.157.1 -> 0.170.0                       │","typed":"  ✨  Update available! 0.157.1 -> 0.170.0","inverse":"","width":120,"end":65,"staleCells":[[3,4]]},
       {"text":"│ See https://github.com/openai/codex for installation options. │","typed":"  See https://github.com/openai/codex for installation options.","inverse":"","width":120,"end":65},
       {"text":"│                                                               │","typed":"","inverse":"","width":120,"end":65},
       {"text":"│ See full release notes:                                       │","typed":"  See full release notes:","inverse":"","width":120,"end":65},

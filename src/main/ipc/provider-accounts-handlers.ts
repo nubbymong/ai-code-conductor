@@ -27,6 +27,7 @@ import type { AccountsFailure, OpaqueIdKind, ProviderId } from '../../shared/pro
 import type { AccountsService } from '../providers/core'
 import { logError } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
+import { forgetAccountEverywhere } from '../config-accounts'
 
 const opaque = (kind: OpaqueIdKind) => z.string().max(80).refine((v) => isOpaqueId(v, kind))
 const accountId = opaque('account')
@@ -77,11 +78,15 @@ export const PROVIDER_ACCOUNTS_SCHEMAS = {
   setReviewerDefault: z.object({ providerId, accountId: accountId.nullable() }).strict(),
   // Usage track MP3: the reply channel is the preload's exact private shape,
   // so a stream can address no other listener in the caller's renderer.
-  // nubbymong/aicc_planning#509: the page never reads. There is no `read`
-  // key (it once let the page's own asks start a fresh read): a request that
-  // carries one is not valid, so nothing in a renderer can start a read that
-  // would bypass the background check's spacing and pause. An idle account is
-  // read by main alone (accounts-service.ts backgroundUsageRead).
+  // nubbymong/aicc_planning#509: these channels never read. There is no
+  // `read` key (it once let the page's own asks start a fresh read): a
+  // request that carries one is not valid. An idle account is read by main
+  // (accounts-service.ts backgroundUsageRead): by the background check, or
+  // by a Refresh (ACCOUNTS_USAGE_REFRESH, ipc/accounts-handlers.ts), the one
+  // renderer ask that reads, outside the check's spacing, on which main
+  // decides alone: one account that says No reading since reset, at most
+  // once a minute, never during its host's pause (account-usage.ts
+  // readUsageOnAsk).
   usageStream: z.object({ providerId, channel: z.string().max(64).regex(PROVIDER_USAGE_RESULT_RE) }).strict(),
   usageOne: z.object({ accountId }).strict(),
 } as const
@@ -184,7 +189,14 @@ export function registerProviderAccountsHandlers(getWindow: () => BrowserWindow 
   handle(IPC.PROVIDER_ACCOUNTS_ABANDON_SETUP, S.account, (i, svc) => svc.abandonSetup(i))
   handle(IPC.PROVIDER_ACCOUNTS_REFRESH_STATUS, S.account, (i, svc) => svc.refreshStatus(i))
   handle(IPC.PROVIDER_ACCOUNTS_LOGOUT, S.logout, (i, svc) => svc.logout(i))
-  handle(IPC.PROVIDER_ACCOUNTS_SET_LIFECYCLE, S.setLifecycle, (i, svc) => svc.setLifecycle(i))
+  handle(IPC.PROVIDER_ACCOUNTS_SET_LIFECYCLE, S.setLifecycle, async (i, svc) => {
+    const r = await svc.setLifecycle(i)
+    // 2.1.3-beta.37 (crash recovery, phase 2): an account archived is gone
+    // from every config's record (config-accounts.ts). Only on that answer;
+    // made inactive, a config keeps it and returns to it once it is active.
+    if (i.lifecycle === 'archived' && r && typeof r === 'object' && (r as { ok?: unknown }).ok === true) forgetAccountEverywhere(i.accountId)
+    return r
+  })
   handle(IPC.PROVIDER_ACCOUNTS_SET_DEFAULT, S.account, (i, svc) => svc.setDefault(i))
   handle(IPC.PROVIDER_ACCOUNTS_UPDATE_IDENTITY, S.updateIdentity, (i, svc) => svc.updateIdentity(i))
   handle(IPC.PROVIDER_ACCOUNTS_CREATE_GROUP, S.createGroup, (i, svc) => svc.createGroup(i))

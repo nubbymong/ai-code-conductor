@@ -52,7 +52,7 @@ import { forgetRemoteReviewSession, remoteReviewTarget } from './remote-helper/r
 import { getAccountsService } from './provider-accounts'
 import { registerCanvasTools } from './canvas-mcp-tool'
 import { canvasRootCheck, canvasRootsForSession, canvasRootRefusalFor, getAgentCanvasStateForSession, getCanvasStateForSession, getLastCompletedCanvasStateForSession, getOwnCanvasStateById, renderVersion, reopenVersionForReview, resolveInsideCanvasRoot, setVersionVerdict } from './canvas/canvas-store'
-import { completeCanvasGuarded } from './canvas/canvas-completion'
+import { completeCanvasGuarded, reopenCanvasGuarded } from './canvas/canvas-completion'
 import { pullDecisions } from './canvas/decision-inbox'
 import {
   closeAnnotationsByAgent,
@@ -1384,9 +1384,10 @@ export async function startMcpServer(
         // subject-change draft is in flight (#366); every other tool stays on
         // the user-facing binding above.
         getAgentCanvasState: (sessionId: string) => getAgentCanvasStateForSession(sessionId),
-        // canvas_review only (#573): serves the review an approval rode in on
+        // canvas_review (#573): serves the review an approval rode in on
         // after that approval auto-completed the subject and detached the
-        // live binding. Read-only; mutating tools stay strict.
+        // live binding. Read-only; mutating tools stay strict. canvas_snapshot
+        // asks it only for its words with no canvas open (2.1.3-beta.37).
         getLastCompletedCanvasState: (sessionId: string) => getLastCompletedCanvasStateForSession(sessionId),
         // 2.1.3-beta.31 (planning #536, RC3): a canvas by the id the chat
         // marker names, only one this session owns (completed included).
@@ -1398,6 +1399,11 @@ export async function startMcpServer(
         // point reason closeByAgent is: the stores hold every rule.
         setVersionVerdict: (sessionId, versionId, decision) => setVersionVerdict(sessionId, versionId, decision, 'agent-chat'),
         reopenVersion: (sessionId, versionId) => reopenVersionForReview(sessionId, versionId, 'agent-chat'),
+        // 2.1.3-beta.37: a canvas this session completed (an approval
+        // completes it) brought back on the user's word, before a reopen of
+        // its version. The guard is the owner check; the tool asks only when
+        // no canvas is open in the session, so it becomes the open one.
+        reopenCompleted: (sessionId, canvasId) => reopenCanvasGuarded(canvasId, sessionId),
         settleSuperseded: (canvasId, versionIds) => settleReviewsForSupersededVersions(canvasId, versionIds),
         getReviewPayload: (sessionId, reviewId, canvasId) => (canvasId === undefined ? getReviewPayload(sessionId, reviewId) : getReviewPayload(sessionId, reviewId, canvasId)),
         // The user's drawings and pasted screenshots go through the SAME

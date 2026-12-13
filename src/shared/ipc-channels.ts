@@ -624,6 +624,22 @@ export const IPC = {
    *  sessions it started and the account each runs on (session-accounts.json),
    *  kept after a tab closes. Ids and titles only. */
   ACCOUNTS_SESSIONS: 'accounts:sessions',
+  // 2.1.3-beta.37 (crash recovery, phase 2): each saved config's record of
+  // the account it last ran on (config-accounts.json). Ids only. No channel
+  // sets an entry: main writes them at a launch it took.
+  /** renderer -> main: () -> ConfigAccountEntry[]: the record. */
+  ACCOUNTS_CONFIG_ACCOUNTS: 'accounts:config-accounts',
+  /** renderer -> main: (req: ForgetConfigAccountRequest) -> boolean: a
+   *  config's record is let go (the config dialog's edit of its account). */
+  ACCOUNTS_CONFIG_ACCOUNT_FORGET: 'accounts:config-account-forget',
+  /** main -> renderer: ConfigAccountEntry[]: the record after a change. */
+  ACCOUNTS_CONFIG_ACCOUNTS_CHANGED: 'accounts:config-accounts-changed',
+  /** renderer -> main: (req: UsageRefreshRequest) -> UsageRefreshResult
+   *  (shared/usage-types.ts): one account's usage read now, on the user's
+   *  Refresh, only while its held reading says No reading since reset
+   *  (usage/account-usage.ts readUsageOnAsk). Ids and figures only;
+   *  never a sign-in renewal. */
+  ACCOUNTS_USAGE_REFRESH: 'accounts:usage-refresh',
 
   // Reliable per-session account identity (main -> renderer push at spawn; renderer pull on mount)
   ACCOUNT_IDENTITY_UPDATE: 'identity:accountUpdate',

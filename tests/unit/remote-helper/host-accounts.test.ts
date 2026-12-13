@@ -191,6 +191,22 @@ describe('each account\'s state from one read of the machine (3.1.5, 3.1.6)', ()
     expect(signInStateOf('a@example.com', facts('a@example.com'), facts('a@example.com'))).toMatchObject({ state: 'signed-in-here', folder: true })
   })
 
+  // A provider that takes a folder by the folder (folderMatch 'folder') uses
+  // an account's email only to tell its folder is someone else's: the
+  // machine's own sign-in is never taken for its account, email or not (the
+  // same person's other workspace shares the email, and its usage is another
+  // pool).
+  it('a provider that takes a folder by the folder: the email tells its folder apart, and the machine\'s own sign-in is never taken', () => {
+    const facts = (identity: string | null): HostSignInFacts => ({ identity, plan: 'plus', tier: null, expiresAt: 5, credentials: true })
+    expect(signInStateOf('a@example.com', undefined, facts('a@example.com'), 'folder')).toEqual({ state: 'not-signed-in', facts: null, folder: false })
+    expect(signInStateOf(undefined, undefined, facts('a@example.com'), 'folder').state).toBe('not-signed-in')
+    expect(signInStateOf('a@example.com', facts('b@example.com'), facts('a@example.com'), 'folder')).toMatchObject({ state: 'someone-else', folder: true })
+    expect(signInStateOf('a@example.com', facts('a@example.com'), null, 'folder')).toMatchObject({ state: 'signed-in-here', folder: true })
+    expect(signInStateOf(undefined, facts('b@example.com'), null, 'folder')).toMatchObject({ state: 'signed-in-here', folder: true })
+    // The email rule (the default) is unchanged.
+    expect(signInStateOf('a@example.com', undefined, facts('a@example.com'), 'email').state).toBe('machine-own')
+  })
+
   it('never read: every account `not-read` with no time; a read that did not answer: `not-read`, why, and the folders the last answer found', async () => {
     expect(machineAccounts(MACHINE.did, PROFILES)).toMatchObject({ readAt: null, ok: false, own: null, others: [] })
     expect(machineAccounts(MACHINE.did, PROFILES).accounts.every((a) => a.state === 'not-read' && !a.folder)).toBe(true)

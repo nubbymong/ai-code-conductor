@@ -463,12 +463,12 @@ describe('the app wires it up (index.ts)', () => {
   it('recovers and starts following before anything reads or writes CONFIG at start', () => {
     expect(ready).toBeGreaterThan(-1)
     const recover = index.indexOf('recoverFirstRunConfig()', ready)
-    const follow = index.indexOf('followResourcesDirectoryChanges(() => reloadCloudAgentsFromConfig())', ready)
+    const follow = index.indexOf('followResourcesDirectoryChanges()', ready)
     expect(recover).toBeGreaterThan(ready)
     expect(follow).toBeGreaterThan(recover)
     // Mutation to prove this can fail: rename one of these calls in index.ts (or
     // move it out of whenReady); a check that skipped a missing one would pass.
-    for (const later of ['initAccountRegistry(rd)', 'snapshotConfig()', 'registerCloudAgentHandlers(getWindow)', 'registerConfigHandlers(']) {
+    for (const later of ['initAccountRegistry(rd)', 'snapshotConfig()', 'registerCloudAgentHandlers()', 'registerConfigHandlers(']) {
       const at = index.indexOf(later, ready)
       expect(at, `${later} is called in whenReady`).toBeGreaterThan(ready)
       expect(follow, later).toBeLessThan(at)

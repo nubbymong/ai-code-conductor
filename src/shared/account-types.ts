@@ -27,6 +27,11 @@ export interface AccountProfile {
   /** With `throwaway`: that day, as the user entered it (THROWAWAY_DATE_RE).
    *  The app cannot detect it. Missing => no day entered. */
   throwawayUntil?: string
+  /** Owner, 12 Dec 2026: the throwaway day whose expiry made the account
+   *  inactive (throwawayExpiryDue). Kept when the user makes it active again,
+   *  so that sticks; a later day re-arms the rule. Missing => no expiry has
+   *  applied. */
+  throwawayExpiredOn?: string
   /** 2.1.3-beta.31 (#534): `name` is the default the app gave the account when
    *  it was added (the provider's name and the next number), not one the user
    *  chose, so the details bar can ask for a better one. A rename clears it.
@@ -58,7 +63,7 @@ export function isAccountActive(p: Pick<AccountProfile, 'active' | 'isPrimary'>)
 /** The three fields #534 adds to an account, in both stores: the app's own
  *  profiles (AccountProfile) and the accounts the provider registry manages,
  *  which take the same three. */
-export type AccountDashboardFields = Pick<AccountProfile, 'throwaway' | 'throwawayUntil' | 'nameIsDefault'>
+export type AccountDashboardFields = Pick<AccountProfile, 'throwaway' | 'throwawayUntil' | 'nameIsDefault' | 'throwawayExpiredOn'>
 
 /** `throwawayUntil` as it is stored and sent: a calendar day, `YYYY-MM-DD`.
  *  The shape only: a day no calendar has (31 Feb) is the writer's to refuse.
@@ -101,6 +106,16 @@ export function throwawayDaysLeft(until: unknown, today: string): number | null 
   const a = calendarDayNumber(until)
   const b = calendarDayNumber(today)
   return a === null || b === null ? null : a - b
+}
+
+/** Whether a throwaway account's expiry is due `today` (owner, 12 Dec 2026):
+ *  its day has come (the day itself, or past it) and no expiry has applied
+ *  for that day yet (`throwawayExpiredOn`). A day changed to a later one
+ *  re-arms it. */
+export function throwawayExpiryDue(a: Pick<AccountProfile, 'throwaway' | 'throwawayUntil' | 'throwawayExpiredOn'>, today: string): boolean {
+  if (a.throwaway !== true) return false
+  const left = throwawayDaysLeft(a.throwawayUntil, today)
+  return left !== null && left <= 0 && a.throwawayExpiredOn !== a.throwawayUntil
 }
 
 /** The longest name an account may have (account-profiles' rename bound). */
@@ -209,4 +224,28 @@ export interface SessionAccountEntry {
    *  Machines page's HeldSession.id), so a held session whose tab is closed
    *  is matched to its entry. Missing elsewhere. */
   heldId?: string
+}
+
+/** 2.1.3-beta.37 (crash recovery, phase 2): one entry of each saved config's
+ *  record of the account it last ran on (config-accounts.json; the
+ *  ACCOUNTS_CONFIG_ACCOUNTS channel's answer and its push). One per config,
+ *  place and provider. Ids only: no e-mail, no name, no path, no credential. */
+export interface ConfigAccountEntry {
+  /** The saved config's id. */
+  configId: string
+  providerId: ProviderId
+  /** The account it last ran on: a profile id for the provider whose
+   *  accounts are the app's own profiles, a registry account id for the
+   *  others. */
+  accountId: string
+  /** The machine it ran on through the session helper (its device id);
+   *  missing => This computer. */
+  machineId?: string
+}
+
+/** ACCOUNTS_CONFIG_ACCOUNT_FORGET's request: a config's record is let go
+ *  (all its places), for one provider or, with none named, for every one. */
+export interface ForgetConfigAccountRequest {
+  configId: string
+  providerId?: ProviderId
 }

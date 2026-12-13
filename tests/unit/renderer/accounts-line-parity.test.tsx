@@ -545,7 +545,7 @@ describe("a Codex account's sign-in, as its Settings row said it", () => {
     // Review F3 (second round): the bar's Sign-in line says the state; the
     // store's sentence is its hover.
     expect(one('accounts-bar-signin-text', row)!.textContent).toBe('Needs attention')
-    expect(one('accounts-bar-signin-text', row)!.title).toBe('Needs attention: signed in a different way than before')
+    expect(one('accounts-bar-signin-text', row)!.title).toBe('Needs attention: signed in a different way or as another account')
     await click(one('accounts-reconcile', row))
     expect(actions.reconcileSignIn).toHaveBeenCalledWith(rk(1))
   })

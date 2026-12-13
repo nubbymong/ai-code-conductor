@@ -132,6 +132,22 @@ export interface FreezeEntry {
   report: string
 }
 
+/** The last run's hang, as the next start says it once (2.1.3-beta.37,
+ *  crash recovery phase 1; main's hang-notice.ts noticeOf reads the heartbeat
+ *  the freeze watchdog's worker left). On a stable build too. */
+export interface HangNotice {
+  /** When the main thread (or the window) stopped answering (Date.now() time). */
+  fromMs: number
+  /** How long the worker saw it last, until the app was ended. */
+  ms: number
+  /** The drives that did not answer during it ('F:', '\\server\share'). */
+  drives: string[]
+  /** The words, a state: 'Not responding 9 min from 01:54. F: did not answer.' */
+  text: string
+  /** The text Copy report puts on the clipboard. */
+  report: string
+}
+
 export interface DiagnosticsSnapshot {
   capturedAt: number
   services: ServiceHealth[]
@@ -139,8 +155,10 @@ export interface DiagnosticsSnapshot {
   pty?: PtyIntegritySnapshot
   watchdog?: WatchdogMonitorSnapshot
   /** Today's freezes, oldest first: betas only (a stable build records them
-   *  to freezes.jsonl and shows nothing). */
+   *  to freezes.jsonl and lists none here). */
   freezes?: FreezeEntry[]
+  /** The last run's hang, when it left one: on every build. */
+  hang?: HangNotice
 }
 
 export interface PtyIntegrityEvent {

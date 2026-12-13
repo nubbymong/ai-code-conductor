@@ -1,6 +1,6 @@
-# The newest tested Codex raised to 0.157.1, then to 0.170.0 and 0.171.0 (2.1.3-beta.11, aicc_planning#185, #347), then to 0.172.0 (2.1.3-beta.19, aicc_planning#436)
+# The newest tested Codex raised to 0.157.1, then to 0.170.0 and 0.171.0 (2.1.3-beta.11), then to 0.172.0 (2.1.3-beta.19), then to 0.177.1 (2.1.3-beta.37)
 
-The evidence for moving `CODEX_MAX_TESTED_VERSION` (`src/main/providers/codex/cli-contract.ts`) from 0.156.1 to 0.157.1, then to 0.170.0 ("Then 0.170.0", below), then to 0.171.0 ("Then 0.171.0"), and in 2.1.3-beta.19 to 0.172.0 ("Then 0.172.0", at the end). The minimum (0.153.4) and the pinned version (0.155.1) did not move.
+The evidence for moving `CODEX_MAX_TESTED_VERSION` (`src/main/providers/codex/cli-contract.ts`) from 0.156.1 to 0.157.1, then to 0.170.0 ("Then 0.170.0", below), then to 0.171.0 ("Then 0.171.0"), in 2.1.3-beta.19 to 0.172.0 ("Then 0.172.0"), and in 2.1.3-beta.37 to 0.177.1 ("Then 0.177.1", at the end). The minimum (0.153.4) and the pinned version (0.155.1) did not move.
 
 It is a file of its own, not new rows in `ci-matrix.md`: that file is the 2.1.1 record, bound by its sha256 to the WP1.30 evidence record taken at the 2.1.1 head (`tests/wp1/traceability.json`), and a row added there would re-sign that record at a head it was not taken at. The job, its checks and its columns are the ones `ci-matrix.md` describes ("The real-CLI conformance job").
 
@@ -29,7 +29,7 @@ The model catalogue (`resources/codex-model-catalogue.json`) adds 0.157.1 to the
 
 What CI cannot show: a Codex account's usage reading on 0.157.1 needs a signed-in account, which CI does not have. The app-server usage schema of 0.157.1 is the one already checked (`tests/fixtures/codex/app-server/0.157.1/usage-schema.json`), and the owner's test of the release checks the reading itself.
 
-## Then 0.170.0 (aicc_planning#347)
+## Then 0.170.0 (2.1.3-beta.11)
 
 The same beta raised `CODEX_MAX_TESTED_VERSION` again, from 0.157.1 to 0.170.0, once both red checks above were understood and fixed. The minimum and the pinned version did not move.
 
@@ -40,7 +40,7 @@ The same beta raised `CODEX_MAX_TESTED_VERSION` again, from 0.157.1 to 0.170.0, 
 
 ### The run
 
-A `workflow_dispatch` run of `ci.yml` on the scratch branch `scratch/codex-0170-conformance` at 6aba7bf23e87a4726cbd3236887f535795144f4b (tree a5fa4745529eb9f86dd52531c22dc58525c1846d: 1443d381 with the guard fix, the four models and aicc_planning#346), attempt 1, on 2026-11-19, with `CCC_CODEX_HELP_ASSERT` = 1 and no prove-red input. Command: `gh workflow run ci.yml --ref scratch/codex-0170-conformance -f codex_rc_version=0.170.0`; each job read with `gh api .../actions/jobs/<id>/logs`. The decision line was the one above.
+A `workflow_dispatch` run of `ci.yml` on the scratch branch `scratch/codex-0170-conformance` at 6aba7bf23e87a4726cbd3236887f535795144f4b (tree a5fa4745529eb9f86dd52531c22dc58525c1846d: 1443d381 with the guard fix, the four models and the fix for how Sentinel and the release gate join the model list's versions), attempt 1, on 2026-11-19, with `CCC_CODEX_HELP_ASSERT` = 1 and no prove-red input. Command: `gh workflow run ci.yml --ref scratch/codex-0170-conformance -f codex_rc_version=0.170.0`; each job read with `gh api .../actions/jobs/<id>/logs`. The decision line was the one above.
 
 | Run | OS | Version class | Version | Job | Detection | Flags | Model list | Features | Help | Flag-drift suite | Own home untouched |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -53,7 +53,7 @@ A `workflow_dispatch` run of `ci.yml` on the scratch branch `scratch/codex-0170-
 
 0.170.0 passed every check on all three systems and became the newest tested version (until 0.171.0, below). On macOS the PATH case now runs `codex.js` under the login shell's Node 24, the route a user with Homebrew's Node takes, and read the version. Versions between 0.157.1 and 0.170.0 were not run.
 
-What CI cannot show: a Codex account's usage reading on 0.170.0 needs a signed-in account. 0.170.0 was not run with `generate-json-schema`; the schema bundle Codex commits at each tag (`codex-rs/app-server-protocol/schema/json/codex_app_server_protocol.schemas.json`) was compared between rust-v0.157.1 and rust-v0.170.0 for every definition the read's five messages use: identical, except an optional `requiredHumanApproval` initialize capability (it needs `experimentalApi`, and the read sends no capabilities) and three more `PlanType` values (`promax`, `sci`, `sci_plus`), which the same beta names (Pro (Max), Academic Researchers and Academic Researchers Plus, aicc_planning#348); a plan the app does not know is still kept as no plan, with the limits still read. The owner's test of the release checks the reading itself.
+What CI cannot show: a Codex account's usage reading on 0.170.0 needs a signed-in account. 0.170.0 was not run with `generate-json-schema`; the schema bundle Codex commits at each tag (`codex-rs/app-server-protocol/schema/json/codex_app_server_protocol.schemas.json`) was compared between rust-v0.157.1 and rust-v0.170.0 for every definition the read's five messages use: identical, except an optional `requiredHumanApproval` initialize capability (it needs `experimentalApi`, and the read sends no capabilities) and three more `PlanType` values (`promax`, `sci`, `sci_plus`), which the same beta names (Pro (Max), Academic Researchers and Academic Researchers Plus); a plan the app does not know is still kept as no plan, with the limits still read. The owner's test of the release checks the reading itself.
 
 ## Then 0.171.0
 
@@ -76,7 +76,7 @@ A `workflow_dispatch` run of `ci.yml` on the scratch branch `scratch/b11-c4-code
 
 What CI cannot show: a Codex account's usage reading on 0.171.0 needs a signed-in account. 0.171.0's app-server schema was neither generated nor compared with 0.170.0's. The owner's test of the release checks the reading itself.
 
-## Then 0.172.0 (2.1.3-beta.19, aicc_planning#436)
+## Then 0.172.0 (2.1.3-beta.19, section 4)
 
 2.1.3-beta.19 raised `CODEX_MAX_TESTED_VERSION` from 0.171.0 to 0.172.0, on the code of its section 4, which reads the footer Codex 0.170.0 and 0.172.0 wrap onto two rows. The minimum and the pinned version did not move.
 
@@ -95,6 +95,29 @@ The same run's Claude Code legs, 2.1.278 (minimum) and 2.1.332 (rc), on Windows,
 
 ### What it shows
 
-0.172.0 passed every check on all three systems and is the newest tested version. Versions between 0.171.0 and 0.172.0 were not run. The pinned Windows leg's skipped flag-drift suite is not a 0.172.0 check: the Windows rc leg ran the same suite on 0.172.0, 5 passed.
+0.172.0 passed every check on all three systems and was the newest tested version (until 0.177.1, below). Versions between 0.171.0 and 0.172.0 were not run. The pinned Windows leg's skipped flag-drift suite is not a 0.172.0 check: the Windows rc leg ran the same suite on 0.172.0, 5 passed.
 
 What CI cannot show: a Codex account's usage reading on 0.172.0 needs a signed-in account. 0.172.0's app-server schema was neither generated nor compared with 0.171.0's. The owner's test of the release checks the reading itself.
+
+## Then 0.177.1 (2.1.3-beta.37)
+
+2.1.3-beta.37 raised `CODEX_MAX_TESTED_VERSION` from 0.172.0 to 0.177.1, on the code of its Codex 0.177.1 lane: the screen reader takes off the rules Codex 0.174.0 and later draw beside the composer, reads the cell Codex never writes after an emoji, and the prompt door sends its Enter past Codex's paste-burst window and says delivered only once the composer reads empty. The minimum and the pinned version did not move.
+
+### The run
+
+A `workflow_dispatch` run of `ci.yml` on the branch `fix/b37-codex-0-177-screen` at c7a98160bea83f0530c8d8be9d8b455b513440cc, on 2026-12-13, with `codex_rc_version` 0.177.1, `helper` and `windows_tests`, attempt 1, conclusion success, all 26 jobs that ran green. Command: `gh workflow run ci.yml --ref fix/b37-codex-0-177-screen -f helper=true -f windows_tests=true -f codex_rc_version=0.177.1`.
+
+| Run | OS | Version class | Version | Job | Detection | Flags | Model list | Features | Help | Flag-drift suite | Own home untouched |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| CI run 49077551487 (conclusion success) | Windows (win32-x64) | rc | 0.177.1 | 150964936234 | Found, version 0.177.1, too-new under the range at that commit (up to 0.172.0); `codex.cmd` by PATH | Every flag defined, each in its subcommand help | 11 ids, the same as 0.172.0's in the same order; each offered with its own levels; covered by the registry; no recorded list for 0.177.1 | 247 listed; the 14 the analysis turns off all named | 15 captured; 0 differ | 5 passed | Yes |
+| CI run 49077551487 | macOS (darwin-arm64) | rc | 0.177.1 | 150964936482 | Found, version 0.177.1; `codex.js` by PATH | Every flag defined | The same 11 ids; covered; no recorded list | 247 listed; the 14 all named | 15 captured; 0 differ | 5 passed | Yes |
+| CI run 49077551487 | Linux (linux-x64) | rc | 0.177.1 | 150964936528 | Found, version 0.177.1; `codex.js` by PATH | Every flag defined | The same 11 ids; covered; no recorded list | 247 listed; the 14 all named | 15 captured; 0 differ | 5 passed | Yes |
+| CI run 49077551487 | Windows / macOS / Linux | minimum / pinned | 0.153.4 / 0.155.1 | 150964936453 / 150964936490; 150964936546 / 150964936502; 150964936517 / 150964936524 | Every step green | | | | | | |
+
+The same run's fact F6 checks (a written message in Codex's composer) passed on all nine legs: the prompt door's four cases each delivered with their turn, and the readings it records matched Codex's source (the lane's CONTEXT.d fragment, 2026-12-13, has them). The Claude Code legs did not run (no `claude_rc_version`).
+
+### What it shows
+
+0.177.1 passed every check on all three systems and is the newest tested version. Versions between 0.172.0 and 0.177.1 were not run. Codex 0.175.0 deprecated `-c`; every `-c` key the checks pass on 0.177.1 was accepted (the lane's fragment lists them).
+
+What CI cannot show: a Codex account's usage reading on 0.177.1 needs a signed-in account. 0.177.1's app-server schema was neither generated nor compared with 0.172.0's. The owner's test of the release checks the reading itself.

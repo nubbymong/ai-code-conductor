@@ -23,7 +23,7 @@ export const ATTENTION_PULSE_REST = 0.1
  *  tint. Without focus the window rests it (styles.css, the window rules) and
  *  it pulses again when focus returns (D58). */
 export const ATTENTION_PULSE_COUNT = 3
-/** The nav dot (Insights or a cloud agent running) pulses this many times when
+/** The nav dot (Insights running) pulses this many times when
  *  its run starts, then holds still: it reports progress, so a change of focus
  *  never starts it again (D58). */
 export const NAV_DOT_PULSE_COUNT = 3

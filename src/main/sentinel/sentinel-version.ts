@@ -64,3 +64,17 @@ export function minVersionFindings(ccVersion: string, manifest: ManifestEntry[])
       createdAt: Date.now(),
     }))
 }
+
+/**
+ * 2.1.3-beta.37 (SENTVER, review round): the stored minimum findings whose
+ * cause is gone. Their id names the manifest entry, not the version, so
+ * nothing replaced one once Claude Code was updated past the minimum and it
+ * stayed open until dismissed by hand. Those among `findings` that
+ * minVersionFindings would not raise now for `ccVersion`; the caller (which
+ * has read the version) hands them to SentinelState.retireOpen, which drops
+ * the open ones and keeps a muted or dismissed one as the user left it.
+ */
+export function staleMinVersionFindingIds(findings: readonly SentinelFinding[], ccVersion: string, manifest: ManifestEntry[]): string[] {
+  const now = new Set(minVersionFindings(ccVersion, manifest).map((f) => f.id))
+  return findings.filter((f) => typeof f?.id === 'string' && f.id.startsWith('minver:') && !now.has(f.id)).map((f) => f.id)
+}

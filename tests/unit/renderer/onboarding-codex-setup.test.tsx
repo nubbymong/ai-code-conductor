@@ -633,11 +633,14 @@ describe('ready to sign in', () => {
     expect(onNext).toHaveBeenCalledTimes(1)
   })
 
-  it('a CLI newer than tested is usable, with a warning', async () => {
+  // 2.1.3-beta.37 (SENTVER): Codex is judged by its minimum alone, as Claude
+  // Code is, so a CLI newer than the newest tested reads as one inside the
+  // range: nothing on this page acts on the difference.
+  it('a CLI newer than tested is usable and supported, as one inside the range', async () => {
     await render(snap({ version: '0.157.0', compatibility: 'too-new' }))
-    expect(byTest('codex-setup-version')!.textContent).toContain('Newer than the versions this app was tested with; it will still be used')
-    // A caution, in the amber Settings, Accounts shows for the same state; never the blue "wait" badge.
-    expect(byTest('codex-setup-version')!.querySelector('.badge')!.className).toBe('badge warn')
+    expect(byTest('codex-setup-found')!.textContent).toBe(`${CHECK}Codex 0.157.0 found`)
+    expect(byTest('codex-setup-version')!.textContent).toBe(`${CHECK}Version supported`)
+    expect(byTest('codex-setup-version')!.querySelector('.badge')!.className).toBe('badge ok')
     expect(byTest('codex-setup-sign-in')).not.toBeNull()
   })
 

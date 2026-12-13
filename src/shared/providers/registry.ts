@@ -149,6 +149,11 @@ export const GROUP_NAME_MAX = 40
 const LABEL_MAX = 120
 const PLAN_MAX = 60
 const SUBJECT_MAX = 256
+/** The longest provider label the registry keeps whole, and the longest
+ *  subject or authority it takes: a provider bounds what it reads by these,
+ *  never by a copy of them (review round, 2.1.3-beta.37). */
+export const REGISTRY_LABEL_MAX = LABEL_MAX
+export const REGISTRY_SUBJECT_MAX = SUBJECT_MAX
 const PATH_REF_MAX = 512
 const GROUP_ORDER_MAX = 1_000_000
 /** Date.now() in milliseconds; the largest value a Date can hold. */
@@ -976,6 +981,20 @@ function subjectTaken(doc: ProviderRegistryDoc, providerId: ProviderId, authorit
     && a.providerAuthorityId === authority && a.providerSubject === subject)
 }
 
+/** Whether a status reading names someone another live account here already
+ *  is: the same test recordAuthCheck makes before it adopts a first reading,
+ *  without recording anything. A reading that is not reliable (no subject, or
+ *  no authority) is nobody's, so never taken. */
+export function readingHeldByAnotherAccount(
+  doc: ProviderRegistryDoc, accountId: string, reading: { providerSubject?: string; providerAuthorityId?: string },
+): boolean {
+  const account = findAccount(doc, accountId)
+  if (!account) return false
+  const subject = safeToken(reading.providerSubject, SUBJECT_MAX)
+  const authority = safeToken(reading.providerAuthorityId, SUBJECT_MAX)
+  return subject !== undefined && authority !== undefined && subjectTaken(doc, account.providerId, authority, subject, accountId)
+}
+
 export interface AuthCheckInput {
   state: KnownAuthState
   authMethod?: AuthMethod
@@ -1010,7 +1029,13 @@ export interface AuthCheckInput {
  *  rewritten. A record with no known method compares nothing.
  *
  *  Blocked is sticky; clearing it is an explicit user action
- *  (`reconcileAccountSignIn`), never a side effect of a later check. */
+ *  (`reconcileAccountSignIn`), never a side effect of a later check.
+ *
+ *  The label (the provider's name for the sign-in: an email) is part of who
+ *  is signed in: it is written only by a check that blocks nothing
+ *  (CODEXID, 2.1.3-beta.37), so a held account keeps the name it had, and
+ *  the first reliable reading of an account that had none (one an earlier
+ *  build set up) records it with its pair. */
 export function recordAuthCheck(doc: ProviderRegistryDoc, accountId: string, input: AuthCheckInput, now: number): RegistryResult {
   const account = findAccount(doc, accountId)
   if (!account) return fail('not-found', `account ${accountId} does not exist`)
@@ -1023,7 +1048,6 @@ export function recordAuthCheck(doc: ProviderRegistryDoc, accountId: string, inp
   if (input.state === 'signed-in') next.lastAuthenticatedAt = now
   if (input.authMethod !== undefined && !methodDrift) next.authMethod = input.authMethod
   const label = normaliseLabel(input.providerLabel, LABEL_MAX)
-  if (label !== undefined) next.providerLabel = label
   const plan = normaliseLabel(input.planLabel, PLAN_MAX)
   if (plan !== undefined) next.planLabel = plan
 
@@ -1040,6 +1064,7 @@ export function recordAuthCheck(doc: ProviderRegistryDoc, accountId: string, inp
       next.providerAuthorityId = authority
     }
   }
+  if (label !== undefined && !drift) next.providerLabel = label
   // An old sign-in still to be removed (a sign in again's old realm) keeps
   // the account needing attention whatever this check says.
   next.operationalState = drift ? 'blocked' : unsettledSupersededRealms(doc, accountId).length > 0 ? 'attention' : operationalFor(input.state)
@@ -1090,6 +1115,9 @@ export function reconcileAccountSignIn(doc: ProviderRegistryDoc, accountId: stri
     next.providerSubject = subject
     next.providerAuthorityId = authority
   }
+  // The user vouched for what the realm holds: its label too (CODEXID).
+  const label = normaliseLabel(input.providerLabel, LABEL_MAX)
+  if (label !== undefined) next.providerLabel = label
   if (input.observedCredential !== undefined && input.observedCredential !== credentialClassOf(account.authMethod)) {
     // The CLI names the kind, not the flow: a provider account signed in
     // outside Conductor is recorded as the external home's own method or,

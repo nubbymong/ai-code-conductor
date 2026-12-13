@@ -2,9 +2,11 @@
 // The loading half of the Account usage page, which this page replaces,
 // lifted as a hook with its behaviour unchanged:
 //  - Claude Code's account list, each account's credential state and last
-//    known reading (local reads), then the usage stream; the page never asks
-//    Anthropic for a reading (#509): it shows what main holds, and while it
-//    is on screen it takes main's figures again every HELD_REREAD_MS;
+//    known reading (local reads), then the usage stream; the page shows what
+//    main holds (#509), and while it is on screen it takes main's figures
+//    again every HELD_REREAD_MS; it asks for a reading only through Refresh,
+//    on one account that says No reading since reset (refreshUsage; main
+//    decides whether to read: account-usage.ts readUsageOnAsk);
 //  - Codex's accounts from the registry, their usage streamed from main, the
 //    stream stopped when the page closes, reloaded on window focus at most
 //    every FOCUS_REFRESH_MS, and one account read again when the registry
@@ -28,7 +30,7 @@ import type { ProfileAuthInfo } from '../../../shared/account-auth'
 import type { AccountProfile } from '../../../shared/account-types'
 import { isWebSessionAccountId, isWebSignInMode, type AccountWebSession, type AuthBrowser, type CliAuthMethod, type WebSignInMode } from '../../../shared/account-web-session'
 import type { AccountsSnapshot, ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
-import type { AccountUsage } from '../../../shared/usage-types'
+import type { AccountUsage, UsageRefreshResult } from '../../../shared/usage-types'
 import { useClaudeOff } from '../../lib/claudeOff'
 import { usesCodex } from '../../onboarding/provider-choice'
 import { useSettingsStore } from '../../stores/settingsStore'
@@ -47,7 +49,8 @@ import type { AccountMachinesData } from './machineRows'
 import { PROFILES_PROVIDER } from './ledger'
 import { accountContextOf, accountViewsOf } from '../../../shared/account-views'
 import { useAccountSessions, type AccountTab } from './useAccountSessions'
-import type { AccountKey, AccountsPageData, WebSignInRun } from './model'
+import { refreshUsageBridge } from './accountsApi'
+import { refreshKeyOf, type AccountKey, type AccountsPageData, type WebSignInRun } from './model'
 
 /** The registry provider whose usage main streams to the page (Codex's). */
 const STREAMED_PROVIDER: ProviderId = 'codex'
@@ -150,6 +153,9 @@ export interface AccountsPageSource {
   data: Omit<AccountsPageData, 'now'>
   /** One profile's figure again from main (after a sign-in again). */
   refreshProfile: (profileId: string) => Promise<void>
+  /** Refresh: one account's usage read now in main; its answer merged as
+   *  any other reading. Main's answer, or null when none came. */
+  refreshUsage: (key: AccountKey) => Promise<UsageRefreshResult | null>
   /** One account's web session again (after a web sign-in or sign-out). */
   refreshWeb: (key: AccountKey) => Promise<void>
   /** The account list again (Try again; after a change to the list). */
@@ -266,7 +272,8 @@ export function useAccountsPageData(): AccountsPageSource {
     }
   }, [claudeOff])
 
-  // #509: the page never starts a Codex usage read; it shows what main holds.
+  // #509: the stream starts no Codex usage read; it shows what main holds
+  // (a read is asked for only through Refresh: refreshUsage).
   const loadCodex = useCallback(async () => {
     const gen = ++codexGen.current
     setCodexStreamOff(false)
@@ -331,6 +338,32 @@ export function useAccountsPageData(): AccountsPageSource {
         if (one.status === 'ok' && one.buckets.length > 0) setLastOkAt((prev) => ({ ...prev, [profileId]: one.fetchedAt }))
       }
     } catch { /* the line keeps what it had */ }
+  }, [])
+
+  // Refresh (owner, 12 Dec 2026): one account read now in main, which
+  // decides whether to; its answer merged as refreshProfile merges one.
+  const [refreshing, setRefreshing] = useState<ReadonlySet<string>>(() => new Set())
+  const refreshUsage = useCallback(async (key: AccountKey): Promise<UsageRefreshResult | null> => {
+    const k = refreshKeyOf(key)
+    setRefreshing((prev) => withId(prev, k))
+    try {
+      const bridge = refreshUsageBridge()
+      const r = bridge ? await bridge({ source: key.source, id: key.id }) : null
+      if (r && r.ok === true) {
+        const one = r.usage
+        if (key.source === 'profile' && one) {
+          setUsage((prev) => ({ ...prev, [key.id]: one }))
+          if (one.status === 'ok' && one.buckets.length > 0) setLastOkAt((prev) => ({ ...prev, [key.id]: one.fetchedAt }))
+        }
+        const view = r.view
+        if (key.source === 'registry' && view) setViews((prev) => ({ ...prev, [key.id]: view }))
+      }
+      return r ?? null
+    } catch {
+      return null
+    } finally {
+      setRefreshing((prev) => { if (!prev.has(k)) return prev; const next = new Set(prev); next.delete(k); return next })
+    }
   }, [])
 
   // An account the registry changed shows what main holds for it again.
@@ -538,6 +571,7 @@ export function useAccountsPageData(): AccountsPageSource {
     machines,
     views: accountViews,
     context,
+    refreshing,
   }
-  return { data, refreshProfile, refreshWeb, reload, trackWebSignIn, clearWebSignIn }
+  return { data, refreshProfile, refreshUsage, refreshWeb, reload, trackWebSignIn, clearWebSignIn }
 }

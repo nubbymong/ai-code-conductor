@@ -433,7 +433,9 @@ describe('the tips, the cards, the user guide and README', () => {
     // the table of shortcuts Settings changes, and a Mac presses Option.
     const fixedAt = g.indexOf('These two are fixed: Settings does not change them.')
     expect(fixedAt).toBeGreaterThan(0)
-    expect(g.indexOf('| Move the focused session card or saved config up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |')).toBeGreaterThan(fixedAt)
+    // 2.1.3-beta.37 lane DR37: the same fixed keys move a group whose header
+    // has the focus (GroupHead.tsx), so the row names it too.
+    expect(g.indexOf('| Move the focused session card or saved config, or the group whose header has the focus, up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |')).toBeGreaterThan(fixedAt)
     expect(g.indexOf('| Jump to session 1')).toBeGreaterThan(fixedAt)
     expect(g).toContain('| Repaint terminal | `Ctrl+Alt+R` |')
     expect(g).not.toContain('## Keyboard shortcuts (defaults, rebindable in Settings)')

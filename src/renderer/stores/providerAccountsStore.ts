@@ -597,9 +597,10 @@ export function signInMethodLabel(account: Pick<AccountView, 'authMethod'>, p: P
 
 /** An account's sign-in state as a row says it. A blocked account (a check
  *  found it signed in a different way than before, such as an API key where
- *  there was a ChatGPT sign-in) says so before anything else. */
+ *  there was a ChatGPT sign-in, or as another account) says so before
+ *  anything else. */
 export function accountState(account: Pick<AccountView, 'operationalState' | 'lastKnownAuthState' | 'oldSignInLeft'>): { text: string; tone: StatusTone } {
-  if (account.operationalState === 'blocked') return { text: 'Needs attention: signed in a different way than before', tone: 'warn' }
+  if (account.operationalState === 'blocked') return { text: 'Needs attention: signed in a different way or as another account', tone: 'warn' }
   // A sign in again moved it to a new sign-in; the old one is still there:
   // kept on purpose, or not removed (oldSignInText says why and what to do).
   if (account.oldSignInLeft === 'kept') return { text: 'Needs attention: the old sign-in is kept', tone: 'warn' }
@@ -719,9 +720,12 @@ export function providerStatus(p: ProviderInstallationView): { text: string; ton
     case 'found':
     default:
       switch (p.compatibility) {
-        case 'supported': return { text: `${named} - ready`, tone: 'ok' }
+        // 2.1.3-beta.37 (SENTVER): judged by its minimum alone, as Claude
+        // Code is: newer than the newest tested is ready (nothing here acts
+        // on the difference; Sentinel's Checks show it).
+        case 'supported':
+        case 'too-new': return { text: `${named} - ready`, tone: 'ok' }
         case 'too-old': return { text: `${named} is too old for this app; update it`, tone: 'warn' }
-        case 'too-new': return { text: `${named} is newer than the versions this app was tested with; it will still be used`, tone: 'warn' }
         case 'unsupported': return { text: `${named} is not supported here`, tone: 'warn' }
         default: return { text: `${named} found`, tone: 'muted' }
       }

@@ -29,7 +29,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
 
 import { createRequire } from 'module'
-import { HELPER_SENTENCES, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
+import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, execResultOf, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type ExecResult, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
 import { HolderConnection, TOOL_STREAM_SENTENCES } from '../../../src/main/session-helper/connection'
@@ -960,6 +960,416 @@ describe('which terminals, and the hold step', () => {
     // 2.1.3-beta.32 (plan D57): the same as its own field, with no reason code beside it.
     expect((await m.status()).helper).toMatchObject({ outlivesApp: false })
     expect((await m.status()).helper.detailCode).toBeUndefined()
+  })
+
+  // 2.1.3-beta.37 lane HELPERPROBE round 2: `hold --detach` prints its job note
+  // BEFORE it waits for the holder (helper/src/main.rs), so inside a job that
+  // forbids leaving it every failed start began with the note, and the app,
+  // which kept only the first line, reported the note as the reason.
+  const JOB_NOTE = "aicc-helper: note: this process's job does not let a process leave it, so the holder runs inside the job and ends when the job does"
+
+  it('a failed start inside a job gives the helper\'s failure as its reason, not the job note printed before it', async () => {
+    helper.holdFails = { code: 1, stderr: `${JOB_NOTE}\naicc-helper: the holder (process 1528) did not write its record in 15 seconds\n` }
+    const m = await started(makeManager())
+    setSessionHelper(m)
+    const logs: string[] = []
+    ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+    const app = 'abcdef0123456789abcdef46'
+    const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+    await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+    expect((p as HelperPty).throughHelper).toBe(false)
+    const said = logs.find((l) => l.includes('because the helper could not hold it'))
+    expect(said).toBe(`[session-helper] ${heldSessionId(app)}: starting it the usual way, because the helper could not hold it: aicc-helper: the holder (process 1528) did not write its record in 15 seconds`)
+    expect(said).not.toContain('job does not let')
+    expect(helper.holders.size).toBe(0)
+  })
+
+  // When the app's own wait (HOLD_TIMEOUT_MS) ends `hold --detach`, execFile kills
+  // it, and the holder it already started keeps running: only the helper's own
+  // deadline ends the holder it started. The start then falls back to the usual
+  // way, so a holder of the session must not outlive that start.
+  describe('a hold --detach the app\'s own wait ended', () => {
+    const NOTE_ONLY = `${JOB_NOTE}\n`
+
+    it('ends the holder that appeared meanwhile, with its record, before the usual start begins, and no other session\'s', async () => {
+      const m = await started(makeManager())
+      setSessionHelper(m)
+      // A holder of another session, up before: it is not this start's to end.
+      const other = 'ptother0123456789abcdef0123456789'
+      await helper.exec(bundled, ['hold', '--store', join(root, 'store'), '--session', other, '--label', 'other', '--detach'])
+      helper.holdTimesOut = { stderr: NOTE_ONLY }
+      const logs: string[] = []
+      ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+      const endedWhenTheUsualStartBegan: boolean[] = []
+      ptySpawn.mockImplementation(() => {
+        endedWhenTheUsualStartBegan.push(helper.made[1]?.ended ?? false)
+        return fakeDirect()
+      })
+      const app = 'abcdef0123456789abcdef48'
+      const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+      await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+      expect((p as HelperPty).throughHelper).toBe(false)
+      expect(helper.made).toHaveLength(2)
+      const holder = helper.made[1]
+      expect(holder.sid).toBe(heldSessionId(app))
+      expect(helper.holders.get(other)?.endsAsked).toBe(0)
+      expect(helper.holders.get(other)?.ended).toBe(false)
+      expect(existsSync(join(root, 'store', `${other}.json`))).toBe(true)
+      expect(holder.endsAsked).toBe(1)
+      expect(holder.ended).toBe(true)
+      expect(endedWhenTheUsualStartBegan).toEqual([true])
+      expect(existsSync(join(root, 'store', `${heldSessionId(app)}.json`))).toBe(false)
+      expect(helper.holds()).toBe(2)
+      expect([...helper.holders.values()].filter((h) => !h.ended && !h.gone).map((h) => h.sid)).toEqual([other])
+      // The reason is the wait, as item 2 says; the tab's start is not held.
+      expect(logs.find((l) => l.includes('because the helper could not hold it'))).toContain("the helper did not answer within the app's wait")
+    })
+
+    it('a holder that does not answer its end is named in the log, and the usual start still begins', async () => {
+      helper.holdTimesOut = { stderr: NOTE_ONLY }
+      const m = await started(makeManager())
+      setSessionHelper(m)
+      const logs: string[] = []
+      ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+      // The holder is up and its record is there, but nothing can connect to it.
+      const origOpen = helper.openStream
+      helper.openStream = async () => { throw new Error('no holder at that endpoint') }
+      const app = 'abcdef0123456789abcdef49'
+      const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+      await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+      helper.openStream = origOpen
+      expect((p as HelperPty).throughHelper).toBe(false)
+      const said = logs.find((l) => l.includes('the timed-out start left'))
+      expect(said).toContain(heldSessionId(app))
+      expect(said).toContain('did not answer its end')
+      expect(said).toContain('no holder at that endpoint')
+    })
+
+    // HELPERPROBE round 4 (recheck item 1, a regression of round 3 item 5): the
+    // sweep reads the store by session id, and a killed `hold --detach` printed
+    // no record, so the sweep alone cannot tell its own holder from another
+    // start's. A Restart while that exec is still out starts the same id again:
+    // the next start waits at most ENDING_WAIT_MS (5 s) for the first to end,
+    // then runs its own hold. Its holder, or the late one it connected to, is
+    // not the timed-out start's to end. So is the holder the clean-up before
+    // the start found: the start did not start it.
+    describe('only a holder this start could have started', () => {
+      /** The first `hold` of the test stays out until `endFirst`, then the app's
+       *  own wait ends it; `then` runs before it answers (a holder it started). */
+      function firstHoldOut(then: () => Promise<void> = async () => {}) {
+        let endFirst!: () => void
+        const out = new Promise<void>((r) => { endFirst = r })
+        const exec = helper.exec
+        let holds = 0
+        let second: ((file: string, args: string[]) => Promise<ExecResult>) | null = null
+        helper.exec = async (file, args) => {
+          if (args[0] !== 'hold') return exec(file, args)
+          holds++
+          if (holds === 1) {
+            helper.calls.push({ file, args })
+            await out
+            await then()
+            return { code: null, stdout: '', stderr: NOTE_ONLY, timedOut: true }
+          }
+          return second ? second(file, args) : exec(file, args)
+        }
+        return {
+          endFirst: () => endFirst(),
+          holds: () => holds,
+          /** How the holds after the first are answered (default: as the fake does). */
+          thenHold: (f: (file: string, args: string[]) => Promise<ExecResult>) => { second = f },
+          exec,
+        }
+      }
+
+      /** A Restart of `app`'s tab while its first hold is out: the first terminal
+       *  is ended, the tab starts again, and the next start, past its 5 s wait
+       *  for the first to end, comes up through the helper. */
+      async function restartWhileHeld(app: string, first: ReturnType<typeof firstHoldOut>): Promise<IPty> {
+        const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+        await until(() => first.holds() === 1, 'the first hold under way')
+        p.kill()
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+        try {
+          const next = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+          await stepUntil(() => first.holds() === 2 && helper.made.length >= 1 && !!helper.holders.get(heldSessionId(app))?.attached, 'the next start\'s holder, attached')
+          return next
+        } finally {
+          vi.useRealTimers()
+        }
+      }
+
+      it('the next start\'s own holder, up while the timed-out start was still out, is not ended, and its tab stays held', async () => {
+        const m = await started(makeManager())
+        setSessionHelper(m)
+        const logs: string[] = []
+        ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+        const app = 'abcdef0123456789abcdef4c'
+        const sid = heldSessionId(app)
+        const first = firstHoldOut()
+        const next = await restartWhileHeld(app, first)
+        expect(helper.made).toHaveLength(1)
+        const its = helper.made[0]
+        expect(its.sid).toBe(sid)
+        first.endFirst()
+        await until(() => logs.some((l) => l.includes('because the helper could not hold it')), 'the first start to give up')
+        await tick(50)
+        expect(its.endsAsked).toBe(0)
+        expect(its.ended).toBe(false)
+        expect(existsSync(join(root, 'store', `${sid}.json`))).toBe(true)
+        expect((next as HelperPty).throughHelper).toBe(true)
+        expect(ptySpawn).not.toHaveBeenCalled()
+        expect(logs.some((l) => l.includes('timed-out start left running'))).toBe(false)
+        expect(logs.find((l) => l.includes('a later start of this terminal began'))).toBe(`[session-helper] ${sid}: the holder the store has for it after the timed-out start is not ended: a later start of this terminal began meanwhile, and it is that start's`)
+      })
+
+      it('the late holder the next start connected to (its hold found it running) is not ended either', async () => {
+        const m = await started(makeManager())
+        setSessionHelper(m)
+        const logs: string[] = []
+        ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+        const app = 'abcdef0123456789abcdef4d'
+        const sid = heldSessionId(app)
+        const first = firstHoldOut()
+        // The first start's holder comes up late: after the next start's
+        // clean-up looked, before its hold, which then finds it running (3).
+        first.thenHold(async (file, args) => {
+          await first.exec(file, args)
+          return first.exec(file, args)
+        })
+        const next = await restartWhileHeld(app, first)
+        expect(helper.made).toHaveLength(1)
+        const late = helper.made[0]
+        expect(late.requests.filter((r) => r.t === 'term.launch')).toHaveLength(1)
+        first.endFirst()
+        await until(() => logs.some((l) => l.includes('because the helper could not hold it')), 'the first start to give up')
+        await tick(50)
+        expect(late.endsAsked).toBe(0)
+        expect(late.ended).toBe(false)
+        expect(helper.holders.get(sid)).toBe(late)
+        expect((next as HelperPty).throughHelper).toBe(true)
+        expect(ptySpawn).not.toHaveBeenCalled()
+      })
+
+      it('a start of another session while it was out does not stop it ending its own holder', async () => {
+        const m = await started(makeManager())
+        setSessionHelper(m)
+        const app = 'abcdef0123456789abcdef4e'
+        const sid = heldSessionId(app)
+        // Its holder comes up and writes its record; then the app's wait ends it.
+        const first = firstHoldOut(async () => {
+          helper.holdTimesOut = { stderr: NOTE_ONLY }
+          try { await first.exec(bundled, ['hold', '--store', join(root, 'store'), '--session', sid, '--label', app, '--detach']) } finally { helper.holdTimesOut = null }
+        })
+        const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+        await until(() => first.holds() === 1, 'the first hold under way')
+        // Another tab starts, and its hold runs while the first is still out.
+        const otherApp = 'abcdef0123456789abcdef4f'
+        const other = spawnPlainPty({ plain: true, sessionId: otherApp }, SHELL, [], opts())
+        await until(() => !!helper.holders.get(heldSessionId(otherApp))?.attached, 'the other tab\'s holder')
+        first.endFirst()
+        await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+        expect((p as HelperPty).throughHelper).toBe(false)
+        const own = helper.holders.get(sid)!
+        expect(own.endsAsked).toBe(1)
+        expect(own.ended).toBe(true)
+        const others = helper.holders.get(heldSessionId(otherApp))!
+        expect(others.endsAsked).toBe(0)
+        expect(others.ended).toBe(false)
+        expect((other as HelperPty).throughHelper).toBe(true)
+      })
+
+      it('the holder the clean-up before the start found, and could not end, is not tried again and not called the timed-out start\'s', async () => {
+        const m = await started(makeManager())
+        setSessionHelper(m)
+        const logs: string[] = []
+        ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+        const app = 'abcdef0123456789abcdef50'
+        const sid = heldSessionId(app)
+        // A holder an earlier run left for this terminal, that nothing can reach.
+        await helper.exec(bundled, ['hold', '--store', join(root, 'store'), '--session', sid, '--label', app, '--detach'])
+        const left = helper.holders.get(sid)!
+        left.unreachable = true
+        const tries: string[] = []
+        const open = helper.openStream
+        helper.openStream = async (endpoint) => { tries.push(endpoint); return open(endpoint) }
+        // Its own hold: out, then ended by the app's wait with no holder of its own written.
+        const first = firstHoldOut()
+        const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+        await until(() => first.holds() === 1, 'the hold under way')
+        first.endFirst()
+        await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+        expect((p as HelperPty).throughHelper).toBe(false)
+        expect(tries.filter((e) => e === left.endpoint)).toHaveLength(1)
+        expect(logs.filter((l) => l.includes('the holder left for this terminal did not answer'))).toHaveLength(1)
+        expect(logs.some((l) => l.includes('timed-out start left running'))).toBe(false)
+        expect(logs.find((l) => l.includes('the clean-up before that start found'))).toBe(`[session-helper] ${sid}: the holder the store has for it after the timed-out start is not ended: it is the one the clean-up before that start found, not one that start started`)
+      })
+
+      it('a left holder the clean-up ended does not spare the holder the start itself left: that one is still ended', async () => {
+        const m = await started(makeManager())
+        setSessionHelper(m)
+        const app = 'abcdef0123456789abcdef51'
+        const sid = heldSessionId(app)
+        await helper.exec(bundled, ['hold', '--store', join(root, 'store'), '--session', sid, '--label', app, '--detach'])
+        const left = helper.holders.get(sid)!
+        // Its holder comes up and writes its record; then the app's wait ends it.
+        const first = firstHoldOut(async () => {
+          helper.holdTimesOut = { stderr: NOTE_ONLY }
+          try { await first.exec(bundled, ['hold', '--store', join(root, 'store'), '--session', sid, '--label', app, '--detach']) } finally { helper.holdTimesOut = null }
+        })
+        const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+        await until(() => first.holds() === 1, 'the hold under way')
+        expect(left.endsAsked).toBe(1)
+        expect(left.ended).toBe(true)
+        first.endFirst()
+        await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+        expect((p as HelperPty).throughHelper).toBe(false)
+        const own = helper.holders.get(sid)!
+        expect(own).not.toBe(left)
+        expect(own.endsAsked).toBe(1)
+        expect(own.ended).toBe(true)
+        expect(existsSync(join(root, 'store', `${sid}.json`))).toBe(false)
+      })
+    })
+  })
+
+  describe('holdFailureReason', () => {
+    it('skips the job note by its text, wherever it stands, and names the line that says why the start failed', () => {
+      const why = 'aicc-helper: the holder (process 1528) did not write its record in 15 seconds'
+      expect(holdFailureReason(`${JOB_NOTE}\n${why}\n`, 1)).toBe(why)
+      expect(holdFailureReason(`${why}\n${JOB_NOTE}\n`, 1)).toBe(why)
+      expect(holdFailureReason(`\r\n  ${JOB_NOTE}\r\n  ${why}  \r\n`, 1)).toBe(why)
+      const exited = 'aicc-helper: the holder (process 77) exited before it was ready (exit code: 1): the pipe could not be bound'
+      expect(holdFailureReason(`${JOB_NOTE}\n${exited}\n`, 1)).toBe(exited)
+    })
+
+    it('a stderr that has no note is read as before: its first line', () => {
+      expect(holdFailureReason('aicc-helper: could not start the holder: access denied\nsecond line\n', 1)).toBe('aicc-helper: could not start the holder: access denied')
+      expect(holdFailureReason('timed out', null)).toBe('timed out')
+    })
+
+    it('when stderr says nothing, the reason is the exit code, or the app\'s own wait when that wait ended it', () => {
+      const waited = `the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds`
+      expect(holdFailureReason('', 4)).toBe('the helper exited with 4')
+      expect(holdFailureReason('\n  \n', 4)).toBe('the helper exited with 4')
+      expect(holdFailureReason('', null, { timedOut: true })).toBe(waited)
+      expect(holdFailureReason('\n  \n', null, { timedOut: true })).toBe(waited)
+    })
+
+    // HELPERPROBE round 4 (recheck item 3): no exit code is not always the
+    // app's wait. A helper that could not be run (a spawn error) and one the
+    // app stopped for printing too much leave none either, and took no 20 s:
+    // only Node's own mark of its timeout (execResultOf) gives the wait.
+    it('no exit code without the app\'s own wait: a spawn error, a stop for printing too much, a signal, each in its own words', () => {
+      const wait = "the app's wait"
+      expect(holdFailureReason('', null, { failure: 'ENOENT' })).toBe('the helper could not be run (ENOENT)')
+      expect(holdFailureReason(`${JOB_NOTE}\n`, null, { failure: 'EACCES' })).toBe('the helper could not be run (EACCES)')
+      expect(holdFailureReason('', null, { failure: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' })).toBe('the app stopped the helper: it printed more than the app reads (ERR_CHILD_PROCESS_STDIO_MAXBUFFER)')
+      expect(holdFailureReason('', null, { failure: 'SIGKILL' })).toBe('the helper was ended by SIGKILL')
+      expect(holdFailureReason('', null)).toBe('the helper ended with no exit code')
+      for (const failure of ['ENOENT', 'EACCES', 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', 'SIGKILL', undefined]) {
+        expect(holdFailureReason('', null, failure ? { failure } : {})).not.toContain(wait)
+      }
+    })
+
+    // `hold --detach` prints the note before it waits. When the app's own wait
+    // (HOLD_TIMEOUT_MS, longer than the helper's 15 s) ends it first, execFile
+    // kills it with the note as everything it said and no exit code: the
+    // note is then the one line that says nothing of why.
+    it('the note is never the reason when it is all there is: no exit code gives the app\'s own wait, an exit code gives the code', () => {
+      expect(holdFailureReason(`${JOB_NOTE}\n`, null, { timedOut: true })).toBe(`the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds`)
+      expect(holdFailureReason(`\r\n  ${JOB_NOTE}  \r\n`, null, { timedOut: true })).toContain('did not answer')
+      expect(holdFailureReason(`${JOB_NOTE}\n`, 1)).toBe('the helper exited with 1')
+      expect(holdFailureReason(`${JOB_NOTE}\n`, 1)).not.toContain('job does not let')
+      expect(holdFailureReason(`${JOB_NOTE}\n`, null, { timedOut: true })).not.toContain('job does not let')
+      expect(holdFailureReason(`${JOB_NOTE}\n`, null)).not.toContain('job does not let')
+    })
+
+    it('matches the note by its fixed words, not by the line being first or by the word note alone', () => {
+      expect(holdFailureReason('aicc-helper: note: something else the helper may say one day\naicc-helper: the holder (process 5) did not write its record in 15 seconds\n', 1))
+        .toBe('aicc-helper: note: something else the helper may say one day')
+    })
+  })
+
+  // HELPERPROBE round 4 (recheck item 3): Node's own marks, as execFile gives
+  // them (child_process.js execFile): its timeout kills the command with
+  // killSignal and marks the error `killed`, with that signal and no exit
+  // code; a spawn error is the spawn's own error (a string code); a stop for
+  // printing past maxBuffer is ERR_CHILD_PROCESS_STDIO_MAXBUFFER, unmarked.
+  // The real marks on each system: session-helper-exec-marks.test.ts (CI).
+  describe('execResultOf', () => {
+    const failed = (fields: Record<string, unknown>) => Object.assign(new Error('Command failed'), fields)
+
+    it('the app\'s own wait: killed, with the kill signal and no exit code', () => {
+      expect(execResultOf(failed({ killed: true, signal: 'SIGTERM', code: null }), '', 'note\n')).toEqual({ code: null, stdout: '', stderr: 'note\n', timedOut: true })
+    })
+
+    it('a spawn error: its code is the failure, and it is no timeout', () => {
+      const r = execResultOf(failed({ code: 'ENOENT', errno: -4058, syscall: 'spawn' }), undefined, undefined)
+      expect(r).toEqual({ code: null, stdout: '', stderr: '', failure: 'ENOENT' })
+      expect(r.timedOut).toBeUndefined()
+    })
+
+    it('a stop for printing past maxBuffer: its code is the failure, and it is no timeout', () => {
+      const r = execResultOf(Object.assign(new RangeError('stdout maxBuffer length exceeded'), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }), 'x', '')
+      expect(r).toEqual({ code: null, stdout: 'x', stderr: '', failure: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' })
+      expect(r.timedOut).toBeUndefined()
+    })
+
+    it('a signal from another program: not killed by the app, so the signal is the failure', () => {
+      expect(execResultOf(failed({ killed: false, signal: 'SIGKILL', code: null }), '', '')).toEqual({ code: null, stdout: '', stderr: '', failure: 'SIGKILL' })
+    })
+
+    it('an exit code is kept as it was, and no error is exit code 0', () => {
+      expect(execResultOf(failed({ killed: false, signal: null, code: 3 }), '', 'already\n')).toEqual({ code: 3, stdout: '', stderr: 'already\n' })
+      expect(execResultOf(null, 'out\n', '')).toEqual({ code: 0, stdout: 'out\n', stderr: '' })
+    })
+  })
+
+  // The sweep of round 3 item 5 runs only after the app's own wait: a start
+  // that left no exit code another way is reported in its own words and
+  // ends nothing. The fake's holdStopped starts the holder before it gives
+  // that result, so a sweep that ran would have found its record.
+  describe('a hold --detach that gave no exit code but was not ended by the app\'s own wait', () => {
+    for (const [failure, words] of [
+      ['ENOENT', 'the helper could not be run (ENOENT)'],
+      ['ERR_CHILD_PROCESS_STDIO_MAXBUFFER', 'the app stopped the helper: it printed more than the app reads (ERR_CHILD_PROCESS_STDIO_MAXBUFFER)'],
+    ] as const) {
+      it(`${failure}: logs that, not the app's wait, and ends no holder`, async () => {
+        helper.holdStopped = { stderr: '', failure }
+        const m = await started(makeManager())
+        setSessionHelper(m)
+        const logs: string[] = []
+        ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+        const app = failure === 'ENOENT' ? 'abcdef0123456789abcdef4a' : 'abcdef0123456789abcdef4b'
+        const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+        await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+        expect((p as HelperPty).throughHelper).toBe(false)
+        const said = logs.find((l) => l.includes('because the helper could not hold it'))
+        expect(said).toBe(`[session-helper] ${heldSessionId(app)}: starting it the usual way, because the helper could not hold it: ${words}`)
+        expect(said).not.toContain("the app's wait")
+        expect(helper.made).toHaveLength(1)
+        expect(helper.made[0].endsAsked).toBe(0)
+        expect(logs.some((l) => l.includes('timed-out start'))).toBe(false)
+      })
+    }
+  })
+
+  it('a start the app\'s own wait ended, with the job note as everything the helper said, logs the wait and not the note', async () => {
+    helper.holdFails = { code: null, stderr: `${JOB_NOTE}\n`, timedOut: true }
+    const m = await started(makeManager())
+    setSessionHelper(m)
+    const logs: string[] = []
+    ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+    const app = 'abcdef0123456789abcdef47'
+    const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+    await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+    expect((p as HelperPty).throughHelper).toBe(false)
+    const said = logs.find((l) => l.includes('because the helper could not hold it'))
+    expect(said).toBe(`[session-helper] ${heldSessionId(app)}: starting it the usual way, because the helper could not hold it: the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds`)
+    expect(said).not.toContain('job does not let')
+    expect(said).not.toContain('exited with null')
   })
 
   it('a copy that could not be put in place is tried again by a terminal started a minute later', async () => {

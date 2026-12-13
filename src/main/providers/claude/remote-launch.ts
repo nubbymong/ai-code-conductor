@@ -304,7 +304,8 @@ const CLAUDE_ACCOUNT_USAGE: RemoteAccountUsage = Object.freeze({
   profiles: async () => (await import('../../account-profiles')).listProfiles(),
   usage: async (profileId: string) => (await import('../../usage/account-usage')).accountUsageNow(profileId),
   // An idle account's reading main holds is Anthropic's figure for the
-  // account on every machine: shown, past-reset windows at 0%.
+  // account on every machine: shown, each window past its reset with no
+  // figure (No reading since reset, never 0%).
   staleReadingShown: true,
   tabSession: async (tabId: string, profileId: string | null) => { (await import('../../usage/account-usage')).noteHelperTabSession(tabId, profileId) },
   tabReading: async (tabId: string, profileId: string, buckets: UsageBucket[]) => { (await import('../../usage/account-usage')).recordHelperTabUsage(tabId, profileId, buckets) },

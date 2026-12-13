@@ -17,6 +17,8 @@ import { claudeExtraArgsMarks, claudeLaunchHostOf } from '../../shared/extra-arg
 import { parseDockerPostCommand } from '../../shared/container-command'
 import { configFolderRefusal, machineSystemsOfCards } from '../../shared/remote-os'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { useConfigAccountsStore, forgetConfigAccount } from '../stores/configAccountsStore'
+import { lastAccountFor } from '../utils/configAccount'
 import { DialogOverlay, DialogPanel, DialogHeader, DialogFooter, DialogButton, ON_BRAND } from './ui/Dialog'
 import { useProviderAccountsStore, externalSignInRetiring, accountDisplayName } from '../stores/providerAccountsStore'
 import { accountFieldState, defaultAccountId, providerTooOldText, accountEmail, NEEDS_ATTENTION, openAccountsFor } from '../utils/launchAccount'
@@ -269,13 +271,21 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // account it shows.
   const accountsSnapshot = useProviderAccountsStore((s) => s.snapshot)
   const [codexAccountPick, setCodexAccountPick] = useState<string | null>(null)
+  // 2.1.3-beta.37 (crash recovery, phase 2): an edit shows the account the
+  // config last ran on (its own record, config-accounts.ts) while that
+  // account can start a session, as its next start takes it. A save the
+  // user did not re-point keeps what is stored; a pick lets the record go.
+  const configAccountEntries = useConfigAccountsStore((s) => s.entries)
+  const recordedHere = isEdit && initial?.id
+    ? lastAccountFor({ id: initial.id, provider: 'codex' }, { entries: configAccountEntries, machines: [], profiles: [], snapshot: accountsSnapshot })
+    : undefined
   // The per-launch confirmation for an unverified sign-in, held as the id of
   // the account it was ticked FOR: a snapshot push that moves the default
   // while the dialog is open must never carry the tick to another account.
   // Dialog state only: it covers the one launch a new config starts, and is
   // never saved. An edit launches nothing, so it asks for nothing.
   const [realmAckFor, setRealmAckFor] = useState<string | null>(null)
-  const codexAccountId = codexAccountPick ?? initial?.providerAccountId ?? defaultAccountId(accountsSnapshot, 'codex') ?? ''
+  const codexAccountId = codexAccountPick ?? recordedHere ?? initial?.providerAccountId ?? defaultAccountId(accountsSnapshot, 'codex') ?? ''
   const codexAccount = accountFieldState(accountsSnapshot, 'codex', codexAccountId || undefined)
   const codexTooOld = providerTooOldText(accountsSnapshot, 'codex')
   const realmAck = !!codexAccountId && realmAckFor === codexAccountId
@@ -454,6 +464,13 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
   // then reads no machine, as main's door does when the records do not read.
   const machineViews = useHostAccountsStore((s) => s.machines)
   const machinesLoaded = useHostAccountsStore((s) => s.loaded)
+  // 2.1.3-beta.37: the machine field shows the account the config last ran
+  // on there, while that machine's list offers it; an untouched save keeps
+  // what is stored (machineAccountId), as the local field does.
+  const recordedOnMachine = isEdit && initial?.id && codexOnMachine
+    ? lastAccountFor({ id: initial.id, provider: 'codex', sessionType: 'ssh', sshConfig: { host: sshHost.trim(), port: sshPort, username: sshUser.trim() || 'root' } }, { entries: configAccountEntries, machines: machineViews, profiles: [], snapshot: accountsSnapshot })
+    : undefined
+  const machineAccountShown = machineAccountPick ?? (recordedOnMachine && machineActive.some((a) => a.id === recordedOnMachine) ? recordedOnMachine : undefined) ?? machineAccountId
   const [machinesAsked, setMachinesAsked] = useState(false)
   useEffect(() => {
     if (sessionType !== 'ssh') return
@@ -717,6 +734,9 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
     // stored password" entries AND sweeps pre-existing orphans (adversarial
     // review, #188). Runs on confirm, never before.
     if (initial?.id) {
+      // 2.1.3-beta.37: an account picked here is the config's from now on:
+      // its record lets go, so its next start takes the pick.
+      if (isEdit && (codexAccountPick !== null || machineAccountPick !== null)) void forgetConfigAccount(initial.id, 'codex')
       if (!passwordSaved) void window.electronAPI.credentials.delete(initial.id)
       if (!sudoSaved) void window.electronAPI.credentials.delete(initial.id + '_sudo')
       // Same rule for the Terminal-only secret: switching the config away from a
@@ -1468,7 +1488,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
                       onOpenAccounts={openAccountsFor}
                       tooOld={codexTooOld}
                       onMachine={codexOnMachine}
-                      machineAccount={{ value: machineAccountId, options: machineAccounts, ...(savedNeedsAttention && machineAccountId === savedOnMachine ? { notice: NEEDS_ATTENTION } : {}), onChange: (id) => setMachineAccountPick(id) }}
+                      machineAccount={{ value: machineAccountShown, options: machineAccounts, ...(savedNeedsAttention && machineAccountShown === savedOnMachine ? { notice: NEEDS_ATTENTION } : {}), onChange: (id) => setMachineAccountPick(id) }}
                       account={{
                         available: !!accountsSnapshot,
                         value: codexAccountId,

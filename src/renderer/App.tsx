@@ -91,6 +91,7 @@ import { finishSetup, harnessRun, cliSetupAtStart } from './onboarding/setup-han
 import { bootWhatsNewSurface, lastRunVersionOf } from './onboarding/upgrade-flow'
 import { useAccountProfilesStore } from './stores/accountProfilesStore'
 import { useProviderAccountsStore } from './stores/providerAccountsStore'
+import { useConfigAccountsStore } from './stores/configAccountsStore'
 import { useRegistryStore } from './stores/registryStore'
 import { useSentinelStore } from './stores/sentinelStore'
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts'
@@ -102,7 +103,6 @@ import StageEmptyState from './components/StageEmptyState'
 import { flushPendingConfigSaves } from './utils/config-saver'
 import { gatherLocalStorageData, clearMigratedLocalStorage, hydrateStores, applyConfigColourMigration, retireAskConfig, readFailureLockReason } from './utils/configHydration'
 import { isGitHubOnboardingDue as isGitHubOnboardingDuePredicate } from './utils/githubOnboarding'
-import { setupCloudAgentListener } from './stores/cloudAgentStore'
 import { setupInsightsListener } from './stores/insightsStore'
 import { setupConductorMcpListener, useConductorMcpStore } from './stores/conductorMcpStore'
 import { setupGitHubListener, useGitHubStore } from './stores/githubStore'
@@ -818,9 +818,8 @@ export default function App() {
         // state is unknown and a zero-session close must not clear it.
       }
 
-      // Start cloud agent IPC listener early so status updates are
-      // never missed (previously only started when CloudAgentsPage mounted)
-      setupCloudAgentListener()
+      // Cloud agents is retired in 2.1.3 (replaced in 2.2): main sends no
+      // agent's status or output, so nothing listens for one here.
       setupInsightsListener()
       setupConductorMcpListener()
       setupGitHubListener()
@@ -844,6 +843,8 @@ export default function App() {
       // WP2: the provider Accounts snapshot. Its change subscription is
       // armed here once and lives for the renderer's lifetime.
       useProviderAccountsStore.getState().hydrate().catch((err) => console.warn('[provider-accounts] hydrate failed:', err))
+      // 2.1.3-beta.37: each config's last account (main's record), kept current.
+      useConfigAccountsStore.getState().hydrate().catch((err) => console.warn('[config-accounts] hydrate failed:', err))
       useRegistryStore.getState().hydrate().catch((err) => console.warn('[registry] hydrate failed:', err))
       useSentinelStore.getState().hydrate().catch((err) => console.warn('[sentinel] hydrate failed:', err))
 

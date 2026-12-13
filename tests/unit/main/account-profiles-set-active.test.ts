@@ -80,6 +80,14 @@ describe('accountProfiles:setActive handler', () => {
     expect(activeOf('work')).toBe(true)
   })
 
+  // Owner, 12 Dec 2026: a throwaway made inactive on its day and made active
+  // again stays active: the day its expiry applied for is kept.
+  it('Make active on a throwaway its day made inactive keeps that day, so it sticks', () => {
+    store = [prof({ id: 'primary', isPrimary: true }), prof({ id: 'work', active: false, throwaway: true, throwawayUntil: '2026-12-10', throwawayExpiredOn: '2026-12-10' })]
+    expect(invoke(IPC.ACCOUNT_PROFILES_SET_ACTIVE, { id: 'work', active: true })).toEqual({ ok: true })
+    expect(store.find((p) => p.id === 'work')).toMatchObject({ active: true, throwawayExpiredOn: '2026-12-10' })
+  })
+
   it('refuses to deactivate the primary account', () => {
     store = [prof({ id: 'primary', isPrimary: true }), prof({ id: 'work' })]
     const res = invoke(IPC.ACCOUNT_PROFILES_SET_ACTIVE, { id: 'primary', active: false })

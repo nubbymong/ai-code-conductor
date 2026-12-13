@@ -114,7 +114,7 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
   })
 
   it('Claude Code\'s pick: the persisted target, else the self-captured one, consumed first either way', () => {
-    expect(mgr).toMatch(/clearLastResumeTarget\(sessionId\)\s*const effectiveTarget = resumableTarget\(sessionId, resumeUnlessFresh\(options, persistedTarget \?\? selfCapturedTarget\)\)/)
+    expect(mgr).toMatch(/const selfCapturedTarget = takeLastResumeTarget\(sessionId\)\s*const effectiveTarget = resumableTarget\(sessionId, resumeUnlessFresh\(options, persistedTarget \?\? selfCapturedTarget\)\)/)
   })
 
   it('pty-manager reads the option nowhere else (the two picks only)', () => {
@@ -148,8 +148,9 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
 
   // The review's open point 3: each keeper registers its drop, and the door runs them FIRST.
   it('each keeper of a conversation registers its drop: the target the terminal manager captured, the one a Restart kept, the conversation the session helper kept', () => {
-    expect(mgr).toContain('function clearLastResumeTarget(sessionId: string): void { lastResumeTarget.delete(sessionId) }')
-    expect(mgr).toMatch(/onFreshStart\(clearLastResumeTarget\)/)
+    // S2.7, second part: the target is the Claude Code tab slot's; the fresh start's drop goes through the launch bindings.
+    expect(mgr).toContain('function dropLastResumeTarget(sessionId: string): void { resumeTargetDropped(sessionId) }')
+    expect(mgr).toMatch(/onFreshStart\(dropLastResumeTarget\)/)
     expect(code('src/main/restart-resume-target.ts')).toContain('onFreshStart((sessionId) => { keptByRestart.delete(sessionId) })')
     const helper = code('src/main/remote-helper/index.ts')
     expect(helper).toMatch(/onFreshStart\(\(sessionId, options\) => \{\s*conversations\.delete\(sessionId\)\s*if \(\(options as \{ readonly ssh\?: unknown \}\)\.ssh\) freshAsked\.add\(sessionId\)\s*\}\)/)

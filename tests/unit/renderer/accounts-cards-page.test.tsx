@@ -302,12 +302,43 @@ describe('change 3: one big number of hours to the reset, rounded up; a past res
     expect(one('accounts-card-reset-hours', reset)?.textContent).toBe(String(Math.ceil((on(DEC, 3, 18, 40) - NOW) / HOUR)))
   })
 
-  it('a reset that has passed: "Reset 22h ago", and the window reads 0% used', async () => {
+  // F2 (owner, 12 Dec 2026): never 0% for a window past its reset.
+  it('a week past its reset: No reading since reset, a grey pie with no figure, the age of the last reading where the hours sit', async () => {
     await draw(withBuckets(seed(), 'fam1ly', [session(10, NOW + 2 * HOUR), weekly(18, NOW - 22 * HOUR - 5 * MIN)]))
     const reset = one('accounts-card-reset', card(FAMILY)!)!
     expect(reset.dataset.kind).toBe('past')
-    expect(reset.textContent).toBe('Reset 22h ago')
-    expect(one('accounts-used', card(FAMILY)!)?.textContent).toMatch(/^~?0%$/)
+    expect(reset.textContent).toBe('3h ago')
+    expect(one('accounts-used', card(FAMILY)!)).toBeNull()
+    expect(one('accounts-line-past', card(FAMILY)!)?.textContent).toBe('No reading since reset')
+    expect(card(FAMILY)!.textContent).not.toMatch(/\b0%/)
+  })
+
+  // Owner, 12 Dec 2026: Refresh on the card, only in that state.
+  it('the card in that state offers Refresh, which asks for that account; while it reads, the pending figure and no Refresh', async () => {
+    const refreshUsage = vi.fn(async () => OK)
+    const s = withBuckets(seed(), 'fam1ly', [session(10, NOW + 2 * HOUR), weekly(18, NOW - 22 * HOUR - 5 * MIN)])
+    await draw(s, fakeActions({ refreshUsage }))
+    expect(one('accounts-card-refresh', card(WORK)!)).toBeNull()
+    // Quiet: nothing is wrong with the account, so not Sign in's amber.
+    expect(one('accounts-card-refresh', card(FAMILY)!)?.dataset.tone).toBe('quiet')
+    await click(one('accounts-card-refresh', card(FAMILY)!))
+    expect(refreshUsage).toHaveBeenCalledTimes(1)
+    expect(refreshUsage).toHaveBeenCalledWith(expect.objectContaining({ source: 'profile', id: pid('fam1ly') }))
+    await draw({ ...s, refreshing: new Set([`profile:${pid('fam1ly')}`]) }, fakeActions({ refreshUsage }))
+    expect(one('accounts-card-refresh', card(FAMILY)!)).toBeNull()
+    expect(one('accounts-line-past', card(FAMILY)!)).toBeNull()
+  })
+
+  it('the bar offers Refresh in its Usage section; an answer that is not a reading is said there in a few words', async () => {
+    const refreshUsage = vi.fn(async () => ({ ok: false as const, message: 'Tried just now' }))
+    const s = withBuckets(seed(), 'fam1ly', [session(10, NOW + 2 * HOUR), weekly(18, NOW - 22 * HOUR - 5 * MIN)])
+    await draw({ ...s, initialOpen: FAMILY }, fakeActions({ refreshUsage }))
+    const usage = one('accounts-bar-usage')!
+    expect(one('accounts-no-reading-since-reset', usage)).not.toBeNull()
+    await click(one('accounts-refresh', usage))
+    await act(async () => { await Promise.resolve() })
+    expect(refreshUsage).toHaveBeenCalledWith(expect.objectContaining({ source: 'profile', id: pid('fam1ly') }))
+    expect(one('accounts-bar-usage')!.textContent).toContain('Tried just now')
   })
 })
 
@@ -926,7 +957,7 @@ describe('the mockup\u2019s pieces: the week\u2019s pie, the role, the sign-in b
   it('a sign-in cut to a few words keeps its sentence: the card\u2019s hover, the dot\u2019s name and what a screen reader hears, and the bar\u2019s hover (review F4, round F2n)', async () => {
     // [state, its account, the words drawn, its sentence, is its dot drawn on the card (not the sign in button)]
     const states: ReadonlyArray<readonly [string, Partial<RegistryAccount>, string, string, boolean]> = [
-      ['blocked', { operationalState: 'blocked' }, 'Needs attention', 'Needs attention: signed in a different way than before', true],
+      ['blocked', { operationalState: 'blocked' }, 'Needs attention', 'Needs attention: signed in a different way or as another account', true],
       ['an old sign-in kept', { oldSignInLeft: 'kept' }, 'Needs attention', 'Needs attention: the old sign-in is kept', false],
       ['an old sign-in not removed', { oldSignInLeft: 'failed' }, 'Needs attention', 'Needs attention: the old sign-in was not removed', false],
       ['cannot be checked here', { lastKnownAuthState: 'unsupported' }, 'Can\u2019t check here', 'Can\'t check the sign-in here', false],

@@ -180,6 +180,10 @@ function ensureManager(): SessionHelperManager {
     takeOver: { claude: true, codex: true },
     savedTabs: savedTabIds,
     ...(oldCopiesCleanUp ? { copyAfter: oldCopiesCleanUp } : {}),
+    // 2.1.3-beta.37 (lane TRAY37): the helper's tray icon (Windows) watches
+    // this process, and its menu opens the installed app; a dev run, which
+    // runs from electron.exe, has no installed app to open.
+    tray: { appPid: process.pid, open: app.isPackaged ? process.execPath : null },
   })
   m.onChange(() => notify?.())
   setSessionHelper(m)

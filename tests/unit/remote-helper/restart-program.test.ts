@@ -47,7 +47,7 @@ import type { RemoteAccounts, SessionProvider } from '../../../src/main/provider
 import { registerProvider } from '../../../src/main/providers'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { codexRemoteLaunch } from '../../../src/main/providers/codex/remote-launch'
-import { endRemoteTab, forgetRemoteHelperTab, remoteHelperPty, restartRemoteProgram, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
+import { endRemoteTab, forgetRemoteHelperTab, remoteHelperPty, remoteLaunchOf, restartRemoteProgram, setRemoteHelperDeps, type RemoteSignalDeps } from '../../../src/main/remote-helper'
 import { RemoteHelperPty, remoteLaunchSpec, remoteSessionId, type RemoteTabAccount } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { HostProfile } from '../../../src/main/remote-helper/host-accounts'
@@ -489,6 +489,22 @@ describe('a start after the action that finds the ended session still running (r
     expect(pty.attachedToKept).toBe(true)
     expect(logs.some((l) => l.includes('attaching to it, nothing is launched (its account needs attention on this computer)'))).toBe(true)
     expect(next()).toBeNull()
+    pty.kill()
+    await until('let go', () => old.attached === null)
+  })
+
+  // Owner, 12 Dec 2026: that attach made no host read, so the tab is told
+  // it attached (its usage is then filed under the account its launch was on).
+  it('that attach is told to the tab\'s signals as an attach, on its machine', async () => {
+    const id = 'replace-refused-told'
+    const { old } = running(id)
+    const starts: unknown[][] = []
+    const deps: RemoteSignalDeps = { ...signals(), started: (...a) => { starts.push(a) } }
+    const plan = remoteLaunchOf(claudeRemoteLaunch, MACHINE, { ssh: PERSISTENT }, null, () => true, remoteSessionId(id), 100, 30)
+    const pty = new RemoteHelperPty({ appPtyId: id, machine: MACHINE, installId: INSTALL, runner: ssh, spec: plan.spec, plan, signals: deps, kind: 'until-ended', account: stoppedAccount(), log: (m) => logs.push(m), reconnectDelaysMs: [10, 10], sleep: (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 50))) })
+    await until('attached', () => old.attached !== null)
+    expect(pty.attachedToKept).toBe(true)
+    expect(starts).toEqual([[id, 'attach', MACHINE.did]])
     pty.kill()
     await until('let go', () => old.attached === null)
   })

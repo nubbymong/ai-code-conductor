@@ -8,7 +8,6 @@ import { commandSecretKey } from '../../shared/command-secret'
 import { reorderWithinScope, moveWithinScope, neighbourInScope, scopeIndex, dropPlaceAt, nextDropMark, leaveDropMark, type DropMark, type DropPlace } from '../utils/reorderWithinScope'
 import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
-import { useCloudAgentStore } from '../stores/cloudAgentStore'
 import { useConductorMcpStore } from '../stores/conductorMcpStore'
 import { useAccountAuthStore, claudeCodeNotChecked } from '../stores/accountAuthStore'
 import { useClaudeOff } from '../lib/claudeOff'
@@ -38,6 +37,8 @@ import { useCodexWebStore } from '../stores/codexWebStore'
 import GroupContextMenu from './sidebar/GroupContextMenu'
 import SectionHeader from './sidebar/SectionHeader'
 import GroupHeader from './sidebar/GroupHeader'
+import type { GroupDrag } from './sidebar/GroupHead'
+import GroupBlock from './sidebar/GroupBlock'
 import SessionSectionHeader from './sidebar/SessionSectionHeader'
 import SessionGroupHeader from './sidebar/SessionGroupHeader'
 import UngroupedSessionsHeader from './sidebar/UngroupedSessionsHeader'
@@ -120,6 +121,9 @@ const PANEL_TAB_ICON_CLASS = 't-ico shrink-0'
 /** The search's names while it has no use for any (the one empty list). */
 const NO_SEARCH_ITEMS: SearchItem[] = []
 const PANEL_TAB_CLASS = 't-seg min-w-0 focus-ring'
+/** 2.1.3-beta.37 lane DR37: how long a moved group carries its settle mark,
+ *  a little longer than its animation (styles.css, grp-settle). */
+const GROUP_SETTLE_MS = 400
 
 /** planning #542: a dragleave into one of the row's own children is not a
  *  leave of the row (the pointer is still over it). */
@@ -161,7 +165,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const insightsStatus = useInsightsStore((s) => s.status)
   const insightsMessage = useInsightsStore((s) => s.statusMessage)
   const tokenomicsIndexComplete = useTokenomicsStore((s) => s.indexJustCompleted)
-  const cloudAgentRunning = useCloudAgentStore((s) => s.agents.filter(a => a.status === 'running' || a.status === 'pending').length)
   const visionRunning = useConductorMcpStore((s) => s.browserRunning)
   // P7.7: sidebar dot now reflects MCP server health (the per-task reviewer
   // missed that visionConnected gated the dot on browser CDP attach instead
@@ -436,6 +439,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // was picked up from. A drop counts only inside that same list.
   const [sessionDrag, setSessionDrag] = useState<{ id: string; scope: string } | null>(null)
   const [sessionDropMark, setSessionDropMark] = useState<DropMark | null>(null)
+  // 2.1.3-beta.37 lane DR37: the group being dragged by its header, and the
+  // list of groups (scope key) it was picked up from; its drop line; and the
+  // group a drop or Alt+Up/Down just moved, while it settles in.
+  const [groupDrag, setGroupDrag] = useState<{ id: string; scope: string } | null>(null)
+  const [groupDropMark, setGroupDropMark] = useState<DropMark | null>(null)
+  const [settledGroupId, setSettledGroupId] = useState<string | null>(null)
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => { if (settleTimer.current) clearTimeout(settleTimer.current) }, [])
   const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(new Set())
   // planning #542: the keyboard ring is a CARD, not a place in a list. The list
   // it walks (the cards on screen) changes under it: a launch into a group
@@ -996,6 +1007,25 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     ['loose', unsectionedUngroupedSessions.map((s) => s.id)] as const,
   ])
 
+  // 2.1.3-beta.37 lane DR37: the lists of GROUPS each tab draws, each one drag
+  // scope: the groups of one section, and the groups in no section (a group
+  // whose section is gone is drawn there, so it moves there). Built from the
+  // same values the lists below render, so only a group drawn in a list is in
+  // it. The two tabs draw overlapping sets (Running only the groups with a
+  // session), so a move is made on the one group array as a move of the
+  // dragged group alone (configStore.reorderGroups): a group one tab does not
+  // draw keeps its place beside every other, and a move in either tab is the
+  // same move in both, and in the tab bar (lib/sessionOrder.ts).
+  const savedGroupScopes = scopeIndex([
+    ...sectionData.map(({ section, groups: sectionGroups }) => [`groups:section:${section.id}`, sectionGroups.map(({ group }) => group.id)] as const),
+    ['groups:none', unsectionedGroups.map(({ group }) => group.id)] as const,
+  ])
+  const runningGroupScopes = scopeIndex([
+    ...sessionSectionData.map(({ section, groups: sectionGroups }) => [`groups:section:${section.id}`, sectionGroups.map(({ group }) => group.id)] as const),
+    ['groups:none', unsectionedSessionGroups.map(({ group }) => group.id)] as const,
+  ])
+  const groupScopes = panelTab === 'saved' ? savedGroupScopes : runningGroupScopes
+
   // #363: a loose list gets its "Ungrouped" header (and so can be collapsed)
   // only when a group or section sits above it. The list below and the visible
   // order next both read these two, so they cannot disagree.
@@ -1103,7 +1133,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           onViewChange={onViewChange}
           insightsStatus={insightsStatus}
           insightsMessage={insightsMessage}
-          cloudAgentRunning={cloudAgentRunning}
           visionRunning={visionRunning}
           serverRunning={serverRunning}
           tokenomicsIndexComplete={tokenomicsIndexComplete}
@@ -1293,6 +1322,89 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     return !!neighbour && store.reorderSessions(scopeIds, sessionId, neighbour, step < 0 ? 'before' : 'after')
   }
 
+  // 2.1.3-beta.37 lane DR37: a group is dragged by its header to just above or
+  // below another group of the same list (the groups of one section, or the
+  // groups in no section), carrying its cards: the cards are drawn under their
+  // group wherever it is, in both tabs and in the tab bar. The place comes from
+  // which half of the target group's whole block the pointer is over. Another
+  // list, the group itself, or where it already is gives no place, and so no
+  // drop. A card's drag is left to the card's own handlers.
+  const groupDropAt = (e: React.DragEvent, targetId: string): DropPlace | null => {
+    if (!groupDrag || groupScopes.keyOf.get(targetId) !== groupDrag.scope) return null
+    const place = dropPlaceAt(e.clientY, e.currentTarget.getBoundingClientRect())
+    return reorderWithinScope(useConfigStore.getState().groups, groupScopes.idsOf.get(groupDrag.scope), groupDrag.id, targetId, place) ? place : null
+  }
+  /** The group just moved settles into its place (styles.css, .grp-block). */
+  const settleGroup = (groupId: string) => {
+    if (settleTimer.current) clearTimeout(settleTimer.current)
+    setSettledGroupId(groupId)
+    settleTimer.current = setTimeout(() => setSettledGroupId(null), GROUP_SETTLE_MS)
+  }
+  const handleGroupDragStart = (e: React.DragEvent, groupId: string) => {
+    const scope = groupScopes.keyOf.get(groupId)
+    if (!scope) { e.preventDefault(); return }
+    setGroupDrag({ id: groupId, scope })
+    setGroupDropMark(null)
+    e.dataTransfer.effectAllowed = 'move'
+    // The drag's picture is the whole group, its header and its cards.
+    const whole = (e.currentTarget as HTMLElement).closest<HTMLElement>('[data-group-id]')
+    if (whole && typeof e.dataTransfer.setDragImage === 'function') {
+      const box = whole.getBoundingClientRect()
+      e.dataTransfer.setDragImage(whole, e.clientX - box.left, e.clientY - box.top)
+    }
+  }
+  const handleGroupDragOver = (e: React.DragEvent, targetId: string) => {
+    if (!groupDrag) return
+    const place = groupDropAt(e, targetId)
+    setGroupDropMark((prev) => nextDropMark(prev, targetId, place))
+    if (!place) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+  }
+  const handleGroupDragLeave = (e: React.DragEvent, targetId: string) => {
+    if (!groupDrag || dragStaysInside(e)) return
+    setGroupDropMark((prev) => leaveDropMark(prev, targetId))
+  }
+  const handleGroupDrop = (e: React.DragEvent, targetId: string) => {
+    if (!groupDrag) return
+    e.preventDefault()
+    const place = groupDropAt(e, targetId)
+    // The store moves the dragged group alone in its LIVE array
+    // (reorderGroups), never this render's copy.
+    if (place && useConfigStore.getState().reorderGroups(groupScopes.idsOf.get(groupDrag.scope), groupDrag.id, targetId, place)) settleGroup(groupDrag.id)
+    setGroupDrag(null)
+    setGroupDropMark(null)
+  }
+  const handleGroupDragEnd = () => {
+    setGroupDrag(null)
+    setGroupDropMark(null)
+  }
+  /** Alt+Up / Alt+Down on a focused group header: one place up or down among
+   *  the groups of its list, by the drag's rule. Nothing moves at either end.
+   *  The header keeps the focus (React puts it back on an element it moves). */
+  const moveGroup = (groupId: string, step: -1 | 1) => {
+    const scopeIds = groupScopes.idsOf.get(groupScopes.keyOf.get(groupId) ?? '')
+    const store = useConfigStore.getState()
+    const neighbour = neighbourInScope(store.groups, scopeIds, groupId, step)
+    if (neighbour && store.reorderGroups(scopeIds, groupId, neighbour, step < 0 ? 'before' : 'after')) settleGroup(groupId)
+  }
+  /** A group header's drag and keys. */
+  const groupDragOf = (groupId: string): GroupDrag => ({
+    draggable: groupScopes.keyOf.has(groupId),
+    onDragStart: (e) => handleGroupDragStart(e, groupId),
+    onDragEnd: handleGroupDragEnd,
+    onMove: (step) => moveGroup(groupId, step),
+  })
+  /** A group block's drop, its line and its settle. */
+  const groupBlockOf = (groupId: string) => ({
+    groupId,
+    dropLine: groupDropMark?.id === groupId ? groupDropMark.place : undefined,
+    settling: settledGroupId === groupId,
+    onDragOver: (e: React.DragEvent) => handleGroupDragOver(e, groupId),
+    onDragLeave: (e: React.DragEvent) => handleGroupDragLeave(e, groupId),
+    onDrop: (e: React.DragEvent) => handleGroupDrop(e, groupId),
+  })
+
   // planning #567 (mockup v7 tallyFrame): a closed heading says how many of
   // the cards it holds need you and how many carry an alert, each as its card
   // would say it. Asked only while the heading is closed.
@@ -1384,7 +1496,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onViewChange={onViewChange}
         insightsStatus={insightsStatus}
         insightsMessage={insightsMessage}
-        cloudAgentRunning={cloudAgentRunning}
         visionRunning={visionRunning}
         serverRunning={serverRunning}
         tokenomicsIndexComplete={tokenomicsIndexComplete}
@@ -1583,7 +1694,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             {!section.collapsed && (
               <div className="space-y-0.5" data-testid="saved-section-body">
                 {sectionGroups.map(({ group, configs: groupConfigs }) => (
-                  <div key={group.id} className="mb-1">
+                  <GroupBlock key={group.id} {...groupBlockOf(group.id)}>
                     <div className="ml-2">
                       <GroupHeader
                         group={group}
@@ -1598,6 +1709,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                         onLaunchAll={() => launchGroup(group.id)}
                         onDelete={() => removeGroup(group.id)}
                         onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
+                        drag={groupDragOf(group.id)}
                       />
                     </div>
                     {!group.collapsed && (
@@ -1605,7 +1717,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                         {groupConfigs.map(renderConfigRow)}
                       </div>
                     )}
-                  </div>
+                  </GroupBlock>
                 ))}
                 {looseConfigs.map(renderConfigRow)}
               </div>
@@ -1615,7 +1727,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
         {/* Unsectioned groups */}
         {unsectionedGroups.map(({ group, configs: groupConfigs }) => (
-          <div key={group.id} className="mb-1">
+          <GroupBlock key={group.id} {...groupBlockOf(group.id)}>
             <GroupHeader
               group={group}
               isRenaming={renamingGroupId === group.id}
@@ -1629,13 +1741,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               onLaunchAll={() => launchGroup(group.id)}
               onDelete={() => removeGroup(group.id)}
               onContextMenu={(e) => handleGroupContextMenu(e, group.id)}
+              drag={groupDragOf(group.id)}
             />
             {!group.collapsed && (
               <div className="space-y-0.5">
                 {groupConfigs.map(renderConfigRow)}
               </div>
             )}
-          </div>
+          </GroupBlock>
         ))}
 
         {/* Unsectioned ungrouped configs — the loose list. Divided from the
@@ -1929,7 +2042,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             {!sessionSectionCollapsed[section.id] && (
               <div className="space-y-0.5" data-testid="running-section-body">
                 {sectionGroups.map(({ group, sessions: groupSessions }) => (
-                  <div key={group.id} className="mb-1">
+                  <GroupBlock key={group.id} {...groupBlockOf(group.id)}>
                     <div className="ml-2">
                       <SessionGroupHeader
                         name={group.name}
@@ -1945,6 +2058,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                         onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
                         onStartRename={() => handleStartRename(group.id, group.name)}
                         onContextMenu={(e) => openRunningGroupMenu(e, group, groupSessions)}
+                        drag={groupDragOf(group.id)}
                       />
                     </div>
                     {!sessionGroupCollapsed[group.id] && (
@@ -1952,7 +2066,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
                         {groupSessions.map(renderSessionRow)}
                       </div>
                     )}
-                  </div>
+                  </GroupBlock>
                 ))}
                 {/* #363: loose sessions in this section get an "Ungrouped"
                     heading only when a group sits above them; a section of
@@ -1982,7 +2096,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
         {/* Unsectioned grouped sessions */}
         {unsectionedSessionGroups.map(({ group, sessions: groupSessions }) => (
-          <div key={group.id} className="mb-1">
+          <GroupBlock key={group.id} {...groupBlockOf(group.id)}>
             <SessionGroupHeader
               name={group.name}
               collapsed={sessionGroupCollapsed[group.id]}
@@ -1997,13 +2111,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
               onRenameCancel={() => { setRenamingGroupId(null); setRenameValue('') }}
               onStartRename={() => handleStartRename(group.id, group.name)}
               onContextMenu={(e) => openRunningGroupMenu(e, group, groupSessions)}
+              drag={groupDragOf(group.id)}
             />
             {!sessionGroupCollapsed[group.id] && (
               <div className="space-y-0.5">
                 {groupSessions.map(renderSessionRow)}
               </div>
             )}
-          </div>
+          </GroupBlock>
         ))}
 
         {/* Unsectioned ungrouped sessions — the loose tail. #363: headed

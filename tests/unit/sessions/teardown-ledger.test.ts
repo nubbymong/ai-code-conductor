@@ -345,7 +345,7 @@ const holeAt = (kind: string, ending: string, point: string, fact: Fact): Hole |
 
 /** Facts no kind of part 1 holds at an ending, each with why (the acquisition guard). */
 const NOT_HELD: Partial<Record<Fact, string>> = {
-  lastResumeTarget: 'consumed by the Claude Code launch that follows its capture (pty-manager.ts getLastResumeTarget at the launch); never held at an ending of part 1\'s kinds',
+  lastResumeTarget: 'consumed by the Claude Code launch that follows its capture (pty-manager.ts takeLastResumeTarget at the launch); never held at an ending of part 1\'s kinds',
 }
 
 type Snap = Record<Fact, boolean | null>
@@ -360,7 +360,7 @@ const viaCall = (row: string): void => { byCall.add(row) }
 /** Release lines whose removal is red ONLY through a call: the fact still reads false by state, because a second release does it too (the mutant runs). */
 const CALL_ONLY: Array<{ fact: Fact; line: string; via: string }> = [
   { fact: 'refreshWaitSpawns', line: 'the landing spawn\'s own clear of its wait (pty-manager.ts:2588); the spawn\'s kill at :2757 clears it again', via: 'a landing ends no session' },
-  { fact: 'launchLeases', line: 'the kill\'s delete of the lease (pty-manager.ts:7257); the lifecycle unbind in the same kill\'s cleanup deletes it too (and releases the lease at once, which the call row catches)', via: 'the lease is held while its process winds down' },
+  { fact: 'launchLeases', line: 'the kill\'s delete of the lease (pty-manager.ts:6847); the lifecycle unbind in the same kill\'s cleanup deletes it too (and releases the lease at once, which the call row catches)', via: 'the lease is held while its process winds down' },
 ]
 const checked = { byState: new Set<Fact>(), cells: 0, declared: new Set<string>() }
 
@@ -1037,7 +1037,12 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
   // 29 since S2.5.2: the agent runs' folders, the window closers on exit and the ending
   // runs are fields of the processes' end records and of the tab's record
   // (session-directory.ts ProcessEnd).
-  const RATCHET = 29
+  // 16 since S2.7.1: the second provider's ten run facts are its run part's (session-directory.ts Run.provider), its
+  // gateway token mark its package's, and its kept conversation and context rollout the tab's slot (Slots.tab).
+  // 11 since S2.7.2: the Claude Code transcript and folder are its run part's, the resume target a respawn kept its tab
+  // slot's, and the indexed run and the not-indexed mark two facts of the tab's record (session-directory.ts Slots).
+  // Left: the eight SSH stores, the uncertain conversations, the taken leases and the shell-only profile holds.
+  const RATCHET = 11
   const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'pty-manager.ts'), 'utf8')
   const stores = moduleStores(source)
 
@@ -1059,7 +1064,8 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
 
   it(`at most ${RATCHET}, and every one is a fact of the ledger (a store moved out lowers the number here, in the same change)`, () => {
     expect(stores.length).toBeLessThanOrEqual(RATCHET)
-    const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ') && !n.startsWith('session-directory ')))
+    // S2.7 review round 1: a fact a provider's package keeps (its gateway token mark, plan Q3) is no store of pty-manager.ts.
+    const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ') && !n.startsWith('session-directory ') && !n.startsWith('provider package ')))
     expect([...stores].sort()).toEqual([...read].sort())
   })
 })

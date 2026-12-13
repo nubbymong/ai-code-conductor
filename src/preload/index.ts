@@ -147,9 +147,13 @@ export interface ElectronAPI {
      *  after its claude.ai sign-in was cleared says `in-use-cleared`. */
     setActive: (id: string, active: boolean) => Promise<{ ok: boolean; error?: string; code?: 'in-use'; sessions?: string[] }>
     delete: (id: string) => Promise<{ ok: boolean; error?: string; code?: 'in-use' | 'in-use-cleared'; sessions?: string[]; unnamed?: number }>
-    refreshIdentity: (id: string) => Promise<{ ok: boolean; email: string | null; configDir?: string }>
+    /** `otherAccount`: the sign-in ended as another account than the
+     *  account's label; the label is kept (the sign-in guard). */
+    refreshIdentity: (id: string) => Promise<{ ok: boolean; email: string | null; configDir?: string; otherAccount?: true }>
     /** Credential generation (stat stamp + signed-in), never token contents. */
-    credentialStamp: (id: string) => Promise<{ ok: boolean; stamp: string | null; signedIn: boolean }>
+    /** `identityBehind`: the identity file is older than the credentials
+     *  (mid-/login, or after a token renewal; the sign-in guard). */
+    credentialStamp: (id: string) => Promise<{ ok: boolean; stamp: string | null; signedIn: boolean; identityBehind?: boolean }>
     /** Per-profile credential state: forced-login countdown + identity cross-check.
      *  `quiet`: the duplicate warning is not logged again (a re-read). */
     authInfo: (opts?: { quiet?: boolean }) => Promise<import('../shared/account-auth').ProfileAuthInfo[]>
@@ -184,6 +188,16 @@ export interface ElectronAPI {
     /** The app's own record of the sessions it started and the account each
      *  runs on, kept after a tab closes. Ids and titles only. */
     sessions: () => Promise<import('../shared/account-types').SessionAccountEntry[]>
+    /** 2.1.3-beta.37: each saved config's record of the account it last ran
+     *  on. Ids only. */
+    configAccounts: () => Promise<import('../shared/account-types').ConfigAccountEntry[]>
+    /** Let a config's record go (the config dialog's edit of its account). */
+    forgetConfigAccount: (req: import('../shared/account-types').ForgetConfigAccountRequest) => Promise<boolean>
+    /** The record after each change. */
+    onConfigAccountsChanged: (cb: (list: import('../shared/account-types').ConfigAccountEntry[]) => void) => () => void
+    /** Refresh: one account's usage read now, only while it says No reading
+     *  since reset. Ids and figures only. */
+    refreshUsage: (req: import('../shared/usage-types').UsageRefreshRequest) => Promise<import('../shared/usage-types').UsageRefreshResult>
   }
   window: {
     minimize: () => void
@@ -291,6 +305,11 @@ export interface ElectronAPI {
       providerAccountId?: string
       /** WP2: THIS launch's acknowledgement of an unverified sign-in. */
       acknowledgeRealmOnly?: boolean
+      /** 2.1.3-beta.37: `providerAccountId` is the provider default, named
+       *  only for that acknowledgement, so it is not the config's last
+       *  account (ADR-041 decision 8). Main honours it only while that
+       *  account is the provider default in its own registry. */
+      accountFromDefault?: boolean
     }) => Promise<{ started: false } | ({ started: false } & import('../shared/providers').SpawnRefused) | { started: true; carry?: import('../shared/providers').ConversationCarryNotice; launched?: { codexPreset: 'read-only' | 'standard' | 'auto' | 'unrestricted' | 'plan' }; extraArgsLeftOut?: string; withoutAppTools?: boolean } | void>
     write: (sessionId: string, data: string) => void
     /** #333: a command bar prompt button's text for the agent in the main
@@ -497,9 +516,18 @@ export interface ElectronAPI {
     signOut: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
     openArtifacts: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>
     /** Plan 2.1.3-beta.32 (L9.3): a link a sign-in tab's terminal shows. The
-     *  sign-in address opens in the account's own window; any other link in
-     *  the system browser. */
-    openSignInLink: (profileId: string, url: string) => Promise<{ ok: true; via: 'account' | 'system' } | { ok: false; error: string }>
+     *  sign-in address opens in the account's own window; any other link in a
+     *  private window of the default browser, else the normal browser with
+     *  one short reason (the sign-in guard, owner 12 Dec 2026). */
+    openSignInLink: (profileId: string, url: string) => Promise<{ ok: true; via: 'account' | 'private' } | { ok: true; via: 'system'; reason: string } | { ok: false; error: string }>
+    /** The sign-in guard: the sign-in link of an account the provider
+     *  registry holds (its sign-in tab on another machine, its device sign-in
+     *  here), by its registry id: a private window, else the normal browser. */
+    openRegistrySignInLink: (accountId: string, url: string) => Promise<{ ok: true; via: 'private' } | { ok: true; via: 'system'; reason: string } | { ok: false; error: string }>
+    /** The sign-in guard: a link a sign-in tab on this computer shows, for the
+     *  Claude account it signs in: a private window, else the normal browser
+     *  (never the account's own window). */
+    openLocalSignInLink: (profileId: string, url: string) => Promise<{ ok: true; via: 'private' } | { ok: true; via: 'system'; reason: string } | { ok: false; error: string }>
     setAuthMethod: (args: { profileId: string; method: 'claudeai' | 'sso' | 'console' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setAuthBrowser: (args: { profileId: string; browser: 'chrome' | 'edge' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setSignInMode: (args: { profileId: string; mode: 'auto' | 'internal-pane' }) => Promise<{ ok: true } | { ok: false; error: string }>
@@ -853,8 +881,10 @@ export interface ElectronAPI {
     setReviewerDefault: (req: SetReviewerDefaultRequest) => Promise<AccountsResult>
     /** Usage track MP3: each listed account's allowance view as it is ready,
      *  on a private per-call channel; nothing for a provider that is off.
-     *  The page never starts a read (aicc_planning#509): what it shows is what
-     *  main holds, and an idle account is read by main's background check. */
+     *  The stream starts no read (aicc_planning#509): what it shows is what
+     *  main holds, and an idle account is read by main's background check,
+     *  or on the user's Refresh (accounts.refreshUsage, on one account that
+     *  says No reading since reset). */
     usageStream: (providerId: ProviderId, onResult: (view: ProviderAccountUsageView) => void) => Promise<ProviderUsageStreamResult>
     usageStreamStop: (providerId: ProviderId) => Promise<AccountsResult>
     usageOne: (accountId: string) => Promise<AccountsResult<{ usage: ProviderAccountUsageView }>>
@@ -1219,6 +1249,10 @@ const electronAPI: ElectronAPI = {
     usageHistory: () => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_HISTORY),
     setThrowaway: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_SET_THROWAWAY, req),
     sessions: () => ipcRenderer.invoke(IPC.ACCOUNTS_SESSIONS),
+    configAccounts: () => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNTS),
+    forgetConfigAccount: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET, req),
+    onConfigAccountsChanged: (cb) => onChannel(IPC.ACCOUNTS_CONFIG_ACCOUNTS_CHANGED, cb),
+    refreshUsage: (req) => ipcRenderer.invoke(IPC.ACCOUNTS_USAGE_REFRESH, req),
   },
   window: {
     minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),
@@ -1392,6 +1426,8 @@ const electronAPI: ElectronAPI = {
     openArtifacts: (profileId) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_OPEN_ARTIFACTS, profileId),
     // Only the two fields cross, whatever the caller adds.
     openSignInLink: (profileId, url) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK, { profileId, url }),
+    openRegistrySignInLink: (accountId, url) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK, { accountId, url }),
+    openLocalSignInLink: (profileId, url) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK, { profileId, url, local: true }),
     setAuthMethod: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_SET_AUTH_METHOD, args),
     setAuthBrowser: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_SET_AUTH_BROWSER, args),
     setSignInMode: (args) => ipcRenderer.invoke(IPC.ACCOUNT_WEB_SET_SIGN_IN_MODE, args),

@@ -16,7 +16,7 @@ import { ipcMain } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { z } from 'zod'
 import { IPC } from '../../shared/ipc-channels'
-import { PROFILE_ID_RE } from '../../shared/account-web-session'
+import { PROFILE_ID_RE, isWebSessionAccountId } from '../../shared/account-web-session'
 import { logError, logWarn } from '../debug-logger'
 import { appWindowSender } from './trusted-sender'
 import { getDataDirectory } from '../data-paths'
@@ -283,23 +283,48 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
 
   // Plan 2.1.3-beta.32, L9.3: a link a sign-in tab's terminal shows. The
   // CLI's sign-in address opens in the account's own window (its partition,
-  // never another account's); any other link in the system browser. The
-  // account must be one this computer holds before a partition is touched
-  // (#439: an unknown id would mint a partition nothing owns). The address
-  // is never logged: its query carries one-time values and the e-mail. The
-  // account's window is the app window's child, as the artifacts window is.
-  // The account's own sign-in method goes with it (the store is the one
-  // authority on it): an SSO account's address opens in the system browser.
+  // never another account's). The account must be one this computer holds
+  // before a partition is touched (an unknown id would mint a partition
+  // nothing owns). The address is never logged: its query carries one-time
+  // values and the e-mail. The account's window is the app window's child, as
+  // the artifacts window is. The account's own sign-in method goes with it
+  // (the store is the one authority on it): an SSO account's address does
+  // not take that window.
+  //
+  // The sign-in guard (owner, 12 Dec 2026): every other sign-in link the app
+  // opens comes here too, and opens in a private window of the default
+  // browser, else the normal browser with one short reason
+  // (sign-in-link.ts openSignInLink). The request names a Claude account
+  // profile (`profileId`: a sign-in tab on another machine; with `local`, a
+  // sign-in tab on this computer) or an account the provider registry holds
+  // (`accountId`: its sign-in tab on another machine, or its device sign-in
+  // on this computer), never both and nothing else. A registry account and a
+  // sign-in tab on this computer never touch a Claude partition: their links
+  // go to a private window. Same trust check as every handler here.
+  const signInLinkUrl = z.string().min(1).max(8192)
+  const signInLinkRequest = z.union([
+    z.object({ profileId: profileIdSchema, url: signInLinkUrl }).strict(),
+    z.object({ profileId: profileIdSchema, url: signInLinkUrl, local: z.literal(true) }).strict(),
+    z.object({ accountId: z.string().max(80).refine((v) => isWebSessionAccountId(v)), url: signInLinkUrl }).strict(),
+  ])
   ipcMain.handle(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK, async (e, args: unknown) => {
     if (!trusted(e)) return refused('openSignInLink')
+    let req: z.infer<typeof signInLinkRequest>
     try {
-      const { profileId, url } = z.object({ profileId: profileIdSchema, url: z.string().min(1).max(8192) }).parse(args)
-      const known = isKnownProfile(profileId)
-      return openSignInLink(profileId, url, { known, parent: getWindow() ?? undefined, ...(known ? { method: getAuthMethod(profileId) } : {}) })
+      req = signInLinkRequest.parse(args)
     } catch {
       // Not the error's text: a parse error can quote the request.
       logError('[account-web] openSignInLink: refused a request that did not parse')
       return { ok: false, error: 'invalid request' }
+    }
+    try {
+      if ('accountId' in req) return await openSignInLink(req.accountId, req.url, { known: false, kind: 'registry' })
+      if ('local' in req) return await openSignInLink(req.profileId, req.url, { known: false, kind: 'local' })
+      const known = isKnownProfile(req.profileId)
+      return await openSignInLink(req.profileId, req.url, { known, parent: getWindow() ?? undefined, ...(known ? { method: getAuthMethod(req.profileId) } : {}) })
+    } catch {
+      logError('[account-web] openSignInLink: the link did not open')
+      return { ok: false, error: 'the link did not open' }
     }
   })
 

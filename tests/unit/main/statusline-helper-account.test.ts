@@ -77,8 +77,9 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 
 const {
   dispatchHelperStatus, dispatchSSHStatuslineUpdate, setHelperAccount, endHelperAccount, _resetHelperUsageForTest,
-  setStatuslineUsageSink, startStatuslineWatcher,
+  setStatuslineUsageSink, startStatuslineWatcher, noteHelperStart,
 } = await import('../../../src/main/statusline-watcher')
+const { _resetTabLaunchAccountsForTest, filesOnAgreement, noteTabLaunch, tabLaunchRecord } = await import('../../../src/main/remote-helper/tab-launch-account')
 // The start's read and the tab's signals, as the app wires them
 // (ipc/remote-machines-handlers.ts: account -> setHelperAccount).
 const { readHostForStart } = await import('../../../src/main/remote-helper/host-reads')
@@ -200,7 +201,7 @@ describe('a helper tab\'s weekly bars and extra usage, from this computer', () =
   // idle account is always stale, so a strip that dropped every stale reading
   // never showed one. A source whose stale reading is the account's own
   // (Claude Code's) has it shown as the page shows it.
-  it('#509: a source whose stale reading is the account\'s own shows it, each window past its reset at 0% used with no reset time', async () => {
+  it('a source whose stale reading is the account\'s own shows it, each window past its reset kept with its reset time (no figure: never 0%)', async () => {
     const PAST = '1970-01-01T00:00:01.000Z' // before the readers' clock (now = 1_000_000)
     const idle = [{ ...BUCKETS[0], resetsAt: PAST }, BUCKETS[1], BUCKETS[2]]
     // An idle account's last reading, and an in-use one's before its session reports.
@@ -209,7 +210,7 @@ describe('a helper tab\'s weekly bars and extra usage, from this computer', () =
       answer = async () => usageOk({ ...over, buckets: idle })
       setHelperAccount('tab-remote', { account: 'me@example.com' }, { ...SOURCE, staleReadingShown: true })
       await settle()
-      expect(last(), JSON.stringify(over)).toMatchObject({ sessionId: 'tab-remote', usageBuckets: [{ ...BUCKETS[0], percent: 0, resetsAt: '' }, BUCKETS[1], BUCKETS[2]] })
+      expect(last(), JSON.stringify(over)).toMatchObject({ sessionId: 'tab-remote', usageBuckets: [{ ...BUCKETS[0], resetsAt: PAST }, BUCKETS[1], BUCKETS[2]] })
       expect(last().remoteUsageNotShown, JSON.stringify(over)).toBeUndefined()
     }
   })
@@ -438,6 +439,67 @@ describe('#509: a helper tab is a session open on the account it holds', () => {
     expect(tabHooks.calls).toEqual([])
   })
 
+  // F1.2 (owner, 12 Dec 2026): a tab that starts again on another account
+  // (its CLI there signed in as another) is first sent the newest status its
+  // holder kept: the earlier account's windows. Frames equal to the earlier
+  // start's last windows are not filed under the new account, until a
+  // different frame arrives.
+  it('a start on another account files no frame equal to the earlier start\'s last windows, until a different one arrives', async () => {
+    const landed: unknown[][] = []
+    const src: RemoteAccountUsage = {
+      ...SOURCE,
+      tabSession: async (tab, id) => { landed.push(['session', tab, id]) },
+      tabReading: async (_tab, id, buckets) => { landed.push(['reading', id, buckets.map((b) => b.percent)]) },
+    }
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    setHelperAccount('tab-remote', { account: 'home@example.com' }, src)
+    await settle()
+    // The holder's replay of the earlier account's newest status: not filed.
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    expect(landed.filter((c) => c[0] === 'reading')).toEqual([['reading', 'profile-work', [30, 40]]])
+    // A different frame: the new account's own, filed; and from then on any.
+    dispatchHelperStatus('tab-remote', frame(5, 10))
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    expect(landed.filter((c) => c[0] === 'reading')).toEqual([['reading', 'profile-work', [30, 40]], ['reading', 'profile-home', [5, 10]], ['reading', 'profile-home', [30, 40]]])
+  })
+
+  it('the earlier start on an account this computer does not hold: its windows are not filed under the next start\'s account either', async () => {
+    const landed: unknown[][] = []
+    const src: RemoteAccountUsage = { ...SOURCE, tabSession: async () => {}, tabReading: async (_tab, id, buckets) => { landed.push([id, buckets.map((b) => b.percent)]) } }
+    setHelperAccount('tab-remote', { account: 'stranger@example.com' }, src)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    expect(landed).toEqual([])
+    dispatchHelperStatus('tab-remote', frame(2, 3))
+    await settle()
+    expect(landed).toEqual([['profile-work', [2, 3]]])
+  })
+
+  it('a start on the same account files the same windows again (nothing carried)', async () => {
+    const landed: unknown[][] = []
+    const src: RemoteAccountUsage = { ...SOURCE, tabSession: async () => {}, tabReading: async (_tab, id, buckets) => { landed.push([id, buckets.length]) } }
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src)
+    await settle()
+    dispatchHelperStatus('tab-remote', frame(30, 40))
+    await settle()
+    expect(landed).toEqual([['profile-work', 2], ['profile-work', 2]])
+  })
+
   it('a frame with neither window files nothing and reads nothing again', async () => {
     setHelperAccount('tab-remote', { account: 'me@example.com' }, claude())
     await settle()
@@ -646,5 +708,116 @@ describe('set again at each start (launch or attach)', () => {
     expect(last().accountEmail).toBeUndefined()
     expect(last()).toMatchObject({ remoteAccountNotShown: 'no-account', remoteUsageNotShown: 'own-sign-in', usageBuckets: [] })
     expect(reads).toEqual(['profile-work', 'profile-home'])
+  })
+})
+
+// Owner, 12 Dec 2026: an attach to a kept session files the tab's usage
+// under the account its launch was on (remote-helper/tab-launch-account.ts),
+// whatever the machine's CLI names at the attach; with no launch kept, it
+// keeps the start's read and files only on agreement (usage/account-usage.ts).
+describe('launch or attach: the account a tab\'s usage is filed under', () => {
+  const DID = '0123456789abcdef0123456789abcdef'
+  const RESET = '2026-11-27T10:00:00.000Z'
+  const frame = (five: number) => ({ model: 'Opus', rateLimitCurrent: five, rateLimitCurrentResets: RESET, rateLimitWeekly: 40 })
+  let landed: unknown[][] = []
+  const src = (): RemoteAccountUsage => ({
+    ...SOURCE,
+    tabSession: async (tab, id) => { landed.push(['session', tab, id]) },
+    tabReading: async (_tab, id, buckets) => { landed.push(['reading', id, buckets.length]) },
+  })
+  beforeEach(() => { landed = []; _resetTabLaunchAccountsForTest() })
+  afterEach(() => { _resetTabLaunchAccountsForTest() })
+
+  it('a launch keeps the account it read; an attach where the machine\'s CLI now names another files under the launch\'s, with its label and bars', async () => {
+    answer = async (id) => usageOk({ buckets: id === 'profile-home' ? [bucket('Sonnet', 'weekly', 7)] : BUCKETS })
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
+    noteHelperStart('tab-remote', 'launch', DID)
+    await settle()
+    expect(tabLaunchRecord('tab-remote')).toMatchObject({ machineId: DID, profileId: 'profile-work' })
+    // An attach: the machine's CLI signed in as home since.
+    setHelperAccount('tab-remote', { account: 'home@example.com' }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    expect(last()).toMatchObject({ sessionId: 'tab-remote', accountEmail: 'Me@Example.com', usageBuckets: BUCKETS })
+    expect(filesOnAgreement('tab-remote')).toBe(false)
+    landed = []
+    dispatchHelperStatus('tab-remote', frame(9))
+    await settle()
+    expect(landed).toEqual([['reading', 'profile-work', 2]])
+  })
+
+  it('the attach told before the account\'s look-up is done is acted on once it is', async () => {
+    noteTabLaunch('tab-remote', DID, 'profile-work')
+    setHelperAccount('tab-remote', { account: 'home@example.com' }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    expect(landed.filter((c) => c[0] === 'session')).toEqual([['session', 'tab-remote', 'profile-home'], ['session', 'tab-remote', null], ['session', 'tab-remote', 'profile-work']])
+    dispatchHelperStatus('tab-remote', frame(9))
+    await settle()
+    expect(landed[landed.length - 1]).toEqual(['reading', 'profile-work', 2])
+  })
+
+  it('an attach with no launch kept (or one kept on another machine) keeps the start\'s read, and its frames are filed only on agreement', async () => {
+    setHelperAccount('tab-remote', { account: 'home@example.com' }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    expect(filesOnAgreement('tab-remote')).toBe(true)
+    expect(last()).toMatchObject({ accountEmail: 'home@example.com' })
+    noteTabLaunch('tab-other', 'fedcba9876543210fedcba9876543210', 'profile-work')
+    setHelperAccount('tab-other', { account: 'home@example.com' }, src())
+    noteHelperStart('tab-other', 'attach', DID)
+    await settle()
+    expect(filesOnAgreement('tab-other')).toBe(true)
+  })
+
+  it('a launch on an account this computer does not hold keeps none: an attach then files nothing, whatever the CLI names now', async () => {
+    setHelperAccount('tab-remote', { account: 'stranger@example.com' }, src())
+    noteHelperStart('tab-remote', 'launch', DID)
+    await settle()
+    expect(tabLaunchRecord('tab-remote')).toMatchObject({ profileId: null })
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    landed = []
+    dispatchHelperStatus('tab-remote', frame(9))
+    await settle()
+    expect(landed.filter((c) => c[0] === 'reading')).toEqual([])
+    expect(last()).toMatchObject({ remoteUsageNotShown: 'own-sign-in' })
+  })
+
+  it('the tab\'s end drops its launch', async () => {
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
+    noteHelperStart('tab-remote', 'launch', DID)
+    await settle()
+    endHelperAccount('tab-remote')
+    expect(tabLaunchRecord('tab-remote')).toBeUndefined()
+  })
+
+  it('a kept session only let go of (its link stayed down) keeps its launch: the Restart\'s attach files under the launch\'s account', async () => {
+    answer = async () => usageOk({ buckets: BUCKETS })
+    setHelperAccount('tab-remote', { account: 'me@example.com' }, src())
+    noteHelperStart('tab-remote', 'launch', DID)
+    await settle()
+    // The link stayed down: the holder runs on there.
+    endHelperAccount('tab-remote', true)
+    expect(tabLaunchRecord('tab-remote')).toMatchObject({ machineId: DID, profileId: 'profile-work' })
+    // Restart attaches again; the machine's CLI signed in as home since.
+    setHelperAccount('tab-remote', { account: 'home@example.com' }, src())
+    noteHelperStart('tab-remote', 'attach', DID)
+    await settle()
+    expect(filesOnAgreement('tab-remote')).toBe(false)
+    landed = []
+    dispatchHelperStatus('tab-remote', frame(9))
+    await settle()
+    expect(landed).toEqual([['reading', 'profile-work', 2]])
+  })
+
+  it('the tab\'s signals tell the start\'s kind with the machine, and only with one', () => {
+    const told: unknown[][] = []
+    const deps = { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {}, started: (...a: unknown[]) => { told.push(a) } }
+    const base = { appPtyId: 'tab-remote', provider: DEFAULT_PROVIDER_ID, via: claudeRemoteLaunch, launch: { statusKeep: [], hookKeep: [] }, tools: false, log: () => {}, deps }
+    new RemoteSignals({ ...base, machineId: DID }).started('launch')
+    new RemoteSignals(base).started('attach')
+    expect(told).toEqual([['tab-remote', 'launch', DID]])
   })
 })

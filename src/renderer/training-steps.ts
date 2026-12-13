@@ -179,7 +179,7 @@ export const trainingSteps: TrainingStep[] = [
       'Claude Code or Codex missing, or Codex too old? Its row lists the install or update commands, the publisher\'s own installer first, each with **Run it for me** and **Copy**',
       '**Add account**, then **Codex account**, on the Accounts page: sign in with ChatGPT or an API key, then give it a name, or say it is the same person as an account you already have',
       'A Codex account\'s details have **Sign in again** and **Check sign-in** under **Sign-in**, and the **Active** switch; their menu (the three dots) has **Make default**, **Make reviewer**, **Sign out of Codex** and, once the account is inactive, **Archive**. Archived accounts wait under **Archived** in Settings, Accounts, each with **Restore**',
-      'An account whose sign-in reads **Needs attention** (point at it for why) may have a new kind of sign-in (say, an API key where it had a ChatGPT sign-in); **Still my account**, in its details, checks it again and confirms it',
+      'An account whose sign-in reads **Needs attention** (point at it for why) may have a new kind of sign-in (say, an API key where it had a ChatGPT sign-in), or be signed in as another ChatGPT account; **Still my account**, in its details, checks it again and confirms it, unless that sign-in is already another account here (see Known issues in the Feature Guide)',
     ],
     howToTrigger: [
       { label: 'Providers', value: 'Settings -> Accounts (the Providers card)' },
@@ -216,7 +216,9 @@ export const trainingSteps: TrainingStep[] = [
       'Three groups: **In use** (a session is open on the account now, here or over SSH), **Available** (free to start on) and **Not usable now** (out of a limit until a time, to sign in again, or inactive). In each, accounts are in the order of their week; the 5-hour window counts only while it is used up and the week is not',
       '**Availability** (with **Hide in use**), **All** and your own saved views choose what is listed; **New view** builds one from rules such as **Weekly left**, **Throwaway** or **Expires within**',
       'Click a card for its **details** in the right bar: its name and colour, the **Active** switch, its usage, how it signs in, with **Sign in again** or **Check sign-in**, its claude.ai or chatgpt.com sign-in, the **Machines** it is signed in on, the tabs **Running** on it, and **Throwaway**; the details\' menu (the three dots) holds the rest',
+      'Most sign-in links open in a **private window** of your default browser: a Claude account\'s own link from a sign-in tab on another machine opens in that account\'s window in the app (when this computer holds the account and it does not sign in with SSO), and a Codex browser sign-in on Windows and macOS opens your normal browser; where no private window could open, the tab or dialog says **Normal window**, with the reason on hover',
       '**Machines**: how many machines the account is signed in on (**2 signed in**), each with **Open**. Its menu signs the account in on a machine (**Sign in on** the machine). **Adopt** makes an account\'s folder on another machine this computer\'s own again, where that folder carries the mark of an earlier install on this computer (**Earlier install**); use it only when the folder is yours, and the app asks first',
+      'A window past its reset with no newer reading says **No reading since reset**, with the age of its last reading, never 0%; **Refresh**, on its card and in its details, reads that one account now',
       'A state that needs a sentence shows as a word or two, such as **Needs attention** or **Cannot run reviews**; point at it for the sentence',
       'Right-click a card (or **Shift+F10**) for **Open details**, **Rename**, **Make active** or **Make inactive**, and **Mark as throwaway**',
       '**Add account**, in the page\'s header, adds a Claude Code or Codex account in the right bar',
@@ -433,61 +435,6 @@ export const trainingSteps: TrainingStep[] = [
       ],
     },
     screenshotFilename: 'step-vision.jpg',
-  },
-  {
-    // The owner's 2026-10-04 answer: Cloud Agents has had no card since the
-    // Agent Hub's left with #443. For both assistants; a Codex agent's
-    // permission tick runs Codex's Auto preset (section 10, question 7, answer
-    // A: confined to the project, the account's config.toml untouched).
-    // Pinned at 2.1.1 for the reason given on the Providers and Accounts card.
-    id: 'cloud-agents',
-    title: 'Cloud Agents',
-    sinceVersion: '2.1.1',
-    section: 'integrations',
-    summary:
-      'Hand a task to an agent that runs in the background, on Claude Code or on Codex, and come back for the result. Each run is a headless agent in the project you pick; the Cloud Agents page shows its status, elapsed time, tokens and output while you keep working, and its cost when it is known.',
-    highlights: [
-      'With Claude Code and Codex both on, **New agent** asks which one runs the agent; a Codex agent runs on the Codex account you pick',
-      'Each agent shows its **status**, **elapsed time** and **tokens**, with its **Output** and a **Summary**, and its **cost** when it is known: a Codex agent shows one only when the config it was started from names a model',
-      '**Stop** a running agent; **Retry** or **Remove** one that has finished',
-      'A **Claude Code** agent asks before editing files or running commands unless you tick **Skip permission prompts for this run**; a headless run has no one to answer, so it may pause',
-      'A **Codex** agent runs read-only unless you tick **Auto** for that run (workspace writes, no prompts). That is Codex\'s Auto preset, not a skip of every prompt: the agent edits files inside its project only, and the Codex account\'s settings (its config.toml) are left as they are',
-      'On Windows, a Codex agent on **Auto** runs in the sandbox the app picks for its Codex account, and with the non-admin sandbox its edits and commands can fail',
-    ],
-    howToTrigger: [
-      { label: 'Open', value: 'Click  Cloud Agents  in the sidebar nav' },
-      { label: 'Dispatch', value: 'Cloud Agents -> New agent' },
-    ],
-    proTip:
-      'Leave the permission tick off for a first run on a new project: a Claude Code agent then asks before it changes anything, and a Codex agent only reads the project and reports.',
-    bullets: [
-      '**Background agents** on Claude Code or Codex, one task each',
-      'Status, elapsed time, tokens, output and, when known, cost on the **Cloud Agents** page',
-      'A Codex agent writes only with **Auto** ticked, and then only inside its project',
-    ],
-    // Codex alone: Cloud Agents runs Codex agents only.
-    withoutClaude: {
-      summary:
-        'Hand a task to an agent that runs in the background on Codex, and come back for the result. Each run is a headless Codex agent in the project you pick, on the Codex account you choose; the Cloud Agents page shows its status, elapsed time, tokens and output while you keep working, and its cost when the config it was started from names a model.',
-      highlights: [
-        '**New agent** lists your Codex accounts; the agent runs on the one you pick',
-        'Each agent shows its **status**, **elapsed time** and **tokens**, with its **Output** and a **Summary**, and its **cost** when the config it was started from names a model',
-        '**Stop** a running agent; **Retry** or **Remove** one that has finished',
-        'An agent runs read-only unless you tick **Auto** for that run (workspace writes, no prompts). That is Codex\'s Auto preset, not a skip of every prompt: the agent edits files inside its project only, and the Codex account\'s settings (its config.toml) are left as they are',
-        'On Windows, a Codex agent on **Auto** runs in the sandbox the app picks for its Codex account, and with the non-admin sandbox its edits and commands can fail',
-      ],
-      proTip:
-        'Leave Auto off for a first run on a new project: the agent then only reads the project and reports.',
-      bullets: [
-        '**Background agents** on Codex, one task each',
-        'Status, elapsed time, tokens and output on the **Cloud Agents** page, and cost when the config names a model',
-        'An agent writes only with **Auto** ticked, and then only inside its project',
-      ],
-    },
-    // No capture of the Cloud Agents page exists yet; the shell shot is the
-    // neutral stand-in the other uncaptured cards use. The VM recapture
-    // produces step-cloud-agents.jpg for this card.
-    screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
     id: 'agent-canvas',
@@ -746,6 +693,7 @@ export const trainingSteps: TrainingStep[] = [
       '**Go to tab** brings its tab forward, **Re-attach** connects a detached terminal again, and opens a Terminal only tab for one no tab shows; **End** stops one after you confirm',
       'After a crash on Windows, open the app within two minutes and resume your sessions: each held terminal shows again in its tab, with what it printed meanwhile, up to the last 2 MiB. Quitting normally ends them. If the app only freezes for a while, what the helper holds keeps running, a Claude Code or Codex session included, and each tab shows it again once the app answers; a terminal or session that a version before 2.1.3-beta.24 started is not kept this way',
       'On Windows, choose **Keep running** when you update the app and each held Terminal or Partner terminal keeps running. If the new version opens within two minutes, it shows them again. **Close all** ends them',
+      'On Windows, while either setting is on, an **AI Code Conductor** icon in the notification area stays when the app stops answering or closes: green while the app runs, amber when it has sent its sessions nothing for over a minute, red when it has closed while Claude Code or Codex sessions are held, with how long until they end. Its menu has **Open AI Code Conductor** and **End all sessions**, which asks first',
       'A Claude Code or Codex session has **End** only. After a crash it is ended, reading **No tab, ending** until it is gone, and its tab resumes the conversation. On Windows, **Keep running** at an update keeps it running: the new version reopens its tab by itself, with nothing asked, once you close the pages it opens with (such as the release notes), and the tab shows the same session again, however long those pages stay open. An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does',
       'With **Claude Code and Codex sessions through the session helper** on, an Insights report for a Claude Code account runs inside the helper too, and is listed as **Insights report** while it runs, with **End** only',
       'SSH tabs and the partner terminal on their machine, a terminal run as administrator, and the tabs the app opens for a sign-in or to install or update a program start as before',
@@ -917,7 +865,7 @@ export const trainingSteps: TrainingStep[] = [
     proTip:
       'Settings is also where you pick Stable or Beta updates, rebind every shortcut, choose which statusline metrics show, and toggle local log indexing -- all without leaving the app.',
     bullets: [
-      '**Disable dynamic workflows** globally, or skip permission prompts for headless agents',
+      '**Disable dynamic workflows** globally',
       '**Sandbox enabled** -- renderer runs in a sandboxed process',
       'Choose **Stable or Beta** update channel for app updates',
       'Customize **keyboard shortcuts**, terminal font size, and status line metrics',
@@ -943,7 +891,7 @@ export const trainingSteps: TrainingStep[] = [
       'An opt-in watcher that notices when Claude Code or Codex updates and checks whether the new version might affect the app. It opens beside Services in the title bar, one row for each assistant you use, and never opens by itself or changes anything.',
     highlights: [
       'At startup it analyses a Claude Code or Codex version newer than the newest one it has checked; going back to an older version runs no analysis, and **Re-run** analyses the version installed. **Fail-open**, so it never blocks the app',
-      'Checks the Claude Code changelog or the Codex release notes against the app\'s compatibility assumptions',
+      'Checks the Claude Code changelog or the Codex release notes against the app\'s compatibility assumptions; a version newer than the app was tested with raises no finding by itself, and the analysis of its notes says whether it breaks anything',
       'One **row for each assistant** you use: its version and one result. Open a row for its findings (Mute, Open for the evidence), its checks and the account it ran on',
       'A **red or amber count** on an assistant\'s group in the title bar says it has breaking findings or warnings; press it to open Sentinel at that row',
       'Each assistant is checked on **its own account**, Auto by default, and spends that assistant\'s usage; that is why it is off by default',
@@ -984,7 +932,7 @@ export const trainingSteps: TrainingStep[] = [
       'Shift+click a Global prompt button -- send that one press to every open Claude Code and Codex session, or the ones you pick; the app asks first',
       'Right-click a prompt button, then Send to all sessions -- the same for any prompt button with no arguments that is not set to send to every session, without changing the button',
       'The megaphone at the start of the Global buttons -- **Announce**: write one message and send it to every open session, or the ones you pick',
-      'Alt+Up / Alt+Down -- move the session card or saved config with the focus up or down a place in its own list (or drag it there)',
+      'Alt+Up / Alt+Down -- move the session card, saved config or group header with the focus up or down a place in its own list (or drag it there; a group drags by its header, with everything in it)',
       'Alt+V -- paste a clipboard image into a Claude Code or Codex session: the app presses the assistant\x27s own paste key, so the image shows as [Image #1] and no path is typed; with focus outside the terminal it also sends a short sentence and Enter. Ctrl+V pastes a picture too when the clipboard holds only a picture. In a plain terminal, or a session\'s partner shell in a partner view, Alt+V goes to the program there as a key; on an SSH tab on the usual path it asks Claude to fetch the image',
       'Esc -- close browser pane / dismiss tour / cancel context menu',
       'Status bar -- live tokens, cost, rate limits',
@@ -996,7 +944,7 @@ export const trainingSteps: TrainingStep[] = [
         'Shift+click a Global prompt button -- send it to every open session, or the ones you pick; the app asks first',
         'Right-click a prompt button, then Send to all sessions -- the same for any prompt button with no arguments that is not set to send to every session, without changing the button',
         'The megaphone at the start of the Global buttons -- **Announce**: write one message and send it to every open session, or the ones you pick',
-        'Alt+Up / Alt+Down -- move the session card or saved config with the focus up or down a place in its own list (or drag it there)',
+        'Alt+Up / Alt+Down -- move the session card, saved config or group header with the focus up or down a place in its own list (or drag it there; a group drags by its header, with everything in it)',
         'Alt+V -- paste a clipboard image into a Codex session: the app presses Codex\x27s own paste key, so the image shows as [Image #1] and no path is typed; with focus outside the terminal it also sends a short sentence and Enter. Ctrl+V pastes a picture too when the clipboard holds only a picture. In a plain terminal, or a session\'s partner shell in a partner view, Alt+V goes to the program there as a key',
         'Esc -- close browser pane / dismiss tour / cancel context menu',
         'Status bar -- live tokens, cost, rate limits',

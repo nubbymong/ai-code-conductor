@@ -100,6 +100,7 @@ import { launchSessionName } from '../session-name-launch'
 import { RemoteJournalCarries, carryOnMachine } from './journals'
 import { emitSessionOutput, type SessionOutputRoute } from '../session-output'
 import { isCurrent, processEndOf } from '../sessions/session-directory'
+import { noteConfigLaunch } from '../config-accounts'
 
 export type { RemoteSignalDeps } from './signals'
 
@@ -1045,6 +1046,8 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   const remote = provider.remoteLaunch
   let pty: RemoteHelperPty
   let firstCommand: string | undefined
+  /** The account this start named (its provider's spawn option), if any. */
+  let namedAccount: string | undefined
   try {
     // The app's tools go to the tab only while it serves them (asked once, at the start).
     let tools = false
@@ -1074,6 +1077,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     const accounts = remote.accounts?.()
     // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
     const profileId = accounts ? tabAccountId(accounts, options) : undefined
+    namedAccount = profileId
     const plan = accounts && profileId ? launchOn({ configDir: accountFolder(m, profileId) }) : launchOn()
     let account: RemoteTabAccount | undefined
     if (accounts && profileId) {
@@ -1148,6 +1152,20 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     }
   }
   openTabs.set(sessionId, pty)
+  // 2.1.3-beta.37 (crash recovery, phase 2): a start of a config through the
+  // helper, on an account it names, is that config's last account on this
+  // machine (config-accounts.ts, keyed by its device id). A kept tab's
+  // re-attach, or a restored kept tab's first start (a marked tab with no
+  // path yet this run), only fills an empty entry; a later start of a marked
+  // tab (a Restart, or a Switch account's restart: forgetRemoteHelperTab
+  // keeps the path across it) writes as any start does. A start on the
+  // machine's own sign-in names none and notes nothing. Never stops the start.
+  // No tab id is passed: a tab here never gets the Start picker, so a first
+  // start on another account than its saved tab named is no choice (it is a
+  // re-attach built with the config's own account) and stays a seed.
+  if (namedAccount && options.configId) {
+    try { noteConfigLaunch({ configId: options.configId, providerId, machineId: m.did, accountId: namedAccount, seedOnly: marked && !lastPath.has(sessionId) }) } catch { /* the start goes on */ }
+  }
   startedThroughHelper.set(sessionId, pty)
   if (persistent) todayTabs.delete(sessionId)
   lastPath.set(sessionId, kind === 'until-ended' ? 'kept' : 'clock')
@@ -1259,12 +1277,20 @@ export interface PlainTerminalLaunch {
  * launch (remotePlainLaunchSpec). Throws where its launch cannot be made
  * (container settings the app does not accept, a command on a login shell
  * outside the sh family), which the caller turns into its tab's reason.
+ *
+ * 2.1.3-beta.37: its folder there is its config's (remotePlainLaunchSpec),
+ * except a Terminal only tab that enters a container (its Runtime, or a
+ * legacy docker post-connect command, as the route reads one), which starts
+ * in the home folder, as on the usual path, where no folder line is typed
+ * before the container's entry: such a config's folder is one inside the
+ * container.
  */
 export function plainTerminalLaunchOf(sessionId: string, ssh: Pick<SSHOptions, 'postCommand' | 'runtime' | 'sudoPassword' | 'remotePath'>, m: RemoteMachineRecord, terminalEnv: Readonly<Record<string, string>>, cols: number, rows: number): PlainTerminalLaunch {
   const plain = plainTerminalOf(sessionId, ssh)
   const sudo = sudoAnswerOf(ssh, plain.postCommand)
   const sudoLaunch = sudo ? sudoLaunchOf(remoteHelperCommands(m, remoteSessionId(sessionId)), sudo.token) : undefined
-  const spec = remotePlainLaunchSpec(m, plain, terminalEnv, ssh.remotePath, cols, rows, sudoLaunch)
+  const entersContainer = !plain.partner && isContainerRuntime(ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined)
+  const spec = remotePlainLaunchSpec(m, plain, terminalEnv, entersContainer ? undefined : ssh.remotePath, cols, rows, sudoLaunch)
   return { plain, sudo, spec }
 }
 
@@ -1295,10 +1321,11 @@ function plainTerminalPty(win: OutputWindow, d: RemoteHelperDeps, sessionId: str
     plain = launch.plain
     sudo = launch.sudo
     const spec = launch.spec
-    // A partner whose folder there cannot be opened opens in the home folder,
-    // as the usual path's failed cd line left it (review fix round).
+    // A plain terminal whose folder there cannot be opened opens in the home
+    // folder, as the usual path's failed cd line left it (review fix round;
+    // 2.1.3-beta.37: a Terminal only tab's too, now opened in its folder).
     // planning #489: from an exec kept open for it, on a machine whose logind ends a login's processes.
-    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', ...(plain.partner ? { cwdFallback: m.home } : {}), ...(sudo ? { sudo } : {}), log: d.log })
+    pty = helperPtyOf(d, { appPtyId: sessionId, machine: m, installId: d.machines.installId(), runner: d.runner, spec, kind: 'away', ...(anchored ? { anchored: true } : {}), programName: 'its login shell', cwdFallback: m.home, ...(sudo ? { sudo } : {}), log: d.log })
   } catch (err) {
     return cannotTake((err as Error).message, HELPER_ONLY_STEP.notChecked)
   }

@@ -252,6 +252,8 @@ describe('Run all over both assistants (C1 A)', () => {
     ])
     expect(agg.members!.find((m) => m.profileId === EXT)!.error).toBe(CODEX_NEEDS_OWN_CONFIRMATION)
     expect(agg.members!.find((m) => m.profileId === BLOCKED)!.error).toBe(CODEX_NEEDS_ATTENTION)
+    // A hold is signed in a different way or as another account: both causes are said.
+    expect(CODEX_NEEDS_ATTENTION).toBe('needs attention: signed in a different way or as another account; confirm it on the Accounts page')
     // The one needing its own confirmation and the one needing attention were never launched; an archived one is not named.
     expect(h.prepareCalls.map((c) => c.providerAccountId)).toEqual([ACCT, ACCT2])
     expect(agg.memberRunIds).toHaveLength(4)

@@ -226,7 +226,9 @@ describe('what the count check still refuses (C7)', () => {
 })
 
 /** composer-submit over recorded screens: `before` until the text is written,
- *  then `after` (each a recording's last screen, with its title). */
+ *  then `after` (each a recording's last screen, with its title). Enter
+ *  submits it, and Ctrl+U clears it: the phase's screen again (CODEX177
+ *  round 3: the door now reads the composer empty after its Enter). */
 function recordedSession(phases: Array<{ until: number; shot: { lines: ScreenLine[]; title: string | null } }>, afterWrite: (text: string) => { lines: ScreenLine[]; title: string | null } | null) {
   let t = 0
   const writes: Array<{ at: number; data: string }> = []
@@ -242,8 +244,8 @@ function recordedSession(phases: Array<{ until: number; shot: { lines: ScreenLin
     size: () => ({ cols: W, rows: 40 }),
     write: (data) => {
       writes.push({ at: t, data })
-      if (data === TAKE_BACK_KEY) { cleared = true; return }
-      if (data !== '\r') typed = afterWrite(data)
+      if (data === TAKE_BACK_KEY || data === '\r') { cleared = true; return }
+      typed = afterWrite(data)
     },
     live: () => true,
     now: () => t,

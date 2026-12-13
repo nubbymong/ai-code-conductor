@@ -261,7 +261,7 @@ describe('reviewerNotice', () => {
 
 describe('row text', () => {
   it('says a blocked account needs attention before anything else', () => {
-    expect(accountState(old)).toEqual({ text: 'Needs attention: signed in a different way than before', tone: 'warn' })
+    expect(accountState(old)).toEqual({ text: 'Needs attention: signed in a different way or as another account', tone: 'warn' })
     expect(accountState(work).text).toBe('Signed in')
     expect(accountState({ ...work, lastKnownAuthState: 'signed-out' }).text).toBe('Signed out')
     expect(accountState({ ...work, lastKnownAuthState: 'expired' }).text).toBe('Expired')
@@ -275,7 +275,9 @@ describe('row text', () => {
     [{ discoveryState: 'missing' as const }, 'Codex was not found on this computer', 'warn'],
     [{ discoveryState: 'invalid' as const }, 'Codex was found but did not run as expected', 'warn'],
     [{ discoveryState: 'error' as const }, 'Codex could not be checked', 'warn'],
-    [{ compatibility: 'too-new' as const }, 'Codex 0.155.1 is newer than the versions this app was tested with; it will still be used', 'warn'],
+    // 2.1.3-beta.37 (SENTVER): judged by its minimum alone, as Claude Code is: a
+    // Codex newer than the newest tested is ready, with nothing to act on.
+    [{ compatibility: 'too-new' as const }, 'Codex 0.155.1 - ready', 'ok'],
     [{ compatibility: 'unsupported' as const }, 'Codex 0.155.1 is not supported here', 'warn'],
     [{ compatibility: 'unknown' as const }, 'Codex 0.155.1 found', 'muted'],
     [{ enabled: false }, 'Off', 'muted'],

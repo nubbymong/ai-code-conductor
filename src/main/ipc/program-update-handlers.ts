@@ -10,8 +10,8 @@
  *   builds: an install it has no updater for, OpenAI's own installer say,
  *   is left out, so no update is advertised that could never install),
  *   those whose session must end before it, each harness's newest tested
- *   release (a newer one is warned on the update chip, as the supported
- *   range warns at launch) and the kinds of machine its install step there
+ *   release (a newer one is marked "newer than tested" on the update chip)
+ *   and the kinds of machine its install step there
  *   always refuses (ProviderRemoteLaunch.updateNotOn). It is pushed again
  *   (`program-update:changed`) when it changes: a release read, or a
  *   discovery that changed the install.

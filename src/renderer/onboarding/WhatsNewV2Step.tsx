@@ -203,7 +203,7 @@ const SECTIONS_211: WhatsNewSection[] = [
     heading: 'Across the app',
     items: [
       { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Ask Conductor on Codex.', desc: 'It runs on Codex too; with both assistants on, pick which in Settings, General.' },
-      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Three more for Codex.', desc: 'Sentinel, Insights and Cloud Agents cover Codex sessions and accounts too.' },
+      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Two more for Codex.', desc: 'Sentinel and Insights cover Codex sessions and accounts too.' },
       { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Claude 5.5 models.', desc: 'Opus 5.5, Sonnet 5.5 and Haiku 5.5 are in the model picker.', needsClaude: true },
       { since: '2.1.1-beta.1', upgradeOnly: true, title: 'Remote scrolling.', desc: "The mouse wheel scrolls an SSH Persistent session's history, as it does a local one.", needsClaude: true },
     ],
@@ -247,6 +247,9 @@ const SECTIONS_213: WhatsNewSection[] = [
       // read and Sentinel beside Services, worded from the changelog.
       { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Usage on a press.', desc: 'In Services, Advanced, a chevron reads the app\'s or a machine\'s CPU and memory once, when you press it.' },
       { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Sentinel beside Services.', desc: 'Turn it on in Settings, General: one row for each assistant, and a count on its group in the title bar.' },
+      // 2.1.3-beta.37 (the release sweep before the cut): the session
+      // helper's icon in the notification area, worded from the changelog.
+      { since: '2.1.3-beta.37', upgradeOnly: true, title: 'A tray icon on Windows.', desc: 'With the session helper on, an icon by the clock says what became of your sessions if the app closes.' },
     ],
   },
   // 2.1.3-beta.33 (the VM review of the candidate, finding 1): the release's
@@ -256,6 +259,10 @@ const SECTIONS_213: WhatsNewSection[] = [
     items: [
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'Switch Account by week.', desc: 'Not in use first, the least used at the top, each with its weekly share and the hours to its reset.' },
       { since: '2.1.3-beta.33', upgradeOnly: true, title: 'One pie per account.', desc: 'The Accounts page shows each account as one pie of its week, with the share used beside it.' },
+      // 2.1.3-beta.37: No reading since reset with Refresh, and a sign-in
+      // link in a private window.
+      { since: '2.1.3-beta.37', upgradeOnly: true, title: 'No reading since reset.', desc: 'An account past its reset with no newer reading says so, with the reading\'s age, never 0%; Refresh reads it.' },
+      { since: '2.1.3-beta.37', upgradeOnly: true, title: 'Sign-in in a private window.', desc: 'Most sign-in links the app opens go to a private window of your default browser.' },
     ],
   },
   {
@@ -276,6 +283,9 @@ const SECTIONS_213: WhatsNewSection[] = [
       // 2.1.3-beta.36: the second partner terminal and where a button runs.
       { since: '2.1.3-beta.36', upgradeOnly: true, title: 'A partner on This computer.', desc: 'A session on another machine has a second partner terminal here; Partner opens a menu of the two.' },
       { since: '2.1.3-beta.36', upgradeOnly: true, title: 'Buttons run where they say.', desc: 'A shorter button dialog: Prompt, Command or Page, then Where it runs: the machine or This computer.' },
+      // 2.1.3-beta.37: the group drag and the command bar's Compact view.
+      { since: '2.1.3-beta.37', upgradeOnly: true, title: 'Drag a whole group.', desc: 'In the sidebar, drag a group by its header to move it with its sessions; the tab bar follows.' },
+      { since: '2.1.3-beta.37', upgradeOnly: true, title: 'A compact command bar.', desc: 'Right-click the command bar for Compact view: each command button as its symbol alone, so more fit on the row.' },
     ],
   },
 ]

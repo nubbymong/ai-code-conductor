@@ -1,7 +1,8 @@
 // nubbymong/aicc_planning#445 (the approved mockup v1), regrouped by #510,
-// read as used by #507, projected by #509: the Account usage page's grid
-// rules, pure. Each card's state from the verdicts the app already has; every
-// figure the share USED, a window past its reset reading 0% used; the sort by
+// read as used: the Account usage page's grid rules, pure. Each
+// card's state from the verdicts the app already has; every figure the share
+// USED, a window past its reset not known (null, "No reading since reset",
+// never 0%: F2, owner 12 Dec 2026); the sort by
 // room (the 5h window, else the weekly one for an account with no 5h window;
 // ties keep the list's order); the groups In use, Available (2.1.3-beta.31,
 // #534: "Not in use" before) and Not usable now; settle-then-sort; and the
@@ -50,9 +51,9 @@ describe('the figures: what is USED of each window, projected past a reset (#507
     expect(windowUsed(list, 'weekly', NOW)).toBe(36)
   })
 
-  it('a window whose reset has passed reads 0% used (not "no reading"); a missing one has no figure', () => {
-    expect(windowUsed([five(80, at(-1)), week(30)], 'session', NOW)).toBe(0)
-    expect(usedNow(five(80, at(-1)), NOW)).toBe(0)
+  it('a window whose reset has passed is not known (null, never 0%); a missing one has no figure', () => {
+    expect(windowUsed([five(80, at(-1)), week(30)], 'session', NOW)).toBeNull()
+    expect(usedNow(five(80, at(-1)), NOW)).toBeNull()
     expect(usedNow(five(80, at(1)), NOW)).toBe(80)
     expect(windowUsed([week(10)], 'session', NOW)).toBeNull()
     expect(windowUsed([five(130)], 'session', NOW)).toBe(100)
@@ -117,8 +118,13 @@ describe('a Claude Code card\'s state', () => {
   it('an entry carries the used figures of an ok reading, projected, and whether it is in use', () => {
     const ok = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(9), week(36)] }), rowOpts())
     expect(ok).toEqual({ key: 'claude:p1', providerId: 'claude', name: 'A', state: 'ready', inUse: false, fiveHourUsed: 9, weeklyUsed: 36, backAt: null, nextReset: Date.parse(at(2)) })
-    const projected = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(95, at(-1)), week(36)], stale: true }), rowOpts())
-    expect(projected).toMatchObject({ state: 'ready', fiveHourUsed: 0, weeklyUsed: 36 })
+    const past5h = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(95, at(-1)), week(36)], stale: true }), rowOpts())
+    expect(past5h).toMatchObject({ state: 'ready', fiveHourUsed: null, weeklyUsed: 36 })
+    expect(past5h.weeklyPastReset).toBeUndefined()
+    // The week past its reset: not known, and marked so (never "no weekly
+    // window", which would judge it by its 5h window).
+    const pastWeek = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(7, at(3)), week(100, at(-1))], stale: true }), rowOpts())
+    expect(pastWeek).toMatchObject({ state: 'ready', fiveHourUsed: 7, weeklyUsed: null, weeklyPastReset: true })
     const out = usageRowEntry('claude', 'p1', 'A', row({ buckets: [five(100, at(3)), week(36)], inSession: true }), rowOpts())
     expect(out).toMatchObject({ state: 'out', inUse: true, backAt: at(3) })
     const weeklyOnly = usageRowEntry('claude', 'p1', 'A', row({ buckets: [week(30)] }), rowOpts())

@@ -644,25 +644,6 @@ export const TIPS_LIBRARY: Tip[] = [
     },
   },
 
-  // ── Agents ──────────────────────────────────────────────────────────────
-
-  {
-    id: 'tip.cloud-agents',
-    category: 'agents',
-    complexity: 'intermediate',
-    priority: 40,
-    excludes: ['agents.cloud-agent-dispatch'],
-    variants: {
-      primary: {
-        shortText: 'Dispatch an agent to work in the background',
-        title: 'Cloud agents',
-        body: '**Cloud Agents** runs headless agents on Claude Code or Codex in the background (with both on, **New agent** asks which). You give them a task, they run, you come back later for the result.\n\nPerfect for:\n• Running tests across a large codebase\n• Generating documentation for every file\n• Security audits\n• Long refactors\n\nClick the **Cloud Agents icon** in the sidebar and press "New Agent". Monitor progress from the dashboard: status, elapsed time, token usage, and output for each.',
-        actionLabel: 'Open Cloud Agents',
-        actionTarget: 'cloud-agents',
-      },
-    },
-  },
-
   // ── Advanced ────────────────────────────────────────────────────────────
 
   {
@@ -754,9 +735,9 @@ export const TIPS_LIBRARY: Tip[] = [
         shortText: 'Where the app keeps its files',
         title: 'Resources Folder',
         // `body` is the Linux text: bodyMac and bodyWin cover the other two.
-        body: 'The app keeps its settings and most of its files under your resources folder -- `~/.ai-code-conductor/data/resources/` on a new install, `~/.claude-conductor/data/resources/` if you upgraded, or the folder you chose at first-run setup. Inside it, among others:\n\n• `CONFIG/` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `secret_notes/` -- your notes; each note\'s text is encrypted, its label is not\n• `screenshots/` -- pictures earlier versions kept, until you press **Clear** in Settings, Custom Commands, Snap\n• `insights/` -- AI usage reports\n• `status/` -- real-time session metrics (from statusline script)\n• `scripts/` -- deployed helper scripts\n• `claude-versions/` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers/` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms/` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nThe Logs page\'s index of your conversations is kept outside it, in `transcripts.db` in the app\'s data folder (the folder `resources/` sits in by default).\n\nBack up the whole `resources/` folder to move to a new machine (saved passwords may need re-entering there -- see the credential tip).',
-        bodyMac: 'The app keeps its settings and most of its files under your resources folder -- `~/Library/Application Support/AI Code Conductor/resources/` on a new install, `.../Claude Conductor/...` if you upgraded. Inside it, among others:\n\n• `CONFIG/` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `secret_notes/` -- your notes; each note\'s text is encrypted, its label is not\n• `screenshots/` -- pictures earlier versions kept, until you press **Clear** in Settings, Custom Commands, Snap\n• `insights/` -- AI usage reports\n• `status/` -- real-time session metrics (from statusline script)\n• `scripts/` -- deployed helper scripts\n• `claude-versions/` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers/` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms/` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nThe Logs page\'s index of your conversations is kept outside it, in `transcripts.db` in the app\'s data folder (the folder `resources/` sits in by default).\n\nBack up the whole `resources/` folder to move to a new machine (encrypted credentials won\'t transfer since they\'re tied to Keychain).',
-        bodyWin: 'The app keeps its settings and most of its files under your resources folder -- `%LOCALAPPDATA%\\AI Code Conductor\\resources\\` on a new install, `...\\Claude Command Center\\...` if you upgraded. Inside it, among others:\n\n• `CONFIG\\` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `secret_notes\\` -- your notes; each note\'s text is encrypted, its label is not\n• `screenshots\\` -- pictures earlier versions kept, until you press **Clear** in Settings, Custom Commands, Snap\n• `insights\\` -- AI usage reports\n• `status\\` -- real-time session metrics (from statusline script)\n• `scripts\\` -- deployed helper scripts\n• `claude-versions\\` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers\\` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms\\` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there and the app never reads it\n\nThe Logs page\'s index of your conversations is kept outside it, in `transcripts.db` in the app\'s data folder (the folder `resources\\` sits in by default).\n\nBack up the whole `resources\\` folder to move to a new machine (encrypted credentials won\'t transfer since they\'re tied to DPAPI).',
+        body: 'The app keeps its settings and most of its files under your resources folder -- `~/.ai-code-conductor/data/resources/` on a new install, `~/.claude-conductor/data/resources/` if you upgraded, or the folder you chose at first-run setup. Inside it, among others:\n\n• `CONFIG/` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `secret_notes/` -- your notes; each note\'s text is encrypted, its label is not\n• `screenshots/` -- pictures earlier versions kept, until you press **Clear** in Settings, Custom Commands, Snap\n• `insights/` -- AI usage reports\n• `status/` -- real-time session metrics (from statusline script)\n• `scripts/` -- deployed helper scripts\n• `claude-versions/` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers/` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms/` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there; the app decodes from it only who a ChatGPT sign-in\'s ID token names, and keeps and sends no token\n\nThe Logs page\'s index of your conversations is kept outside it, in `transcripts.db` in the app\'s data folder (the folder `resources/` sits in by default).\n\nBack up the whole `resources/` folder to move to a new machine (saved passwords may need re-entering there -- see the credential tip).',
+        bodyMac: 'The app keeps its settings and most of its files under your resources folder -- `~/Library/Application Support/AI Code Conductor/resources/` on a new install, `.../Claude Conductor/...` if you upgraded. Inside it, among others:\n\n• `CONFIG/` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `secret_notes/` -- your notes; each note\'s text is encrypted, its label is not\n• `screenshots/` -- pictures earlier versions kept, until you press **Clear** in Settings, Custom Commands, Snap\n• `insights/` -- AI usage reports\n• `status/` -- real-time session metrics (from statusline script)\n• `scripts/` -- deployed helper scripts\n• `claude-versions/` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers/` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms/` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there; the app decodes from it only who a ChatGPT sign-in\'s ID token names, and keeps and sends no token\n\nThe Logs page\'s index of your conversations is kept outside it, in `transcripts.db` in the app\'s data folder (the folder `resources/` sits in by default).\n\nBack up the whole `resources/` folder to move to a new machine (encrypted credentials won\'t transfer since they\'re tied to Keychain).',
+        bodyWin: 'The app keeps its settings and most of its files under your resources folder -- `%LOCALAPPDATA%\\AI Code Conductor\\resources\\` on a new install, `...\\Claude Command Center\\...` if you upgraded. Inside it, among others:\n\n• `CONFIG\\` -- JSON files for configs, commands, settings, encrypted credentials, tokenomics, usage tracking\n• `secret_notes\\` -- your notes; each note\'s text is encrypted, its label is not\n• `screenshots\\` -- pictures earlier versions kept, until you press **Clear** in Settings, Custom Commands, Snap\n• `insights\\` -- AI usage reports\n• `status\\` -- real-time session metrics (from statusline script)\n• `scripts\\` -- deployed helper scripts\n• `claude-versions\\` -- Claude Code versions installed by older releases; no longer used, safe to delete\n• `providers\\` -- your Claude and Codex account list: names, colours, the default and reviewer accounts\n• `codex-realms\\` -- one sign-in folder per Codex account you add; Codex writes its own sign-in there; the app decodes from it only who a ChatGPT sign-in\'s ID token names, and keeps and sends no token\n\nThe Logs page\'s index of your conversations is kept outside it, in `transcripts.db` in the app\'s data folder (the folder `resources\\` sits in by default).\n\nBack up the whole `resources\\` folder to move to a new machine (encrypted credentials won\'t transfer since they\'re tied to DPAPI).',
       },
     },
   },
@@ -1018,7 +999,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Let Sentinel check each new Claude Code or Codex version',
         title: 'Sentinel',
-        body: '**Sentinel** checks a new version of the assistants you use, Claude Code, Codex or both, for changes that could affect your setup; nothing changes on its own.\n\nIt is **off by default**, because each assistant is checked on its own account and spends that assistant\'s usage. Turn it on in **Settings > General**, under **Sentinel**, which takes effect after a restart; each assistant has an **Account** there, **Auto** by default. At start it analyses only a version newer than the newest one it has checked.\n\nPress **Sentinel** in the title bar to open it beside Services: one row for each assistant, with its result.',
+        body: '**Sentinel** checks a new version of the assistants you use, Claude Code, Codex or both, for changes that could affect your setup; nothing changes on its own.\n\nIt is **off by default**, because each assistant is checked on its own account and spends that assistant\'s usage. Turn it on in **Settings > General**, under **Sentinel**, which takes effect after a restart; each assistant has an **Account** there, **Auto** by default. At start it analyses only a version newer than the newest one it has checked. A newer version raises no warning by itself: the analysis of its release notes says whether it breaks anything.\n\nPress **Sentinel** in the title bar to open it beside Services: one row for each assistant, with its result.',
         actionLabel: 'Open Settings',
         actionTarget: 'settings',
         focusHint: 'Title bar -- Sentinel; Settings > General -- under Sentinel',
@@ -1327,7 +1308,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Is that Codex account still signed in?',
         title: 'Check Sign-in and Sign In Again',
-        body: 'Each Codex account\'s details on the **Accounts** page (click its card) offer:\n\n• **Check sign-in** asks Codex right now and shows the answer there, such as **Checked: signed in**\n• **Sign in again** first asks which account you are signing in to, with nothing chosen: **The same account as before** signs it in again (close its sessions first), and **A different account** adds the sign-in as a new account. An account that is still signed in signs in inside a new folder and moves there only once that sign-in works, with its earlier conversations carried over, so a sign-in that fails or is cancelled leaves it as it was\n\nA check also notices when an account is now signed in a different way than before (an API key where it had a ChatGPT sign-in, for example): its sign-in reads **Needs attention** (point at it for why), and nothing runs on it until you confirm it with **Still my account**.\n\nFor the Codex sign-in already on this computer (chosen in 2.1.1-beta.2), run `codex login` in a terminal, then **Check sign-in**. **Sign in again** is not offered on it.',
+        body: 'Each Codex account\'s details on the **Accounts** page (click its card) offer:\n\n• **Check sign-in** asks Codex right now and shows the answer there, such as **Checked: signed in**\n• **Sign in again** first asks which account you are signing in to, with nothing chosen: **The same account as before** signs it in again (close its sessions first), and **A different account** adds the sign-in as a new account. An account that is still signed in signs in inside a new folder and moves there only once that sign-in works, with its earlier conversations carried over, so a sign-in that fails or is cancelled leaves it as it was, and one as another ChatGPT account becomes a new account to name, or is refused when it is already another account here (for an account set up before this version, see Known issues in the Feature Guide)\n\nA check also notices when an account is now signed in a different way than before (an API key where it had a ChatGPT sign-in, for example), or as another ChatGPT account: its sign-in reads **Needs attention** (point at it for why), and nothing runs on it until you confirm it with **Still my account**, which cannot confirm a sign-in that is already another account here (see Known issues in the Feature Guide).\n\nFor the Codex sign-in already on this computer (chosen in 2.1.1-beta.2), run `codex login` in a terminal, then **Check sign-in**. **Sign in again** is not offered on it.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
         focusHint: 'The Accounts page -- a Codex account\'s details',
@@ -1387,7 +1368,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Move a Codex session to another Codex account',
         title: 'Switch a Codex Session\'s Account',
-        body: 'With two or more Codex accounts, a running Codex session can move to another one and keep its conversation, as a Claude session can: click the **account pill** at the far left of its status line, or right-click the session and choose **Switch Account**.\n\nThe session restarts on that account, and the app copies the conversation into that account\'s folder and carries on in it. When the conversation cannot come along whole, its tab\'s toast says **Conversation not carried**; point at it for why, and for whether the session carries on from a copy already in that account or starts a new conversation. An account that is inactive, or signed in a different way than before, is greyed in the list.',
+        body: 'With two or more Codex accounts, a running Codex session can move to another one and keep its conversation, as a Claude session can: click the **account pill** at the far left of its status line, or right-click the session and choose **Switch Account**.\n\nThe session restarts on that account, and the app copies the conversation into that account\'s folder and carries on in it. When the conversation cannot come along whole, its tab\'s toast says **Conversation not carried**; point at it for why, and for whether the session carries on from a copy already in that account or starts a new conversation. An account that is inactive, or signed in a different way or as another account, is greyed in the list.',
         focusHint: 'A Codex session\'s status line -- the account pill at the far left',
       },
     },
@@ -1459,7 +1440,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Run more than one Claude account, session by session',
         title: 'Multi-Account',
-        body: 'Each session runs as **one account**, and different sessions can run as different ones -- work on one, personal on another, a spare for when the first hits its weekly limit.\n\n**Right-click a session** and pick an account to move it. The footer strip shows every live account with its usage, one pill per person grouped by provider, so you can see which one has room before you choose.\n\nEach account keeps its own credentials, its own browser session and its own limits -- switching a session is not switching your whole app.\n\nA Codex session moves between your Codex accounts the same way, from the account pill on its status line or **Switch Account** in its right-click menu, and keeps its conversation.\n\nAfter a restart, **Settings, Accounts, Resuming sessions** decides whether each session just comes back on its own account or asks first. After an app update where you chose **Keep running**, nothing is asked: each session keeps the account it was on. An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.',
+        body: 'Each session runs as **one account**, and different sessions can run as different ones -- work on one, personal on another, a spare for when the first hits its weekly limit.\n\n**Right-click a session** and pick an account to move it. The footer strip shows every live account with its usage, one pill per person grouped by provider, so you can see which one has room before you choose.\n\nEach account keeps its own credentials, its own browser session and its own limits -- switching a session is not switching your whole app.\n\nA Codex session moves between your Codex accounts the same way, from the account pill on its status line or **Switch Account** in its right-click menu, and keeps its conversation.\n\nAfter a restart, **Settings, Accounts, Resuming sessions** decides whether each session just comes back on its own account or asks first. After an app update where you chose **Keep running**, nothing is asked: each session keeps the account it was on. An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.\n\nA saved config remembers the account it last ran on, here and on each machine you added, and starts on it again, after **Don\'t open** or a crash too.',
         focusHint: 'Right-click a session in the sidebar -- the account list is in the menu',
       },
     },
@@ -1636,7 +1617,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The Accounts page reuses what your sessions already know',
         title: 'Account Usage, Without the Extra Calls',
-        body: 'The **Accounts** page (Accounts on the left rail) shows the 5-hour and weekly limits of every account. Opening it sends no request to Anthropic: an account a **Claude Code session** is open on shows the figures that session reports on its status line, live, the primary account included, and an idle account shows its last reading, with a limit whose reset has passed reading **0% used**. A slow background check reads the usage of idle accounts still signed in, one request at a time, at least 10 minutes apart and each account at most every 3 hours, and waits out any rate limit with a countdown under the page\'s contexts. Each card is one pie of the week used, with its share beside it (53%, for example): green under 50%, yellow from 50%, red from 90%, and a red **5h** mark beside it when the 5-hour window is used up and the week is not; its details show each limit as a pie with the hours to its reset (the 5-hour one only while it is the blocker). The cards are grouped **In use**, **Available** (most room first) and **Not usable now**.\n\nThe app never renews a sign-in itself: Claude Code renews it when you next open a session on the account. Until then an idle account whose sign-in has lapsed is not checked: its figures are marked **~**, and its details say **Last reading**, how long ago, and **estimate**.\n\nThe status line does not carry paid credits (extra usage), so an account in use shows the credits from its last check, marked with their age.\n\n**Codex accounts** show an open session\'s figures first. For an account signed in with ChatGPT and no session open, the same background check asks Codex to run its own usage check in that account\'s folder, and opening the page asks for nothing; otherwise its line shows the last reading from its latest session, marked **As of**. A Codex account on paid credits shows its credits in its details, in Codex credits (a count, not money).\n\nA **Claude Code** account renews its sign-in when you open a session on it. An account says **Sign in again**, and why, only when the sign-in is missing, expired or revoked, or is the wrong account.',
+        body: 'The **Accounts** page (Accounts on the left rail) shows the 5-hour and weekly limits of every account. Opening it sends no request to Anthropic: an account a **Claude Code session** is open on shows the figures that session reports on its status line, live, the primary account included, and an idle account shows its last reading, with a limit whose reset has passed saying **No reading since reset** and the age of that reading, never 0%; **Refresh** on it reads that one account now. A slow background check reads the usage of idle accounts still signed in, one request at a time, at least 10 minutes apart and each account at most every 3 hours, and waits out any rate limit with a countdown under the page\'s contexts. Each card is one pie of the week used, with its share beside it (53%, for example): green under 50%, yellow from 50%, red from 90%, and a red **5h** mark beside it when the 5-hour window is used up and the week is not; its details show each limit as a pie with the hours to its reset (the 5-hour one only while it is the blocker). The cards are grouped **In use**, **Available** (most room first) and **Not usable now**.\n\nThe app never renews a sign-in itself: Claude Code renews it when you next open a session on the account. Until then an idle account whose sign-in has lapsed is not checked: its figures are marked **~**, and its details say **Last reading**, how long ago, and **estimate**.\n\nThe status line does not carry paid credits (extra usage), so an account in use shows the credits from its last check, marked with their age.\n\n**Codex accounts** show an open session\'s figures first. For an account signed in with ChatGPT and no session open, the same background check asks Codex to run its own usage check in that account\'s folder, and opening the page asks for nothing; otherwise its line shows the last reading from its latest session, marked **As of**. A Codex account on paid credits shows its credits in its details, in Codex credits (a count, not money).\n\nA **Claude Code** account renews its sign-in when you open a session on it. An account says **Sign in again**, and why, only when the sign-in is missing, expired or revoked, or is the wrong account.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1688,7 +1669,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Mark an account that drops to the free plan',
         title: 'Throwaway Accounts',
-        body: 'An account you only pay for until a day, a trial or a month you will not renew, can be marked **throwaway**: right-click its card on the **Accounts** page and choose **Mark as throwaway**, then enter **the date it drops to the free plan** in its details. The app cannot detect that day, so it asks you.\n\nFrom 7 days out its card counts the days left, such as **5d left**, and on the day it says **Free plan**. A saved view with the **Throwaway** or **Expires within** rule lists them together.',
+        body: 'An account you only pay for until a day, a trial or a month you will not renew, can be marked **throwaway**: right-click its card on the **Accounts** page and choose **Mark as throwaway**, then enter **the date it drops to the free plan** in its details. The app cannot detect that day, so it asks you.\n\nFrom 7 days out its card counts the days left, such as **5d left**, and on the day it says **Free plan** and becomes inactive (never the primary or your last active account; a running session runs on); make it active again in its details and it stays active. A saved view with the **Throwaway** or **Expires within** rule lists them together.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1734,7 +1715,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'A Terminal only SSH tab types its command for you',
         title: 'Terminal Only Over SSH',
-        body: 'A **Terminal only** config over SSH is a plain terminal, so the app never offers to start an assistant in it. If the config has an **After connecting, run** command (a tmux attach, say), the app **types it for you at the first shell prompt** after you sign in, then leaves the tab alone. There is no **Run post-connect command?** question and no **launch anyway?** question.\n\nIt never types onto a line you are typing or into a sign-in prompt. On a host whose prompt it cannot read it still asks first, with one button, and one click runs the command. Check that command before you connect: it now runs without a click.\n\nWith **Remote sessions through the session helper** on (a preview, off by default), a Terminal only tab to a Linux machine or a Mac you added on the **Machines** page goes through the helper instead: the command runs first in the machine\'s login shell, before any prompt, so nothing is typed and nothing is asked, and you are at your shell when it ends (detach, say) or when you stop it with **Ctrl-C**. A **Claude Code** or **Codex** config\'s command goes the same way, as a step before the assistant: it runs first, in your home folder, and the assistant then starts in the session\'s folder with what the command exported. If it fails or you stop it, the tab says why and leaves you at your shell there instead (end a command that can fail for a harmless reason with **; true**). A command that opens a shell of its own (**su**, **sudo -i**, **ssh**, a tmux attach) keeps the usual SSH path for Claude Code, which starts it inside that shell. The **partner terminal** beside any SSH tab goes through it too, on the machine itself, and opens in the session\'s folder straight away.\n\nQuitting follows the same rule. The app types **the assistant\'s exit keys** only into sessions where it started the assistant itself. Terminal only tabs, partner terminals and tabs you drove by hand are closed with nothing typed, so a tmux session you attached to keeps running.',
+        body: 'A **Terminal only** config over SSH is a plain terminal, so the app never offers to start an assistant in it. It opens in the config\'s remote folder there, or in your home folder when the config has an **After connecting, run** command (start that command with `cd`, the folder and `&&` to work in the folder). If the config has an **After connecting, run** command (a tmux attach, say), the app **types it for you at the first shell prompt** after you sign in, then leaves the tab alone. There is no **Run post-connect command?** question and no **launch anyway?** question.\n\nIt never types onto a line you are typing or into a sign-in prompt. On a host whose prompt it cannot read it still asks first, with one button, and one click runs the command. Check that command before you connect: it now runs without a click.\n\nWith **Remote sessions through the session helper** on (a preview, off by default), a Terminal only tab to a Linux machine or a Mac you added on the **Machines** page goes through the helper instead, in the config\'s remote folder there (your home folder when that folder is not on the machine): the command runs first in the machine\'s login shell, before any prompt, so nothing is typed and nothing is asked, and you are at your shell when it ends (detach, say) or when you stop it with **Ctrl-C**. A **Claude Code** or **Codex** config\'s command goes the same way, as a step before the assistant: it runs first, in your home folder, and the assistant then starts in the session\'s folder with what the command exported. If it fails or you stop it, the tab says why and leaves you at your shell there instead (end a command that can fail for a harmless reason with **; true**). A command that opens a shell of its own (**su**, **sudo -i**, **ssh**, a tmux attach) keeps the usual SSH path for Claude Code, which starts it inside that shell. The **partner terminal** beside any SSH tab goes through it too, on the machine itself, and opens in the session\'s folder straight away.\n\nQuitting follows the same rule. The app types **the assistant\'s exit keys** only into sessions where it started the assistant itself. Terminal only tabs, partner terminals and tabs you drove by hand are closed with nothing typed, so a tmux session you attached to keeps running.',
         focusHint: 'Sidebar -- Edit, under More on a saved Terminal only SSH config, Advanced, After connecting, run',
       },
     },
@@ -1928,6 +1909,43 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    // 2.1.3-beta.37 lane TRAY37: the session helper's icon in the
+    // notification area, which a user would not look for on their own.
+    id: 'tip.helper-tray',
+    category: 'advanced',
+    complexity: 'intermediate',
+    priority: 24,
+    platforms: ['win32'],
+    variants: {
+      primary: {
+        shortText: 'The tray icon says what became of your sessions',
+        title: 'The Session Helper\'s Tray Icon',
+        body: 'With either session helper setting on (**Settings, General, Terminal**; previews, off by default), an **AI Code Conductor** icon sits in the notification area by the clock, and it stays when the app stops answering or closes. Windows may put it behind the arrow there at first.\n\n• **Green**: the app is running\n• **Amber**: the app is open but has sent nothing to its sessions for over a minute\n• **Red**: the app has closed while Claude Code or Codex sessions are held. They end just under two minutes after it went, or at once when you open it again (after an update, the new version keeps them for their tabs)\n\nClick or right-click it for **Open AI Code Conductor**, and **End all sessions**, which asks first. Plain terminals are neither counted nor ended there.',
+        actionLabel: 'Open Settings',
+        actionTarget: 'settings',
+        focusHint: 'The notification area, by the clock',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.37 (the sign-in guard): a sign-in link opens in a private
+    // window of the default browser.
+    id: 'tip.sign-in-private-window',
+    category: 'security',
+    complexity: 'simple',
+    priority: 41,
+    variants: {
+      primary: {
+        shortText: 'Sign-in links open in a private window',
+        title: 'Signing In Through a Private Window',
+        body: 'A sign-in link the app opens for you goes to a **private window** of your default browser, so the sign-in does not start from the account your browser is already signed in as: an incognito window in Chrome, Chromium or Brave, an InPrivate window in Edge, a private window in Firefox.\n\nTwo sign-ins open elsewhere. In a sign-in tab on another machine, a Claude account\'s own sign-in link opens in that account\'s own window in the app, when this computer holds the account and it does not sign in with SSO. A Codex browser sign-in on this computer opens your normal browser on Windows and macOS, because Codex opens it itself; the device sign-in\'s address, clicked in **Accounts**, opens in a private window.\n\nPrivate windows of one browser share one session while any of them is open, so **close the others first**. Where no private window can open, the link opens in your normal browser and the tab or dialog says **Normal window**; point at it for why.',
+        focusHint: 'A sign-in tab, or a sign-in on the Accounts page',
+      },
+    },
+  },
+
+  {
     id: 'tip.removing-the-app',
     category: 'advanced',
     complexity: 'simple',
@@ -2001,6 +2019,23 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    // 2.1.3-beta.37 (lane CBC): the command bar's Compact view.
+    id: 'tip.command-bar-compact',
+    category: 'commands',
+    complexity: 'simple',
+    priority: 30,
+    requires: ['commands.create-command'],
+    variants: {
+      primary: {
+        shortText: 'Compact view: more command buttons on one row',
+        title: 'A Compact Command Bar',
+        body: 'Right-click the command bar and tick **Compact view**: each command button becomes its symbol alone, in a square the size of **Announce**, so more fit on the row before **N more**. Point at a button for its name.\n\nThe choice is kept between runs; untick it for the names again.',
+        focusHint: 'The command bar -- right-click it',
+      },
+    },
+  },
+
+  {
     // 2.1.3-beta.31 (planning #542): drag and Alt+Up / Alt+Down inside a list.
     id: 'tip.sidebar-reorder',
     category: 'sessions',
@@ -2013,6 +2048,24 @@ export const TIPS_LIBRARY: Tip[] = [
         body: 'In the sidebar, **drag** a session card or a saved config to a new place in its own group or list; a line shows where it will land. Or give it the focus and press **Alt+Up** or **Alt+Down** to move it one place.\n\nA row moves only inside the list it is in. To put a config in another group, right-click it and choose **Move to Group** or **Move to Section**; a session is drawn in its config\'s group, and a new session joins the bottom of its group. The tab strip follows the same order.',
         bodyMac: 'In the sidebar, **drag** a session card or a saved config to a new place in its own group or list; a line shows where it will land. Or give it the focus and press **Option+Up** or **Option+Down** to move it one place.\n\nA row moves only inside the list it is in. To put a config in another group, right-click it and choose **Move to Group** or **Move to Section**; a session is drawn in its config\'s group, and a new session joins the bottom of its group. The tab strip follows the same order.',
         focusHint: 'The sidebar -- a session card or a saved config',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.37 lane DR37: a whole group moves by its header, and the
+    // tab bar follows.
+    id: 'tip.sidebar-group-drag',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 24,
+    variants: {
+      primary: {
+        shortText: 'Drag a group by its header to move it',
+        title: 'Move a Whole Group',
+        body: 'In the sidebar, **drag a group by its header** to move it, with everything in it, above or below another group; a line shows where it will land. A group of one moves too. Or give its header the focus and press **Alt+Up** or **Alt+Down**.\n\nThe tab bar follows the same order.',
+        bodyMac: 'In the sidebar, **drag a group by its header** to move it, with everything in it, above or below another group; a line shows where it will land. A group of one moves too. Or give its header the focus and press **Option+Up** or **Option+Down**.\n\nThe tab bar follows the same order.',
+        focusHint: 'The sidebar -- a group\'s header',
       },
     },
   },
@@ -2239,7 +2292,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The app records each freeze; Copy report shares it',
         title: 'When the App Freezes',
-        body: 'The app records each freeze: its main process held for **2 s or more**, or its window not answering. One line goes to **freezes.jsonl**, beside **app.log**, with how long it lasted and what was running. A sleep of the PC is not a freeze.\n\nOn a **beta**, a freeze of **5 s or more** shows **Froze 8 s** (for example) as a toast on the tab you are in, with **Copy report**, which puts that freeze\'s report on the clipboard to send with a bug report. **Services, Advanced** lists today\'s freezes under **Freezes today**.\n\nA stable build records freezes too, and shows nothing.',
+        body: 'The app records each freeze: its main process held for **2 s or more**, or its window not answering. One line goes to **freezes.jsonl**, beside **app.log**, with how long it lasted and what was running. A sleep of the PC is not a freeze, nor is an error box waiting for you.\n\nA freeze that lasts is written down while it lasts, with the file and the drive the app was waiting on. If the app had to be ended during one, the next start says **Not responding 9 min from 01:54** (for example) on the tab you are in, with **Copy report**.\n\nOn a **beta**, a freeze of **5 s or more** shows **Froze 8 s** (for example) as a toast on the tab you are in, with **Copy report**, which puts that freeze\'s report on the clipboard to send with a bug report. **Services, Advanced** lists today\'s freezes under **Freezes today**.\n\nA stable build records freezes too, and shows only **Not responding**.',
         actionLabel: 'Got it',
       },
     },

@@ -6,8 +6,10 @@ import React from 'react'
  * How: the bar renders every chip once with nothing folded; this hook measures
  * the row (in a layout effect, before paint) and folds chips until the row
  * fits. With `wrap2` the row may take a second line first, and folding starts
- * only when a third line appears. Re-measure only on container resize and
- * when the chip set changes -- never on hover/focus/drag-over -- because every
+ * only when a third line appears. Re-measure only on container resize, when
+ * the chip set changes, and when the chips' look does (Compact, 2.1.3-beta.37:
+ * a square is narrower than a chip with its name, so the folds a wider look
+ * needed must go) -- never on hover/focus/drag-over -- because every
  * height change re-fits the terminal. While a drag is in progress the result
  * is FROZEN: no re-measure, no reset, even if the chip set or the width
  * changes under the pointer; the pending change is applied on the first
@@ -88,8 +90,10 @@ export function useBandFolding(
   bands: FoldBand[],
   mode: 'fold' | 'wrap2',
   frozen: boolean,
+  /** The bar's Compact view: every chip a square. */
+  compact = false,
 ): FoldResult {
-  const signature = bands.map((b) => `${b.key}:${b.ids.join(',')}|${[...b.pinned].join(',')}|${b.hasPill ? 1 : 0}`).join(';') + `#${mode}`
+  const signature = bands.map((b) => `${b.key}:${b.ids.join(',')}|${[...b.pinned].join(',')}|${b.hasPill ? 1 : 0}`).join(';') + `#${mode}${compact ? '#compact' : ''}`
   const [folded, setFolded] = React.useState<Record<string, Set<string>>>({})
   const [settled, setSettled] = React.useState(false)
   const lastSig = React.useRef('')
@@ -98,7 +102,7 @@ export function useBandFolding(
   // A width change that arrived while frozen; applied on the first unfrozen render.
   const pendingReset = React.useRef(false)
 
-  // A new chip set or mode: unfold everything and measure again -- but not
+  // A new chip set, mode or look: unfold everything and measure again -- but not
   // while a chip is in the air (D7: the bar keeps its shape during a drag).
   if (!frozen && (lastSig.current !== signature || pendingReset.current)) {
     lastSig.current = signature

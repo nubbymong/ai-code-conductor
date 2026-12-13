@@ -64,6 +64,14 @@
 //   another copy holds one, and the file work is the carry port's
 //   (conversation-carry.ts).
 // - Nothing throws; every odd port answer fails closed with a code.
+// - One read of a sign-in (CODEXID, 2.1.3-beta.37): who a home's ChatGPT
+//   sign-in names, for the auth adapter's status and sign-in results
+//   (readCodexSignInIdentity). The CLI's auth.json there is read only when
+//   it is a plain file within a small bound, opened without following a
+//   link and only as the file the check saw (readCheckedFile), and its text
+//   goes straight to the pure parser, which gives back the person, the
+//   ChatGPT account and an email, never a token. Nothing is logged and
+//   nothing is kept. Every other use of the file is the absence probe.
 import path from 'node:path'
 import type { AuthRealm, RealmLifecycle } from '../../../shared/providers'
 import type { ProviderRealmFolderOperations, RealmFolderResult, RealmFolderFailureCode, RealmRef } from '../core'
@@ -72,6 +80,10 @@ import type { CodexRealmRoots } from './realm-paths'
 import { CODEX_CONVERSATION_ID_RE } from './rollout-lookup'
 import type { CodexConversationCarry } from './conversation-carry'
 import type { CodexCarryMarks } from './usage'
+import { parseCodexSignInIdentity, CODEX_SIGN_IN_FILE_MAX } from './cli-contract'
+import type { CodexSignInIdentity } from './cli-contract'
+import { readCheckedFile, realAccountFileFs } from '../../account-folders'
+import type { AccountFileFs } from '../../account-folders'
 
 /** One directory entry as lstat sees it: the entry itself, never a link's target. */
 export interface CodexFsEntry {
@@ -462,6 +474,36 @@ const devKnown = (e: CodexFsEntry) => typeof e.dev === 'string' && e.dev !== ''
 const otherVolume = (a: CodexFsEntry, b: CodexFsEntry) => devKnown(a) && devKnown(b) && a.dev !== b.dev
 /** The file the CLI keeps a file-stored sign-in in (design 5.5). */
 const CODEX_AUTH_FILE = 'auth.json'
+
+/** One file read as the identity read needs it: its text, or null when it is
+ *  not a plain file within `max` bytes (a link, a folder, a larger file, one
+ *  not there), or the file opened is not the one the check saw. Never throws. */
+export type CodexSignInFileRead = (file: string, max: number) => Promise<string | null>
+
+/** The real CodexSignInFileRead: lstat (a plain file, not a link, within the
+ *  bound), then that same file read whole (readCheckedFile: no link
+ *  followed, the device and file id the check saw, refused over the bound). */
+export async function readCodexSignInFile(file: string, max: number, files: AccountFileFs = realAccountFileFs): Promise<string | null> {
+  try {
+    const st = await files.lstat(file, { bigint: true })
+    if (!st.isFile() || st.isSymbolicLink() || st.size > BigInt(max)) return null
+    return await readCheckedFile(file, max, files, { expect: { dev: st.dev, ino: st.ino }, whole: true })
+  } catch {
+    return null
+  }
+}
+
+/** Who the ChatGPT sign-in in `home` names (CodexSignInIdentity), or null:
+ *  its auth.json read through `readSignInFile` (bounded) and handed straight
+ *  to the pure parser. Never throws, never keeps or logs the text. */
+export async function readCodexSignInIdentity(home: string, platform: NodeJS.Platform, readSignInFile: CodexSignInFileRead): Promise<CodexSignInIdentity | null> {
+  try {
+    const pathApi = pathApiFor(platform)
+    return parseCodexSignInIdentity(await readSignInFile(pathApi.join(home, CODEX_AUTH_FILE), CODEX_SIGN_IN_FILE_MAX))
+  } catch {
+    return null
+  }
+}
 
 /** A limit a caller supplied, when it is a sane one. */
 const limitOr = (v: unknown, dflt: number) => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : dflt)

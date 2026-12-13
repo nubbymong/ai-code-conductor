@@ -47,9 +47,10 @@
 //    0.157.1's does with a footer of one row (aicc_planning#370; the corpus
 //    test lists both).
 import { describe, it, expect } from 'vitest'
+import { Terminal } from '@xterm/headless'
 import {
   readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped,
-  codexPastedContentShown, codexPlanModeOnScreen, type ScreenLine,
+  codexPastedContentShown, codexPlanModeOnScreen, codexComposerText, readXtermScreen, type ScreenLine, type XtermLike,
 } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -717,5 +718,398 @@ describe('Review round 5 (#582): a folder on another drive, wrapped after its dr
       }
     }
     expect(wrong).toEqual([])
+  })
+})
+
+// CODEX177 (2.1.3-beta.37): Codex 0.174.0 and later draw the composer between
+// two gray rules where the terminal does not say its background colour
+// (openai/codex PR 63741; codex-rs/tui/src/bottom_pane/chat_composer.rs at
+// rust-v0.177.1, render_with_options: the composer block's top and bottom
+// borders, U+2500 across the composer from its left edge, drawn on the two
+// padding rows that 0.172.0 drew blank and filled). xterm headless answers no
+// background query, so the F6 check's CI run (49065254875, Codex 0.177.1)
+// drew them on Linux and macOS, and the reader refused that ready composer
+// (unrecognised: the bottom rule was a second row between the composer and
+// the footer); the Windows leg's ConPTY drew none. The screens are the F6
+// start note's capture (its last 12 rows that are not blank) on Linux and
+// macOS, and two of the Windows leg's composerRows, each row as captured,
+// the glyphs written as code points, the composer's placeholder dim (as
+// EMPTY), and the run's temp folder cleaned: each name the run made written
+// as x's of the same length, so every row keeps its length (and the macOS
+// footer its wrap). Built from the captured rows, not captured (in that run
+// F6 never reached a ready composer on Linux or macOS): the rules around a
+// draft and a paste placeholder, Codex's status row and its start-up row
+// (each where 0.172.0's recordings show it, above the composer, so here above
+// the top rule), and Plan mode at the footer's right. The fix run's own
+// captures of drafts between the rules, and a slash command's popup with the
+// rules, are the next block. Red first: every case but the first, the
+// Windows one and the last failed on the reader of a1ccfe7c8 (marked it.fails
+// in the commit before the fix).
+const RULE = plain(String.fromCharCode(0x2500).repeat(W))
+const xs = (n: number): string => 'x'.repeat(n)
+const LINUX_TEMP = `/tmp/ccc-vitest-${xs(8)}-${xs(6)}/ccc-f6-${xs(6)}`
+const MAC_TEMP = `/private/var/folders/${xs(2)}/${xs(30)}/T/ccc-vitest-${xs(8)}-${xs(6)}/ccc-f6-${xs(6)}`
+const WIN_TEMP = `~\\AppData\\Local\\Temp\\ccc-vitest-${xs(8)}-${xs(6)}\\ccc-f6-${xs(6)}`
+/** Codex 0.177.1's logo, the seven of its rows the Linux capture kept. */
+const LOGO_177 = [
+  '                                              \u28BB\u28FF\u28FF\u28FF\u28F7\u28E6\u28C0\u2808\u2819\u283B\u28FF\u28FF\u28FF\u28F6\u28F6\u28FF\u28FF\u28FF\u28FF\u28FF  \u28FF\u28FF\u2847 \u28E0\u28FF\u28FF\u28FF',
+  '                                              \u28B8\u28FF\u28FF\u287F\u28BF\u28FF\u28FF\u28FF\u28E6\u28E0\u28F4\u28FF\u28FF\u28FF\u287F\u281F\u280B\u28B8\u28FF\u28FF  \u28FF\u28FF\u28F7\u28F4\u28FF\u28FF\u28FF\u2803',
+  '                                              \u2818\u28FF\u28FF\u28F7 \u2808\u281B\u28BF\u28FF\u28FF\u28FF\u283F\u280B\u2809 \u28E0\u28F4\u28FF\u28FF\u28FF  \u28FF\u28FF\u28FF\u28FF\u28FF\u281F\u2801',
+  '                                               \u283B\u28FF\u28FF\u28FF\u28E4\u28C0 \u2808\u2809 \u2880\u28E4\u28F6\u28FF\u28FF\u28FF\u283F\u281F\u2801 \u28F0\u28FF\u28FF\u285F\u280B\u2801',
+  '                                                \u2808\u283F\u28FF\u28FF\u28FF\u28FF\u28F6\u28FE\u28FF\u28FF\u28FF\u28FF\u281F\u280B\u2801  \u28E0\u28FC\u28FF\u28FF\u285F',
+  '                                                   \u2819\u281B\u281B\u281B\u283B\u281B\u28BF\u28FF\u28FF\u28FF\u28FF\u28F7\u28FE\u28FF\u28FF\u28FF\u287F\u280F',
+  '                                                          \u2808\u2819\u281B\u283F\u283F\u283F\u283F\u281B\u2809',
+].map(plain)
+const CAPTURED_177: Record<string, ScreenLine[]> = {
+  // ubuntu-latest, job 150925949905: the F6 start note's screen.
+  'linux ready': [...LOGO_177, RULE, EMPTY, RULE, plain(`  GPT-5.5 default ${DOT} ${LINUX_TEMP}/work`), AGENTS],
+  // macos-latest, job 150925949877: the footer wrapped inside the folder (the 2.1.3-beta.35 folder-wrap rule).
+  'macos ready': [
+    plain('  >_ OpenAI Codex (v0.177.1)'), plain(`     ${MAC_TEMP}/work`),
+    RULE, EMPTY, RULE, plain(`  GPT-5.5 default ${DOT} ${MAC_TEMP}/`), plain('  work'), AGENTS,
+  ],
+  // windows-2025, job 150925949925: no rules; case a's draft over the warning count alone.
+  'windows draft': [
+    plain('  >_ OpenAI Codex (v0.177.1)'), plain(`     ${WIN_TEMP}\\work`),
+    plain(`${P} p11 probe ann-plain-lf-1 first line`), plain('  second line'), plain(`  GPT-5.5 default ${DOT} ${WIN_TEMP}\\work`), COUNT_ALONE,
+  ],
+  // windows-2025: case b's draft after case a's reply, the footer wrapped with its title.
+  'windows draft after a reply': [
+    plain('  >_ OpenAI Codex (v0.177.1)'), plain(`     ${WIN_TEMP}\\work`),
+    plain(`${P} p11 probe ann-plain-lf-1 first line`), plain('  second line'), plain(`${String.fromCharCode(0x2022)} p11 ok`), plain(`  Worked for <1s ${String.fromCharCode(0x2022)} 4:12 AM`),
+    plain(`${P} p11 probe ann-paste-lf-1 first line`), plain('  second line'),
+    plain(`  GPT-5.5 default ${DOT} ${WIN_TEMP}\\work ${DOT} p11 probe ann-plain-lf-1 first`), plain('  line second line'), COUNT_ALONE,
+  ],
+}
+const LINUX_177 = CAPTURED_177['linux ready']
+const FOOTER_177 = LINUX_177[10]
+/** The Linux capture with `rows` in place of its composer row, the rules
+ *  around them, and the footer under them (Codex hides its hint row once a
+ *  text is typed); `above` over the top rule. */
+const bordered = (rows: ScreenLine[], above: ScreenLine[] = []): ScreenLine[] => [...LOGO_177, ...above, RULE, ...rows, RULE, FOOTER_177]
+const DRAFT_177 = [plain(`${P} p11 probe ann-plain-lf-1 first line`), plain('  second line')]
+
+describe('Codex 0.177.1: the composer between two rules (openai/codex PR 63741, CODEX177)', () => {
+  it('holds every capture, each row its captured length (a vacuous pass is no pass)', () => {
+    expect(Object.keys(CAPTURED_177)).toHaveLength(4)
+    expect(LOGO_177).toHaveLength(7)
+    expect(LINUX_177).toHaveLength(12)
+    expect(CAPTURED_177['linux ready'][10].end).toBe(70)
+    expect(CAPTURED_177['macos ready'].map((l) => l.end)).toEqual([28, 107, 120, 26, 120, 118, 6, 32])
+    expect(CAPTURED_177['windows draft'].map((l) => l.end)).toEqual([28, 71, 37, 13, 86, 119])
+    expect(CAPTURED_177['windows draft after a reply'][8].end).toBe(119)
+  })
+
+  it('the captured ready screens on Linux and macOS read ready and empty: the state, the draft and the height', () => {
+    for (const name of ['linux ready', 'macos ready']) {
+      const screen = CAPTURED_177[name]
+      for (const models of [null, ['gpt-5.5']]) {
+        expect(readCodexScreen(screen, models), name).toEqual({ screen: 'ready', text: '' })
+        expect(codexComposerState(screen, models), name).toBe('ready')
+        expect(codexComposerDraft(screen, models), name).toBe('')
+        expect(codexComposerRows(screen, models), name).toBe(1)
+      }
+      expect(readCodexScreen(screen, null, { title: 'work' }), name).toEqual({ screen: 'ready', text: '' })
+    }
+  })
+
+  it('the captured Windows screens (no rules) read as Codex 0.172.0\'s: the draft over the count alone, its two rows', () => {
+    for (const name of ['windows draft', 'windows draft after a reply']) {
+      const screen = CAPTURED_177[name]
+      const text = name === 'windows draft' ? 'p11 probe ann-plain-lf-1 first line\nsecond line' : 'p11 probe ann-paste-lf-1 first line\nsecond line'
+      expect(codexComposerDraft(screen, null), name).toBe(text.replace(/\s+/g, ''))
+      expect(codexComposerRows(screen, null), name).toBe(2)
+      expect(codexTextTyped(screen, text, null, 'work'), name).toBe(true)
+      expect(readCodexScreen(screen).screen, name).toBe('unrecognised')
+    }
+  })
+
+  it('a draft between the rules is read and confirmed as typed, its rows counted without the rules', () => {
+    const screen = bordered(DRAFT_177)
+    const text = 'p11 probe ann-plain-lf-1 first line\nsecond line'
+    expect(codexComposerDraft(screen, null)).toBe(text.replace(/\s+/g, ''))
+    expect(codexComposerRows(screen, null)).toBe(2)
+    expect(codexTextTyped(screen, text, null, 'work')).toBe(true)
+    expect(codexTextTyped(screen, text, ['gpt-5.5'], 'work')).toBe(true)
+    const one = bordered([plain(`${P} p11 note`)])
+    expect(readCodexScreen(one)).toEqual({ screen: 'ready', text: 'p11 note' })
+    expect(codexTextTyped(one, 'p11 note', null, 'work')).toBe(true)
+  })
+
+  it('a paste placeholder between the rules is confirmed by its count', () => {
+    const screen = bordered([plain(`${P} [Pasted Content 1308 chars]`)])
+    expect(codexPastedContentShown(screen, 1308, null, 'work')).toBe(true)
+    expect(codexPastedContentShown(screen, 1307, null, 'work')).toBe(false)
+  })
+
+  it('Codex\'s status row above the top rule reads busy, and its start-up row reads starting', () => {
+    const working = bordered([EMPTY], [plain(`${String.fromCharCode(0x2022)} Working (2s ${String.fromCharCode(0x2022)} esc to interrupt)`)])
+    expect(readCodexScreen(working)).toEqual({ screen: 'busy', text: '' })
+    expect(codexComposerState(working)).toBe('busy')
+    expect(readCodexScreen(LINUX_177, null, { title: spinning(0x2807) }).screen).toBe('busy')
+    const booting = bordered([EMPTY], [plain(`${String.fromCharCode(0x2022)} Booting MCP server: conductor (0s ${String.fromCharCode(0x2022)} esc to interrupt)`)])
+    expect(readCodexScreen(booting).screen).toBe('starting')
+    expect(readCodexScreen(booting, null, { startup: false }).screen).toBe('busy')
+  })
+
+  it('Plan mode is read from the footer under the rules', () => {
+    const footer = plain(`  GPT-5.5 default ${DOT} ${LINUX_TEMP}/work${' '.repeat(120 - 70 - 9 - 2)}Plan mode  `.trimEnd())
+    const screen = [...LOGO_177, RULE, EMPTY, RULE, { ...footer, end: W - 2 }, AGENTS]
+    expect(codexPlanModeOnScreen(screen)).toBe(true)
+    expect(codexPlanModeOnScreen(LINUX_177)).toBe(false)
+  })
+
+  it('only the pair Codex draws is read: one rule, a second rule, an indented top rule or a rule with text still reads unrecognised', () => {
+    const footerRows = LINUX_177.slice(-2)
+    const indented = plain(`  ${String.fromCharCode(0x2500).repeat(W - 2)}`)
+    const titled = plain(`${String.fromCharCode(0x2500)} Worked for 1m ${String.fromCharCode(0x2500).repeat(W - 16)}`)
+    const refused: Record<string, ScreenLine[]> = {
+      'the bottom rule alone': [...LOGO_177, EMPTY, RULE, ...footerRows],
+      'two rules under the composer': [...LOGO_177, RULE, EMPTY, RULE, RULE, ...footerRows],
+      'an indented top rule': [...LOGO_177, indented, EMPTY, RULE, ...footerRows],
+      'a rule with text under the composer': [...LOGO_177, RULE, EMPTY, titled, ...footerRows],
+      'a row between the bottom rule and the composer': [...LOGO_177, RULE, EMPTY, plain('p11 not wrapped'), RULE, ...footerRows],
+      'a rule under the footer, none between it and the composer': [...LOGO_177, RULE, EMPTY, FOOTER_177, RULE],
+    }
+    for (const [name, screen] of Object.entries(refused)) {
+      expect(readCodexScreen(screen).screen, name).toBe('unrecognised')
+      expect(codexComposerDraft(screen, null), name).toBeNull()
+      expect(codexTextTyped(screen, 'x', null, 'work'), name).toBe(false)
+    }
+    // An indented rule under the composer is a row of the draft, as before (a
+    // draft's line of rules is drawn so, under the prompt glyph's two cells).
+    const drafted = [...LOGO_177, RULE, EMPTY, indented, ...footerRows]
+    expect(readCodexScreen(drafted).screen).toBe('unrecognised')
+    expect(codexComposerDraft(drafted, null)).toBe(indented.text.trim())
+    // A rule above a composer drawn without them (0.172.0's shape) is a row
+    // of the transcript, as before: the screen reads by the composer and footer.
+    expect(readCodexScreen([...LOGO_177, RULE, EMPTY, ...footerRows])).toEqual({ screen: 'ready', text: '' })
+  })
+})
+
+// CODEX177, the fix run (49068583569, Codex 0.177.1, head 35ccde5b6): F6
+// reached the ready composer on all three systems, and its readings (a), (b)
+// and (c) captured drafts between the rules on Linux and macOS (each
+// reading's composerRows in the log: the last 12 rows that are not blank, as
+// text). Each row as captured, the run's temp folder cleaned as above (x's of
+// the same length); the capture keeps no dim cells, so each row is plain.
+// Each reads as Codex 0.172.0's shape of it, its two rules blank padding
+// rows: every reader gives the same answer on both, and the draft is the one
+// the run read (its composerDraft). (c)'s composer row has two spaces after
+// the emoji: the cell after it, which Codex never writes, was blank there
+// (the block after this one). Codex's default place for a slash command's
+// popup is under the composer, in the footer's place (composer_layout.rs at
+// rust-v0.177.1: the composer block, its rules in it, then the popup), and
+// above it when set so (CommandPopupPlacement::AboveComposer): built from
+// those rows, not captured.
+const BULLET = String.fromCharCode(0x2022)
+const PARTY = String.fromCodePoint(0x1f389)
+const HEAD_177 = (temp: string): ScreenLine[] => [plain('  >_ OpenAI Codex (v0.177.1)'), plain(`     ${temp}/work`)]
+const REPLY_177 = (time: string): ScreenLine[] => [plain(`${BULLET} p11 ok`), plain(`  Worked for <1s ${BULLET} ${time}`)]
+const A_ROWS = [plain(`${P} p11 probe ann-plain-lf-1 first line`), plain('  second line')]
+const B_ROWS = [plain(`${P} p11 probe ann-paste-lf-1 first line`), plain('  second line')]
+const C_ROW = plain(`${P} p11 probe ann-paste-emoji-1 party ${PARTY}  done`)
+const TITLE_177 = 'p11 probe ann-plain-lf-1 first line second line'
+const LINUX_FOOTER = plain(`  GPT-5.5 default ${DOT} ${LINUX_TEMP}/work`)
+const LINUX_TITLED = plain(`  GPT-5.5 default ${DOT} ${LINUX_TEMP}/work ${DOT} ${TITLE_177}`)
+const MAC_FOOTER = [plain(`  GPT-5.5 default ${DOT} ${MAC_TEMP}/`), plain('  work')]
+const MAC_TITLED = [plain(`  GPT-5.5 default ${DOT} ${MAC_TEMP}/`), plain(`  work ${DOT} ${TITLE_177}`)]
+const A_TEXT = 'p11 probe ann-plain-lf-1 first line\nsecond line'
+const B_TEXT = 'p11 probe ann-paste-lf-1 first line\nsecond line'
+const C_TEXT = `p11 probe ann-paste-emoji-1 party ${PARTY} done`
+const CAPTURED_177_FIX: Record<string, { screen: ScreenLine[]; text: string; draft: string; rows: number }> = {
+  // ubuntu-latest, job 150936620846 (log lines 446, 449, 452).
+  'linux a': { screen: [...HEAD_177(LINUX_TEMP), RULE, ...A_ROWS, RULE, LINUX_FOOTER], text: A_TEXT, draft: 'p11probeann-plain-lf-1firstlinesecondline', rows: 2 },
+  'linux b': { screen: [...HEAD_177(LINUX_TEMP), ...A_ROWS, ...REPLY_177('04:51'), RULE, ...B_ROWS, RULE, LINUX_TITLED], text: B_TEXT, draft: 'p11probeann-paste-lf-1firstlinesecondline', rows: 2 },
+  'linux c': { screen: [...A_ROWS, ...REPLY_177('04:51'), ...B_ROWS, ...REPLY_177('04:51'), RULE, C_ROW, RULE, LINUX_TITLED], text: C_TEXT, draft: `p11probeann-paste-emoji-1party${PARTY}done`, rows: 1 },
+  // macos-latest, job 150936620895 (log lines 434, 437, 440): the footer wrapped inside the folder (the 2.1.3-beta.35 folder-wrap rule).
+  'macos a': { screen: [...HEAD_177(MAC_TEMP), RULE, ...A_ROWS, RULE, ...MAC_FOOTER], text: A_TEXT, draft: 'p11probeann-plain-lf-1firstlinesecondline', rows: 2 },
+  'macos b': { screen: [...HEAD_177(MAC_TEMP), ...A_ROWS, ...REPLY_177('4:51 AM'), RULE, ...B_ROWS, RULE, ...MAC_TITLED], text: B_TEXT, draft: 'p11probeann-paste-lf-1firstlinesecondline', rows: 2 },
+  'macos c': { screen: [A_ROWS[1], ...REPLY_177('4:51 AM'), ...B_ROWS, ...REPLY_177('4:51 AM'), RULE, C_ROW, RULE, ...MAC_TITLED], text: C_TEXT, draft: `p11probeann-paste-emoji-1party${PARTY}done`, rows: 1 },
+}
+/** `screen` as Codex 0.172.0 draws it: each of the two rules a blank padding row. */
+const as172 = (screen: ScreenLine[]): ScreenLine[] => screen.map((l) => (l === RULE ? blank() : l))
+
+describe('Codex 0.177.1: the fix run\'s captures of drafts between the rules, and a command\'s popup with them (CODEX177)', () => {
+  it('holds every capture, as the log has them (a vacuous pass is no pass)', () => {
+    expect(Object.keys(CAPTURED_177_FIX)).toHaveLength(6)
+    for (const [name, { screen }] of Object.entries(CAPTURED_177_FIX)) {
+      expect(screen.length, name).toBeLessThanOrEqual(12)
+      expect(screen.filter((l) => l === RULE), name).toHaveLength(2)
+    }
+    expect(CAPTURED_177_FIX['linux b'].screen.map((l) => l.end)).toEqual([28, 55, 37, 13, 8, 24, 120, 37, 13, 120, 120])
+    expect(CAPTURED_177_FIX['macos c'].screen.map((l) => l.end)).toEqual([13, 8, 26, 37, 13, 8, 26, 120, 44, 120, 118, 56])
+  })
+
+  it('each reads the draft the run read, confirms its text as typed, and counts its rows without the rules', () => {
+    for (const [name, { screen, text, draft, rows }] of Object.entries(CAPTURED_177_FIX)) {
+      for (const models of [null, ['gpt-5.5']]) {
+        expect(codexComposerDraft(screen, models), name).toBe(draft)
+        expect(codexComposerRows(screen, models), name).toBe(rows)
+        expect(codexTextTyped(screen, text, models, 'work'), name).toBe(true)
+      }
+      expect(codexTextTyped(screen, `${text} more`, null, 'work'), name).toBe(false)
+      expect(codexTextTyped(screen, text, null, spinning(0x2807)), name).toBe(false)
+    }
+    expect(readCodexScreen(CAPTURED_177_FIX['linux c'].screen)).toEqual({ screen: 'ready', text: C_ROW.text.slice(2) })
+  })
+
+  it('each reads as Codex 0.172.0\'s shape of it, the rules blank rows: every reader the same', () => {
+    for (const [name, { screen, text }] of Object.entries(CAPTURED_177_FIX)) {
+      const before = as172(screen)
+      for (const models of [null, ['gpt-5.5']]) {
+        expect(readCodexScreen(screen, models), name).toEqual(readCodexScreen(before, models))
+        expect(codexComposerState(screen, models), name).toBe(codexComposerState(before, models))
+        expect(codexComposerDraft(screen, models), name).toBe(codexComposerDraft(before, models))
+        expect(codexComposerRows(screen, models), name).toBe(codexComposerRows(before, models))
+        expect(codexTextTyped(screen, text, models, 'work'), name).toBe(codexTextTyped(before, text, models, 'work'))
+        expect(codexPlanModeOnScreen(screen, models), name).toBe(codexPlanModeOnScreen(before, models))
+      }
+    }
+  })
+
+  it('a command typed between the rules is confirmed over its popup under the bottom rule, or above the top rule with the footer under, as without the rules', () => {
+    const popup = plain('  /compact  summarize the conversation')
+    const shapes: Record<string, ScreenLine[]> = {
+      'popup under the composer': [...HEAD_177(LINUX_TEMP), RULE, plain(`${P} /compact`), RULE, popup],
+      'popup above the composer': [...HEAD_177(LINUX_TEMP), popup, RULE, plain(`${P} /compact`), RULE, LINUX_FOOTER],
+    }
+    for (const [name, screen] of Object.entries(shapes)) {
+      expect(codexCommandTyped(screen, '/compact', null, 'work'), name).toBe(true)
+      expect(codexCommandTyped(as172(screen), '/compact', null, 'work'), name).toBe(true)
+      expect(codexCommandTyped(screen, '/compac', null, 'work'), name).toBe(false)
+      expect(codexCommandTyped(screen, '/compact', null, spinning(0x2807)), name).toBe(false)
+      // A row under the popup or the footer that is neither: not confirmed, as before.
+      expect(codexCommandTyped([...screen, plain('p11 stray row')], '/compact', null, 'work'), name).toBe(false)
+    }
+  })
+})
+
+// CODEX177, after the fix run: the cell after an emoji. xterm.js's default
+// widths (Unicode 6, in the app's terminals and main's headless screen, and
+// in F6's) draw an emoji one cell wide, where Codex measures it two (ratatui,
+// by unicode-width). Codex's renderer never writes the cell after a
+// character two cells wide (codex-rs/tui/src/custom_terminal.rs at
+// rust-v0.177.1, diff_buffers: ratatui's diff skips that cell, and the draw
+// moves the cursor past it), so where xterm.js draws the emoji one wide, the
+// cell after it keeps what an earlier frame drew there. Under 0.172.0's blank
+// padding rows that was mostly a blank, which every reader drops; under
+// Codex 0.177.1 a draft that grows onto the old top rule's row keeps a rule
+// cell there. The fix run's case d read "party", the emoji, a rule cell,
+// "done" and took its text back unsent (run 49068583569, ubuntu log line
+// 464, macOS 452; the log keeps that draft as read, not its rows). Codex
+// 0.157.1's recorded update screen shows the same cell: in
+// helper/fixtures/screens/codex-macos-ready.rows.json the row after the
+// sparkles emoji (U+2728) holds the "_" of an earlier frame's ">_", and a
+// blank in the later screens. Each screen here is drawn into @xterm/headless
+// with the writes Codex's renderer makes (each changed cell, the cell after
+// the emoji skipped, a clear to the row's end), then read by readXtermScreen,
+// as main, the renderer and F6 read theirs. Red first: the cases marked
+// it.fails in the commit before the fix, the first two cases, failed on
+// 35ccde5b6; the last two read the same before and after it.
+const ESC = String.fromCharCode(27)
+const cup = (y: number, x: number): string => `${ESC}[${y + 1};${x + 1}H`
+const EL = `${ESC}[K`
+const DIM = `${ESC}[2m`
+const UNDIM = `${ESC}[22m`
+const RULE_CELLS = String.fromCharCode(0x2500).repeat(W)
+const FOOTER_CELLS = `  GPT-5.5 default ${DOT} /tmp/work`
+const HINT_CELLS = `  ${ARROW} for agents ${DOT} ? for shortcuts`
+const PLACEHOLDER_CELLS = `${P} ${DIM}Ask Codex to do anything${UNDIM}`
+/** Codex 0.177.1's empty composer between its rules, rows 7 to 11 of a fresh screen. */
+const EMPTY_FRAME_177 = cup(7, 0) + RULE_CELLS + cup(8, 0) + PLACEHOLDER_CELLS + cup(9, 0) + RULE_CELLS + cup(10, 0) + FOOTER_CELLS + cup(11, 0) + HINT_CELLS
+/** Codex 0.172.0's: its padding rows (7 and 9) blank. */
+const EMPTY_FRAME_172 = cup(8, 0) + PLACEHOLDER_CELLS + cup(10, 0) + FOOTER_CELLS + cup(11, 0) + HINT_CELLS
+/** Codex hides its hint row once a text is typed: cell 0 is unchanged, the rest cleared. */
+const HINT_CLEARED = cup(11, 1) + EL
+/** The rows of a 120 by 14 @xterm/headless screen after `frames`, read by readXtermScreen. */
+async function drawnScreen(...frames: string[]): Promise<ScreenLine[]> {
+  const term = new Terminal({ cols: W, rows: 14, allowProposedApi: true, scrollback: 0 })
+  try {
+    for (const frame of frames) await new Promise<void>((done) => term.write(frame, done))
+    return readXtermScreen(term)
+  } finally {
+    term.dispose()
+  }
+}
+const DOOR_HEAD = `${P} p11 probe ann-door-emoji-1 party `
+const DOOR_TEXT = `p11 probe ann-door-emoji-1 party ${PARTY} done\nsecond line`
+/** F6 case d's text drawn into Codex 0.177.1's composer: the top rule one row
+ *  up, the draft's first row on the old top rule's row (the cell after the
+ *  emoji not written, the rest of the row cleared), its second row on the old
+ *  composer row (cell 1 unchanged, so not written), the hint row cleared. */
+const DOOR_FRAME = cup(6, 0) + RULE_CELLS + cup(7, 0) + DOOR_HEAD + PARTY + cup(7, DOOR_HEAD.length + 2) + ' done' + EL
+  + cup(8, 0) + ' ' + cup(8, 2) + 'second line' + EL + HINT_CLEARED
+/** A one-row stand-in for a terminal whose widths draw each cell `[chars, width]` as given (width 0: a wide character's second half). */
+const stubTerm = (cells: Array<[string, number]>): XtermLike => ({
+  rows: 1,
+  cols: W,
+  buffer: { active: { baseY: 0, getLine: (y: number) => (y !== 0 ? undefined : { getCell: (x: number) => {
+    const [chars, width] = cells[x] ?? [' ', 1]
+    return { getChars: () => chars, getWidth: () => width, isDim: () => false }
+  } }) } },
+})
+
+describe('Codex 0.177.1: the cell after an emoji, which Codex never writes (CODEX177)', () => {
+  it('the door\'s two-line text with an emoji, grown onto the old top rule\'s row, reads as typed (the fix run\'s case d)', async () => {
+    const lines = await drawnScreen(EMPTY_FRAME_177, DOOR_FRAME)
+    // As drawn, and as every other reader still reads it: the old rule's cell after the emoji.
+    expect(lines[7].text).toBe(`${DOOR_HEAD}${PARTY}${String.fromCharCode(0x2500)} done`)
+    for (const models of [null, ['gpt-5.5']]) {
+      expect(codexComposerDraft(lines, models)).toBe(`p11probeann-door-emoji-1party${PARTY}donesecondline`)
+      expect(codexComposerRows(lines, models)).toBe(2)
+      expect(codexTextTyped(lines, DOOR_TEXT, models, 'work')).toBe(true)
+    }
+    // The reader marks the cell so; Codex's readers leave it out.
+    expect(lines[7]).toMatchObject({ staleCells: [[DOOR_HEAD.length + PARTY.length, DOOR_HEAD.length + PARTY.length + 1]] })
+    expect(codexTextTyped(lines, DOOR_TEXT.replace(PARTY, `${PARTY}${String.fromCharCode(0x2500)}`), null, 'work')).toBe(false)
+  })
+
+  it('an emoji typed over Codex 0.172.0\'s dim placeholder keeps a dim letter of it in the cell after: read as typed', async () => {
+    const lines = await drawnScreen(EMPTY_FRAME_172, cup(8, 2) + PARTY + cup(8, 4) + ' hi' + EL + HINT_CLEARED)
+    expect(lines[8].text).toBe(`${P} ${PARTY}s hi`)
+    expect(lines[8].typed).toBe(`${P} ${PARTY}  hi`)
+    expect(readCodexScreen(lines)).toEqual({ screen: 'ready', text: `${PARTY} hi` })
+    expect(codexComposerText(lines)).toBe(`${PARTY} hi`)
+    expect(codexTextTyped(lines, `${PARTY} hi`, null, 'work')).toBe(true)
+  })
+
+  it('a skin tone after its emoji, or a flag\'s second letter, is in the cell after as the character\'s own: read as before', async () => {
+    const thumb = String.fromCodePoint(0x1f44d) + String.fromCodePoint(0x1f3fd)
+    const flag = String.fromCodePoint(0x1f1ec) + String.fromCodePoint(0x1f1e7)
+    // Codex writes each as one character two cells wide; xterm.js draws its
+    // two code points one in each cell, and Codex then moves past them.
+    const lines = await drawnScreen(EMPTY_FRAME_172, cup(8, 2) + thumb + cup(8, 4) + ' ok ' + flag + cup(8, 10) + ' hi' + EL + HINT_CLEARED)
+    expect(lines[8].text).toBe(`${P} ${thumb} ok ${flag} hi`)
+    expect(lines[8]).not.toHaveProperty('staleCells')
+    expect(readCodexScreen(lines)).toEqual({ screen: 'ready', text: `${thumb} ok ${flag} hi` })
+  })
+
+  it('a terminal that draws the emoji two cells wide leaves no cell out: the cell after its second half is Codex\'s own', () => {
+    const [line] = readXtermScreen(stubTerm([[P, 1], [' ', 1], [PARTY, 2], ['', 0], ['x', 1], [' ', 1], ['h', 1], ['i', 1]]))
+    expect(line.text).toBe(`${P} ${PARTY}x hi`)
+    expect(line).not.toHaveProperty('staleCells')
+    expect(codexComposerText([line])).toBe(`${PARTY}x hi`)
+  })
+
+  // Round 3 (the recheck's NIT): readXtermScreen checks the cell's first
+  // UTF-16 unit against U+231A, the first Emoji_Presentation code point,
+  // before its regex. Every reading stays as it was: a character below it
+  // never was one, and U+231A itself and an emoji still are.
+  it('the code point check before the regex reads as before: a character below U+231A marks nothing, U+231A and an emoji still do', () => {
+    const below = String.fromCodePoint(0x2319)
+    const copyright = String.fromCodePoint(0xa9)
+    const watch = String.fromCodePoint(0x231a)
+    const cells: Array<[string, number]> = [[copyright, 1], ['a', 1], [below, 1], ['b', 1], ['e', 1], [watch, 1], ['c', 1], [' ', 1], [PARTY, 1], ['d', 1]]
+    const [line] = readXtermScreen(stubTerm(cells))
+    expect(line.text).toBe(`${copyright}a${below}be${watch}c ${PARTY}d`)
+    // The cell after the watch (one UTF-16 unit) and the cell after the party popper (two).
+    expect(line.staleCells).toEqual([[6, 7], [10, 11]])
+    // No BMP code point below U+231A is Emoji_Presentation, so the check never skips a cell the regex would mark.
+    const presentation = new RegExp('^\\p{Emoji_Presentation}$', 'u')
+    const early: number[] = []
+    for (let c = 0; c < 0x231a; c++) if (presentation.test(String.fromCodePoint(c))) early.push(c)
+    expect(early).toEqual([])
+    expect(presentation.test(watch)).toBe(true)
   })
 })

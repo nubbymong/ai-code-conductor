@@ -687,6 +687,11 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Across the app / Sentinel beside Services.': '2.1.3-beta.36',
     'Sessions / A partner on This computer.': '2.1.3-beta.36',
     'Sessions / Buttons run where they say.': '2.1.3-beta.36',
+    'Across the app / A tray icon on Windows.': '2.1.3-beta.37',
+    'Accounts & usage / No reading since reset.': '2.1.3-beta.37',
+    'Accounts & usage / Sign-in in a private window.': '2.1.3-beta.37',
+    'Sessions / Drag a whole group.': '2.1.3-beta.37',
+    'Sessions / A compact command bar.': '2.1.3-beta.37',
     'Accounts & usage / Codex accounts.': '2.1.1-beta.2',
     'Accounts & usage / Switch mid-session.': '2.1.0-beta.16',
     'Accounts & usage / claude.ai in the app.': '2.1.0-beta.16',
@@ -702,7 +707,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Accounts & usage / Tokenomics by account.': '2.1.1-beta.2',
     'Accounts & usage / chatgpt.com in the app.': '2.1.1-beta.2',
     'Across the app / Ask Conductor on Codex.': '2.1.1-beta.2',
-    'Across the app / Three more for Codex.': '2.1.1-beta.2',
+    'Across the app / Two more for Codex.': '2.1.1-beta.2',
     'Across the app / Claude 5.5 models.': '2.1.1-beta.2',
     'Across the app / Remote scrolling.': '2.1.1-beta.1',
     'Before you start / Codex asks once.': '2.1.1-beta.2',
@@ -834,6 +839,31 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     for (const t of B36) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.36'), t).not.toContain(t)
     // None of them needs Claude Code.
     expect(titlesAt({ ...view, anchor: '2.1.3-beta.35', withClaude: false }, '2.1.3-beta.36')).toEqual(B36)
+  })
+
+  // 2.1.3-beta.37 (the release sweep before the cut): its headline features,
+  // the tray icon on Windows, No reading since reset, the private-window
+  // sign-in, the group drag and the command bar's Compact view, each told to
+  // an upgrader, and by no build before beta.37.
+  it('beta.37 tells its headline features to someone coming from beta.36, and no build before it does', () => {
+    const anchor = whatsNewAnchorFor({ seenVersion: '2.1.3-beta.36', currentVersion: '2.1.3-beta.37', releases: changelog })
+    expect(anchor).toBeDefined()
+    const view = { anchor: anchor!, fresh: false, withClaude: true, withCodex: true }
+    const titlesAt = (v: typeof view, version: string): string[] =>
+      W.summaryContent(v, changelog, version).sections.flatMap((s) => s.items.map((i) => i.title))
+    const B37 = ['A tray icon on Windows.', 'No reading since reset.', 'Sign-in in a private window.', 'Drag a whole group.', 'A compact command bar.']
+    const at37 = titlesAt(view, '2.1.3-beta.37')
+    const at36 = titlesAt(view, '2.1.3-beta.36')
+    for (const t of B37) {
+      expect(at37, t).toContain(t)
+      expect(at36, t).not.toContain(t)
+    }
+    // Someone who has the beta.36 page already seen is told only these five.
+    expect(titlesAt({ ...view, anchor: '2.1.3-beta.36' }, '2.1.3-beta.37')).toEqual(B37)
+    // A fresh install keeps its introduction: they are told against a before.
+    for (const t of B37) expect(titlesAt({ ...view, fresh: true }, '2.1.3-beta.37'), t).not.toContain(t)
+    // None of them needs Claude Code.
+    expect(titlesAt({ ...view, anchor: '2.1.3-beta.36', withClaude: false }, '2.1.3-beta.37')).toEqual(B37)
   })
 
   it('every tag parses as a version (an unreadable tag would rank oldest and never show)', () => {
@@ -1185,5 +1215,19 @@ describe('#525 — the rename/roadmap page', () => {
     render({ anchor: FROM_210 })
     expect(q('rename-page')).toBeNull()
     expect(q('whatsnew-heading')).not.toBeNull()
+  })
+})
+
+// 2.1.3-beta.37: cloud agents is retired and replaced in 2.2 with new
+// features, so nothing an upgrader reads offers it as working: an upgrader
+// from 2.1.0 would read it there, then find a page that says it is being
+// replaced.
+describe('cloud agents is retired: What\'s New and the pages do not offer it', () => {
+  it('no item and no page names it', () => {
+    const items = ALL_SECTIONS.flatMap((s: any) => s.items.map((i: any) => `${s.heading} / ${i.title} ${i.desc}`))
+    expect(items.length).toBeGreaterThan(0)
+    expect(items.filter((line: string) => /cloud agents?/i.test(line))).toEqual([])
+    expect(SHOWCASES.length).toBeGreaterThan(0)
+    expect(SHOWCASES.filter((p) => /cloud agents?/i.test(JSON.stringify(p))).map((p) => p.id)).toEqual([])
   })
 })

@@ -94,13 +94,33 @@ export function isModelBucket(b: Pick<UsageBucket, 'key'>): boolean {
 
 /**
  * D2 (approved as drawn): a window whose reset time has passed has no current
- * figure, so the page reads "no reading since" and the footer and strip show a
- * static no-reading meter. True from the reset instant on; false when the
- * reset time is missing or unreadable (there is nothing to compare).
+ * figure, so the page reads "No reading since reset" and the footer and strip
+ * show a static no-reading meter. True from the reset instant on; false when
+ * the reset time is missing or unreadable (there is nothing to compare).
  */
 export function bucketPastReset(bucket: Pick<UsageBucket, 'resetsAt'>, now: number): boolean {
   const t = Date.parse(bucket.resetsAt)
   return Number.isFinite(t) && t <= now
+}
+
+/**
+ * The share of a window used now, 0-100 and whole, or null once its reset
+ * has passed: nothing read since says how much of the new window is used, so
+ * the figure is not known, and never 0 (owner, 12 Dec 2026: a 0% read from a
+ * window past its reset sent the owner to an account that was used up). The
+ * one rule every reader takes: the Accounts cards and bar, the Switch list,
+ * Sentinel Auto and the strip of a tab on another machine. A caller that
+ * ranks by it puts null after every known figure.
+ */
+export function usedNow(bucket: Pick<UsageBucket, 'percent' | 'resetsAt'>, now: number): number | null {
+  if (bucketPastReset(bucket, now)) return null
+  return Math.round(Math.min(100, Math.max(0, bucket.percent)))
+}
+
+/** The state "No reading since reset": the window an account is judged by
+ *  is past its reset, with no newer reading. False with no window. */
+export function noReadingSinceReset(judged: Pick<UsageBucket, 'resetsAt'> | null | undefined, now: number): boolean {
+  return !!judged && bucketPastReset(judged, now)
 }
 
 /**

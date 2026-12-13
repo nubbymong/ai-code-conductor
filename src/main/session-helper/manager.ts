@@ -164,6 +164,7 @@ import {
   heldIdKind,
   heldSessionId,
   helperOs,
+  holdReasonLine,
   isAbsoluteFor,
   parseSelfTestResult,
   parseVersionLine,
@@ -190,6 +191,11 @@ export interface ExecResult {
   code: number | null
   stdout: string
   stderr: string
+  /** The app's own wait (the exec's timeout) ended it, by Node's own marks
+   *  (execResultOf). Only then does a missing exit code mean that wait. */
+  timedOut?: boolean
+  /** No exit code and no timeout: why, as Node gave it (execResultOf). */
+  failure?: string
 }
 
 type SpawnArgs = string[] | string
@@ -286,6 +292,11 @@ export interface SessionHelperDeps {
    *  app-wiring.ts, removeOldCopiesWithHelperOff): the copy is made only once
    *  it has ended, so it never removes the copy made now. */
   copyAfter?: Promise<unknown>
+  /** The helper's tray icon (2.1.3-beta.37, lane TRAY37; Windows only): the
+   *  app process the tray watches, and the installed app its menu opens (null
+   *  in a dev run, which has none). app-wiring.ts gives this process; absent,
+   *  no tray is started (the manager's tests give none). */
+  tray?: { appPid: number; open: string | null }
 }
 
 /** What a session's tool calls through its holder need of the app
@@ -662,9 +673,17 @@ export function offStillHoldingSentence(n: number, runs = 0): string {
 }
 
 const VERSION_TIMEOUT_MS = 10_000
-const HOLD_TIMEOUT_MS = 20_000
+export const HOLD_TIMEOUT_MS = 20_000
 const LIST_TIMEOUT_MS = 15_000
 const SELF_TEST_TIMEOUT_MS = 25_000
+/** 2.1.3-beta.37 (lane TRAY37): `tray` waits up to 10 s for a new tray's
+ *  window, and up to 5 s each for a running tray's answer or for another
+ *  copy's tray to go, at most twice (helper/src/tray.rs). */
+const TRAY_START_TIMEOUT_MS = 40_000
+/** `tray --end` waits up to 5 s for the tray's answer. */
+const TRAY_END_TIMEOUT_MS = 10_000
+/** The first word of each line `tray` prints. */
+const TRAY_LINE = 'AICC-TRAY '
 /** How much of the self-test's standard-error note goes in the log line. */
 const SELF_TEST_NOTE_CHARS = 200
 const ENDING_WAIT_MS = 5_000
@@ -851,11 +870,34 @@ function helperEnv(): NodeJS.ProcessEnv {
   return env
 }
 
-function execHelper(file: string, args: string[], timeoutMs: number): Promise<ExecResult> {
+/** The signal execFile ends a helper command with when its time is up. */
+const HELPER_KILL_SIGNAL = 'SIGTERM'
+
+/** What one helper command gave, from execFile's callback. Node's execFile
+ *  (child_process.js) marks its own timeout: it ends the command with
+ *  killSignal, and the error it gives then carries `killed` and that signal
+ *  (and no exit code). Nothing else marks it so here: a spawn error is the
+ *  spawn's own error (a string code: ENOENT, EACCES), and a stop for printing
+ *  past maxBuffer is ERR_CHILD_PROCESS_STDIO_MAXBUFFER, neither of them
+ *  `killed`; a command another program ended has its signal but is not
+ *  `killed`. HELPERPROBE round 4 (recheck item 3): before it, no exit code
+ *  was read as the app's wait whatever the cause. */
+export function execResultOf(err: unknown, stdout: unknown, stderr: unknown): ExecResult {
+  const out = { stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }
+  if (!err) return { code: 0, ...out }
+  const e = err as { code?: unknown; killed?: unknown; signal?: unknown }
+  if (typeof e.code === 'number') return { code: e.code, ...out }
+  if (e.killed === true && e.signal === HELPER_KILL_SIGNAL) return { code: null, ...out, timedOut: true }
+  const failure = typeof e.code === 'string' ? e.code : typeof e.signal === 'string' ? e.signal : undefined
+  return { code: null, ...out, ...(failure ? { failure } : {}) }
+}
+
+/** One helper command, run with no shell and the helper's own variables
+ *  (helperEnv); its end as execResultOf reads it. */
+export function execHelper(file: string, args: string[], timeoutMs: number): Promise<ExecResult> {
   return new Promise((resolve) => {
-    execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024, env: helperEnv(), encoding: 'utf8' }, (err, stdout, stderr) => {
-      const raw = (err as { code?: unknown } | null)?.code
-      resolve({ code: err ? (typeof raw === 'number' ? raw : null) : 0, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') })
+    execFile(file, args, { timeout: timeoutMs, killSignal: HELPER_KILL_SIGNAL, windowsHide: true, maxBuffer: 4 * 1024 * 1024, env: helperEnv(), encoding: 'utf8' }, (err, stdout, stderr) => {
+      resolve(execResultOf(err, stdout, stderr))
     })
   })
 }
@@ -869,7 +911,37 @@ function spawnWithNodePty(file: string, args: SpawnArgs, opts: SpawnOptions): IP
 
 const lastLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() ?? ''
 const firstLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? ''
+
+/** Why a failed `hold --detach` failed: the first line of its standard error
+ *  that is not the job note (protocol.ts holdReasonLine, shared with the
+ *  remote start). Inside such a job the note stands first, so the first line
+ *  alone gave the note as the reason of every failed start and hid the
+ *  helper's own ("did not write its record in 15 seconds", "exited before it
+ *  was ready (...)"). The note is never the reason, not even when it is all
+ *  there is: the app's own wait (HOLD_TIMEOUT_MS, longer than the helper's 15
+ *  seconds) ends `hold --detach` with the note as everything it said and no
+ *  exit code, and the helper's failure line is then never written. Then the
+ *  reason is: that wait, when it ended it (`timedOut`, Node's own mark:
+ *  execResultOf); the exit code, when there is one; else why there is none
+ *  (`failure`): a helper that could not be run (a spawn error), one the app
+ *  stopped for printing more than it reads, or one a signal ended. None of
+ *  those took the wait, and none is said to. */
+export function holdFailureReason(stderr: string, code: number | null, stop: Pick<ExecResult, 'timedOut' | 'failure'> = {}): string {
+  const said = holdReasonLine(stderr)
+  if (said) return said
+  if (stop.timedOut) return `the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds`
+  if (code !== null) return `the helper exited with ${code}`
+  const failure = stop.failure
+  if (!failure) return 'the helper ended with no exit code'
+  if (failure === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return `the app stopped the helper: it printed more than the app reads (${failure})`
+  if (/^SIG[A-Z0-9]+$/.test(failure)) return `the helper was ended by ${failure}`
+  return `the helper could not be run (${failure})`
+}
+
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+/** The same holder: its process, its endpoint and its record's nonce. */
+const sameHolder = (a: HolderRecord, b: HolderRecord): boolean => a.pid === b.pid && a.endpoint === b.endpoint && a.nonce === b.nonce
 
 /** A session an app update with Save sessions leaves running, and the tab
  *  (`label`) it is shown under (SessionHelperManager keptThroughUpdate says
@@ -914,6 +986,12 @@ export class SessionHelperManager implements MachinesSource {
   private markKeeps = false
   /** A normal quit has begun: nothing new is held or kept. */
   private quitting = false
+  /** 2.1.3-beta.37 (lane TRAY37): the tray start this run began (once):
+   *  true once a tray is up for this app (started, or a running one handed
+   *  this process). */
+  private trayStart: Promise<boolean> | null = null
+  /** How that start went: false once it failed (a quit then asks no tray to end). */
+  private trayUp: boolean | null = null
   /** An app update let go of the held terminals (releaseForUpdate): nothing
    *  new is held until reclaim() says the update did not go ahead. */
   private updating = false
@@ -958,6 +1036,12 @@ export class SessionHelperManager implements MachinesSource {
   /** The app's terminals through the helper, by session id. */
   private readonly live = new Map<string, HelperPty>()
   private readonly endings = new Map<string, Promise<void>>()
+  /** HELPERPROBE round 4: by session id, the mark of the start whose
+   *  `hold --detach` began last, set just before its exec and cleared when it
+   *  returns. A start the app's own wait ended still holding the mark is the
+   *  last of its id; one whose mark a later start replaced is not
+   *  (endTimedOutHolder). */
+  private readonly holdStarts = new Map<string, object>()
   /** Agent session ids whose earlier holder is being ended (clearAgent): true
    *  once it is gone. `after` is the end of this run's own terminal of that id
    *  the clear waited for, if any. */
@@ -1109,7 +1193,8 @@ export class SessionHelperManager implements MachinesSource {
         // and this start settles once that test has.
         const tested = this.state === 'failed' ? this.selfTestSettled() : Promise.resolve()
         this.changed()
-        return tested
+        // A setting switched on after a start with both off: the tray now.
+        return Promise.all([tested, this.startTray()]).then(() => undefined)
       }
       // A helper that could not be set up is tried again.
       this.installing = null
@@ -1269,6 +1354,10 @@ export class SessionHelperManager implements MachinesSource {
     // reads the copy (its hash) and runs it, so the self-test this start began
     // no longer has the copy open once the start settles (CI run 45341253799).
     const selfTest = this.selfTestSettled()
+    // The tray icon (2.1.3-beta.37, lane TRAY37), before the old folders go:
+    // a tray an older version started runs from its folder, and this start's
+    // tray ends it first.
+    await this.startTray()
     // Every folder of a version a listed or live holder reports is kept, the
     // current version's other builds included (#322); every other old folder
     // goes (see removeOldVersionFolders).
@@ -1276,6 +1365,64 @@ export class SessionHelperManager implements MachinesSource {
     const removed = await removeOldVersionFolders(this.root, info.folder, heldVersions)
     if (removed.length > 0) this.deps.log(`[session-helper] removed old helper folder(s): ${removed.join(', ')}`)
     await selfTest
+  }
+
+  /**
+   * The helper's tray icon (2.1.3-beta.37, lane TRAY37): on Windows, once the
+   * helper is ready with either setting on, `aicc-helper tray` from the
+   * checked copy, once a run. The tray is a process of the helper's own that
+   * outlives the app (it starts it as `hold --detach` starts a holder), one
+   * per store and Windows user session: a running one is handed this app's
+   * process instead. It shows what became of the held sessions if the app
+   * hangs or closes, and ends itself once the app is gone with no agent
+   * session held. Settles once the start has, never failing; a start that
+   * fails is logged and not tried again this run.
+   */
+  private startTray(): Promise<void> {
+    const tray = this.deps.tray
+    if (this.trayStart) return this.trayStart.then(() => undefined)
+    if (!tray || this.os !== 'windows' || !this.enabled || this.quitting || !this.info || this.state !== 'ready') return Promise.resolve()
+    const begun = this.runTrayStart(tray).then((up) => {
+      this.trayUp = up
+      return up
+    })
+    this.trayStart = begun
+    return begun.then(() => undefined)
+  }
+
+  private async runTrayStart(tray: { appPid: number; open: string | null }): Promise<boolean> {
+    try {
+      const exe = await this.checkedExe()
+      if (this.quitting) return false
+      const args = ['tray', '--store', this.store, '--app-pid', String(tray.appPid), ...(tray.open ? ['--open', tray.open] : [])]
+      const r = await this.deps.exec(exe, args, TRAY_START_TIMEOUT_MS)
+      const said = lastLine(r.stdout)
+      if (r.code === 0 && said.startsWith(TRAY_LINE)) {
+        this.deps.log(`[session-helper] tray: ${said.slice(TRAY_LINE.length)}`)
+        // `inside-job`: the app's job kept the tray (no breakaway), so it ends
+        // with the app; it is up all the same, and the line above says so.
+        return /^(started \d+( inside-job)?|handed)$/.test(said.slice(TRAY_LINE.length))
+      }
+      this.deps.log(`[session-helper] the tray icon could not be started (${r.code === null ? 'no exit code' : `exit ${r.code}`}): ${lastLine(r.stderr) || 'no answer'}`)
+    } catch (err) {
+      this.deps.log(`[session-helper] the tray icon could not be started: ${message(err)}`)
+    }
+    return false
+  }
+
+  /** At a normal quit, once its terminals have ended: the tray is asked to
+   *  end. It does only while no agent session is held (it answers `kept`
+   *  otherwise, and ends by itself once none is). Never failing. */
+  private async endTray(): Promise<void> {
+    try {
+      const exe = await this.checkedExe()
+      const r = await this.deps.exec(exe, ['tray', '--store', this.store, '--end'], TRAY_END_TIMEOUT_MS)
+      const said = lastLine(r.stdout)
+      if (r.code === 0 && said.startsWith(TRAY_LINE)) this.deps.log(`[session-helper] tray: ${said.slice(TRAY_LINE.length)}`)
+      else this.deps.log(`[session-helper] the tray icon could not be asked to end (${r.code === null ? 'no exit code' : `exit ${r.code}`}): ${lastLine(r.stderr) || 'no answer'}`)
+    } catch (err) {
+      this.deps.log(`[session-helper] the tray icon could not be asked to end: ${message(err)}`)
+    }
   }
 
   /** A self-test begun on the app's own account (not asked for from the
@@ -2234,28 +2381,43 @@ export class SessionHelperManager implements MachinesSource {
     // A holder of this session nobody is taking over (a terminal this run
     // could not end): ended first, so the new one can start. One that does not
     // answer is gone, and `hold` replaces its record.
-    const left = this.readStoreRecords().find((r) => r.session === sid)
-    if (left) {
-      try {
-        await this.endRecord(left)
-      } catch (err) {
-        this.deps.log(`[session-helper] ${sid}: the holder left for this terminal did not answer (${message(err)}); starting a new one`)
-      }
-    }
+    const left = await this.endStoredHolder(sid, (why) => `the holder left for this terminal did not answer (${why}); starting a new one`)
     // Nothing is started for a terminal no longer wanted: one its tab ended
     // (a Restart, a close) while it waited above, which would otherwise start
     // a holder beside the next start's, or one a quit ended. Checked after
     // the last wait, so nothing can end it between this and the start.
     if (abandoned()) throw new NothingStartedError('it was ended before its holder started')
     if (this.quitting) throw new Error('the app is quitting')
-    const r = await this.deps.exec(exe, ['hold', '--store', this.store, '--session', sid, '--label', label, '--detach'], HOLD_TIMEOUT_MS)
+    // This start's mark, the last of this id to begin `hold --detach` until a
+    // later start of it (a Restart, then the next start) sets its own.
+    const mark = {}
+    this.holdStarts.set(sid, mark)
+    let r: ExecResult
+    let last: boolean
+    try {
+      r = await this.deps.exec(exe, ['hold', '--store', this.store, '--session', sid, '--label', label, '--detach'], HOLD_TIMEOUT_MS)
+    } finally {
+      last = this.holdStarts.get(sid) === mark
+      if (last) this.holdStarts.delete(sid)
+    }
+    // The app's own wait (HOLD_TIMEOUT_MS) ended `hold --detach` (Node's own
+    // mark, execResultOf), and the holder it started is not ended with it
+    // (only the helper's own deadline ends that one). The start falls back to
+    // the usual way below, so the holder that appeared for this session
+    // meanwhile is ended the way a left one is above, and nothing of this
+    // session runs on beside the terminal that follows. One whose record is
+    // not there yet is not seen by this: it ends by its away clock, or at the
+    // next start's clean-up above. No exit code for another reason (a spawn
+    // error, a stop for printing too much) took no wait and sweeps nothing.
+    // Only a holder this start could have started (endTimedOutHolder).
+    if (r.timedOut) await this.endTimedOutHolder(sid, last, left)
     if (r.code === EXIT_ALREADY_RUNNING) {
       // A holder of this session runs already: the app connects to it (section 15).
       const running = this.readStoreRecords().find((x) => x.session === sid)
       if (running) return running
       throw new Error('a holder for this terminal runs already, and its record cannot be read')
     }
-    if (r.code !== 0) throw new Error(firstLine(r.stderr) || `the helper exited with ${r.code}`)
+    if (r.code !== 0) throw new Error(holdFailureReason(r.stderr, r.code, r))
     if (/does not let a process leave/.test(r.stderr) && !this.insideJob) {
       // The holder runs, but inside the app's job: it ends with the app.
       this.insideJob = true
@@ -2443,6 +2605,57 @@ export class SessionHelperManager implements MachinesSource {
       // One kept for its tab to take over (S16 step 5; ended from the
       // Machines page, say): no longer kept, and its record and files go.
       this.forgetKeptForTab(record.session)
+    }
+  }
+
+  /** End the holder the store has a record for under this session id, if
+   *  any. One that does not answer is named in the log by `noAnswer`, and the
+   *  caller goes on: it ends by its away clock. Answers the record it found
+   *  (ended or not), or null when there was none. */
+  private async endStoredHolder(sid: string, noAnswer: (why: string) => string): Promise<HolderRecord | null> {
+    const stored = this.readStoreRecords().find((r) => r.session === sid)
+    if (!stored) return null
+    try {
+      await this.endRecord(stored)
+    } catch (err) {
+      this.deps.log(`[session-helper] ${sid}: ${noAnswer(message(err))}`)
+    }
+    return stored
+  }
+
+  /**
+   * After the app's own wait ended `hold --detach` (HELPERPROBE round 3 item
+   * 5): end the holder that start left, which its killed exec never printed
+   * the record of, so the store is read by session id. HELPERPROBE round 4
+   * (recheck item 1): only a holder this start could have started. Not when a
+   * later start of this id began its own `hold --detach` meanwhile (`last`
+   * false; a plain or partner terminal's Restart waits at most ENDING_WAIT_MS
+   * for this start to end): the holder the store has then is that start's, or
+   * the late one its hold found running and it connected to. Not the holder
+   * the clean-up before this start found (`left`): its record was there
+   * before this start's `hold --detach` ran, and that clean-up already tried
+   * to end it. Either is named in the log in its own words and left as it is.
+   * A later start still before its own `hold --detach` (in its wait for this
+   * one to end, or in its clean-up) has started no holder yet, so what the
+   * store has then is this start's or a left one. The store is read before
+   * any wait, so `last` still holds for it.
+   */
+  private async endTimedOutHolder(sid: string, last: boolean, left: HolderRecord | null): Promise<void> {
+    const stored = this.readStoreRecords().find((r) => r.session === sid)
+    if (!stored) return
+    const notEnded = 'the holder the store has for it after the timed-out start is not ended'
+    if (!last) {
+      this.deps.log(`[session-helper] ${sid}: ${notEnded}: a later start of this terminal began meanwhile, and it is that start's`)
+      return
+    }
+    if (left && sameHolder(stored, left)) {
+      this.deps.log(`[session-helper] ${sid}: ${notEnded}: it is the one the clean-up before that start found, not one that start started`)
+      return
+    }
+    try {
+      await this.endRecord(stored)
+    } catch (err) {
+      this.deps.log(`[session-helper] ${sid}: the holder the timed-out start left running did not answer its end (${message(err)}); its away clock ends it`)
     }
   }
 
@@ -3106,7 +3319,9 @@ export class SessionHelperManager implements MachinesSource {
    * terminal still starting, or a keeper still connecting, is ended as soon
    * as it is up). The caller bounds the wait. The running mark goes at once:
    * this was a normal quit, so the next start ends anything left instead of
-   * taking it over. Null when nothing went through the helper.
+   * taking it over. With a tray up for this app (2.1.3-beta.37), the answer
+   * also waits for the tray to be asked to end, once those have ended. Null
+   * when nothing went through the helper and no tray is up.
    */
   shutdown(): Promise<void> | null {
     this.quitting = true
@@ -3147,7 +3362,10 @@ export class SessionHelperManager implements MachinesSource {
     this.reclaimed.clear()
     this.adoptable.clear()
     try { fs.rmSync(path.join(this.root, MARKER), { force: true }) } catch { /* the next start ends what is left */ }
-    return waits.length === 0 ? null : Promise.allSettled(waits).then(() => undefined)
+    const ended = waits.length === 0 ? null : Promise.allSettled(waits).then(() => undefined)
+    const tray = this.trayStart
+    if (!tray || this.trayUp === false) return ended
+    return Promise.all([ended, tray]).then(([, up]) => (up ? this.endTray() : undefined))
   }
 
   /** The app saved its tabs: which ones are open, what they are called, and

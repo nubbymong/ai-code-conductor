@@ -256,6 +256,61 @@ describe('openSignInLink tells main whether the account is held here', () => {
   })
 })
 
+// The sign-in guard (owner, 12 Dec 2026): the door also takes the link of an
+// account the provider registry holds, by its registry id; never both ids,
+// never another key, and the same trust check.
+describe('openSignInLink takes a registry account too, strictly', () => {
+  const REG = 'acct-0123456789abcdef'
+  const call = (args: unknown) => handlers.get(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK)!(APP, args)
+  it('a registry account: its id, never a partition (known false, kind registry, no method read)', async () => {
+    await call({ accountId: REG, url: 'https://auth.openai.com/device' })
+    expect(acted.openSignInLink.mock.calls).toEqual([[REG, 'https://auth.openai.com/device', { known: false, kind: 'registry' }]])
+    expect(acted.getAuthMethod).not.toHaveBeenCalled()
+  })
+
+  it('a sign-in tab on this computer: its profile with `local`, never its window (known false, kind local, no method read)', async () => {
+    await call({ profileId: PROFILE, url: 'https://claude.ai/oauth/authorize?x', local: true })
+    expect(acted.openSignInLink.mock.calls).toEqual([[PROFILE, 'https://claude.ai/oauth/authorize?x', { known: false, kind: 'local' }]])
+    expect(acted.getAuthMethod).not.toHaveBeenCalled()
+  })
+
+  it('both ids, an extra key, a profile id as the registry id or the other way round: refused, nothing done', async () => {
+    for (const bad of [
+      { profileId: PROFILE, url: 'https://claude.ai/', local: false },
+      { profileId: PROFILE, url: 'https://claude.ai/', local: 'yes' },
+      { profileId: PROFILE, url: 'https://claude.ai/', local: true, kind: 'registry' },
+      { accountId: REG, url: 'https://claude.ai/', local: true },
+      { profileId: REG, url: 'https://claude.ai/', local: true },
+      { profileId: PROFILE, accountId: REG, url: 'https://claude.ai/' },
+      { profileId: PROFILE, url: 'https://claude.ai/', kind: 'registry' },
+      { accountId: REG, url: 'https://claude.ai/', extra: 1 },
+      { accountId: PROFILE, url: 'https://claude.ai/' },
+      { profileId: REG, url: 'https://claude.ai/' },
+      { accountId: 'acct-XYZ', url: 'https://claude.ai/' },
+      { accountId: REG, url: '' },
+      { accountId: REG },
+      null,
+      'https://claude.ai/',
+    ]) {
+      expect(await call(bad), JSON.stringify(bad)).toEqual({ ok: false, error: 'invalid request' })
+    }
+    expect(acted.openSignInLink).not.toHaveBeenCalled()
+  })
+
+  it('refused from anywhere but the app window, for a registry account too', async () => {
+    for (const [shape, event] of FOREIGN) {
+      expect(await handlers.get(IPC.ACCOUNT_WEB_OPEN_SIGN_IN_LINK)!(event, { accountId: REG, url: 'https://x.example/' }), shape).toEqual(REFUSED)
+    }
+    expect(acted.openSignInLink).not.toHaveBeenCalled()
+  })
+
+  it('a door that throws answers a refusal, with no link in the log', async () => {
+    acted.openSignInLink.mockImplementationOnce(() => { throw new Error('https://claude.ai/oauth/authorize?secret=1') })
+    expect(await call({ accountId: REG, url: 'https://auth.openai.com/x?secret=1' })).toEqual({ ok: false, error: 'the link did not open' })
+    expect(logs.lines.some((l) => l.includes('secret'))).toBe(false)
+  })
+})
+
 describe('the handlers are wired to the app window', () => {
   // Pinned from main's source (comments removed): a getter that resolved to
   // no window, or to the window of one moment, would refuse the app itself.

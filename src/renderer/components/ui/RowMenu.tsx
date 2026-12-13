@@ -5,6 +5,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { useMenuFollowsAnchor } from '../../hooks/useMenuFollowsAnchor'
 
 export interface MenuItem {
   key: string
@@ -26,8 +27,12 @@ const MENU_MIN_WIDTH = 188
  * room below), so no card's `overflow-hidden` can clip it. Keyboard: the
  * first item takes focus on open, arrows move, Home/End jump, Escape closes
  * and returns focus to the trigger. The document listeners exist only while
- * it is open; scrolling or resizing closes it rather than leaving it
- * floating away from its row.
+ * it is open. A user's scroll outside it (the wheel, a touch drag) closes it;
+ * any other scroll (the tab strip's smooth reveal, a row brought into view, a
+ * layout clamp) and a resize place it again from its trigger, so it never
+ * floats away from its row, and close it only when the trigger is gone or out
+ * of view (2.1.3-beta.37; hooks/useMenuFollowsAnchor.ts). Before, any scroll
+ * anywhere in the window closed it.
  */
 export function RowMenu({ items, label, testId, itemTestId, disabled, held, inert, trigger, width, triggerClass, title }: {
   items: MenuItem[]
@@ -76,8 +81,8 @@ export function RowMenu({ items, label, testId, itemTestId, disabled, held, iner
 
   // Place it from the trigger once it has rendered (its height decides
   // whether it fits below). Measured while hidden; shown by the placement.
-  useLayoutEffect(() => {
-    if (!open) return
+  // Again whenever a scroll no user made, or a resize, moves the trigger.
+  const place = useCallback(() => {
     const trigger = triggerRef.current
     const menu = menuRef.current
     if (!trigger || !menu) return
@@ -86,16 +91,21 @@ export function RowMenu({ items, label, testId, itemTestId, disabled, held, iner
     const below = t.bottom + MENU_GAP
     const fitsBelow = below + h <= window.innerHeight
     const top = fitsBelow || t.top - MENU_GAP - h < 0 ? below : t.top - MENU_GAP - h
-    setPos({ top, right: Math.max(0, window.innerWidth - t.right) })
-  }, [open])
+    const right = Math.max(0, window.innerWidth - t.right)
+    setPos((p) => (p && p.top === top && p.right === right ? p : { top, right }))
+  }, [])
+
+  useLayoutEffect(() => { if (open) place() }, [open, place])
 
   // Focus the first item only once the placed, VISIBLE menu is committed:
   // a browser ignores focus() on a `visibility: hidden` element, and with
   // every item at tabIndex -1 the keyboard would then never reach the menu.
+  // Once: placed again later, the focus stays where the user put it.
+  const placed = pos !== null
   useLayoutEffect(() => {
-    if (!open || !pos) return
+    if (!open || !placed) return
     menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
-  }, [open, pos])
+  }, [open, placed])
 
   useEffect(() => {
     if (!open) return
@@ -107,18 +117,15 @@ export function RowMenu({ items, label, testId, itemTestId, disabled, held, iner
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true) }
     }
-    const onMove = () => close(false)
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey, true)
-    window.addEventListener('resize', onMove)
-    window.addEventListener('scroll', onMove, true)
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('resize', onMove)
-      window.removeEventListener('scroll', onMove, true)
     }
   }, [open, close])
+
+  useMenuFollowsAnchor(open, menuRef, { anchor: () => triggerRef.current, place, close: () => close(false) })
 
   const onMenuKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const list = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]

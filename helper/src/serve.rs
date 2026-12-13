@@ -374,7 +374,7 @@ pub const MAX_JSON_AFTER_LAUNCH: usize = 65_536;
 /// How often the clock thread looks: the away clock (for a holder that runs
 /// until it is ended, its program's exit), the record and, on macOS and
 /// Linux, the endpoint.
-const TICK: Duration = Duration::from_millis(250);
+pub const TICK: Duration = Duration::from_millis(250);
 /// How often the Unix socket and its folder are marked as used, in the build
 /// the installer ships: a cleaner of /tmp (systemd-tmpfiles takes entries
 /// untouched for 10 days on Debian) never finds them old.

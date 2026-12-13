@@ -6,6 +6,7 @@ import type { HelperCardModel } from './services/servicesModel'
 import { useHelperCards } from './services/useHelperCards'
 import { CapWord } from './ui/Cap'
 import { sayNewFreezes } from '../lib/freeze-toast'
+import { sayLastHang } from '../lib/hang-notice'
 import { useSessionStore } from '../stores/sessionStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 
@@ -136,13 +137,20 @@ export default function ConductorHealthPill({ open, onOpen, buttonRef }: Props) 
   // 2.1.3-beta.34 (freeze tracking): a new freeze of 5 s or more is said in
   // the active tab's toast, with Copy report (betas: main lists none on a
   // stable build). This pill is always mounted and always has the snapshot.
+  //
+  // 2.1.3-beta.37 (crash recovery phase 1): the last run's hang, on every
+  // build, is said once the same way; with no tab on show it waits for the
+  // first one, so this also runs when the active tab changes.
+  const activeId = useSessionStore((s) => s.activeSessionId)
   useEffect(() => {
-    sayNewFreezes(snap, {
+    const deps = {
       activeSessionId: () => useSessionStore.getState().activeSessionId,
-      notify: (id, notice) => usePasteHintStore.getState().notify(id, notice),
-      copy: (text) => { void navigator.clipboard?.writeText(text).catch(() => { /* the clipboard refused */ }) },
-    })
-  }, [snap])
+      notify: (id: string, notice: Parameters<ReturnType<typeof usePasteHintStore.getState>['notify']>[1]) => usePasteHintStore.getState().notify(id, notice),
+      copy: (text: string) => { void navigator.clipboard?.writeText(text).catch(() => { /* the clipboard refused */ }) },
+    }
+    sayNewFreezes(snap, deps)
+    sayLastHang(snap, deps)
+  }, [snap, activeId])
 
   // A helper that needs the user, read as the overlay reads it; none until
   // the services are, so a start-up read cannot colour the pill alone.

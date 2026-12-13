@@ -231,7 +231,8 @@
  *                              on Windows the set-up's (its accounts, their keys and password
  *                              files, and its password-only port), of which the space-name
  *                              account is the machine's, by key and on that port by password
- *   REMOTE_HELPER_OUT          the folder for the readings
+ *   REMOTE_HELPER_OUT          the folder for the readings (and menu-evidence/, written when a
+ *                              bar's "..." menu did not open or closed itself: menuEvidence)
  *   REMOTE_HELPER_ROW          the entry's row of the helper table (the leg), recorded
  *   REMOTE_APP_PASSWORD_PORT   (Linux, macOS) the password-only sshd's port
  *   REMOTE_APP_PASSWORD_FILE   (Linux, macOS) a 0600 file holding the password of the
@@ -267,7 +268,8 @@ import { randomBytes } from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { closeIsolatedApp, launchIsolatedApp } from './helpers/electron-app'
+import { closeIsolatedApp, launchIsolatedApp, type LaunchProbe } from './helpers/electron-app'
+import { localEvidenceScrub, scrubValue, type EvidenceScrub } from './helpers/launch-evidence'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
@@ -449,7 +451,7 @@ const SAY = {
   usual: (): string => winShell === 'cmd' ? 'echo USUAL:%USERNAME%' : "Write-Output ('USUAL:' + $env:USERNAME)",
 }
 
-/** Windows: every process as JSON (its id, its parent's, its command line), for processes() and processesAsync() (the RC1 row's start readings). */
+/** Windows: every process as JSON (its id, its parent's, its command line), for processes() and processesAsync() (a start's readings, launchWatch). */
 const PROCESS_LIST_PS = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; ConvertTo-Json -Compress -Depth 2 -InputObject @(Get-CimInstance -ClassName Win32_Process | ForEach-Object { [pscustomobject]@{ pid = [int]$_.ProcessId; ppid = [int]$_.ParentProcessId; args = [string]$_.CommandLine } })"
 
 /** Every process on this runner: its id, its parent's and its command line, whole (on Windows through WMI, every account's: the runner's account is an administrator). */
@@ -980,6 +982,144 @@ async function checkMachine(page: Page, did: string, what: string): Promise<void
   expect(said.ok, `${what}: Check said: ${said.text}`).toBe(true)
 }
 
+/**
+ * 2.1.3-beta.37, lane MENU: watch a "..." menu open, so a menu that does not open, or closes itself, says why. From
+ * before the click on its trigger (`testId`) until menuWatchStop, the page records, each with its time from the start
+ * (ms) and its target (its data-testid, else its tag and classes): every scroll and resize the window hears (capture,
+ * so a scroll of any element), every wheel, mousedown and click (with where the pointer was and where the trigger was),
+ * each change of the trigger's aria-expanded, and the trigger or its menu coming and going. Once, a click on a freshly
+ * opened bar's menu left no menu for 30 s (1 run in 89, cause not proven); menuEvidence writes these out on the next.
+ */
+async function menuWatch(page: Page, testId: string): Promise<void> {
+  await page.evaluate((id) => {
+    type Row = Record<string, unknown>
+    const w = window as unknown as { aiccMenuWatch?: { rows: Row[]; stop: () => void } }
+    w.aiccMenuWatch?.stop()
+    const t0 = performance.now()
+    const rows: Row[] = []
+    const at = () => Math.round((performance.now() - t0) * 10) / 10
+    const push = (row: Row) => { if (rows.length < 500) rows.push(row) }
+    const name = (t: EventTarget | null): string => {
+      if (t === window) return 'window'
+      if (t === document) return 'document'
+      if (!(t instanceof Element)) return String(t)
+      const tid = t.getAttribute('data-testid')
+      if (tid) return `[data-testid="${tid}"]`
+      const cls = typeof t.className === 'string' ? t.className.trim().split(/\s+/).filter(Boolean).slice(0, 6).join('.') : ''
+      return `${t.tagName.toLowerCase()}${cls ? `.${cls}` : ''}`
+    }
+    const trigger = () => document.querySelector(`[data-testid="${id}"]`)
+    const box = (el: Element | null) => {
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }
+    }
+    const onEvent = (e: Event) => {
+      const row: Row = { at: at(), type: e.type, target: name(e.target), trusted: e.isTrusted }
+      if (e instanceof MouseEvent) { row.x = e.clientX; row.y = e.clientY; row.trigger = box(trigger()) }
+      if (e.type === 'scroll') {
+        if (e.target instanceof Element) { row.scrollTop = e.target.scrollTop; row.scrollLeft = e.target.scrollLeft } else row.scrollY = window.scrollY
+      }
+      push(row)
+    }
+    const capture = { capture: true, passive: true }
+    window.addEventListener('scroll', onEvent, capture)
+    window.addEventListener('resize', onEvent, capture)
+    for (const type of ['wheel', 'mousedown', 'click'] as const) document.addEventListener(type, onEvent, capture)
+    const sel = `[data-testid="${id}"], [data-testid="${id}-menu"]`
+    const changes = new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === 'attributes') {
+          if (r.target instanceof Element && r.target.getAttribute('data-testid') === id) push({ at: at(), type: 'aria-expanded', value: r.target.getAttribute('aria-expanded') })
+          continue
+        }
+        for (const [type, nodes] of [['added', r.addedNodes], ['removed', r.removedNodes]] as const) {
+          for (const n of Array.from(nodes)) {
+            if (!(n instanceof Element)) continue
+            for (const hit of n.matches(sel) ? [n] : Array.from(n.querySelectorAll(sel))) push({ at: at(), type, target: name(hit) })
+          }
+        }
+      }
+    })
+    changes.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-expanded'] })
+    push({ at: 0, type: 'start', trigger: box(trigger()), expanded: trigger()?.getAttribute('aria-expanded') ?? null })
+    w.aiccMenuWatch = {
+      rows,
+      stop: () => {
+        window.removeEventListener('scroll', onEvent, { capture: true })
+        window.removeEventListener('resize', onEvent, { capture: true })
+        for (const type of ['wheel', 'mousedown', 'click'] as const) document.removeEventListener(type, onEvent, { capture: true })
+        changes.disconnect()
+      },
+    }
+  }, testId)
+}
+
+/** Stop menuWatch; what it recorded. */
+async function menuWatchStop(page: Page): Promise<Array<Record<string, unknown>>> {
+  return page.evaluate(() => {
+    const w = window as unknown as { aiccMenuWatch?: { rows: Array<Record<string, unknown>>; stop: () => void } }
+    const rows = w.aiccMenuWatch?.rows ?? []
+    w.aiccMenuWatch?.stop()
+    delete w.aiccMenuWatch
+    return rows
+  })
+}
+
+/**
+ * 2.1.3-beta.37, lane MENU: a "..." menu that did not open, closed itself, or whose item stayed refused, written out
+ * under OUT/menu-evidence/ as `<what>-*`: what menuWatch recorded and the page as it is now (the bar's data-mode, the
+ * machine card's aria-current, the trigger's aria-expanded and box, the menu, the item and its reason, the focused
+ * element) in events.json, a screenshot, and the page's DOM. Kept in the readings too. A reading that holds the run's
+ * password is not written (as writeReadings). Its own failure is noted and never hides the check's.
+ */
+async function menuEvidence(page: Page, what: string, menu: { trigger: string; item: string; did: string }): Promise<void> {
+  try {
+    const events = await menuWatchStop(page).catch((e: unknown) => [{ type: 'unread', why: String(e) }])
+    const now = await page.evaluate(({ trigger, item, did }) => {
+      const one = (s: string) => document.querySelector(s)
+      const box = (el: Element | null) => {
+        if (!el) return null
+        const r = el.getBoundingClientRect()
+        return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }
+      }
+      const t = one(`[data-testid="${trigger}"]`)
+      const m = one(`[data-testid="${trigger}-menu"]`)
+      const i = one(`[data-testid="${trigger}-${item}"]`) as HTMLButtonElement | null
+      const active = document.activeElement
+      const tb = box(t)
+      const over = tb ? document.elementFromPoint(tb.left + tb.width / 2, tb.top + tb.height / 2) : null
+      return {
+        bars: Array.from(document.querySelectorAll('[data-testid="machines-bar"]')).map((b) => b.getAttribute('data-mode')),
+        cardCurrent: one(`[data-testid="remote-machine"][data-did="${did}"]`)?.getAttribute('aria-current') ?? null,
+        triggers: document.querySelectorAll(`[data-testid="${trigger}"]`).length,
+        triggerExpanded: t?.getAttribute('aria-expanded') ?? null,
+        triggerBox: tb,
+        // What a click on the trigger's middle would land on now (the trigger, or what covers it).
+        atTrigger: over ? `${over.tagName.toLowerCase()}${over.getAttribute('data-testid') ? `[data-testid="${over.getAttribute('data-testid')}"]` : ''}` : null,
+        menu: m !== null,
+        menuBox: box(m),
+        item: i ? { disabled: i.disabled, why: one(`[data-testid="${trigger}-${item}-why"]`)?.textContent ?? null } : null,
+        focused: active ? `${active.tagName.toLowerCase()}${active.getAttribute('data-testid') ? `[data-testid="${active.getAttribute('data-testid')}"]` : ''}` : null,
+        window: { width: window.innerWidth, height: window.innerHeight, scrollY: window.scrollY },
+      }
+    }, menu)
+    const reading = { what, now, events }
+    note(`${what}-menu-evidence`, reading)
+    if (!OUT) return
+    const dir = path.join(OUT, 'menu-evidence')
+    fs.mkdirSync(dir, { recursive: true })
+    const hides = (text: string) => password !== '' && text.includes(password)
+    const json = JSON.stringify(reading, null, 2)
+    fs.writeFileSync(path.join(dir, `${what}-events.json`), hides(json) ? '{"leaked":true}' : json)
+    const dom = await page.content()
+    fs.writeFileSync(path.join(dir, `${what}-dom.html`), hides(dom) ? '<!-- leaked: not written -->' : dom)
+    await page.screenshot({ path: path.join(dir, `${what}.png`), timeout: 10_000 })
+  } catch (e) {
+    note(`${what}-menu-evidence-failed`, String(e))
+  }
+}
+
 /** Remove the machine `did` on the Machines page (every tab on it closed first): its bar's menu, Remove, then the question's Remove. */
 async function removeMachine(page: Page, did: string, what: string): Promise<void> {
   // Leave the page and come back, so it reads its machines again (no tab runs there now).
@@ -988,9 +1128,24 @@ async function removeMachine(page: Page, did: string, what: string): Promise<voi
   const card = cardOf(page, did)
   await expect(card).toBeVisible({ timeout: 20_000 })
   await openMachineBar(page, did)
-  await page.locator('[data-testid="machines-bar-menu"]').click()
+  // The bar has just slid in: its menu is watched from before the click, so a menu that does not open or closes
+  // itself is written out with what happened around it (menuEvidence), not left as a missing item.
+  const trigger = page.locator('[data-testid="machines-bar-menu"]')
   const remove = page.locator('[data-testid="machines-bar-menu-remove"]')
-  await expect(remove, `${what}: Remove is held back`).toBeEnabled({ timeout: 30_000 })
+  await menuWatch(page, 'machines-bar-menu')
+  try {
+    // The click is inside the try: a click that fails (the trigger covered, or never stable after the slide-in) is
+    // another way for the menu not to open, and is written out the same. Its own bound, well under the test's,
+    // makes a click that never lands throw here while the app is still open (no action timeout is set).
+    await trigger.click({ timeout: 20_000 })
+    await expect(trigger, `${what}: the bar's menu did not open or closed itself`).toHaveAttribute('aria-expanded', 'true', { timeout: 10_000 })
+    // Remove is refused (greyed, its reason beside it) while a tab on the machine is open or the page is busy.
+    await expect(remove, `${what}: Remove in the bar's open menu is missing or still refused (a tab open there, or the page busy)`).toBeEnabled({ timeout: 30_000 })
+  } catch (e) {
+    await menuEvidence(page, what, { trigger: 'machines-bar-menu', item: 'remove', did })
+    throw e
+  }
+  await menuWatchStop(page)
   await remove.click()
   const question = page.locator('[data-testid="machines-remove-question"]')
   await expect(question).toBeVisible({ timeout: 10_000 })
@@ -2053,28 +2208,27 @@ const rc1: Record<string, unknown> = {}
 /** What the row's app printed in its main process, in order. */
 const rc1Lines: string[] = []
 let rc1App: Awaited<ReturnType<typeof launchIsolatedApp>> | null = null
+/** The row's app start, read step by step (launchWatch). */
+let rc1Watch: LaunchWatch | null = null
 /** The row's folder (the fake CLI as `claude`, the stand-ins, the tab's folder), and the fake CLI's record file. */
 let rc1Base = ''
 let rc1Log = ''
 
 /**
- * The row's app start, read step by step (beta.36: in one run the row's beforeAll ran out of its two minutes inside
- * launchIsolatedApp, before any tab, with nothing said of where). Each step's time from the start of the beforeAll's
- * launch; what the main process printed, Playwright's call log when electron.launch threw, the app's own log, and the
- * start's processes, kept for the readings when the start did not finish. A start that finishes runs as before.
+ * An app start, read step by step: the RC1 row's (beta.36: in one run its beforeAll ran out of its two minutes inside
+ * launchIsolatedApp, before any tab, with nothing said of where) and, since beta.37, each of the direct rows' (CI run
+ * 49049037190: the held start never returned, and its readings kept nothing of it). Each step's time from the start of
+ * the launch; what the main process printed, Playwright's call log when electron.launch threw, the app's own log, and
+ * the start's processes, kept for the readings when the start did not finish. A start that finishes runs as before.
  */
-type Rc1Snapshot = { label: string; ms: number; processes?: Array<{ pid: number; ppid: number; args: string }>; appLog?: string | null; error?: string }
-type Rc1Start = { at: string; steps: Array<{ step: string; ms: number }>; error?: string; output?: string; appLog?: string | null; debugFiles?: string[]; snapshots: Rc1Snapshot[] }
-/** electron.launch's own limit for the row's start: under the beforeAll's 120 s, so a launch that hangs throws its call log (the main process's lines) instead of the hook running out. */
+type LaunchSnapshot = { label: string; ms: number; processes?: Array<{ pid: number; ppid: number; args: string }>; appLog?: string | null; error?: string }
+type LaunchStart = { at: string; steps: Array<{ step: string; ms: number }>; error?: string; output?: string; appLog?: string | null; debugFiles?: string[]; snapshots: LaunchSnapshot[] }
+/** electron.launch's own limit for the RC1 row's start: under the beforeAll's 120 s, so a launch that hangs throws its call log (the main process's lines) instead of the hook running out. */
 const RC1_LAUNCH_LIMIT_MS = 90_000
-/** When the start, not yet ready, is read while it waits (ms from the start of the beforeAll's launch). */
-const RC1_SNAPSHOT_AT_MS = [45_000, 80_000]
-/** The row's app's data dir as soon as it is made (launchIsolatedApp's probe), so a start that never returns can be read. */
-let rc1DataDir = ''
-/** What the row's main process printed after electron.launch returned, its last 64 KB. */
-let rc1Output = ''
-/** The reads of the start taken while it waited, each settled before the readings are written. */
-const rc1Snapshots: Array<Promise<void>> = []
+/** When a start, not yet ready, is read while it waits (ms from the start of its launch). */
+const LAUNCH_SNAPSHOT_AT_MS = [45_000, 80_000]
+/** The repo's root, which a start's record names as <repo> (the scrub in launchWatch). */
+const WATCH_REPO_ROOT = path.resolve(__dirname, '../..')
 
 /** Every process, without blocking this process (the launch it reads goes on meanwhile). */
 function processesAsync(): Promise<Array<{ pid: number; ppid: number; args: string }>> {
@@ -2105,10 +2259,10 @@ function fileTail(file: string, bytes: number): string | null {
 }
 
 /** The app's own log in its data dir (debug-logger.ts: <data dir>/debug/app.log), its last 64 KB. */
-const rc1AppLog = (dataDir: string): string | null => fileTail(path.join(dataDir, 'debug', 'app.log'), 64 * 1024)
+const startAppLog = (dataDir: string): string | null => fileTail(path.join(dataDir, 'debug', 'app.log'), 64 * 1024)
 
-/** The start's processes: those whose command line names its data dir, and every process under them (a child the main process started names no data dir), each command line's first 400 characters. */
-async function rc1StartProcesses(dataDir: string): Promise<Array<{ pid: number; ppid: number; args: string }>> {
+/** A start's processes: those whose command line names its data dir, and every process under them (a child the main process started names no data dir), each command line's first 400 characters. */
+async function startProcesses(dataDir: string): Promise<Array<{ pid: number; ppid: number; args: string }>> {
   const all = await processesAsync()
   const ids = new Set(all.filter((p) => p.pid !== process.pid && p.args.includes(dataDir)).map((p) => p.pid))
   for (let grew = true; grew;) {
@@ -2118,21 +2272,98 @@ async function rc1StartProcesses(dataDir: string): Promise<Array<{ pid: number; 
   return all.filter((p) => ids.has(p.pid)).map((p) => ({ pid: p.pid, ppid: p.ppid, args: p.args.slice(0, 400) }))
 }
 
-/** What a start that did not finish leaves to read in its data dir, into `start`: the main process's output, its app log and its debug files. A read that finds nothing (the dir is already removed) keeps what an earlier one found. */
-function rc1ReadStart(start: Rc1Start, dir: string): void {
-  start.output = rc1Output
-  start.appLog = rc1AppLog(dir) ?? start.appLog
-  try { start.debugFiles = fs.readdirSync(path.join(dir, 'debug')) } catch { start.debugFiles = start.debugFiles ?? [] }
+/** One start's watch: the probe launchIsolatedApp is given, the record (LaunchStart) it fills, and the reads of a start that did not finish. */
+type LaunchWatch = {
+  start: LaunchStart
+  probe: LaunchProbe
+  /** The start's data dir, once its first step has named it ('' before). */
+  dataDir: () => string
+  /** Whether the start reached its last step, ready. */
+  finished: () => boolean
+  /** The launch threw: its error, kept. */
+  failed: (err: unknown) => void
+  /** The launch settled: the timed reads (LAUNCH_SNAPSHOT_AT_MS) are not taken. */
+  stop: () => void
+  /** From an afterAll, for a start that did not finish: the reads taken while it waited (each bounded), then its output, its app log and what is left of its processes. */
+  readUnfinished: () => Promise<void>
 }
 
-/** A read of the start while it waits, added to `start` when it settles. */
-function rc1Snapshot(start: Rc1Start, label: string, t0: number): void {
-  const dir = rc1DataDir
-  if (!dir) return
-  rc1Snapshots.push(rc1StartProcesses(dir).then(
-    (procs) => { start.snapshots.push({ label, ms: Date.now() - t0, processes: procs, appLog: rc1AppLog(dir) }) },
-    (err) => { start.snapshots.push({ label, ms: Date.now() - t0, error: String((err as Error)?.message ?? err).slice(0, 500), appLog: rc1AppLog(dir) }) },
-  ))
+/** A watch for the next start, from now: read at LAUNCH_SNAPSHOT_AT_MS while it is not ready, and when it fails. `launchTimeoutMs` is electron.launch's own limit (absent, Playwright's).
+ *  The record goes into the readings file, a public artifact: every string in it (main's output, the app's log, the processes' command lines, an
+ *  error) is scrubbed when it is written (launch-evidence.ts scrubValue), by a scrub made as soon as the start's first step names its data dir. */
+function launchWatch(launchTimeoutMs?: number): LaunchWatch {
+  const t0 = Date.now()
+  const start: LaunchStart = { at: new Date(t0).toISOString(), steps: [], snapshots: [] }
+  /** What is put in place of this computer's folders and account in the record; remade once the start's data dir is named (a failed start's is removed before the afterAll, and its real path is read while it is there). */
+  let scrub: EvidenceScrub = localEvidenceScrub(undefined, WATCH_REPO_ROOT)
+  Object.defineProperty(start, 'toJSON', {
+    value: () => {
+      try {
+        return scrubValue(start, scrub)
+      } catch {
+        // Nothing unscrubbed is written, and the readings file still is.
+        return { scrubFailed: true }
+      }
+    },
+    enumerable: false,
+  })
+  /** The start's data dir as soon as it is made (launchIsolatedApp's probe), so a start that never returns can be read. */
+  let dataDir = ''
+  /** What its main process printed after electron.launch returned, its last 64 KB. */
+  let output = ''
+  /** The reads of the start taken while it waited, each settled before the readings are written. */
+  const reads: Array<Promise<void>> = []
+  let lastStep = 'none'
+  /** A read of the start while it waits, added to `start` when it settles. */
+  const snapshot = (label: string): void => {
+    const dir = dataDir
+    if (!dir) return
+    reads.push(startProcesses(dir).then(
+      (procs) => { start.snapshots.push({ label, ms: Date.now() - t0, processes: procs, appLog: startAppLog(dir) }) },
+      (err) => { start.snapshots.push({ label, ms: Date.now() - t0, error: String((err as Error)?.message ?? err).slice(0, 500), appLog: startAppLog(dir) }) },
+    ))
+  }
+  /** What a start that did not finish leaves to read in its data dir: the main process's output, its app log and its debug files. A read that finds nothing (the dir is already removed) keeps what an earlier one found. */
+  const read = (dir: string): void => {
+    start.output = output
+    start.appLog = startAppLog(dir) ?? start.appLog
+    try { start.debugFiles = fs.readdirSync(path.join(dir, 'debug')) } catch { start.debugFiles = start.debugFiles ?? [] }
+  }
+  const timers = LAUNCH_SNAPSHOT_AT_MS.map((ms) => setTimeout(() => { if (lastStep !== 'ready') snapshot(`${ms / 1000} s, last step ${lastStep}`) }, ms))
+  const probe: LaunchProbe = {
+    step: (name, at, dir) => {
+      if (dir !== dataDir) scrub = localEvidenceScrub(dir, WATCH_REPO_ROOT)
+      dataDir = dir
+      start.steps.push({ step: name, ms: at - t0 })
+      lastStep = name
+    },
+    output: (stream, text) => { output = `${output}[${stream}] ${text}`.slice(-64 * 1024) },
+    ...(launchTimeoutMs !== undefined ? { launchTimeoutMs } : {}),
+    // A start that failed after the app launched: the helper then closes the app and removes its data dir, so what is left of it is read first.
+    beforeClose: async (dir, err) => {
+      start.error = String((err as Error)?.message ?? err).slice(-32 * 1024)
+      read(dir)
+      snapshot('start failed')
+      await Promise.allSettled(reads)
+    },
+  }
+  return {
+    start,
+    probe,
+    dataDir: () => dataDir,
+    finished: () => lastStep === 'ready',
+    failed: (err) => { start.error = String((err as Error)?.message ?? err).slice(-32 * 1024) },
+    stop: () => { for (const t of timers) clearTimeout(t) },
+    readUnfinished: async () => {
+      await Promise.race([Promise.allSettled(reads), sleep(25_000)])
+      start.output = output
+      if (dataDir) {
+        read(dataDir)
+        snapshot('afterAll')
+        await Promise.race([Promise.allSettled(reads), sleep(35_000)])
+      }
+    },
+  }
 }
 
 type Rc1Record = { t: string; at: number; pid: number; session: string; text?: unknown; reason?: unknown; event?: unknown; key?: unknown; raw?: unknown; commandHooks?: unknown; cols?: unknown; rows?: unknown }
@@ -2379,58 +2610,32 @@ if (HOSTS) {
       fs.rmSync(rc1Log, { force: true })
       const folderReal = fs.realpathSync(folder)
       rc1.leg = { platform: process.platform, arch: process.arch, row: process.env.REMOTE_HELPER_ROW ?? null }
-      // The start, step by step (Rc1Start): read while it waits, and kept when it does not finish.
-      const t0 = Date.now()
-      const start: Rc1Start = { at: new Date(t0).toISOString(), steps: [], snapshots: [] }
-      rc1.start = start
-      let lastStep = 'none'
-      const timers = RC1_SNAPSHOT_AT_MS.map((ms) => setTimeout(() => { if (lastStep !== 'ready') rc1Snapshot(start, `${ms / 1000} s, last step ${lastStep}`, t0) }, ms))
+      // The start, step by step (launchWatch): read while it waits, and kept when it does not finish.
+      const watch = launchWatch(RC1_LAUNCH_LIMIT_MS)
+      rc1Watch = watch
+      rc1.start = watch.start
       try {
         rc1App = await launchIsolatedApp({
           seedExtra: (dir) => seedRc1(dir, folderReal),
           env: () => ({ PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: rc1Log }),
-          probe: {
-            step: (name, at, dir) => {
-              rc1DataDir = dir
-              start.steps.push({ step: name, ms: at - t0 })
-              lastStep = name
-            },
-            output: (stream, text) => { rc1Output = `${rc1Output}[${stream}] ${text}`.slice(-64 * 1024) },
-            launchTimeoutMs: RC1_LAUNCH_LIMIT_MS,
-            // A start that failed after the app launched: the helper then closes the app and removes its data dir, so what is left of it is read first.
-            beforeClose: async (dir, err) => {
-              start.error = String((err as Error)?.message ?? err).slice(-32 * 1024)
-              rc1ReadStart(start, dir)
-              rc1Snapshot(start, 'start failed', t0)
-              await Promise.allSettled(rc1Snapshots)
-            },
-          },
+          probe: watch.probe,
         })
       } catch (err) {
-        start.error = String((err as Error)?.message ?? err).slice(-32 * 1024)
+        watch.failed(err)
         throw err
       } finally {
-        for (const t of timers) clearTimeout(t)
+        watch.stop()
       }
       rc1App.app.on('console', (m) => { rc1Lines.push(m.text()) })
     })
 
     test.afterAll(async () => {
       test.setTimeout(120_000)
-      const dataDir = rc1App?.dataDir ?? ''
+      // The app's data dir: the started app's, or the one a start that did not finish had made (its processes are ended below).
+      const dataDir = rc1App?.dataDir ?? rc1Watch?.dataDir() ?? ''
       // A start that did not finish: the reads taken while it waited (each bounded), then its output, its app log and
       // what is left of its processes, into the readings.
-      const start = rc1.start as Rc1Start | undefined
-      if (start && rc1App === null) {
-        await Promise.race([Promise.allSettled(rc1Snapshots), sleep(25_000)])
-        start.output = rc1Output
-        if (rc1DataDir) {
-          rc1ReadStart(start, rc1DataDir)
-          const t0 = Date.parse(start.at)
-          rc1Snapshot(start, 'afterAll', t0)
-          await Promise.race([Promise.allSettled(rc1Snapshots), sleep(35_000)])
-        }
-      }
+      if (rc1Watch && !rc1Watch.finished()) await rc1Watch.readUnfinished()
       if (OUT) {
         fs.mkdirSync(OUT, { recursive: true })
         fs.writeFileSync(path.join(OUT, 'app-machine-rc1-readings.json'), JSON.stringify({ readings: rc1, mainLines: rc1MainLines(), fakeCli: rc1Records() }, null, 2))
@@ -2609,6 +2814,8 @@ const directReadings: Record<string, unknown> = {}
 /** What the row's app printed in its main process, in order (the app of the phase running). */
 const directLines: string[] = []
 let directApp: Awaited<ReturnType<typeof launchIsolatedApp>> | null = null
+/** The start of the phase running, read step by step as the RC1 row reads its own (launchWatch). */
+let directWatch: LaunchWatch | null = null
 /** The row's folder (the fake CLI as claude.exe, the tab's folder), the tab's folder, and the fake CLI's record file. */
 let directBase = ''
 let directFolder = ''
@@ -2848,15 +3055,28 @@ async function directPhase(held: boolean): Promise<void> {
   const phase = held ? 'held' : 'not held'
   const bin = path.join(directBase, 'bin')
   directLines.length = 0
-  directApp = await launchIsolatedApp({
-    seedExtra: (dir) => seedDirect(dir, directFolder, held),
-    env: () => ({ PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: directLog }),
-  })
+  const reading: Record<string, unknown> = { phase }
+  directReadings[phase] = reading
+  // The start, step by step, as the RC1 row reads its own (launchWatch): read while it waits, and kept when it does not
+  // finish (CI run 49049037190: the held start never returned, and nothing of it was kept).
+  const watch = launchWatch()
+  directWatch = watch
+  reading.start = watch.start
+  try {
+    directApp = await launchIsolatedApp({
+      seedExtra: (dir) => seedDirect(dir, directFolder, held),
+      env: () => ({ PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, AICC_FAKE_CLI_AS: 'claude', AICC_FAKE_CLI_LOG: directLog }),
+      probe: watch.probe,
+    })
+  } catch (err) {
+    watch.failed(err)
+    throw err
+  } finally {
+    watch.stop()
+  }
   directDataDirs.push(directApp.dataDir)
   directApp.app.on('console', (m) => { directLines.push(m.text()) })
   const page = directApp.page
-  const reading: Record<string, unknown> = { phase }
-  directReadings[phase] = reading
   // The profile reading main does once at its start (login-env.ts): its one line, before the first tab is launched.
   reading.profile = await directProfileLine(directApp.dataDir, 60_000)
 
@@ -2975,13 +3195,16 @@ if (HOSTS && IS_WIN) {
 
     test.afterAll(async () => {
       test.setTimeout(120_000)
+      // A start that did not finish: read as the RC1 row reads its own (launchWatch), into the readings.
+      if (directWatch && !directWatch.finished()) await directWatch.readUnfinished()
       if (OUT) {
         fs.mkdirSync(OUT, { recursive: true })
         fs.writeFileSync(path.join(OUT, 'app-machine-direct-readings.json'), JSON.stringify({ readings: directReadings, mainLines: directLines.filter((l) => /\[(pty-manager|login-env|session-helper)\]/.test(l)).slice(-400), fakeCli: directRecords().filter((r) => r.t === 'start' || r.t === 'hook') }, null, 2))
       }
       await closeIsolatedApp(directApp ?? undefined)
       directApp = null
-      const left = [directBase, ...directDataDirs].filter((d) => d !== '')
+      // Its folder, its apps' data folders, and the one a start that did not finish had made.
+      const left = [...new Set([directBase, ...directDataDirs, directWatch?.dataDir() ?? ''])].filter((d) => d !== '')
       const mine = left.length === 0 ? [] : processes().filter((p) => p.pid !== process.pid && left.some((d) => p.args.includes(d)))
       for (const p of mine) spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 })
       if (mine.length > 0) console.log(`DIRECT-START left processes ended: ${mine.length}`)

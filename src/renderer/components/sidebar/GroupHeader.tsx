@@ -1,6 +1,6 @@
 import React from 'react'
 import { ConfigGroup } from '../../stores/configStore'
-import GroupHead, { GroupRenameInput } from './GroupHead'
+import GroupHead, { GroupRenameInput, type GroupDrag } from './GroupHead'
 
 interface GroupHeaderProps {
   group: ConfigGroup
@@ -15,13 +15,17 @@ interface GroupHeaderProps {
   onLaunchAll: () => void
   onDelete: () => void
   onContextMenu: (e: React.MouseEvent) => void
+  /** 2.1.3-beta.37 lane DR37: drag the group by its header, or Alt+Up/Down
+   *  on it, to a new place among the groups of its list (GroupHead). */
+  drag?: GroupDrag
 }
 
 /** A group's header in Saved: the one header (GroupHead), and its actions
  *  under the pointer, Start all and Delete (mockup v8, its Saved groups). */
-export default function GroupHeader({ group, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onToggleCollapse, onStartRename, onLaunchAll, onDelete, onContextMenu }: GroupHeaderProps) {
+export default function GroupHeader({ group, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onToggleCollapse, onStartRename, onLaunchAll, onDelete, onContextMenu, drag }: GroupHeaderProps) {
   return (
     <GroupHead
+      {...drag}
       name={group.name}
       collapsed={group.collapsed}
       onToggle={onToggleCollapse}

@@ -32,6 +32,11 @@ export interface AccountKey {
   source: 'profile' | 'registry'
 }
 
+/** The key AccountsPageData.refreshing holds an account by. */
+export function refreshKeyOf(key: Pick<AccountKey, 'source' | 'id'>): string {
+  return `${key.source}:${key.id}`
+}
+
 /** The app's own account profiles (Claude Code's). */
 export interface ProfilesData {
   /** Their provider is on (the page reads nothing of them while it is off). */
@@ -127,6 +132,9 @@ export interface AccountsPageData {
    *  (settings.accountContext). Absent: none saved, Availability. */
   views?: readonly SavedView[]
   context?: AccountContext
+  /** The accounts a Refresh is reading now, keyed `<source>:<id>`
+   *  (refreshKeyOf). Absent: none. */
+  refreshing?: ReadonlySet<string>
   /** @deprecated 2.1.3-beta.31 (#534): the Provider and Sort controls are
    *  gone and nothing reads these. One caller outside the Accounts page still
    *  passes them (MachineRows.tsx useRowAccounts: `sort: undefined, provider:
@@ -192,6 +200,9 @@ export interface AccountsPageActions {
   /** A profile: a sign-in tab for the account (useReauthAccount), naming the
    *  problem when there is one. A registry account: SignInAgainDialog. */
   signInAgain(key: AccountKey, problem?: UsageSignInProblem | null): void
+  /** Refresh: the account's usage read now, offered only while it says No
+   *  reading since reset. OK, or why nothing new was read, in a few words. */
+  refreshUsage(key: AccountKey): Promise<ActionResult>
   setActive(key: AccountKey, active: boolean): Promise<ActionResult>
   /** The bar's name and colour: through the account's identity when it has
    *  one (a registry account, or a profile the registry mirrors), else the

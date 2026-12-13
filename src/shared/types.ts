@@ -745,7 +745,8 @@ export type KpiData = InsightsData
  *  - `busy-timeout`: no ready, empty prompt within the wait's bound (a turn
  *    still running);
  *  - `prompt-on-screen`: a trust prompt, a setup menu or an approval form
- *    was on screen, before the write or on the re-read after it;
+ *    was on screen, before the write or on the re-read after it (with
+ *    `typed`, after the text was written: see below);
  *  - `too-tall`: the text is visible but taller than the prompt at this
  *    pane size, so it cannot be confirmed on screen;
  *  - `not-drawn`: the text was never drawn within its bound;
@@ -755,8 +756,17 @@ export type KpiData = InsightsData
 export type SubmitNotDeliveredReason = 'busy-timeout' | 'prompt-on-screen' | 'too-tall' | 'not-drawn' | 'refused-text' | 'session-gone'
 
 /** The submit primitive's answer: typed and submitted, confirmed on screen,
- *  or not delivered and why. */
-export type SubmitTextResult = { delivered: true } | { delivered: false; reason: SubmitNotDeliveredReason }
+ *  or not delivered and why. `typed` (2.1.3-beta.37) says the text WAS written
+ *  into the prompt before the answer, and not taken back, so it may still be
+ *  there: the Codex composer door sets it on a `prompt-on-screen` answer given
+ *  after the write (a question came up as the text was typed, before it was
+ *  confirmed, or before the take-back), and on the take-back's own answer
+ *  (`not-drawn` or `too-tall`) when a question came up as the text was taken
+ *  back and the composer had not been read empty: the question may have taken
+ *  the key. Absent for a question that was up for the whole wait, when
+ *  nothing was written. A caller that writes the same text again later must
+ *  not do so on `typed`: the agent could get it twice. */
+export type SubmitTextResult = { delivered: true } | { delivered: false; reason: SubmitNotDeliveredReason; typed?: true }
 
 /** 2.1.3-beta.25 plan phase 3 (aicc_planning#481): the CLI commands the
  *  status strip (Compact) and the command bar (the model pill) have main type
@@ -800,10 +810,17 @@ export type AskConductorNotice =
 
 /** A queued Agent Canvas marker the submit primitive could not deliver
  *  (P4.1), or a Claude Code marker dropped untyped
- *  (src/main/canvas/claude-marker-typing.ts: `busy-timeout` held past its
- *  bound, `session-gone` its run ended or there was none, `refused-text`
- *  refused as not well formed): the line as the canvas filed it, so the
- *  canvas can show it on the review it belongs to. */
+ *  (src/main/canvas/claude-marker-typing.ts: `session-gone` its run ended or
+ *  there was none, `refused-text` refused as not well formed; never one still
+ *  held past its bound, 2.1.3-beta.37): the line as the canvas filed it, so
+ *  the canvas can show it on the review it belongs to. The primitive's
+ *  busy-timeout and prompt-on-screen answers are not raised while the session
+ *  lives either, in a session whose main agent's hook events have been heard:
+ *  the marker is written again at the next Stop and the decision record says
+ *  it waits. In a session that has sent none they are raised: nothing writes
+ *  it again (2.1.3-beta.37). A prompt-on-screen answer given after the line
+ *  was written (`typed`) is raised as not-drawn in either: the line may still
+ *  be in the prompt, so nothing writes it again. */
 export interface CanvasMarkerUndelivered {
   sessionId: string
   canvasId: string

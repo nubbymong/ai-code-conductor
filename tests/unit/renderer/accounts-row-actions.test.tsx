@@ -90,7 +90,7 @@ const registry = (n: number): AccountKey => ({ providerId: REGISTRY, id: rid(n),
 let container: HTMLDivElement
 let root: Root
 let got: { actions: AccountsPageActions; dialog: unknown; closeDialog: (which?: never) => void; openDialog: (d: never) => void } | null = null
-const source: AccountsPageSource = { data, refreshProfile: vi.fn(async () => {}), refreshWeb: vi.fn(async () => {}), reload: vi.fn(), trackWebSignIn: vi.fn(), clearWebSignIn: vi.fn() }
+const source: AccountsPageSource = { data, refreshProfile: vi.fn(async () => {}), refreshUsage: vi.fn(async () => null), refreshWeb: vi.fn(async () => {}), reload: vi.fn(), trackWebSignIn: vi.fn(), clearWebSignIn: vi.fn() }
 const nav = { toSessions: vi.fn(), toTokenomics: vi.fn() }
 function Probe() {
   const r = useAccountsPageActions(source, nav)
@@ -117,6 +117,30 @@ afterEach(() => {
   useProviderAccountsStore.setState({ snapshot: null, loaded: false })
 })
 const A = () => got!.actions
+
+// Owner, 12 Dec 2026: Refresh, through the page's source; its answer said
+// in a few words when it is not a reading.
+describe('Refresh', () => {
+  it('asks the source for that account; a reading (or nothing left to read) is OK, anything else its few words', async () => {
+    const ask = source.refreshUsage as ReturnType<typeof vi.fn>
+    const answers: Array<[unknown, unknown]> = [
+      [{ ok: true, outcome: 'read' }, { ok: true }],
+      [{ ok: true, outcome: 'not-in-state' }, { ok: true }],
+      [{ ok: true, outcome: 'sign-in-lapsed' }, { ok: false, message: 'Sign-in lapsed' }],
+      [{ ok: true, outcome: 'too-soon' }, { ok: false, message: 'Tried just now' }],
+      [{ ok: true, outcome: 'paused' }, { ok: false, message: 'Reads paused' }],
+      [{ ok: true, outcome: 'unavailable' }, { ok: false, message: 'Not read' }],
+      [{ ok: false, code: 'not-found', error: 'That account is not on this computer.' }, { ok: false, message: 'That account is not on this computer.' }],
+    ]
+    for (const [r, said] of answers) {
+      ask.mockResolvedValueOnce(r)
+      expect(await A().refreshUsage(profile('fam1ly'))).toEqual(said)
+    }
+    expect(ask).toHaveBeenCalledWith(profile('fam1ly'))
+    ask.mockResolvedValueOnce(null)
+    expect(await A().refreshUsage(registry(1))).toMatchObject({ ok: false })
+  })
+})
 
 describe('a profile\'s actions', () => {
   it('Make inactive and Make active: accountProfiles.setActive, then the list again', async () => {

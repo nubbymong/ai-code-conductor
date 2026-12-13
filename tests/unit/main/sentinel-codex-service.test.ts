@@ -29,7 +29,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import type { SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
-import { harnessLabel, sentinelDot } from '../../../src/shared/sentinel-result'
+import { harnessLabel, harnessResult, sentinelDot } from '../../../src/shared/sentinel-result'
 
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn(), on: vi.fn() },
@@ -280,17 +280,111 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     expect(fetchCodexReleaseNotes).not.toHaveBeenCalled()
   })
 
-  it('a version newer than tested, or too old, is a finding; one inside the range is not', async () => {
+  it('2.1.3-beta.37 (SENTVER): a version newer than tested raises nothing, as a newer Claude Code raises nothing; too old is a finding; one inside the range is not', async () => {
     svc.installation = { discoveryState: 'found', version: '0.157.1', compatibility: 'too-new' }
     const s = await sentinel()
     await s.sentinelStartupCheck()
-    expect(ids(s)).toContain('codex-version:too-new:0.157.1')
+    expect(ids(s).filter((i) => i.startsWith('codex-version:'))).toEqual([])
+    // The Checks line still shows it against the newest tested, and calm.
+    expect(s.getSentinelState()!.snapshot().harnesses?.codex).toMatchObject({ installed: '0.157.1', tested: '0.156.1', versionState: 'newer' })
+    expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ state: 'ok', warn: 0, high: 0 })
     svc.installation = { discoveryState: 'found', version: '0.150.0', compatibility: 'too-old' }
     await s.sentinelStartupCheck()
-    expect(ids(s)).toContain('codex-version:too-old:0.150.0')
+    expect(ids(s).filter((i) => i.startsWith('codex-version:'))).toEqual(['codex-version:too-old:0.150.0'])
     const old = s.getSentinelState()!.snapshot().findings.find((x) => x.id === 'codex-version:too-old:0.150.0')!
-    expect(old.evidence).toContain('AI Code Conductor supports Codex 0.153.4 to 0.156.1.')
-    expect(ids(s).filter((i) => i.startsWith('codex-version:'))).toHaveLength(2)
+    expect(old).toMatchObject({ severity: 'high', provider: 'codex', status: 'open' })
+    expect(old.evidence).toContain('AI Code Conductor needs Codex 0.153.4 or newer.')
+  })
+
+  // 2.1.3-beta.37 (SENTVER): a newer-than-tested finding an earlier version
+  // stored (beta and stable upgraders share the one state file) is closed at
+  // the next start, before any check, and on disk; the user's own choice on
+  // one (muted, dismissed) is kept, and nothing raises one again.
+  const storedNewer = (version: string, status: string) => ({
+    id: `codex-version:too-new:${version}`, kind: 'compat', severity: 'warn', provider: 'codex', status, createdAt: 1,
+    title: `Codex ${version} is newer than AI Code Conductor was tested with`, affectedFeature: 'sessions',
+    evidence: `The installed Codex CLI reports version ${version}. AI Code Conductor was tested with Codex up to 0.172.0.`, badgeText: `Tested up to Codex 0.172.0, currently ${version}`,
+  })
+  const versionStatuses = (s: Awaited<ReturnType<typeof sentinel>>) => Object.fromEntries(s.getSentinelState()!.snapshot().findings.filter((f) => f.id.startsWith('codex-version:')).map((f) => [f.id, f.status]))
+  const onDisk = () => (JSON.parse(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')) as SentinelStateSnapshot).findings.map((f) => `${f.id} ${f.status}`)
+
+  it('upgrade: an open newer-than-tested finding an earlier version stored is gone after the next run; a muted one stays muted, a dismissed one dismissed', async () => {
+    svc.installation = { discoveryState: 'found', version: '0.177.1', compatibility: 'too-new' }
+    const s = await sentinel({ lastSeenCodexVersion: '0.177.1', highestCheckedCodexVersion: '0.177.1', findings: [storedNewer('0.177.1', 'open'), storedNewer('0.176.0', 'muted'), storedNewer('0.175.0', 'dismissed')] })
+    const kept = { 'codex-version:too-new:0.176.0': 'muted', 'codex-version:too-new:0.175.0': 'dismissed' }
+    expect(versionStatuses(s)).toEqual(kept)
+    expect(onDisk()).toEqual(['codex-version:too-new:0.176.0 muted', 'codex-version:too-new:0.175.0 dismissed'])
+    await s.sentinelStartupCheck()
+    expect(versionStatuses(s)).toEqual(kept)
+    await s.sentinelRerun('codex')
+    expect(versionStatuses(s)).toEqual(kept)
+    // Codex's row counts nothing for them: the muted one is listed, dimmed, not counted.
+    expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ high: 0, warn: 0 })
+  })
+
+  it('upgrade: the start closes it whether or not Codex is on (no Codex check needed), and a later start finds nothing to close', async () => {
+    svc.pref.codex = 'off'
+    const s = await sentinel({ findings: [storedNewer('0.177.1', 'open'), storedNewer('0.176.0', 'muted')] })
+    expect(versionStatuses(s)).toEqual({ 'codex-version:too-new:0.176.0': 'muted' })
+    const before = fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')
+    const again = await sentinel()
+    expect(versionStatuses(again)).toEqual({ 'codex-version:too-new:0.176.0': 'muted' })
+    expect(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')).toBe(before)
+  })
+
+  // 2.1.3-beta.37 (SENTVER, review round): a too-old finding is the one
+  // version finding Codex has left, so it must close once Codex is updated:
+  // nothing did, and it stayed as "1 breaking" until dismissed by hand. The
+  // start-up check and a Re-run close it; a muted or dismissed one is kept.
+  const storedOld = (version: string, status: string) => ({
+    id: `codex-version:too-old:${version}`, kind: 'compat', severity: 'high', provider: 'codex', status, createdAt: 1,
+    title: `Codex ${version} is older than AI Code Conductor supports`, affectedFeature: 'sessions',
+    evidence: `The installed Codex CLI reports version ${version}. AI Code Conductor needs Codex 0.153.4 or newer.`, badgeText: `Needs Codex 0.153.4 or newer, currently ${version}`,
+  })
+
+  it('a Codex updated past the minimum closes its too-old finding at the next Re-run, in the panel and on disk', async () => {
+    svc.installation = { discoveryState: 'found', version: '0.150.0', compatibility: 'too-old' }
+    const s = await sentinel()
+    await s.sentinelStartupCheck()
+    expect(versionStatuses(s)).toEqual({ 'codex-version:too-old:0.150.0': 'open' })
+    expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ high: 1 })
+    svc.installation = { discoveryState: 'found', version: '0.155.1', compatibility: 'supported' }
+    await s.sentinelRerun('codex')
+    expect(versionStatuses(s)).toEqual({})
+    expect(onDisk().filter((x) => x.startsWith('codex-version:'))).toEqual([])
+    expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ high: 0, warn: 0, state: 'ok' })
+  })
+
+  it('the start-up check closes it too; a muted or dismissed one stays as the user left it; a Codex still too old keeps its own', async () => {
+    svc.installation = { discoveryState: 'found', version: '0.155.1', compatibility: 'supported' }
+    const s = await sentinel({ lastSeenCodexVersion: '0.155.1', highestCheckedCodexVersion: '0.155.1', findings: [storedOld('0.150.0', 'open'), storedOld('0.149.0', 'muted'), storedOld('0.148.0', 'dismissed')] })
+    await s.sentinelStartupCheck()
+    expect(versionStatuses(s)).toEqual({ 'codex-version:too-old:0.149.0': 'muted', 'codex-version:too-old:0.148.0': 'dismissed' })
+    svc.installation = { discoveryState: 'found', version: '0.151.0', compatibility: 'too-old' }
+    const t = await sentinel({ findings: [storedOld('0.150.0', 'open')] })
+    await t.sentinelStartupCheck()
+    expect(versionStatuses(t)).toEqual({ 'codex-version:too-old:0.151.0': 'open' })
+  })
+
+  it('a Codex that was not found or whose version could not be read closes nothing (it cannot be told whether the cause is gone)', async () => {
+    svc.installation = { discoveryState: 'missing', compatibility: 'unknown' }
+    svc.catalogue = { ok: false, code: 'not-proven', detail: 'x' }
+    const s = await sentinel({ findings: [storedOld('0.150.0', 'open')] })
+    await s.sentinelStartupCheck()
+    await s.sentinelRerun('codex')
+    expect(versionStatuses(s)).toEqual({ 'codex-version:too-old:0.150.0': 'open' })
+  })
+
+  it('a muted newer-than-tested finding an earlier version stored that the user unmutes closes at the next Re-run, not only at the next start', async () => {
+    svc.installation = { discoveryState: 'found', version: '0.177.1', compatibility: 'too-new' }
+    const s = await sentinel({ lastSeenCodexVersion: '0.177.1', highestCheckedCodexVersion: '0.177.1', findings: [storedNewer('0.176.0', 'muted')] })
+    expect(versionStatuses(s)).toEqual({ 'codex-version:too-new:0.176.0': 'muted' })
+    s.getSentinelState()!.setStatus('codex-version:too-new:0.176.0', 'open')
+    expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ warn: 1 })
+    await s.sentinelRerun('codex')
+    expect(versionStatuses(s)).toEqual({})
+    expect(onDisk().filter((x) => x.startsWith('codex-version:'))).toEqual([])
+    expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ high: 0, warn: 0 })
   })
 
   it('a live read that fails falls back to the shipped list (nothing about gpt-5.2, which the shipped list keeps)', async () => {
@@ -674,9 +768,15 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
    *  platform, and the macOS leg ran it under the Mac rule. */
   const offAMac = (fn: () => Promise<void>): Promise<void> => asPlatform(process.platform === 'darwin' ? 'linux' : process.platform, fn)
 
-  it('Auto picks the account with the most weekly room from the readings held, for each assistant, and never asks for a fresh read', () => offAMac(autoPicksByRoom))
+  /** The ranking case, whole: its check run off a Mac. The Mac case below
+   *  runs this same function, so it checks the ranking case's own use of
+   *  offAMac, not the helper alone: take offAMac out of here and the Mac
+   *  case fails on every runner. */
+  const rankingCase = (): Promise<void> => offAMac(autoPicksByRoom)
 
-  it('the same when the tests run on a Mac: the case says which platform it runs on, never the runner\'s', () => asPlatform('darwin', () => offAMac(autoPicksByRoom)))
+  it('Auto picks the account with the most weekly room from the readings held, for each assistant, and never asks for a fresh read', () => rankingCase())
+
+  it('the same when the tests run on a Mac: the case says which platform it runs on, never the runner\'s', () => asPlatform('darwin', rankingCase))
 
   async function autoPicksByRoom(): Promise<void> {
     claudeUpdateNotes()
@@ -701,6 +801,27 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
     expect(held.usageAsks.length).toBeGreaterThan(0)
     for (const a of held.usageAsks) expect(a.opts).toEqual({ read: false })
   }
+
+  // F2 (owner, 12 Dec 2026): a weekly window past its reset is not known,
+  // never 0%: Auto ranks it after every account with a known figure, for
+  // each assistant, and asks for no fresh read to find out.
+  it('Auto ranks an account whose week is past its reset after a known 96%, for each assistant', () => offAMac(async () => {
+    claudeUpdateNotes()
+    const past = (used: number) => [{ key: 'weekly', label: 'Weekly', group: 'weekly', percent: used, resetsAt: new Date(Date.now() - 90 * 60_000).toISOString(), severity: 'normal' }]
+    claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'A', isPrimary: true }, { id: 'profile-b', accountEmail: 'B' }]
+    held.profiles = [{ profileId: 'profile-b', buckets: past(100) }, { profileId: 'profile-a', buckets: weekly(96) }]
+    svc.accounts = [codexAccount('acct-past'), codexAccount('acct-known')]
+    held.accounts = { 'acct-past': past(100), 'acct-known': weekly(96) }
+    svc.prepareAnswer = (input) => ({
+      ok: true, lease: { release: () => { svc.released++ } }, binding: { providerAccountId: input.providerAccountId, authRealmId: 'realm-1' }, realmOnly: false,
+      home: 'C:\\realms\\realm-1', executable: 'C:\\Tools\\codex.exe', env: {}, sessionsDir: 'C:\\realms\\realm-1\\sessions',
+    })
+    const s = await sentinel({ ...CLAUDE_UPDATE, lastSeenCodexVersion: '0.153.4' })
+    await s.sentinelStartupCheck()
+    expect(snap(s).harnesses?.claude?.account).toEqual({ id: 'profile-a', auto: true })
+    expect(snap(s).harnesses?.codex?.account).toEqual({ id: 'acct-known', auto: true })
+    for (const a of held.usageAsks) expect(a.opts).toEqual({ read: false })
+  }))
 
   it('an account set in Settings is used as set, whatever Auto would pick', async () => {
     claudeUpdateNotes()
