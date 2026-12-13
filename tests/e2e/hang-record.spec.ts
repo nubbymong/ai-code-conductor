@@ -206,6 +206,13 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
     const app = ctx!.app
     const dataDir = ctx!.dataDir
     const settings = path.join(dataDir, 'resources', 'CONFIG', 'settings.json')
+    // The error box's wrap took on Electron's real dialog export (a wait on
+    // the user is no hang), and the start said nothing of a wrap that did not.
+    const wrapped = await app.evaluate(({ dialog }) => (dialog.showErrorBox as unknown as Record<symbol, unknown>)[Symbol.for('ccc.mainThreadTiming.wrapped')] === true)
+    expect(wrapped, 'dialog.showErrorBox is wrapped').toBe(true)
+    let startLog = ''
+    try { startLog = fs.readFileSync(path.join(dataDir, 'debug', 'app.log'), 'utf8') } catch { /* none */ }
+    expect(startLog).not.toContain('the error box could not be wrapped')
     const before = lines(dataDir).length
     let settled = 0
     const held = app.evaluate((_e, a) => (globalThis as any).__cccHoldMainForTest(a.ms, a.file), { ms: 10_000, file: settings }).then(() => { settled = Date.now() })
@@ -310,16 +317,22 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
 
   test('a quit with a drive that does not answer: how long the app takes to end', async () => {
     test.setTimeout(180_000)
-    // The control: a quit with the watchdog on and every drive answering.
-    const plain = await launchIsolatedApp({ env: () => GATE })
-    try {
-      await until('the first heartbeat', 30_000, () => heartbeat(plain.dataDir))
-      const quitMs = await timedQuit(plain.app, 30_000)
-      record('quit-all-answering', { quitMs })
-      expect(quitMs, 'a quit with every drive answering ends by itself').not.toBeNull()
-    } finally {
-      await closeIsolatedApp(plain)
+    // The control: a quit with the watchdog on and every drive answering,
+    // three times (one reading was 1.6 s where another was 0.2 s: the bound
+    // is the plan's 5 s, and the readings say how far under it the quit is).
+    const controls: Array<number | null> = []
+    for (let i = 0; i < 3; i++) {
+      const plain = await launchIsolatedApp({ env: () => GATE })
+      try {
+        await until('the first heartbeat', 30_000, () => heartbeat(plain.dataDir))
+        controls.push(await timedQuit(plain.app, 30_000))
+      } finally {
+        await closeIsolatedApp(plain)
+      }
     }
+    record('quit-all-answering', { quitMs: controls, maxMs: controls.some((ms) => ms === null) ? null : Math.max(...(controls as number[])) })
+    expect(controls.every((ms) => ms !== null), 'a quit with every drive answering ends by itself').toBe(true)
+    expect(Math.max(...(controls as number[])), 'and within 5 s').toBeLessThan(5_000)
     const pipe = `\\\\.\\pipe\\ccc-hang-e2e-${process.pid}-${Date.now()}`
     const held: net.Socket[] = []
     const server = net.createServer((sock) => { held.push(sock) })
@@ -336,7 +349,7 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
       const quitMs = await timedQuit(third.app, 60_000)
       record('quit-one-stuck', { quitMs, endedByItself: quitMs !== null })
       expect(quitMs, 'the app ends by itself after a quit while a drive does not answer').not.toBeNull()
-      expect(quitMs!).toBeLessThan(10_000)
+      expect(quitMs!).toBeLessThan(5_000)
       // The quit guard said why, in app.log, before it ended the process.
       let log = ''
       try { log = fs.readFileSync(path.join(third.dataDir, 'debug', 'app.log'), 'utf8') } catch { /* none */ }

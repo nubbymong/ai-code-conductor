@@ -2267,8 +2267,8 @@ jobs:
         env:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/hang-record-report.json
           HANG_E2E_OUT: ${{ runner.temp }}/snap-e2e/hang-record
-          HANG_RECORD_RESULTS: ${{ runner.temp }}/snap-e2e/hang-record-results
-        run: npx playwright test tests/e2e/hang-record.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$HANG_RECORD_RESULTS"
+          HANG_RESULTS: ${{ runner.temp }}/snap-e2e/hang-record-results
+        run: npx playwright test tests/e2e/hang-record.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$HANG_RESULTS"
 
       - name: Fail a hang record run Playwright retried or reported flaky
         if: ${{ !cancelled() }}
