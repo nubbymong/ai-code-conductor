@@ -106,14 +106,21 @@ const CLAIM_ID_MAX = 256
 /** One address: as a machine's sign-in reads (remote-helper/host-accounts.ts). */
 const EMAIL_RE = /^[^\s@]{1,128}@[^\s@]{1,253}$/
 const EMAIL_MAX = 254
-/** The claim that holds the ChatGPT account the sign-in acts in. */
+/** The claim that holds the person and the ChatGPT account the sign-in acts in. */
 const CHATGPT_AUTH_CLAIM = 'https://api.openai.com/auth'
+/** The person, as the CLI itself reads one from that claim (codex-rs login,
+ *  token_data.rs parse_chatgpt_jwt_claims: `chatgpt_user_id.or(user_id)`),
+ *  the first present (not null) of these. The token's `sub` names the login
+ *  (google-oauth2|..., auth0|...): one person signing in another way would
+ *  read as someone else, and the CLI never reads it. */
+const PERSON_CLAIMS = ['chatgpt_user_id', 'user_id'] as const
 const BASE64URL_RE = /^[A-Za-z0-9_-]+$/
 
-/** Who a ChatGPT sign-in names: the person (the ID token's `sub`), the
- *  ChatGPT account it acts in (`chatgpt_account_id`, the account id the CLI
- *  keeps beside its tokens) and, when the token carries a clean one, the
- *  email. Never a token, never another claim. */
+/** Who a ChatGPT sign-in names: the person (the OpenAI user id the CLI takes
+ *  for the user, PERSON_CLAIMS), the ChatGPT account it acts in
+ *  (`chatgpt_account_id`, the account id the CLI keeps beside its tokens)
+ *  and, when the token carries a clean one, the email. Never a token, never
+ *  another claim. */
 export interface CodexSignInIdentity {
   subject: string
   authority: string
@@ -174,9 +181,13 @@ export function parseCodexSignInIdentity(text: unknown): CodexSignInIdentity | n
     if (!plainObject(tokens)) return null
     const claims = idTokenClaims(own(tokens, 'id_token'))
     if (!claims) return null
-    const subject = cleanId(own(claims, 'sub'))
     const auth = own(claims, CHATGPT_AUTH_CLAIM)
-    const authority = plainObject(auth) ? cleanId(own(auth, 'chatgpt_account_id')) : null
+    if (!plainObject(auth)) return null
+    // The first person claim there: one that does not read cleanly is
+    // refused, never passed over for the next.
+    const person = PERSON_CLAIMS.map((k) => own(auth, k)).find((v) => v !== undefined && v !== null)
+    const subject = cleanId(person)
+    const authority = cleanId(own(auth, 'chatgpt_account_id'))
     if (subject === null || authority === null) return null
     const raw = own(claims, 'email')
     if (raw === undefined || raw === null) return { subject, authority }

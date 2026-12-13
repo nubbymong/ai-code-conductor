@@ -1276,10 +1276,13 @@ describe('the realm is held until a stopped run\'s kill has finished (round 2, A
 // ---------------------------------------------------------------------------
 // CODEXID (2.1.3-beta.37): who a Codex sign-in names. The CLI keeps a
 // file-stored ChatGPT sign-in in auth.json in its home; the ID token there
-// names the person (`sub`), the ChatGPT account the sign-in acts in
-// (`chatgpt_account_id`, the account id the CLI keeps beside its tokens) and
-// an email. Only those come back, never a token. Every fixture is made up:
-// made-up tokens and reserved .example addresses, never a real sign-in file.
+// names the person (the OpenAI user id in its auth claim, `chatgpt_user_id`,
+// else `user_id`: the CLI's own reading, codex-rs login token_data.rs
+// parse_chatgpt_jwt_claims; never `sub`, which names the login), the ChatGPT
+// account the sign-in acts in (`chatgpt_account_id`, the account id the CLI
+// keeps beside its tokens) and an email. Only those come back, never a token.
+// Every fixture is made up: made-up tokens and reserved .example addresses,
+// never a real sign-in file.
 // ---------------------------------------------------------------------------
 
 const b64u = (s: string) => Buffer.from(s, 'utf8').toString('base64url')
@@ -1292,18 +1295,22 @@ const signInFile = (idToken: unknown) => JSON.stringify({
   tokens: { id_token: idToken, access_token: 'made-up-access-token', refresh_token: 'made-up-refresh-token', account_id: 'made-up-workspace-1' },
   last_refresh: '2026-12-01T00:00:00Z',
 })
+const AUTH_CLAIM = 'https://api.openai.com/auth'
+const AUTH = { chatgpt_account_id: 'made-up-workspace-1', chatgpt_user_id: 'user-made-up-person-1', chatgpt_plan_type: 'plus' }
+/** The auth claim with some of its fields replaced (undefined: left out). */
+const withAuth = (over: Record<string, unknown>) => ({ [AUTH_CLAIM]: { ...AUTH, ...over } })
 const claimsOf = (over: Record<string, unknown> = {}) => ({
-  iss: 'https://auth.example', sub: 'auth0|made-up-person-1', email: 'person1@mail.example', exp: 1767225600,
-  'https://api.openai.com/auth': { chatgpt_account_id: 'made-up-workspace-1', chatgpt_plan_type: 'plus' }, ...over,
+  iss: 'https://auth.example', sub: 'auth0|made-up-login-1', email: 'person1@mail.example', exp: 1767225600,
+  [AUTH_CLAIM]: AUTH, ...over,
 })
-const PERSON_1 = { subject: 'auth0|made-up-person-1', authority: 'made-up-workspace-1', email: 'person1@mail.example' }
+const PERSON_1 = { subject: 'user-made-up-person-1', authority: 'made-up-workspace-1', email: 'person1@mail.example' }
 const fileOf = (over: Record<string, unknown> = {}) => signInFile(madeUpToken(claimsOf(over)))
 
 describe('who a Codex sign-in names (CODEXID)', () => {
   it('reads the person, the ChatGPT account and the email from the ID token, and nothing else', () => {
     const who = parseCodexSignInIdentity(fileOf())
     expect(who).toEqual(PERSON_1)
-    expect(JSON.stringify(who)).not.toMatch(/made-up-(access|refresh|signature)|plus|auth\.example|1767225600/)
+    expect(JSON.stringify(who)).not.toMatch(/made-up-(access|refresh|signature|login)|plus|auth\.example|1767225600/)
     // No email (or a null one): the person and the account alone.
     expect(parseCodexSignInIdentity(fileOf({ email: undefined }))).toEqual({ subject: PERSON_1.subject, authority: PERSON_1.authority })
     expect(parseCodexSignInIdentity(fileOf({ email: null }))).toEqual({ subject: PERSON_1.subject, authority: PERSON_1.authority })
@@ -1338,33 +1345,59 @@ describe('who a Codex sign-in names (CODEXID)', () => {
     ]) expect(parseCodexSignInIdentity(signInFile(token)), token.slice(-40)).toBeNull()
     // A middle part whose length no base64 text has (one past a multiple of four).
     const odd = b64u(JSON.stringify(claimsOf()))
-    const cut = odd.length % 4 === 1 ? odd : odd.slice(0, odd.length - (odd.length % 4) + 1)
+    // (The longest such prefix, whatever the claims' length.)
+    const cut = odd.slice(0, 4 * Math.floor((odd.length - 1) / 4) + 1)
     expect(cut.length % 4).toBe(1)
     expect(parseCodexSignInIdentity(signInFile(`${HEAD}.${cut}.made-up-signature`))).toBeNull()
   })
 
   it('names nobody without the person or the ChatGPT account', () => {
-    expect(parseCodexSignInIdentity(fileOf({ sub: undefined }))).toBeNull()
-    expect(parseCodexSignInIdentity(fileOf({ 'https://api.openai.com/auth': undefined }))).toBeNull()
-    expect(parseCodexSignInIdentity(fileOf({ 'https://api.openai.com/auth': { chatgpt_plan_type: 'plus' } }))).toBeNull()
-    expect(parseCodexSignInIdentity(fileOf({ 'https://api.openai.com/auth': 'made-up-workspace-1' }))).toBeNull()
-    expect(parseCodexSignInIdentity(fileOf({ sub: 42 }))).toBeNull()
-    expect(parseCodexSignInIdentity(fileOf({ sub: '' }))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf(withAuth({ chatgpt_user_id: undefined })))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf(withAuth({ chatgpt_account_id: undefined })))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf({ [AUTH_CLAIM]: undefined }))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf({ [AUTH_CLAIM]: { chatgpt_plan_type: 'plus' } }))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf({ [AUTH_CLAIM]: 'made-up-workspace-1' }))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf(withAuth({ chatgpt_user_id: 42 })))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf(withAuth({ chatgpt_user_id: '' })))).toBeNull()
+  })
+
+  // Review round F3: the person is who the CLI itself takes for the user
+  // (codex-rs login token_data.rs, parse_chatgpt_jwt_claims:
+  // `auth.chatgpt_user_id.or(auth.user_id)`). The token's `sub` names the
+  // login (google-oauth2|..., auth0|...), so one person signing in another
+  // way could read as someone else; the CLI never reads it, nor does this.
+  it('the person is the OpenAI user id the CLI reads (chatgpt_user_id, else user_id), never the login\'s sub', () => {
+    expect(parseCodexSignInIdentity(fileOf())).toMatchObject({ subject: 'user-made-up-person-1' })
+    // The same person signing in another way: another sub, the same person.
+    expect(parseCodexSignInIdentity(fileOf({ sub: 'google-oauth2|made-up-login-2' }))).toEqual(PERSON_1)
+    expect(parseCodexSignInIdentity(fileOf({ sub: undefined }))).toEqual(PERSON_1)
+    // user_id when chatgpt_user_id is absent or null, as the CLI's fallback.
+    expect(parseCodexSignInIdentity(fileOf(withAuth({ chatgpt_user_id: undefined, user_id: 'user-made-up-person-1' })))).toEqual(PERSON_1)
+    expect(parseCodexSignInIdentity(fileOf(withAuth({ chatgpt_user_id: null, user_id: 'user-made-up-person-1' })))).toEqual(PERSON_1)
+    // Both: chatgpt_user_id, as the CLI.
+    expect(parseCodexSignInIdentity(fileOf(withAuth({ user_id: 'user-made-up-other' })))).toEqual(PERSON_1)
+    // No user id at all: nobody, whatever sub says.
+    expect(parseCodexSignInIdentity(fileOf(withAuth({ chatgpt_user_id: undefined, user_id: undefined })))).toBeNull()
+    // A user id that does not read cleanly is refused, never passed over for the next.
+    expect(parseCodexSignInIdentity(fileOf(withAuth({ chatgpt_user_id: `user-made-up${String.fromCharCode(7)}`, user_id: 'user-made-up-person-1' })))).toBeNull()
+    expect(parseCodexSignInIdentity(fileOf(withAuth({ chatgpt_user_id: 42, user_id: 'user-made-up-person-1' })))).toBeNull()
   })
 
   it('refuses a claim with a control, format or spoofing character, one padded with space, an overlong one, and an email that is not one address', () => {
     const C = String.fromCharCode
     for (const over of [
-      { sub: `auth0|made-up${C(7)}` }, { sub: `auth0|made-up${C(0)}` }, { sub: `auth0|made-up${C(0x202e)}` }, { sub: `auth0|made${C(0x200b)}-up` },
-      { sub: ' auth0|made-up' }, { sub: 'auth0|made-up ' }, { sub: 'x'.repeat(257) },
-      { 'https://api.openai.com/auth': { chatgpt_account_id: `made-up${C(27)}[2J` } },
-      { 'https://api.openai.com/auth': { chatgpt_account_id: 'x'.repeat(257) } },
+      withAuth({ chatgpt_user_id: `user-made-up${C(7)}` }), withAuth({ chatgpt_user_id: `user-made-up${C(0)}` }),
+      withAuth({ chatgpt_user_id: `user-made-up${C(0x202e)}` }), withAuth({ chatgpt_user_id: `user-made${C(0x200b)}-up` }),
+      withAuth({ chatgpt_user_id: ' user-made-up' }), withAuth({ chatgpt_user_id: 'user-made-up ' }), withAuth({ chatgpt_user_id: 'x'.repeat(257) }),
+      withAuth({ chatgpt_user_id: undefined, user_id: `user-made-up${C(27)}[2J` }),
+      withAuth({ chatgpt_account_id: `made-up${C(27)}[2J` }),
+      withAuth({ chatgpt_account_id: 'x'.repeat(257) }),
       { email: `person1@mail.example${C(10)}` }, { email: `person1${C(0x202e)}@mail.example` },
       { email: 'not an address' }, { email: 'person1@@mail.example' }, { email: 'person1 @mail.example' }, { email: 42 }, { email: '' },
       { email: `${'p'.repeat(129)}@mail.example` },
     ]) expect(parseCodexSignInIdentity(fileOf(over)), JSON.stringify(over).slice(0, 60)).toBeNull()
     // At the bound, still read.
-    expect(parseCodexSignInIdentity(fileOf({ sub: 's'.repeat(256) }))).toMatchObject({ subject: 's'.repeat(256) })
+    expect(parseCodexSignInIdentity(fileOf(withAuth({ chatgpt_user_id: 's'.repeat(256) })))).toMatchObject({ subject: 's'.repeat(256) })
   })
 
   it('refuses an oversize file and an oversize token, and anything that is not text', () => {

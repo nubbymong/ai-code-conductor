@@ -1610,19 +1610,23 @@ describe('a provider that reports a subject (WP1.52, WP1.53)', () => {
 // ---------------------------------------------------------------------------
 
 const b64u = (s: string) => Buffer.from(s, 'utf8').toString('base64url')
-type Person = { sub: string; workspace: string; email: string }
-const P1: Person = { sub: 'auth0|made-up-person-1', workspace: 'made-up-workspace-1', email: 'person1@mail.example' }
-const P2: Person = { sub: 'auth0|made-up-person-2', workspace: 'made-up-workspace-2', email: 'person2@mail.example' }
+/** `user`: the OpenAI user id the CLI takes for the person; `login`: the
+ *  token's sub, which names the way they signed in (never compared). */
+type Person = { user: string; login: string; workspace: string; email: string }
+const P1: Person = { user: 'user-made-up-person-1', login: 'auth0|made-up-login-1', workspace: 'made-up-workspace-1', email: 'person1@mail.example' }
+const P2: Person = { user: 'user-made-up-person-2', login: 'auth0|made-up-login-2', workspace: 'made-up-workspace-2', email: 'person2@mail.example' }
 /** The same person in another ChatGPT account (a workspace of their own). */
 const P1_TEAM: Person = { ...P1, workspace: 'made-up-workspace-9' }
+/** The same person, same ChatGPT account, signed in another way (another sub). */
+const P1_OTHER_LOGIN: Person = { ...P1, login: 'google-oauth2|made-up-login-3' }
 const madeUpSignIn = (p: Person) => JSON.stringify({
   OPENAI_API_KEY: null,
   tokens: {
-    id_token: `${b64u('{"alg":"none"}')}.${b64u(JSON.stringify({ sub: p.sub, email: p.email, 'https://api.openai.com/auth': { chatgpt_account_id: p.workspace } }))}.made-up-signature`,
+    id_token: `${b64u('{"alg":"none"}')}.${b64u(JSON.stringify({ sub: p.login, email: p.email, 'https://api.openai.com/auth': { chatgpt_account_id: p.workspace, chatgpt_user_id: p.user } }))}.made-up-signature`,
     access_token: 'made-up-access-token', refresh_token: 'made-up-refresh-token', account_id: p.workspace,
   },
 })
-const recorded = (p: Person) => ({ providerSubject: p.sub, providerAuthorityId: p.workspace })
+const recorded = (p: Person) => ({ providerSubject: p.user, providerAuthorityId: p.workspace })
 
 function signInFiles() {
   /** Each realm home's sign-in file (caseless), as the fake login wrote it. */
@@ -1666,6 +1670,22 @@ describe('a Codex sign-in names its account (CODEXID)', () => {
     expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toEqual({ ok: true, state: 'signed-in' })
     expect(realmIdOf(h, a)).not.toBe(oldRealm)
     expect(findAccount(h.doc(), a)).toMatchObject(recorded(P1))
+  })
+
+  it('Sign in again as the same person signing in another way (another login, the same OpenAI user) keeps the account, and a lapsed one is not held (review round F3)', async () => {
+    const { f, h } = await withFiles()
+    const a = await addCodexAccount(h, 'A')
+    const oldRealm = realmIdOf(h, a)
+    f.next.as = P1_OTHER_LOGIN
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toEqual({ ok: true, state: 'signed-in' })
+    expect(realmIdOf(h, a)).not.toBe(oldRealm)
+    expect(findAccount(h.doc(), a)).toMatchObject(recorded(P1))
+    const lapsed = await withFiles()
+    const b = await addCodexAccount(lapsed.h, 'B')
+    expect(await lapsed.h.service.logout({ accountId: b })).toEqual({ ok: true, state: 'signed-out' })
+    lapsed.f.next.as = P1_OTHER_LOGIN
+    expect(await lapsed.h.service.signInAgain({ sameAccount: true, accountId: b, method: 'browser' }, 1)).toEqual({ ok: true, state: 'signed-in' })
+    expect(findAccount(lapsed.h.doc(), b)).toMatchObject({ ...recorded(P1), operationalState: 'ready' })
   })
 
   it('Sign in again as another ChatGPT account (another person, or the same person in another ChatGPT account) is a separate account: this one keeps its own sign-in', async () => {
