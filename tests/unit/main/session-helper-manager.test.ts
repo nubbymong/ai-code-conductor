@@ -29,7 +29,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
 
 import { createRequire } from 'module'
-import { HELPER_SENTENCES, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
+import { HELPER_SENTENCES, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
 import { HolderConnection, TOOL_STREAM_SENTENCES } from '../../../src/main/session-helper/connection'
@@ -960,6 +960,55 @@ describe('which terminals, and the hold step', () => {
     // 2.1.3-beta.32 (plan D57): the same as its own field, with no reason code beside it.
     expect((await m.status()).helper).toMatchObject({ outlivesApp: false })
     expect((await m.status()).helper.detailCode).toBeUndefined()
+  })
+
+  // 2.1.3-beta.37 lane HELPERPROBE round 2: `hold --detach` prints its job note
+  // BEFORE it waits for the holder (helper/src/main.rs), so inside a job that
+  // forbids leaving it every failed start began with the note, and the app,
+  // which kept only the first line, reported the note as the reason.
+  const JOB_NOTE = "aicc-helper: note: this process's job does not let a process leave it, so the holder runs inside the job and ends when the job does"
+
+  it('a failed start inside a job gives the helper\'s failure as its reason, not the job note printed before it', async () => {
+    helper.holdFails = { code: 1, stderr: `${JOB_NOTE}\naicc-helper: the holder (process 1528) did not write its record in 15 seconds\n` }
+    const m = await started(makeManager())
+    setSessionHelper(m)
+    const logs: string[] = []
+    ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+    const app = 'abcdef0123456789abcdef46'
+    const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+    await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+    expect((p as HelperPty).throughHelper).toBe(false)
+    const said = logs.find((l) => l.includes('because the helper could not hold it'))
+    expect(said).toBe(`[session-helper] ${heldSessionId(app)}: starting it the usual way, because the helper could not hold it: aicc-helper: the holder (process 1528) did not write its record in 15 seconds`)
+    expect(said).not.toContain('job does not let')
+    expect(helper.holders.size).toBe(0)
+  })
+
+  describe('holdFailureReason', () => {
+    it('skips the job note by its text, wherever it stands, and names the line that says why the start failed', () => {
+      const why = 'aicc-helper: the holder (process 1528) did not write its record in 15 seconds'
+      expect(holdFailureReason(`${JOB_NOTE}\n${why}\n`)).toBe(why)
+      expect(holdFailureReason(`${why}\n${JOB_NOTE}\n`)).toBe(why)
+      expect(holdFailureReason(`\r\n  ${JOB_NOTE}\r\n  ${why}  \r\n`)).toBe(why)
+      const exited = 'aicc-helper: the holder (process 77) exited before it was ready (exit code: 1): the pipe could not be bound'
+      expect(holdFailureReason(`${JOB_NOTE}\n${exited}\n`)).toBe(exited)
+    })
+
+    it('a stderr that has no note is read as before: its first line', () => {
+      expect(holdFailureReason('aicc-helper: could not start the holder: access denied\nsecond line\n')).toBe('aicc-helper: could not start the holder: access denied')
+      expect(holdFailureReason('timed out')).toBe('timed out')
+      expect(holdFailureReason('')).toBe('')
+      expect(holdFailureReason('\n  \n')).toBe('')
+    })
+
+    it('when the note is all there is, that line stays the reason (nothing else was said)', () => {
+      expect(holdFailureReason(`${JOB_NOTE}\n`)).toBe(JOB_NOTE)
+    })
+
+    it('matches the note by its fixed words, not by the line being first or by the word note alone', () => {
+      expect(holdFailureReason('aicc-helper: note: something else the helper may say one day\naicc-helper: the holder (process 5) did not write its record in 15 seconds\n'))
+        .toBe('aicc-helper: note: something else the helper may say one day')
+    })
   })
 
   it('a copy that could not be put in place is tried again by a terminal started a minute later', async () => {

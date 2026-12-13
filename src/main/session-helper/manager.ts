@@ -869,6 +869,23 @@ function spawnWithNodePty(file: string, args: SpawnArgs, opts: SpawnOptions): IP
 
 const lastLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop() ?? ''
 const firstLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? ''
+
+/** The helper's note, printed by `hold --detach` BEFORE it waits for the holder
+ *  (helper/src/main.rs): inside a job that does not let a process leave it, the
+ *  holder runs inside the job. Matched by these fixed words, never by where
+ *  the line stands. */
+const JOB_NOTE = /^aicc-helper: note: this process's job does not let a process leave it/
+
+/** Why a failed `hold --detach` failed: the first line of its standard error
+ *  that is not the job note. Inside such a job the note stands first, so the
+ *  first line alone gave the note as the reason of every failed start and hid
+ *  the helper's own ("did not write its record in 15 seconds", "exited before
+ *  it was ready (...)"). When the note is all there is, that line. */
+export function holdFailureReason(stderr: string): string {
+  const lines = stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  return lines.find((l) => !JOB_NOTE.test(l)) ?? lines[0] ?? ''
+}
+
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
 
 /** A session an app update with Save sessions leaves running, and the tab
@@ -2255,7 +2272,7 @@ export class SessionHelperManager implements MachinesSource {
       if (running) return running
       throw new Error('a holder for this terminal runs already, and its record cannot be read')
     }
-    if (r.code !== 0) throw new Error(firstLine(r.stderr) || `the helper exited with ${r.code}`)
+    if (r.code !== 0) throw new Error(holdFailureReason(r.stderr) || `the helper exited with ${r.code}`)
     if (/does not let a process leave/.test(r.stderr) && !this.insideJob) {
       // The holder runs, but inside the app's job: it ends with the app.
       this.insideJob = true

@@ -861,6 +861,8 @@ export class FakeHelper {
   listFails = false
   /** `hold --detach` notes that the holder stays inside the app's job. */
   insideJob = false
+  /** Set: a `hold` that arrives fails with this exit code and standard error, and starts no holder (a start that did not come ready). */
+  holdFails: { code: number; stderr: string } | null = null
   /** Set: a `hold` that arrives waits for it before its holder starts (a slow start). */
   holdGate: Promise<void> | null = null
   /** Set: a `list` that arrives waits for it, then lists the holders as they are then (a slow listing). */
@@ -892,6 +894,7 @@ export class FakeHelper {
     if (cmd === 'hold') {
       const sid = opt('--session')
       if (this.holdGate) await this.holdGate
+      if (this.holdFails) return { code: this.holdFails.code, stdout: '', stderr: this.holdFails.stderr }
       const existing = this.holders.get(sid)
       if (existing && !existing.ended && !existing.gone) return { code: 3, stdout: '', stderr: 'aicc-helper: a holder for this session is already running\n' }
       const h = new FakeHolder(sid, opt('--label'), opt('--store'))

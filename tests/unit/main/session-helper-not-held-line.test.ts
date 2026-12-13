@@ -92,6 +92,13 @@ describe('a tab the session helper could not hold says so in one line', () => {
       .toBe('\r\n[Not held by the session helper. This tab runs the usual way and ends when the app closes.]\r\n')
   })
 
+  it('the helper\'s wait failure, the reason a start inside a job now gives (manager.ts holdFailureReason), reads as the same bare line', () => {
+    const bare = '\r\n[Not held by the session helper. This tab runs the usual way and ends when the app closes.]\r\n'
+    expect(notHeldLine('the helper could not hold it: aicc-helper: the holder (process 1528) did not write its record in 15 seconds')).toBe(bare)
+    // What the first line alone gave before: the job note. Neither names its words on the tab.
+    expect(notHeldLine("the helper could not hold it: aicc-helper: note: this process's job does not let a process leave it, so the holder runs inside the job and ends when the job does")).toBe(bare)
+  })
+
   it('a run of the app\'s own (no notHeldNote) gets no line: its output is the program\'s only', async () => {
     const { p, seen, direct } = terminal(async () => { throw new Error(WHY) }, {})
     await until(() => !p.throughHelper, 'the usual way')
