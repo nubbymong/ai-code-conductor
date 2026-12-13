@@ -1,0 +1,267 @@
+//! The tray icon's state machine and texts (2.1.3-beta.37, lane TRAY37;
+//! `src/tray.rs`). The tray reads only what the helper knows: whether the
+//! app process it was handed runs, the held agent sessions in the store, and
+//! whether every held session has been let go of after one was seen attached
+//! (a holder lets a silent app connection go after `serve::IDLE_TIMEOUT`).
+//! Everything here is pure, so it runs on every OS the Helper job runs on;
+//! the tray process itself is Windows only (`tests/tray_process.rs`).
+
+use aicc_helper::serve::APP_LOOK_EVERY;
+use aicc_helper::store::{self, Lifetime, Record, DEFAULT_AWAY_SECS};
+use aicc_helper::tray::{self, App, Decision, Light, Reading, Request, Shown, Silence, Start};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+fn secs(n: u64) -> Duration {
+    Duration::from_secs(n)
+}
+
+const AGENT_A: &str = "ag0123456789abcdef0123456789abcd";
+const AGENT_B: &str = "agfedcba9876543210fedcba98765432";
+const PLAIN: &str = "pt0123456789abcdef0123456789abcd";
+
+/// A record as a holder writes it; only the fields the tray reads matter.
+fn record(sid: &str, attached: bool, lifetime: Lifetime) -> Record {
+    Record {
+        session: sid.to_string(),
+        label: "Terminal 1".to_string(),
+        pid: std::process::id(),
+        endpoint: String::new(),
+        nonce: "0123456789abcdef0123456789abcdef".to_string(),
+        helper: "0.4.0".to_string(),
+        started: 0,
+        lifetime,
+        attached,
+        child: "running".to_string(),
+        code: None,
+    }
+}
+
+#[test]
+fn the_tooltips_say_what_the_helper_knows_in_the_owners_words() {
+    let cases: [(Shown, &str); 11] = [
+        (Shown::Starting, "AI Code Conductor is starting"),
+        (Shown::Running { sessions: 5 }, "AI Code Conductor: 5 sessions running"),
+        (Shown::Running { sessions: 1 }, "AI Code Conductor: 1 session running"),
+        (Shown::Running { sessions: 0 }, "AI Code Conductor: no sessions running"),
+        (Shown::NotResponding { sessions: 5 }, "AI Code Conductor is not responding. 5 sessions still running"),
+        (Shown::NotResponding { sessions: 0 }, "AI Code Conductor is not responding"),
+        (Shown::Closed { sessions: 5, left: Some(secs(120)) }, "AI Code Conductor closed. 5 sessions end in 2 min"),
+        (Shown::Closed { sessions: 5, left: Some(secs(119)) }, "AI Code Conductor closed. 5 sessions end in 1 min"),
+        (Shown::Closed { sessions: 5, left: Some(secs(59)) }, "AI Code Conductor closed. 5 sessions end in under a minute"),
+        (Shown::Closed { sessions: 1, left: Some(secs(150)) }, "AI Code Conductor closed. 1 session ends in 2 min"),
+        (Shown::Closed { sessions: 3, left: None }, "AI Code Conductor closed. 3 sessions still running"),
+    ];
+    for (shown, want) in cases {
+        let tip = shown.tooltip();
+        assert_eq!(tip, want, "{shown:?}");
+        // The notification area's tip holds 127 UTF-16 units and a NUL.
+        assert!(tip.encode_utf16().count() <= 127, "{tip}");
+    }
+}
+
+#[test]
+fn the_countdown_is_whole_minutes_rounded_down_and_under_one_reads_under_a_minute() {
+    assert_eq!(tray::left_text(secs(0)), "under a minute");
+    assert_eq!(tray::left_text(secs(59)), "under a minute");
+    assert_eq!(tray::left_text(secs(60)), "1 min");
+    assert_eq!(tray::left_text(secs(119)), "1 min");
+    assert_eq!(tray::left_text(secs(120)), "2 min");
+    assert_eq!(tray::left_text(secs(1799)), "29 min");
+    assert_eq!(tray::sessions_text(0), "no sessions");
+    assert_eq!(tray::sessions_text(1), "1 session");
+    assert_eq!(tray::sessions_text(5), "5 sessions");
+}
+
+#[test]
+fn the_menu_has_a_two_line_header_and_items_that_name_the_product() {
+    let closed = Shown::Closed { sessions: 5, left: Some(secs(120)) };
+    assert_eq!(closed.header(), ("AI Code Conductor closed".to_string(), Some("5 sessions held \u{b7} 2 min left".to_string())));
+    let closing = Shown::Closed { sessions: 5, left: Some(secs(30)) };
+    assert_eq!(closing.header().1.as_deref(), Some("5 sessions held \u{b7} under a minute left"));
+    assert_eq!(Shown::Closed { sessions: 2, left: None }.header().1.as_deref(), Some("2 sessions held"));
+    assert_eq!(Shown::Running { sessions: 5 }.header(), ("AI Code Conductor is running".to_string(), Some("5 sessions running".to_string())));
+    assert_eq!(Shown::Running { sessions: 0 }.header().1.as_deref(), Some("No sessions running"));
+    assert_eq!(Shown::NotResponding { sessions: 5 }.header(), ("AI Code Conductor is not responding".to_string(), Some("5 sessions still running".to_string())));
+    assert_eq!(Shown::NotResponding { sessions: 0 }.header().1.as_deref(), Some("No sessions running"));
+    assert_eq!(Shown::Starting.header(), ("AI Code Conductor is starting".to_string(), None));
+    assert_eq!(tray::OPEN_ITEM, "Open AI Code Conductor");
+    assert_eq!(tray::END_ALL_ITEM, "End all sessions");
+    assert_eq!(tray::PRODUCT, "AI Code Conductor");
+    // The confirmation names the operation, on its question and its button.
+    assert_eq!(tray::confirm_texts(5), ("End 5 sessions?".to_string(), "End 5 sessions".to_string()));
+    assert_eq!(tray::confirm_texts(1), ("End 1 session?".to_string(), "End 1 session".to_string()));
+}
+
+#[test]
+fn each_state_has_its_own_light() {
+    assert_eq!(Shown::Starting.light(), Light::Grey);
+    assert_eq!(Shown::Running { sessions: 3 }.light(), Light::Green);
+    assert_eq!(Shown::NotResponding { sessions: 3 }.light(), Light::Amber);
+    assert_eq!(Shown::Closed { sessions: 3, left: None }.light(), Light::Red);
+    assert_eq!(Light::ALL, [Light::Grey, Light::Green, Light::Amber, Light::Red]);
+}
+
+#[test]
+fn the_state_follows_the_app_process_the_held_sessions_and_the_silence() {
+    let five = Reading { sessions: 5, away: Some(secs(DEFAULT_AWAY_SECS)) };
+    assert_eq!(tray::decide(None, five, None), Decision::Show(Shown::Starting), "no first reading yet");
+    assert_eq!(tray::decide(Some(App::Running), five, None), Decision::Show(Shown::Running { sessions: 5 }));
+    let settling = tray::SETTLE - Duration::from_millis(1);
+    assert_eq!(tray::decide(Some(App::Running), five, Some(settling)), Decision::Show(Shown::Running { sessions: 5 }), "a reconnect settles first");
+    assert_eq!(tray::decide(Some(App::Running), five, Some(tray::SETTLE)), Decision::Show(Shown::NotResponding { sessions: 5 }));
+    assert_eq!(tray::decide(Some(App::Running), Reading::default(), None), Decision::Show(Shown::Running { sessions: 0 }), "the app runs: the tray stays");
+    // The app process is gone: red while an agent session is held.
+    let gone = |s: u64| Some(App::Gone { gone_for: secs(s) });
+    assert_eq!(tray::decide(gone(0), five, None), Decision::Show(Shown::Closed { sessions: 5, left: Some(secs(DEFAULT_AWAY_SECS) - APP_LOOK_EVERY) }));
+    assert_eq!(tray::decide(gone(61), five, None), Decision::Show(Shown::Closed { sessions: 5, left: Some(secs(58)) }));
+    assert_eq!(tray::decide(gone(500), five, None), Decision::Show(Shown::Closed { sessions: 5, left: Some(secs(0)) }), "past the clock, still held");
+    assert_eq!(tray::decide(gone(0), Reading { sessions: 3, away: None }, None), Decision::Show(Shown::Closed { sessions: 3, left: None }));
+    // Silence means nothing once the app process is gone.
+    assert_eq!(tray::decide(gone(0), five, Some(secs(600))), tray::decide(gone(0), five, None));
+    // Gone with no agent session held: the tray ends itself.
+    assert_eq!(tray::decide(gone(0), Reading::default(), None), Decision::End);
+    assert_eq!(tray::decide(gone(0), Reading { sessions: 0, away: Some(secs(120)) }, None), Decision::End);
+}
+
+#[test]
+fn the_countdown_never_promises_more_than_the_holders_keep() {
+    // A holder whose app process is gone ends its away time after the last
+    // look that found the process running, which is at most APP_LOOK_EVERY
+    // before the process went (serve.rs counted_away). The tray sees the
+    // process go at once (it waits on its handle).
+    for away in [DEFAULT_AWAY_SECS, 180, 1800] {
+        for gone_for in 0..=away + 5 {
+            let left = tray::left_after(secs(away), secs(gone_for));
+            assert!(left + secs(gone_for) <= secs(away) - APP_LOOK_EVERY || left.is_zero(), "away {away}, gone {gone_for}: {left:?}");
+        }
+    }
+    assert_eq!(tray::left_after(secs(DEFAULT_AWAY_SECS), secs(0)), secs(119));
+    assert_eq!(tray::left_after(secs(181), secs(0)), secs(180));
+    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(181), secs(0))) }.tooltip(), "AI Code Conductor closed. 5 sessions end in 3 min");
+}
+
+#[test]
+fn a_reading_counts_held_agent_sessions_only_and_takes_the_shortest_clock() {
+    let records = [
+        record(AGENT_A, true, Lifetime::Away(DEFAULT_AWAY_SECS)),
+        record(AGENT_B, false, Lifetime::Away(300)),
+        record(PLAIN, true, Lifetime::Away(60)),
+        record("list-live-01", true, Lifetime::Away(10)),
+    ];
+    assert_eq!(Reading::of(&records), Reading { sessions: 2, away: Some(secs(DEFAULT_AWAY_SECS)) });
+    assert_eq!(Reading::of(&[record(AGENT_A, false, Lifetime::UntilEnded)]), Reading { sessions: 1, away: None });
+    assert_eq!(Reading::of(&[record(AGENT_A, false, Lifetime::UntilEnded), record(AGENT_B, false, Lifetime::Away(200))]), Reading { sessions: 2, away: Some(secs(200)) });
+    assert_eq!(Reading::of(&[]), Reading::default());
+    assert_eq!(Reading::default(), Reading { sessions: 0, away: None });
+    assert!(store::is_agent(AGENT_A) && store::is_agent(AGENT_B));
+    for not in [PLAIN, "AG0123456789ABCDEF0123456789ABCD", "ag0123456789abcdef0123456789abc", "ag0123456789abcdef0123456789abcde", "ag0123456789abcdef0123456789abcg", "list-live-01", ""] {
+        assert!(!store::is_agent(not), "{not}");
+    }
+}
+
+#[test]
+fn silence_is_every_held_session_let_go_of_after_one_was_seen_attached() {
+    let t = Instant::now();
+    let mut s = Silence::new();
+    assert_eq!(s.look(&[("a", false)], t), None, "never seen attached: no evidence");
+    assert_eq!(s.look(&[("a", true), ("b", false)], t + secs(1)), None, "one is attached");
+    assert_eq!(s.look(&[("a", false), ("b", false)], t + secs(2)), Some(secs(0)));
+    assert_eq!(s.look(&[("a", false), ("b", false)], t + secs(12)), Some(secs(10)));
+    assert_eq!(s.look(&[("a", true), ("b", false)], t + secs(13)), None, "the app answered again");
+    assert_eq!(s.look(&[("a", false)], t + secs(14)), Some(secs(0)), "a new silence starts again");
+    assert_eq!(s.look(&[], t + secs(15)), None, "nothing held: no evidence");
+    // A session that was seen attached has ended; the one left never was.
+    let mut ended = Silence::default();
+    assert_eq!(ended.look(&[("a", true), ("c", false)], t), None);
+    assert_eq!(ended.look(&[("c", false)], t + secs(1)), None);
+    // A new app process: what the old one attached says nothing about it.
+    let mut handed = Silence::new();
+    assert_eq!(handed.look(&[("a", true)], t), None);
+    handed.reset();
+    assert_eq!(handed.look(&[("a", false)], t + secs(1)), None);
+}
+
+#[test]
+fn the_tray_looks_again_only_when_a_fact_can_change_without_an_event() {
+    assert_eq!(tray::CLOSED_LOOK, secs(5), "at most every 5 s while red");
+    assert_eq!(tray::next_look(&Shown::Closed { sessions: 2, left: Some(secs(60)) }, None), Some(tray::CLOSED_LOOK));
+    assert_eq!(tray::next_look(&Shown::Running { sessions: 2 }, Some(secs(5))), Some(tray::SETTLE - secs(5)));
+    assert_eq!(tray::next_look(&Shown::Running { sessions: 2 }, None), None);
+    assert_eq!(tray::next_look(&Shown::NotResponding { sessions: 2 }, Some(secs(30))), None);
+    assert_eq!(tray::next_look(&Shown::Starting, None), None);
+}
+
+#[test]
+fn the_command_line_takes_a_store_the_app_pid_and_the_app_to_open_or_end() {
+    let store = std::env::temp_dir().join("aicc-tray-store");
+    let open = std::env::temp_dir().join("AI Code Conductor.exe");
+    let s = store.to_string_lossy().into_owned();
+    let o = open.to_string_lossy().into_owned();
+    let args = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+    assert_eq!(
+        tray::parse(&args(&["--store", s.as_str(), "--app-pid", "1234", "--open", o.as_str()])),
+        Ok(Request::Start(Start { store: store.clone(), app_pid: 1234, open: Some(open.clone()) }))
+    );
+    assert_eq!(tray::parse(&args(&["--app-pid", "7", "--store", s.as_str()])), Ok(Request::Start(Start { store: store.clone(), app_pid: 7, open: None })));
+    assert_eq!(tray::parse(&args(&["--store", s.as_str(), "--end"])), Ok(Request::End { store: store.clone() }));
+    let bat = std::env::temp_dir().join("start.bat").to_string_lossy().into_owned();
+    for bad in [
+        args(&[]),
+        args(&["--store", s.as_str()]),
+        args(&["--store", "relative", "--app-pid", "1"]),
+        args(&["--store", s.as_str(), "--app-pid", "0"]),
+        args(&["--store", s.as_str(), "--app-pid", "x"]),
+        args(&["--store", s.as_str(), "--app-pid", "4294967296"]),
+        args(&["--store", s.as_str(), "--app-pid", "1", "--open", "AI Code Conductor.exe"]),
+        args(&["--store", s.as_str(), "--app-pid", "1", "--open", bat.as_str()]),
+        args(&["--store", s.as_str(), "--end", "--app-pid", "1"]),
+        args(&["--store", s.as_str(), "--app-pid", "1", "--app-pid", "2"]),
+        args(&["--store", s.as_str(), "--app-pid", "1", "--other"]),
+    ] {
+        assert!(tray::parse(&bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn one_tray_per_store_named_from_its_path_in_any_case() {
+    let store = std::env::temp_dir().join("AICC-Tray-Store");
+    let lower = PathBuf::from(store.to_string_lossy().to_lowercase());
+    let trailing = PathBuf::from(format!("{}{}", store.display(), std::path::MAIN_SEPARATOR));
+    let other = std::env::temp_dir().join("aicc-tray-store-dev");
+    assert_eq!(tray::store_key(&store), tray::store_key(&lower));
+    assert_eq!(tray::store_key(&store), tray::store_key(&trailing));
+    assert_ne!(tray::store_key(&store), tray::store_key(&other));
+    let title = tray::window_title(&store);
+    let hex = title.strip_prefix("aicc-helper tray ").expect("the window's title");
+    assert!(hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()), "{title}");
+    assert_eq!(tray::mutex_name(&store), format!("Local\\aicc-helper-tray-{hex}"));
+}
+
+#[test]
+fn each_light_is_one_embedded_icon_of_seven_png_frames() {
+    let mut seen: Vec<&[u8]> = Vec::new();
+    for light in Light::ALL {
+        let ico = light.icon();
+        let frames = tray::ico_frames(ico).unwrap_or_else(|e| panic!("{light:?}: {e}"));
+        let sizes: Vec<u32> = frames.iter().map(|f| f.size).collect();
+        assert_eq!(sizes, tray::SIZES.to_vec(), "{light:?}");
+        for f in &frames {
+            assert!(f.png.starts_with(b"\x89PNG\r\n\x1a\n"), "{light:?} {}: not a PNG", f.size);
+            assert_eq!(tray::png_size(f.png), Some((f.size, f.size)), "{light:?} {}", f.size);
+        }
+        assert!(!seen.contains(&ico), "{light:?} is another light's icon");
+        seen.push(ico);
+    }
+    let frames = tray::ico_frames(Light::Green.icon()).unwrap();
+    for (want, got) in [(0, 16), (16, 16), (18, 20), (24, 24), (30, 32), (48, 48), (64, 64), (100, 64)] {
+        assert_eq!(tray::pick(&frames, want).map(|f| f.size), Some(got), "a frame for {want} px");
+    }
+    assert!(tray::pick(&[], 16).is_none());
+    assert!(tray::ico_frames(b"not an icon").is_err());
+    // A header that names more frames than the file holds.
+    let mut short = vec![0u8, 0, 1, 0, 9, 0];
+    short.extend_from_slice(&[0u8; 16]);
+    assert!(tray::ico_frames(&short).is_err());
+    assert_eq!(tray::png_size(b"\x89PNG\r\n\x1a\n"), None);
+}
