@@ -697,3 +697,28 @@ describe('row 8 reads the field: Tokenomics\' feed', () => {
     exitOf(run)
   })
 })
+
+const { setLiveUsageTranscriptProfile, accountUsageNow, lastKnownUsage } = await import('../../../src/main/usage/account-usage')
+describe('the usage stamp, a different fact: the profile a reading was filed under', () => {
+  afterEach(() => { setLiveUsageTranscriptProfile(null); _resetLiveUsageForTest() })
+
+  it('after Switch account the tab\'s account is P2, while its last reading stays stamped P1: P2 does not show it, P1 keeps it', async () => {
+    h.profiles = [{ id: P1, accountEmail: E1 }, { id: P2, accountEmail: E2 }] as never
+    setLiveUsageTranscriptProfile((p) => (p.includes(P1) ? P1 : p.includes(P2) ? P2 : undefined))
+    const id = fresh('stamp')
+    const first = claudeOn(id, P1)
+    recordLiveUsageForSession(id, [{ key: 'five_hour', label: '5h', group: 'session', percent: 41, resetsAt: '2099-01-01T00:00:00Z' }], false, path.join(h.root, 'profiles', P1, 't.jsonl'), Date.now())
+    expect(await accountUsageNow(P1), 'the session\'s own reading, live').toMatchObject({ status: 'ok', inSession: true, sessionReading: true, buckets: [{ percent: 41 }] })
+    killPty(id, { reason: 'restart' })
+    const second = claudeOn(id, P2)
+    expect(dir.accountOf(id)).toEqual({ provider: W.DEFAULT, id: P2 })
+    // The tab is open on P2 and its reading is still stamped P1, so P2's card is not drawn from it (the table's profiles
+    // hold no sign-in, so the card says so; with one, it waits for the session's first reading on P2).
+    const shown = await accountUsageNow(P2)
+    expect(shown.buckets, 'P1\'s reading is not P2\'s').toEqual([])
+    expect(shown.sessionReading).not.toBe(true)
+    exitOf(first)
+    exitOf(second)
+    expect(lastKnownUsage().find((u) => u.profileId === P1)?.buckets, 'P1 keeps that reading as its last').toMatchObject([{ percent: 41 }])
+  })
+})
