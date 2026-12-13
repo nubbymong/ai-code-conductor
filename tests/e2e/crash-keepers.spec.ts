@@ -246,10 +246,28 @@ const tookOver = (dataDir: string, tab: string) => sessionLines(dataDir).some((l
 
 let current: { ctx?: IsolatedApp; next?: { app: ElectronApplication; page: Page }; holders: number[] } = { holders: [] }
 
+/**
+ * A start still running, ended as closeIsolatedApp ends one: a close raced
+ * against 5 s, then its process group (Playwright starts it as a group of its
+ * own on macOS and Linux), then the process. The next start of the macOS and
+ * Linux test presses Resume, so it runs the stand-in CLIs when the test ends;
+ * killed by its main process alone, it left Playwright's worker teardown
+ * waiting past its 30 s on Linux.
+ */
+async function endStart(app: ElectronApplication | undefined): Promise<void> {
+  const pid = pidOf(app)
+  if (!app || !pid) return
+  await Promise.race([app.close().catch(() => undefined), sleep(5_000)])
+  try { process.kill(-pid, 'SIGKILL') } catch { /* gone, or no group */ }
+  kill(pid)
+}
+
 async function cleanUp(): Promise<void> {
   const { ctx, next, holders } = current
   current = { holders: [] }
-  kill(pidOf(next?.app))
+  // On Windows its tree goes at once (taskkill /T /F); off Windows, as a start is closed.
+  if (IS_WIN) kill(pidOf(next?.app))
+  else await endStart(next?.app)
   const dataDir = ctx?.dataDir
   for (const pid of [...holders, ...(dataDir ? storeRecords(dataDir).map((s) => Number(s.pid)).filter((p) => p > 0) : [])]) kill(pid)
   await closeIsolatedApp(ctx)

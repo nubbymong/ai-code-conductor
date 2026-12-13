@@ -265,6 +265,21 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(read(CRASH_SPEC)).toContain("'SIGKILL'")
   })
 
+  // Fix round 1: the next start presses Resume, so it runs the stand-in CLIs
+  // when the test ends. Off Windows it is ended as closeIsolatedApp ends a
+  // start (a close raced against 5 s, then its process group), never by its
+  // main process alone, which left Playwright's worker teardown waiting past
+  // its 30 s on Linux (run 49159210874).
+  it('ends the next start off Windows as closeIsolatedApp ends a start, not by its main process alone', () => {
+    const spec = read(CRASH_SPEC)
+    const cleanUp = spec.slice(spec.indexOf('async function cleanUp('), spec.indexOf('async function firstRun('))
+    expect(cleanUp).toContain('if (IS_WIN) kill(pidOf(next?.app))\n  else await endStart(next?.app)')
+    const end = spec.slice(spec.indexOf('async function endStart('), spec.indexOf('async function cleanUp('))
+    expect(end).toMatch(/Promise\.race\(\[app\.close\(\)[^\n]*sleep\(5_000\)\]\)/)
+    expect(end).toContain("process.kill(-pid, 'SIGKILL')")
+    expect(end.indexOf('Promise.race')).toBeLessThan(end.indexOf('process.kill(-pid'))
+  })
+
   it('fails the job when its report shows a retried, flaky or failed test, and uploads it with the readings', () => {
     const run = step(RUN)
     const check = step(CHECK)

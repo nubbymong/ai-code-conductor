@@ -151,7 +151,10 @@ said on screen after Resume; the sweep's line for each record-less session;
 the ADR renumbered and the changelog entry moved here; the remote and
 off-Windows guards; the e2e on both route states with each tab's account;
 the saved order kept; a write an update overtook asked again; the take-over's
-log line by its mark.
+log line by its mark. Its first CI run failed on Linux after both crash
+resume tests passed: Playwright's worker teardown ran past 30 s, because the
+next start, which now presses Resume, was killed by its main process alone.
+Off Windows it is now closed as closeIsolatedApp closes a start.
 
 **Open points.**
 - Default taken, for the owner to confirm: after a crash the restore notice's
