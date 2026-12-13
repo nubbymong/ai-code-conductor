@@ -813,8 +813,8 @@ fn cmd_list(args: &[String]) -> ExitCode {
 mod tests {
     use super::{holder_wait_failure, RecordSeen, WaitFacts};
 
-    /// The wait of run 49079356442: the holder's process 1528, a wait of
-    /// 15 s whose checks were 27 ms apart at most.
+    /// Shaped like the wait of run 49079356442 (the holder's process 1528).
+    /// The times are made up: that run recorded none.
     fn facts(record: RecordSeen) -> WaitFacts {
         WaitFacts { pid: 1528, waited_ms: 15003, longest_gap_ms: 27, record, wait_error: None }
     }
