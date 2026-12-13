@@ -888,7 +888,9 @@ export function sudoLaunchOf(helper: Pick<RemoteHelperCommands, 'helperPath' | '
  */
 export function remoteHelperPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOptions, cols: number, rows: number): IPty | null {
   const pty = startThroughHelper(win, sessionId, options, cols, rows)
-  // S2.8: the tab's launch went through the helper (session-directory.ts LaunchFacts; the old SSH path says its own).
+  // S2.8: this door answered (session-directory.ts LaunchFacts): the helper took the tab, or a note stands for a start
+  // that started nothing, a NOT-YET shape whose folder or user the old path refuses (usualPathNotStarted) too. Only a
+  // null answer goes on to the old SSH path, which says its own route ('ssh', pty-manager.ts: the one place).
   if (pty) sayLaunch(sessionId, { route: 'remote-helper' })
   return pty
 }
