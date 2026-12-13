@@ -32,41 +32,62 @@ fixes nothing: it makes the next sighting say which it is.
 
 ### What the next sighting records
 
-- launchIsolatedApp (tests/e2e/helpers/electron-app.ts:293) sends each of its three Escape
-  presses through pressOrRead (tests/e2e/helpers/launch-stall.ts:159), raced against 10 s. A
+- launchIsolatedApp (tests/e2e/helpers/electron-app.ts:298) sends each of its three Escape
+  presses through pressOrRead (tests/e2e/helpers/launch-stall.ts:202), raced against 10 s. A
   press that answers, or fails, is as before, so every spec that launches the app runs as
   today. One that does not answer:
   - records the probe step `escape unanswered` (then the helper's own `escape unanswered threw`);
-  - takes four readings side by side, each raced against 5 s: does main answer (an evaluate in
-    the main process), does the renderer answer (an evaluate in the page), the app's processes
+  - takes four readings side by side, each raced against 5 s: does main answer, and what state
+    are its windows in (an evaluate in the main process: each window's visible, minimized and
+    focused), does the renderer answer, and what state is the page in (an evaluate in the page:
+    document.visibilityState and document.hasFocus()), the app's processes
     (main and every process under it: its kind by Electron's --type, its id and parent's, and
     its state: on Windows its threads by state, `suspended` when every thread is, and
     `responding` or `not responding` for one with a window; ps's STAT on Linux and macOS), and
     the last 200 lines (32 KB at most) of the app's own log, <data dir>/debug/app.log;
   - writes them to launch-stall-<data dir name>.json in the test's own output folder
-    (test-results/<test>/), bounded too;
+    (test-results/<test>/), with fs.promises, bounded too;
   - throws LaunchStallError, whose one line reads, for example: `launch step "escape unanswered" (Escape 2 of
-    3: no answer in 10000 ms): main answered in 4 ms; renderer no answer in 5000 ms; 6
-    processes: main responding, renderer, gpu-process, utility network.mojom.NetworkService,
-    ...; app log 200 lines read; readings in <file>`.
-  The test then fails about 15 to 20 s after the press, with that line, in place of running out
-  its whole limit.
+    3: no answer in 10000 ms): main answered in 4 ms (1 window: visible, not focused); renderer
+    answered in 3 ms (page visible, not focused); 6 processes: main responding, renderer,
+    gpu-process, utility network.mojom.NetworkService, ...; app log 200 lines read; readings in <file>`.
+  The error is built within about 20 s of the press (10 s for the press, up to 5 s for the
+  readings, up to 5 s to keep them). The test then fails once the start has been read and closed:
+  in the direct and RC1 rows their probe first reads the start's processes and log (up to 40 s),
+  then the close takes a few seconds, so by the limits in the code it ends within about 70 s of
+  the press (not measured on a real stall), elsewhere sooner; in place of running out its whole
+  limit (8 minutes for a direct row).
+  Everything thrown by a reading, or by the keep, goes through the same scrub as the log lines
+  before it is cut and kept (it can carry a path or a command line).
 - The direct rows carry the RC1 row's start probe, one function now (launchWatch in the spec):
   each step's time, what main printed on stdout and stderr after electron.launch returned, and
   the start's processes and app log at 45 s and 80 s while it is not ready, when it fails, and
   in the afterAll when it never returned. Each phase's record is
   `readings["not held"].start` and `readings["held"].start` in app-machine-direct-readings.json,
   as the RC1 row's is `readings.start` in app-machine-rc1-readings.json. Both rows' afterAll now
-  also ends the processes of the data dir an unfinished start had made.
-- The three Remote helper e2e jobs (Linux, macOS, Windows) upload test-results in their
-  remote-helper-e2e-<leg> artifact, without its error-context.md files (below).
+  also ends the processes of the data dir an unfinished start had made. That record goes into
+  the public artifact, so every string in it is scrubbed when the file is written (a toJSON on
+  the record that calls scrubValue in tests/e2e/helpers/launch-evidence.ts, with a scrub made as
+  soon as the start's first step names its data dir: a failed start's dir is removed before the
+  afterAll). A scrub that throws writes `{ "scrubFailed": true }` in its place, never raw text.
+- The three Remote helper e2e jobs (Linux, macOS, Windows) upload the launch-stall-*.json files
+  of test-results, by name and nothing else of that folder, in their remote-helper-e2e-<leg>
+  artifact (below). On a run where no start stalls there are none, and the upload says so.
 
 ### How to read it
 
 - The failing test's error line names the step. `main answered` with `renderer no answer`: the
   page's process does not answer (its state is in the process list, and the log's last lines say
   what main did last). `main no answer` too: the main process does not answer either. Both
-  answered: the press was lost between Playwright and the page, not in the app.
+  answered: an input-acknowledgement stall. The key event was not acknowledged, and these
+  readings do not say where in the input path it stopped: Playwright's connection, the browser
+  process's input routing, the window's state, or a page whose input is held while evaluate
+  still runs. Main's answer comes through its Node inspector, which can answer while main's own
+  JavaScript is busy, so `main answered` does not show its message loop is free. What the two
+  states add: a window `hidden`, `minimized` or `not focused`, or a page whose visibility is not
+  `visible`, is a candidate for where the event was held; `1 window: visible, focused` with
+  `page visible, focused` rules that one out and leaves the rest open. They are readings, not a
+  cause.
 - The file: test-results/<test folder>/launch-stall-ccc-e2e-<id>.json in the leg's artifact.
   Each reading has its outcome (`answered`, `threw` with its message, `no answer`) and its time.
   A `no answer` is itself a reading: its 5 s ran out (the Windows process list takes about 2 s
@@ -78,13 +99,18 @@ fixes nothing: it makes the next sighting say which it is.
 
 ### Tests
 
-- tests/unit/e2e-launch-stall.test.ts (17 cases, stand-in calls and vitest's clock, no file
+- tests/unit/e2e-launch-stall.test.ts (27 cases, stand-in calls and vitest's clock, no file
   written, no process started): red first at its own commit, 14 of 17 against a stub that kept
   today's behaviour (the never-answering press recorded no step and hung; the three cases of a
-  press that answers passed); green, 17 of 17, with the helper.
-- tests/unit/scripts/remote-helper-e2e-job.test.ts: the three upload paths, one Playwright run
-  per job into the default folder before the upload, and where the readings are written. A
-  mutant without the Windows exclusion fails 2 cases.
+  press that answers passed); green, 17 of 17, with the helper. After an independent review, 10
+  more cases, red first again (19 red across three files before any change): the window and
+  page words, the scrub on thrown readings (a mutant that cuts before it scrubs fails exactly
+  its case), the keep with no synchronous call, and the spec's launchWatch writing through
+  scrubValue. tests/unit/e2e-launch-evidence.test.ts (33) gains the scrubText and scrubValue
+  cases.
+- tests/unit/scripts/remote-helper-e2e-job.test.ts: the three upload paths (no test-results
+  line but the launch-stall files, no exclusion), one Playwright run per job into the default
+  folder before the upload, and where the readings are written.
 - Every file under tests/e2e (48 with the two unit files) typechecks with a strict config: clean
   at the base and after each step (CI does not typecheck tests).
 
@@ -92,18 +118,25 @@ fixes nothing: it makes the next sighting say which it is.
 
 None of the listed paths is touched: no IPC or preload, no Conductor MCP server, no PTY argv, no
 credential code, no updater, no webPreferences, no dependency; no SSH statusline file. The change
-is test code and one CI upload. The upload is public: the readings' command lines and log lines
-go through the Snap e2e's scrub (tests/e2e/helpers/launch-evidence.ts), the error line holds no
-log text, and error-context.md stays out because Playwright's page snapshot keeps each input's
-value, a password field's too, and the saved password case types the run's throwaway password
-into the Add panel.
+is test code and one CI upload. The upload is public: the readings' command lines, log lines and
+thrown messages, and the direct rows' start records, go through the Snap e2e's scrub
+(tests/e2e/helpers/launch-evidence.ts), the error line holds no log text, and only the
+launch-stall-*.json files of test-results are uploaded. Not the rest of the folder:
+Playwright's page snapshot (error-context.md) keeps each input's value, a password field's too,
+and the saved password case types the run's throwaway password into the Add panel; a trace or a
+screenshot, if the config ever turned one on, would hold the same. An upload that names the
+files it wants is safe whatever Playwright writes; one that leaves a file out is safe only until
+the next setting nobody thought of.
 
 ### Open points
 
 - The cause stays unproven until a sighting with these readings.
 - A stall before the shell drew is not raced here; its steps and snapshots say where it was.
-- The error context is left out of the upload, not redacted. Redacting the run's throwaway
-  password from it (one file per job; on Windows from the host set-up's account list) would let
-  it go up too.
+- Only the stall readings are uploaded from test-results: the error context and anything else
+  Playwright writes there stay out, not redacted. Uploading more would need the run's
+  throwaway password redacted first (one file per job; on Windows from the host set-up's
+  account list) and a look at what else the config writes.
+- A green run has no launch-stall file, so it does not show that one uploads; the path is the
+  same folder, relative to the same workspace, as the programs that do upload.
 - On Windows the `responding` reading asks the window (up to 5 s for one not yet marked hung);
   the 5 s bound holds, but then the whole process list reads as no answer.
