@@ -114,11 +114,21 @@ async function start(tag: string): Promise<void> {
   note(`${tag}-started`, true)
 }
 
+/** The app's whole process tree, as closeIsolatedApp ends it: on Windows a root-only kill leaves its shells, conhost and ssh running, holding the worker's pipes, and the worker's teardown times out. */
+function killTree(pid: number | undefined): void {
+  if (!pid) return
+  if (IS_WIN) { spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 }); return }
+  try { process.kill(-pid, 'SIGKILL') } catch { /* no group, or gone */ }
+}
+
 async function stop(): Promise<void> {
   if (!app) return
   const a = app
   app = null
+  let pid: number | undefined
+  try { pid = a.process().pid } catch { /* gone */ }
   try { await Promise.race([a.close(), sleep(5000)]) } catch { /* closing */ }
+  killTree(pid)
   try { a.process().kill() } catch { /* gone */ }
 }
 
