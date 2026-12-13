@@ -10,8 +10,15 @@ own 15 s DETACH_WAIT. The occurrence itself is recorded in
 cause is NOT proven (and the log cannot say whether the holder or the process waiting for
 it was held). Round 1 changed nothing. Round 2 changed how a failed start is reported
 (see "Round 2" below): the app gives the helper's real reason, and `hold --detach` names
-the state it found, how long its wait lasted and the longest gap between two checks. No
-wait is longer.
+the state it found, how long its wait lasted and the longest gap between two checks.
+Round 3 names the last gap in the helper's line too, and stops giving the job note as the
+reason; it is also the first round that changes what the app DOES: when the app's own
+20 s wait ends `hold --detach`, the app now also ends the holder that start left (the
+local start only). Round 4 narrows that end to a holder the timed-out start could have
+started (never the next start's after a Restart, nor the one the clean-up before it
+found), and takes the app's own wait from Node's mark of its timeout, so a helper that
+could not be run is no longer reported as that wait and ends nothing. Still no wait is
+longer.
 
 ### The green 10 s: by design, not a slow holder start
 
