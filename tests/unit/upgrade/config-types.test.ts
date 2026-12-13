@@ -21,10 +21,13 @@ import { routeSshTab, type PersistentStanding, type RouteInput } from '../../../
 import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { ASKPASS_TEXT } from '../../../src/main/remote-helper/askpass'
 import { accountBinding } from '../../../src/main/remote-helper/host-accounts'
+import { tabAccountId } from '../../../src/main/remote-helper'
 import { savedSshOf } from '../../../src/main/update-handover'
 import { REMOTE_NOT_YET, REMOTE_ROUTE_REASONS, REMOTE_ROUTE_STATES, type RemoteRouteReason } from '../../../src/shared/remote-machines'
 import type { HostMachineAccounts } from '../../../src/shared/host-accounts'
-import { SAVED, SEED_SSH, type SavedName } from '../../fixtures/upgrade/shapes'
+import { ACCOUNT_ACTION_WORDS, ACCOUNT_STATE_WORDS } from '../../../src/shared/account-state-words'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { SAVED, SEED_SSH, seedFolder, type SavedName } from '../../fixtures/upgrade/shapes'
 import { SHA } from './harness'
 
 const LINUX: RemoteMachineRecord = {
@@ -169,5 +172,37 @@ describe('the accounts, as before the page: it signs nothing in', () => {
   it('tied to an account not signed in there: nothing starts, and the tab says why', () => {
     const b = accountBinding(accounts('not-signed-in'), 'prof-a', LINUX, 'Box', profiles)
     expect(b).toMatchObject({ refused: { state: 'not-signed-in', profileId: 'prof-a' } })
+  })
+
+  it('tied to no account: no account reaches the start, so it runs on the machine\'s own sign-in (each seed config, by its fields)', () => {
+    const claude = {} as Parameters<typeof tabAccountId>[0]
+    for (const name of ['stable-2.1.2', 'beta-latest'] as const) {
+      const configs = JSON.parse(seedFolder(name)['configs.json']!) as Array<{ id: string; sessionType?: string; profileId?: string }>
+      const ssh = configs.filter((c) => c.sessionType === 'ssh')
+      // The seeds hold both: one config tied to an account, and the rest tied to none.
+      expect(ssh.filter((c) => c.profileId).map((c) => c.id), name).toEqual(['cfg-l1-key'])
+      for (const c of ssh) expect(tabAccountId(claude, c), `${name} ${c.id}`).toBe(c.profileId ?? undefined)
+    }
+    expect(tabAccountId(claude, {})).toBeUndefined()
+  })
+
+  it('the refusal\'s state and action on the tab, from the closed map: Not signed in, with Sign in', () => {
+    const b = accountBinding(accounts('not-signed-in'), 'prof-a', LINUX, 'Box', profiles)
+    if (!('refused' in b) || 'stopped' in b.refused) throw new Error('not refused')
+    const words = ACCOUNT_STATE_WORDS[b.refused.state]
+    expect(words.label).toBe('Not signed in')
+    expect(words.action.dialog).toBe('sign-in')
+    expect(ACCOUNT_ACTION_WORDS[words.action.dialog!]).toBe('Sign in')
+    expect(b.refused.text).toContain('started nothing')
+  })
+
+  it('the Feature Guide\'s known issue says the same: such a config starts nothing after the update, with Sign in; one tied to no account runs on the machine\'s own sign-in', () => {
+    const issues = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n').split('\n').filter((l) => l.startsWith('The update\'s Machines page (from 2.1.3-beta.38): Install adds the machine'))
+    expect(issues).toHaveLength(1)
+    const [issue] = issues
+    expect(issue).toContain('starts nothing after the update')
+    expect(issue).toContain(ACCOUNT_ACTION_WORDS['sign-in'])
+    expect(issue).toContain('machine\'s own sign-in')
+    expect(issue).not.toMatch(/as it did before the update/)
   })
 })
