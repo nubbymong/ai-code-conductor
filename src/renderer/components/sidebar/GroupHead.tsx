@@ -108,6 +108,11 @@ interface GroupHeadProps {
   onMove?: (step: -1 | 1) => void
 }
 
+/** 2.1.3-beta.37 lane DR37: what a group's header is given to be dragged,
+ *  or moved by the keys (Saved's GroupHeader and Running's SessionGroupHeader
+ *  pass it on as it is). */
+export type GroupDrag = Required<Pick<GroupHeadProps, 'onDragStart' | 'onDragEnd' | 'onMove'>> & { draggable: boolean }
+
 /** Alt+Up / Alt+Down, and nothing else: the step it asks for, or null. */
 function moveStep(e: React.KeyboardEvent): -1 | 1 | null {
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null

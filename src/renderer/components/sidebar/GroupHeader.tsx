@@ -1,6 +1,6 @@
 import React from 'react'
 import { ConfigGroup } from '../../stores/configStore'
-import GroupHead, { GroupRenameInput } from './GroupHead'
+import GroupHead, { GroupRenameInput, type GroupDrag } from './GroupHead'
 
 interface GroupHeaderProps {
   group: ConfigGroup
@@ -18,14 +18,6 @@ interface GroupHeaderProps {
   /** 2.1.3-beta.37 lane DR37: drag the group by its header, or Alt+Up/Down
    *  on it, to a new place among the groups of its list (GroupHead). */
   drag?: GroupDrag
-}
-
-/** What a group's header needs to be dragged, or moved by the keys. */
-export interface GroupDrag {
-  draggable: boolean
-  onDragStart: (e: React.DragEvent) => void
-  onDragEnd: () => void
-  onMove: (step: -1 | 1) => void
 }
 
 /** A group's header in Saved: the one header (GroupHead), and its actions

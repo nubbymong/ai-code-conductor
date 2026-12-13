@@ -1,7 +1,6 @@
 import React from 'react'
 import { GroupFlagMarks, type GroupFlags } from './Badges'
-import GroupHead, { GroupRenameInput } from './GroupHead'
-import type { GroupDrag } from './GroupHeader'
+import GroupHead, { GroupRenameInput, type GroupDrag } from './GroupHead'
 
 interface SessionGroupHeaderProps {
   /** Heading text: the group's name, or "Ungrouped" for the loose tail (#363). */
