@@ -693,6 +693,12 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
   const [busy, setBusy] = useState(false)
   const [hasKey, setHasKey] = useState(false)
   const keyRef = useRef<HTMLInputElement>(null)
+  // Where the account is signed in now, main signs in again in a new folder
+  // and a sign-in that is another account becomes a new account. Where it is
+  // not (signed out, expired, not yet checked), main signs in again in its
+  // own folder and holds a sign-in that is another account for the user to
+  // confirm in Accounts. The hint says which, by the account's state alone.
+  const signedInNow = account.lastKnownAuthState === 'signed-in'
 
   // Every run carries the user's answer: it runs only once they have chosen
   // "The same account as before" (main refuses a sign in again without it).
@@ -773,7 +779,9 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
                 <div className="space-y-2 pb-1" role="radiogroup" aria-labelledby="sign-in-again-which-title" data-testid="sign-in-again-which">
                   <div id="sign-in-again-which-title" className="text-[12.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>Which account are you signing in to?</div>
                   {([
-                    ['same', 'The same account as before', 'A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account.'],
+                    ['same', 'The same account as before', signedInNow
+                      ? 'A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account.'
+                      : 'A different kind of sign-in, or another account, waits for you to confirm it in Accounts.'],
                     ['different', 'A different account (add it as a new account)', 'This account stays as it is.'],
                   ] as const).map(([value, label, hint], i) => (
                     <label key={value} className="flex items-start gap-2 text-[12.5px] cursor-pointer" style={{ color: 'var(--text-primary)' }}>

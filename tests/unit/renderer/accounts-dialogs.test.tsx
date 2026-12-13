@@ -520,7 +520,8 @@ describe('Sign in again', () => {
     expect(q('sign-in-again-who')?.textContent).toContain('Personal')
     expect(q('sign-in-again-who')?.textContent).toContain('alex@home.example')
     expect(q('sign-in-again-same-label')?.textContent).toBe('The same account as before')
-    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account.')
+    // acc-key is signed out: it signs in again in its own folder, where another account is held, not made new.
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in, or another account, waits for you to confirm it in Accounts.')
     expect(q('sign-in-again-different-label')?.textContent).toBe('A different account (add it as a new account)')
     expect(q('sign-in-again-different-hint')?.textContent).toBe('This account stays as it is.')
     const dialog = q('sign-in-again-dialog')!
@@ -530,8 +531,22 @@ describe('Sign in again', () => {
     expect(dialog.textContent).not.toContain('Not ticked')
     // The answers do not change with the choice.
     await click('sign-in-again-same')
-    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account.')
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in, or another account, waits for you to confirm it in Accounts.')
     expect(q('sign-in-again-different-hint')?.textContent).toBe('This account stays as it is.')
+  })
+
+  it('the hint under "The same account as before" follows the account\'s sign-in: another account becomes a new account only where it is signed in now', async () => {
+    render(snapshot({ accounts: [work, expired, keyAccount] }))
+    // Signed in: signed in again in a new folder, where another account becomes a new account.
+    await openFor('acc-work', null)
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account.')
+    await click('sign-in-again-cancel')
+    // Expired and signed out: signed in again in the account's own folder, where another account is held for the user to confirm.
+    for (const id of ['acc-exp', 'acc-key']) {
+      await openFor(id, null)
+      expect(q('sign-in-again-same-hint')?.textContent, id).toBe('A different kind of sign-in, or another account, waits for you to confirm it in Accounts.')
+      await click('sign-in-again-cancel')
+    }
   })
 
   it('"The same account as before" signs it in again with the explicit yes and takes the key here (aicc_planning#289, P3.3)', async () => {

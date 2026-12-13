@@ -128,7 +128,8 @@ folderMatch (doc); shared/providers/registry.ts bound exports.
   again says another account becomes a new account (not "ChatGPT account": the dialog is
   provider-neutral, and a provider-name check there trips the provider-name ratchet); five pins
   changed their value on purpose (accounts-ledger, accounts-cards-page, accounts-line-parity,
-  provider-accounts-store, accounts-dialogs).
+  provider-accounts-store, accounts-dialogs). The hint is chosen by the account's sign-in in
+  round 4 (the next section).
 - NIT: the orchestrator sanctions the WP1.57 guard edit (tests/wp1/legacy-codex-retired.test.ts).
   The two ledger entries that said CODEX_AUTH_FILE is used only by the absence probe (the
   auth.ts entry's evidence and the account-identity.ts entry's resolvedEvidence) now name the
