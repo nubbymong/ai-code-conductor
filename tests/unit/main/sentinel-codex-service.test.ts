@@ -674,9 +674,15 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
    *  platform, and the macOS leg ran it under the Mac rule. */
   const offAMac = (fn: () => Promise<void>): Promise<void> => asPlatform(process.platform === 'darwin' ? 'linux' : process.platform, fn)
 
-  it('Auto picks the account with the most weekly room from the readings held, for each assistant, and never asks for a fresh read', () => offAMac(autoPicksByRoom))
+  /** The ranking case, whole: its check run off a Mac. The Mac case below
+   *  runs this same function, so it checks the ranking case's own use of
+   *  offAMac, not the helper alone: take offAMac out of here and the Mac
+   *  case fails on every runner. */
+  const rankingCase = (): Promise<void> => offAMac(autoPicksByRoom)
 
-  it('the same when the tests run on a Mac: the case says which platform it runs on, never the runner\'s', () => asPlatform('darwin', () => offAMac(autoPicksByRoom)))
+  it('Auto picks the account with the most weekly room from the readings held, for each assistant, and never asks for a fresh read', () => rankingCase())
+
+  it('the same when the tests run on a Mac: the case says which platform it runs on, never the runner\'s', () => asPlatform('darwin', rankingCase))
 
   async function autoPicksByRoom(): Promise<void> {
     claudeUpdateNotes()
