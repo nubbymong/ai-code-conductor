@@ -90,7 +90,7 @@ it maakes sense to".
   that nothing is closed when nothing can be told were killed by a mutant (guard removed: both
   red).
 
-### ADR-009 (#320)
+### ADR-009 note (for the pre-stable round)
 
 No security-sensitive path is touched: no IPC or preload, no Conductor MCP server, no PTY argv,
 no credential code (cli-contract.ts changes a comment only), no updater, no webPreferences, no
