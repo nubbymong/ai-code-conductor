@@ -47,10 +47,11 @@ fixes nothing: it makes the next sighting say which it is.
     the last 200 lines (32 KB at most) of the app's own log, <data dir>/debug/app.log;
   - writes them to launch-stall-<data dir name>.json in the test's own output folder
     (test-results/<test>/), with fs.promises, bounded too;
-  - throws LaunchStallError, whose one line reads, for example: `launch step "escape unanswered" (Escape 2 of
-    3: no answer in 10000 ms): main answered in 4 ms (1 window: visible, not focused); renderer
-    answered in 3 ms (page visible); 6 processes: main responding, renderer,
-    gpu-process, utility network.mojom.NetworkService, ...; app log 200 lines read; readings in <file>`.
+  - throws LaunchStallError, whose one line reads, for example: `launch step "escape
+    unanswered" (Escape 2 of 3: no answer in 10000 ms): main answered in 4 ms (1 window:
+    visible, not focused); renderer answered in 3 ms (page visible); 6 processes: main
+    responding, renderer, gpu-process, utility network.mojom.NetworkService, ...; app log 200
+    lines read; readings in <file>`.
   The error is built within about 20 s of the press (10 s for the press, up to 5 s for the
   readings, up to 5 s to keep them). The test then fails once the start has been read and closed:
   in the direct and RC1 rows their probe first reads the start's processes and log (up to 40 s),
@@ -100,10 +101,10 @@ fixes nothing: it makes the next sighting say which it is.
   (Emulation.setFocusEmulationEnabled, in its core bundle, unless the browser was opened with
   noDefaults, which its Electron launch does not), so document.hasFocus() reads true whatever
   the window's focus is and would carry no information. They are readings, not a cause.
-- The file, as it sits in the leg's artifact: <repo>/<repo>/test-results/<test folder>/launch-stall-ccc-e2e-<id>.json
-  (the upload's root is the folder above the workspace, the least common ancestor of its paths:
-  `D:\a` on Windows, `/home/runner/work` on Linux, `/Users/runner/work` on macOS, as each leg's
-  upload log says).
+- The file, as it sits in the leg's artifact:
+  <repo>/<repo>/test-results/<test folder>/launch-stall-ccc-e2e-<id>.json (the upload's root is
+  the folder above the workspace, the least common ancestor of its paths: `D:\a` on Windows,
+  `/home/runner/work` on Linux, `/Users/runner/work` on macOS, as each leg's upload log says).
   Each reading has its outcome (`answered`, `threw` with its message, `no answer`) and its time.
   A `no answer` is itself a reading: its 5 s ran out (the Windows process list takes about 2 s
   on an idle PC; on a starved runner it can take longer).
@@ -124,10 +125,10 @@ fixes nothing: it makes the next sighting say which it is.
   scrubValue. tests/unit/e2e-launch-evidence.test.ts (33) gains the scrubText and scrubValue
   cases. A later recheck added one more: a scrub that itself throws leaves `[scrub failed]` and
   none of the path (a mutant that keeps the cut message in that branch fails exactly it).
-- tests/unit/scripts/remote-helper-e2e-job.test.ts: the three upload paths, each job's whole list
-  (no test-results line but the launch-stall files, no exclusion; the macOS job's list was held
-  only by its equality with the Linux job's, and is now pinned itself), one Playwright run per job into the default
-  folder before the upload, and where the readings are written.
+- tests/unit/scripts/remote-helper-e2e-job.test.ts: the three upload paths, each job's whole
+  list (no test-results line but the launch-stall files, no exclusion; the macOS job's list was
+  held only by its equality with the Linux job's, and is now pinned itself), one Playwright run
+  per job into the default folder before the upload, and where the readings are written.
 - Every file under tests/e2e (48 with the two unit files) typechecks with a strict config: clean
   at the base and after each step (CI does not typecheck tests).
 
@@ -148,6 +149,10 @@ the next setting nobody thought of.
 ### Open points
 
 - The cause stays unproven until a sighting with these readings.
+- No reading has yet been taken from a real stalled start on any leg: the unit tests drive
+  stand-in calls and start no process, and no CI run since the lane (49080215478,
+  49087006556) has stalled. So the process list (PowerShell on Windows, ps elsewhere), the main
+  and page reads and the keep's write are unproven end to end until the first sighting.
 - A stall before the shell drew is not raced here; its steps and snapshots say where it was.
 - Only the stall readings are uploaded from test-results: the error context and anything else
   Playwright writes there stay out, not redacted. Uploading more would need the run's
