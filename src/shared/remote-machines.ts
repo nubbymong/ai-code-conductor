@@ -339,15 +339,17 @@ export interface RemoteMachineView {
   inUse: number
   /** Why SSH Persistent tabs are not kept there (2.1.3-beta.19 section 1.2;
    *  from planning #489 they go through the helper not kept where its logind
-   *  ends a user's processes at logout), or keep the usual SSH path (its
-   *  logind gave the Check no answer, where a Codex one is not kept; or its
-   *  last check did not read logind); absent where they are kept until
+   *  ends a user's processes at logout), or kept the usual SSH path (its
+   *  logind gave the Check no answer, where a Codex one was not kept; or its
+   *  last check did not read logind) until 2.1.3-beta.38. From the remote
+   *  cutover (ADR-045) the first goes through the helper not kept and the
+   *  second starts nothing until a Check; absent where they are kept until
    *  ended. */
   persistentNote?: string
   /** 2.1.3-beta.32 (plan D57): the short code beside `persistentNote`. */
   persistentCode?: MachineReasonCode
   /** 2.1.3-beta.30 (screen S3): how the card shows persistentNote: `warn`
-   *  for a line that says they are not kept, or keep the usual path; `none`
+   *  for a line that says they are not kept, or start nothing; `none`
    *  (muted) for a Windows machine's line that says they are kept. Present
    *  whenever persistentNote is. */
   persistentTone?: 'warn' | 'none'
