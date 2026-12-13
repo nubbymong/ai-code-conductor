@@ -1,12 +1,11 @@
-## 2026-12-13 -- The second CLI's -c overrides: read, scanned, none moved (beta.38)
+## 2026-12-13 -- Codex's -c overrides: read, scanned, none moved (beta.38)
 
-This lane set out to move every config override the app puts on a launch of
-the second provider's CLI (here "the CLI") with `-c` to a route the CLI keeps.
-The order to try was: a dedicated flag every supported version has; then a
-per-launch config layer every supported version has; otherwise the key stays
-on `-c` on a closed list. The CLI deprecated `-c` in 0.177.0. From then on it
-takes a key only if the key is on its frozen list of legacy fields, and it
-refuses an unknown key even without `--strict-config`.
+This lane set out to move every config override the app puts on a Codex launch
+with `-c` to a route Codex keeps. The order to try was: a dedicated flag every
+supported version has; then a per-launch config layer every supported version
+has; otherwise the key stays on `-c` on a closed list. Codex deprecated `-c` in
+0.177.0. From then on it takes a key only if the key is on its frozen list of
+legacy fields, and it refuses an unknown key even without `--strict-config`.
 
 **Outcome: no key moved. The honest claim is "no -c left but these 19 keys".**
 All 19 keys the app sets stay on `-c`, each listed by name below. The launch
@@ -15,9 +14,15 @@ here, and on another machine. No per-launch file was written. The account
 folder's config.toml is never touched. The supported floor (0.153.4) was not
 raised.
 
+Naming: this fragment names Codex on purpose (CONTEXT.d is outside the WP1
+legacy gate, `scripts/wp1/legacy-codex-manifest.mjs` EXCLUDE_PATH), so a
+search of the log finds the decision S2.11 is told to rely on. The new test
+record does not name Codex, because it lives under `tests/` outside
+`tests/wp1/`, where the gate tracks every file that does (see "The read").
+
 ### The read
 
-The CLI's own source was read at four release tags:
+Codex's own source was read at four release tags:
 
 | Role | Version | Tag commit |
 | --- | --- | --- |
@@ -34,9 +39,9 @@ it, whether a flag sets it, whether the layer could carry it, the rule's
 answer, the reason, and what would lift it. The test that reads the record is
 `spawn-daemon-auto-start.test.ts`, in the provider's unit test folder.
 
-The record never names the CLI, because no new file may carry that name (the
-WP1 legacy gate tracks every file that does). Its 15 quoted lines that name
-the CLI live in that test and are put back on load.
+The record never names Codex. Its 15 quoted lines that name it (plus the four
+`System` layer lines added in the fix round) live in that test and are put
+back on load.
 
 Help flags came from three places:
 - the two help captures recorded in the repo (0.153.4 and 0.155.1);
@@ -51,11 +56,17 @@ The answers:
 - **Per-launch layer:** `-p/--profile <name>` exists at all four tags, but it
   is not usable. Each finding below is read at every tag it names:
   - F1: the file can only be `<home>/<plain name>.config.toml`, inside the
-    account's folder.
+    account's folder. No other layer is per launch either: the loader's
+    layer order (README lines 28-35, now in the record) puts the managed file
+    (1, 2: a fixed system path on Unix, Codex's home folder elsewhere), the
+    cloud bundle (7) and the system file (8) outside a launch's reach, and
+    the loader reads no environment variable that names a config file
+    (`config/src/loader/mod.rs` and `layer_io.rs`, read at the four tags,
+    not excerpted).
   - F2: it ranks below a trusted project's own config file, while `-c` ranks
     above it. A project file could then replace the sandbox, the tool server,
     approvals, hooks, effort and Ask bounds.
-  - F3: the CLI's own settings writes, hook trust among them, go to the
+  - F3: Codex's own settings writes, hook trust among them, go to the
     selected profile file.
   - F4: hook trust is keyed by the layer's path. `-c` has one fixed path; a
     per-launch file's path would be new every launch.
@@ -76,7 +87,7 @@ The answers:
 | permissions.*.extends | probe, deny-profile | no flag | same |
 | permissions.*.filesystem | deny-profile | no flag; given by no launch today | same |
 | permissions.*.filesystem.*.* | probe | no flag | same |
-| hooks.* | session, helper, remote | no flag; F3, F4 (hook trust) | same |
+| hooks.* | session, helper, remote, relay | no flag; F3, F4 (hook trust) | same |
 | mcp_servers.conductor.url | session, helper | no flag; F2 | same |
 | mcp_servers.conductor.enabled | session, helper | no flag; F2 | same |
 | mcp_servers.conductor.bearer_token_env_var | session, helper | no flag; F2 | same |
@@ -87,21 +98,48 @@ The answers:
 | features.daemon_auto_start | session, helper, remote, relay | `--no-daemon` only from 0.156.0 | 0.156.0 as the oldest supported version |
 
 "Same" means: a published version (read to 0.177.4) with a dedicated flag,
-or a per-launch layer that ranks with `-c`, takes none of the CLI's own
+or a per-launch layer that ranks with `-c`, takes none of Codex's own
 writes, and keeps a hook's trust from one launch to the next. `*` stands for
 one segment. The scan checks the matrix both ways: each key is on exactly
 those launch kinds.
+
+`hooks.*` is on the relay form as well as session, helper and remote: spawn.ts
+pushes the hook entries onto the line before a held session's rewrite, and the
+rewrite (held-tool-launch.ts) replaces only the three loopback entries, so a
+held session's relay line keeps its hooks whenever hooks are deployed (the
+fix round's reviewer found the first matrix had left it out, because the scan
+built that line from a launch with no hooks; it now builds it from one that
+has them).
+
+The launch kinds the scan builds, by the real builders: `session` is a session
+here on the direct route, an exact resume, the resume list (each with the
+hooks and the tool server) and the npm launcher's cmd.exe line on Windows;
+`helper` is the same words; `remote` is a Linux and a Windows machine's line;
+`relay` is the held form of the direct, cmd.exe, Windows-direct and
+resume-list lines; plus review (here and remote), analysis, Insights, agent,
+the two MXC probes, and the deny profile.
 
 ### How a session stays embedded
 
 - 0.153.4 and 0.155.1 have no shared background server.
 - On 0.177.x, any `-c` key outside a few boolean tui and feature keys runs
-  the CLI embedded. So do `--profile` and `--no-daemon`.
+  Codex embedded. So do `--profile` and `--no-daemon`.
 - The app's own keys do that. `features.daemon_auto_start=false`, the last
   of the app's entries, keeps the warning row off.
-- Unchanged and not fixed here: a launch with none of the app's keys (no
-  effort, tools off, hooks off, not on Windows) keeps whatever the CLI does
-  with its server.
+- Unchanged and not fixed here (owner question below): a launch with none of
+  the app's keys (no effort, tools off, hooks off, not on Windows) keeps
+  whatever Codex does with its server.
+
+### Counts: the brief's 24 and the scan's 40
+
+The brief counted 24 lines in six files (session-flags.ts 12, spawn.ts 1,
+hooks.ts 1, held-tool-launch.ts 1, cli-runner.ts 8, agent-run.ts 1). The
+builder's scan counts the quoted `'-c'` literals instead: 39 in those six
+files (15, 2, 1, 3, 17, 1) and 1 more in process-env.ts, the login shell's
+`-c`, which is not an app entry and is on the scan's list only so it is
+counted. That is 40 literals in 7 files; there is no difference in what is
+covered, only in what is counted (lines against literals, and the shell's
+`-c`). Each file's count is now held exactly.
 
 ### Where the entries are built (tip of this lane)
 
@@ -111,8 +149,9 @@ those launch kinds.
   - :233 the deny profile;
   - :253 effort;
   - :272-281 tool time limit and approvals;
-  - :305-310 the tool server on loopback, new here;
-  - :319 the helper's relay.
+  - :301-309 the loopback entries' words and the address's tail, new here;
+  - :319-325 the three loopback entries, new here;
+  - :331-334 the helper's relay.
 - spawn.ts:
   - :812 the Ask bounds;
   - :847 the tool server;
@@ -123,7 +162,9 @@ those launch kinds.
 - hooks.ts: :159.
 - agent-run.ts: :243.
 - cli-runner.ts: :95, :138, :152, :159, :166-167, :192 and :274.
-- held-tool-launch.ts: :69 finds the three loopback entries by position.
+- held-tool-launch.ts: :66 finds the three loopback entries by position, by
+  the builder's own words (imported from session-flags.ts, spelled nowhere
+  else).
 
 ### What changed
 
@@ -136,19 +177,38 @@ those launch kinds.
   - a user's word not last and untouched.
 
   A source check holds the quoted `-c` literals in the provider's folder to
-  today's files and counts; counts only go down. The deny profile builder's
-  output and its refusals are pinned too.
+  today's files and counts, each count exactly (a drop shrinks the list in the
+  same commit). The deny profile builder's output and its refusals are pinned
+  too.
 - **One builder move:** the three tool-server entries moved from spawn.ts into
-  session-flags.ts:305. The line is the same, as the spawn and held-launch
-  tests show. This lets the conformance suite load the very entries a launch
-  gives.
+  session-flags.ts. The line is the same, as the spawn and held-launch tests
+  show. This lets the conformance suite load the very entries a launch gives.
+- **One spelling, in one place (fix round):** the entries' words
+  (`CODEX_LOOPBACK_URL_HEAD`, `CODEX_TOOL_ENABLED_ENTRY`,
+  `CODEX_TOOL_TOKEN_VAR_ENTRY`, `codexLoopbackUrlTail`) are exported from
+  session-flags.ts. The builder makes the entries from them and the held
+  launch's matcher finds them by them, so the two cannot drift. A test fails
+  if held-tool-launch.ts spells one itself.
 - **A conformance case:** in the real-CLI suite, `features list` loads each
   launch's entries on every leg:
   - a session here;
   - a held session, or one on another machine;
   - a background run on Windows.
 
-  Every key a launch gives must be in a set that loaded. Stderr is reported.
+  Every key a launch gives must be in a set that loaded. Stderr is reported,
+  the CLI's harmless PATH-alias warning left out first so it cannot fill the
+  cap and hide anything said about `-c`.
+- **The control, in the same run (fix round):** the same case runs
+  `-c ccc_not_a_legacy_field=1 features list`, a key on no version's list. From
+  0.177.0 it must exit non-zero with Codex's own words for an unknown
+  configuration field; before it, exit 0. So a green run of the app's keys
+  means the legacy list was checked (read at rust-v0.177.1 `cli/src/main.rs`
+  dispatch_cli and `utils/cli/src/config_override.rs`: the check runs for every
+  subcommand but app-server and the root list has no wildcard). Its verdict is
+  a pure function proven in `codex-conformance-lib.test.ts` (including both
+  classes and a prove-red). Dispatching a separate prove-red run is no longer
+  needed for this lane's case: the control fails the run if Codex ever takes an
+  off-list key from 0.177.0.
 - **Comments and Sentinel:** the daemon comments now cover the 0.177 read.
   Sentinel's launch surface names the legacy-field list, so a release that
   shrinks it is flagged.
@@ -164,19 +224,45 @@ those launch kinds.
   record and the read carry its row.
 - A version-constant change without a re-read fails the read.
 - The newest published version (0.177.4) takes all 19 keys. The conformance
-  case proves this on each leg the dispatch runs.
+  case proves this on each leg the dispatch runs, and its control proves the
+  legacy check applies to those runs.
+- A held session's relay line carries the same hooks, effort, approvals and
+  daemon key as the line before the rewrite; only the three loopback entries
+  change.
 - No per-launch file exists to clean up, share or carry across machines.
+
+### Owner questions, default taken
+
+- **A key with no route but `-c` that every supported Codex has, or whose
+  replacement exists only from a Codex newer than the floor.** Default taken
+  (as the brief set it): the key stays on `-c` on the closed list with its
+  reason; the app does not write the account's config.toml; the floor
+  (0.153.4) is not raised. The other readings were: raise the floor to the
+  first version that has every replacement, or write a managed block into each
+  account folder's config.toml. The lane reports "no -c left but these 19
+  keys".
+- **The launch with none of the app's keys is not forced embedded** (no
+  effort, tools off, hooks off, not on Windows; Codex 0.157 and later). This
+  was already so before the lane. The only fix is `--no-daemon`, which
+  0.153.4 and 0.155.1 exit on: it needs a floor of at least 0.156.0 (one line
+  for every version, and `features.daemon_auto_start` gone) or a version gate,
+  which the rule refuses. Default taken: not fixed. It belongs with the floor
+  question above, and `--no-daemon` replaces the daemon key the day the floor
+  reaches 0.156.0.
 
 ### Open points
 
-- The no-keys launch above is not forced embedded. This was already so before
-  this lane. A fix needs `--no-daemon`, which requires a floor of 0.156.0 or
-  a version gate.
-- When the floor reaches 0.156.0, `--no-daemon` can replace the daemon key.
-- No ADR was written: the record and this fragment carry the decision. One
-  can be added if the route rule should outlive the lane.
-- The new conformance case's prove-red (a value of the wrong type) was not
-  dispatched. The lane's one remaining dispatch is the clean final run.
+- The WP1 ledger row for `tests/unit/providers/codex/spawn-daemon-auto-start.test.ts`
+  describes the B1F daemon-key test only. The read and the scan sit in that
+  file (a new file under a Codex-named folder would need a ledger row of its
+  own, and the lane may not edit the ledger). The orchestrator is asked to add
+  an evidence clause for this lane's read and scan to that row, or to move
+  them into dedicated files with their own rows in a later PR.
+- No ADR was written. The route rule (never the account's config.toml, no
+  version gate, a closed list that only shrinks) is a lasting decision, but
+  ADR-047 and a possible S2.8 ADR are merging in parallel and the numbers are
+  the orchestrator's to give at the merge. The record and this fragment carry
+  the decision until then.
 
 ### ADR-009 note
 
@@ -185,7 +271,8 @@ Security-sensitive paths this lane touches, for the pre-stable round:
   server's three entries from a builder in session-flags.ts. The words and
   their order are the same, and the session id is still the URL's only query
   parameter (no `&` on the npm launcher's cmd.exe line). The held launch's
-  rewrite finds them as before.
+  rewrite (held-tool-launch.ts) now finds them by the builder's own exported
+  words instead of its own copies; the matching rule is unchanged.
 - **Values that carry security, all unchanged:** the Windows sandbox, the
   deny profile, tool approvals, hook commands and their time limit, the tool
   server's address, and the name of its token variable (`CONDUCTOR_MCP_TOKEN`;
@@ -194,4 +281,5 @@ Security-sensitive paths this lane touches, for the pre-stable round:
 - **No new file is written** at launch, here or on another machine. Nothing
   is written into the account folder.
 - **CI:** the conformance job now runs the real CLI with the app's entries in
-  a fresh, empty home, as its other cases do.
+  a fresh, empty home, as its other cases do, and one more run with a key off
+  Codex's list (it only loads, and is expected to be refused from 0.177.0).
