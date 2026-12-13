@@ -85,7 +85,9 @@
  *
  * What a tab holds of a feature's (S2.9) is not here: each feature says so
  * where it takes it (release-table.ts hold), kept by the tab's id beside the
- * records, and it never makes, keeps or changes a record.
+ * records, and it never makes, keeps or changes a record. The directory only
+ * answers whether an id is an open tab (isOpenTab), for a hold that is made
+ * for open tabs alone (the browser view's).
  */
 import type { IPty } from 'node-pty'
 import type { BrowserWindow } from 'electron'

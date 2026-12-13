@@ -38,7 +38,11 @@
  * the feature that takes the thing says so where it takes it (hold, below), by
  * the tab's id, with the row's one release, and the row's walk lets go of what
  * that tab holds under it, at the row's own place, and does nothing for a tab
- * that holds nothing there. Six session-end rows are keyed (S2.6 H1, plan 2.3): what
+ * that holds nothing there. A row of a thing a feature keeps per tab that
+ * stays fixed says why in its `fixed`: its release is more than a let-go, or
+ * must run at every walk, or has no take in the app to say so at (the rule: a
+ * row whose call is in the order test's releases stays fixed). Six session-end
+ * rows are keyed (S2.6 H1, plan 2.3): what
  * they let go of lives under the session id outside a run (the binder's run,
  * the gateway token, the three files, the account capture and its watch), so
  * the run that acquires it claims it first (Scope.take, for the spawn's
@@ -98,7 +102,11 @@ export const RELEASE_ROWS = [
   /** The Services count of the process this ends starts again, quietly (the
    *  session's own end ends the record): the next process counts from 0, as
    *  the renderer counts each terminal mount. */
-  { row: 'integrityCount', block: 'cleanup' },
+  {
+    row: 'integrityCount', block: 'cleanup',
+    fixed: 'its release restarts the count and keeps the record (resetSession, in the order test\'s releases): ' +
+      'more than a let-go',
+  },
   /** A split SSH status sentinel's tail. */
   { row: 'statusTail', block: 'cleanup' },
   /** Every SSH sentinel line buffer of the session, all three kinds (#242 I1). */
@@ -112,7 +120,10 @@ export const RELEASE_ROWS = [
    *  (session-input/index.ts pasteEnvelope). */
   { row: 'pastes', block: 'cleanup', held: true },
   /** The status file, so the watcher's poll fan-out stays bounded. */
-  { row: 'statusFile', block: 'cleanup' },
+  {
+    row: 'statusFile', block: 'cleanup',
+    fixed: 'the CLI writes the file, not the app: there is no take in the app to hold it at',
+  },
   /** The background context (sub-agent depth, main transcript anchor). Held: each of its four stores says so where
    *  it first takes the tab (background-context.ts). */
   { row: 'backgroundContext', block: 'cleanup', held: true },
@@ -128,19 +139,31 @@ export const RELEASE_ROWS = [
    *  the old process, and a click after a Restart would write to it. */
   { row: 'sshFlow', block: 'cleanup' },
   /** The launch's registrations (MCP record, canvas roots and markers). */
-  { row: 'registrations', block: 'cleanup' },
+  {
+    row: 'registrations', block: 'cleanup',
+    fixed: 'the launch binds the tool server\'s record and the run screens, and their unbind (in the order ' +
+      'test\'s releases) goes before the Watchdog\'s stop',
+  },
   /** SECURITY (adversarial review, FINDING 1): the Watchdog stops on EVERY
    *  walk, unconditionally, after the registrations: at every kill (the one
    *  each spawn opens with included) and not only at the session's end, which
    *  a Restart's stale exit never reaches. So a Watchdog armed for one run is
    *  gone before the next run of the id arms its own, and never sends its
    *  retry into it (a plain shell with a custom retry message would run it). */
-  { row: 'watchdog', block: 'cleanup' },
+  {
+    row: 'watchdog', block: 'cleanup',
+    fixed: 'FINDING 1: the stop runs at every walk, unconditionally; a holding would make it depend on a hold ' +
+      'having been made',
+  },
   // Kill tail (T4).
   /** A close with no process left to report its end (it ended before, or a
    *  Restart's exit restarted its count and no next process started) is the
    *  session's end on the Services page now (P3.16a Q5). */
-  { row: 'integrityEnd', block: 'kill-tail' },
+  {
+    row: 'integrityEnd', block: 'kill-tail',
+    fixed: 'a close with no process left ends the Services record with its event: more than a let-go, and its ' +
+      'block reads what the run\'s end read',
+  },
   /** The SSH end target and setup target go, unless the setup mark is kept:
    *  a kill that is not a close, not under tmux and with no End sent keeps
    *  both, so a close or an End before the next launch writes its setup still
@@ -182,9 +205,17 @@ export const RELEASE_ROWS = [
   /** The second provider's log binder's (its run's claims). */
   { row: 'logBinder', block: 'session-end' },
   /** A remembered name that was never bound. */
-  { row: 'sessionName', block: 'session-end' },
+  {
+    row: 'sessionName', block: 'session-end',
+    fixed: 'the renderer\'s rename takes a name for any id, bounded at 512 with the oldest evicted; a holding ' +
+      'per id would not be bounded with it',
+  },
   /** The Services record: a Restart's mark restarts its count quietly; any other end ends it, with its event. */
-  { row: 'servicesRecord', block: 'session-end' },
+  {
+    row: 'servicesRecord', block: 'session-end',
+    fixed: 'the session\'s end restarts the record quietly or ends it with its event (resetSession or ' +
+      'endSession, in the order test\'s releases)',
+  },
   /** The gateway token and the three per-session files (each carries a token), unless an update keeps them. Keyed. */
   { row: 'launchFiles', block: 'session-end', keys: ['gatewayToken', 'launchFiles'] },
   /** The review opt-in registration. */
@@ -244,7 +275,8 @@ export type HeldRow = Held['row']
 /** The fixed rows of these blocks: a held row has no call. */
 type RowsOf<B extends Block> = Exclude<Extract<Row, { readonly block: B }>['row'], HeldRow>
 /** A held row sits in a block walked by the tab's id: the cleanup, the session's end or the tab's close. */
-const HELD_IN_ID_BLOCKS: Held['block'] extends 'cleanup' | 'session-end' | 'session-end-tail' | 'tab-close' ? true : never = true
+type IdBlock = 'cleanup' | 'session-end' | 'session-end-tail' | 'tab-close'
+const HELD_IN_ID_BLOCKS: Held['block'] extends IdBlock ? true : never = true
 void HELD_IN_ID_BLOCKS
 
 /** The cleanup rows: each a call by session id. */
@@ -298,7 +330,8 @@ const isHeld = (r: Row): boolean => (r as { readonly held?: boolean }).held === 
 const HELD_ROWS: readonly Row[] = RELEASE_ROWS.filter(isHeld)
 /** Each held row's one release (the first hold's) and the tabs that hold something under it. */
 interface Holding { release: ((tabId: string) => void) | null; readonly tabs: Set<string> }
-const holdings: Readonly<Record<string, Holding>> = Object.fromEntries(HELD_ROWS.map((r) => [r.row, { release: null, tabs: new Set<string>() }]))
+const holdings: Readonly<Record<string, Holding>> =
+  Object.fromEntries(HELD_ROWS.map((r) => [r.row, { release: null, tabs: new Set<string>() }]))
 
 /** The tab `tabId` holds something under `row`, until the row's walk lets go of it with `release` (its block says
  *  when: a cleanup row at every cleanup walk, a session-end row at the session's end, a tab-close row at the tab's
@@ -323,7 +356,8 @@ function letGo(row: HeldRow, tabId: string): void {
 
 /** The held rows `tabId` holds something under, in the table's order (of these blocks only, when given). */
 export function heldRows(tabId: string, blocks?: readonly Block[]): HeldRow[] {
-  return HELD_ROWS.filter((r) => (!blocks || blocks.includes(r.block)) && holdings[r.row].tabs.has(tabId)).map((r) => r.row as HeldRow)
+  return HELD_ROWS.filter((r) => (!blocks || blocks.includes(r.block)) && holdings[r.row].tabs.has(tabId))
+    .map((r) => r.row as HeldRow)
 }
 
 /** A row of a walk by the tab's id: a held row's holding, or the fixed row's call. */

@@ -39,7 +39,9 @@
  * S2.9: a neighbour a feature registers (release-table.ts hold) carries its
  * held row beside its class, and every read checks three things of it:
  * stored means held; after the row's walk, neither stored nor held; and a tab
- * that never used it holds no row of it.
+ * that never used it holds no row of it. The other things of S2.9's eleven
+ * carry their fixed row, whose why the table says (its `fixed`); both lists
+ * are printed with the counts.
  *
  * Expectations are written by lifetime class, never recorded. A hole is an
  * exception row carrying its id (H10; S2.6 flipped H7, H9, H2 and H1); an exception with no id
@@ -302,7 +304,7 @@ const guidance = await import(/* @vite-ignore */ `../../../src/main/canvas/${SEC
 const secondScreen = await import(/* @vite-ignore */ `../../../src/main/providers/${SECOND}/session-screen`) as Record<string, (...a: unknown[]) => unknown>
 const idle = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-idle-attention`) as Record<string, Map<string, unknown>>
 const logBinders = await import(/* @vite-ignore */ `../../../src/main/logging/${SECOND}-log-binder`) as Record<string, (...a: unknown[]) => unknown>
-const { heldRows } = await import('../../../src/main/sessions/release-table')
+const { heldRows, RELEASE_ROWS } = await import('../../../src/main/sessions/release-table')
 const { routeAttentionEvent } = await import('../../../src/main/attention-source')
 const { openWebview, webviewOpenForTest } = await import('../../../src/main/webview-manager')
 
@@ -355,8 +357,9 @@ const CORE: Record<Fact, Klass> = {
 const CORE_FACTS = Object.keys(SESSION_STORE_NAMES) as Fact[]
 
 /** A neighbour's fact: the store (file:line at the lane base), its class, and how it is read. `call`: through a stand-in.
- *  `held`: S2.9, the release table's held row its feature registers it under (release-table.ts hold). */
-interface Neighbour { store: string; klass: Klass; how: 'state' | 'call'; read(id: string): boolean | null; held?: string }
+ *  `held`: S2.9, the release table's held row its feature registers it under (release-table.ts hold); `fixed`: the
+ *  fixed row that lets go of one of S2.9's eleven things, whose why the table says. */
+interface Neighbour { store: string; klass: Klass; how: 'state' | 'call'; read(id: string): boolean | null; held?: string; fixed?: string }
 const gw = (): { storesForTest(id: string): Record<string, boolean> } => h.gateway as never
 let watchdog: InstanceType<typeof WatchdogManager>
 let carries: ReturnType<typeof makeLocalJournalCarries>
@@ -365,14 +368,14 @@ const onDisk = (name: string): boolean => fs.existsSync(path.join(h.root, 'home'
 const NEIGHBOURS: Record<string, Neighbour> = {
   // Liveness
   'directory launchProvider': { store: 'sessions/session-directory.ts record.launchProvider (was launch-bindings.ts:630 launchProviders)', klass: 'run', how: 'state', read: (id) => launchProviderOf(id) !== null },
-  'watchdog entries': { store: 'watchdog/watchdog-manager.ts:442', klass: 'run', how: 'state', read: (id) => watchdog.isActive(id) },
-  'integrity sessions': { store: 'services/pty-integrity-monitor.ts:74 (the record)', klass: 'endLoud', how: 'state', read: (id) => integrity.storesForTest(id).sessions },
-  'integrity count': { store: 'services/pty-integrity-monitor.ts:74 (its byte count)', klass: 'run', how: 'state', read: (id) => integrity.storesForTest(id).counted },
-  'integrity ended': { store: 'services/pty-integrity-monitor.ts:83', klass: 'bounded', how: 'state', read: (id) => integrity.storesForTest(id).ended },
+  'watchdog entries': { store: 'watchdog/watchdog-manager.ts:442', klass: 'run', how: 'state', read: (id) => watchdog.isActive(id), fixed: 'watchdog' },
+  'integrity sessions': { store: 'services/pty-integrity-monitor.ts:74 (the record)', klass: 'endLoud', how: 'state', read: (id) => integrity.storesForTest(id).sessions, fixed: 'servicesRecord' },
+  'integrity count': { store: 'services/pty-integrity-monitor.ts:74 (its byte count)', klass: 'run', how: 'state', read: (id) => integrity.storesForTest(id).counted, fixed: 'integrityCount' },
+  'integrity ended': { store: 'services/pty-integrity-monitor.ts:83', klass: 'bounded', how: 'state', read: (id) => integrity.storesForTest(id).ended, fixed: 'integrityEnd' },
   // Tokens
   'gateway secrets': { store: 'hooks/hooks-gateway.ts:180', klass: 'token', how: 'state', read: (id) => gw().storesForTest(id).secrets },
   'gateway buffers': { store: 'hooks/hooks-gateway.ts:181', klass: 'token', how: 'state', read: (id) => gw().storesForTest(id).buffers },
-  'mcp sessionRecords': { store: 'conductor-mcp-server.ts:175', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).sessionRecords },
+  'mcp sessionRecords': { store: 'conductor-mcp-server.ts:175', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).sessionRecords, fixed: 'registrations' },
   'mcp review opt-in': { store: 'conductor-mcp-server.ts:764', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).claudeReviewOptedIn },
   'mcp second review opt-in': { store: 'conductor-mcp-server.ts:759', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).reviewOptedIn },
   'mcp sessionCwds': { store: 'conductor-mcp-server.ts:765', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).sessionCwds },
@@ -387,7 +390,7 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'identity captured': { store: 'claude-account-identity.ts:25 captured', klass: 'end', how: 'state', read: (id) => identityStoresForTest(id).captured },
   'profile refs': { store: 'profile-consumers.ts:71 refsByProfile (the tab\'s account, one tab at a time here)', klass: 'parkable', how: 'state', read: () => profileConsumerCount(PROFILE) > 0 },
   // Conversation
-  'name pendingNames': { store: 'logging/session-name-sidecar.ts:86', klass: 'end', how: 'state', read: (id) => getRememberedName(id) !== null },
+  'name pendingNames': { store: 'logging/session-name-sidecar.ts:86', klass: 'end', how: 'state', read: (id) => getRememberedName(id) !== null, fixed: 'sessionName' },
   'resume readableRuns': { store: 'restart-resume-target.ts:61', klass: 'close', how: 'state', read: (id) => resumeStoresForTest(id).readableRuns },
   'background depthBySession': { store: 'background-context.ts:68', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).depthBySession, held: 'backgroundContext' },
   'background mainTranscriptBySession': { store: 'background-context.ts:72', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).mainTranscriptBySession, held: 'backgroundContext' },
@@ -401,7 +404,7 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'markers again': { store: 'canvas/canvas-marker-delivery.ts:152', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).again },
   'markers heard': { store: 'canvas/canvas-marker-delivery.ts:189 (2.1.3-beta.37: the sessions whose main agent\'s hook events were heard)', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).heard },
   'markers typing chain': { store: 'canvas/claude-marker-typing.ts:422', klass: 'run', how: 'state', read: (id) => markerChainHeldForTest(id) },
-  'second run screen': { store: 'providers/<second>/session-screen.ts:114', klass: 'run', how: 'state', read: (id) => secondScreen[named('has{W}Screen')](id) as boolean },
+  'second run screen': { store: 'providers/<second>/session-screen.ts:114', klass: 'run', how: 'state', read: (id) => secondScreen[named('has{W}Screen')](id) as boolean, fixed: 'registrations' },
   // Canvas, vision, review
   'canvas spawnInfo': { store: 'canvas/canvas-session-link.ts:92', klass: 'endOrFailedStart', how: 'state', read: (id) => canvasCwdForSession(id) !== undefined },
   'canvas uatRootsBySession': { store: 'canvas/canvas-store.ts:95', klass: 'run', how: 'state', read: (id) => rootStoresForTest(id).uatRootsBySession },
@@ -422,7 +425,7 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'carry lastId': { store: 'sessions/carried-journals.ts:304', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).lastId },
   'carry armed': { store: 'sessions/carried-journals.ts:305', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).armed },
   // A kill's cleanup and the session's end (pty-manager.ts cleanupSessionResources, T3)
-  'status file': { store: 'the status file on disk (statusline-watcher.ts:666 cleanupStatusFile, from pty-manager.ts:7105)', klass: 'run', how: 'state', read: (id) => fs.existsSync(statusFile(id)) },
+  'status file': { store: 'the status file on disk (statusline-watcher.ts:666 cleanupStatusFile, from pty-manager.ts:7105)', klass: 'run', how: 'state', read: (id) => fs.existsSync(statusFile(id)), fixed: 'statusFile' },
   'ssh line buffers': { store: 'ssh-line-buffer.ts:39 (clearAllSshLineBuffers, pty-manager.ts:7090)', klass: 'run', how: 'state', read: (id) => _getSetupLineBufferLenForTest(id, 'arch') !== undefined },
   'second idle marks': { store: '<second>-idle-attention.ts:13 (its clear, the release table\'s idleMarks row)', klass: 'run', how: 'state', read: (id) => idle[named('{w}IdleMarks')].has(id), held: 'idleMarks' },
   'second pending approvals': { store: '<second>-idle-attention.ts:27', klass: 'run', how: 'state', read: (id) => idle[named('{w}PendingApprovals')].has(id), held: 'idleMarks' },
@@ -438,6 +441,10 @@ const HELD_FACTS = new Map<string, string[]>()
 for (const f of N_FACTS) { const row = NEIGHBOURS[f].held; if (row) HELD_FACTS.set(row, [...(HELD_FACTS.get(row) ?? []), f]) }
 /** S2.9: the held rows each tab was seen storing something under, and the three checks made. */
 const usedRows = new Map<string, Set<string>>()
+/** S2.9: each fixed row of the eleven things and the neighbours it lets go of. */
+const FIXED_FACTS = new Map<string, string[]>()
+for (const f of N_FACTS) { const row = NEIGHBOURS[f].fixed; if (row) FIXED_FACTS.set(row, [...(FIXED_FACTS.get(row) ?? []), f]) }
+const tableRow = (row: string): Record<string, unknown> | undefined => RELEASE_ROWS.find((r) => r.row === row) as Record<string, unknown> | undefined
 const heldChecked = { storedHeld: 0, walkedNotHeld: 0, unusedNotHeld: 0 }
 /** Neighbour stores read here that no kind of this file holds at an ending, each with why (the acquisition guard). */
 const N_NOT_HELD: Record<string, string> = {}
@@ -1551,6 +1558,18 @@ describe('the neighbours this file does not read', () => {
   })
 })
 
+describe('S2.9\'s eleven things: held or fixed, as the table marks them', () => {
+  it('each held row is marked held in the table; each fixed row is not, and says why', () => {
+    expect([...HELD_FACTS.keys()].sort()).toEqual(['backgroundContext', 'browserView', 'effort', 'idleMarks', 'pastes'])
+    expect([...FIXED_FACTS.keys()].sort()).toEqual(['integrityCount', 'integrityEnd', 'registrations', 'servicesRecord', 'sessionName', 'statusFile', 'watchdog'])
+    for (const row of HELD_FACTS.keys()) expect(tableRow(row)?.held, `${row} is held in the table`).toBe(true)
+    for (const row of FIXED_FACTS.keys()) {
+      expect(tableRow(row)?.held, `${row} is fixed in the table`).toBeUndefined()
+      expect(String(tableRow(row)?.fixed ?? '').length, `${row} says why it is fixed`).toBeGreaterThan(20)
+    }
+  })
+})
+
 describe('the two class tables', () => {
   it('this file\'s copy of part 1\'s classes covers exactly part 1\'s facts', () => {
     expect(Object.keys(CORE).sort()).toEqual([...CORE_FACTS].sort())
@@ -1588,6 +1607,7 @@ describe('the acquisition guard, part 2', () => {
       + `never held ${Object.keys(NOT_HELD).length + Object.keys(N_NOT_HELD).length}; neighbour stores out of this file ${Object.keys(OUT).length} (${Object.values(OUT).filter((w) => w === HELPERS).length} of them in the helpers file)\n`)
     process.stderr.write(`[teardown-ledger part 2] held rows ${HELD_FACTS.size} (${[...HELD_FACTS].map(([row, facts]) => `${row}: ${facts.join(', ')}`).join('; ')}); `
       + `checks: stored means held ${heldChecked.storedHeld}, walked so not held ${heldChecked.walkedNotHeld}, never used so not held ${heldChecked.unusedNotHeld}\n`)
+    process.stderr.write(`[teardown-ledger part 2] fixed rows ${FIXED_FACTS.size}:\n  ${[...FIXED_FACTS].map(([row, facts]) => `${row} (${facts.join(', ')}): ${String(tableRow(row)?.fixed)}`).join('\n  ')}\n`)
     for (const [row] of HELD_FACTS) expect(heldChecked.storedHeld > 0 && heldChecked.walkedNotHeld > 0, `row ${row}: its checks ran`).toBe(true)
   })
 })
