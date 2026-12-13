@@ -111,7 +111,7 @@ fixes nothing: it makes the next sighting say which it is.
 
 ### Tests
 
-- tests/unit/e2e-launch-stall.test.ts (27 cases, stand-in calls and vitest's clock, no file
+- tests/unit/e2e-launch-stall.test.ts (28 cases, stand-in calls and vitest's clock, no file
   written, no process started): red first at its own commit, 14 of 17 against a stub that kept
   today's behaviour (the never-answering press recorded no step and hung; the three cases of a
   press that answers passed); green, 17 of 17, with the helper. After an independent review, 10
@@ -119,7 +119,8 @@ fixes nothing: it makes the next sighting say which it is.
   page words, the scrub on thrown readings (a mutant that cuts before it scrubs fails exactly
   its case), the keep with no synchronous call, and the spec's launchWatch writing through
   scrubValue. tests/unit/e2e-launch-evidence.test.ts (33) gains the scrubText and scrubValue
-  cases.
+  cases. A later recheck added one more: a scrub that itself throws leaves `[scrub failed]` and
+  none of the path (a mutant that keeps the cut message in that branch fails exactly it).
 - tests/unit/scripts/remote-helper-e2e-job.test.ts: the three upload paths (no test-results
   line but the launch-stall files, no exclusion), one Playwright run per job into the default
   folder before the upload, and where the readings are written.

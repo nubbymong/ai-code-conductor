@@ -297,6 +297,16 @@ describe('bounded: a call with a limit of its own', () => {
     await expect(bounded(async () => { throw new Error(long) }, 5_000, (s) => s.replace('LONGLONGLONG', '#')))
       .resolves.toEqual({ outcome: 'threw', ms: 0, error: `${'a'.repeat(290)}#tail` })
   }, 10_000)
+
+  it('a scrub that throws leaves nothing of the message: the reading says the scrub failed, never the path it could not clean', async () => {
+    const r = await bounded(() => { throw new Error('open C:\\Users\\someone\\x') }, 5_000, () => { throw new Error('the scrub broke') })
+    expect(r).toEqual({ outcome: 'threw', ms: 0, error: '[scrub failed]' })
+    expect(JSON.stringify(r)).not.toContain('someone')
+    // The same for a call that throws after it gave a promise.
+    const later = await bounded(async () => { throw new Error('open C:\\Users\\someone\\y') }, 5_000, () => { throw new Error('the scrub broke') })
+    expect(later).toEqual({ outcome: 'threw', ms: 0, error: '[scrub failed]' })
+    expect(JSON.stringify(later)).not.toContain('someone')
+  }, 10_000)
 })
 
 describe('the app\'s processes: what each is, its state, and only the app\'s', () => {
