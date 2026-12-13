@@ -2531,6 +2531,8 @@ describe('ci.yml: every row of the helper table has its own leg (plan 2.1.3-beta
 // part 2e the spec runs on the Windows job's windows-x64 entry too, under
 // PowerShell 7, with its saved password (DPAPI).
 const APP_SPEC = 'tests/e2e/remote-app-machine.spec.ts'
+/** 2.1.3-beta.38 (the upgrade migration): its real-app spec joins the app check's one Playwright run (a second run would clear the stall readings' folder first). */
+const UPGRADE_SPEC = 'tests/e2e/upgrade-migration.spec.ts'
 const LINUX_X64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'linux-x64' }}"
 const WIN_X64_UNLESS_CANCELLED = "${{ !cancelled() && matrix.leg == 'windows-x64' }}"
 const PW_VERDICT = 'node scripts/ci/playwright-no-retry.mjs "$REPORT"'
@@ -2538,7 +2540,7 @@ const PW_VERDICT = 'node scripts/ci/playwright-no-retry.mjs "$REPORT"'
 const PW_VERDICT_PWSH = 'node scripts/ci/playwright-no-retry.mjs $env:REPORT'
 /** The verdict a step of shell `shell` must run. */
 const verdictFor = (shell: unknown): string => (shell === 'pwsh' ? PW_VERDICT_PWSH : PW_VERDICT)
-const PW_COMMAND = `npx playwright test ${APP_SPEC} --retries=0 --workers=1 --reporter=list,json`
+const PW_COMMAND = `npx playwright test ${APP_SPEC} ${UPGRADE_SPEC} --retries=0 --workers=1 --reporter=list,json`
 const OUT_DIR = '${{ runner.temp }}/remote-helper-e2e'
 /** The Linux job's steps of steps L7.6 and L7.9, in order, after the logind check's verdict and before the summary. */
 const LINUX_APP_STEPS = [
@@ -3731,6 +3733,7 @@ describe('ci.yml: each Remote helper e2e job uploads the stall readings from the
       const runs = j.steps.filter((s) => /\bplaywright test\b/.test(String(s.run ?? '')))
       expect(runs.map((s) => String(s.name)), id).toHaveLength(1)
       expect(String(runs[0].run), id).toContain('playwright test tests/e2e/remote-app-machine.spec.ts ')
+      expect(String(runs[0].run), id).toContain(` ${UPGRADE_SPEC} `)
       expect(String(runs[0].run), id).not.toMatch(/--output\b/)
       expect(runs[0]['working-directory'], id).toBeUndefined()
       const upload = j.steps.find((s) => s.name === name)
