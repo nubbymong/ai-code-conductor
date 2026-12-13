@@ -52,7 +52,7 @@
 // (`leftOut`), as plan D24 has it.
 import {
   readCodexScreen, codexTextTyped, codexCommandTyped, codexPastedContentShown, codexComposerRows, codexComposerDraft,
-  codexPromptKeeps, type ScreenLine,
+  codexPromptKeeps, codexPickerShown, type ScreenLine,
 } from '../../../shared/codex-screen'
 import type { SubmitNotDeliveredReason, SubmitTextResult } from '../../../shared/types'
 
@@ -192,6 +192,12 @@ export function estimateComposerRows(text: string, cols: number): number {
 export interface ComposerSubmitDeps {
   /** The session's live screen now; null when it cannot be read. */
   readScreen: () => ScreenLine[] | null
+  /** CODEX177 round 4: the screen as the check after the Enter reads it;
+   *  absent: readScreen. A reader that reads nothing once the composer is
+   *  emptied (the clipboard paste's sentence, read past the picture's
+   *  placeholder) gives the raw screen here, so a sentence that went reads as
+   *  cleared at once instead of after the whole wait. */
+  readScreenAfterEnter?: () => ScreenLine[] | null
   /** 2.1.3-beta.13 B2 (aicc_planning#370): the session's window title now,
    *  read with each screen. While a turn runs Codex puts a braille spinner at
    *  the start of it, its one busy sign while a reply streams (codexTitleBusy).
@@ -387,7 +393,11 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  *    no read after it could be read (a prompt up, the run ended), with no
  *    further key; reads that held the text and then one that cannot be read
  *    are not delivered, and the take-back's own prompt and readability checks
- *    decide whether any key goes.
+ *    decide whether any key goes. A command (`command`) is delivered at the
+ *    first read that shows Codex's own picker or a question of its own in
+ *    place of the composer (codexPickerShown, a blocked screen): the command
+ *    ran. The reads after the Enter use `readScreenAfterEnter` when the deps
+ *    give one (the clipboard paste's sentence: the raw screen).
  * 6. Neither mode confirmed: it takes the text back with Ctrl+U, only after
  *    the ingestion window, only in the same run, only on a screen it can read
  *    and never while a prompt is up (an unreadable screen: nothing taken back,
@@ -429,7 +439,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // sent: a prompt that arrived just before a read is on it (ADR-009 round 1).
   // A screen not drawn in time gives no reading. B2: each read takes the
   // window title with the screen.
-  const read = async (): Promise<Shot> => {
+  const read = async (afterEnter = false): Promise<Shot> => {
     if (deps.settle) {
       let drawn = false
       try { drawn = (await deps.settle()) === true } catch { drawn = false }
@@ -437,7 +447,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     }
     let title: string | null = null
     try { title = deps.readTitle?.() ?? null } catch { title = null }
-    try { return { lines: deps.readScreen(), title } } catch { return { lines: null, title } }
+    try { return { lines: afterEnter && deps.readScreenAfterEnter ? deps.readScreenAfterEnter() : deps.readScreen(), title } } catch { return { lines: null, title } }
   }
 
   // The caller's own say: still wanted (asked before each poll of the ready
@@ -547,7 +557,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // empty, or holds none of this text. Still holding it (Codex took the Enter
   // as a line break): not delivered, and taken back below with a round for
   // that line break. A composer that cannot be read on any read meanwhile (a
-  // prompt up, the run ended): delivered, as the door said before this check.
+  // prompt up, the run ended): delivered, as the door said before this check;
+  // a command ends at the first read that shows its picker (round 4).
   let entered = false
   if (sent) {
     deps.write(ENTER)
@@ -560,16 +571,21 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     for (;;) {
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
       if (!deps.live()) return sent
-      const shot = await read()
+      const shot = await read(true)
       const draft = shot.lines ? codexComposerDraft(shot.lines, models) : null
       if (draft !== null) {
         if (!stillHolds(draft, own, folded)) return sent
         lastDraft = draft
+      } else if (opts.command === true && shot.lines && (readyState(shot, models) === 'blocked' || codexPickerShown(shot.lines))) {
+        // A command's own picker (or a question of Codex's) in place of the
+        // composer: the command ran (round 4).
+        log('the command opened a picker or a question of Codex\'s; delivered')
+        return sent
       }
       if (deps.now() - enteredAt >= SUBMIT_CLEAR_VERIFY_MS) break
     }
     if (lastDraft === null) {
-      log('the composer could not be read after Enter; reported delivered as before')
+      log('no composer on screen to read after Enter (a prompt or a picker is up, or the screen was not drawn); delivered, no further key')
       return sent
     }
     log('the composer still holds the text after its Enter (Codex took it as a line break); not delivered')

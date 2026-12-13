@@ -884,6 +884,29 @@ export function codexComposerDraft(lines: ScreenLine[] | null | undefined, model
   return [composerContent(shown[i]), ...wrapped.map((l) => l.text)].join('').replace(/\s+/g, '')
 }
 
+/** CODEX177 (2.1.3-beta.37, round 4): the hint row of Codex's compact
+ *  selection lists, "enter select", a middle dot, "esc back" for the default keys
+ *  (codex-rs/tui/src/bottom_pane/popup_consts.rs, picker_hint_line_for_keymap,
+ *  at rust-v0.177.1; as recorded under the 0.172.0 model picker, "Select Model
+ *  and Effort", in helper/fixtures/screens/codex172-windows-system-ready.json),
+ *  at the picker's own indent. */
+const PICKER_HINT_RE = new RegExp(`^ {1,4}enter select ${MIDDLE_DOT} esc back\\s*$`)
+
+/** CODEX177 (round 4): whether the screen shows one of Codex's selection
+ *  lists in place of the composer (the model pill's bare `/model` opens one):
+ *  its hint row as the last row of the screen, with rows above it. A composer
+ *  on screen ends in its footer or one of its hint rows, never in this row, so
+ *  a reply that quotes the hint above a composer is none. Keys rebound by the
+ *  user give another hint, and read as no picker: the answers that ask are
+ *  then as slow as before, never wrong. Pickers worded as BLOCKING_RE words
+ *  them (the older "Press enter to confirm or esc to go back") read as
+ *  blocked screens already. */
+export function codexPickerShown(lines: ScreenLine[] | null | undefined): boolean {
+  if (!lines || lines.length === 0) return false
+  const rows = lines.filter(nonBlank)
+  return rows.length >= 2 && PICKER_HINT_RE.test(rows[rows.length - 1].text)
+}
+
 /** The placeholder Codex draws in its composer for a long paste: the count is
  *  the paste's length in code points (PB3, PB9). */
 const PASTED_CONTENT_RE = /^\[Pasted Content (\d{1,7}) chars\]$/

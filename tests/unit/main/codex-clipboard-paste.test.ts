@@ -72,6 +72,9 @@ interface SimOptions {
    *  row shows the prompt glyph alone, and the text sits whole on a row
    *  under it, above the footer. */
   pictureGoneTextUnder?: boolean
+  /** CODEX177 round 4: every Enter is a line break, however late (Codex 0.174.0
+   *  and later's paste burst window, taken as keys): the text stays. */
+  enterBreaksLine?: boolean
 }
 
 function sim(opts: SimOptions = {}) {
@@ -115,7 +118,7 @@ function sim(opts: SimOptions = {}) {
       writes.push({ at: t, data })
       draw()
       if (data === ENTER) {
-        if (pending) return
+        if (pending || opts.enterBreaksLine) return
         turns.push({ text: text.replace(/\s+$/, ''), images: [...images] })
         images.length = 0
         text = ''
@@ -209,6 +212,34 @@ describe('a press from outside the terminal, and Snap', () => {
     s.end()
     expect(await p).toEqual({ outcome: 'session-gone' })
     expect(datas(s.writes)).toEqual([])
+  })
+})
+
+// CODEX177 round 4 (the round 3 recheck, NIT): the door's check after its
+// Enter reads the composer. The sentence after a picture is read past the
+// placeholder (codexScreenPastPlaceholder), which reads nothing once the
+// composer is emptied, so a sentence that really went could never read as
+// cleared: the answer came after the whole 2 s wait, with a line that read as
+// a failure. The check after the Enter now reads the raw screen. Red first:
+// the first case failed on fa3bd3cac (the answer 2 s after the Enter).
+describe('CODEX177 round 4: the sentence after a picture, checked after its Enter', () => {
+  it('a sentence that went reads as cleared at once: sent, a turn with the picture, the answer within a poll or two of the Enter', async () => {
+    const s = sim()
+    const logs: string[] = []
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, { ...s.deps, log: (m) => logs.push(m) }, OPTS)).toEqual({ outcome: 'sent' })
+    expect(datas(s.writes)).toEqual([ESC_V, ` ${SENTENCE}`, ENTER])
+    expect(s.turns).toEqual([{ text: `[Image #1]  ${SENTENCE}`, images: [PICTURE] }])
+    const enterAt = s.writes[2].at
+    expect(s.now - enterAt).toBeLessThan(500)
+    expect(logs.filter((m) => /could not be read|no composer on screen/.test(m))).toEqual([])
+  })
+
+  it('an Enter taken as a line break leaves the picture and the sentence in the composer: sentence-not-sent, nothing taken back, no second Enter', async () => {
+    const s = sim({ enterBreaksLine: true })
+    expect(await pasteClipboardIntoCodexComposer(ESC_V, SENTENCE, s.deps, OPTS)).toEqual({ outcome: 'sentence-not-sent' })
+    expect(datas(s.writes)).toEqual([ESC_V, ` ${SENTENCE}`, ENTER])
+    expect(s.images).toEqual([PICTURE])
+    expect(s.turns).toEqual([])
   })
 })
 

@@ -42,7 +42,7 @@ import {
   SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, PASTE_START, PASTE_END, needsBracketedPaste, pasteBody,
   type ComposerSubmitDeps,
 } from '../../../src/main/providers/codex/composer-submit'
-import { codexComposerDraft, type ScreenLine } from '../../../src/shared/codex-screen'
+import { codexComposerDraft, codexPickerShown, type ScreenLine } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
 const DOT = String.fromCharCode(0xb7)
@@ -126,7 +126,23 @@ interface SimOptions {
   enterBreaksLine?: boolean
   /** CODEX177 round 3: a prompt comes up as Enter is pressed, and stays. */
   promptOnEnter?: Prompt
+  /** CODEX177 round 4: Enter on a text opens a picker of Codex's own that
+   *  replaces the composer and its footer (a bare `/model`: "Select Model and
+   *  Effort", as helper/fixtures/screens/codex172-windows-system-ready.json
+   *  records it, event o:3324), and it stays. */
+  pickerOnEnter?: boolean
 }
+
+/** Codex 0.172.0's model picker rows as that recording draws them (the list
+ *  shortened to three models; its hint row is the picker's own footer). */
+const PICKER_ROWS: ScreenLine[] = [
+  plain('  Select Model and Effort'),
+  plain(`${P} 1. GPT-6.2-Sol    Fast, go-to model for coding and everyday work.`),
+  plain('  2. GPT-6.2-Astra  Our most capable model for complex coding and professional work.'),
+  plain('  3. GPT-6.1 Terra  Efficient model that excels at visual understanding and computer use.'),
+  plain(String.fromCharCode(0x2193)),
+  plain(`  enter select ${DOT} esc back`),
+]
 
 /** A simulated Codex composer, with the rule's deps over it. */
 function sim(opts: SimOptions = {}) {
@@ -153,6 +169,7 @@ function sim(opts: SimOptions = {}) {
   let ctrlUSeen = false
   // CODEX177 round 3 (pasteBurst): the end of the Enter window, while one is open.
   let burstUntil: number | null = null
+  let picker = false
   const burstKey = (at: number, text: string): void => {
     const idle = opts.pasteBurst?.idleMs ?? 0
     pending = pending && burstUntil !== null && at <= burstUntil ? { text: pending.text + text, drawAt: at + idle + 1 } : { text, drawAt: at + idle + 1 }
@@ -194,6 +211,7 @@ function sim(opts: SimOptions = {}) {
   const readScreen = (): ScreenLine[] => {
     settle()
     if (quit) return [plain('PS C:\\dev\\demo>')]
+    if (picker) return PICKER_ROWS
     const head = [plain('  Tip: New Build faster with Codex.')]
     const footer = plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)
     const kind = promptNow()
@@ -223,6 +241,7 @@ function sim(opts: SimOptions = {}) {
         if (pending || composer === '') return // swallowed: nothing drawn yet
         submitted.push(composer)
         composer = ''
+        if (opts.pickerOnEnter) picker = true
         return
       }
       if ((opts.pasteBurst || opts.enterBreaksLine) && (data === TAKE_BACK_KEY || data === TAKE_BACK_JOIN_KEY)) {
@@ -1219,5 +1238,69 @@ describe('CODEX177 round 4: the check after Enter decides on the last readable r
     const r = await submitToCodexComposer(MARKER, { ...s.deps, write: a.write }, { readyWaitMs: 10_000 })
     expect(r).toEqual({ delivered: true })
     expect(a.sinceEnter()).toBeLessThan(500)
+  })
+})
+
+// CODEX177 round 4 (the round 3 recheck, NIT): a command whose own picker
+// replaces the composer (the model pill's bare /model) leaves no composer to
+// read after its Enter, and the check after the Enter waited its whole 2 s for
+// one, with a line that read as a failure. A command ends the wait at the first
+// read that shows Codex's picker (or a question of its own): the command ran.
+// A plain text does not: whatever replaces its composer may be an answer to
+// something else, and it waits as before (delivered, nothing more typed). Red
+// first: the command case failed on fa3bd3cac (the answer 2 s after the Enter),
+// and codexPickerShown did not exist.
+describe('CODEX177 round 4: a command that opens a picker, checked after its Enter', () => {
+  const NEUTRAL = /no composer on screen/
+  const FAILURE = /could not be read/
+
+  it('codexPickerShown reads Codex\'s selection list by its own hint row, and nothing else', () => {
+    expect(codexPickerShown(PICKER_ROWS)).toBe(true)
+    // The composer on its footer, a reply that quotes the hint above it, and no screen at all.
+    const footer = plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)
+    expect(codexPickerShown([plain(`${P} Ask Codex to do anything`), footer])).toBe(false)
+    expect(codexPickerShown([plain(`  enter select ${DOT} esc back`), plain(`${P} Ask Codex to do anything`), footer])).toBe(false)
+    expect(codexPickerShown([...PICKER_ROWS.slice(0, -1)])).toBe(false)
+    expect(codexPickerShown([plain('  Select Model and Effort'), plain('  enter select, esc back')])).toBe(false)
+    expect(codexPickerShown(null)).toBe(false)
+    expect(codexPickerShown([])).toBe(false)
+  })
+
+  it('a bare /model whose picker opens is delivered at the first read that shows the picker, with no further key', async () => {
+    const s = sim({ pickerOnEnter: true })
+    const logs: string[] = []
+    const r = await submitToCodexComposer('/model', { ...s.deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000, command: true })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/model', ENTER])
+    expect(s.submitted).toEqual(['/model'])
+    expect(s.now - s.writes[1].at).toBeLessThan(500)
+    expect(logs.filter((m) => FAILURE.test(m) || NEUTRAL.test(m))).toEqual([])
+  })
+
+  it('a prompt that comes up as a command is entered ends the wait the same way', async () => {
+    const s = sim({ promptOnEnter: 'approval' })
+    const r = await submitToCodexComposer('/model', s.deps, { readyWaitMs: 10_000, command: true })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/model', ENTER])
+    expect(s.now - s.writes[1].at).toBeLessThan(500)
+  })
+
+  it('a command taken as a line break still holds the text: not delivered, not cut short by the picker rule', async () => {
+    const s = sim({ enterBreaksLine: true })
+    const r = await submitToCodexComposer('/model', s.deps, { readyWaitMs: 10_000, command: true })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.submitted).toEqual([])
+    expect(s.now - s.writes[1].at).toBeGreaterThanOrEqual(2_000)
+  })
+
+  it('a plain text whose composer is replaced by a picker waits as before: delivered after the wait, nothing more typed, and the line does not read as a failure', async () => {
+    const s = sim({ pickerOnEnter: true })
+    const logs: string[] = []
+    const r = await submitToCodexComposer(MARKER, { ...s.deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+    expect(s.now - s.writes[1].at).toBeGreaterThanOrEqual(2_000)
+    expect(logs.filter((m) => FAILURE.test(m))).toEqual([])
+    expect(logs.filter((m) => NEUTRAL.test(m)).length).toBe(1)
   })
 })

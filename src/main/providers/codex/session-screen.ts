@@ -649,6 +649,10 @@ export async function pasteClipboardIntoCodexComposer(key: string, sentence: str
   const past: ComposerSubmitDeps = {
     ...deps,
     readScreen: () => codexScreenPastPlaceholder(deps.readScreen(), shown, models),
+    // CODEX177 round 4: past the placeholder an emptied composer reads as
+    // nothing, which a sentence that went leaves; the check after its Enter
+    // reads the raw screen, so it reads as cleared at once.
+    readScreenAfterEnter: () => deps.readScreen(),
     log: (msg) => { try { deps.log?.(`the sentence: ${msg}`) } catch { /* a log line never breaks the rule */ } },
   }
   const result = await submitToCodexComposer(` ${sentence}`, past, { readyWaitMs: IMAGE_SENTENCE_READY_WAIT_MS, takeBack: false })
