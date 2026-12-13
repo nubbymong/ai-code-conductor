@@ -5,6 +5,7 @@ import type { SshCapableProvider, SpawnOptions, TelemetrySource, HistorySession,
 import type { LegacyVersion, SshRuntime, StatuslineData } from '../../../shared/types'
 import type { ProviderCapabilities } from '../../../shared/providers'
 import type { ProviderPackage } from '../core'
+import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
 import { resolveClaudeBinary, buildClaudeLocalSpawn } from './spawn'
 import { CLAUDE_LIFECYCLE } from './lifecycle'
@@ -324,6 +325,49 @@ export const claudeOwnedLaunchVariables: readonly string[] = [
   'USERPROFILE', 'HOME', 'ANTHROPIC_CONFIG_DIR', 'CLAUDE_SECURESTORAGE_CONFIG_DIR',
 ]
 
+/** S2.7.3, the harness contract: what Claude Code owes the app, against the one
+ *  checklist (src/shared/providers/harness.ts), item by item at each place: this
+ *  package's own members, or a built-in row where the app's own code still does
+ *  it for Claude Code (its local launch, hooks, account folders, weekly usage,
+ *  journal carry, status and Sentinel check, until S2.10 and the launch move
+ *  bring them here), or a known gap by name. Held to it by
+ *  tests/wp1/provider-conformance.test.ts. */
+const claudeBuiltIn = (file: string, name: string): HarnessCell => ({ builtIn: { file, export: name } })
+/** The tab on this computer, and the tab this computer's session helper holds: both start in spawnPty. The package
+ *  has members for a held session (heldHookKinds, lifecycle.takeOver and serveUnseen), but they adopt and serve a
+ *  session already held; the start itself is the app's, and so is the tool relay a held session gets
+ *  (session-helper/app-wiring.ts useRelayConfig: the package has no heldToolLaunch, which only Codex gives), so the
+ *  cell is a built-in row, not those members. */
+const CLAUDE_LAUNCH_CORE = claudeBuiltIn('src/main/pty-manager.ts', 'spawnPty')
+const CLAUDE_ATTENTION = claudeBuiltIn('src/main/attention-source.ts', 'attentionForEvent')
+const CLAUDE_HOOKS = claudeBuiltIn('src/main/hooks/session-hooks-writer.ts', 'injectHooks')
+const CLAUDE_PROFILE_HOME = claudeBuiltIn('src/main/account-profiles.ts', 'withProfileHome')
+const CLAUDE_USAGE = claudeBuiltIn('src/main/usage/account-usage.ts', 'fetchAccountUsage')
+const CLAUDE_JOURNAL_CARRY = claudeBuiltIn('src/main/sessions/local-journal-carries.ts', 'makeLocalJournalCarries')
+const CLAUDE_SENTINEL = claudeBuiltIn('src/main/sentinel/sentinel-version.ts', 'minVersionFindings')
+const CLAUDE_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detectUiRunning'] }
+const CLAUDE_STATUS_LINE: HarnessCell = { members: ['session.deliverStatusline', 'session.statuslineSetting', 'session.statusPostUrl'] }
+const CLAUDE_RESUME: HarnessCell = { members: ['session.lifecycle.keepResumeTarget', 'session.lifecycle.resumeTarget', 'session.resumeCommand', 'session.listHistorySessions'] }
+export const CLAUDE_HARNESS: HarnessClaim = {
+  level: 'full',
+  firstParty: true,
+  items: {
+    name: { members: ['displayName', 'session.displayName'] },
+    icon: claudeBuiltIn('src/renderer/components/sidebar/Badges.tsx', 'harnessGlyph'),
+    launchLine: claudeBuiltIn('src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'),
+    tab: { local: CLAUDE_LAUNCH_CORE, helperHere: CLAUDE_LAUNCH_CORE, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] } },
+    restartClose: { local: CLAUDE_QUIT, helperHere: CLAUDE_QUIT, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.updateArgv'] } },
+    status: { local: CLAUDE_ATTENTION, helperHere: CLAUDE_ATTENTION, helperThere: CLAUDE_ATTENTION },
+    events: { local: CLAUDE_HOOKS, helperHere: CLAUDE_HOOKS, helperThere: { members: ['session.remoteLaunch.launch'] } },
+    statusLine: { local: CLAUDE_STATUS_LINE, helperHere: CLAUDE_STATUS_LINE, helperThere: { members: ['session.remoteLaunch.statusLine'] } },
+    accountIsolation: { local: CLAUDE_PROFILE_HOME, helperHere: CLAUDE_PROFILE_HOME, helperThere: { members: ['session.remoteLaunch.accounts'] } },
+    weeklyUsage: { local: CLAUDE_USAGE, helperHere: CLAUDE_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
+    switchCarry: { local: CLAUDE_JOURNAL_CARRY, helperHere: CLAUDE_JOURNAL_CARRY, helperThere: { members: ['session.remoteLaunch.companionHome'] } },
+    resume: { local: CLAUDE_RESUME, helperHere: CLAUDE_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf', 'session.remoteLaunch.resumesInItsFolder'] } },
+    sentinel: { local: CLAUDE_SENTINEL, helperHere: CLAUDE_SENTINEL, helperThere: { gap: 'versionOnMachine' } },
+  },
+}
+
 /** Created by the composition root; importing this entry point has no side
  *  effects -- and in particular it does not read the authority manifest.
  *
@@ -341,6 +385,7 @@ export function createClaudePackage(deps: ClaudePackageDeps = {}): ProviderPacka
     displayName: session.displayName,
     session,
     capabilities: claudeCapabilitiesFor({ setup: !!deps.review, auth: !!deps.auth }),
+    harness: CLAUDE_HARNESS,
     ambientAuthVariables,
     ownedLaunchVariables: claudeOwnedLaunchVariables,
     // On unless the user turned it off (A4): Claude-only users change nothing.

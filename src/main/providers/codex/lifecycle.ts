@@ -411,9 +411,8 @@ export const CODEX_LIFECYCLE: ProviderLifecycle<CodexLaunchBinding> = Object.fre
     part.hooked = true
   },
   forgetHooks: (sessionId, core) => forgetHooks(sessionId, core),
-  // The one provider whose hooks take their token from the core's hook file: a token minted through that door is its
-  // launch's; any other launch's token replaces it (types.ts gatewayTokenMinted).
-  gatewayTokenMinted: (sessionId, throughHookFile) => { if (throughHookFile) gatewayTokens.add(sessionId); else gatewayTokens.delete(sessionId) },
+  // A token its own launch minted is its mark; another provider's launch's token replaces it (types.ts gatewayTokenMinted).
+  gatewayTokenMinted: (sessionId, minter) => { if (minter === OWN_ID) gatewayTokens.add(sessionId); else gatewayTokens.delete(sessionId) },
   gatewayTokenDropped: (sessionId) => { gatewayTokens.delete(sessionId) },
   holdsGatewayToken: (sessionId) => gatewayTokens.has(sessionId),
   hookTranscript: (sessionId, transcriptPath, core) => hookTranscript(sessionId, transcriptPath, core),

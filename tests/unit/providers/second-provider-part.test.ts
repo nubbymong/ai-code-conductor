@@ -114,14 +114,14 @@ describe('the hooks the part holds', () => {
 })
 
 describe('the gateway token mark', () => {
-  it('set by a token minted through the hook-file door, replaced by another launch\'s, gone with the token; no run or record', () => {
+  it('set by a token its own launch minted, replaced by another provider\'s launch\'s, gone with the token; no run or record', () => {
     const sid = fresh()
-    lifecycle.gatewayTokenMinted(sid, true)
+    lifecycle.gatewayTokenMinted(sid, SECOND)
     expect(lifecycle.holdsGatewayToken(sid)).toBe(true)
     expect(dir.session(sid), 'a mark of a session served while its tab is not shown: no record').toBeUndefined()
-    lifecycle.gatewayTokenMinted(sid, false)
+    lifecycle.gatewayTokenMinted(sid, DEFAULT_PROVIDER_ID)
     expect(lifecycle.holdsGatewayToken(sid)).toBe(false)
-    lifecycle.gatewayTokenMinted(sid, true)
+    lifecycle.gatewayTokenMinted(sid, SECOND)
     lifecycle.gatewayTokenDropped(sid)
     expect(lifecycle.holdsGatewayToken(sid)).toBe(false)
   })
