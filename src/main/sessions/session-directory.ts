@@ -66,9 +66,19 @@
  * after which nothing writes it until a spawn opens the tab again. Whether a
  * run is on it now is the record's own facts, or the reader's.
  *
+ * A tab's record keeps its transport part (S2.8): how the tab reaches its
+ * session through the session helper on another machine (its open terminal,
+ * its latest start's route mark, how the helper holds it), before that three
+ * stores of the remote helper module (remote-helper/index.ts openTabs,
+ * startedThroughHelper and heldAs), keyed by the tab. One part per tab, opaque
+ * here: that module alone writes and reads it, and lets go of each of its
+ * facts at that fact's own points (its terminal's exit or kill, the tab's next
+ * start, the renderer's kill door), as before. A record holding it is kept;
+ * a tab closed while a run of it still ends is given no new one until a spawn
+ * opens the tab again.
+ *
  * Not here yet (each comes with its own step of the plan): what a run
- * acquired (S2.9's acquire sites fill the session's and the tab's scopes), and
- * the transport parts (S2.8).
+ * acquired (S2.9's acquire sites fill the session's and the tab's scopes).
  */
 import type { IPty } from 'node-pty'
 import type { BrowserWindow } from 'electron'
@@ -354,6 +364,8 @@ type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionR
    *  record (settle). `closed`: the tab's close let go of it while something else still holds the record (a run still
    *  ending, a tab fact); no account is written then, until a spawn opens the tab again (openScopes). */
   account: TabAccount | null; closed: boolean
+  /** S2.8: the tab's transport part (transportPartOf), opaque here; it keeps the record (settle). */
+  transport: object | null
 }
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
@@ -363,7 +375,7 @@ let clock = 0
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, closed: false }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, closed: false, transport: null }
     records.set(id, r)
   }
   return r
@@ -375,7 +387,7 @@ function slots(id: string): Slots {
  *  it, and is never current again (isCurrent). */
 function settle(r: Slots): void {
   if (r.live || r.starting || r.run || r.restartMark !== 0 || r.launchProvider || r.ending.size > 0 || r.awaitedEnd) return
-  if (r.spawnPart || (r.tab?.size ?? 0) > 0) return
+  if (r.spawnPart || r.transport || (r.tab?.size ?? 0) > 0) return
   if (r.indexed || r.notIndexed || r.account) return
   if ((r.sessionScope?.held().length ?? 0) > 0 || (r.tabScope?.held().length ?? 0) > 0) return
   if (records.get(r.id) === r) records.delete(r.id)
@@ -919,6 +931,44 @@ export function setRunAccount(id: string, accountId: string | undefined): void {
  *  tab's close, so a walk of a run's end reads it on the record. */
 export function accountOf(id: string): TabAccount | null {
   return records.get(id)?.account ?? null
+}
+
+// ---------------------------------------------------------------------------
+// S2.8: the tab's transport part: how the tab reaches its session through the
+// session helper on another machine. Written and read by the remote helper
+// module only (remote-helper/index.ts), which lets go of each of its facts at
+// that fact's own points; nothing here reads it.
+// ---------------------------------------------------------------------------
+
+/** The tab's transport part, or null. With `make`, a tab that has none is
+ *  given the one `make` returns (its record made with it), unless the tab
+ *  was closed while something still holds its record (S2.7.4's rule: nothing
+ *  of a closed tab is written until a spawn opens it again, openScopes). */
+export function transportPartOf<T extends object>(id: string, make?: () => T): T | null {
+  const held = records.get(id)?.transport as T | null | undefined
+  if (held || !make) return held ?? null
+  const r = slots(id)
+  if (r.closed) return null
+  const part = make()
+  r.transport = part
+  return part
+}
+
+/** The tab's transport part goes (its module let go of every fact it held),
+ *  and with it the record, when nothing else holds it. */
+export function dropTransportPart(id: string): void {
+  const r = records.get(id)
+  if (!r?.transport) return
+  r.transport = null
+  settle(r)
+}
+
+/** Every tab's transport part, with its tab's id, in the order its tab's
+ *  record was made (no reader depends on the order). */
+export function transportParts(): Array<[string, object]> {
+  const out: Array<[string, object]> = []
+  for (const r of records.values()) if (r.transport) out.push([r.id, r.transport])
+  return out
 }
 
 /** S2.7.4: `run`, a plain shell on a profile, holds that profile for its life
