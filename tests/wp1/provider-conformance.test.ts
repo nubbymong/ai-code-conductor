@@ -14,6 +14,8 @@
 // app names. An SSH launch of Claude Code depends on the first answer being
 // "yes" for the Claude Code package as it is shipped.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 // Importing the Codex entry point loads its spawn module, which reads the
 // live MCP port and the resources directory at call time; keep both inert.
@@ -33,6 +35,9 @@ import { composeRendererProviders, composedRendererProviderIds } from '../../src
 import { listRendererProviders, getRendererProvider, _resetRendererProviderRegistryForTest } from '../../src/renderer/providers/core'
 import { PROVIDER_NAMES } from '../../src/renderer/provider-names'
 import { resolvePhase } from './phase'
+import { HARNESS_ITEMS, HARNESS_PLACES } from '../../src/shared/providers/harness'
+import { harnessProblems, claimCells, memberProblem, FIRST_PARTY_HARNESSES } from '../../src/main/providers/core/harness'
+import type { HarnessClaimCell } from '../../src/main/providers/core/harness'
 
 const SEMVER = /^\d+\.\d+\.\d+$/
 const PLATFORMS: CapabilityPlatform[] = ['win32', 'darwin', 'linux']
@@ -371,5 +376,157 @@ describe('where a provider\'s sessions run, as the accounts service answers from
     const elsewhere = [claude, declaring(codex, { 'session.launch': { state: 'unsupported', platformOverrides: { darwin: 'supported' } } })]
     expect(serviceOn('darwin', elsewhere).localLaunchRefusal('codex')).toBeNull()
     expect(serviceOn('win32', elsewhere).localLaunchRefusal('codex')).toMatchObject({ ok: false, code: 'capability-disabled' })
+  })
+})
+
+// S2.7.3, the harness contract (owner change 1 of the one-session-record plan):
+// each registered package claims one of three levels against the one checklist
+// (src/shared/providers/harness.ts), and this block holds it to the claim. Both
+// shipped harnesses claim Full; a Full item one of them does not do today is a
+// known gap listed by name below, an unlisted gap fails, and that list is where
+// S2.11 starts. The block holds the seam (a member named resolves on the
+// package; a built-in row's file exports its name), not the quality of what a
+// member does.
+describe('the harness contract: each registered package claims a level, and is held to it (S2.7.3)', () => {
+  const ROOT = resolve(__dirname, '..', '..')
+  type Place = (typeof HARNESS_PLACES)[number] | null
+  /** The packages the main composition root registers, as the app runs them. */
+  const registered = (): ProviderPackage[] => {
+    _resetProviderRegistryForTest()
+    try {
+      composeProviders()
+      return listProviderPackages()
+    } finally {
+      _resetProviderRegistryForTest()
+    }
+  }
+  const claimOf = (pkg: ProviderPackage): unknown => (pkg as unknown as { harness?: unknown }).harness
+  const cellsOf = (pkg: ProviderPackage): HarnessClaimCell[] => claimCells(claimOf(pkg))
+  const at = (c: { item: string; place: Place }) => `${c.item}${c.place ? ` at ${c.place}` : ''}`
+
+  /** THE CLOSED BUILT-IN LIST: each row a part of the app's own code that does
+   *  an item for a first-party harness today (harness, item, place, file,
+   *  export). It only shrinks: S2.10 and the later launch move empty it, and a
+   *  row added here is a step backwards that needs an owner decision. */
+  const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
+    ['claude', 'icon', null, 'src/renderer/components/sidebar/Badges.tsx', 'harnessGlyph'],
+    ['claude', 'launchLine', null, 'src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'],
+    ['claude', 'tab', 'local', 'src/main/pty-manager.ts', 'spawnPty'],
+    ['claude', 'tab', 'helperHere', 'src/main/pty-manager.ts', 'spawnPty'],
+    ['claude', 'status', 'local', 'src/main/attention-source.ts', 'attentionForEvent'],
+    ['claude', 'status', 'helperHere', 'src/main/attention-source.ts', 'attentionForEvent'],
+    ['claude', 'status', 'helperThere', 'src/main/attention-source.ts', 'attentionForEvent'],
+    ['claude', 'events', 'local', 'src/main/hooks/session-hooks-writer.ts', 'injectHooks'],
+    ['claude', 'events', 'helperHere', 'src/main/hooks/session-hooks-writer.ts', 'injectHooks'],
+    ['claude', 'accountIsolation', 'local', 'src/main/account-profiles.ts', 'withProfileHome'],
+    ['claude', 'accountIsolation', 'helperHere', 'src/main/account-profiles.ts', 'withProfileHome'],
+    ['claude', 'weeklyUsage', 'local', 'src/main/usage/account-usage.ts', 'fetchAccountUsage'],
+    ['claude', 'weeklyUsage', 'helperHere', 'src/main/usage/account-usage.ts', 'fetchAccountUsage'],
+    ['claude', 'switchCarry', 'local', 'src/main/sessions/local-journal-carries.ts', 'makeLocalJournalCarries'],
+    ['claude', 'switchCarry', 'helperHere', 'src/main/sessions/local-journal-carries.ts', 'makeLocalJournalCarries'],
+    ['claude', 'sentinel', 'local', 'src/main/sentinel/sentinel-version.ts', 'minVersionFindings'],
+    ['claude', 'sentinel', 'helperHere', 'src/main/sentinel/sentinel-version.ts', 'minVersionFindings'],
+    ['codex', 'icon', null, 'src/renderer/components/sidebar/Badges.tsx', 'harnessGlyph'],
+    ['codex', 'sentinel', 'local', 'src/main/sentinel/sentinel-codex.ts', 'codexVersionFindings'],
+    ['codex', 'sentinel', 'helperHere', 'src/main/sentinel/sentinel-codex.ts', 'codexVersionFindings'],
+  ]
+
+  /** THE PINNED KNOWN GAPS (harness, item, place, name): a Full item a
+   *  harness does not do today. Each one's evidence is in the lane's CONTEXT.d
+   *  fragment (2026-12-13-b38-s2-7-3-harness-contract.md). An unlisted gap
+   *  fails; a listed one that is closed fails until it is taken out. S2.11
+   *  starts here: first it extends this list by surface, then it empties it. */
+  const KNOWN_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
+    ['claude', 'sentinel', 'helperThere', 'versionOnMachine'],
+    ['codex', 'status', 'local', 'activeStatusInEveryState'],
+    ['codex', 'status', 'helperHere', 'activeStatusInEveryState'],
+    ['codex', 'status', 'helperThere', 'activeStatusInEveryState'],
+    ['codex', 'statusLine', 'local', 'runningModelAndReasoning'],
+    ['codex', 'statusLine', 'helperHere', 'runningModelAndReasoning'],
+    ['codex', 'switchCarry', 'helperThere', 'conversationCarriedOnMachine'],
+    ['codex', 'sentinel', 'helperThere', 'versionOnMachine'],
+  ]
+
+  const builtInRows = (pkg: ProviderPackage) => cellsOf(pkg).flatMap((c) => ('builtIn' in c.cell ? [[pkg.id, c.item, c.place, c.cell.builtIn.file, c.cell.builtIn.export] as const] : []))
+  const gapRows = (pkg: ProviderPackage) => cellsOf(pkg).flatMap((c) => ('gap' in c.cell ? [[pkg.id, c.item, c.place, c.cell.gap] as const] : []))
+  /** Whether `file` (from the repository root) exports `name`: a declaration, or a name in an export list. */
+  const exportsName = (file: string, name: string): boolean => {
+    const text = readFileSync(resolve(ROOT, ...file.split('/')), 'utf8')
+    return new RegExp(`^export\\s+(?:declare\\s+)?(?:async\\s+)?(?:function\\*?|const|let|var|class|interface|type|enum)\\s+${name}\\b`, 'm').test(text)
+      || new RegExp(`^export\\s*\\{[^}]*\\b${name}\\b[^}]*\\}`, 'm').test(text)
+  }
+
+  it('the first-party harnesses, the only ones whose claim may carry a built-in row, are the two the app ships', () => {
+    expect([...FIRST_PARTY_HARNESSES]).toEqual(['claude', 'codex'])
+  })
+
+  it('every registered package is a case of this suite', () => {
+    expect(registered().map((p) => p.id)).toEqual(cases.map((c) => c.id))
+  })
+
+  describe.each(cases)('$id', ({ id }) => {
+    const pkg = (): ProviderPackage => registered().find((p) => p.id === id)!
+
+    // Pinned: lowering a claim is a red test here, not a way out of an item.
+    it('claims Full', () => {
+      expect((claimOf(pkg()) as { level?: unknown } | undefined)?.level).toBe('full')
+    })
+
+    it('the judge finds no problem in its claim: every item of every level, at every place, is its own members, a built-in row or a gap by name', () => {
+      const problems = harnessProblems(pkg())
+      expect(problems, problems.join('\n')).toEqual([])
+    })
+
+    it('each built-in row is on the closed list, and its file exists and exports its name', () => {
+      for (const row of builtInRows(pkg())) {
+        const [, item, place, file, name] = row
+        expect(BUILT_IN.some((b) => b.join('|') === row.join('|')), `${id} ${at({ item, place })}: ${file} ${name} is not on the closed built-in list`).toBe(true)
+        expect(existsSync(resolve(ROOT, ...file.split('/'))), `${file} does not exist`).toBe(true)
+        expect(exportsName(file, name), `${file} does not export ${name}`).toBe(true)
+      }
+    })
+
+    it('its known gaps are the pinned list, by item, place and name', () => {
+      expect(gapRows(pkg()).map((r) => r.join('|')).sort()).toEqual(KNOWN_GAPS.filter((g) => g[0] === id).map((g) => g.join('|')).sort())
+    })
+
+    it('no gap is stale: no gap\'s item and place is done by the members the other Full harness names there, each of which this package has too', () => {
+      const own = pkg()
+      for (const other of registered().filter((p) => p.id !== id && (claimOf(p) as { level?: unknown } | undefined)?.level === 'full')) {
+        const theirs = cellsOf(other)
+        for (const gap of cellsOf(own).filter((c) => 'gap' in c.cell)) {
+          const there = theirs.find((c) => c.item === gap.item && c.place === gap.place)
+          if (!there || !('members' in there.cell)) continue
+          const stale = there.cell.members.every((m) => memberProblem(own, m) === null)
+          expect(stale, `${id} ${at(gap)}: the gap is stale: ${other.id} does it with ${there.cell.members.join(', ')}, which ${id} has too`).toBe(false)
+        }
+      }
+    })
+  })
+
+  it('the closed built-in list holds exactly the rows the claims use (it only shrinks)', () => {
+    const used = registered().flatMap((p) => builtInRows(p).map((r) => r.join('|'))).sort()
+    expect(used).toEqual(BUILT_IN.map((b) => b.join('|')).sort())
+  })
+
+  it('the table: harness by item by place, each cell its members, built in or a gap', () => {
+    const packages = registered()
+    const cell = (pkg: ProviderPackage, item: string, place: Place): string => {
+      const c = cellsOf(pkg).find((x) => x.item === item && x.place === place)?.cell
+      if (!c) return '(none)'
+      if ('members' in c) return c.members.join(' + ')
+      if ('builtIn' in c) return `built in: ${c.builtIn.file} ${c.builtIn.export}`
+      return `GAP ${c.gap}`
+    }
+    const lines: string[] = []
+    for (const pkg of packages) {
+      lines.push(`${pkg.displayName} (${pkg.id}), claims ${(claimOf(pkg) as { level?: unknown } | undefined)?.level ?? 'nothing'}`)
+      for (const item of HARNESS_ITEMS) {
+        if (!item.places) { lines.push(`  ${item.level.padEnd(6)} ${item.id.padEnd(16)} ${cell(pkg, item.id, null)}`); continue }
+        for (const place of HARNESS_PLACES) lines.push(`  ${item.level.padEnd(6)} ${`${item.id} @${place}`.padEnd(30)} ${cell(pkg, item.id, place)}`)
+      }
+    }
+    console.info(`HARNESS TABLE\n${lines.join('\n')}`)
+    expect(lines.length).toBe(packages.length * (1 + HARNESS_ITEMS.reduce((n, i) => n + (i.places ? HARNESS_PLACES.length : 1), 0)))
   })
 })
