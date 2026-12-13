@@ -2146,7 +2146,8 @@ describe('2.1.1: the stable entry and its known issues', () => {
 
   it('the newer-Codex line and entry name the Providers card, which says so whether or not Sentinel is on', () => {
     const store = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'stores', 'providerAccountsStore.ts'), 'utf8')
-    expect(store).toContain('is newer than the versions this app was tested with; it will still be used')
+    // 2.1.3-beta.37 (SENTVER): a newer Codex reads ready there, as one inside the range.
+    expect(store).not.toContain('is newer than the versions this app was tested with')
     const row = rows().find((d) => d.startsWith('Known issue: with a Codex newer than'))
     expect(row).toContain('the Providers card in Settings, Accounts, the Set up Codex page and Sentinel (when it is on) show a notice.')
     expect(row).toContain('; in PowerShell on Windows, npm.cmd install -g @openai/codex@')

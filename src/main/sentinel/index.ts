@@ -33,7 +33,7 @@ import {
   modelCoverageFindings, modelCheckFailedFinding, EXPECTED_MODEL_SET, codexModelCoverageFindings, CODEX_EXPECTED_MODEL_SET, type CodexLiveModelList,
   registryCoveredModelFindingIds, staleModelFindingIds, staleCodexModelFindingIds, CODEX_MODEL_CHECK_FAILED_ID,
 } from './sentinel-models'
-import { codexVersionFindings, type SupportedVersions } from './sentinel-codex'
+import { codexVersionFindings, retiredCodexVersionFindingIds, type SupportedVersions } from './sentinel-codex'
 import { fetchArticleModelIds } from './sentinel-model-article'
 import { getRegistry, getBundledRegistry, applyOverlayEntry, removeOverlayEntry, loadOverlay, setOverlay } from '../model-registry-service'
 import { readInstalledCodexModels } from '../installed-codex-models'
@@ -61,6 +61,15 @@ export function initSentinel(resourcesDir: string): SentinelState {
   state = new SentinelState(resourcesDir)
   // 2.1.3-beta.34 (TK, B1): the leftover findings this load closed, once.
   if (state.closedAtLoad > 0) logInfo(`[sentinel] closed ${state.closedAtLoad} old finding${state.closedAtLoad === 1 ? '' : 's'} the Sentinel panel does not list`)
+  // 2.1.3-beta.37 (SENTVER): a Codex newer than the newest tested raises
+  // nothing now, as a newer Claude Code raises nothing; an open finding an
+  // earlier version stored for one is closed here, at the start, whether or
+  // not Codex is on, and a muted or dismissed one is kept (retireOpen).
+  try {
+    state.retireOpen(retiredCodexVersionFindingIds(state.snapshot().findings))
+  } catch (err) {
+    logInfo(`[sentinel] closing the old newer-than-tested findings failed: ${(err as Error)?.message ?? err}`)
+  }
   observer = makeObserver(state, getRegistry)
   sentinelDir = path.join(resourcesDir, 'sentinel')
   return state
@@ -421,7 +430,8 @@ function codexInstallationNow(svc: Awaited<ReturnType<typeof accountsService>>):
 
 /**
  * P3.9 (rows 39, 42): the Codex checks, while Codex is on. Its version
- * against the supported range, then the model registry against the list the
+ * against the minimum (2.1.3-beta.37: newer than the newest tested raises
+ * nothing, as for Claude Code), then the model registry against the list the
  * installed CLI offers, read from it (no sign-in, no network, in no account's
  * folder; through installed-codex-models.ts, which hands it to the Codex
  * picker too: a Re-run reads it again, the start-up check takes the read the

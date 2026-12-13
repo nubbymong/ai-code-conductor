@@ -22,7 +22,7 @@ type Installation =
   | { kind: 'checking' }
   | { kind: 'missing'; text: string }
   | { kind: 'update'; text: string }
-  | { kind: 'usable'; version?: string; tooNew: boolean }
+  | { kind: 'usable'; version?: string }
 
 /** What the page can say about the Codex CLI, from main's discovery only. The
  *  snapshot does not carry the minimum version, so a too-old CLI is named by
@@ -38,8 +38,10 @@ export function codexInstallation(p: ProviderInstallationView | undefined): Inst
     default: {
       const named = p.version ? `Codex ${p.version}` : 'Codex'
       switch (p.compatibility) {
-        case 'supported': return { kind: 'usable', version: p.version, tooNew: false }
-        case 'too-new': return { kind: 'usable', version: p.version, tooNew: true }
+        // 2.1.3-beta.37 (SENTVER): judged by its minimum alone, as Claude
+        // Code is: newer than the newest tested is supported.
+        case 'supported':
+        case 'too-new': return { kind: 'usable', version: p.version }
         case 'too-old': return { kind: 'update', text: `${named} found; it is too old for this app` }
         case 'unsupported': return { kind: 'update', text: `${named} found; this app does not support it` }
         default: return { kind: 'update', text: 'Codex found, but its version could not be read' }
@@ -284,9 +286,7 @@ export function CodexSetupStep({ onNext, onBack, stepAside, returns }: {
     const versionRow = (
       <>
         <CheckRow tone="ok" testId="codex-setup-found">{install.version ? `Codex ${install.version} found` : 'Codex found'}</CheckRow>
-        <CheckRow tone={install.tooNew ? 'warn' : 'ok'} testId="codex-setup-version">
-          {install.tooNew ? 'Newer than the versions this app was tested with; it will still be used' : 'Version supported'}
-        </CheckRow>
+        <CheckRow tone="ok" testId="codex-setup-version">Version supported</CheckRow>
       </>
     )
     if (done) {
