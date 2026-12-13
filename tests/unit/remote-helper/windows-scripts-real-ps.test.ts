@@ -42,6 +42,9 @@ const DID = randomBytes(16).toString('hex')
 const INSTALL = randomBytes(16).toString('hex')
 const SESSION = `rm${randomBytes(15).toString('hex')}`
 const FOLDER = `0.1.0-${randomBytes(6).toString('hex')}`
+/** The budget of a hook that copies this Node (about 90 MB) and hashes it, as each test here has: under the
+ *  10 s default, the cliread hook ran out on windows-2025 (run 49104814261, the beta.38 harness contract lane). */
+const COPIES_NODE_MS = 120_000
 const nonce = (): string => randomBytes(16).toString('hex')
 const hex = (s: string | Buffer): string => Buffer.from(s).toString('hex')
 
@@ -180,7 +183,7 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
         "process.stdin.on('end', () => { process.stdout.write('AICC-PS-STDIN ' + input.trim() + '\\n'); process.exit(7) })",
         '',
       ].join('\n'))
-    })
+    }, COPIES_NODE_MS)
 
     it('in both forms: the hash line, the helper started with the run mode\'s words, the variable naming its own private folder, the exec\'s standard input, its status; the folder gone after', async () => {
       for (const form of [1, 2] as const) {
@@ -432,7 +435,7 @@ describe.skipIf(!WIN)('the Windows table\'s scripts under the real powershell.ex
       SBX = path.join(path.dirname(B), `aicc-ps-profile-${randomBytes(4).toString('hex')}`)
       fs.mkdirSync(SBX)
       write(path.join(SBX, CONF, 'projects', 'shared.txt'), 'shared conversation')
-    })
+    }, COPIES_NODE_MS)
 
     afterAll(() => {
       // Each link first, as a link (never what it leads to), then the sandbox.
@@ -651,7 +654,7 @@ describe.skipIf(!WIN)('the session helper\'s hook and status commands under Powe
     write(path.join(root, 'hook'), says)
     write(path.join(root, 'status'), says)
     write(path.join(root, 'package.json'), '{"type":"commonjs"}\n')
-  })
+  }, COPIES_NODE_MS)
 
   afterAll(() => {
     // Run 47633141639 (windows-2025): the copy of Node the shells ran was
