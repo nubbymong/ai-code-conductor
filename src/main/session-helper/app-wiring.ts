@@ -6,7 +6,7 @@
  * update on Windows, and the update dialog's count (sessionsKeptThroughUpdate).
  */
 import { app } from 'electron'
-import { readConfig, readConfigChecked } from '../config-manager'
+import { migrateConfigToProviderShape, readConfig, readConfigChecked } from '../config-manager'
 import { logInfo } from '../debug-logger'
 import { setMachinesSource } from '../ipc/machines-handlers'
 import { peekSessionState } from '../session-state'
@@ -18,6 +18,7 @@ import { tryGetProvider } from '../providers'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, readsHookReply } from '../canvas/decision-inbox'
 import type { ProviderId } from '../../shared/providers/ids'
 import { NOTHING_KEPT, type UpdateKeepCounts, type UpdateKeepTabs } from '../../shared/update-keep'
+import type { SavedSession, SessionState } from '../../shared/types'
 import { bundledHelperPath, helperRootDir } from './install'
 import { noteSavedSessions } from '../session-accounts'
 import { SessionHelperManager, agentRecordsIn, crashMarkIn, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, removeOldCopiesWithHelperOff, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperRouting, type HelperToolDeps, type SessionHelperServiceState } from './manager'
@@ -178,7 +179,9 @@ function ensureManager(): SessionHelperManager {
     // kept running is taken over by its restored tab, when that tab is in the
     // saved file the start restores from (launch-bindings.ts takeOverKeptLaunch).
     takeOver: { claude: true, codex: true },
-    savedTabs: savedTabIds,
+    // 2.1.3-beta.38: null when the saved file is missing or does not read,
+    // so the records decide (savedStateFromHelperRecords answers the load).
+    savedTabs: savedTabIdsAtStart,
     ...(oldCopiesCleanUp ? { copyAfter: oldCopiesCleanUp } : {}),
     // 2.1.3-beta.37 (lane TRAY37): the helper's tray icon (Windows) watches
     // this process, and its menu opens the installed app; a dev run, which
@@ -302,6 +305,59 @@ export function localHandoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal
  *  on the update dialog. Nothing passed is Save. */
 export interface UpdateChoice {
   discarded?: boolean
+}
+
+/** 2.1.3-beta.38: the tab ids in the saved file this start restores from;
+ *  null when the file is missing (or cleared) or does not read, so the
+ *  session helper's records decide which tabs come back. */
+function savedTabIdsAtStart(): Set<string> | null {
+  try {
+    const state = peekSessionState()
+    if (!state) return null
+    return new Set(state.sessions.map((s) => s?.id).filter((id): id is string => typeof id === 'string'))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 2.1.3-beta.38 (crash recovery phase 3, "Sessions outlive the app"): what
+ * the session load answers when the saved file is missing or does not read
+ * after a run that did not quit: the tabs the session helper's records name
+ * (one record for each agent session it held for a tab), each entry read by
+ * the saved file's own reader (config-manager.ts migrateConfigToProviderShape,
+ * as session-state.ts reads each entry), with the conversation and folder the
+ * record holds as its resume target. Null when no record carries a tab, and
+ * on any start but one after such a run.
+ */
+export function savedStateFromHelperRecords(): SessionState | null {
+  const records = getSessionHelper()?.tabsFromRecords() ?? []
+  const sessions: SavedSession[] = []
+  for (const r of records) {
+    if (!r.tab || sessions.some((s) => s.id === r.label)) continue
+    let entry: SavedSession
+    try { entry = migrateConfigToProviderShape(r.tab) as SavedSession } catch { continue }
+    if (!entry || typeof entry !== 'object' || entry.id !== r.label) continue
+    sessions.push(r.conversation && r.folder ? { ...entry, resumeUuid: r.conversation, resumeCwd: r.folder } : entry)
+  }
+  if (sessions.length === 0) return null
+  logInfo(`[session-helper] the saved tabs file is missing or did not read, so the session load answers the ${sessions.length} tab(s) the session helper's records name`)
+  return { sessions, activeSessionId: sessions[0].id, savedAt: Math.max(0, ...records.map((r) => r.at)) }
+}
+
+/**
+ * 2.1.3-beta.38: the session:load step (index.ts) with the session helper's
+ * records as its answer when the saved file gives none (missing or does not
+ * read): savedStateFromHelperRecords. A saved file that reads is answered as
+ * it is: the records never override it. Then the sessions kept for tabs the
+ * answer does not bring back are ended (the manager's tabsLoaded).
+ */
+export function loadOrHelperRecords(load: () => Promise<SessionState | null>): () => Promise<SessionState | null> {
+  return async () => {
+    const state = (await load()) ?? savedStateFromHelperRecords()
+    try { getSessionHelper()?.tabsLoaded(new Set((state?.sessions ?? []).map((s) => s?.id).filter((id): id is string => typeof id === 'string'))) } catch { /* the load goes on */ }
+    return state
+  }
 }
 
 /** The tab ids in the saved file the next start restores from: none when the
