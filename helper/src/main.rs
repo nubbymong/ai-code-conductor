@@ -33,7 +33,8 @@
 //! seconds without it, it kills the holder and fails with one line that says
 //! which state the last read found (no record file, one that did not read,
 //! another process's, or its own seen only by that read), how long the wait
-//! lasted and the longest gap between two checks. `hold`
+//! lasted, the longest gap between two checks and how long before the end of
+//! the wait the last check began. `hold`
 //! exits 3 when a holder for the session is already running, with or without
 //! `--detach`. With `--until-ended` (from 2.1.3-beta.19; not with `--away`)
 //! the holder has no away clock: it ends with its program, at `term.end`, or
@@ -519,13 +520,15 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
         std::thread::sleep(Duration::from_millis(25));
     }
     // The wait is over, and what the line below says is read now: the last
-    // gap (from the start of the last check to here) counts like the others,
-    // and the record is read once more, before the holder is ended, so a
-    // record written after the last check is told from none. Nothing waits
-    // longer for it, and the start still fails as it did.
+    // gap (from the start of the last check to here) counts like the others
+    // and is named on its own (a record only the read below sees was written
+    // inside it), and the record is read once more, before the holder is
+    // ended, so a record written after the last check is told from none.
+    // Nothing waits longer for it, and the start still fails as it did.
     let waited = wait_began.elapsed();
-    if let Some(before) = last_check {
-        longest_gap = longest_gap.max(Instant::now().duration_since(before));
+    let last_gap = last_check.map(|before| Instant::now().duration_since(before));
+    if let Some(gap) = last_gap {
+        longest_gap = longest_gap.max(gap);
     }
     let record = match store::read(&store_dir, sid) {
         None => RecordSeen::NoFile,
@@ -534,7 +537,7 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
         Some(Ok(rec)) => RecordSeen::OtherProcess(rec.pid),
     };
     let _ = child.kill();
-    fail(&holder_wait_failure(&WaitFacts { pid, waited_ms: waited.as_millis(), longest_gap_ms: longest_gap.as_millis(), record, wait_error }))
+    fail(&holder_wait_failure(&WaitFacts { pid, waited_ms: waited.as_millis(), longest_gap_ms: longest_gap.as_millis(), last_check_ms: last_gap.map(|gap| gap.as_millis()), record, wait_error }))
 }
 
 /// What the last read of the holder's record gave, once `hold --detach` had
@@ -559,6 +562,10 @@ struct WaitFacts {
     /// The longest time between the starts of two checks of the wait, the
     /// last one counted up to the end of the wait, in milliseconds.
     longest_gap_ms: u128,
+    /// From the start of the last check to the end of the wait, in
+    /// milliseconds: the last gap. A record the checks did not see, and the
+    /// last read did, was written inside it. None when no check ran.
+    last_check_ms: Option<u128>,
     record: RecordSeen,
     /// The last error a check of the holder's process gave.
     wait_error: Option<String>,
@@ -567,10 +574,13 @@ struct WaitFacts {
 /// The one line `hold --detach` fails with when the wait ends: the facts it
 /// has, so a next sighting says which of the states it was (no record file; a
 /// record file that did not read; a record of another process; the holder's
-/// own record, seen only by the last read), how long the wait lasted and the
-/// longest gap between two checks. A gap far above the sleep between checks
-/// (25 ms) says this process, or the machine, was held. Where the holder did
-/// not write its record in time the line begins as it always did.
+/// own record, seen only by the last read), how long the wait lasted, the
+/// longest gap between two checks and how long before the end of the wait the
+/// last check began. A gap far above the sleep between checks (25 ms) says this
+/// process, or the machine, was held, or that a check itself blocked (a
+/// record read, a check of the holder's process): the line does not tell those
+/// apart. Where the holder did not write its record in time the line begins as
+/// it always did.
 fn holder_wait_failure(f: &WaitFacts) -> String {
     let pid = f.pid;
     let secs = DETACH_WAIT.as_secs();
@@ -581,6 +591,10 @@ fn holder_wait_failure(f: &WaitFacts) -> String {
         RecordSeen::Holders => format!("the holder (process {pid}) wrote its record, but the checks of the {secs} second wait did not see it: it read back only when read once more after the wait ended"),
     };
     let mut line = format!("{what}; the wait lasted {} ms, the longest gap between two checks was {} ms", f.waited_ms, f.longest_gap_ms);
+    match f.last_check_ms {
+        Some(ms) => line.push_str(&format!(", the last check began {ms} ms before the wait ended")),
+        None => line.push_str(", no check ran"),
+    }
     if let Some(e) = &f.wait_error {
         line.push_str(&format!("; a check of the holder's process failed: {}", one_line(e)));
     }
@@ -816,7 +830,7 @@ mod tests {
     /// Shaped like the wait of run 49079356442 (the holder's process 1528).
     /// The times are made up: that run recorded none.
     fn facts(record: RecordSeen) -> WaitFacts {
-        WaitFacts { pid: 1528, waited_ms: 15003, longest_gap_ms: 27, record, wait_error: None }
+        WaitFacts { pid: 1528, waited_ms: 15003, longest_gap_ms: 27, last_check_ms: Some(25), record, wait_error: None }
     }
 
     #[test]
@@ -865,13 +879,42 @@ mod tests {
 
     #[test]
     fn the_length_of_the_wait_and_its_longest_gap_are_in_the_line_in_milliseconds() {
-        let held = WaitFacts { pid: 1528, waited_ms: 29000, longest_gap_ms: 14000, record: RecordSeen::NoFile, wait_error: None };
+        let held = WaitFacts { pid: 1528, waited_ms: 29000, longest_gap_ms: 14000, last_check_ms: Some(14000), record: RecordSeen::NoFile, wait_error: None };
         let line = holder_wait_failure(&held);
         assert!(line.contains("the wait lasted 29000 ms"), "{line}");
         assert!(line.contains("the longest gap between two checks was 14000 ms"), "{line}");
         let line = holder_wait_failure(&facts(RecordSeen::NoFile));
         assert!(line.contains("the wait lasted 15003 ms"), "{line}");
         assert!(line.contains("the longest gap between two checks was 27 ms"), "{line}");
+    }
+
+    /// A record the checks did not see and the last read did was written
+    /// inside the last gap, so the last gap decides whose failure that was:
+    /// the same wait length and the same longest gap read differently with
+    /// a quick last check (the holder was about 15 s late) and a held one
+    /// (the waiting process was held at the end, and whether the holder was
+    /// late too is not told).
+    #[test]
+    fn the_last_check_is_in_the_line_apart_from_the_longest_gap() {
+        let held_in_the_middle = WaitFacts { waited_ms: 15025, longest_gap_ms: 10000, last_check_ms: Some(25), ..facts(RecordSeen::Holders) };
+        let held_at_the_end = WaitFacts { waited_ms: 15025, longest_gap_ms: 10000, last_check_ms: Some(10000), ..facts(RecordSeen::Holders) };
+        let early = holder_wait_failure(&held_in_the_middle);
+        let late = holder_wait_failure(&held_at_the_end);
+        assert!(early.contains("the longest gap between two checks was 10000 ms"), "{early}");
+        assert!(early.contains("the last check began 25 ms before the wait ended"), "{early}");
+        assert!(late.contains("the longest gap between two checks was 10000 ms"), "{late}");
+        assert!(late.contains("the last check began 10000 ms before the wait ended"), "{late}");
+        assert_ne!(early, late);
+    }
+
+    #[test]
+    fn a_wait_in_which_no_check_ran_says_so_and_names_no_last_check() {
+        let none = WaitFacts { last_check_ms: None, ..facts(RecordSeen::NoFile) };
+        let line = holder_wait_failure(&none);
+        assert!(line.contains("no check ran"), "{line}");
+        assert!(!line.contains("the last check began"), "{line}");
+        let line = holder_wait_failure(&facts(RecordSeen::NoFile));
+        assert!(!line.contains("no check ran"), "{line}");
     }
 
     #[test]

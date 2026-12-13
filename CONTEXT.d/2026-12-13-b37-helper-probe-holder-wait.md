@@ -168,13 +168,36 @@ Two changes, both to what a failed `hold --detach` REPORTS, none to what it does
   were written first against a stand-in that gave the old single sentence; cargo was not
   run on this PC (no toolchain here), so their red and green are CI's to show.
 
+### Round 3: what the recheck of round 2 left
+
+One bullet per item, each with what changed.
+
+- The failure line names the LAST gap (item 1). Round 2's line gave only the longest gap,
+  and that number cannot decide whose failure a record seen only by the final read was.
+  Such a record was written after the last check began and before the final read, inside
+  the LAST gap. Example: the waiting process is held from 2 s to 12 s, then checks every
+  25 ms, and the holder writes in the final 25 ms: N about 15025, G = 10000. A hold across
+  the end of the wait with an on-time holder gives the same N and G. The line now ends its
+  first part with `the last check began L ms before the wait ended` (`no check ran` in its
+  place when the wait ended before its first check). `WaitFacts` has `last_check_ms`;
+  `detached` takes it from the same instant it already used for the longest gap. Tests
+  (main.rs): the same N and G read differently with L = 25 and L = 10000; the no-check case.
+  Cargo was not run on this PC, so their red and green are CI's to show; a stand-in port of
+  the builder and the two new tests (not cargo) went red against the round 2 builder and
+  against three mutants (prints the longest gap as the last check; no-check case silent;
+  no-check case read as a check at 0), and green against the new one.
+
 ### How to read the new failure line
 
-`aicc-helper: <what>; the wait lasted N ms, the longest gap between two checks was G ms`,
-with `; a check of the holder's process failed: <why>` added when one did. Checks start
-about 25 ms apart (the loop sleeps 25 ms), so G in the tens of ms means the waiting process
-ran throughout, and G in seconds means it, or the whole runner, was held that long. N far
-above 15000 says the same. `<what>`:
+`aicc-helper: <what>; the wait lasted N ms, the longest gap between two checks was G ms,
+the last check began L ms before the wait ended` (`, no check ran` in place of the last
+part when the wait ended before its first check), with `; a check of the holder's process
+failed: <why>` added when one did. Checks start about 25 ms apart (the loop sleeps 25 ms),
+so G in the tens of ms means the waiting process ran throughout, and G in seconds means a
+check was held that long: the waiting process, or the whole runner, or the check itself
+blocked (the record read, or the check of the holder's process, say behind a filter
+driver). The line does not tell those apart. N far above 15000 says the same. L is the LAST
+gap, and it is what decides the read-back case below. `<what>`:
 
 - `the holder (process P) did not write its record in 15 seconds: no record file was there
   when the wait ended` (state 1): nothing of the holder's was in the store at the end.
@@ -184,15 +207,21 @@ above 15000 says the same. `<what>`:
   write.
 - `the holder (process P) wrote its record, but the checks of the 15 second wait did not
   see it: it read back only when read once more after the wait ended`: the record was
-  good at the end. With a large G, the waiting process was held (state 4); with G near
-  25 ms, the holder itself was about 15 s late (its record came in the last check's
-  interval).
+  good at the end. It was written after the last check began and before the final read,
+  inside the last gap, so read it on L, never on G (G cannot decide it: the same N and G
+  come from a hold in the middle with a late holder and from a hold at the end with an
+  on-time one):
+  - L near 25 ms: the waiting process ran to the end, so the holder itself was about 15 s
+    late (its record came in the last check's interval).
+  - L large (seconds): the waiting process was held at the end of its wait (or its last
+    check blocked), and whether the holder was late too cannot be told: a runner paused as
+    a whole, with both late, reads the same.
 - `a check of the holder's process failed: <why>` (state 3): a bad process handle.
 
 No record (or an unreadable one) with a small G points at the holder itself: a stall of it
 alone or a hang, not told apart by this line. No record with a large G says the waiting
-process was held and the holder had still written nothing when it woke, so the holder was
-held too (a runner paused as a whole) or was hung. The holder's creation time and CPU time
+process was held (or one of its checks blocked) and the holder had still written nothing
+when it woke, so the holder was held too (a runner paused as a whole) or was hung. The holder's creation time and CPU time
 stay untaken (Open).
 
 ### ADR-009 note (for the pre-stable round)
@@ -222,12 +251,17 @@ The test files carry no security surface.
   the new failure line" above), so a next occurrence becomes a cause. Round 1's list, as
   it stands:
   1. one more read of the record AFTER the deadline, before the kill. A record that reads
-     back then means the holder wrote it by the deadline; the line says so in the words
-     "wrote its record, but the checks of the 15 second wait did not see it". Item 2 then
-     says whose failure it was: with a large longest gap, the waiting process was held
-     (state 4); with no gap (about 25 ms), the holder itself was about 15 s late;
-  2. the longest gap between two checks ("the longest gap between two checks was N ms"):
-     a large gap means the waiting process, or the machine, was held; no gap and no
+     back then was written by the end of the wait (N ms, which can be past 15 s when the
+     last gap crosses the deadline); the line says so in the words "wrote its record, but
+     the checks of the 15 second wait did not see it". Item 2 then says whose failure it
+     was, on the LAST gap ("the last check began L ms before the wait ended"): near 25 ms,
+     the holder itself was about 15 s late; large, the waiting process was held at the end
+     and whether the holder was late too cannot be told (the whole runner may have
+     paused);
+  2. the longest gap between two checks ("the longest gap between two checks was G ms")
+     and the last ("the last check began L ms before the wait ended"): a large gap means
+     the waiting process, or the machine, was held, or a check itself blocked (a record
+     read, a check of the process; the line does not tell those apart); no gap and no
      record points at the holder itself;
   3. which of the other states it was in: "no record file was there", "a record file was
      there ... but did not read (why)", "another process's", or "a check of the holder's
