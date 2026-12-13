@@ -65,7 +65,7 @@
  */
 import type { IPty } from 'node-pty'
 import { IPC, ptyPlanModeNoteChannel, ptyUsualPathNoteChannel } from '../../shared/ipc-channels'
-import { SSH_THROUGH_HELPER, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
+import { REMOTE_ROUTE_REASONS, SSH_THROUGH_HELPER, routeNoteOf, routeStateLine, type RemoteActionResult, type RemoteMachineSessions } from '../../shared/remote-machines'
 import type { HostAccountNotice, HostAccountsState, HostAdoptRequest, HostAdoptResult, HostMachineAccounts, HostSignOutRequest, HostSignOutResult } from '../../shared/host-accounts'
 import type { CodexOptions, DetachedRemote, DetachedRemoteLiveness, RemotePlanModeWhy, SessionSandboxState, SubmitNotDeliveredReason, SubmitTextResult } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../shared/providers/ids'
@@ -190,6 +190,19 @@ function retryPressOn(d: RemoteHelperDeps, m: Pick<SshTarget, 'host' | 'port' | 
 
 export function setRemoteHelperDeps(d: RemoteHelperDeps | null): void {
   deps = d
+}
+
+/** 2.1.3-beta.38 fix round (the remote cutover, ADR-045): why this run of the
+ *  app has no remote machines at all (ipc/remote-machines-handlers.ts: a dev
+ *  or end-to-end data root that is not a full path gives their records no
+ *  file, so the deps are never plugged in), or null. The handlers register
+ *  at start-up in the task that makes the window (src/main/index.ts), before
+ *  the window can ask for any spawn, so a start in the app finds either the
+ *  deps or this, and no SSH tab of such a run takes the old path. */
+let machinesUnavailable: string | null = null
+
+export function setRemoteMachinesUnavailable(why: string | null): void {
+  machinesUnavailable = why
 }
 
 /**
@@ -828,8 +841,12 @@ export function sudoLaunchOf(helper: Pick<RemoteHelperCommands, 'helperPath' | '
 /**
  * The SSH branch's one question: this tab through the session helper, or the
  * usual path (null)? One log line either way. Nothing here throws into the
- * spawn: records that do not read send the tab the usual way, or, for a tab
- * marked as kept by the helper, start nothing and say the step (2.1.3-beta.19).
+ * spawn: records that do not read start nothing, and the tab says its state
+ * (2.1.3-beta.38, the remote cutover: until then they sent an unmarked tab the
+ * usual way). From the cutover the usual path is answered only for a route on
+ * the NOT-YET list (usualPath), and, with no deps, only in a run whose remote
+ * machines' handlers never registered (a unit test of the usual path's own
+ * code; machinesUnavailable).
  */
 export function remoteHelperPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOptions, cols: number, rows: number): IPty | null {
   // Each start asks the route again; what it keeps from the last one is the
@@ -867,6 +884,11 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     const savedCwd = options.resume?.cwd
     if (saved && typeof savedCwd === 'string' && savedCwd !== '') conversations.set(sessionId, { id: saved, cwd: savedCwd })
   }
+  // 2.1.3-beta.38 fix round (the remote cutover, ADR-045): a run with no
+  // remote machines starts no SSH tab on either path. Nothing starts, and the
+  // tab says its state (Launch not made), as a launch the helper could not
+  // make does, a helper-only one too.
+  if (ssh && !d && machinesUnavailable !== null) return machinesUnavailableNotStarted(win, sessionId, machinesUnavailable, cols, rows)
   // Its deps are plugged in early in the start, on every system from
   // 2.1.3-beta.30 (planning #491; ipc/remote-machines-handlers.ts).
   if (ssh && helperOnly && !d) return helperOnlyNotStarted(win, sessionId, HELPER_NOT_READY, 'Restart in a moment', cols, rows)
@@ -919,17 +941,20 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
     // 2.1.3-beta.38: a tab its machine's failed helper update holds (route
     // reason oldHelper) tries the update again at its next start (Retry).
     if (!marked && !helperOnly && r.reason === 'oldHelper') retryNextStart(sessionId)
-    // 2.1.3-beta.38 (the remote cutover, ADR-045): any other tab's terminal
-    // says its state and its action (routeStateLine: "Needs helper:
-    // Install"), and its toast says them with the action's button and the
-    // whole reason on its title (sayRouteNote). A kept tab and a helper-only
-    // one say their step, as before.
-    const note = new NoticePty(marked
-      ? `This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${r.why}. Next: ${r.step}.`
-      : helperOnly
-        ? `This tab runs on its machine through the session helper only, and it cannot start now: ${r.why}. Next: ${r.step}.`
-        : routeStateLine(r.reason), cols, rows)
-    if (!marked && !helperOnly) sayRouteNote(win, sessionId, r.reason, r.why)
+    // 2.1.3-beta.38 (the remote cutover, ADR-045): the tab's terminal says its
+    // state and its action (routeStateLine: "Needs helper: Install"), and its
+    // toast says them with the action's button and the whole reason on its
+    // title (sayRouteNote). Its fix round: a helper-only tab too, for a
+    // reason the map's state is true of (mappedFor). A kept tab says its
+    // step: what mends it is its kept session's (End it, MARKED_STEP), never
+    // the map's action.
+    const mapped = !marked && (!helperOnly || mappedFor(r.reason, r.step))
+    const note = new NoticePty(mapped
+      ? routeStateLine(r.reason)
+      : marked
+        ? `This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${r.why}. Next: ${r.step}.`
+        : `This tab runs on its machine through the session helper only, and it cannot start now: ${r.why}. Next: ${r.step}.`, cols, rows)
+    if (mapped) sayRouteNote(win, sessionId, r.reason, r.why)
     startedThroughHelper.set(sessionId, note)
     // Its note reaches the tab as a helper tab's output does (counted the
     // same way), through the one output pipeline (noteOutput).
@@ -1637,6 +1662,35 @@ function helperOnlyNotStarted(win: OutputWindow, sessionId: string, why: string,
   return note
 }
 
+/**
+ * 2.1.3-beta.38 fix round (the remote cutover, ADR-045): whether a tab with no
+ * usual path of its own (a helper-only one, a sign-in tab) that starts nothing
+ * for `reason` says that reason's state from the one map (REMOTE_ROUTE_STATES)
+ * in its terminal and its toast, with the action's button, as every other
+ * tab does: a machine or refused reason, with the step that is that reason's
+ * own (HELPER_ONLY_STEP, which the map's action names; a sign-in tab's route
+ * names none). Otherwise it says its step in a sentence: a NOT-YET reason,
+ * whose state (Usual SSH path) is false for a tab that has no such path, and
+ * a launch refused for a reason no Check mends (WINDOWS_LAUNCH_LATER_STEP).
+ */
+function mappedFor(reason: RouteReason, step?: string): boolean {
+  const c = REMOTE_ROUTE_REASONS[reason].class
+  return (c === 'machine' || c === 'refused') && (step === undefined || step === HELPER_ONLY_STEP[reason])
+}
+
+/** 2.1.3-beta.38 fix round (the remote cutover): an SSH tab of a run with no
+ *  remote machines (machinesUnavailable) starts nothing on either path, and
+ *  says its state as a launch the helper could not make (Launch not made),
+ *  with the whole reason on its toast's title. */
+function machinesUnavailableNotStarted(win: OutputWindow, sessionId: string, why: string, cols: number, rows: number): IPty {
+  const note = new NoticePty(routeStateLine('launch'), cols, rows)
+  sayRouteNote(win, sessionId, 'launch', `${ROUTE_WHY.launch}: ${why}`)
+  startedThroughHelper.set(sessionId, note)
+  noteOutput(win, sessionId, note)
+  if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
+  return note
+}
+
 // ── 2.1.3-beta.20 section 3: Sign in on this machine ──────────────────────
 
 /**
@@ -1672,11 +1726,17 @@ const accountsCtx = (d: RemoteHelperDeps) => ({ runner: d.runner, installId: d.m
 export const WINDOWS_LAUNCH_LATER_STEP = 'set its config to a Linux or macOS machine, then Restart'
 
 /** A sign-in tab that cannot start: a note that says why, never the usual
- *  path (which would start a session, not a sign-in). */
-function signInNotStarted(win: OutputWindow, sessionId: string, why: string, cols: number, rows: number): IPty {
+ *  path (which would start a session, not a sign-in). 2.1.3-beta.38 fix
+ *  round (the remote cutover, ADR-045): where its route names a `reason` the
+ *  map's state is true of (mappedFor), the note is that state and its action
+ *  (routeStateLine), and its toast says them with the action's button and
+ *  the whole reason on its title, as any tab's that started nothing. */
+function signInNotStarted(win: OutputWindow, sessionId: string, why: string, cols: number, rows: number, reason?: RouteReason): IPty {
   const d = deps
   d?.log(`[remote-helper] ${sessionId}: the sign-in tab started nothing, because ${why}`)
-  const note = new NoticePty(`Sign in on this machine did not start: ${why}.`, cols, rows)
+  const mapped = reason !== undefined && mappedFor(reason) ? reason : undefined
+  const note = new NoticePty(mapped ? routeStateLine(mapped) : `Sign in on this machine did not start: ${why}.`, cols, rows)
+  if (mapped) sayRouteNote(win, sessionId, mapped, why)
   startedThroughHelper.set(sessionId, note)
   noteOutput(win, sessionId, note)
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, NOTHING_STARTED_FLOW)
@@ -1697,7 +1757,9 @@ function signInNotStarted(win: OutputWindow, sessionId: string, why: string, col
  */
 function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOptions, ssh: SSHOptions, cols: number, rows: number): IPty {
   const d = deps
-  if (!d) return signInNotStarted(win, sessionId, HELPER_NOT_READY, cols, rows)
+  // 2.1.3-beta.38 fix round (the remote cutover): a run with no remote
+  // machines says the state a launch the helper could not make says.
+  if (!d) return machinesUnavailable !== null ? signInNotStarted(win, sessionId, `${ROUTE_WHY.launch}: ${machinesUnavailable}`, cols, rows, 'launch') : signInNotStarted(win, sessionId, HELPER_NOT_READY, cols, rows)
   // 2.1.3-beta.25 phase 4: the account as its provider's spawn names it (Codex: its registry id).
   const named = tryGetProvider(options.provider ?? DEFAULT_PROVIDER_ID)?.remoteLaunch?.accounts?.()
   const profileId = named ? tabAccountId(named, options) : undefined
@@ -1715,9 +1777,9 @@ function signInPty(win: OutputWindow, sessionId: string, options: RemoteSpawnOpt
     const runtime = ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined
     route = routeSshTab({ platform: d.platform, ssh: { ...ssh, detachable: false, postCommand: undefined, runtime }, shellOnly: false, machine: d.machines.findByTarget(ssh), bundledSha256: d.bundledSha256, ...passwordSignInOf(d, ssh) })
   } catch (err) {
-    return signInNotStarted(win, sessionId, `the session helper's records could not be read (${(err as Error).message})`, cols, rows)
+    return signInNotStarted(win, sessionId, `the session helper's records could not be read (${(err as Error).message})`, cols, rows, 'launch')
   }
-  if (route.via !== 'helper') return signInNotStarted(win, sessionId, route.why, cols, rows)
+  if (route.via !== 'helper') return signInNotStarted(win, sessionId, route.why, cols, rows, route.reason)
   // 2.1.3-beta.32 (lane L15 review, MINOR): another helper file there. The
   // sign-in waits for this build's, as any tab the helper takes does, then
   // starts again by its own Restart; it never signs in through the earlier

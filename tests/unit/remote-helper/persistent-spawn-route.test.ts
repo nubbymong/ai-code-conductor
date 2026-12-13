@@ -50,6 +50,7 @@ import { registerProvider } from '../../../src/main/providers'
 import { setRemoteHelperDeps, forgetRemoteHelperTab, noteRestoredRemoteTabs, isRemoteHelperTab, readRemoteAccounts, remoteAccountsState, signOutRemoteAccount, adoptRemoteAccounts, WINDOWS_LAUNCH_LATER_STEP } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { ROUTE_WHY, MARKED_STEP, HELPER_ONLY_STEP } from '../../../src/main/remote-helper/route'
+import { routeStateLine } from '../../../src/shared/remote-machines'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import type { DetachedRemote } from '../../../src/shared/types'
@@ -439,6 +440,16 @@ describe('a Windows machine: no session there is under tmux', () => {
       try {
         expect(spawnSsh(id, PERSISTENT, extra), id).toBeNull()
         expect(ssh.calls, id).toHaveLength(0)
+        // 2.1.3-beta.38 fix round (the remote cutover): a helper-only tab
+        // whose step is the launch's own (Press Check, for the record's gap)
+        // says the one map's state, Launch not made with Check, as any other
+        // tab that is not kept; the refusal no Check mends keeps its step.
+        if (helperOnly && !later) {
+          await until(() => (shown.get(id) ?? '') !== '')
+          expect(shown.get(id), id).toContain(routeStateLine('launch'))
+          expect(shown.get(id), id).not.toContain('Next:')
+          continue
+        }
         await until(() => (shown.get(id) ?? '').includes('Next:'))
         expect(shown.get(id), id).toContain(`${framing}: ${later ? LATER_GAP : GAP}. Next: ${step}.`)
         if (later) expect(shown.get(id), id).not.toMatch(/press Check/i)

@@ -13,6 +13,9 @@
  *   true, absent, or settings that do not read gives the same route (a
  *   ready machine: through the helper; a container: the old path, on the
  *   NOT-YET list; a machine not added: nothing).
+ * - its fix round: a run with no remote machines starts no SSH tab (never the
+ *   old path's null with no deps), and a sign-in tab that starts nothing says
+ *   the one map's state and action.
  *
  * Driven through the real remoteHelperPty with stand-in deps, and the real
  * routeSshTab.
@@ -21,9 +24,11 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { SessionProvider } from '../../../src/main/providers/types'
 import { registerProvider } from '../../../src/main/providers'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
-import { forgetRemoteHelperTab, remoteHelperFlowState, remoteHelperPty, setRemoteHelperDeps } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, remoteHelperFlowState, remoteHelperPty, setRemoteHelperDeps, setRemoteMachinesUnavailable } from '../../../src/main/remote-helper'
 import { resetHelperUpdates, updateHelperOnce } from '../../../src/main/remote-helper/helper-update'
-import { routeSshTab, type RouteInput } from '../../../src/main/remote-helper/route'
+import { ROUTE_WHY, routeSshTab, type RouteInput } from '../../../src/main/remote-helper/route'
+import { routeNoteOf, routeStateLine } from '../../../src/shared/remote-machines'
+import { ptyUsualPathNoteChannel } from '../../../src/shared/ipc-channels'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import { DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import type { SSHOptions } from '../../../src/main/ssh-options'
@@ -157,4 +162,79 @@ describe('no switch: the remote sessions switch an earlier build saved changes n
       expect(got).toEqual(SAVED.map(([saved]) => [saved, want]))
     })
   }
+})
+
+/** What tab `id` was sent: its terminal's text, and its route notes (its toast's). */
+const shownOf = (id: string): string => sends.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
+const notesOf = (id: string): string[] => sends.filter(([ch]) => ch === ptyUsualPathNoteChannel(id)).map(([, d]) => String(d))
+async function until(ok: () => boolean, ms = 2000): Promise<void> {
+  const start = Date.now()
+  while (!ok()) {
+    if (Date.now() - start > ms) throw new Error('timed out')
+    await new Promise((r) => setTimeout(r, 5))
+  }
+}
+
+// The cutover's fix round (review MINOR 3): with no deps, a Claude Code SSH
+// tab got the old path's null, with no state and no note. A run whose
+// remote machines have no records file (ipc/remote-machines-handlers.ts,
+// which marks it) now starts nothing and says so; only a run whose remote
+// machines' handlers never registered, which the app never is (they
+// register at start-up, before the window can ask for a spawn), still
+// reaches the old path's null: the usual path's own unit tests.
+describe('a run with no remote machines: nothing starts, never the old path', () => {
+  afterEach(() => setRemoteMachinesUnavailable(null))
+
+  it('a Claude Code tab, a Terminal only tab and a sign-in tab start nothing and say Launch not made, with Check; no exec', async () => {
+    setRemoteHelperDeps(null)
+    setRemoteMachinesUnavailable('this run of the app has no folder to keep the list of other machines in')
+    const why = `${ROUTE_WHY.launch}: this run of the app has no folder to keep the list of other machines in`
+    const starts: Array<[string, Record<string, unknown>]> = [
+      ['cut-none-cli', { ssh: PLAIN }],
+      ['cut-none-plain', { ssh: PLAIN, shellOnly: true }],
+      ['cut-none-sign-in', { ssh: PLAIN, profileId: 'profile-personal', remoteAccountSignIn: true }],
+    ]
+    for (const [id, options] of starts) {
+      forgetRemoteHelperTab(id)
+      const pty = remoteHelperPty(win, id, options as never, 100, 30)
+      expect(pty, `${id}: the old path was taken`).not.toBeNull()
+      expect(remoteHelperFlowState(id), id).toMatchObject({ nothing: true })
+      await until(() => shownOf(id) !== '')
+      expect(shownOf(id), id).toContain(`[${routeStateLine('launch')}]`)
+      expect(notesOf(id), id).toEqual([routeNoteOf('launch', why)])
+      forgetRemoteHelperTab(id)
+    }
+  })
+
+  it('with no such mark (the handlers never registered: a unit test of the usual path), the old path\'s null, as before', () => {
+    setRemoteHelperDeps(null)
+    forgetRemoteHelperTab('cut-none-unwired')
+    expect(remoteHelperPty(win, 'cut-none-unwired', { ssh: PLAIN }, 100, 30)).toBeNull()
+    expect(notesOf('cut-none-unwired')).toEqual([])
+  })
+})
+
+// The cutover's fix round (review NIT 7): a sign-in tab that starts nothing
+// for a reason the one map has a true state for says that state and its
+// action, in its terminal and its toast, as every other tab that started
+// nothing does; never a sentence built from the reason's words.
+describe('a sign-in tab says the state from the one map', () => {
+  it('its machine not added: Needs helper, with Install; its machine not checked: Not checked, with Check; no exec', async () => {
+    const cases: Array<[string, RemoteMachineRecord | undefined, 'notAdded' | 'notChecked']> = [
+      ['cut-sign-in-added', undefined, 'notAdded'],
+      ['cut-sign-in-checked', { ...MACHINE, check: { at: 1, ok: false, detail: 'its self-test failed' } }, 'notChecked'],
+    ]
+    for (const [id, machine, reason] of cases) {
+      forgetRemoteHelperTab(id)
+      const runner = plugIn(machine)
+      const pty = remoteHelperPty(win, id, { ssh: PLAIN, profileId: 'profile-personal', remoteAccountSignIn: true } as never, 100, 30)
+      expect(pty, id).not.toBeNull()
+      await until(() => shownOf(id) !== '')
+      expect(shownOf(id), id).toContain(`[${routeStateLine(reason)}]`)
+      expect(shownOf(id), id).not.toContain('did not start')
+      expect(notesOf(id), id).toEqual([routeNoteOf(reason, ROUTE_WHY[reason])])
+      expect(runner.calls, id).toHaveLength(0)
+      forgetRemoteHelperTab(id)
+    }
+  })
 })

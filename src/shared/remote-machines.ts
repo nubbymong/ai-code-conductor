@@ -90,7 +90,9 @@ export const REMOTE_NO_CLAUDE_NOTE_WINDOWS = 'Its last Check found no Claude Cod
  *   only shrink; the old path's deletion waits until it is empty.
  *
  * A tab the helper keeps, and a tab of an assistant that runs on other
- * machines through the helper only, start nothing for every reason.
+ * machines through the helper only, start nothing for every reason. The
+ * second says the state below for a `machine` or `refused` reason, as every
+ * other tab does; a kept tab says its own step (End its kept session first).
  */
 export type RemoteRouteClass = 'machine' | 'helper' | 'refused' | 'notYet'
 
@@ -239,9 +241,11 @@ function routeSentenceOf(reason: RemoteRouteReason, why: string): string {
  * 5 Dec 2026, on a Claude Code tab that fell back to tmux with its reason
  * only in the log: "THe ux was prety bad doesnt tell you what was
  * happening". 2.1.3-beta.38 (the remote cutover, ADR-045): every NOT-YET
- * start, and every start that started nothing (but a kept tab's and a
- * helper-only one's, which say their step in the terminal), gets it, led by
- * its reason's KEY: `<key>: <sentence>`. The window reads the key
+ * start, and every start that started nothing, gets it, led by its reason's
+ * KEY: `<key>: <sentence>`; but a kept tab's, which says its step in the
+ * terminal (its kept session's mend, End it), and a NOT-YET reason's on a
+ * tab with no usual path of its own (a helper-only one, a sign-in tab),
+ * whose state, Usual SSH path, would be false for it. The window reads the key
  * (routeNoteFrom) for the state and the action (REMOTE_ROUTE_STATES), never
  * the sentence, which is only the toast's title. `why` is the route's reason
  * as its log line says it. Bounded to REMOTE_USUAL_PATH_NOTE_MAX, never

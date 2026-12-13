@@ -22,7 +22,7 @@ import { getConductorMcpPort, recordHeldToolSession, serveToolStream } from '../
 import { conductorToolsMasterOn } from '../conductor-tools-switch'
 import { endHelperHooks, helperHookEvent } from '../session-signals/hooks'
 import { dispatchHelperStatus, endHelperAccount, noteHelperStart, setHelperAccount } from '../statusline-watcher'
-import { setRemoteHelperDeps, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
+import { setRemoteHelperDeps, setRemoteMachinesUnavailable, remoteTabsOn, listRemoteSessions, endRemoteSession, endRemoteTab, restartRemoteProgram, type RemoteSignalDeps } from '../remote-helper'
 import { accountsLeftText, adoptRemoteAccounts, readRemoteAccounts, remoteAccountsState, signOutForRemove, signOutRemoteAccount } from '../remote-helper'
 import { REMOVE_SIGN_OUT_EXEC_MS, SIGN_OUT_EXEC_MS, forgetHostAccounts, setHostAccountsListener } from '../remote-helper/host-accounts'
 import { listProfiles } from '../account-profiles'
@@ -118,6 +118,9 @@ export const REMOTE_SIGN_OUT_TIMEOUT_MS = 3 * EXEC_TIMEOUT_MS + 2 * SIGN_OUT_EXE
 /** The doors' answer in a run with no folder for the machine records (until
  *  2.1.3-beta.30: off Windows), where none of it is plugged in. */
 export const REMOTE_NOT_AVAILABLE = 'Remote sessions through the session helper are not available in this run of the app: it has no folder to keep the list of other machines in.'
+/** 2.1.3-beta.38 fix round (the remote cutover): why an SSH tab of such a run
+ *  starts nothing, as its toast's title says it after the launch's words. */
+export const REMOTE_UNAVAILABLE_TAB_WHY = 'this run of the app has no folder to keep the list of other machines in'
 /** The state's answer when the list did not load (its records file
  *  does not read, or no answer in time): the section stays, lists nothing and
  *  offers no Add, and says so. */
@@ -225,7 +228,13 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       return true
     },
   })
-  if (!recordsFile) logWarn('[machines] remote machines are not available in this run: its dev or end-to-end data root is not a full path')
+  if (!recordsFile) {
+    logWarn('[machines] remote machines are not available in this run: its dev or end-to-end data root is not a full path')
+    // 2.1.3-beta.38 fix round (the remote cutover, ADR-045): so an SSH tab of
+    // this run starts nothing and says so, never the old path (remote-helper
+    // index.ts machinesUnavailable).
+    setRemoteMachinesUnavailable(REMOTE_UNAVAILABLE_TAB_WHY)
+  }
   // 2.1.3-beta.30 (planning #491, plan step L2.2): on every system; until
   // then on Windows only.
   if (recordsFile) {
