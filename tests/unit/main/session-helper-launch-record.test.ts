@@ -176,6 +176,9 @@ describe('the record of a held agent session, from its launch (2.1.3-beta.38)', 
     const launched = writes.length
     // The save right after the restore: each tab's entry reaches its record.
     m.noteSavedTabs(tabs.map((id) => ({ id, label: id })))
+    // The ten writes are waited for (a flat settle missed one under a loaded
+    // run), then the settle, so a write past them still shows.
+    await until(() => writes.length >= launched + 10, 'the ten tab entries written')
     await settled()
     const saved = writes.length
     // Each conversation becomes known (the hook event that follows its start is the look).
