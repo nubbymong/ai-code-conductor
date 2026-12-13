@@ -332,6 +332,61 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     expect(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')).toBe(before)
   })
 
+  // 2.1.3-beta.37 (SENTVER, review round): a too-old finding is the one
+  // version finding Codex has left, so it must close once Codex is updated:
+  // nothing did, and it stayed as "1 breaking" until dismissed by hand. The
+  // start-up check and a Re-run close it; a muted or dismissed one is kept.
+  const storedOld = (version: string, status: string) => ({
+    id: `codex-version:too-old:${version}`, kind: 'compat', severity: 'high', provider: 'codex', status, createdAt: 1,
+    title: `Codex ${version} is older than AI Code Conductor supports`, affectedFeature: 'sessions',
+    evidence: `The installed Codex CLI reports version ${version}. AI Code Conductor needs Codex 0.153.4 or newer.`, badgeText: `Needs Codex 0.153.4 or newer, currently ${version}`,
+  })
+
+  it('a Codex updated past the minimum closes its too-old finding at the next Re-run, in the panel and on disk', async () => {
+    svc.installation = { discoveryState: 'found', version: '0.150.0', compatibility: 'too-old' }
+    const s = await sentinel()
+    await s.sentinelStartupCheck()
+    expect(versionStatuses(s)).toEqual({ 'codex-version:too-old:0.150.0': 'open' })
+    expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ high: 1 })
+    svc.installation = { discoveryState: 'found', version: '0.155.1', compatibility: 'supported' }
+    await s.sentinelRerun('codex')
+    expect(versionStatuses(s)).toEqual({})
+    expect(onDisk().filter((x) => x.startsWith('codex-version:'))).toEqual([])
+    expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ high: 0, warn: 0, state: 'ok' })
+  })
+
+  it('the start-up check closes it too; a muted or dismissed one stays as the user left it; a Codex still too old keeps its own', async () => {
+    svc.installation = { discoveryState: 'found', version: '0.155.1', compatibility: 'supported' }
+    const s = await sentinel({ lastSeenCodexVersion: '0.155.1', highestCheckedCodexVersion: '0.155.1', findings: [storedOld('0.150.0', 'open'), storedOld('0.149.0', 'muted'), storedOld('0.148.0', 'dismissed')] })
+    await s.sentinelStartupCheck()
+    expect(versionStatuses(s)).toEqual({ 'codex-version:too-old:0.149.0': 'muted', 'codex-version:too-old:0.148.0': 'dismissed' })
+    svc.installation = { discoveryState: 'found', version: '0.151.0', compatibility: 'too-old' }
+    const t = await sentinel({ findings: [storedOld('0.150.0', 'open')] })
+    await t.sentinelStartupCheck()
+    expect(versionStatuses(t)).toEqual({ 'codex-version:too-old:0.151.0': 'open' })
+  })
+
+  it('a Codex that was not found or whose version could not be read closes nothing (it cannot be told whether the cause is gone)', async () => {
+    svc.installation = { discoveryState: 'missing', compatibility: 'unknown' }
+    svc.catalogue = { ok: false, code: 'not-proven', detail: 'x' }
+    const s = await sentinel({ findings: [storedOld('0.150.0', 'open')] })
+    await s.sentinelStartupCheck()
+    await s.sentinelRerun('codex')
+    expect(versionStatuses(s)).toEqual({ 'codex-version:too-old:0.150.0': 'open' })
+  })
+
+  it('a muted newer-than-tested finding an earlier version stored that the user unmutes closes at the next Re-run, not only at the next start', async () => {
+    svc.installation = { discoveryState: 'found', version: '0.177.1', compatibility: 'too-new' }
+    const s = await sentinel({ lastSeenCodexVersion: '0.177.1', highestCheckedCodexVersion: '0.177.1', findings: [storedNewer('0.176.0', 'muted')] })
+    expect(versionStatuses(s)).toEqual({ 'codex-version:too-new:0.176.0': 'muted' })
+    s.getSentinelState()!.setStatus('codex-version:too-new:0.176.0', 'open')
+    expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ warn: 1 })
+    await s.sentinelRerun('codex')
+    expect(versionStatuses(s)).toEqual({})
+    expect(onDisk().filter((x) => x.startsWith('codex-version:'))).toEqual([])
+    expect(harnessResult(s.getSentinelState()!.snapshot(), 'codex')).toMatchObject({ high: 0, warn: 0 })
+  })
+
   it('a live read that fails falls back to the shipped list (nothing about gpt-5.2, which the shipped list keeps)', async () => {
     svc.catalogue = { ok: false, code: 'failed', detail: 'exit 2' }
     const s = await sentinel()

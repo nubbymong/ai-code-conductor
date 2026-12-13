@@ -5,7 +5,7 @@
 // breaks anything), and Sentinel's Checks show the version found against the
 // newest tested.
 import { describe, it, expect } from 'vitest'
-import { codexVersionFindings, retiredCodexVersionFindingIds } from '../../src/main/sentinel/sentinel-codex'
+import { codexVersionFindings, retiredCodexVersionFindingIds, staleCodexVersionFindingIds } from '../../src/main/sentinel/sentinel-codex'
 import { askConductorProviderChoice, askConductorProviderFor, ASK_CONDUCTOR_PROVIDER_SETTING } from '../../src/shared/ask-conductor-provider'
 import { findingReachesUser } from '../../src/shared/sentinel-reachability'
 
@@ -71,6 +71,36 @@ describe('Codex version drift against the minimum (one rule with Claude Code)', 
     const stored = [f('codex-version:too-new:0.177.1'), f('codex-version:too-new:0.157.1'), f('codex-version:too-old:0.150.0'), f('codex-update:0.177.1:0a1b2c3d4e5f'), f('cc:2.1.300:1'), f('models:codex-missing:gpt-5.5')]
     expect(retiredCodexVersionFindingIds(stored)).toEqual(['codex-version:too-new:0.177.1', 'codex-version:too-new:0.157.1'])
     expect(retiredCodexVersionFindingIds([])).toEqual([])
+  })
+})
+
+describe('a too-old finding closes once its cause is gone (the one finding left for a Codex version)', () => {
+  const f = (id: string) => ({ id, kind: 'compat' as const, severity: 'high' as const, title: 't', evidence: 'e', status: 'open' as const, createdAt: 1 })
+  const stored = [f('codex-version:too-old:0.150.0'), f('codex-version:too-old:0.151.0'), f('codex-version:too-new:0.177.1'), f('codex-update:0.177.1:0a1b2c3d4e5f'), f('cc:2.1.300:1'), f('models:codex-missing:gpt-5.5')]
+
+  it('a version at or above the minimum closes every too-old finding, whatever the version it named', () => {
+    for (const compatibility of ['supported', 'too-new'] as const) {
+      expect(staleCodexVersionFindingIds(stored, { discoveryState: 'found', version: '0.155.1', compatibility }), compatibility).toEqual(['codex-version:too-old:0.150.0', 'codex-version:too-old:0.151.0'])
+    }
+  })
+
+  it('a version still too old keeps its own finding and closes the ones other versions raised', () => {
+    expect(staleCodexVersionFindingIds(stored, { discoveryState: 'found', version: '0.151.0', compatibility: 'too-old' })).toEqual(['codex-version:too-old:0.150.0'])
+    expect(staleCodexVersionFindingIds(stored, { discoveryState: 'found', version: '0.152.0', compatibility: 'too-old' })).toEqual(['codex-version:too-old:0.150.0', 'codex-version:too-old:0.151.0'])
+  })
+
+  it('when nothing can be told (not found, no readable version, an unknown reading) nothing is closed', () => {
+    expect(staleCodexVersionFindingIds(stored, null)).toEqual([])
+    expect(staleCodexVersionFindingIds(stored, undefined)).toEqual([])
+    for (const discoveryState of ['missing', 'invalid', 'error', 'unchecked'] as const) {
+      expect(staleCodexVersionFindingIds(stored, { discoveryState, version: '0.155.1', compatibility: 'supported' }), discoveryState).toEqual([])
+    }
+    expect(staleCodexVersionFindingIds(stored, { discoveryState: 'found', compatibility: 'supported' })).toEqual([])
+    expect(staleCodexVersionFindingIds(stored, { discoveryState: 'found', version: '0.155.1 <b>', compatibility: 'supported' })).toEqual([])
+    for (const compatibility of ['unknown', 'unsupported'] as const) {
+      expect(staleCodexVersionFindingIds(stored, { discoveryState: 'found', version: '0.155.1', compatibility }), compatibility).toEqual([])
+    }
+    expect(staleCodexVersionFindingIds([], { discoveryState: 'found', version: '0.155.1', compatibility: 'supported' })).toEqual([])
   })
 })
 

@@ -2154,6 +2154,13 @@ describe('2.1.1: the stable entry and its known issues', () => {
     const section = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
     expect(src('renderer', 'stores', 'providerAccountsStore.ts')).not.toContain('is newer than the versions this app was tested with')
     expect(src('renderer', 'onboarding', 'CodexSetupStep.tsx')).not.toContain('Newer than the versions this app was tested with')
+    // The words that said otherwise elsewhere (review round): the user guide,
+    // the npm update recipe's note and a header comment.
+    const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8')
+    expect(guide).not.toContain('still runs, with a note saying so')
+    expect(guide).toContain('(0.172.0) runs with no notice')
+    expect(src('main', 'providers', 'codex', 'install-recipes.ts')).not.toContain('checked against the tested range afterwards')
+    expect(src('main', 'ipc', 'program-update-handlers.ts')).not.toContain('as the supported range warns at launch')
     const row = rows().find((d) => d.startsWith('Known issue: with a Codex newer than'))
     expect(row).toContain('the Providers card in Settings, Accounts, the Set up Codex page and Sentinel (when it is on) show a notice.')
     expect(row).toContain('; in PowerShell on Windows, npm.cmd install -g @openai/codex@')
@@ -2161,7 +2168,7 @@ describe('2.1.1: the stable entry and its known issues', () => {
     expect(entry).toContain("A newer Codex runs with no notice, as a newer Claude Code does; Sentinel (when it is on) shows it in Codex's row, whose version check reads newer, or untested until Sentinel has checked that version.")
     expect(entry).not.toMatch(/Providers card|Set up Codex|will still be used/)
     expect(entry).toContain("A closed Codex account's line on the Accounts page then shows its last reading (see the entry below on a closed account's allowance).")
-    expect(section('sentinel')).toContain('A newer version of either assistant raises nothing by itself: the analysis of its release notes says whether it breaks anything. A Codex older than the app supports is a breaking finding (Codex sessions will not start with it).')
+    expect(section('sentinel')).toContain('A newer version of either assistant raises no finding by itself: the analysis of its release notes says whether it breaks anything. A Codex older than the app supports is a breaking finding (Codex sessions will not start with it).')
     expect(section('sentinel')).not.toContain('newer than it was tested with')
     expect(section('providers')).toContain('Codex needs version 0.153.4 or newer. ')
     expect(section('providers')).not.toContain('with a note saying so')
