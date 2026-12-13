@@ -26,9 +26,9 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { STEPS, ONBOARDING_VERSION } from '../../src/renderer/onboarding/steps'
-import { emptyGitHubConfig } from '../../src/shared/github-constants'
 import { currentTrainingVersion } from '../../src/renderer/training-steps'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
+import { seedCleanConfig } from './helpers/electron-app'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
 const HOSTS = process.env.REMOTE_HELPER_HOSTS ?? ''
@@ -75,23 +75,19 @@ const helperRoot = () => IS_WIN ? path.join(machineHome, 'AppData', 'Local', 'ai
 const helperFolders = (): string[] => { try { return fs.readdirSync(helperRoot()).filter((n) => /^[0-9a-f]{32}$/.test(n)).sort() } catch { return [] } }
 const tmux = (...args: string[]) => spawnSync('tmux', args, { encoding: 'utf8', timeout: 30_000 })
 
-/** The data folder as 2.1.2 left it, its configs on the leg's sshd. */
+/** The data folder as 2.1.2 left it, its configs on the leg's sshd: the e2e clean config (its boot gates answered), then 2.1.2's versions and data on top. */
 function seed(dir: string): void {
-  const resources = path.join(dir, 'resources')
-  for (const sub of ['CONFIG', 'insights', 'screenshots', 'skills', 'scripts', 'status']) fs.mkdirSync(path.join(resources, sub), { recursive: true })
-  const config = path.join(resources, 'CONFIG')
+  seedCleanConfig(dir)
+  const config = path.join(dir, 'resources', 'CONFIG')
   const write = (name: string, v: unknown) => fs.writeFileSync(path.join(config, name), JSON.stringify(v, null, 2))
-  write('settings.json', {
-    loggingConsentSeen: true, loggingConsentVersion: 2, localMachineName: 'e2e-host', codexAnswered: true,
-    updateChannel: 'stable', updateChannelChosen: true, gpuDefaultOnMigrated: true, terminal: { gpuRendering: false },
-  })
+  const settings = JSON.parse(fs.readFileSync(path.join(config, 'settings.json'), 'utf8')) as Record<string, unknown>
+  write('settings.json', { ...settings, updateChannel: 'stable', updateChannelChosen: true, gpuDefaultOnMigrated: true, terminal: { gpuRendering: false } })
   write('app-meta.json', {
     setupVersion: '2.1.2', lastSeenVersion: '2.1.2', lastTrainingVersion: currentTrainingVersion(), hasCreatedFirstConfig: true, accountGateDecided: true,
     // 2.1.2's own steps (the machines page is new since).
     completedSteps: Object.fromEntries(STEPS.filter((s) => s.id !== 'machinesMove').map((s) => [s.id, '2.1.2'])),
     onboardingCompletedVersion: ONBOARDING_VERSION, onboardingAppVersion: '2.1.2', multiSpawnIntroVersion: '2.1.2',
   })
-  write('github-config.json', { ...emptyGitHubConfig(), seenOnboardingVersion: 'permanent' })
   write('command-bar-ui.json', { upgradeReviewVersion: 1 })
   const ssh = (host: string, extra: Record<string, unknown> = {}) => ({ host, port: hosts.port, username: hosts.user, remotePath: '~', ...(IS_WIN ? { remoteOs: 'windows' } : {}), ...extra })
   const base = { workingDirectory: '~', color: '#89b4fa', sessionType: 'ssh', provider: 'claude', claudeOptions: {} }
