@@ -215,3 +215,17 @@ record for the pre-stable round:
   write makes it again.
 - A write to a tab whose record already went after its close makes a new
   record. That record lasts until the terminal's exit or kill lets go.
+- CI sighting, lane run 49153299791 on 7e2403ca3. It had one red job,
+  Remote helper e2e (windows-x64), in the saved-password test
+  (`tests/e2e/remote-app-machine.spec.ts` :2083). Its Check (:2159, through
+  `checkMachine` :978) failed at :903 with "password: Check: the Machines
+  page said nothing within 180000 ms". The main log the run uploaded
+  (`app-machine-readings.json`, `mainLines`) has
+  "[remote-helper] checked aicc sp@127.0.0.1:2223 (1a3bdd80): passed", and
+  its readings end at password-add with no password-check. So main says the
+  Check passed, and its notice never reached the Machines page.
+  - Cause: UNKNOWN. Not reproduced on the next head: run 49159510007 on
+    de5535d5a had that leg green. Not re-run, and no fix. The lane touches
+    no renderer, IPC or Machines code.
+  - If it happens again, compare the failing line with :903 and the main
+    log with the line above.
