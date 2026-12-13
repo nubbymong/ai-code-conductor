@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "46d96dc1f39898f8e2e100a0eb1987fdebfc3e704844e98e8c2e3c64f3afd210",
-  "manifestHead": "6515ff4f52fcb83bf743f96c7dc49b56b889fa08",
+  "manifestPathDigest": "8617e04858d62cd48bf8ec7e00cf983138ecfdcd70a29b914adddb8ff13c48d3",
+  "manifestHead": "8c866b9ae3e68e8016669a5cf042f25c32c13fd8",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2816,7 +2816,9 @@
       "category": "LAUNCH",
       "disposition": "replace",
       "evidence": "WP2 PR 4 P4.5 (row 57): trusted sender on every channel, the strict dispatch schema by provider and id class (WP1.42); tests/unit/main/cloud-agent-dispatch-ipc.test.ts",
-      "note": ""
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.37, cloud agents retired for 2.1.3 and replaced in 2.2 (WP1.42): the work landed; every cloud-agent channel is still registered and answers fixed values (start and retry refused with the retirement words, nothing to stop, nothing removed or cleared, an empty list and output), none reaches the cloud agent manager, and no dispatch schema by provider is left, so the file no longer names Codex or compares a provider; tests/unit/main/cloud-agent-dispatch-ipc.test.ts"
     },
     {
       "path": "src/main/ipc/codex-handlers.ts",
@@ -4426,7 +4428,9 @@
       "category": "UI-ONLY",
       "disposition": "replace",
       "evidence": "WP2 PR 4 P4.5 (row 57): each agent gated by its own provider, the assistant and account named (WP1.38, WP1.60); tests/unit/renderer/cloud-agent-codex.test.tsx",
-      "note": ""
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.37, cloud agents retired for 2.1.3 and replaced in 2.2 (WP1.38, WP1.60): the work landed; the page keeps its place on the rail and shows the one retirement line and nothing else, lists no agent, has no control and asks main for nothing, so no agent is gated by its provider and the file no longer names Codex or compares a provider; tests/unit/renderer/agentcard-statusdot.test.tsx"
     },
     {
       "path": "src/renderer/components/CodexCanvasNotices.tsx",
@@ -6441,12 +6445,11 @@
     {
       "path": "tests/e2e/cloud-agents.spec.ts",
       "predicates": [
-        "P05",
         "P13"
       ],
       "category": "TEST",
       "disposition": "replace",
-      "evidence": "existing spec retained; WP2 PR 4 P4.5 (row 57): a Codex agent on the fake CLI, VM only (WP1.2); tests/e2e/cloud-agents.spec.ts",
+      "evidence": "2.1.3-beta.37, cloud agents retired for 2.1.3 and replaced in 2.2 (WP1.2): the spec is rewritten for the retired page; it seeds a saved agent list as an earlier version left it (a Claude Code agent a quit left running and a finished Codex agent) and checks that the page keeps its place on the rail with the one retirement line and no control, that nothing counts the agent left running as running, that a request to start or retry one is refused with the same words, and that the saved list stays byte for byte; it names Codex only as the seeded agent's provider and compares no provider; tests/e2e/cloud-agents.spec.ts",
       "note": ""
     },
     {
