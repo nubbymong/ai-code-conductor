@@ -168,10 +168,11 @@ changes.
   ChatGPT sign-in that Codex keeps where this read cannot reach it (a
   keyring store), and a read that takes longer than 3 s. It also covers an
   account set up before this version that is signed out when it is signed
-  in again. In all of these, the sign-in is taken as the account and its
-  reading is recorded from then on, except, in the last case, one that
-  names a ChatGPT account already here, which is held. The Feature Guide
-  says so.
+  in again, and one still signed in whose own sign-in is already another
+  account here (decision 6). In all of these, the sign-in is taken as the
+  account and its reading is recorded from then on, except, in the last
+  two cases, one that names a ChatGPT account already here: held in the
+  signed-out case, refused in the signed-in one. The Feature Guide says so.
 - Two accounts that an earlier build set up on one ChatGPT sign-in cannot
   both stay live (WP1.45). The first one checked keeps the sign-in, and the
   other is held, as is an account signed in again in its own folder as
