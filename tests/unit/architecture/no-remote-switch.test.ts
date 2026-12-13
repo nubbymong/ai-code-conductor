@@ -98,6 +98,9 @@ describe('no surface a user reads names the switch, or a fallback the cutover to
     'ssh persistent tabs keep the usual ssh path, where tmux keeps them',
     'the usual ssh path types the saved password',
     'remove the saved sudo password or the post-connect command',
+    // The recheck's NIT 1: the picture workaround offered the usual SSH path
+    // as a path to choose; only the NOT-YET shapes take it now.
+    'a tab on the usual ssh path (one that does not run through the session helper) still takes a picture',
   ]
   const flatText = (rel: string): string => readFileSync(resolve(ROOT, rel), 'utf8').replace(/\\'/g, '\'').replace(/\s+/g, ' ').toLowerCase()
 

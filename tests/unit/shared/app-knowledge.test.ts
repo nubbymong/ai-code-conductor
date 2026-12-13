@@ -3191,7 +3191,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     }
     expect(k).not.toContain('so none can take a picture')
     // 2.1.3-beta.33 (the surface sweep): a Mac's own entry, after this one, has its workaround.
-    expect(k).toContain('Workaround: on a Linux machine, a tab on the usual SSH path (one that does not run through the session helper) still takes a picture: press Alt+V with the focus outside the terminal, and the app asks Claude to fetch it over the connection. For a Mac, no test has shown that the usual SSH path takes a picture to a Mac: see the next entry for its workaround.')
+    // 2.1.3-beta.38 (the remote cutover, ADR-046; its recheck, NIT 1): the usual SSH path is no path to choose, so the workaround is Check, and the usual path only for the shapes that still take it.
+    expect(k).not.toContain('a tab on the usual SSH path (one that does not run through the session helper) still takes a picture')
+    expect(k).toContain('Workaround: press Check on the Machines page after an update, so the machine has the new session helper. On a Linux machine, a tab that still starts on the usual SSH path (one of the shapes under Remote sessions on the usual SSH path) takes a picture too: press Alt+V with the focus outside the terminal, and the app asks Claude to fetch it over the connection. For a Mac, no test has shown that the usual SSH path takes a picture to a Mac: see the next entry for its workaround.')
   })
 
   it('Built-in Tools no longer says code review runs in local sessions only, and names the helper tab review on Linux x86-64', () => {
