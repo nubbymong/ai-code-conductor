@@ -6,6 +6,7 @@ import type { LegacyVersion, StatuslineData } from '../../../shared/types'
 import type { AllowanceReading } from '../../../shared/usage-types'
 import type { ProviderCapabilities, AuthRealm, RealmUse } from '../../../shared/providers'
 import type { ProviderPackage, ProviderPricingOperations, RealmRef } from '../core'
+import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
 import { CODEX_ENABLEMENT } from './enablement'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
 import { CODEX_LIFECYCLE } from './lifecycle'
@@ -641,6 +642,49 @@ function inheritedCodexHome(env: NodeJS.ProcessEnv): Readonly<Record<string, str
   return Object.freeze(Object.fromEntries(Object.entries(env).filter(([k]) => k.toUpperCase() === 'CODEX_HOME')))
 }
 
+/** S2.7.3, the harness contract: what Codex owes the app, against the one
+ *  checklist (src/shared/providers/harness.ts), item by item at each place:
+ *  this package's own members (the realm folders, the launch and the usage
+ *  port as the composition root wires them), a built-in row where the app's
+ *  own code still does it (its icon and Sentinel check), or a known gap by
+ *  name where Codex does not do a Full item the way Claude Code does
+ *  (parity = the same as Claude Code; the gaps are where S2.11 starts). Held
+ *  to it by tests/wp1/provider-conformance.test.ts. */
+const CODEX_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detectUiRunning'] }
+const CODEX_ACTIVE_STATUS: HarnessCell = { gap: 'activeStatusInEveryState' }
+const CODEX_RUNNING_MODEL: HarnessCell = { gap: 'runningModelAndReasoning' }
+const CODEX_REALM: HarnessCell = { members: ['realmFolders.prepare', 'launch.prepare'] }
+const CODEX_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
+const CODEX_CARRY: HarnessCell = { members: ['realmFolders.copyConversation', 'session.lifecycle.keptConversationSource'] }
+const CODEX_RESUME: HarnessCell = { members: ['session.lifecycle.keptConversation', 'session.warmResumeLookup'] }
+const CODEX_SENTINEL: HarnessCell = { builtIn: { file: 'src/main/sentinel/sentinel-codex.ts', export: 'codexVersionFindings' } }
+export const CODEX_HARNESS: HarnessClaim = {
+  level: 'full',
+  items: {
+    name: { members: ['displayName', 'session.displayName'] },
+    icon: { builtIn: { file: 'src/renderer/components/sidebar/Badges.tsx', export: 'harnessGlyph' } },
+    launchLine: { members: ['session.buildSpawnCommand', 'setup.discover'] },
+    tab: {
+      local: { members: ['session.localLaunch.start', 'session.lifecycle.bind', 'session.lifecycle.unbind', 'session.lifecycle.describe'] },
+      helperHere: { members: ['session.heldToolLaunch', 'session.heldHookKinds', 'session.lifecycle.takeOver', 'session.lifecycle.serveUnseen'] },
+      helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] },
+    },
+    restartClose: { local: CODEX_QUIT, helperHere: CODEX_QUIT, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.updateArgv'] } },
+    status: { local: CODEX_ACTIVE_STATUS, helperHere: CODEX_ACTIVE_STATUS, helperThere: CODEX_ACTIVE_STATUS },
+    events: {
+      local: { members: ['session.prepareSessionHooks', 'session.lifecycle.hookEvent'] },
+      helperHere: { members: ['session.heldHookKinds', 'session.rewriteSessionHooks'] },
+      helperThere: { members: ['session.remoteLaunch.hookFields', 'session.remoteLaunch.launch'] },
+    },
+    statusLine: { local: CODEX_RUNNING_MODEL, helperHere: CODEX_RUNNING_MODEL, helperThere: { members: ['session.remoteLaunch.statusLine'] } },
+    accountIsolation: { local: CODEX_REALM, helperHere: CODEX_REALM, helperThere: { members: ['session.remoteLaunch.accounts'] } },
+    weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
+    switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { gap: 'conversationCarriedOnMachine' } },
+    resume: { local: CODEX_RESUME, helperHere: CODEX_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf'] } },
+    sentinel: { local: CODEX_SENTINEL, helperHere: CODEX_SENTINEL, helperThere: { gap: 'versionOnMachine' } },
+  },
+}
+
 /** Created by the composition root; importing this entry point has no side effects. */
 export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage {
   // Each session's allowance, by its realm's sessions folder (usage track MP3).
@@ -701,6 +745,7 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
     displayName: session.displayName,
     session,
     capabilities: source && realmFs ? codexWiredCapabilities : codexCapabilities,
+    harness: CODEX_HARNESS,
     ambientAuthVariables: codexAmbientAuthVariables,
     ownedLaunchVariables: codexOwnedLaunchVariables,
     enablement: CODEX_ENABLEMENT,

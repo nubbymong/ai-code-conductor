@@ -522,11 +522,11 @@ describe('the harness contract: each registered package claims a level, and is h
     for (const pkg of packages) {
       lines.push(`${pkg.displayName} (${pkg.id}), claims ${(claimOf(pkg) as { level?: unknown } | undefined)?.level ?? 'nothing'}`)
       for (const item of HARNESS_ITEMS) {
-        if (!item.places) { lines.push(`  ${item.level.padEnd(6)} ${item.id.padEnd(16)} ${cell(pkg, item.id, null)}`); continue }
+        if (!item.places) { lines.push(`  ${item.level.padEnd(6)} ${item.id.padEnd(30)} ${cell(pkg, item.id, null)}`); continue }
         for (const place of HARNESS_PLACES) lines.push(`  ${item.level.padEnd(6)} ${`${item.id} @${place}`.padEnd(30)} ${cell(pkg, item.id, place)}`)
       }
     }
-    console.info(`HARNESS TABLE\n${lines.join('\n')}`)
+    process.stdout.write(`HARNESS TABLE\n${lines.join('\n')}\n`)
     expect(lines.length).toBe(packages.length * (1 + HARNESS_ITEMS.reduce((n, i) => n + (i.places ? HARNESS_PLACES.length : 1), 0)))
   })
 })
