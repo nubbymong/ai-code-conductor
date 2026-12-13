@@ -367,6 +367,8 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'identity bySession': { store: 'claude-account-identity.ts:16', klass: 'end', how: 'state', read: (id) => identityStoresForTest(id).bySession },
   'identity profileBySession': { store: 'claude-account-identity.ts:20', klass: 'end', how: 'state', read: (id) => identityStoresForTest(id).profileBySession },
   'identity watched': { store: 'claude-account-identity.ts:121', klass: 'end', how: 'state', read: (id) => identityStoresForTest(id).watched },
+  // S2.7.4: the capture's own mark (the profile it names is the tab's account, read through it in the column above).
+  'identity captured': { store: 'claude-account-identity.ts:25 captured', klass: 'end', how: 'state', read: (id) => identityStoresForTest(id).captured },
   'profile refs': { store: 'profile-consumers.ts:71 refsByProfile (the tab\'s account, one tab at a time here)', klass: 'parkable', how: 'state', read: () => profileConsumerCount(PROFILE) > 0 },
   // Conversation
   'name pendingNames': { store: 'logging/session-name-sidecar.ts:86', klass: 'end', how: 'state', read: (id) => getRememberedName(id) !== null },
@@ -475,7 +477,7 @@ interface Hole { id: string; fact: string; kinds: RegExp; endings: RegExp; point
 /** S2.6 H1: what the five keys hold (the account capture and its watch, the gateway token with the events it buffered,
  *  the three files, the binder's run): an older run's stale exit lets go of those still its own. A Switch to a terminal
  *  (P4.1x) takes none again. */
-const KEYED = ['identity bySession', 'identity profileBySession', 'identity watched', 'gateway secrets', 'gateway buffers', 'settings file', 'mcp config file', 'status address file', 'transcript binder run']
+const KEYED = ['identity bySession', 'identity profileBySession', 'identity watched', 'identity captured', 'gateway secrets', 'gateway buffers', 'settings file', 'mcp config file', 'status address file', 'transcript binder run']
 /** The facts only the session's end lets go: the token and the three files are not among them in P7.2 and P7.3, whose sweep lets them go itself. */
 const END_FACTS = [...CORE_FACTS.filter((f) => CORE[f] === 'end' && NOT_HELD[f] === undefined), ...N_FACTS.filter((f) => ['end', 'endLoud', 'endOrFailedStart'].includes(NEIGHBOURS[f].klass))]
 const HOLES: Hole[] = [
@@ -635,7 +637,7 @@ function kinds(): Kind[] {
   const claude = (name: string, extra: Record<string, unknown>, holds: string[]): Kind => ({
     name, onAccount: true, agent: true,
     holds: ['ptySessions', 'agentRunFolders', 'launchPendingSessions', 'pendingWrites', 'recentWrites', 'claudeFolders', 'claudeTranscripts', 'livePtySessions', 'sessionMeta', 'notIndexedSessions',
-      'directory launchProvider', 'identity bySession', 'identity profileBySession', 'identity watched', 'resume readableRuns', ...holds],
+      'directory launchProvider', 'identity bySession', 'identity profileBySession', 'identity watched', 'identity captured', 'resume readableRuns', ...holds],
     options: () => ({ cwd: project, provider: DEFAULT_PROVIDER_ID, profileId: PROFILE, ...extra }),
     async start(id) {
       h.settings = { loggingEnabled: false, ...WATCHED }

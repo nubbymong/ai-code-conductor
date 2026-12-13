@@ -496,8 +496,9 @@ export function __isRecheckInFlightForTest(): boolean { return recheckInFlight }
  *  (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function identityStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
   return {
-    // S2.7.4: the capture of a profile (its profile the tab's record's) under the name the ledger reads.
+    // S2.7.4: the capture of a profile (its profile the tab's record's) under the name the ledger reads, and the
+    // capture's own mark, which holds whatever the field and the watch say.
     bySession: bySession.has(sessionId), profileBySession: getClaudeProfileId(sessionId) !== undefined, remoteProfileBySession: remoteProfileBySession.has(sessionId),
-    watched: watched.has(sessionId),
+    watched: watched.has(sessionId), captured: captured.has(sessionId),
   }
 }

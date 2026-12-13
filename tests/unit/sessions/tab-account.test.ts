@@ -207,6 +207,19 @@ describe('rows 1-3 read the field', () => {
     expect(identityStoresForTest(id).profileBySession, 'the default account').toBe(false)
   })
 
+  it('the capture mark is a ledger fact of its own: held until the capture is let go of, whatever the field and the watch say', () => {
+    const { stopWatchingAccountIdentity, forgetClaudeAccountCapture } = identity
+    const id = bound('profile-a', { provider: P, id: 'profile-a' })
+    expect(identityStoresForTest(id).captured).toBe(true)
+    // The tab's close lets go of the field and the watch goes: a capture left held is still seen by the ledger.
+    dir.releaseTabScope(id)
+    stopWatchingAccountIdentity(id)
+    expect(identityStoresForTest(id).profileBySession, 'the profile column: nothing left to name').toBe(false)
+    expect(identityStoresForTest(id).captured, 'the mark itself, still held').toBe(true)
+    forgetClaudeAccountCapture(id)
+    expect(identityStoresForTest(id).captured).toBe(false)
+  })
+
   it('a tab with no capture and no watch answers nothing, whatever the field says (a shell, a helper tab, an SSH tab)', () => {
     const id = fresh()
     started(id, 41)
