@@ -40,10 +40,20 @@ function seedReads(): void {
   }
 }
 
-function endRunner(): SshRunner & { commands: string[] } {
+function endRunner(): SshRunner & { commands: string[]; pressed: string[] } {
   const commands: string[] = []
+  // The sign-in's press marks (askpass.ts retry and asking): the user is at that machine.
+  const pressed: string[] = []
   return {
     commands,
+    pressed,
+    signIn: {
+      problem: () => null,
+      lease: async () => null,
+      retry: (t) => { pressed.push(`retry ${t.user}@${t.host}:${t.port}`) },
+      asking: (t) => { pressed.push(`asking ${t.user}@${t.host}:${t.port}`) },
+      close: async () => {},
+    },
     sshPath: () => 'ssh', env: () => ({}), version: async () => [9, 5],
     spawn: ((_f: string, args: readonly string[]) => {
       commands.push(args[args.length - 1])
@@ -98,6 +108,8 @@ describe('the upgrade migration\'s doors', () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(ssh.calls).toEqual([])
     expect(runner.commands).toEqual([])
+    // Nor is it a press: no sign-in may ask the user for it.
+    expect(runner.pressed).toEqual([])
   })
 
   it('passing writes the mark beside remote-machines.json, and nothing else', async () => {
@@ -115,9 +127,12 @@ describe('the upgrade migration\'s doors', () => {
     expect(runner.commands).toEqual([])
     expect(await answer({ kind: 'end', sessionId: 'tab-unknown' })).toEqual({ kind: 'moved' })
     expect(runner.commands).toEqual([])
+    expect(runner.pressed).toEqual([])
     expect(await answer({ kind: 'end', sessionId: 'tab-l1-left' })).toEqual({ kind: 'ended' })
     expect(runner.commands).toHaveLength(1)
     expect(runner.commands[0]).toContain("kill-session -t '=ccc-tab-l1-left'")
+    // The press reaches the sign-in as Add's does, once, for that machine.
+    expect(runner.pressed).toEqual(['retry dev@linux1.example:22'])
   })
 
   it('End after the page is passed: nothing runs', async () => {

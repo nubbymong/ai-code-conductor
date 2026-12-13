@@ -38,13 +38,17 @@ function runner(answer: (command: string) => { stdout?: string; stderr?: string;
   }
 }
 
-function signInRecording(): SshSignIn & { asked: Array<[SshTarget, LeaseOptions | undefined]> } {
+function signInRecording(): SshSignIn & { asked: Array<[SshTarget, LeaseOptions | undefined]>; order: string[] } {
   const asked: Array<[SshTarget, LeaseOptions | undefined]> = []
+  const order: string[] = []
+  const at = (t: SshTarget) => `${t.user}@${t.host}:${t.port}`
   return {
     asked,
+    order,
     problem: () => null,
-    lease: async (t, _v, o) => { asked.push([t, o]); return o?.ownPassword ? { env: { AICC_ASKPASS: '1' }, end: () => null } : null },
-    retry: () => {},
+    lease: async (t, _v, o) => { asked.push([t, o]); order.push(`lease ${at(t)}`); return o?.ownPassword ? { env: { AICC_ASKPASS: '1' }, end: () => null } : null },
+    retry: (t) => { order.push(`retry ${at(t)}`) },
+    asking: (t) => { order.push(`asking ${at(t)}`) },
   }
 }
 
@@ -106,6 +110,29 @@ describe('the ender', () => {
     expect(s.asked).toEqual([[{ host: 'linux1.example', port: 22, user: 'dev' }, { ownPassword: true }]])
     expect(r.execs[0].env).toMatchObject({ AICC_ASKPASS: '1' })
     expect(r.execs[0].args.join(' ')).not.toMatch(/password=|sshpass/i)
+  })
+
+  it('End is the user\'s press for the sign-in, as Add\'s is: retry for its machine before the lease, so a passphrase or a refused saved password can be asked', async () => {
+    for (const ssh of [{}, { hasPassword: true }]) {
+      const s = signInRecording()
+      const r = runner(() => ({ code: 0 }), s)
+      const { config, left } = oldOf(ssh)
+      expect(await endLeftTmux(deps(r), left, config, false)).toEqual({ kind: 'ended' })
+      expect(s.order, JSON.stringify(ssh)).toEqual(['retry dev@linux1.example:22', 'lease dev@linux1.example:22'])
+    }
+  })
+
+  it('an entry that reaches elsewhere, or an address the helper path refuses: nothing reaches the sign-in', async () => {
+    const s = signInRecording()
+    const moved = oldOf({ host: 'linux9.example' })
+    expect(await endLeftTmux(deps(runner(() => ({ code: 0 }), s)), moved.left, moved.config, false)).toEqual({ kind: 'moved' })
+    const d = readOldData({
+      configs: [{ id: 'c1', label: 'C', sessionType: 'ssh', sshConfig: { ...BASE, host: 'bad host.example' } }],
+      sessionState: { detachedRemotes: [{ sessionId: 's', configId: 'c1', ...BASE, host: 'bad host.example', mux: 'tmux', label: 'L', detachedAt: 1 }] },
+      settings: null,
+    })
+    expect((await endLeftTmux(deps(runner(() => ({ code: 0 }), s)), d.leftRunning[0], d.configs[0], false)).kind).toBe('notReached')
+    expect(s.order).toEqual([])
   })
 
   it('a container with sudo: sudo -n only, and where it wants a password the command to run there', async () => {
