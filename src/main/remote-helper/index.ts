@@ -258,21 +258,35 @@ function helperPtyOf(d: RemoteHelperDeps, o: Omit<ConstructorParameters<typeof R
  *  the tab is closed or started again, or that terminal is killed: a start
  *  that failed at once (its terminal over, no longer open) still has no SSH
  *  flow, and a tab that started nothing has its note here, or its wait for
- *  its machine's helper update (before S2.8 startedThroughHelper). */
-interface TransportPart { open: RemoteHelperPty | null; started: IPty | null }
+ *  its machine's helper update (before S2.8 startedThroughHelper). `held`:
+ *  how the helper holds the session its latest start through the helper
+ *  started (HelperHold, below), until the tab's next such start or the
+ *  renderer's kill door (before S2.8 heldAs). */
+interface TransportPart { open: RemoteHelperPty | null; started: IPty | null; held: HelperHold | null }
 function transportOf(sessionId: string): TransportPart | null {
   return transportPartOf<TransportPart>(sessionId)
 }
+const holdsNothing = (part: TransportPart): boolean => part.open === null && part.started === null && part.held === null
 /** The tab's `fact` is `value` now; a write that leaves its part holding nothing lets go of the part. */
 function setTransport<K extends keyof TransportPart>(sessionId: string, fact: K, value: TransportPart[K]): void {
-  const part = value === null ? transportOf(sessionId) : transportPartOf(sessionId, (): TransportPart => ({ open: null, started: null }))
+  const part = value === null ? transportOf(sessionId) : transportPartOf(sessionId, (): TransportPart => ({ open: null, started: null, held: null }))
   if (!part) return
   part[fact] = value
-  if (part.open === null && part.started === null) dropTransportPart(sessionId)
+  if (holdsNothing(part)) dropTransportPart(sessionId)
 }
 /** The tab's `fact` goes only while it is still `pty`: an earlier start's late exit or kill touches nothing of a newer start's. */
 function letGoOf(sessionId: string, fact: 'open' | 'started', pty: IPty): void {
   if (transportOf(sessionId)?.[fact] === pty) setTransport(sessionId, fact, null)
+}
+/** The renderer's kill door (T1, forgetRemoteHelperTab): the tab's route mark
+ *  and how the helper held it go; its open terminal is its own exit's or its
+ *  kill's to let go of. */
+function forgetStart(sessionId: string): void {
+  const part = transportOf(sessionId)
+  if (!part) return
+  part.started = null
+  part.held = null
+  if (holdsNothing(part)) dropTransportPart(sessionId)
 }
 /** The open tabs' terminals through the helper. */
 function openTerminals(): RemoteHelperPty[] {
@@ -421,8 +435,7 @@ export function remoteTabScreen(sessionId: string): (() => Promise<HeldScreenRow
  *  forgotten. A close also forgets its path (2.1.3-beta.19); a Restart keeps
  *  it, so the tab starts again on the path it started on. */
 export function forgetRemoteHelperTab(sessionId: string, restart = false): void {
-  setTransport(sessionId, 'started', null)
-  heldAs.delete(sessionId)
+  forgetStart(sessionId)
   if (restart) return
   closedSignInTab(sessionId)
   forgetHelperUpdateTab(sessionId)
@@ -601,33 +614,31 @@ export function restoredTabStanding(sessionId: string, tab: { ssh: SSHOptions; c
  *  `anchored`, from an exec kept open for it (its session ends with that
  *  connection), and `noReattach`, an SSH Persistent tab its machine does not
  *  keep. Absent: neither. Set at each start, forgotten at a Restart or a
- *  close, so the renderer's header pill and persistence chip can say so. */
-const heldAs = new Map<string, HelperHold>()
-
-/** See heldAs. */
+ *  close, so the renderer's header pill and persistence chip can say so: the
+ *  `held` fact of the tab's transport part (TransportPart). */
 type HelperHold = { anchored?: true; noReattach?: true }
 
 /** The flow state of a tab through the helper (src/preload/index.ts types it). */
 export type RemoteHelperFlow = { state: string; kept?: { did: string }; nothing?: true } & HelperHold
 
-/** Keeps how the helper holds tab `sessionId`'s session now started (see heldAs). */
+/** Keeps how the helper holds tab `sessionId`'s session now started (HelperHold). */
 function noteHeldAs(sessionId: string, hold: { anchored?: boolean; noReattach?: boolean }): void {
   const as: HelperHold = { ...(hold.anchored === true ? { anchored: true as const } : {}), ...(hold.noReattach === true ? { noReattach: true as const } : {}) }
-  if (as.anchored || as.noReattach) heldAs.set(sessionId, as)
-  else heldAs.delete(sessionId)
+  setTransport(sessionId, 'held', as.anchored || as.noReattach ? as : null)
 }
 
 /** The flow state main answers for a tab through the helper (its catch-up),
  *  and the one each start pushes: with the machine that keeps it, for a
  *  kept tab, `nothing` for one whose start started nothing (a note,
- *  NOTHING_STARTED_FLOW), and how the helper holds a started one (heldAs). */
+ *  NOTHING_STARTED_FLOW), and how the helper holds a started one (its part's held). */
 export function remoteHelperFlowState(sessionId: string): RemoteHelperFlow | null {
-  const started = transportOf(sessionId)?.started
+  const part = transportOf(sessionId)
+  const started = part?.started
   if (!started) return null
   const did = keptOn.get(sessionId)
   // 2.1.3-beta.32 (lane L15): a tab waiting for its machine's helper update has started nothing yet either.
   if (started instanceof NoticePty || started instanceof HelperUpdateWait) return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), nothing: true }
-  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...heldAs.get(sessionId) }
+  return { state: SSH_THROUGH_HELPER, ...(did ? { kept: { did } } : {}), ...part?.held }
 }
 
 /** 2.1.3-beta.32 (lane L15; planning #566): tab `sessionId` waits for the
@@ -1233,7 +1244,7 @@ export function remoteHelperPty(win: OutputWindow, sessionId: string, options: R
   // left on it (a Restart after an earlier start there); its catch-up poll reads
   // the same from isRemoteHelperTab. A kept tab's names its machine, so the
   // renderer marks its saved record at this start (a crash keeps the mark).
-  // planning #489's review (MINOR): and how the helper holds it (heldAs).
+  // planning #489's review (MINOR): and how the helper holds it (its part's held).
   noteHeldAs(sessionId, { anchored, noReattach: route.noReattach })
   if (!win.isDestroyed()) win.webContents.send(`${IPC.SSH_FLOW_STATE}:${sessionId}`, remoteHelperFlowState(sessionId))
   let over = false
@@ -2240,7 +2251,7 @@ export async function remoteHelperLiveness(target: { host: string; port: number;
  *  only (tests/unit/sessions/teardown-ledger-part-2.test.ts). Reads; never writes. */
 export function remoteTabStoresForTest(sessionId: string): Readonly<Record<string, boolean>> {
   return {
-    openTabs: !!transportOf(sessionId)?.open, startedThroughHelper: !!transportOf(sessionId)?.started, heldAs: heldAs.has(sessionId),
+    openTabs: !!transportOf(sessionId)?.open, startedThroughHelper: !!transportOf(sessionId)?.started, heldAs: !!transportOf(sessionId)?.held,
     signInTabs: signInTabs.has(sessionId), freshAsked: freshAsked.has(sessionId), programRestarts: programRestarts.has(sessionId),
     statusModels: statusModels.has(sessionId), promptsSeen: promptsSeen.has(sessionId),
     lastPath: lastPath.has(sessionId), todayTabs: todayTabs.has(sessionId), restoredTabs: restoredTabs.has(sessionId), keptOn: keptOn.has(sessionId),
