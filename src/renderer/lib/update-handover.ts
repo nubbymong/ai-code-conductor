@@ -43,7 +43,6 @@ export const HANDOVER_REASON_WORDS: Readonly<Record<HandoverReason, string>> = O
   notKeptThere: 'Not kept there',
   notKept: 'Not kept',
   configGone: 'Config removed',
-  helperOff: 'Helper off',
   notChecked: 'Not checked',
   container: 'In a container',
   postConnect: 'Post-connect command',

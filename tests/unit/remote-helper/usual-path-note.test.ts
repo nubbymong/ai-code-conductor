@@ -126,17 +126,6 @@ describe('a tab that takes the usual SSH path while the switch is on says why on
     forgetRemoteHelperTab(id)
   })
 
-  it('the switch off: the usual path with no line (the user\'s own choice), only the log', () => {
-    const id = 'upn-off'
-    forgetRemoteHelperTab(id)
-    plugIn(false, undefined)
-    expect(remoteHelperPty(win, id, { ssh: SSH_TAB }, 100, 30)).toBeNull()
-    expect(logs).toContain(`[remote-helper] ${id}: the usual SSH path, because ${ROUTE_WHY.off}`)
-    expect(notes(id)).toEqual([])
-    expect(sends).toEqual([])
-    forgetRemoteHelperTab(id)
-  })
-
   it('a tab that goes through the helper gets no such line', () => {
     const id = 'upn-through'
     forgetRemoteHelperTab(id)

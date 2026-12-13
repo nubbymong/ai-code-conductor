@@ -3,8 +3,9 @@
  * plan section A2, with plan-review finding 5). Every other tab takes the usual
  * SSH path unchanged, and the log says why in one line.
  *
- * Through the helper: the switch is on (in the app on Windows, macOS or
- * Linux from 2.1.3-beta.30, planning #491), the tab is a Claude Code
+ * Through the helper (in the app on Windows, macOS or Linux from
+ * 2.1.3-beta.30, planning #491; with no switch from 2.1.3-beta.38, the
+ * remote cutover, below): the tab is a Claude Code
  * tab (or, from 2.1.3-beta.26, a plain terminal: below), it signs in by key
  * (or, from 2.1.3-beta.26, with its config's saved password: below),
  * has no container (a Terminal only tab may, from 2.1.3-beta.26: below) and no
@@ -229,7 +230,6 @@ export interface RouteInput {
    *  reads it: a tab takes the session helper from the app on Windows, macOS
    *  and Linux alike. */
   platform: NodeJS.Platform
-  switchOn: boolean
   ssh: SSHOptions
   /** A plain terminal: a Terminal only tab or a partner terminal (2.1.3-beta.26,
    *  planning #485: through the helper too, never kept). */
@@ -263,15 +263,15 @@ export interface RouteInput {
   savedPassword?: string | null
   /** 2.1.3-beta.32 (lane L15; planning #566): the update of its machine's
    *  helper failed for this start, and the tab is not kept by the helper nor
-   *  helper-only: it takes the usual path (`oldHelper`, said on screen) as
-   *  before the update ran by itself. Absent: a machine with another helper
+   *  helper-only: until 2.1.3-beta.38 it took the usual path; from the remote
+   *  cutover it starts nothing (`oldHelper`: Helper update failed, Retry).
+   *  Absent: a machine with another helper
    *  is updated first (Route `otherHelper`). */
   otherHelperFailed?: true
 }
 
 /** Why each tab takes the usual path, as the log line says it. */
 export const ROUTE_WHY = {
-  off: 'the remote sessions switch is off',
   sessionUnderTmux: 'this tab\'s session runs under tmux; End it to move this config to the helper',
   /** planning #489: a restored tab with no mark (PersistentStanding.restoredUnmarked). */
   restoredUnmarked: 'this tab came back from the last run with no mark of the session helper, so the app cannot tell whether its session there runs under tmux; End it to move this config to the helper',
@@ -385,7 +385,7 @@ export const ROUTE_WHY = {
    *  not read, its machine's Check found no CLI, a Windows launch the record
    *  cannot make), where it once went the old way; the start adds why. */
   launch: 'its launch through the session helper could not be made',
-} as const satisfies Record<RemoteRouteReason | 'off', string>
+} as const satisfies Record<RemoteRouteReason, string>
 
 /** 2.1.3-beta.25 phase 2: why a helper-only tab (Codex) starts nothing,
  *  where ROUTE_WHY's words name Claude Code or the usual SSH path; every
@@ -441,7 +441,6 @@ export function routeReasonOf(why: string, helperOnly: boolean): RouteReason | n
  *  names, by why the helper cannot take it, for a tab not kept by the helper
  *  (a kept one's is MARKED_STEP's). */
 export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> = {
-  off: 'turn on Remote sessions through the session helper in Settings, General, then Restart',
   sessionUnderTmux: 'End that session, then Restart',
   restoredUnmarked: 'End that session, then Restart',
   configUnderTmux: 'End that session, then Restart',
@@ -475,7 +474,6 @@ export const HELPER_ONLY_STEP: Readonly<Record<keyof typeof ROUTE_WHY, string>> 
 
 /** The step a marked tab's note names, by why the helper cannot take it. */
 export const MARKED_STEP = {
-  switchOff: 'turn the switch on, or End it on the Machines page',
   check: 'press Check on the Machines page, then Restart',
   end: 'End it on the Machines page',
   /** Its machine was removed since (2.1.3-beta.19 final-head review): no card
@@ -542,9 +540,11 @@ function routeOf(i: RouteInput): Route {
     const why = detail ? `${words}: ${detail}` : words
     if (marked) return { via: 'nothing', why, step }
     if (helperOnly) return { via: 'nothing', why, step: HELPER_ONLY_STEP[reason] }
-    return reason === 'off' || REMOTE_ROUTE_REASONS[reason].class === 'notYet' ? { via: 'today', why } : { via: 'nothing', why, step: HELPER_ONLY_STEP[reason] }
+    return REMOTE_ROUTE_REASONS[reason].class === 'notYet' ? { via: 'today', why } : { via: 'nothing', why, step: HELPER_ONLY_STEP[reason] }
   }
-  if (!i.switchOn) return today('off', MARKED_STEP.switchOff)
+  // 2.1.3-beta.38 (the remote cutover): the remote sessions switch is gone
+  // (its value saved by an earlier build is never read), so no rule reads
+  // one: every tab is routed as with the switch on.
   // 2.1.3-beta.38 (the remote cutover): a machine not added is the first
   // rule, so a config whose machine is not added makes no exec, whatever
   // its shape or standing: nothing is connected to, and nothing installed,

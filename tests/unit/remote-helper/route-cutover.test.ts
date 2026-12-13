@@ -8,7 +8,11 @@
  *   path);
  * - all the same: a tab whose saved sudo password its command does not call
  *   by name (a Linux and a Windows machine) and an SSH Persistent tab on a
- *   machine whose logind gave the Check no answer go through the helper.
+ *   machine whose logind gave the Check no answer go through the helper;
+ * - no switch: a start with the remote sessions switch saved false, saved
+ *   true, absent, or settings that do not read gives the same route (a
+ *   ready machine: through the helper; a container: the old path, on the
+ *   NOT-YET list; a machine not added: nothing).
  *
  * Driven through the real remoteHelperPty with stand-in deps, and the real
  * routeSshTab.
@@ -50,11 +54,11 @@ const provider = {
 let sends: Array<[string, unknown]> = []
 const win = { webContents: { send: (ch: string, d: unknown) => { sends.push([ch, d]) } }, isDestroyed: () => false } as never
 
-function plugIn(machine: RemoteMachineRecord | undefined): FakeSsh {
+function plugIn(machine: RemoteMachineRecord | undefined, settings: () => Record<string, unknown> | null = () => ({})): FakeSsh {
   const runner = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: true }),
+    settings,
     machines: { findByTarget: () => machine, get: () => machine, installId: () => 'f'.repeat(32), updateHelper: async () => ({ ok: false, code: 'self-test-failed' }), sweepEarlier: async () => ({ swept: false, kept: 0 }) } as unknown as RemoteMachines,
     runner,
     bundledSha256: () => SHA,
@@ -111,7 +115,7 @@ describe('no fallback: a Claude Code tab whose machine is not ready starts nothi
 })
 
 describe('all the same: what once kept the old path goes through the session helper', () => {
-  const route = (o: Partial<RouteInput>) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, ...o })
+  const route = (o: Partial<RouteInput>) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, ...o })
 
   it('a saved sudo password its post-connect command does not call by that name, on a Linux and a Windows machine', () => {
     expect(route({ ssh: { ...PLAIN, postCommand: './start.sh', sudoPassword: 'pw' } })).toEqual({ via: 'helper', machine: MACHINE, kind: 'away' })
@@ -122,4 +126,35 @@ describe('all the same: what once kept the old path goes through the session hel
     const unread = { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } }
     expect(route({ ssh: PERSISTENT, machine: unread, standing: { marked: false, sessionUnderTmux: false, configUnderTmux: false } })).toEqual({ via: 'helper', machine: unread, kind: 'away', noReattach: true })
   })
+})
+
+describe('no switch: the remote sessions switch an earlier build saved changes no route', () => {
+  const SAVED: Array<[string, () => Record<string, unknown> | null]> = [
+    ['saved false', () => ({ remoteSessionsThroughHelper: false })],
+    ['saved true', () => ({ remoteSessionsThroughHelper: true })],
+    ['absent', () => ({})],
+    ['settings that do not read', () => { throw new Error('settings.json could not be read') }],
+  ]
+  /** What one start of `ssh` on `machine` does: the old path (null), nothing, or the helper. */
+  function outcome(id: string, ssh: SSHOptions, machine: RemoteMachineRecord | undefined, settings: () => Record<string, unknown> | null): string {
+    forgetRemoteHelperTab(id)
+    plugIn(machine, settings)
+    const pty = remoteHelperPty(win, id, { ssh }, 100, 30)
+    const flow = remoteHelperFlowState(id)
+    const out = pty === null ? 'old path' : flow?.nothing ? 'nothing' : 'helper'
+    pty?.kill()
+    forgetRemoteHelperTab(id)
+    return out
+  }
+  const shapes: Array<[string, SSHOptions, RemoteMachineRecord | undefined, string]> = [
+    ['a ready machine', PLAIN, MACHINE, 'helper'],
+    ['a config in a container (NOT YET)', { ...PLAIN, runtime: { type: 'container', container: 'dev' } }, MACHINE, 'old path'],
+    ['a machine not added', PLAIN, undefined, 'nothing'],
+  ]
+  for (const [name, ssh, machine, want] of shapes) {
+    it(`${name}: the same route whatever was saved`, () => {
+      const got = SAVED.map(([saved, settings]) => [saved, outcome(`cut-sw-${name.length}`, ssh, machine, settings)])
+      expect(got).toEqual(SAVED.map(([saved]) => [saved, want]))
+    })
+  }
 })

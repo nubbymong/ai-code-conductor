@@ -257,7 +257,6 @@ describe('a marked tab never starts on the usual path', () => {
   })
   const cases: Array<[string, boolean, RemoteMachineRecord, string, string]> = [
     ['a failed Check', true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, ROUTE_WHY.notChecked, MARKED_STEP.check],
-    ['the switch off', false, MACHINE, ROUTE_WHY.off, MARKED_STEP.switchOff],
   ]
   for (const [name, switchOn, machine, why, step] of cases) {
     it(`${name}: nothing starts (no node-pty, so no tmux; no hold), and the tab says the step`, async () => {
@@ -275,24 +274,21 @@ describe('a marked tab never starts on the usual path', () => {
   }
 })
 
-describe('switch off: unmarked configs, plain and persistent, take cc36c7f3\'s spawn exactly', () => {
+// 2.1.3-beta.38 (the remote cutover): the switch off took every unmarked
+// config here until then; now only a shape on the NOT-YET list does, a
+// container (the five other shapes go through the helper, above).
+describe('a NOT-YET shape: an unmarked config in a container takes cc36c7f3\'s spawn exactly', () => {
   const table: Array<[string, SSHOptions, Record<string, unknown>]> = [
-    ['plain SSH', PLAIN, {}],
-    ['SSH Persistent, never chose', PERSISTENT, { configId: 'cfg-ubuntu' }],
-    ['SSH Persistent, chose it', { ...PERSISTENT, detachable: true }, { configId: 'cfg-ubuntu' }],
-    ['SSH Persistent with a post-connect command', { ...PERSISTENT, postCommand: 'cd /srv' }, {}],
-    ['SSH Persistent, a reconnect', { ...PERSISTENT, reconnect: true }, { configId: 'cfg-ubuntu' }],
     ['a container', { ...PERSISTENT, runtime: { type: 'container', container: 'dev' } }, {}],
   ]
   for (const [name, s, extra] of table) {
     it(`${name}: node-pty gets the same file, argv and options as with no remote helper, and no ssh exec runs`, () => {
       forgetRemoteHelperTab('psr-off')
       const before = usualOf('psr-off', s, extra)
-      plugIn(false)
-      registry = [tmuxEntry({})]
+      plugIn(true)
       expect(spawnSsh('psr-off', s, extra)).toEqual(before)
       expect(ssh.calls).toHaveLength(0)
-      expect(logs).toContain(`[remote-helper] psr-off: the usual SSH path, because ${ROUTE_WHY.off}`)
+      expect(logs).toContain(`[remote-helper] psr-off: the usual SSH path, because ${ROUTE_WHY.container}`)
       forgetRemoteHelperTab('psr-off')
     })
   }

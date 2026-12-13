@@ -30,7 +30,6 @@ const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win3
 
 /** Every reason the helper cannot take a tab, as a plain SSH tab and an SSH Persistent one meet it. */
 const REASONS: Array<[keyof typeof ROUTE_WHY, Partial<RouteInput>]> = [
-  ['off', { switchOn: false }],
   // 2.1.3-beta.30 (planning #491): the app's own system is no reason any more
   // (route-app-systems.test.ts).
   // 2.1.3-beta.26 (planning #485): a plain terminal is no reason any more: it
@@ -127,7 +126,6 @@ describe('route: a helper-only (Codex) tab never takes the usual path', () => {
 
   it('kept by the helper (marked): the marked tab\'s step, never the usual path, in words that fit it', () => {
     const marked: PersistentStanding = { marked: true, sessionUnderTmux: false, configUnderTmux: false }
-    expect(codexTab({ ssh: PERSISTENT, standing: marked, switchOn: false })).toEqual({ via: 'nothing', why: ROUTE_WHY.off, step: MARKED_STEP.switchOff })
     // 2.1.3-beta.26 (planning #486): a post-connect command added since is
     // run by its next launch, and (planning #488) so is one with a sudo
     // password saved for it.

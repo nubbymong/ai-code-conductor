@@ -59,7 +59,6 @@ describe('each route reason as the notice\'s state', () => {
   })
 
   it('as the notice says them', () => {
-    expect(handoverReasonOf('off')).toBe('helperOff')
     expect(handoverReasonOf('notAdded')).toBe('machineNotAdded')
     expect(handoverReasonOf('notChecked')).toBe('notChecked')
     expect(handoverReasonOf('cleanUpUnknown')).toBe('notChecked')
@@ -327,20 +326,11 @@ describe('restoredTabStanding: where a restored SSH tab stands before it starts,
 
   it('an SSH Connection (not persistent): nothing keeps it', () => {
     expect(standing({ detachable: false })).toBe('notPersistent')
-    switchOn = false
-    expect(standing({ detachable: false })).toBe('notPersistent')
   })
 
   it('no deps plugged in: not kept', () => {
     setRemoteHelperDeps(null)
     expect(standing()).toBe('notKept')
-  })
-
-  it('the switch off: tmux keeps it on a machine that is not a Windows one; a Windows one, or a tab with the mark, waits with Helper off', () => {
-    switchOn = false
-    expect(standing()).toBe('reattach')
-    expect(standing({ remoteOs: 'windows' })).toBe('off')
-    expect(standing({}, true)).toBe('off')
   })
 
   it('the switch on: a tab with the mark goes back to its holder', () => {
@@ -381,7 +371,5 @@ describe('restoredTabStanding: where a restored SSH tab stands before it starts,
     } as unknown as SessionProvider)
     machine = undefined
     expect(standing({}, false, other)).toBe('notAdded')
-    switchOn = false
-    expect(standing({}, false, other)).toBe('off')
   })
 })

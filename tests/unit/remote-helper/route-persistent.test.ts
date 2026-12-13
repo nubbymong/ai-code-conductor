@@ -145,7 +145,6 @@ describe('route: a plain SSH tab keeps beta.18\'s away clock', () => {
 
 describe('route: a marked tab never takes the usual path', () => {
   const nothing: Array<[string, Partial<RouteInput>, string, string]> = [
-    ['the switch off', { switchOn: false }, ROUTE_WHY.off, MARKED_STEP.switchOff],
     ['a failed Check', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }, ROUTE_WHY.notChecked, MARKED_STEP.check],
     ['no helper in this build', { bundledSha256: () => null }, ROUTE_WHY.noHelper, MARKED_STEP.check],
     // Removed since its session was kept: no card is left to End it on
@@ -193,9 +192,6 @@ describe('route: a marked tab never takes the usual path', () => {
     expect(route({ machine: undefined })).toEqual({ via: 'nothing', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
   })
 
-  it('an unmarked tab with the switch off takes the usual path, as before', () => {
-    expect(route({ switchOn: false })).toEqual({ via: 'today', why: ROUTE_WHY.off })
-  })
 })
 
 describe('logind as the last Check read it', () => {

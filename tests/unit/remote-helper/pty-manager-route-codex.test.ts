@@ -136,7 +136,6 @@ afterEach(() => setRemoteHelperDeps(null))
 
 describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the tab says the step (decided Q1)', () => {
   const cases: Array<[string, SSHOptions, boolean, RemoteMachineRecord | null, keyof typeof ROUTE_WHY]> = [
-    ['the switch off', SSH_TAB, false, MACHINE, 'off'],
     ['a machine not added', SSH_TAB, true, null, 'notAdded'],
     ['a machine not checked', SSH_TAB, true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, 'notChecked'],
     ['a password sign-in', { ...SSH_TAB, password: 'pw' }, true, MACHINE, 'password'],
@@ -228,11 +227,12 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     }
   })
 
+  // 2.1.3-beta.38 (the remote cutover): met with the switch off until then.
   it('a marked (kept) Codex tab says the marked tab\'s step', async () => {
     forgetRemoteHelperTab('cx-marked')
-    plugIn(false)
+    plugIn(true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } })
     const { shown } = await startCodex('cx-marked', { ...SSH_TAB, detachable: true }, { remoteVia: 'helper' })
-    expect(shown).toContain(`This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${ROUTE_WHY.off}. Next: ${MARKED_STEP.switchOff}.`)
+    expect(shown).toContain(`This tab's session is kept by the session helper on its machine, and it cannot be opened now: ${ROUTE_WHY.notChecked}. Next: ${MARKED_STEP.check}.`)
   })
 
   // 2.1.3-beta.26 (planning #485, review fix round): a start that starts
@@ -281,11 +281,13 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     for (const id of ['cx-nothing-s1-partner', 'cx-nothing-nodeps', 'cx-nothing-signin', 'cx-through-s1-partner']) forgetRemoteHelperTab(id)
   })
 
-  it('a Claude Code tab in the same case still takes the usual path (its route is unchanged)', () => {
+  // 2.1.3-beta.38 (the remote cutover): the switch off until then; now a
+  // shape on the NOT-YET list, a container.
+  it('a Claude Code tab in a container still takes the usual path (its route is unchanged)', () => {
     forgetRemoteHelperTab('cl-route')
-    plugIn(false)
+    plugIn(true)
     captured = null
-    try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-route', { ssh: SSH_TAB, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
+    try { spawnPty({ webContents: { send() {} }, isDestroyed: () => false } as never, 'cl-route', { ssh: { ...SSH_TAB, runtime: { type: 'container', container: 'dev' } }, cols: 100, rows: 30 }) } catch (err) { if ((err as Error).message !== '__spawn_captured__') throw err }
     expect(captured).not.toBeNull()
   })
 })
@@ -559,18 +561,20 @@ describe('a Codex SSH tab through the session helper', () => {
   // once, with the first start; a start that starts nothing still keeps it,
   // so the next save writes it again and the Restart that follows a fix
   // carries on with it.
-  it('a restored tab whose first start starts nothing (the switch off) keeps its saved conversation for the next save, and its Restart once the switch is on launches `codex resume <id>`', async () => {
+  // 2.1.3-beta.38 (the remote cutover): its first start met the switch off
+  // until then; now a machine whose Check failed.
+  it('a restored tab whose first start starts nothing (a failed Check) keeps its saved conversation for the next save, and its Restart once checked launches `codex resume <id>`', async () => {
     store = mkdtempSync(join(tmpdir(), 'rh-codex-restored-off-'))
     const id = 'cx-restored-off'
     const sid = remoteSessionId(id)
     forgetRemoteHelperTab(id)
-    plugIn(false)
+    plugIn(true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } })
     noteRestoredRemoteTabs([{ id }])
     const first = await startCodex(id, SSH_TAB, { resume: { uuid: ID, cwd: '/home/ops' } })
     expect(first.reachedNodePty).toBe(false)
-    expect(first.shown).toContain(`cannot start now: ${HELPER_ONLY_WHY.off ?? ROUTE_WHY.off}`)
+    expect(first.shown).toContain(`cannot start now: ${HELPER_ONLY_WHY.notChecked ?? ROUTE_WHY.notChecked}`)
     expect(remoteTabResumeTarget(id)).toEqual({ uuid: ID, cwd: '/home/ops' })
-    // Restart with the switch turned on: the spawn carries no `resume` now.
+    // Restart once the machine is checked: the spawn carries no `resume` now.
     killPty(id)
     forgetRemoteHelperTab(id, true)
     plugIn(true)

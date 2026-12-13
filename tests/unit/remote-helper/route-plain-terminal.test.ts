@@ -72,7 +72,6 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     const marked: PersistentStanding = { ...NEW, marked: true }
     expect(shellTab({ standing: marked })).toEqual(AWAY)
     expect(shellTab({ standing: marked, machine: undefined })).toEqual({ via: 'nothing', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
-    expect(shellTab({ standing: marked, switchOn: false })).toEqual({ via: 'today', why: ROUTE_WHY.off })
   })
 
   it('persistentTab: SSH Persistent only for a tab that is not a plain terminal', () => {
@@ -175,7 +174,6 @@ describe('route: a plain terminal goes through the session helper, never kept', 
   })
 
   const usual: Array<[string, Partial<RouteInput>, string]> = [
-    ['the switch off', { switchOn: false }, ROUTE_WHY.off],
     // 2.1.3-beta.30 (planning #491): the app on macOS or Linux is no reason any
     // more (route-app-systems.test.ts).
     // 2.1.3-beta.26 (planning #487): with no password sign-in plugged in (route-password.test.ts: with one).
