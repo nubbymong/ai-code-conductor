@@ -730,8 +730,10 @@ Claude and Codex.
 
 - CCC creates a sign-in folder for each one inside its resources folder
   (`codex-realms/`), and Codex signs in there, so sessions never mix
-  identities. CCC never reads the sign-in Codex keeps in that folder: it asks
-  Codex whether the account is signed in.
+  identities. CCC reads no token from the sign-in Codex keeps in that folder:
+  it asks Codex whether the account is signed in, and for a ChatGPT sign-in
+  reads only who it names (the ChatGPT user, the ChatGPT account and the email
+  address), to tell whether a later sign-in is the same account.
 - Sign in with ChatGPT (opens your browser) or with an API key. The key goes
   to Codex, and CCC never stores it. Then name the account.
 - Each account has a line on the **Accounts** page; click it for its details.

@@ -24,10 +24,13 @@ address** and **the access token for that account**. The email address is
 displayed in the app so you can tell your accounts apart. The token is used only
 to ask Anthropic for your usage allowance.
 
-For Codex, the app reads no sign-in file at all. It asks the Codex command-line
-tool whether each Codex account is signed in, and whether with ChatGPT or with
-an API key, and it learns no email address or token from Codex. A Codex account
-is shown under the name you give it. How Codex sign-ins are kept is set out in
+For Codex, the app asks the Codex command-line tool whether each Codex account
+is signed in, and whether with ChatGPT or with an API key. For an account signed
+in with ChatGPT it then reads who that sign-in names, from the sign-in file
+Codex keeps in the account's folder: the ChatGPT user, the ChatGPT account and
+the email address. It reads no token there. It keeps those three with the
+account on this computer, to tell whether a later sign-in is the same account,
+and sends them nowhere. A Codex account is shown under the name you give it. How Codex sign-ins are kept is set out in
 "Codex accounts and sign-ins" below.
 
 If you turn on the optional GitHub integration, the app reads your GitHub
@@ -102,7 +105,8 @@ The app reads the credential and configuration files that the Claude Code
 command-line tool maintains in your home directory, in order to show which
 account a session is signed in as and to display your usage allowance. Those
 credentials are used only to talk to Anthropic (below) and are never sent
-anywhere else. The app does not read Codex's credential files.
+anywhere else. From Codex's sign-in files the app reads no token: only who a
+ChatGPT sign-in names, as "Codex accounts and sign-ins" below says.
 
 The Memory page reads Claude Code's memory and rules: its global CLAUDE.md,
 each project's memory folder, and in each project's own folder its CLAUDE.md
@@ -125,11 +129,17 @@ The Tokenomics cost index is separate and is not affected by that switch.
 - **Each Codex account you add has its own sign-in folder.** The app creates it
   inside its resources folder, under `codex-realms/`, before you sign in, and
   Codex keeps that account's sign-in there.
-- **The app never opens or reads the sign-in Codex keeps.** It asks Codex
-  (`codex login status`) whether an account is signed in. The only other thing
-  it does with that file is check whether it exists, before it removes the
-  folder of a setup you abandoned, so that a folder still holding a sign-in is
-  never deleted.
+- **The app reads no token from the sign-in Codex keeps.** It asks Codex
+  (`codex login status`) whether an account is signed in. For an account signed
+  in with ChatGPT it then reads who that sign-in names (the ChatGPT user, the
+  ChatGPT account and the email address) from the identity token in that file,
+  within a small size limit, and keeps those three with the account to tell
+  whether a later sign-in is the same account. It reads nothing else there and
+  logs none of it. The only other thing it does with that file is check whether
+  it exists, before it removes the folder of a setup you abandoned, so that a
+  folder still holding a sign-in is never deleted. On a machine you added, the
+  session helper there reads the email address, the plan and the expiry of a
+  Codex sign-in for a Check, never a token.
 - **An API key you enter goes to Codex, and the app does not store it.** It
   travels once from the sign-in dialog to the app's main process over a
   one-way channel, and from there to Codex on its standard input. The app never
