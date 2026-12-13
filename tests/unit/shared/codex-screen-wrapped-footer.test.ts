@@ -1091,4 +1091,25 @@ describe('Codex 0.177.1: the cell after an emoji, which Codex never writes (CODE
     expect(line).not.toHaveProperty('staleCells')
     expect(codexComposerText([line])).toBe(`${PARTY}x hi`)
   })
+
+  // Round 3 (the recheck's NIT): readXtermScreen checks the cell's first
+  // UTF-16 unit against U+231A, the first Emoji_Presentation code point,
+  // before its regex. Every reading stays as it was: a character below it
+  // never was one, and U+231A itself and an emoji still are.
+  it('the code point check before the regex reads as before: a character below U+231A marks nothing, U+231A and an emoji still do', () => {
+    const below = String.fromCodePoint(0x2319)
+    const copyright = String.fromCodePoint(0xa9)
+    const watch = String.fromCodePoint(0x231a)
+    const cells: Array<[string, number]> = [[copyright, 1], ['a', 1], [below, 1], ['b', 1], ['e', 1], [watch, 1], ['c', 1], [' ', 1], [PARTY, 1], ['d', 1]]
+    const [line] = readXtermScreen(stubTerm(cells))
+    expect(line.text).toBe(`${copyright}a${below}be${watch}c ${PARTY}d`)
+    // The cell after the watch (one UTF-16 unit) and the cell after the party popper (two).
+    expect(line.staleCells).toEqual([[6, 7], [10, 11]])
+    // No BMP code point below U+231A is Emoji_Presentation, so the check never skips a cell the regex would mark.
+    const presentation = new RegExp('^\\p{Emoji_Presentation}$', 'u')
+    const early: number[] = []
+    for (let c = 0; c < 0x231a; c++) if (presentation.test(String.fromCodePoint(c))) early.push(c)
+    expect(early).toEqual([])
+    expect(presentation.test(watch)).toBe(true)
+  })
 })

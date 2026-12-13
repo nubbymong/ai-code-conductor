@@ -61,6 +61,11 @@ export interface ScreenLine {
  *  (codex-rs/tui/src/custom_terminal.rs at rust-v0.177.1, diff_buffers:
  *  ratatui's diff skips that cell, and the draw moves the cursor past it). */
 const NARROW_DRAWN_WIDE_RE = new RegExp('^(?![\\u{1F1E6}-\\u{1F1FF}])\\p{Emoji_Presentation}$', 'u')
+/** CODEX177 round 3: U+231A, the first code point of Emoji_Presentation. A
+ *  cell whose first UTF-16 unit is below it is never NARROW_DRAWN_WIDE_RE's,
+ *  so readXtermScreen checks this before the regex: it reads a whole screen
+ *  on every poll of every session, Claude's too. */
+const FIRST_EMOJI_PRESENTATION = 0x231a
 /** CODEX177: a skin tone. xterm.js's default widths draw it in the cell after
  *  its emoji, as part of the character Codex wrote there, so that cell is
  *  not one Codex left. */
@@ -104,7 +109,7 @@ export function readXtermScreen(term: XtermLike): ScreenLine[] {
       const at = text.length
       text += ch
       if (afterNarrowWide && !EMOJI_MODIFIER_RE.test(ch)) stale.push([at, text.length])
-      afterNarrowWide = !afterNarrowWide && cell.getWidth() === 1 && NARROW_DRAWN_WIDE_RE.test(ch)
+      afterNarrowWide = !afterNarrowWide && cell.getWidth() === 1 && ch.charCodeAt(0) >= FIRST_EMOJI_PRESENTATION && NARROW_DRAWN_WIDE_RE.test(ch)
       typed += cell.isDim() ? ' '.repeat(ch.length) : ch
       if (typeof cell.isInverse === 'function') {
         knowsInverse = true
