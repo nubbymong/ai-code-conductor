@@ -1860,6 +1860,29 @@ describe('an account from an earlier build: its first reading is never a mismatc
     expect(h.doc().journals).toEqual([])
   })
 
+  // Review round F7: the guide's known issue and its workaround, as the app
+  // does it today. Still my account cannot clear this hold (the sign-in is
+  // another account here), and Sign in again refuses a held account.
+  it('the second of two accounts an earlier build set up on one ChatGPT sign-in, held: Sign out, then Still my account, then Sign in again as its own ChatGPT account clears it', async () => {
+    const { f, h } = await withFiles()
+    f.next.readable = false
+    const a = await addCodexAccount(h, 'A')
+    const b = await addCodexAccount(h, 'B')
+    f.next.readable = true
+    expect(await h.service.refreshStatus({ accountId: a })).toEqual({ ok: true, state: 'signed-in' })
+    expect(await h.service.refreshStatus({ accountId: b })).toEqual({ ok: true, state: 'signed-in' })
+    expect(findAccount(h.doc(), b)).toMatchObject({ operationalState: 'blocked' })
+    expect(await h.service.reconcileSignIn({ accountId: b })).toMatchObject({ ok: false, code: 'subject-conflict' })
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: b, method: 'browser' }, 1)).toMatchObject({ ok: false, code: 'sign-in-changed' })
+    expect(await h.service.logout({ accountId: b })).toEqual({ ok: true, state: 'signed-out' })
+    expect(await h.service.reconcileSignIn({ accountId: b })).toEqual({ ok: true, state: 'signed-out' })
+    expect(findAccount(h.doc(), b)!.operationalState).not.toBe('blocked')
+    f.next.as = P2
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: b, method: 'browser' }, 1)).toEqual({ ok: true, state: 'signed-in' })
+    expect(findAccount(h.doc(), b)).toMatchObject({ ...recorded(P2), providerLabel: P2.email, operationalState: 'ready' })
+    expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), operationalState: 'ready' })
+  })
+
   it('an account with who it is on record is not read again first: nothing runs in its own folder', async () => {
     const { h } = await withFiles()
     const a = await addCodexAccount(h, 'A')
