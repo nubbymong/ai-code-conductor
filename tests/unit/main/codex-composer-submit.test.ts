@@ -1142,3 +1142,82 @@ describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered 
     expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
   })
 })
+
+// CODEX177 round 4 (the round 3 recheck, MINOR): the check after Enter decides
+// on the last READABLE reading, not on the last read. Reads that held the text
+// after the Enter, and then a last read that cannot be read (its settle not
+// drawn in time, or a prompt just coming up), were answered delivered, as the
+// door said before the check: a false "sent" for a text still in the
+// composer, in a narrower window. Red first: each case failed on 7609a8b19.
+describe('CODEX177 round 4: the check after Enter decides on the last readable reading', () => {
+  const afterEnter = (s: ReturnType<typeof sim>) => {
+    let enterAt = -1
+    return {
+      enterAt: () => enterAt,
+      sinceEnter: () => (enterAt < 0 ? -1 : s.now - enterAt),
+      write: (data: string) => { s.deps.write(data); if (data === ENTER && enterAt < 0) enterAt = s.now },
+    }
+  }
+  const APPROVAL: ScreenLine[] = [
+    plain('  Tip: New Build faster with Codex.'),
+    plain('  Allow the conductor MCP server to run tool "canvas_render"?'),
+    plain(`  ${P} 1. Allow`),
+    plain('  enter to submit | esc to cancel'),
+  ]
+
+  it('every read holds the text but the last, which was not drawn in time: not delivered, and the text taken back', async () => {
+    const s = sim({ enterBreaksLine: true })
+    const a = afterEnter(s)
+    let reads = 0
+    let undrawn = false
+    const deps: ComposerSubmitDeps = {
+      ...s.deps,
+      write: a.write,
+      // The loop's last read (2,000 ms after the Enter) is the one not drawn in time.
+      settle: async () => { reads++; if (!undrawn && a.sinceEnter() >= 1_950) { undrawn = true; return false } return true },
+    }
+    const logs: string[] = []
+    const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
+    expect(a.sinceEnter()).toBeGreaterThanOrEqual(2_000)
+    expect(reads).toBeGreaterThan(20)
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.submitted).toEqual([])
+    expect(s.composer).toBe('')
+    expect(s.writes[0].data).toBe(MARKER)
+    expect(s.writes[1].data).toBe(ENTER)
+    expect(s.writes.slice(2).length).toBeGreaterThan(0)
+    expect(s.writes.slice(2).every((w) => w.data === TAKE_BACK_KEY || w.data === TAKE_BACK_JOIN_KEY)).toBe(true)
+    expect(logs.some((m) => /could not be read after Enter/.test(m))).toBe(false)
+    noCtrlC(s.writes)
+  })
+
+  it('every read holds the text but the last, where an approval prompt came up: not delivered, no key past the Enter', async () => {
+    const s = sim({ enterBreaksLine: true })
+    const a = afterEnter(s)
+    const deps: ComposerSubmitDeps = {
+      ...s.deps,
+      write: a.write,
+      readScreen: () => (a.sinceEnter() >= 1_950 ? APPROVAL : s.deps.readScreen()),
+    }
+    const r = await submitToCodexComposer(MARKER, deps, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(s.submitted).toEqual([])
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+  })
+
+  it('a composer that cannot be read after Enter on any read is still delivered, as before (a prompt that came up with the Enter)', async () => {
+    const s = sim({ promptOnEnter: 'approval' })
+    const a = afterEnter(s)
+    const r = await submitToCodexComposer(MARKER, { ...s.deps, write: a.write }, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+  })
+
+  it('the first read after Enter that no longer holds the text answers delivered at once, whatever follows it', async () => {
+    const s = sim()
+    const a = afterEnter(s)
+    const r = await submitToCodexComposer(MARKER, { ...s.deps, write: a.write }, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: true })
+    expect(a.sinceEnter()).toBeLessThan(500)
+  })
+})

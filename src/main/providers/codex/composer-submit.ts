@@ -382,9 +382,12 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  *    empty, or holding none of the text, delivered. Still holding the text
  *    (or a part of it, or its placeholder) at the end: not delivered
  *    (`not-drawn`), and the text is taken back as in step 6, with a round for
- *    the line break the Enter may have made. A composer that cannot be read
- *    meanwhile (a prompt up, the run ended): delivered, as before, with no
- *    further key.
+ *    the line break the Enter may have made. The last READABLE reading after
+ *    the Enter decides (CODEX177 round 4): delivered, as before, only when
+ *    no read after it could be read (a prompt up, the run ended), with no
+ *    further key; reads that held the text and then one that cannot be read
+ *    are not delivered, and the take-back's own prompt and readability checks
+ *    decide whether any key goes.
  * 6. Neither mode confirmed: it takes the text back with Ctrl+U, only after
  *    the ingestion window, only in the same run, only on a screen it can read
  *    and never while a prompt is up (an unreadable screen: nothing taken back,
@@ -543,23 +546,29 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // CODEX177 (step 5, after Enter): delivered only once the composer reads
   // empty, or holds none of this text. Still holding it (Codex took the Enter
   // as a line break): not delivered, and taken back below with a round for
-  // that line break. A composer that cannot be read meanwhile (a prompt up,
-  // the run ended): delivered, as the door said before this check.
+  // that line break. A composer that cannot be read on any read meanwhile (a
+  // prompt up, the run ended): delivered, as the door said before this check.
   let entered = false
   if (sent) {
     deps.write(ENTER)
     if ('leftOut' in sent) log(`the composer dropped ${sent.leftOut} character(s) outside the BMP from the paste; the rest was sent without them`)
     const enteredAt = deps.now()
-    let after: string | null = null
+    // The last READABLE reading decides (CODEX177 round 4): a read that cannot
+    // be read (its settle not drawn in time, a prompt just up) never undoes
+    // what an earlier read showed.
+    let lastDraft: string | null = null
     for (;;) {
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
       if (!deps.live()) return sent
       const shot = await read()
-      after = shot.lines ? codexComposerDraft(shot.lines, models) : null
-      if (after !== null && !stillHolds(after, own, folded)) return sent
+      const draft = shot.lines ? codexComposerDraft(shot.lines, models) : null
+      if (draft !== null) {
+        if (!stillHolds(draft, own, folded)) return sent
+        lastDraft = draft
+      }
       if (deps.now() - enteredAt >= SUBMIT_CLEAR_VERIFY_MS) break
     }
-    if (after === null) {
+    if (lastDraft === null) {
       log('the composer could not be read after Enter; reported delivered as before')
       return sent
     }
