@@ -46,10 +46,12 @@ the app starts, a word to the user that it happened.
    name that is not there); a job not answered in 1 s marks the drive as not
    answering, a 'drive' line says so, and another says when it answers again.
    The second starts when the io worker's thread is up (its 'online' event),
-   not when the job is posted to it, and starts again after a look of the
-   worker thread that came a second late: a thread still starting or starved
-   of the processor says nothing of the drive, and a false "F: did not
-   answer" is the misreading this record exists to prevent. A thread not up
+   not when the job is posted to it, and a look of the worker thread that
+   came a second late counts only one look's time toward it (the starved
+   part is taken off, so starving again and again delays the mark and
+   cannot stop it): a thread still starting or starved of the processor
+   says nothing of the drive, and a false "F: did not answer" is the
+   misreading this record exists to prevent. A thread not up
    in 10 s is thrown away and its job sent to a new one, with no word of the
    drive. A worker stuck in a call is thrown away after its late answer. While the
    log folder's drive does not answer, lines wait in memory (64 at most; of

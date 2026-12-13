@@ -23,6 +23,7 @@ const W = req('./freeze-watchdog-worker.cjs') as {
   createCoordinator: (deps: Record<string, unknown>) => Coordinator
   boundLine: (obj: Record<string, unknown>) => string
   DEADLINE_MS: number
+  LOOK_MS: number
   TICK_LOOKS: number
   LATE_MS: number
   BOOT_MS: number
@@ -292,7 +293,7 @@ describe('R7: a drive is judged by its own time, not by its worker\'s boot or by
     co.stop()
   })
 
-  it('a look that comes a second or more after the one before cannot judge a drive: its deadlines start again', () => {
+  it('a look that comes a second or more after the one before cannot judge a drive: only one look\'s time counts toward its deadlines', () => {
     stuck.add('F:')
     const co = coordinator()
     co.start()
@@ -302,6 +303,21 @@ describe('R7: a drive is judged by its own time, not by its worker\'s boot or by
     expect(written.filter((l) => l.kind === 'drive')).toEqual([])
     looks(co, W.DEADLINE_MS)
     expect(written.filter((l) => l.kind === 'drive').map((l) => [l.drive, l.ok])).toEqual([['F:', false]])
+    co.stop()
+  })
+
+  it('a drive stopped while every look is a second late is still marked: each late look takes only the starved part off', () => {
+    stuck.add('F:')
+    const co = coordinator()
+    co.start()
+    // Each look comes LOOK_MS and a second after the one before.
+    const late = () => { t += W.LOOK_MS + 1_000; Atomics.add(i32, ops.HANG_LABEL.beat, 1); co.look() }
+    const needed = W.DEADLINE_MS / W.LOOK_MS
+    for (let n = 1; n < needed; n++) late()
+    expect(written.filter((l) => l.kind === 'drive')).toEqual([])
+    late()
+    expect(written.filter((l) => l.kind === 'drive').map((l) => [l.drive, l.ok])).toEqual([['F:', false]])
+    expect(Atomics.load(i32, ops.HANG_LABEL.stuck)).toBe(1)
     co.stop()
   })
 })

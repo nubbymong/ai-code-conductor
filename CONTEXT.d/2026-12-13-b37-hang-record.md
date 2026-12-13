@@ -128,8 +128,10 @@ answered here.
    and to set the three globals only inside `if (e2eHooks)`).
 4. A drive's one-second deadline now starts when its io worker's thread is up (the
    'online' event), not when the job is posted; a look of the worker thread that comes a
-   second or more late starts every deadline again (it cannot judge a drive by its own
-   late clock); a thread not up in 10 s is thrown away and its job sent to a new one. A
+   second or more late counts only one look's time toward every deadline (it cannot judge
+   a drive by its own late clock; the starved part is taken off, so starving again and
+   again delays the mark and cannot stop it); a thread not up in 10 s is thrown away and
+   its job sent to a new one. A
    false "F: did not answer" in the notice was the misreading to prevent.
 5. The wrapper's hot path no longer makes an object, a closure or a key string per call
    (two locals, a table of drive letters, the counts as nested maps). Re-measured with the

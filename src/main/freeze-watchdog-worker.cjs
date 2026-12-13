@@ -588,9 +588,11 @@ function createCoordinator(deps) {
     const flags = Atomics.load(i32, L.flags)
     if (beat !== lastBeatSeen) { lastBeatSeen = beat; beatAt = t }
     // This thread was not run for a second or more (starved of the processor,
-    // or the PC slept): it cannot judge a drive by its own late clock, so
-    // every deadline starts again.
-    if (t - lastJumpCheck >= DEADLINE_MS) for (const d of drives.values()) if (d.busy) d.busy.sentAt = t
+    // or the PC slept): it cannot judge a drive by its own late clock, so the
+    // starved part is taken off every deadline and one look's time counts.
+    // Starved again and again, the mark comes later, never not at all.
+    const gap = t - lastJumpCheck
+    if (gap >= DEADLINE_MS) for (const d of drives.values()) if (d.busy) d.busy.sentAt = Math.min(t, d.busy.sentAt + gap - LOOK_MS)
     lastJumpCheck = t
     // The stack capture (betas), as before; never while main waits on the user.
     if (deps.capture) {
