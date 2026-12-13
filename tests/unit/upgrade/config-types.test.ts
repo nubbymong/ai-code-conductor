@@ -1,0 +1,160 @@
+/**
+ * Every config type after the upgrade migration, by hand (2.1.3-beta.38):
+ * each saved SSH shape of the shared list (tests/fixtures/upgrade/shapes.ts)
+ * as its tab starts once the page is passed, on a machine the page added
+ * (Linux, macOS, Windows), on one it did not add (skipped, not reached,
+ * refused: Needs helper with Install), and under a session an older build
+ * left running under tmux (until it is ended). The REAL route decides
+ * (route.ts), fed as the window's start feeds it.
+ *
+ * Fails: a shape of the list with no row, a shape of a seed with no row,
+ * and a NOT-YET reason that is no row's outcome (the deletion's list).
+ *
+ * And the accounts: a config tied to no account signs in as the machine's
+ * own sign-in; one tied to an account keeps the existing rule
+ * (host-accounts.ts accountBinding): its folder where that account is
+ * signed in there, the machine's own sign-in where it is that, and
+ * otherwise nothing starts and the tab says why. The page signs nothing in.
+ */
+import { describe, it, expect } from 'vitest'
+import { routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
+import type { RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
+import { ASKPASS_TEXT } from '../../../src/main/remote-helper/askpass'
+import { accountBinding } from '../../../src/main/remote-helper/host-accounts'
+import { savedSshOf } from '../../../src/main/update-handover'
+import { REMOTE_NOT_YET, REMOTE_ROUTE_STATES, type RemoteRouteReason } from '../../../src/shared/remote-machines'
+import type { HostMachineAccounts } from '../../../src/shared/host-accounts'
+import { SAVED, SEED_SSH, type SavedName } from '../../fixtures/upgrade/shapes'
+import { SHA } from './harness'
+
+const LINUX: RemoteMachineRecord = {
+  did: '0123456789abcdef0123456789abcdef', host: 'box.lan', port: 22, user: 'dev', label: 'Box', addedAt: 1,
+  os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/home/dev/.local/bin/claude',
+  path: '/home/dev/.local/bin:/usr/bin:/bin', lang: null, helper: { path: 'linux-x64/aicc-helper', version: '0.1.0', sha256: SHA, folder: `0.1.0-${SHA.slice(0, 12)}` }, check: { at: 1, ok: true },
+  logind: { kill: 'no', exclude: '', linger: 'no' },
+}
+const MAC: RemoteMachineRecord = { ...LINUX, os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh', logind: undefined }
+const WINDOWS: RemoteMachineRecord = {
+  ...LINUX, os: 'Windows', arch: 'AMD64', home: 'C:\\Users\\dev', shell: 'C:\\Windows\\System32\\cmd.exe', shellIsSh: false,
+  claudePath: 'C:\\Users\\dev\\AppData\\Roaming\\npm\\claude.cmd', path: '', logind: undefined,
+  flavour: 'windows', outerShell: 'cmd', jobReading: 'left', systemRoot: 'C:\\Windows', local: 'C:\\Users\\dev\\AppData\\Local\\aicc',
+}
+
+/** Where the page left the machine. */
+const WHERE = { linux: LINUX, mac: MAC, windows: WINDOWS, fish: { ...LINUX, shell: '/usr/bin/fish', shellIsSh: false }, gitBash: { ...WINDOWS, outerShell: 'git-bash', outerShellPath: 'C:\\Program Files\\Git\\bin\\bash.exe' }, pwshOld: { ...WINDOWS, outerShell: 'pwsh' }, notAdded: undefined } as const
+type Where = keyof typeof WHERE
+
+/** The tab's standing: new; its config with a session left under tmux;
+ *  restored with no mark of the helper; this run's earlier start on the old path. */
+const STANDING: Record<'new' | 'leftUnderTmux' | 'restored' | 'thisRun', PersistentStanding | undefined> = {
+  new: undefined,
+  leftUnderTmux: { marked: false, sessionUnderTmux: false, configUnderTmux: true },
+  restored: { marked: false, sessionUnderTmux: false, restoredUnmarked: true, configUnderTmux: false },
+  thisRun: { marked: false, sessionUnderTmux: true, configUnderTmux: false },
+}
+type Standing = keyof typeof STANDING
+type Kind = 'cli' | 'terminal' | 'second'
+type Outcome = 'helper' | RemoteRouteReason
+
+interface Row { shape: SavedName; kind: Kind; where: Where; want: Outcome; standing?: Standing; oldSsh?: true }
+const r = (shape: SavedName, kind: Kind, where: Where, want: Outcome, more: { standing?: Standing; oldSsh?: true } = {}): Row => ({ shape, kind, where, want, ...more })
+
+/** By hand. */
+const ROWS: Row[] = [
+  // Plain SSH and SSH Persistent, key or saved password, on each system the page adds.
+  r('key', 'cli', 'linux', 'helper'), r('key', 'cli', 'mac', 'helper'), r('winOs', 'cli', 'windows', 'helper'),
+  r('persistent', 'cli', 'linux', 'helper'), r('persistent', 'cli', 'mac', 'helper'), r('persistentChosen', 'cli', 'linux', 'helper'),
+  r('password', 'cli', 'linux', 'helper'), r('password', 'cli', 'mac', 'helper'),
+  r('key', 'terminal', 'linux', 'helper'), r('key', 'second', 'linux', 'helper'), r('winOs', 'terminal', 'windows', 'helper'),
+  r('cd', 'cli', 'linux', 'helper'), r('winCd', 'cli', 'windows', 'helper'),
+  r('sudoNamed', 'cli', 'linux', 'helper'), r('sudoScript', 'cli', 'linux', 'helper'), r('winSudo', 'cli', 'windows', 'helper'),
+  // NOT-YET shapes: the machine is added; Terminal only (and the partner) through the helper; the CLI on today's code, named on the tab.
+  r('docker', 'cli', 'linux', 'container'), r('dockerSudo', 'cli', 'linux', 'container'), r('runtime', 'cli', 'linux', 'container'),
+  r('docker', 'terminal', 'linux', 'helper'), r('runtime', 'terminal', 'linux', 'helper'),
+  r('runtime', 'terminal', 'windows', 'windowsContainer'),
+  r('cd', 'cli', 'fish', 'postCommandShell'),
+  r('winCd', 'cli', 'pwshOld', 'windowsPostCommandShell'),
+  r('winCd', 'cli', 'gitBash', 'windowsGitBashCli'), r('winCd', 'terminal', 'gitBash', 'helper'),
+  r('cmdRem', 'cli', 'windows', 'windowsCmdLine'), r('cmdRem', 'terminal', 'windows', 'helper'),
+  r('percent', 'cli', 'windows', 'windowsCmdPercent'),
+  r('opens', 'cli', 'linux', 'postCommandOpens'), r('opens', 'terminal', 'linux', 'helper'),
+  r('password', 'cli', 'linux', 'password', { oldSsh: true }),
+  // A runtime the app does not compose: refused, its config to edit.
+  r('runtimeBad', 'cli', 'linux', 'containerUnread'),
+  // Skipped, not reached, refused on the page: Needs helper with Install.
+  r('key', 'cli', 'notAdded', 'notAdded'), r('persistent', 'cli', 'notAdded', 'notAdded'), r('password', 'cli', 'notAdded', 'notAdded'),
+  r('winOs', 'cli', 'notAdded', 'notAdded'), r('docker', 'cli', 'notAdded', 'notAdded'), r('key', 'terminal', 'notAdded', 'notAdded'),
+  // A session left under tmux: the usual path until it is ended (the page's End).
+  r('persistent', 'cli', 'linux', 'configUnderTmux', { standing: 'leftUnderTmux' }),
+  r('persistent', 'cli', 'linux', 'restoredUnmarked', { standing: 'restored' }),
+  r('persistent', 'cli', 'linux', 'sessionUnderTmux', { standing: 'thisRun' }),
+  // Ended: the next start goes through the helper.
+  r('persistent', 'cli', 'linux', 'helper', { standing: 'new' }),
+]
+
+function outcome(row: Row): Outcome {
+  const s = SAVED[row.shape]
+  const ssh = savedSshOf('cfg1', {
+    configs: () => [{ id: 'cfg1', label: 'Box', sessionType: 'ssh', sshConfig: s.cfg }],
+    saved: (key) => (key === 'cfg1' ? s.password === true : key === 'cfg1_sudo' ? s.sudo === true : false),
+    systems: () => [],
+  })
+  if (!ssh) throw new Error(`${row.shape}: no SSH block`)
+  const standing = STANDING[row.standing ?? 'new']
+  const input: RouteInput = {
+    platform: 'win32', ssh, machine: WHERE[row.where], bundledSha256: () => SHA,
+    shellOnly: row.kind === 'terminal',
+    ...(standing ? { standing } : {}),
+    ...(row.kind === 'second' ? { helperOnly: true } : {}),
+    passwordSignIn: row.oldSsh ? ASKPASS_TEXT.oldSsh([8, 1]) : null,
+  }
+  const route = routeSshTab(input)
+  return route.via === 'helper' ? 'helper' : route.reason
+}
+
+describe('every config type after the page, by hand', () => {
+  it.each(ROWS.map((row) => [`${row.shape} ${row.kind} on ${row.where}${row.standing ? ` (${row.standing})` : ''}${row.oldSsh ? ' (ssh older than 8.4)' : ''}`, row] as const))('%s', (_label, row) => {
+    expect(outcome(row)).toBe(row.want)
+  })
+
+  it('a shape of the list with no row fails', () => {
+    const shown = new Set(ROWS.map((row) => row.shape))
+    expect(Object.keys(SAVED).filter((s) => !shown.has(s as SavedName))).toEqual([])
+  })
+
+  it('a shape of a seed with no row fails (every seed config\'s shape is in the table)', () => {
+    const shown = new Set(ROWS.map((row) => row.shape))
+    expect(Object.entries(SEED_SSH).filter(([, s]) => !shown.has(s.shape)).map(([id]) => id)).toEqual([])
+  })
+
+  it('every NOT-YET reason is some row\'s outcome, and says the usual path (a tab\'s own session under tmux offers End)', () => {
+    const got = new Set(ROWS.map((row) => row.want))
+    expect(REMOTE_NOT_YET.filter((k) => !got.has(k))).toEqual([])
+    for (const k of REMOTE_NOT_YET) expect(REMOTE_ROUTE_STATES[k]).toEqual({ state: 'Usual SSH path', action: k === 'sessionUnderTmux' || k === 'restoredUnmarked' ? 'end' : null })
+  })
+
+  it('a machine the page did not add says Needs helper, with Install', () => {
+    expect(REMOTE_ROUTE_STATES.notAdded).toEqual({ state: 'Needs helper', action: 'install' })
+  })
+})
+
+describe('the accounts, as before the page: it signs nothing in', () => {
+  const accounts = (state: 'signed-in-here' | 'machine-own' | 'not-signed-in'): HostMachineAccounts => ({
+    did: LINUX.did, readAt: 1, ok: true, own: null, others: [],
+    accounts: [{ profileId: 'prof-a', state, facts: null, folder: state === 'signed-in-here' }],
+  } as HostMachineAccounts)
+  const profiles = [{ id: 'prof-a', name: 'Work' }]
+
+  it('tied to an account signed in there: its folder', () => {
+    expect(accountBinding(accounts('signed-in-here'), 'prof-a', LINUX, 'Box', profiles)).toMatchObject({ via: 'folder' })
+  })
+
+  it('tied to the account that is the machine\'s own sign-in: the machine\'s own folder', () => {
+    expect(accountBinding(accounts('machine-own'), 'prof-a', LINUX, 'Box', profiles)).toEqual({ via: 'own' })
+  })
+
+  it('tied to an account not signed in there: nothing starts, and the tab says why', () => {
+    const b = accountBinding(accounts('not-signed-in'), 'prof-a', LINUX, 'Box', profiles)
+    expect(b).toMatchObject({ refused: { state: 'not-signed-in', profileId: 'prof-a' } })
+  })
+})
