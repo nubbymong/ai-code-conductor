@@ -112,12 +112,22 @@ it was held), and nothing was changed.
   the whole runner (state 4 above), and equally with a rare holder hang; none is proven.
 - What a user sees if it happens: the same `hold --detach` is how the app starts every
   session's holder, under the same 15 s DETACH_WAIT of the helper itself: the local start
-  (src/main/session-helper/manager.ts:2251, with its own 20 s HOLD_TIMEOUT_MS at :665),
+  (src/main/session-helper/manager.ts:2268, with its own 20 s HOLD_TIMEOUT_MS at :665),
   the remote Unix start (src/main/remote-helper/scripts.ts:939, :940, :961) and the remote
   Windows start (src/main/remote-helper/scripts-windows.ts:1091, and :1130 for the
-  anchor). A failed `hold --detach` fails that session's start (manager.ts:2258 throws),
-  and the session has no holder for a later crash recovery to reattach to; that is why the
-  open evidence below matters for the owner's "it should be able to recover". The green
+  anchor). For the LOCAL start a failed `hold --detach` does not fail the start: its throw
+  (manager.ts:2275) is caught in HelperPty.runLaunch (helper-pty.ts:822-825), and fallBack
+  (helper-pty.ts:1815) starts the terminal the usual way, without a holder, through
+  driver.direct() (:1835). A tab (notHeldNote, set at manager.ts:1470 and :1580) waits the
+  15 s, then runs and shows one not-held line before its program's output
+  (helper-pty.ts:1845); an app's own run (ctx.run, no notHeldNote) starts the same way and
+  shows no line. Only a kept-session take-over (manager.ts:1650, startsNothing) starts
+  nothing. Either way the session has no holder, so a later crash recovery has nothing to
+  reattach to; that is why the open evidence below matters for the owner's "it should be
+  able to recover". The reason goes to the log line fallBack writes; the tab's line stays
+  bare for it, because a reason that begins "aicc-helper:" is not plain words
+  (notHeldLine). What the remote starts do after a failed `hold --detach` was not traced
+  in this lane: the line numbers above only say that they run the same command. The green
   10 s touches no start a user sees: it is the test's own wait for the holder's frame
   limit.
 - Nothing changed: no code, no test, no wait. A longer DETACH_WAIT would only hide it.
