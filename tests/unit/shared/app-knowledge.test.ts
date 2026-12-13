@@ -4497,6 +4497,7 @@ describe('a Codex account held because its sign-in is already another account he
 
   it('the tip, the training step, the guide and the changelog say the same', () => {
     expect(tip()).toContain('nothing runs on it until you confirm it with **Still my account**, which cannot confirm a sign-in that is already another account here (see Known issues in the Feature Guide).')
+    expect(tip()).toContain('and one as another ChatGPT account becomes a new account to name, or is refused when it is already another account here (for an account set up before this version, see Known issues in the Feature Guide)\n')
     expect(step()).toContain('checks it again and confirms it, unless that sign-in is already another account here (see Known issues in the Feature Guide)')
     expect(guide()).toContain('records the new sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the way out is under *Known issues and workarounds* in the Feature Guide).')
     expect(row()).toContain('is held until you confirm it (a sign-in that is already another account here cannot be confirmed: see Known issues in the Feature Guide).')
