@@ -27,6 +27,25 @@ working, a switch every surface had to explain, and a fallback whose reason a
 user could miss (the owner, 5 Dec: a fallback whose reason is only in the log
 is bad UX).
 
+The owner's words, quoted exactly. On 11 Dec 2026, change 8 of the plan the
+owner approved: "And cutting over to helper only as well - then we can think
+about pre go live reviews and final betas towards rc." On 13 Dec 2026:
+
+> yes the goal is to remove legacy methods from the app. What i care aboutn is
+> that when we go stable upgrading users will have the ability to upgrade
+> their old configs, i.e add the machine helper etc.
+
+> We should stick to migratijng to helper
+
+> We just need to ensure that everyuthing is properly handled when new users
+> upgrade later in stable
+
+And, asked whether the setups the helper cannot run yet start nothing or keep
+starting on the old code until their own lift:
+
+> you mean config types? We need to support all. Itsd fine if they straddle a
+> couple of betas.
+
 ## Decision
 
 1. **No switch.** Every read of `remoteSessionsThroughHelper` became its
