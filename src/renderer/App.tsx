@@ -103,7 +103,6 @@ import StageEmptyState from './components/StageEmptyState'
 import { flushPendingConfigSaves } from './utils/config-saver'
 import { gatherLocalStorageData, clearMigratedLocalStorage, hydrateStores, applyConfigColourMigration, retireAskConfig, readFailureLockReason } from './utils/configHydration'
 import { isGitHubOnboardingDue as isGitHubOnboardingDuePredicate } from './utils/githubOnboarding'
-import { setupCloudAgentListener } from './stores/cloudAgentStore'
 import { setupInsightsListener } from './stores/insightsStore'
 import { setupConductorMcpListener, useConductorMcpStore } from './stores/conductorMcpStore'
 import { setupGitHubListener, useGitHubStore } from './stores/githubStore'
@@ -819,9 +818,8 @@ export default function App() {
         // state is unknown and a zero-session close must not clear it.
       }
 
-      // Start cloud agent IPC listener early so status updates are
-      // never missed (previously only started when CloudAgentsPage mounted)
-      setupCloudAgentListener()
+      // Cloud agents is retired in 2.1.3 (replaced in 2.2): main sends no
+      // agent's status or output, so nothing listens for one here.
       setupInsightsListener()
       setupConductorMcpListener()
       setupGitHubListener()
