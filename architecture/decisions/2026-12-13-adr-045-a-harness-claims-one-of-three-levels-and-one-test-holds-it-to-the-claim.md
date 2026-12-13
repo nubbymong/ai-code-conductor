@@ -30,26 +30,35 @@ its work through the app's own modules rather than its package.
    the level, and for every item at or below it (at each place where it has
    places) exactly one cell: the package's own `members` (dotted seam paths
    on the package), `builtIn` `{ file, export }` (the app's own code does it,
-   allowed only for the first-party harnesses, on one closed list that can
-   only shrink), or a known `gap` by name. Claude Code and Codex both claim
-   Full.
+   allowed only in a claim that declares `firstParty: true`, on one closed
+   list that can only shrink), or a known `gap` by name. Claude Code and Codex
+   both claim Full and declare `firstParty`.
 3. **One pure judge, called only by tests.** `harnessProblems(pkg)` in
    `src/main/providers/core/harness.ts` returns a claim's problems as plain
    strings. The registry does not refuse a package by it. That would be a
    behaviour path, and 2.2 decides it when a third harness exists.
 4. **One test holds every registered package to its claim.**
    `tests/wp1/provider-conformance.test.ts` checks for each registered
-   package: the claim exists; both shipped harnesses claim Full (pinned); the
-   judge finds no problem; each built-in row is on the closed list pinned
-   there, and its file exists and exports its name; the known gaps equal the
-   pinned list (harness, item, place, name); no gap is stale (the other Full
-   harness names members for that item and place and this package has every
-   one of them too). It prints the table, harness by item by place.
+   package: the claim exists; both shipped harnesses claim Full (pinned) and
+   they alone declare `firstParty` (pinned); the judge finds no problem; each
+   built-in row is on the closed list pinned there (with a count ceiling, so a
+   row added shows as a changed number), and its file exists and exports its
+   name; the known gaps equal the pinned list (harness, item, place, name); no
+   gap is stale (the other Full harness names members for that item and place
+   and this package has every one of them too), bar the gaps pinned as
+   same-member gaps, where the members exist and what they report falls
+   short (Codex's status line on a machine). It prints the table, harness by
+   item by place.
 
 ## Consequences
 
-- A third harness has a checklist to build against. It cannot use a
-  built-in row, so each cell is its own members or a gap by name.
+- A third harness has a checklist to build against. Its claim does not
+  declare `firstParty`, so the judge refuses a built-in row in it and each
+  cell is its own members or a gap by name. First-party is a fact the claim
+  declares and the conformance test pins, not a test of the package's id:
+  every id the registry accepts would pass such a test. It is declared in the
+  claim, not listed in the judge, because the judge's file cannot name the
+  second provider without a new row in the legacy Codex gate's ledger.
 - Lowering a claim, leaving a gap off the list, or closing a gap without
   taking it off the list is a red test, not a quiet change.
 - The test holds the seam, not the quality: a named member resolves and is
