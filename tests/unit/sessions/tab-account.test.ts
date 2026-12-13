@@ -8,7 +8,7 @@
  * What each store's reader answers at each moment of a tab's life is pinned by tab-account-by-moment.test.ts; the
  * writers and the readers that ask the field are pinned below it in this file.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as dir from '../../../src/main/sessions/session-directory'
 import { createScope } from '../../../src/main/sessions/release-table'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers'
@@ -108,5 +108,59 @@ describe('the account field and its doors', () => {
     expect(dir.session(id)).toBeUndefined()
     expect(seen, 'inside the walk: the account the run was on').toEqual([{ provider: P, id: 'profile-a' }])
     expect(dir.accountOf(id), 'after it: none').toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The readers that ask the field (rows 1-3 of the table: the Claude Code capture, its watch and the in-use questions),
+// each red before its commit. Each is asked with a fact of its own: a capture or a watch held by the tab's run.
+// ---------------------------------------------------------------------------
+vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
+const identity = await import('../../../src/main/claude-account-identity')
+const { captureClaudeAccount, startWatchingAccountIdentity, getClaudeProfileId, getWatchedProfileId, sessionsOnProfile, isProfileInUseByLiveSession, identityStoresForTest, _resetClaudeAccounts } = identity
+
+describe('rows 1-3 read the field', () => {
+  afterEach(() => { _resetClaudeAccounts() })
+  /** A Claude Code launch's bind on `profile`, then the field written as `field` (as no writer of today would: the
+   *  readers below follow the field, not their own copy). */
+  function bound(profile: string | undefined, field: dir.TabAccount | null): string {
+    const id = fresh()
+    dir.openScopes(id, createScope)
+    dir.adoptRun(id, { ...fields(40), agent: P })
+    dir.setSessionLive(id, true)
+    captureClaudeAccount(id, profile)
+    startWatchingAccountIdentity(id, profile)
+    dir.setAccount(id, field)
+    return id
+  }
+
+  it('the capture (getClaudeProfileId) and the watch (getWatchedProfileId) answer the field\'s id', () => {
+    const id = bound('profile-a', { provider: P, id: 'profile-b' })
+    expect(getClaudeProfileId(id)).toBe('profile-b')
+    expect(getWatchedProfileId(id)).toBe('profile-b')
+    dir.setAccount(id, { provider: P, id: null })
+    expect([getClaudeProfileId(id), getWatchedProfileId(id)], 'the default account: no profile').toEqual([undefined, undefined])
+  })
+
+  it('the in-use questions (sessionsOnProfile, isProfileInUseByLiveSession) follow the field', () => {
+    const id = bound('profile-a', { provider: P, id: 'profile-b' })
+    expect(sessionsOnProfile('profile-b')).toContain(id)
+    expect(sessionsOnProfile('profile-a')).not.toContain(id)
+    expect(isProfileInUseByLiveSession('profile-b')).toBe(true)
+    expect(isProfileInUseByLiveSession('profile-a')).toBe(false)
+  })
+
+  it('the ledger\'s capture store holds while a capture on a profile is held', () => {
+    const id = bound('profile-a', { provider: P, id: 'profile-a' })
+    expect(identityStoresForTest(id).profileBySession).toBe(true)
+    dir.setAccount(id, { provider: P, id: null })
+    expect(identityStoresForTest(id).profileBySession, 'the default account').toBe(false)
+  })
+
+  it('a tab with no capture and no watch answers nothing, whatever the field says (a shell, a helper tab, an SSH tab)', () => {
+    const id = fresh()
+    started(id, 41)
+    dir.setAccount(id, { provider: P, id: 'profile-c' })
+    expect([getClaudeProfileId(id), getWatchedProfileId(id), sessionsOnProfile('profile-c')]).toEqual([undefined, undefined, []])
   })
 })

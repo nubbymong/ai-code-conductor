@@ -21,6 +21,13 @@ import {
   _resetClaudeAccounts,
 } from '../../../src/main/claude-account-identity'
 import { acquireProfileConsumer, _resetProfileConsumersForTest } from '../../../src/main/profile-consumers'
+import { markPtySessionAlive, markPtySessionGone } from '../../../src/main/session-registry'
+
+// S2.7.4: a launch's capture and watch write the tab's account on the tab's record (session-directory.ts accountOf),
+// which every launch has before its bind; the calls here stand one in for each tab they name, and let it go after.
+const TABS = ['s', 's1', 's2', 's3', 's9', 'x', 'z']
+beforeEach(() => { for (const id of TABS) markPtySessionAlive(id) })
+afterEach(() => { for (const id of TABS) markPtySessionGone(id) })
 
 // Bug 2: sessions of an account share the account's PROFILE home, so the watcher
 // reads the profile home's .claude.json (not a per-session home). A /login rewrites

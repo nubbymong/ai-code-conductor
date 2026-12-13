@@ -59,6 +59,8 @@ const { logoutClaudeCli, readClaudeCliAuth } = await import('../../src/main/acco
 const profiles = await import('../../src/main/account-profiles')
 const consumers = await import('../../src/main/profile-consumers')
 const identity = await import('../../src/main/claude-account-identity')
+// S2.7.4: a launch's capture writes the tab's account on the tab's record, which every launch has before its bind.
+const registry = await import('../../src/main/session-registry')
 const { gateManagedLaunch, _resetProjectScanStateForTest } = await import('../../src/main/managed-launch-diagnostics')
 const { _resetProviderRegistryForTest } = await import('../../src/main/providers/core')
 
@@ -202,12 +204,14 @@ describe('logoutClaudeCli: the CLI\'s own sign-out in exactly this profile\'s ho
     } finally {
       release()
     }
+    registry.markPtySessionAlive('sid-live-1')
     identity.captureClaudeAccount('sid-live-1', ID)
     try {
       expect(await logoutClaudeCli(ID, { runner })).toEqual({ ran: false, after: null, refused: 'in-use' })
       expect(runner.calls).toEqual([])
     } finally {
       identity.clearClaudeAccount('sid-live-1')
+      registry.markPtySessionGone('sid-live-1')
     }
     // Another profile in use does not stop this one.
     const other = consumers.acquireProfileConsumer(OTHER)
@@ -310,6 +314,7 @@ describe('logoutClaudeCli: the CLI\'s own sign-out in exactly this profile\'s ho
     const runner = fakeRunner()
     const run = logoutClaudeCli(ID, { runner })
     await settle()
+    registry.markPtySessionAlive('sid-late-1')
     identity.captureClaudeAccount('sid-late-1', ID)
     try {
       resolveRotation()
@@ -317,6 +322,7 @@ describe('logoutClaudeCli: the CLI\'s own sign-out in exactly this profile\'s ho
       expect(runner.calls).toEqual([])
     } finally {
       identity.clearClaudeAccount('sid-late-1')
+      registry.markPtySessionGone('sid-late-1')
     }
   })
 

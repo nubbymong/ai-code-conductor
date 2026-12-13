@@ -21,6 +21,13 @@ vi.mock('../../src/main/logging/logging-service', () => ({
 
 import { _setRootsForTest, getProfileConfigDir as getProfileConfigDirForTest } from '../../src/main/account-profiles'
 import { captureClaudeAccount, getClaudeAccount, getClaudeProfileId, clearClaudeAccount, getAccountIdentity, pushAccountIdentity, _resetClaudeAccounts, getDefaultAccountEmail, noteRemoteSessionProfile, remoteSessionsOnProfile } from '../../src/main/claude-account-identity'
+import { markPtySessionAlive, markPtySessionGone } from '../../src/main/session-registry'
+
+// S2.7.4: a launch's capture writes the tab's account on the tab's record (session-directory.ts accountOf), which
+// every launch has before its bind; the captures here stand one in for each tab they name, and let it go after.
+const TABS = ['s1', 's2', 's3']
+beforeEach(() => { for (const id of TABS) markPtySessionAlive(id) })
+afterEach(() => { for (const id of TABS) markPtySessionGone(id) })
 
 let tmp: string
 beforeEach(() => {
