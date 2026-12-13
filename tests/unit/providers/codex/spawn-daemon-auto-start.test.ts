@@ -13,6 +13,11 @@
  *
  * No process is started. The exact-resume and picker cases make one folder
  * each in the run's temp folder and remove it.
+ *
+ * 2.1.3-beta.38 (the Codex -c lane): the file also holds the read of every
+ * `-c` key the app sets against Codex's own source (Codex 0.177.0 deprecated
+ * -c and takes only a frozen legacy list there), and the scan of every launch
+ * kind's line against the closed list that read leaves (both at the end).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
@@ -409,5 +414,217 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
     expect(cValues(unrestricted.args).some((v) => v.startsWith('windows.'))).toBe(false)
     const off = buildCodexSpawn({ sessionId: SID, realmLaunch: linuxLaunch, codexOptions: PLAIN, codexSandbox: { windows: false } })
     expect(off.args).toEqual(['-m', 'gpt-5.5', '--sandbox', 'workspace-write', '--ask-for-approval', 'on-request'])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// The read (2.1.3-beta.38, the Codex -c lane): every config key the app puts
+// on a Codex launch with -c, read against Codex's own source at four release
+// tags (tests/wp1/fixtures/codex-config-routes.json: tag, commit, path, file
+// sha256 and the verbatim lines, as the keyring pin in
+// tests/wp1/codex-pinned-source-contract.test.ts records them). Codex 0.177.0
+// deprecated -c and takes only a frozen legacy list of keys there. For each
+// key and version the record says whether -c still takes it, whether a
+// dedicated flag sets it and whether a per-launch config layer could carry
+// it, then the rule's answer (a flag every supported version has, else a
+// layer every supported version has, else -c on the closed list). A change
+// of the minimum, pinned or newest tested version without a re-read fails
+// here. Pure: it reads the record and two recorded help files.
+// ---------------------------------------------------------------------------
+const { CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, CODEX_MAX_TESTED_VERSION, codexVersionAtLeast } = await import('../../../../src/main/providers/codex/cli-contract')
+
+interface RouteExcerpt { line: number; text: string }
+interface RouteSource { role: string; path: string; sha256: string; what: string; excerpt: RouteExcerpt[] }
+interface RouteVersion {
+  version: string; role: string; tag: string; tagObjectSha: string; commitSha: string; fetchedAt: string; published?: string
+  sources: RouteSource[]; absent?: string[]
+  help: { from: string; flags: { top: string[]; exec: string[] }; sha256?: { top: string; exec: string }; excerpt?: RouteExcerpt[]; sameAs?: { version: string; roles: string[] } }
+}
+interface RouteAnswer { legacy: 'listed' | 'no-list'; field?: string; flag: string | null; layer: string | null }
+interface RouteKey { key: string; family: string; securityBearing: boolean; emittedBy: string[]; versions: Record<string, RouteAnswer>; route: string; reason: string; liftedBy: string }
+interface RouteRecord {
+  readAt: string; launchKinds: Record<string, string>; notSubject: Array<{ what: string; why: string }>
+  layer: { flag: string; file: string; inVersions: string[]; usable: boolean; findings: Array<{ id: string; what: string; evidence: string[] }> }
+  embedded: { byVersion: Record<string, string>; keptBy: string }
+  versions: RouteVersion[]; keys: RouteKey[]
+}
+const ROUTES = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../wp1/fixtures/codex-config-routes.json'), 'utf8')) as RouteRecord
+const READ_ROLES = ['override-flag', 'profile-flag', 'profile-name', 'layer-order', 'user-file-writes', 'hook-trust-key', 'user-config-ignored']
+const LEGACY_ROLES = ['legacy-fields', 'embedded-exclusion', 'embedded-warning', 'hook-trust-write', 'settings-write-target', 'no-daemon-flag']
+const routeText = (v: RouteVersion, role: string): string => {
+  const s = v.sources.find((x) => x.role === role)
+  expect(s, `${v.version}: no ${role} excerpt`).toBeDefined()
+  return s!.excerpt.map((e) => e.text).join('\n')
+}
+/** The long options a recorded help capture lists. */
+const helpLongFlags = (capture: string): string[] => {
+  const stdout = capture.split('--- stdout')[1]?.split('--- stderr')[0] ?? ''
+  const out = new Set<string>()
+  for (const l of stdout.split(/\r?\n/)) { const m = /^\s{2,6}(?:-[A-Za-z], )?(--[a-z][a-z0-9-]*)/.exec(l); if (m) out.add(m[1]) }
+  return [...out].sort()
+}
+/** The rule, in its order: a dedicated flag every supported version has, else
+ *  a per-launch layer every supported version has (and that carries the key
+ *  without changing what the launch does), else -c on the closed list. */
+function ruleAnswer(k: RouteKey): string {
+  const answers = ROUTES.versions.map((v) => k.versions[v.version])
+  const flag = answers[0]?.flag
+  if (flag && answers.every((a) => a.flag === flag)) return 'flag'
+  if (ROUTES.layer.usable && answers.every((a) => a.layer === 'profile')) return 'layer'
+  return '-c'
+}
+
+describe('the read: the route of each -c key the app sets, at four Codex versions', () => {
+  it('covers exactly the minimum, the pinned, the newest tested and the newest published Codex, each at its release tag', () => {
+    const byRole = Object.fromEntries(ROUTES.versions.map((v) => [v.role, v.version]))
+    expect(Object.keys(byRole).sort()).toEqual(['max-tested', 'minimum', 'newest-published', 'pinned'])
+    expect(ROUTES.versions).toHaveLength(4)
+    // A version bump without a re-read fails here, as the keyring pin does.
+    expect(byRole.minimum, 're-read the -c routes for the new minimum').toBe(CODEX_MIN_SUPPORTED_VERSION)
+    expect(byRole.pinned, 're-read the -c routes for the new pin').toBe(CODEX_PINNED_CLI_VERSION)
+    expect(byRole['max-tested'], 're-read the -c routes for the new newest tested').toBe(CODEX_MAX_TESTED_VERSION)
+    expect(codexVersionAtLeast(byRole['newest-published'], CODEX_MAX_TESTED_VERSION)).toBe(true)
+    const newest = ROUTES.versions.find((v) => v.role === 'newest-published')!
+    expect(newest.published).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(Date.parse(newest.published!)).toBeLessThanOrEqual(Date.parse(ROUTES.readAt))
+    for (const v of ROUTES.versions) {
+      expect(v.tag, v.version).toBe(`rust-v${v.version}`)
+      expect(v.commitSha, v.version).toMatch(/^[0-9a-f]{40}$/)
+      expect(v.tagObjectSha, v.version).toMatch(/^[0-9a-f]{40}$/)
+      expect(v.fetchedAt, v.version).toBe(ROUTES.readAt)
+      const legacy = codexVersionAtLeast(v.version, '0.177.0')
+      expect(v.sources.map((s) => s.role).sort(), v.version).toEqual([...READ_ROLES, ...(legacy ? LEGACY_ROLES : [])].sort())
+      if (!legacy) expect(v.absent, v.version).toEqual(['codex-rs/tui/src/daemon_startup.rs', 'codex-rs/utils/cli/src/legacy_fields.rs'])
+      for (const s of v.sources) {
+        expect(s.path, `${v.version} ${s.role}`).toMatch(/^codex-rs\/[\w/.-]+\.(rs|md)$/)
+        expect(s.sha256, `${v.version} ${s.role}`).toMatch(/^[0-9a-f]{64}$/)
+        expect(s.what.length, `${v.version} ${s.role}`).toBeGreaterThan(0)
+        expect(s.excerpt.length, `${v.version} ${s.role}`).toBeGreaterThan(0)
+        s.excerpt.forEach((e, i) => {
+          expect(Number.isInteger(e.line) && e.line > 0, `${v.version} ${s.role} line ${e.line}`).toBe(true)
+          if (i > 0) expect(e.line, `${v.version} ${s.role}: lines out of order`).toBeGreaterThan(s.excerpt[i - 1].line)
+          expect(/^[\x20-\x7e]*$/.test(e.text), `${v.version} ${s.role} line ${e.line}`).toBe(true)
+        })
+      }
+    }
+  })
+
+  it('reads each version\'s own options: the two recorded help captures here, the newest tested from its CI capture, the newest published by its identical option sources', () => {
+    for (const v of ROUTES.versions) {
+      if (v.version === CODEX_MIN_SUPPORTED_VERSION || v.version === CODEX_PINNED_CLI_VERSION) {
+        const dir = path.resolve(__dirname, `../../../fixtures/codex/cli/${v.version}/help`)
+        expect(v.help.flags.top, v.version).toEqual(helpLongFlags(fs.readFileSync(path.join(dir, 'help.txt'), 'utf8')))
+        expect(v.help.flags.exec, v.version).toEqual(helpLongFlags(fs.readFileSync(path.join(dir, 'exec-help.txt'), 'utf8')))
+      } else if (v.help.sameAs) {
+        const twin = ROUTES.versions.find((x) => x.version === v.help.sameAs!.version)!
+        for (const role of v.help.sameAs.roles) expect(v.sources.find((s) => s.role === role)!.sha256, `${v.version} ${role}`).toBe(twin.sources.find((s) => s.role === role)!.sha256)
+        expect(v.help.flags).toEqual(twin.help.flags)
+      } else {
+        expect(v.help.sha256!.top, v.version).toMatch(/^[0-9a-f]{64}$/)
+        const text = v.help.excerpt!.map((e) => e.text).join('\n')
+        expect(text, v.version).toMatch(/-c, --config <key=value>\n\s+Deprecated\. Override a legacy configuration key\./)
+        expect(text, v.version).toMatch(/-p, --profile <CONFIG_PROFILE_V2>\n\s+Layer \$CODEX_HOME\/<name>\.config\.toml/)
+      }
+      expect(v.help.flags.top, v.version).toContain('--config')
+      expect(v.help.flags.top, v.version).toContain('--profile')
+      expect(v.help.flags.exec, v.version).toContain('--ignore-user-config')
+      // The dedicated flag for embedded mode exists from 0.156.0 only.
+      expect(v.help.flags.top.includes('--no-daemon'), v.version).toBe(codexVersionAtLeast(v.version, '0.156.0'))
+    }
+  })
+
+  it('-c takes every key on every version: any key before 0.177.0, the legacy list from it', () => {
+    for (const v of ROUTES.versions) {
+      const legacy = codexVersionAtLeast(v.version, '0.177.0')
+      const override = routeText(v, 'override-flag')
+      expect(override, v.version).toMatch(/short = 'c',\n\s+long = "config",/)
+      if (legacy) {
+        expect(override, v.version).toMatch(/Deprecated\. Override a legacy configuration key\./)
+        expect(override, v.version).toMatch(/unknown configuration field .* Use a dedicated flag or set the key in config\.toml\./)
+      } else {
+        expect(override, v.version).not.toMatch(/legacy/)
+      }
+      const fields = legacy ? routeText(v, 'legacy-fields') : ''
+      for (const k of ROUTES.keys) {
+        const a = k.versions[v.version]
+        expect(a, `${k.key} has no answer for ${v.version}`).toBeDefined()
+        expect(a.legacy, `${k.key} ${v.version}`).toBe(legacy ? 'listed' : 'no-list')
+        if (!legacy) continue
+        // Each segment the key takes through the list is a word of it.
+        const segments = a.field!.replace(/\{([^}]*)\}/, '$1').split(/[.,]/).filter((s) => s !== '*')
+        for (const seg of segments) expect(fields, `${k.key} ${v.version}: ${seg}`).toMatch(new RegExp(`(^|[\\s"])${seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\s"]|$)`))
+      }
+    }
+  })
+
+  it('every answer is backed: a flag is one the version lists, the layer is the version\'s --profile', () => {
+    for (const k of ROUTES.keys) {
+      expect(Object.keys(k.versions).sort(), k.key).toEqual(ROUTES.versions.map((v) => v.version).sort())
+      for (const v of ROUTES.versions) {
+        const a = k.versions[v.version]
+        if (a.flag !== null) expect([...v.help.flags.top, ...v.help.flags.exec], `${k.key} ${v.version}`).toContain(a.flag)
+        expect(a.layer, `${k.key} ${v.version}`).toBe('profile')
+        expect(routeText(v, 'profile-flag'), v.version).toMatch(/Layer \$CODEX_HOME\/<name>\.config\.toml on top of the base user config\.\n\s+#\[arg\(long = "profile", short = 'p'\)\]/)
+      }
+    }
+    expect(ROUTES.layer.inVersions).toEqual(ROUTES.versions.map((v) => v.version))
+  })
+
+  it('the per-launch layer is not usable, each finding read at every tag it names', () => {
+    expect(ROUTES.layer.usable).toBe(false)
+    expect(ROUTES.layer.findings.map((f) => f.id)).toEqual(['F1', 'F2', 'F3', 'F4', 'F5'])
+    for (const v of ROUTES.versions) {
+      const legacy = codexVersionAtLeast(v.version, '0.177.0')
+      // F1: a plain name, so the file is in CODEX_HOME, the account's folder.
+      expect(routeText(v, 'profile-name'), v.version).toMatch(/is_ascii_alphanumeric\(\) \|\| matches!\(byte, b'_' \| b'-'\)/)
+      // F2: -c (the session flags) above a trusted project's file, the profile below it.
+      expect(routeText(v, 'layer-order'), v.version).toMatch(/3\. `SessionFlags`[^\n]*\n4\. `Project` config[^\n]*\n5\. `User` profile config/)
+      // F3: Codex's own writes go to the top user layer.
+      expect(routeText(v, 'user-file-writes'), v.version).toMatch(/get_active_user_layer[\s\S]*\.rev\(\)[\s\S]*ConfigLayerSource::User/)
+      if (legacy) {
+        expect(routeText(v, 'hook-trust-write'), v.version).toMatch(/key_path: "hooks\.state"[\s\S]*file_path: None,/)
+        expect(routeText(v, 'settings-write-target'), v.version).toMatch(/None => allowed_path\.clone\(\),/)
+      }
+      // F4: a hook's trust is keyed by its layer's path; -c's is one fixed name.
+      expect(routeText(v, 'hook-trust-key'), v.version).toMatch(/key_source: source_path\.display\(\)\.to_string\(\),[\s\S]*SessionFlags => synthetic_layer_path\("<session-flags>\/config\.toml"\)/)
+      // F5: the headless runs read no user layer.
+      expect(routeText(v, 'user-config-ignored'), v.version).toMatch(/let ignore_user_config = overrides\.ignore_user_config;/)
+      for (const f of ROUTES.layer.findings) for (const role of f.evidence) {
+        if (!legacy && LEGACY_ROLES.includes(role)) continue
+        expect(v.sources.some((s) => s.role === role), `${f.id} ${v.version}: ${role}`).toBe(true)
+      }
+    }
+  })
+
+  it('embedded mode: none to keep before 0.156.0; on 0.177.x the app\'s -c keys run Codex embedded and the daemon key keeps the warning off', () => {
+    for (const v of ROUTES.versions) {
+      expect(ROUTES.embedded.byVersion[v.version], v.version).toBeTruthy()
+      if (!codexVersionAtLeast(v.version, '0.177.0')) continue
+      const ex = routeText(v, 'embedded-exclusion')
+      expect(ex, v.version).toMatch(/if cli\.no_daemon \{\n\s+Some\("--no-daemon"\)/)
+      expect(ex, v.version).toMatch(/config_profile_v2\.is_some\(\) \{\n\s+Some\("--profile"\)/)
+      expect(ex, v.version).toMatch(/Some\(CONFIG_OVERRIDE_EXCLUSION\)/)
+      const warn = routeText(v, 'embedded-warning')
+      expect(warn, v.version).toMatch(/config\.features\.enabled\(Feature::DaemonAutoStart\)/)
+      expect(warn, v.version).toMatch(/\.filter\(\|_\| auto_start_daemon\)/)
+    }
+    expect(ROUTES.keys.find((k) => k.key === 'features.daemon_auto_start'), 'the daemon key has its row').toBeDefined()
+    expect(CODEX_DAEMON_AUTO_START_OFF).toBe('features.daemon_auto_start=false')
+  })
+
+  it('the rule\'s answer per key: no supported Codex has a flag or a usable layer for any of them, so each stays on -c with its reason and what would lift it', () => {
+    expect(new Set(ROUTES.keys.map((k) => k.key)).size).toBe(ROUTES.keys.length)
+    for (const k of ROUTES.keys) {
+      expect(k.route, k.key).toBe(ruleAnswer(k))
+      expect(k.reason.length, k.key).toBeGreaterThan(40)
+      expect(k.liftedBy.length, k.key).toBeGreaterThan(10)
+      expect(k.emittedBy.length, k.key).toBeGreaterThan(0)
+      for (const kind of k.emittedBy) expect(Object.keys(ROUTES.launchKinds), `${k.key}: ${kind}`).toContain(kind)
+    }
+    // The one key a newer floor would lift: --no-daemon from 0.156.0.
+    const daemon = ROUTES.keys.find((k) => k.key === 'features.daemon_auto_start')!
+    expect(daemon.versions[CODEX_MIN_SUPPORTED_VERSION].flag).toBeNull()
+    expect(daemon.versions[CODEX_MAX_TESTED_VERSION].flag).toBe('--no-daemon')
+    expect(daemon.liftedBy).toMatch(/^0\.156\.0/)
   })
 })
