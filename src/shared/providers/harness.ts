@@ -70,5 +70,11 @@ export type HarnessPlacedCells = Readonly<Record<HarnessPlace, HarnessCell>>
  *  every item at or below that level. */
 export interface HarnessClaim {
   readonly level: HarnessLevel
+  /** Declared by a first-party harness (the two the app ships), the only claims
+   *  that may carry a built-in row: the judge refuses a built-in row in any
+   *  other claim. It is a fact of the claim, not a test of the harness's id: a
+   *  harness added to the registry is not first-party until its claim says so,
+   *  and the conformance test pins which claims do. */
+  readonly firstParty?: true
   readonly items: Readonly<Partial<Record<HarnessItemId, HarnessCell | HarnessPlacedCells>>>
 }

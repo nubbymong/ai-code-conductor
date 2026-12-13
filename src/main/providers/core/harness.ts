@@ -5,14 +5,6 @@
 // third harness is refused at registration is decided when one exists).
 import { HARNESS_ITEMS, HARNESS_LEVELS, HARNESS_PLACES } from '../../../shared/providers/harness'
 import type { HarnessCell, HarnessItemId, HarnessPlace } from '../../../shared/providers/harness'
-import { PROVIDER_IDS } from '../../../shared/providers'
-import type { ProviderId } from '../../../shared/providers'
-
-/** The harnesses whose claim may carry built-in rows: the two the app ships
- *  in 2.1 (the conformance test pins them by name). A third harness added to
- *  PROVIDER_IDS is not first-party; this list then becomes a list of its own. */
-export const FIRST_PARTY_HARNESSES: readonly ProviderId[] = PROVIDER_IDS
-
 /** What the judge reads of a package: its id, its claim, and its members by path. */
 export interface HarnessJudged {
   readonly id: string
@@ -34,6 +26,8 @@ const GAP_RE = /^[a-z][A-Za-z0-9]{2,63}$/
 const NOT_OWN = new Set<unknown>([Object.prototype, Function.prototype, Array.prototype, String.prototype])
 /** Names a class or an object has of its own that are never a member (a class's own `constructor`). */
 const NEVER_MEMBERS: ReadonlySet<string> = new Set(['constructor', 'prototype', '__proto__'])
+/** What every function has of its own, which is its name and its parameter count, never an operation of the package. */
+const FUNCTION_OWN: ReadonlySet<string> = new Set(['name', 'length'])
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const levelIndex = (level: unknown): number => HARNESS_LEVELS.indexOf(level as (typeof HARNESS_LEVELS)[number])
@@ -43,15 +37,25 @@ const PLACE_IDS: ReadonlySet<string> = new Set(HARNESS_PLACES)
 /** `key` on `value` as its own field or its class's method, never one every object has. */
 function memberOf(value: unknown, key: string): { found: boolean; value?: unknown } {
   if ((typeof value !== 'object' && typeof value !== 'function') || value === null || NEVER_MEMBERS.has(key)) return { found: false }
+  if (typeof value === 'function' && FUNCTION_OWN.has(key)) return { found: false }
   for (let o: unknown = value; o !== null && !NOT_OWN.has(o); o = Object.getPrototypeOf(o)) {
     if (Object.hasOwn(o as object, key)) return { found: true, value: (value as Record<string, unknown>)[key] }
   }
   return { found: false }
 }
 
+/** Whether a record has any member: a field of its own, or a method its class gives it. */
+function hasMembers(value: object): boolean {
+  for (let o: unknown = value; o !== null && !NOT_OWN.has(o); o = Object.getPrototypeOf(o)) {
+    if (Object.getOwnPropertyNames(o).some((name) => !NEVER_MEMBERS.has(name))) return true
+  }
+  return false
+}
+
 /** Why `path` is not a member the package does an item with, or null when it is: a function, an operations
- *  group, a non-empty list or string, or `true`, reached by own fields and class methods only. The package
- *  itself, its session object and its claim do no item. */
+ *  group with at least one member, a non-empty list or string, or `true`, reached by own fields and class
+ *  methods only (never a function's own name or parameter count). The package itself, its session object and
+ *  its claim do no item. */
 export function memberProblem(pkg: HarnessJudged, path: string): string | null {
   if (typeof path !== 'string' || !PATH_RE.test(path)) return `member ${JSON.stringify(path)} is not a dotted path`
   const parts = path.split('.')
@@ -67,7 +71,7 @@ export function memberProblem(pkg: HarnessJudged, path: string): string | null {
   if (typeof at === 'function' || at === true) return null
   if (typeof at === 'string' && at.length > 0) return null
   if (Array.isArray(at) && at.length > 0) return null
-  if (isRecord(at)) return null
+  if (isRecord(at)) return hasMembers(at) ? null : `member ${path} resolves to an empty record, which does nothing`
   return `member ${path} resolves to ${at === null ? 'null' : Array.isArray(at) ? 'an empty list' : typeof at === 'string' ? 'an empty string' : String(at)}, which does nothing`
 }
 
@@ -87,7 +91,7 @@ export function claimCells(claim: unknown): HarnessClaimCell[] {
   return out
 }
 
-function cellProblems(pkg: HarnessJudged, where: string, cell: unknown): string[] {
+function cellProblems(pkg: HarnessJudged, firstParty: boolean, where: string, cell: unknown): string[] {
   if (!isRecord(cell)) return [`${where}: missing`]
   const kinds = (['members', 'builtIn', 'gap'] as const).filter((k) => Object.hasOwn(cell, k))
   const extra = Object.keys(cell).filter((k) => k !== 'members' && k !== 'builtIn' && k !== 'gap')
@@ -106,7 +110,7 @@ function cellProblems(pkg: HarnessJudged, where: string, cell: unknown): string[
   if (kinds[0] === 'builtIn') {
     const row = cell.builtIn
     const problems: string[] = []
-    if (!(FIRST_PARTY_HARNESSES as readonly string[]).includes(pkg.id)) problems.push(`${where}: a built-in row, for ${pkg.id}, which is not a first-party harness`)
+    if (!firstParty) problems.push(`${where}: a built-in row, for ${pkg.id}, whose claim is not first-party`)
     if (!isRecord(row) || typeof row.file !== 'string' || !FILE_RE.test(row.file) || row.file.split('/').includes('..') || typeof row.export !== 'string' || !EXPORT_RE.test(row.export)) {
       problems.push(`${where}: a built-in row names a source file under src/ and the name it exports`)
     }
@@ -118,13 +122,14 @@ function cellProblems(pkg: HarnessJudged, where: string, cell: unknown): string[
 /**
  * The problems of a package's harness claim, as plain strings; none when the
  * claim holds. A problem is: no claim; a level that is not one of the three;
- * an item of the claimed level or a lower one that is missing; an item that is
+ * a `firstParty` that is not `true`; an item of the claimed level or a lower one that is missing; an item that is
  * not on the checklist; a place missing from an item that has places (or one
  * that is not a place, or places on an item that has none); a cell that is not
  * exactly one of members, built in or a gap; a member path that does not
  * resolve on the package, or resolves to something that does nothing; a
- * built-in row for a harness that is not first-party, or one that names no
- * source file and export; a gap with no name.
+ * built-in row in a claim that does not declare itself first-party (a fact of
+ * the claim, which the conformance test pins, not a test of the package's id),
+ * or one that names no source file and export; a gap with no name.
  */
 export function harnessProblems(pkg: HarnessJudged): string[] {
   const claim = pkg.harness
@@ -132,6 +137,8 @@ export function harnessProblems(pkg: HarnessJudged): string[] {
   const level = levelIndex(claim.level)
   const problems: string[] = []
   if (level < 0) problems.push(`level ${JSON.stringify(claim.level)} is not a harness level`)
+  if (Object.hasOwn(claim, 'firstParty') && claim.firstParty !== true) problems.push('firstParty is true, or not in the claim')
+  const firstParty = claim.firstParty === true
   if (!isRecord(claim.items)) return [...problems, 'the claim names no items']
   const items = claim.items
   for (const key of Object.keys(items)) if (!ITEM_IDS.has(key)) problems.push(`${key}: not on the checklist`)
@@ -143,7 +150,7 @@ export function harnessProblems(pkg: HarnessJudged): string[] {
     }
     if (!item.places) {
       if (isRecord(entry) && Object.keys(entry).some((k) => PLACE_IDS.has(k))) problems.push(`${item.id}: has no places`)
-      else problems.push(...cellProblems(pkg, item.id, entry))
+      else problems.push(...cellProblems(pkg, firstParty, item.id, entry))
       continue
     }
     if (!isRecord(entry) || Object.keys(entry).some((k) => k === 'members' || k === 'builtIn' || k === 'gap')) {
@@ -151,7 +158,7 @@ export function harnessProblems(pkg: HarnessJudged): string[] {
       continue
     }
     for (const key of Object.keys(entry)) if (!PLACE_IDS.has(key)) problems.push(`${item.id}: ${JSON.stringify(key)} is not a place`)
-    for (const place of HARNESS_PLACES) problems.push(...cellProblems(pkg, `${item.id} at ${place}`, Object.hasOwn(entry, place) ? entry[place] : undefined))
+    for (const place of HARNESS_PLACES) problems.push(...cellProblems(pkg, firstParty, `${item.id} at ${place}`, Object.hasOwn(entry, place) ? entry[place] : undefined))
   }
   return problems
 }

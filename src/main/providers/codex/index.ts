@@ -645,11 +645,15 @@ function inheritedCodexHome(env: NodeJS.ProcessEnv): Readonly<Record<string, str
 /** S2.7.3, the harness contract: what Codex owes the app, against the one
  *  checklist (src/shared/providers/harness.ts), item by item at each place:
  *  this package's own members (the realm folders, the launch and the usage
- *  port as the composition root wires them), a built-in row where the app's
- *  own code still does it (its icon and Sentinel check), or a known gap by
- *  name where Codex does not do a Full item the way Claude Code does
- *  (parity = the same as Claude Code; the gaps are where S2.11 starts). Held
- *  to it by tests/wp1/provider-conformance.test.ts. */
+ *  port as the composition root wires them; Sentinel reads its supported
+ *  range and its analysis runner from the package, and the check itself is
+ *  the app's), a built-in row where the app's own code still does it (its
+ *  icon), or a known gap by name where Codex does not do a Full item the way
+ *  Claude Code does (parity = the same as Claude Code; the gaps are where
+ *  S2.11 starts). A gap may sit on a cell where the members exist: the status
+ *  line on a machine has its remote status line, which reads the model and the
+ *  reasoning level from the last turn only. Held to it by
+ *  tests/wp1/provider-conformance.test.ts. */
 const CODEX_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detectUiRunning'] }
 const CODEX_ACTIVE_STATUS: HarnessCell = { gap: 'activeStatusInEveryState' }
 const CODEX_RUNNING_MODEL: HarnessCell = { gap: 'runningModelAndReasoning' }
@@ -657,9 +661,10 @@ const CODEX_REALM: HarnessCell = { members: ['realmFolders.prepare', 'launch.pre
 const CODEX_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
 const CODEX_CARRY: HarnessCell = { members: ['realmFolders.copyConversation', 'session.lifecycle.keptConversationSource'] }
 const CODEX_RESUME: HarnessCell = { members: ['session.lifecycle.keptConversation', 'session.warmResumeLookup'] }
-const CODEX_SENTINEL: HarnessCell = { builtIn: { file: 'src/main/sentinel/sentinel-codex.ts', export: 'codexVersionFindings' } }
+const CODEX_SENTINEL: HarnessCell = { members: ['setup.supportedVersions', 'review'] }
 export const CODEX_HARNESS: HarnessClaim = {
   level: 'full',
+  firstParty: true,
   items: {
     name: { members: ['displayName', 'session.displayName'] },
     icon: { builtIn: { file: 'src/renderer/components/sidebar/Badges.tsx', export: 'harnessGlyph' } },
@@ -676,10 +681,10 @@ export const CODEX_HARNESS: HarnessClaim = {
       helperHere: { members: ['session.heldHookKinds', 'session.rewriteSessionHooks'] },
       helperThere: { members: ['session.remoteLaunch.hookFields', 'session.remoteLaunch.launch'] },
     },
-    statusLine: { local: CODEX_RUNNING_MODEL, helperHere: CODEX_RUNNING_MODEL, helperThere: { members: ['session.remoteLaunch.statusLine'] } },
+    statusLine: { local: CODEX_RUNNING_MODEL, helperHere: CODEX_RUNNING_MODEL, helperThere: CODEX_RUNNING_MODEL },
     accountIsolation: { local: CODEX_REALM, helperHere: CODEX_REALM, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     weeklyUsage: { local: CODEX_USAGE, helperHere: CODEX_USAGE, helperThere: { members: ['session.remoteLaunch.accountUsage', 'session.remoteLaunch.accountField'] } },
-    switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { gap: 'conversationCarriedOnMachine' } },
+    switchCarry: { local: CODEX_CARRY, helperHere: CODEX_CARRY, helperThere: { gap: 'journalsCarriedOnMachine' } },
     resume: { local: CODEX_RESUME, helperHere: CODEX_RESUME, helperThere: { members: ['session.remoteLaunch.conversationOf'] } },
     sentinel: { local: CODEX_SENTINEL, helperHere: CODEX_SENTINEL, helperThere: { gap: 'versionOnMachine' } },
   },

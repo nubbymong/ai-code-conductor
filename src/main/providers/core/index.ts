@@ -19,7 +19,7 @@ export {
 } from './registry'
 
 // S2.7.3, the harness contract: the one judge of a package's harness claim (only the tests call it in 2.1.3).
-export { harnessProblems, claimCells, memberProblem, FIRST_PARTY_HARNESSES } from './harness'
+export { harnessProblems, claimCells, memberProblem } from './harness'
 export type { HarnessJudged, HarnessClaimCell } from './harness'
 
 // WP2: the account registry store (persistence behind an injected port).

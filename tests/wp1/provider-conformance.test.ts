@@ -36,7 +36,7 @@ import { listRendererProviders, getRendererProvider, _resetRendererProviderRegis
 import { PROVIDER_NAMES } from '../../src/renderer/provider-names'
 import { resolvePhase } from './phase'
 import { HARNESS_ITEMS, HARNESS_PLACES } from '../../src/shared/providers/harness'
-import { harnessProblems, claimCells, memberProblem, FIRST_PARTY_HARNESSES } from '../../src/main/providers/core/harness'
+import { harnessProblems, claimCells, memberProblem } from '../../src/main/providers/core/harness'
 import type { HarnessClaimCell } from '../../src/main/providers/core/harness'
 
 const SEMVER = /^\d+\.\d+\.\d+$/
@@ -404,10 +404,20 @@ describe('the harness contract: each registered package claims a level, and is h
   const cellsOf = (pkg: ProviderPackage): HarnessClaimCell[] => claimCells(claimOf(pkg))
   const at = (c: { item: string; place: Place }) => `${c.item}${c.place ? ` at ${c.place}` : ''}`
 
+  /** THE FIRST-PARTY HARNESSES: the only claims that may carry a built-in row,
+   *  and the ones that declare it (`firstParty: true` in the claim; the judge
+   *  refuses a built-in row in any other claim). A package that declares it is
+   *  a step backwards that needs an owner decision, so the set is pinned here. */
+  const FIRST_PARTY: readonly string[] = ['claude', 'codex']
+
   /** THE CLOSED BUILT-IN LIST: each row a part of the app's own code that does
    *  an item for a first-party harness today (harness, item, place, file,
    *  export). It only shrinks: S2.10 and the later launch move empty it, and a
-   *  row added here is a step backwards that needs an owner decision. */
+   *  row added here is a step backwards that needs an owner decision. The
+   *  ceiling below is the count today; a row added to this list and to a claim
+   *  in one change shows as a changed number in review, as the provider-name
+   *  ceilings do. */
+  const BUILT_IN_CEILING = 18
   const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
     ['claude', 'icon', null, 'src/renderer/components/sidebar/Badges.tsx', 'harnessGlyph'],
     ['claude', 'launchLine', null, 'src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'],
@@ -427,15 +437,15 @@ describe('the harness contract: each registered package claims a level, and is h
     ['claude', 'sentinel', 'local', 'src/main/sentinel/sentinel-version.ts', 'minVersionFindings'],
     ['claude', 'sentinel', 'helperHere', 'src/main/sentinel/sentinel-version.ts', 'minVersionFindings'],
     ['codex', 'icon', null, 'src/renderer/components/sidebar/Badges.tsx', 'harnessGlyph'],
-    ['codex', 'sentinel', 'local', 'src/main/sentinel/sentinel-codex.ts', 'codexVersionFindings'],
-    ['codex', 'sentinel', 'helperHere', 'src/main/sentinel/sentinel-codex.ts', 'codexVersionFindings'],
   ]
 
   /** THE PINNED KNOWN GAPS (harness, item, place, name): a Full item a
    *  harness does not do today. Each one's evidence is in the lane's CONTEXT.d
    *  fragment (2026-12-13-b38-s2-7-3-harness-contract.md). An unlisted gap
    *  fails; a listed one that is closed fails until it is taken out. S2.11
-   *  starts here: first it extends this list by surface, then it empties it. */
+   *  starts here: first it extends this list by surface, then it empties it.
+   *  A gap may sit on a cell where the package HAS the members the other Full
+   *  harness names (Codex's status line at helperThere): see SAME_MEMBER_GAPS. */
   const KNOWN_GAPS: ReadonlyArray<readonly [string, string, Place, string]> = [
     ['claude', 'sentinel', 'helperThere', 'versionOnMachine'],
     ['codex', 'status', 'local', 'activeStatusInEveryState'],
@@ -443,8 +453,22 @@ describe('the harness contract: each registered package claims a level, and is h
     ['codex', 'status', 'helperThere', 'activeStatusInEveryState'],
     ['codex', 'statusLine', 'local', 'runningModelAndReasoning'],
     ['codex', 'statusLine', 'helperHere', 'runningModelAndReasoning'],
-    ['codex', 'switchCarry', 'helperThere', 'conversationCarriedOnMachine'],
+    ['codex', 'statusLine', 'helperThere', 'runningModelAndReasoning'],
+    ['codex', 'switchCarry', 'helperThere', 'journalsCarriedOnMachine'],
     ['codex', 'sentinel', 'helperThere', 'versionOnMachine'],
+  ]
+
+  /** THE SAME-MEMBER GAPS (harness, item, place): a pinned gap whose item and
+   *  place the other Full harness does with members this package has too, so the
+   *  stale rule below would call it closed. It is not: the member exists, and
+   *  what it reports is short of the item (Codex's status line on a machine
+   *  names its remote status line, which reads the model and the reasoning level
+   *  from the last turn only: the evidence is in the lane's fragment). The test
+   *  holds the seam, not what a member reports, so each such row is named here;
+   *  each must be a pinned gap, and one the stale rule would not call stale
+   *  fails as unneeded. */
+  const SAME_MEMBER_GAPS: ReadonlyArray<readonly [string, string, Place]> = [
+    ['codex', 'statusLine', 'helperThere'],
   ]
 
   const builtInRows = (pkg: ProviderPackage) => cellsOf(pkg).flatMap((c) => ('builtIn' in c.cell ? [[pkg.id, c.item, c.place, c.cell.builtIn.file, c.cell.builtIn.export] as const] : []))
@@ -456,8 +480,24 @@ describe('the harness contract: each registered package claims a level, and is h
       || new RegExp(`^export\\s*\\{[^}]*\\b${name}\\b[^}]*\\}`, 'm').test(text)
   }
 
-  it('the first-party harnesses, the only ones whose claim may carry a built-in row, are the two the app ships', () => {
-    expect([...FIRST_PARTY_HARNESSES]).toEqual(['claude', 'codex'])
+  /** The gaps the stale rule calls closed: a gap whose item and place the other Full harness does with members this package has too. */
+  const staleGaps = (own: ProviderPackage) => {
+    const out: Array<{ item: string; place: Place; other: string; members: readonly string[] }> = []
+    for (const other of registered().filter((p) => p.id !== own.id && (claimOf(p) as { level?: unknown } | undefined)?.level === 'full')) {
+      const theirs = cellsOf(other)
+      for (const gap of cellsOf(own).filter((c) => 'gap' in c.cell)) {
+        const there = theirs.find((c) => c.item === gap.item && c.place === gap.place)
+        if (!there || !('members' in there.cell)) continue
+        if (there.cell.members.every((m) => memberProblem(own, m) === null)) out.push({ item: gap.item, place: gap.place, other: other.id, members: there.cell.members })
+      }
+    }
+    return out
+  }
+
+  it('the first-party harnesses, the only claims that may carry a built-in row, are the two the app ships, and each declares it', () => {
+    // A claim that does not declare it may carry no built-in row: the judge refuses one (harness-claim.test.ts), and it
+    // finds no problem in either shipped claim (below).
+    expect(registered().filter((p) => (claimOf(p) as { firstParty?: unknown } | undefined)?.firstParty === true).map((p) => p.id)).toEqual([...FIRST_PARTY])
   })
 
   it('every registered package is a case of this suite', () => {
@@ -490,23 +530,27 @@ describe('the harness contract: each registered package claims a level, and is h
       expect(gapRows(pkg()).map((r) => r.join('|')).sort()).toEqual(KNOWN_GAPS.filter((g) => g[0] === id).map((g) => g.join('|')).sort())
     })
 
-    it('no gap is stale: no gap\'s item and place is done by the members the other Full harness names there, each of which this package has too', () => {
-      const own = pkg()
-      for (const other of registered().filter((p) => p.id !== id && (claimOf(p) as { level?: unknown } | undefined)?.level === 'full')) {
-        const theirs = cellsOf(other)
-        for (const gap of cellsOf(own).filter((c) => 'gap' in c.cell)) {
-          const there = theirs.find((c) => c.item === gap.item && c.place === gap.place)
-          if (!there || !('members' in there.cell)) continue
-          const stale = there.cell.members.every((m) => memberProblem(own, m) === null)
-          expect(stale, `${id} ${at(gap)}: the gap is stale: ${other.id} does it with ${there.cell.members.join(', ')}, which ${id} has too`).toBe(false)
-        }
-      }
+    it('no gap is stale: no gap\'s item and place is done by the members the other Full harness names there, each of which this package has too (bar the named same-member gaps)', () => {
+      const stale = staleGaps(pkg()).filter((g) => !SAME_MEMBER_GAPS.some((e) => e[0] === id && e[1] === g.item && e[2] === g.place))
+      expect(stale.map((g) => `${id} ${at(g)}: the gap is stale: ${g.other} does it with ${g.members.join(', ')}, which ${id} has too`)).toEqual([])
     })
+  })
+
+  it('each same-member gap is a pinned gap, and one the stale rule would call stale (an exemption the rule does not need is taken out)', () => {
+    for (const [id, item, place] of SAME_MEMBER_GAPS) {
+      expect(KNOWN_GAPS.some((g) => g[0] === id && g[1] === item && g[2] === place), `${id} ${item} ${place} is not a pinned gap`).toBe(true)
+      const own = registered().find((p) => p.id === id)!
+      expect(staleGaps(own).some((g) => g.item === item && g.place === place), `${id} ${item} ${place}: the stale rule does not call it stale, so it needs no exemption`).toBe(true)
+    }
   })
 
   it('the closed built-in list holds exactly the rows the claims use (it only shrinks)', () => {
     const used = registered().flatMap((p) => builtInRows(p).map((r) => r.join('|'))).sort()
     expect(used).toEqual(BUILT_IN.map((b) => b.join('|')).sort())
+  })
+
+  it('the closed built-in list is within its ceiling: a row added is a changed number, not a quiet line', () => {
+    expect(BUILT_IN.length).toBeLessThanOrEqual(BUILT_IN_CEILING)
   })
 
   it('the table: harness by item by place, each cell its members, built in or a gap', () => {

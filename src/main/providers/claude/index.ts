@@ -333,6 +333,11 @@ export const claudeOwnedLaunchVariables: readonly string[] = [
  *  bring them here), or a known gap by name. Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
 const claudeBuiltIn = (file: string, name: string): HarnessCell => ({ builtIn: { file, export: name } })
+/** The tab on this computer, and the tab this computer's session helper holds: both start in spawnPty. The package
+ *  has members for a held session (heldHookKinds, lifecycle.takeOver and serveUnseen), but they adopt and serve a
+ *  session already held; the start itself is the app's, and so is the tool relay a held session gets
+ *  (session-helper/app-wiring.ts useRelayConfig: the package has no heldToolLaunch, which only Codex gives), so the
+ *  cell is a built-in row, not those members. */
 const CLAUDE_LAUNCH_CORE = claudeBuiltIn('src/main/pty-manager.ts', 'spawnPty')
 const CLAUDE_ATTENTION = claudeBuiltIn('src/main/attention-source.ts', 'attentionForEvent')
 const CLAUDE_HOOKS = claudeBuiltIn('src/main/hooks/session-hooks-writer.ts', 'injectHooks')
@@ -345,6 +350,7 @@ const CLAUDE_STATUS_LINE: HarnessCell = { members: ['session.deliverStatusline',
 const CLAUDE_RESUME: HarnessCell = { members: ['session.lifecycle.keepResumeTarget', 'session.lifecycle.resumeTarget', 'session.resumeCommand', 'session.listHistorySessions'] }
 export const CLAUDE_HARNESS: HarnessClaim = {
   level: 'full',
+  firstParty: true,
   items: {
     name: { members: ['displayName', 'session.displayName'] },
     icon: claudeBuiltIn('src/renderer/components/sidebar/Badges.tsx', 'harnessGlyph'),
