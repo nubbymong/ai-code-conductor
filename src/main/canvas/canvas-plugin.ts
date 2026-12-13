@@ -323,6 +323,13 @@ page. So after an approval, do NOT call \`canvas_complete\` — call it only if
 the app tells you something is still owed and the user then asks you to close
 it out.
 
+**They take the approval back?** ("that approval was a mistake, go back to
+v3"): on their words only, name the canvas the line named:
+\`canvas_version_verdict { action: "reopen", versionId: "v3", canvasId: "<id>" }\`.
+It brings the completed canvas back with that version open for review. If
+another canvas of this session is open, nothing is reopened and the reply says
+what they click in the Canvas library: tell them that.
+
 Otherwise, when — and ONLY when — the user says so in words, in a submitted
 review note or in chat ("all good, mark it complete", "signed off, no
 changes"):

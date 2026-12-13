@@ -53,6 +53,14 @@ describe('the agent-canvas skill: how a decision reaches the agent', () => {
     expect(skill).toMatch(/`canvas_verdict`, `canvas_version_verdict`, `canvas_pick` and `canvas_complete` \(the last four only on the user's explicit word/)
   })
 
+  // 2.1.3-beta.37: an approval completes its canvas; a reopen asked for in
+  // chat names that canvas by id, and the skill says what the code does.
+  it('an approval taken back: reopen by the canvas id, on the user\'s words only', () => {
+    expect(skill).toContain('`canvas_version_verdict { action: "reopen", versionId: "v3", canvasId: "<id>" }`')
+    expect(skill).toMatch(/on their words only/)
+    expect(skill).toMatch(/what they click in the Canvas library/)
+  })
+
   it('the description names the new line and end-of-turn feedback', () => {
     const d = canvasSkillFiles().find((s) => s.name === 'agent-canvas')!.description
     expect(d).toMatch(/"Review R3 · 5 notes · canvas <id>"/)
