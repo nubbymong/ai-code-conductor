@@ -177,8 +177,7 @@ changes.
   `realm-folders.ts`. The meaning behind the name is that the file's text
   goes straight to the pure parser and nowhere else. Renaming the parameter
   or the parser means changing the guard in the same commit. The WP1.57
-  ledger evidence still describes only the probe; the WP1 ledger's owner
-  updates it.
+  ledger rows name both uses.
 - The identity read, the remote email compare, and the pre-read on Sign in
   again are security-sensitive (ADR-009). They are listed for the round
   before stable.
