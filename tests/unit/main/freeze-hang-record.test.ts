@@ -59,12 +59,12 @@ const wt = req('node:worker_threads') as { Worker: unknown }
  * beat does not. That the worker writes while main is truly held, in its own
  * thread, is R6's (tests/e2e/hang-record.spec.ts, the built app).
  */
-function startRun(version = '2.1.3'): { logDir: string; data: ReturnType<typeof D.watchdogWorkerData>; posted: Array<Record<string, unknown>>; stop: () => void } {
+function startRun(version = '2.1.3', testHooks = false): { logDir: string; data: ReturnType<typeof D.watchdogWorkerData>; posted: Array<Record<string, unknown>>; port: EventEmitter; stop: () => void } {
   vi.useFakeTimers({ now: new Date(2026, 11, 12, 1, 54, 0).getTime() })
   dir = mkdtempSync(join(tmpdir(), 'frz-hang-'))
   const logDir = join(dir, 'debug')
   const sab = new SharedArrayBuffer(ops.HANG_LABEL_BYTES)
-  const data = D.watchdogWorkerData({ version, env: {}, logDir, heartbeatPath: join(dir, 'hang-heartbeat.json'), watched: [] }, sab)
+  const data = D.watchdogWorkerData({ version, env: {}, logDir, heartbeatPath: join(dir, 'hang-heartbeat.json'), watched: [], testHooks }, sab)
   ops.attachHangLabel(sab)
   const posted: Array<Record<string, unknown>> = []
   const saved = wt.Worker
@@ -90,7 +90,7 @@ function startRun(version = '2.1.3'): { logDir: string; data: ReturnType<typeof 
   } finally {
     wt.Worker = saved
   }
-  return { logDir, data, posted, stop: () => port.emit('message', 'stop') }
+  return { logDir, data, posted, port, stop: () => port.emit('message', 'stop') }
 }
 
 /** Main is free: the beat moves each 250 ms for `ms`. */
@@ -323,6 +323,43 @@ describe('G9: node:inspector is never loaded on a stable build', () => {
     if (dir) rmSync(dir, { recursive: true, force: true })
     dir = ''
   }
+})
+
+describe('G11: the e2e state read is one moment', () => {
+  it('the worker answers with its drives and the stuck count read in the same turn', () => {
+    const r = startRun('2.1.3', true)
+    free(r.data, 500)
+    // The count says 3 now, whatever a look has stored since: the answer carries what was read with the drives.
+    Atomics.store(r.data.beat, ops.HANG_LABEL.stuck, 3)
+    r.port.emit('message', { kind: 'state', id: 9 })
+    const state = r.posted.find((m) => m.kind === 'state' && m.id === 9)
+    expect(state).toBeDefined()
+    expect(state!.stuck).toBe(3)
+    expect(Array.isArray(state!.drives)).toBe(true)
+    r.stop()
+  })
+
+  it('without the test hooks the worker does not answer a state read', () => {
+    const r = startRun('2.1.3', false)
+    free(r.data, 500)
+    r.port.emit('message', { kind: 'state', id: 9 })
+    expect(r.posted.some((m) => m.kind === 'state')).toBe(false)
+    r.stop()
+  })
+
+  it('hangStateForTest hands on the worker\'s own stuck count, and main\'s later read beside it', async () => {
+    const w = Object.assign(new EventEmitter(), { unref: vi.fn(), terminate: vi.fn(async () => 0), postMessage: vi.fn() })
+    w.postMessage.mockImplementation((m: { kind?: string; id?: number }) => {
+      if (m && m.kind === 'state') queueMicrotask(() => w.emit('message', { kind: 'state', id: m.id, drives: [], threads: 1, stuck: 0 }))
+    })
+    let beat: Int32Array | null = null
+    D.startFreezeWatchdog({ version: '2.1.3', env: {}, logDir: 'L', makeWorker: (_s, d) => { beat = (d as { beat: Int32Array }).beat; return w } })
+    // A drive went down after the worker's reading: main's read says 1, the worker's moment says 0.
+    Atomics.store(beat!, ops.HANG_LABEL.stuck, 1)
+    const state = await D.hangStateForTest() as { stuck: number; stuckInMain: number }
+    expect(state.stuck).toBe(0)
+    expect(state.stuckInMain).toBe(1)
+  })
 })
 
 describe('G10: the e2e test hooks need all three conditions', () => {

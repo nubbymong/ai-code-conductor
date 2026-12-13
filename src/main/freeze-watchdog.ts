@@ -406,7 +406,10 @@ export function hangStateForTest(): Promise<unknown> {
   const self = (() => { try { const e = w.performance?.eventLoopUtilization(); return e ? { activeMs: Math.round(e.active), idleMs: Math.round(e.idle) } : null } catch { return null } })()
   return new Promise((resolve) => {
     const t = setTimeout(() => { stateWaits.delete(id); resolve(null) }, 5_000)
-    stateWaits.set(id, (v) => { clearTimeout(t); resolve({ ...(v as object), fromMain: self, stuck: stuckDrives() }) })
+    // `stuck` is the worker's own, read with its drives in one turn of its loop;
+    // main's own later read is `stuckInMain` (the two can differ across a
+    // drive going down between them, which a test that waits on both must not take).
+    stateWaits.set(id, (v) => { clearTimeout(t); resolve({ stuckInMain: stuckDrives(), ...(v as object), fromMain: self }) })
     try { w.postMessage?.({ kind: 'state', id }) } catch { clearTimeout(t); stateWaits.delete(id); resolve(null) }
   })
 }

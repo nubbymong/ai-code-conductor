@@ -752,7 +752,8 @@ function run(data, port) {
       try { selfHeap = require('node:v8').getHeapStatistics().used_heap_size } catch { selfHeap = null }
       let selfCpu = null
       try { const u = process.threadCpuUsage(); selfCpu = { userUs: u.user, systemUs: u.system } } catch { selfCpu = null }
-      try { port.postMessage({ kind: 'state', id: m.id, drives: co.drives(), threads: 1 + ios.size, self, selfCpu, selfHeap, io }) } catch { /* gone */ }
+      // The stuck count is read in this same turn as the drives: one moment.
+      try { port.postMessage({ kind: 'state', id: m.id, drives: co.drives(), stuck: Atomics.load(data.beat, HANG_LABEL.stuck), threads: 1 + ios.size, self, selfCpu, selfHeap, io }) } catch { /* gone */ }
       return
     }
     co.onMessage(m)

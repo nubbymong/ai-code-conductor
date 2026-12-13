@@ -343,7 +343,8 @@ test.describe('A hang leaves its own record (crash recovery phase 1)', () => {
       await third.app.evaluate((_e, p) => (globalThis as any).__cccStickDriveForTest(p), pipe)
       // Main is free: the drive is counted as not answering (the quit guard's
       // count), never listed as a stall's failed drive or in the heartbeat.
-      const state = await until('the stuck drive counted', 20_000, async () => { const s = await hangState(third.app); return s && s.stuck === 1 && s })
+      // The count and the drive's own state are one reading of the worker's (stuck is read with its drives).
+      const state = await until('the stuck drive counted', 20_000, async () => { const s = await hangState(third.app); return s && s.stuck === 1 && s.drives.some((d) => d.drive === 'test-stuck' && !d.ok) && s })
       record('quit-one-stuck-state', { stuck: state.stuck, drives: state.drives, threads: state.threads })
       expect(state.drives.find((d) => d.drive === 'test-stuck')).toMatchObject({ ok: false, busy: true })
       const quitMs = await timedQuit(third.app, 60_000)
