@@ -114,7 +114,7 @@ describe('a Codex marker the primitive did not deliver is shown on its canvas', 
 // clear by waiting (a line too tall for the prompt, text the prompt cannot
 // take) and the one that says the line may still be in the prompt (not drawn)
 // are told, as before.
-describe('a marker the composer door did not deliver, and that is written again at the next Stop', () => {
+describe('a marker the composer door did not deliver: written again at the next Stop, or handed to the user', () => {
   for (const reason of ['busy-timeout', 'prompt-on-screen'] as const) {
     it(`${reason}: no canvas is told it was not sent, and the next Stop writes it again, once`, async () => {
       const written: string[] = []
@@ -145,6 +145,41 @@ describe('a marker the composer door did not deliver, and that is written again 
       expect(undelivered).toEqual([{ sessionId: SID, canvasId: CID, line: LINE, reason }])
     })
   }
+
+  // 2.1.3-beta.37 (canvas decisions lane, recheck MINOR; exactly once wins):
+  // a not-drawn answer's notice says to send it or clear it in the session,
+  // and a too-tall one's to type it in yourself. The line is the user's then:
+  // written again at the next Stop as well, the agent got it twice (and a
+  // too-tall line fits once the pane is taller). Send again and canvas_inbox
+  // remain. A refused-text answer is still written again: its retry fails the
+  // same way every time, so it never doubles. Mutant: write every answer
+  // again at the Stop (the round 2 rule): not-drawn and too-tall go red.
+  for (const reason of ['not-drawn', 'too-tall'] as const) {
+    it(`${reason}: handed to the user, and not written again at the next Stop`, async () => {
+      const written: string[] = []
+      answer = (_s, line) => { written.push(line); return Promise.resolve(written.length === 1 ? { delivered: false, reason } : { delivered: true }) }
+      emit(SID, 'SessionStart')
+      marker.deliverCanvasMarker(SID, LINE, CID)
+      await flush()
+      expect(undelivered).toEqual([{ sessionId: SID, canvasId: CID, line: LINE, reason }])
+      // The user sends it, or clears it, in the session; then the turn ends.
+      emit(SID, 'UserPromptSubmit')
+      emit(SID, 'Stop')
+      await flush()
+      expect(written).toEqual([LINE])
+    })
+  }
+
+  it('refused-text: still written again at the next Stop (it fails the same way)', async () => {
+    const written: string[] = []
+    answer = (_s, line) => { written.push(line); return Promise.resolve({ delivered: false, reason: 'refused-text' }) }
+    emit(SID, 'SessionStart')
+    marker.deliverCanvasMarker(SID, LINE, CID)
+    await flush()
+    emit(SID, 'Stop')
+    await flush()
+    expect(written).toEqual([LINE, LINE])
+  })
 })
 
 // 2.1.3-beta.37 (canvas decisions lane, recheck MAJOR): only a session whose

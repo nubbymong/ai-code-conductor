@@ -63,8 +63,9 @@
 // and one the queue's cap pushed out (fix round 1), is written again at the
 // session's next Stop, unless the record has it delivered by then
 // (2.1.3-beta.37: a "not now" answer only in a session whose main agent's hook
-// events have been heard; with none heard there is no Stop, and the record
-// keeps it, with Send again, and canvas_inbox lists it).
+// events have been heard; with none heard there is no Stop; and not one whose
+// notice hands the line to the user, not drawn or too tall, HANDED_TO_USER.
+// The record keeps each, with Send again, and canvas_inbox lists it).
 //
 // The teardown invariant stands with the record live (fix round 1, review
 // BLOCKER 2; sessions/launch-bindings.ts, adversarial review 2026-09-01,
@@ -150,6 +151,15 @@ const again = new Map<string, Array<{ line: string; canvasId?: string }>>()
  *  in the prompt) will not clear by waiting, or say what to do, so they are
  *  told as before. */
 const WAITS_FOR_NEXT_STOP: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['busy-timeout', 'prompt-on-screen'])
+
+/** 2.1.3-beta.37 (recheck MINOR; exactly once wins): the answers whose notice
+ *  hands the line to the user (not drawn: send it or clear it in the session;
+ *  too tall: type it in yourself). Such a marker is not written again at the
+ *  next Stop: the user's copy and the Stop's write both reached the agent (a
+ *  too-tall line fits once the pane is taller). Send again and canvas_inbox
+ *  remain. Text the prompt cannot take is still written again: that write
+ *  fails the same way every time. */
+const HANDED_TO_USER: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['not-drawn', 'too-tall'])
 
 /** 2.1.3-beta.37 (recheck MAJOR): the sessions whose main agent's hook events
  *  have been heard since their run began here (the subscribe callback), so a
@@ -295,7 +305,9 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
         if (door) door.release(sessionId, key, kept)
         else decisionInbox()?.setReason(sessionId, key, kept)
       } catch { /* the record's own */ }
-      if (stillHeld && (waits || !notNow)) writeAgainLater(sessionId, line, canvasId)
+      // 2.1.3-beta.37 (recheck MINOR): one handed to the user is theirs now.
+      const writtenAgain = notNow ? waits : !HANDED_TO_USER.has(result.reason)
+      if (stillHeld && writtenAgain) writeAgainLater(sessionId, line, canvasId)
       if (!canvasId || !stillHeld) {
         logWarn(`[canvas-marker] a marker for ${sessionId} was not delivered (${result.reason}); ${canvasId ? 'the session ended or its markers were cleared since' : 'no canvas was named for it'}, so no canvas is told`)
         return

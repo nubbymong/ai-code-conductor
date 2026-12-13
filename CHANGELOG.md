@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After you approve a canvas, which completes it, telling the agent in chat that the approval was a mistake and to go back to a version now works: the agent brings that canvas back with the version open for review. With another canvas of the session open, the agent says to use Reopen on its row in the Canvas library instead.
 - In a Codex session that sends turn events, a canvas decision it could not take because it was busy or showing a question no longer shows on the canvas as one the agent did not get, with a suggestion to type it in yourself. The app writes it again when the session's turn ends, and typing it as well made the agent get it twice. The canvas and the tab say it is still waiting.
 - In a Codex session that sends no turn events (its hooks not trusted for the account, or the HTTP Hooks Gateway switch off), the canvas and the tab no longer say such a decision is still waiting: nothing writes it again there. Press Send again, or type it into the session yourself.
+- A canvas decision a Codex session's prompt could not confirm, or that was too tall for it, is no longer written again when the session's turn ends. The canvas hands it to you (send it or clear it in the session, or type it in), and doing that as well made the agent get it twice. Send again stays on the canvas.
 
 ## [2.1.3-beta.36] - 2026-12-12
 
