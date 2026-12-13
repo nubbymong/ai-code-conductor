@@ -1010,9 +1010,11 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // scope: the groups of one section, and the groups in no section (a group
   // whose section is gone is drawn there, so it moves there). Built from the
   // same values the lists below render, so only a group drawn in a list is in
-  // it: an empty group, drawn in neither tab, keeps its index in the array.
-  // Both tabs reorder the one group array, so a move in either is a move in
-  // both, and in the tab bar (lib/sessionOrder.ts).
+  // it. The two tabs draw overlapping sets (Running only the groups with a
+  // session), so a move is made on the one group array as a move of the
+  // dragged group alone (configStore.reorderGroups): a group one tab does not
+  // draw keeps its place beside every other, and a move in either tab is the
+  // same move in both, and in the tab bar (lib/sessionOrder.ts).
   const savedGroupScopes = scopeIndex([
     ...sectionData.map(({ section, groups: sectionGroups }) => [`groups:section:${section.id}`, sectionGroups.map(({ group }) => group.id)] as const),
     ['groups:none', unsectionedGroups.map(({ group }) => group.id)] as const,
@@ -1366,8 +1368,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     if (!groupDrag) return
     e.preventDefault()
     const place = groupDropAt(e, targetId)
-    // The store permutes its LIVE array (reorderGroups), never this render's
-    // copy, and only the slots this list's groups hold.
+    // The store moves the dragged group alone in its LIVE array
+    // (reorderGroups), never this render's copy.
     if (place && useConfigStore.getState().reorderGroups(groupScopes.idsOf.get(groupDrag.scope), groupDrag.id, targetId, place)) settleGroup(groupDrag.id)
     setGroupDrag(null)
     setGroupDropMark(null)

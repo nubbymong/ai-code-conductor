@@ -318,6 +318,54 @@ describe('the Saved tab: a group drags the same way, and it is the same one orde
   })
 })
 
+describe('a group one tab does not draw keeps its place when the other tab moves a group past it', () => {
+  // Solo (G2) has a saved config and no session: Saved draws it between
+  // Alpha and Beta, Running draws Alpha and Beta only. A move in Running is a
+  // move of the one group dragged; Solo, never touched, stays below Alpha.
+  const runSoloNot = () => useSessionStore.setState({ sessions: SESSIONS().filter((s) => s.id !== 'solo') })
+
+  it('Beta dragged above Alpha in Running: Saved reads Beta, Alpha, Solo', () => {
+    runSoloNot()
+    draw()
+    expect(blockOrder()).toEqual(['G1', 'G3'])
+    expect(dragGroup('G3', 'G1', TOP).defaultPrevented).toBe(true)
+    expect(storedGroups()).toEqual(['G3', 'G1', 'G2'])
+    expect(savedGroupOrders()).toEqual([['G3', 'G1', 'G2']])
+    expect(sidebarOrder()).toEqual(['b1', 'b2', 'a1', 'a2', 'l1'])
+    expect(stripOrder()).toEqual(sidebarOrder())
+    showSaved()
+    expect(blockOrder()).toEqual(['G3', 'G1', 'G2'])
+    expect(savedOrder()).toEqual(['c3a', 'c3b', 'c1a', 'c1b', 'c2', 'cl'])
+  })
+
+  it('Alpha dragged below Beta in Running: Saved reads Solo, Beta, Alpha', () => {
+    runSoloNot()
+    draw()
+    expect(dragGroup('G1', 'G3', BOTTOM).defaultPrevented).toBe(true)
+    expect(storedGroups()).toEqual(['G2', 'G3', 'G1'])
+    showSaved()
+    expect(blockOrder()).toEqual(['G2', 'G3', 'G1'])
+  })
+
+  it('Alt+Up on Beta in Running moves Beta alone, as the drag does', () => {
+    runSoloNot()
+    draw()
+    act(() => { fold('G3').focus() })
+    key(fold('G3'), 'ArrowUp', { altKey: true })
+    expect(storedGroups()).toEqual(['G3', 'G1', 'G2'])
+  })
+
+  it('once Solo has a session, Running and the tab bar draw it where Saved does', () => {
+    runSoloNot()
+    draw()
+    dragGroup('G3', 'G1', TOP)
+    act(() => { useSessionStore.getState().addSession(sess('solo', 'c2')) })
+    expect(blockOrder()).toEqual(['G3', 'G1', 'G2'])
+    expect(sidebarOrder()).toEqual(['b1', 'b2', 'a1', 'a2', 'solo', 'l1'])
+    expect(stripOrder()).toEqual(sidebarOrder())
+  })
+})
+
 describe('Alt+Up and Alt+Down on a focused group header', () => {
   let restoreFocusRule: () => void
   beforeEach(() => { restoreFocusRule = loseFocusOnMove() })
@@ -431,11 +479,15 @@ describe('the tab bar keeps the sidebar\'s order: after a drop, a new session, a
 })
 
 describe('configStore.reorderGroups', () => {
-  it('permutes only the slots the list\'s groups hold, saves the new order once, and answers whether it moved', () => {
+  it('moves the dragged group alone, so a group outside the list keeps its place beside every other; saves once; answers whether it moved', () => {
     const moved = useConfigStore.getState().reorderGroups(new Set(['G1', 'G3']), 'G3', 'G1', 'before')
     expect(moved).toBe(true)
-    expect(storedGroups()).toEqual(['G3', 'G2', 'G1'])
-    expect(savedGroupOrders()).toEqual([['G3', 'G2', 'G1']])
+    expect(storedGroups()).toEqual(['G3', 'G1', 'G2'])
+    expect(savedGroupOrders()).toEqual([['G3', 'G1', 'G2']])
+    expect(useConfigStore.getState().reorderGroups(new Set(['G1', 'G3']), 'G1', 'G3', 'before')).toBe(true)
+    expect(storedGroups()).toEqual(['G1', 'G3', 'G2'])
+    expect(useConfigStore.getState().reorderGroups(new Set(['G1', 'G3']), 'G1', 'G3', 'after')).toBe(true)
+    expect(storedGroups()).toEqual(['G3', 'G1', 'G2'])
   })
 
   it('changes and saves nothing for an unknown list, an id outside it, or a move to where it already is', () => {

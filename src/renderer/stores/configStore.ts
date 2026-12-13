@@ -142,10 +142,12 @@ interface ConfigState {
   /** 2.1.3-beta.37 lane DR37: move group `dragId` just before or after
    *  `targetId` among the groups one sidebar list draws (`scopeIds`: the
    *  groups of one section, or the groups in no section), by the sidebar's
-   *  drag of a group header or Alt+Up/Down on it. Only the slots those groups
-   *  hold are permuted (utils/reorderWithinScope), on the live array at the
-   *  moment of the call, so every other group keeps its index and each record
-   *  keeps its newest fields. The cards follow, as both lists and the tab bar
+   *  drag of a group header or Alt+Up/Down on it. The move is offered only
+   *  when it changes the order of that list (utils/reorderWithinScope), and
+   *  is made as a move of `dragId` alone on the live array at the moment of
+   *  the call: the two tabs draw overlapping sets of groups, so every other
+   *  pair of groups keeps its order in each of them, and each record keeps
+   *  its newest fields. The cards follow, as both lists and the tab bar
    *  draw a group's cards where the group is (lib/sessionOrder.ts). Saves
    *  config-groups.json in the new order: the same file and shape every
    *  earlier version wrote and reads, so a stored order is read as it is.
@@ -309,8 +311,18 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
     }),
 
   reorderGroups: (scopeIds, dragId, targetId, place) => {
-    const groups = reorderWithinScope(get().groups, scopeIds, dragId, targetId, place)
-    if (!groups) return false
+    const live = get().groups
+    // The check only: a move is made when it changes the order of the list
+    // drawn, both ends in it. Its slot permutation is not applied, because
+    // the tabs draw overlapping sets of groups (Running only those with a
+    // session), and permuting Running's slots would move a group drawn only
+    // in Saved past another.
+    if (!reorderWithinScope(live, scopeIds, dragId, targetId, place)) return false
+    // One group moves, so every other pair keeps its order in every view.
+    const groups = live.slice()
+    const [moved] = groups.splice(groups.findIndex((g) => g.id === dragId), 1)
+    const at = groups.findIndex((g) => g.id === targetId)
+    groups.splice(place === 'before' ? at : at + 1, 0, moved)
     saveConfigNow('configGroups', groups)
     set({ groups })
     return true
