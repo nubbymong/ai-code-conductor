@@ -145,8 +145,10 @@ longer.
   reattach to; that is why the open evidence below matters for the owner's "it should be
   able to recover". The reason goes to the log line fallBack writes; the tab's line stays
   bare for it, because a reason that begins "aicc-helper:" is not plain words
-  (notHeldLine). What the remote starts do after a failed `hold --detach` was not traced
-  in this lane: the line numbers above only say that they run the same command. The green
+  (notHeldLine). A remote start whose `hold --detach` fails fails as a whole (an exit code:
+  src/main/remote-helper/session.ts:2277; the app's own exec limit: :2252), and its tab
+  shows a notice and runs no program (`direct()`, session.ts:2559 to :2580); Round 4,
+  item 6, traces what a holder it started does then. The green
   10 s touches no start a user sees: it is the test's own wait for the holder's frame
   limit.
 - Round 1 changed nothing. A longer DETACH_WAIT would only hide the red, so no wait was
@@ -260,6 +262,35 @@ One bullet per item, each with what changed.
   binary recorded no gaps, so the 15003 ms and the 27 ms (now 25 ms for the last check) are
   made up, and the comment now says so.
 
+### Round 4: what the recheck of round 3 left
+
+- The remote starts (item 6; pre-existing; traced, nothing changed). Both remote starts
+  run `hold --detach` through ssh under the app's own exec limit, EXEC_TIMEOUT_MS 60 s
+  (src/main/remote-helper/ssh-exec.ts:462, its timer at :764; `holdExec` gives no other,
+  session.ts:1646 to :1651): four times the helper's own 15 s wait, whose deadline path
+  ends its own holder. So that limit ends a remote `hold --detach` only when the link or
+  the machine stalls for a minute; sshFailure then gives `the machine did not answer in
+  time` (ssh-exec.ts:530) and the start fails (session.ts:2252; failWith at :1631 also
+  lets go of an anchored exec). A holder that start left can run on, but never beside a
+  program: a remote tab's way after a failed helper start is a notice (`direct()`,
+  session.ts:2559 to :2580, a NoticePty), where the local start falls back to a real
+  terminal. That holder was never launched (the app never read its record, so no
+  term.launch went to it) and never attached, and the helper ends such a holder by
+  itself 120 s after its start: a clock holder by its away clock (`--away
+  ${REMOTE_AWAY_SECS}`, REMOTE_AWAY_SECS 120 at scripts.ts:99; the Unix hold at :940
+  and anchor at :961; the Windows hold at scripts-windows.ts:1091 and anchor at :1130;
+  the clock runs from the holder's start, helper/src/serve.rs:3341, and no app process
+  is counted for it without an attach, serve.rs:428 to :433), an until-ended one
+  (scripts.ts:939) because it was never launched (`due_to_end`, serve.rs:475;
+  store::DEFAULT_AWAY_SECS 120, helper/src/store.rs:36). A Restart within those 120 s
+  meets it in its own hold, which answers 3: the start lists it and ends it before it
+  holds again (session.ts:2255 to :2272; an until-ended one with nothing launched,
+  `child` 'waiting', is ended, never attached). That is already the order item 1 gives
+  the local sweep: only the next start of the id ends what an earlier start of it left.
+  A sweep from the timed-out remote start itself would take two more execs (list, then
+  end) over the link that had just not answered for 60 s. So no remote file changed,
+  and remote_helper_e2e was not dispatched.
+
 ### How to read the new failure line
 
 `aicc-helper: <what>; the wait lasted N ms, the longest gap between two checks was G ms,
@@ -358,9 +389,14 @@ The test files carry no security surface.
 - Accepting a record that reads back only after the wait (a start that then succeeds) is
   not done: it is a behaviour change, and the owner's word is needed. If the line shows
   that case with a large gap, it is the case for asking.
-- The remote starts' outcome after a failed `hold --detach` (the Unix and Windows scripts
-  named in "What a user sees") was not traced here. The round 3 end of the holder a
-  timed-out `hold --detach` started is the local start's only (manager.ts `hold`).
+- The remote starts after a failed `hold --detach`: traced in round 4 (item 6); a holder
+  the app's own exec limit left there runs no program, is never beside one, and ends by
+  itself within 120 s or at the tab's next start, so the end of a timed-out start's
+  holder stays the local start's only (manager.ts `hold`). Found while tracing, not
+  verified on a host and not changed (routed): a remote start that fails with an exit
+  code names `r.stderr.trim().slice(0, 200)` (session.ts:2277), so on a Windows machine
+  whose holders stay in the ssh logon's job the job note (about 130 characters) comes
+  first and leaves about 70 for the helper's reason, the remote side of round 2's item.
 - The end of that holder (round 3, item 5) sees only a record already written: a holder
   slower than the app's 20 s writes its record after the store was read and is not ended
   by it; it ends by its away clock (120 s) or at the next start's "left" clean-up, as before
