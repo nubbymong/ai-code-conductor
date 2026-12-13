@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseClaudeVersion, compareSemver, minVersionFindings } from '../../src/main/sentinel/sentinel-version'
+import { parseClaudeVersion, compareSemver, minVersionFindings, staleMinVersionFindingIds } from '../../src/main/sentinel/sentinel-version'
 import manifestJson from '../../resources/sentinel-assumption-manifest.json'
 
 describe('parseClaudeVersion', () => {
@@ -27,6 +27,19 @@ describe('minVersionFindings', () => {
   })
   it('newer CC -> none', () => {
     expect(minVersionFindings('2.6.0', manifest as never)).toHaveLength(0)
+  })
+})
+
+describe('staleMinVersionFindingIds (a minimum finding closes once its cause is gone)', () => {
+  const gate = (id: string, minCcVersion: string) => ({ id, area: 'a', contract: 'c', files: [], failureMode: 'f', severity: 'high', configFixable: false, affectedFeature: 'logs', minCcVersion })
+  const manifest = [gate('x', '2.5.0'), gate('y', '2.7.0')]
+  const stored = (...ids: string[]) => ids.map((id) => ({ id, kind: 'compat' as const, severity: 'high' as const, title: 't', evidence: 'e', status: 'open' as const, createdAt: 1 }))
+  it('names the stored minimum findings the installed version no longer trips, and only those', () => {
+    const s = stored('minver:x', 'minver:y', 'minver:gone', 'models:missing:a', 'cc:2.6.0:1')
+    expect(staleMinVersionFindingIds(s, '2.6.0', manifest as never)).toEqual(['minver:x', 'minver:gone'])
+    expect(staleMinVersionFindingIds(s, '2.4.0', manifest as never)).toEqual(['minver:gone'])
+    expect(staleMinVersionFindingIds(s, '2.8.0', manifest as never)).toEqual(['minver:x', 'minver:y', 'minver:gone'])
+    expect(staleMinVersionFindingIds([], '2.8.0', manifest as never)).toEqual([])
   })
 })
 

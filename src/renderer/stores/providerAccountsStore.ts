@@ -720,9 +720,12 @@ export function providerStatus(p: ProviderInstallationView): { text: string; ton
     case 'found':
     default:
       switch (p.compatibility) {
-        case 'supported': return { text: `${named} - ready`, tone: 'ok' }
+        // 2.1.3-beta.37 (SENTVER): judged by its minimum alone, as Claude
+        // Code is: newer than the newest tested is ready (nothing here acts
+        // on the difference; Sentinel's Checks show it).
+        case 'supported':
+        case 'too-new': return { text: `${named} - ready`, tone: 'ok' }
         case 'too-old': return { text: `${named} is too old for this app; update it`, tone: 'warn' }
-        case 'too-new': return { text: `${named} is newer than the versions this app was tested with; it will still be used`, tone: 'warn' }
         case 'unsupported': return { text: `${named} is not supported here`, tone: 'warn' }
         default: return { text: `${named} found`, tone: 'muted' }
       }

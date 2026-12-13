@@ -15,7 +15,12 @@ export const CODEX_MIN_SUPPORTED_VERSION = '0.153.4'
 /** The release the D7 conformance evidence pins. */
 export const CODEX_PINNED_CLI_VERSION = '0.155.1'
 /** The newest release the managed flows were tested on. Newer is `too-new`:
- *  warned and allowed, never silently called compatible (design 8.4). It is
+ *  allowed, and judged as a newer Claude Code is (2.1.3-beta.37, SENTVER, the
+ *  owner's call of 13 Dec over design 8.4): no notice of its own; Sentinel's
+ *  Checks show the version against this one and the analysis of its release
+ *  notes says whether it breaks anything, and the Restart warning names an
+ *  update past it. The closed-account usage read still runs on `supported`
+ *  only (auth-operations.ts readUsage). It is
  *  the newest release run through every real-CLI conformance check on
  *  Windows, macOS and Linux with all of them green (0.172.0: CI run
  *  45756034358, on the two-row footer head cefc6d15, 2.1.3-beta.19 section 4;
@@ -50,7 +55,8 @@ export function parseCodexVersion(output: string): string | null {
   return found.size === 1 ? [...found][0] : null
 }
 
-/** Too old is blocked; too new is warned and allowed; unknown is unproven. */
+/** Too old is blocked; too new is allowed (see CODEX_MAX_TESTED_VERSION);
+ *  unknown is unproven. */
 export function classifyCodexVersion(version: string | null): Compatibility {
   if (!version) return 'unknown'
   if (compareVersions(version, CODEX_MIN_SUPPORTED_VERSION) < 0) return 'too-old'

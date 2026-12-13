@@ -124,7 +124,7 @@ const DRAFTS: readonly Draft[] = [
     id: 'codex-npm-update', purpose: 'update', platforms: ALL, method: 'package-manager', updates: 'npm',
     command: ['npm', 'install', '-g', '@openai/codex@latest'], displayCommand: (p) => `${shellProgram('npm', p)} install -g @openai/codex@latest`,
     needsNetwork: true, mayElevate: npmMayElevate, autoRunAllowed: true,
-    note: 'Updates an npm installation. The version is checked against the tested range afterwards.',
+    note: 'Updates an npm installation.',
   },
   {
     id: 'codex-brew-update', purpose: 'update', platforms: ['darwin'], method: 'package-manager', updates: 'brew',

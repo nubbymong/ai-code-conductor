@@ -229,6 +229,29 @@ describe('a notice whose model the registry does not cover (O8)', () => {
 // can carry a model this build's own file does not, and the notice for that
 // model goes once the file has it, with no release and no restart. The read
 // is a stand-in: no request leaves this suite.
+// 2.1.3-beta.37 (SENTVER, review round): a Claude Code version finding
+// ("older than AI Code Conductor requires", `minver:<id>`, named by its
+// manifest entry and not by a version) was never closed once Claude Code was
+// updated. The start-up check, which reads the version, closes it when the
+// manifest's gates no longer hold; a muted or dismissed one stays. The shipped
+// manifest carries no minimum, so here every stored one is past its cause.
+describe('a Claude Code version finding closes once its cause is gone (SENTVER)', () => {
+  const minver = (id: string, status: 'open' | 'muted' | 'dismissed' = 'open') => ({
+    id: `minver:${id}`, kind: 'compat', severity: 'high',
+    title: `Claude Code 2.0.1 is older than AI Code Conductor requires for: ${id}`, evidence: `${id} contract (needs CC >= 2.1.0)`,
+    affectedFeature: 'logs', badgeText: 'Needs Claude Code 2.1.0+ - currently 2.0.1', status, createdAt: Date.parse('2026-10-05T09:00:00Z'),
+  })
+
+  it('the start-up check closes the open ones, in the panel and the file; a muted or dismissed one stays as the user left it', async () => {
+    const s = await sentinel([minver('logs'), minver('tokenomics'), minver('mcp', 'muted'), minver('hooks', 'dismissed')])
+    expect(reaching(s)).toBe(2)
+    await s.sentinelStartupCheck()
+    expect(openIds(s)).toEqual([])
+    expect(reaching(s)).toBe(0)
+    expect(savedIds()).toEqual(['minver:mcp=muted', 'minver:hooks=dismissed'])
+  })
+})
+
 describe('the model data read at start-up carries the model (2.1.3-beta.1)', () => {
   const NEW = 'claude-fable-6'
   const fileWith = async (id: string) => {

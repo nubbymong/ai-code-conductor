@@ -77,6 +77,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'Cloud agents is being replaced in 2.2 with new features. The Cloud Agents page now says so and nothing else, and no cloud agent starts. An agent that was running when you updated is not resumed. The agents you saved are kept as they are, for 2.2.' },
       { type: 'feature', description: 'A freeze the app never comes back from now leaves its own record. A watcher of its own writes it down while it lasts, with the file and the drive the app was waiting on, and writes down a drive the app keeps its files on that stops answering. When the app had to be ended during a freeze, the next start says Not responding, for how long and from when, on the tab you are in, with Copy report. Stable builds do this too.' },
       { type: 'fix', description: 'The time an error box waits for you is no longer recorded as a freeze.' },
+      { type: 'improvement', description: 'Sentinel judges Codex as it judges Claude Code: a Codex newer than the app was tested with raises no warning of its own, and the analysis of its release notes says whether it breaks anything. Its Checks still show the version found against the newest tested. Settings, Accounts and Set up Codex no longer call such a Codex newer than tested, and a warning an earlier version left for it closes at the next start.' },
     ],
   },
   {
