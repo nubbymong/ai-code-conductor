@@ -336,6 +336,9 @@ describe('never into a prompt', () => {
     const s = sim({ prompt: { kind, from: 0, to: 60_000 } })
     const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 5_000 })
     expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    // 2.1.3-beta.37 (recheck round 5): a question that was up for the whole
+    // wait, before anything was written, carries no `typed` flag.
+    expect(r).toStrictEqual({ delivered: false, reason: 'prompt-on-screen' })
     expect(s.writes).toEqual([])
   })
 
@@ -353,14 +356,16 @@ describe('never into a prompt', () => {
     // It is up only for a moment: the re-read catches it; a later poll would not.
     const s = sim({ promptOnWrite: 'approval', promptOnWriteMs: 50 })
     const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })
-    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    // 2.1.3-beta.37 (recheck round 5): the line was written before the prompt
+    // came up, so it may still be in the input box: the answer says `typed`.
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
     expect(s.writes.map((w) => w.data)).toEqual([MARKER])
   })
 
   it('a prompt that comes up before the text is confirmed: no further key', async () => {
     const s = sim({ drawMs: () => 2_000, prompt: { kind: 'approval', from: 1_000, to: 60_000 } })
     const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })
-    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
     expect(s.writes.map((w) => w.data)).toEqual([MARKER])
   })
 })
@@ -456,7 +461,7 @@ describe('every read waits for the screen to draw what the session has sent (ADR
     let arrived = false
     const s = lagging({ onSleep: () => { if (!arrived) { arrived = true; s.receive(TRUST_SCREEN) } } })
     const r = await submitToCodexComposer('1 how do I add an account?', s.deps, { readyWaitMs: 2_000 })
-    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(r).toStrictEqual({ delivered: false, reason: 'prompt-on-screen' })
     expect(s.writes).toEqual([])
     expect(s.staleReads).toBe(0)
   })
@@ -464,7 +469,7 @@ describe('every read waits for the screen to draw what the session has sent (ADR
   it('[host] a prompt that arrived as the text was typed is read by the read after the write: no further key', async () => {
     const s = lagging({ onWrite: (data) => { if (data !== '\r') s.receive(TRUST_SCREEN) } })
     const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 2_000 })
-    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
     expect(s.writes).toEqual([MARKER])
     expect(s.logs).toContain('a prompt came up as the text was typed; no further key sent')
     expect(s.staleReads).toBe(0)
@@ -513,6 +518,38 @@ describe('the take-back key needs a reading of the screen (ADR-009 round 2)', ()
     expect(s.writes).toEqual(['1 how do I add an account'])
     expect(s.writes).not.toContain(TAKE_BACK_KEY)
     expect(s.logs).toContain('the text was not confirmed and the screen cannot be read; nothing taken back')
+  })
+
+  // 2.1.3-beta.37 (recheck round 5): the text was written and never confirmed,
+  // and a prompt comes up on the read that decides the take-back. Nothing is
+  // taken back, so the line may still be in the input box: the answer says
+  // `typed`, as the two post-write answers above do. Mutant: drop the flag at
+  // this return: this goes red.
+  it('[host] a prompt up at the take-back read, after the text was written and never confirmed: nothing taken back, answered prompt-on-screen with typed', async () => {
+    let t = 0
+    let wroteAt = -1
+    let readsAfterWindow = 0
+    const writes: string[] = []
+    const logs: string[] = []
+    const deps: ComposerSubmitDeps = {
+      // Ready and empty (the text never drawn) until the confirm window has
+      // run out; then the first read is still ready, the next is the prompt.
+      readScreen: () => {
+        if (wroteAt >= 0 && t >= wroteAt + SUBMIT_EXACT_CONFIRM_MS) readsAfterWindow++
+        return readsAfterWindow >= 2 ? TRUST_SCREEN : READY_SCREEN
+      },
+      settle: async () => true,
+      size: () => ({ cols: 120, rows: 40 }),
+      write: (data) => { writes.push(data); if (wroteAt < 0) wroteAt = t },
+      live: () => true,
+      now: () => t,
+      sleep: async (ms) => { t += Math.max(0, ms) },
+      log: (msg) => { logs.push(msg) },
+    }
+    const r = await submitToCodexComposer('1 how do I add an account', deps, { readyWaitMs: 5_000 })
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
+    expect(writes).toEqual(['1 how do I add an account'])
+    expect(logs).toContain('the text was not confirmed and a prompt is up; nothing taken back')
   })
 
   it('[host] a composer grown to its full height, then a screen that cannot be read at the take-back: nothing taken back, reported not drawn', async () => {

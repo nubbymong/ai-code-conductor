@@ -1316,9 +1316,12 @@ if (!gotTheLock) {
       // delivered.
       write: (sessionId, line, canvasId) => submitMarker(sessionId, line, canvasId),
       // P4.1: a Codex marker the primitive did not deliver, a Claude marker
-      // dropped untyped (held past its bound, its run ended, or refused), or
-      // a marker the queue held when its session ended or restarted, is
-      // shown on the canvas, on the review it belongs to.
+      // dropped untyped (its run ended, or refused; never one held past its
+      // bound, 2.1.3-beta.37), or a marker the queue held when its session
+      // ended or restarted, is shown on the canvas, on the review it belongs
+      // to. A busy or question-on-screen answer to the first is not shown
+      // while its session lives, in a session that sends hook events: it is
+      // written again at the next Stop. In one that sends none it is shown.
       onUndelivered: (u) => {
         const w = getWindow()
         if (w && !w.isDestroyed()) w.webContents.send(IPC.CANVAS_AGENT_MARKER_UNDELIVERED, u)
@@ -1329,6 +1332,9 @@ if (!gotTheLock) {
       subscribe: (cb) => {
         onHookEvent((e) => { if (e.sessionId) cb(e.sessionId, e.event, { agentId: e.agentId, toolName: e.toolName }) })
       },
+      // 2.1.3-beta.37: a hook event of a run the app no longer holds does not
+      // make the tab's next run count as one whose turn events are heard.
+      live: (sessionId) => isSessionWritable(sessionId),
     })
     // P3.10 (row 47): Codex sessions' own hook events map to attention too;
     // aicc_planning#423 (B1d): so do those of a session holding a Codex

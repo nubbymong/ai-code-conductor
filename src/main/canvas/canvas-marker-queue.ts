@@ -43,9 +43,12 @@
 // turn-opening event arrives, `turnOpen` is false, and every marker is handed
 // on immediately. What it is handed to (session-input's submitMarker)
 // still types it only at the agent's ready prompt: for Claude Code, held
-// until then for at most CLAUDE_MARKER_HOLD_MS (claude-marker-typing.ts,
-// which names the one exception: a type request that went unanswered), after
-// which it is dropped and told to its canvas as not sent. A Claude Code
+// until then however long that takes (claude-marker-typing.ts). Past
+// CLAUDE_MARKER_HOLD_MS it is not dropped: only the app's decision record is
+// told it still waits, so its notices say it waits (2.1.3-beta.37). Only a
+// marker that ends untyped (its run ended, or it was refused) is told to its
+// canvas as not sent (claude-marker-typing.ts names the one exception: a type
+// request already sent when its session's markers are cleared). A Claude Code
 // marker handed on comes back here (holdAgain) when, since it was handed on,
 // a marker ahead of it was typed or came back, or a turn began
 // (claude-marker-typing.ts), and a turn reads open; it then waits for that
@@ -70,11 +73,17 @@ import { logInfo, logWarn } from '../debug-logger'
  *  the agent thinking or writing at length) count as silence, and the held
  *  marker is handed on while the turn may still be running. What it is
  *  handed to still types it only at the agent's ready prompt (session-input's
- *  submitMarker), waiting for it within this same bound for every
- *  assistant (for Claude Code, CLAUDE_MARKER_HOLD_MS in
- *  claude-marker-typing.ts), after which the canvas is told the marker was
- *  not sent. The known-issues entry for canvas verdicts describes both;
- *  change them together. */
+ *  submitMarker), with this same bound for every assistant (for Claude Code,
+ *  CLAUDE_MARKER_HOLD_MS in claude-marker-typing.ts). A marker still held at
+ *  that bound is not dropped, and is told only to the app's decision record,
+ *  so its notices say it waits (2.1.3-beta.37): a Claude Code marker stays
+ *  held and is typed when the prompt reads ready; the other assistant's,
+ *  answered busy or a question on screen, is written again at the session's
+ *  next Stop (canvas-marker-delivery.ts). Only one that ends untyped (its run
+ *  ended, it was refused, or its session sends no turn events, so no Stop
+ *  comes to write it again) is told to its canvas as not sent. The
+ *  known-issues entry for canvas verdicts describes both; change them
+ *  together. */
 export const MARKER_FALLBACK_FLUSH_MS = 120_000
 
 /** Nothing sane queues this many; the cap stops a stuck session growing. */

@@ -272,6 +272,13 @@ function readyState({ lines, title }: Shot, models: readonly string[] | null): R
 export type ComposerSubmitResult = SubmitTextResult | { delivered: true; leftOut: number }
 
 const notDelivered = (reason: SubmitNotDeliveredReason): SubmitTextResult => ({ delivered: false, reason })
+/** 2.1.3-beta.37 (recheck round 5): a question was on screen AFTER the text
+ *  was written (the re-read after the write, a poll before the text was
+ *  confirmed, or the read before the take-back), and nothing was taken back, so
+ *  the text may still be in the input box. The answer says so (`typed`), so a
+ *  caller never writes the same text again as it would a question that was up
+ *  before anything was written (the agent could get it twice). */
+const promptAfterWrite = (): SubmitTextResult => ({ delivered: false, reason: 'prompt-on-screen', typed: true })
 
 /** Codex's paste placeholder as codexComposerDraft reads it (spaces dropped). */
 const PASTED_DRAFT_RE = /^\[PastedContent\d{1,7}chars\]$/
@@ -310,7 +317,9 @@ function holdsOnlyOwnText(draft: string, own: readonly string[], folded: boolean
  *    reply streams waits for the reply to end and is not typed into Codex's
  *    queue and taken back. On time out: not
  *    delivered, `prompt-on-screen` when a prompt was up, else `busy-timeout`
- *    (also when `readyBy` has passed before the first read). A caller's
+ *    (also when `readyBy` has passed before the first read). A prompt up
+ *    after the write (steps 4 to 6) is answered `prompt-on-screen` with
+ *    `typed`: the text was written and may still be in the input box. A caller's
  *    `stillWanted` that says no, at any poll or just before the write: not
  *    delivered, `session-gone`, nothing typed.
  * 3. A text up to 1,000 code points is typed only when it fits the composer
@@ -443,7 +452,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   if (!deps.live()) return notDelivered('session-gone')
   if (readyState(await read(), models) === 'blocked') {
     log('a prompt came up as the text was typed; no further key sent')
-    return notDelivered('prompt-on-screen')
+    return promptAfterWrite()
   }
 
   // 5. Confirm, then Enter.
@@ -455,7 +464,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     const screen = await read()
     if (readyState(screen, models) === 'blocked') {
       log('a prompt came up before the text was confirmed; no further key sent')
-      return notDelivered('prompt-on-screen')
+      return promptAfterWrite()
     }
     tallest = Math.max(tallest, codexComposerRows(screen.lines, models) ?? 0)
     const confirmed = opts.command === true
@@ -504,7 +513,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   }
   if (readyState(before, models) === 'blocked') {
     log('the text was not confirmed and a prompt is up; nothing taken back')
-    return notDelivered('prompt-on-screen')
+    return promptAfterWrite()
   }
   // 2.1.3-beta.10 section A2 (PR #746 review): Ctrl+U clears the whole
   // composer, so it is sent only while the composer holds nothing but this

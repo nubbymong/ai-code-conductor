@@ -1642,6 +1642,18 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     // the session helper holds, and changes nothing for any other tab here.
     expect(k).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this release, and the decision still goes in at the idle prompt.')
     expect(k).toContain('What held four decisions at Claude Code\'s prompt on 6 December is not known yet')
+    // 2.1.3-beta.37 (canvas decisions lane, recheck MAJOR): a session with no
+    // turn events gets no turn's end, so nothing sends the line again there.
+    expect(k).toContain('The exception is a Codex session that has sent no turn events (its hooks not trusted for the account, or the HTTP Hooks Gateway switch off): nothing sends the line again there, and the Agent Canvas says so; press Send again, or type it into the session yourself.')
+    // 2.1.3-beta.37 (recheck round 4): a Codex session's wait holds the line until
+    // the agent's turn ends, so text typed in its input box is not "as soon as
+    // the prompt reads ready"; a Claude Code session's is.
+    expect(k).toContain('the tab and the Agent Canvas say why. In a Claude Code session the line still goes in as soon as the prompt reads ready.')
+    expect(k).toContain("In a Codex session that sends turn events the line is written again when the agent's turn ends, so text typed in its input box or a question on screen holds it until then: clear the input box or answer the question, then press Send again.")
+    // 2.1.3-beta.37 (recheck round 5): a question that came up just after the
+    // line was typed leaves it in the input box, and it is not written again.
+    expect(k).toContain('If a question came up just after the line was typed, the line may still be in the input box, and it is not written again: send it or clear it in the session.')
+    expect(k).not.toContain('say why, and the line still goes in as soon as the prompt reads ready')
     expect(k).toContain('say it in chat ("I approved version 4", or "I sent version 4 back, there are 3 notes")')
   })
 
