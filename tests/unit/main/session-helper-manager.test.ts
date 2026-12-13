@@ -29,7 +29,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
 
 import { createRequire } from 'module'
-import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
+import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, execResultOf, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
 import { HolderConnection, TOOL_STREAM_SENTENCES } from '../../../src/main/session-helper/connection'
@@ -1061,12 +1061,28 @@ describe('which terminals, and the hold step', () => {
       expect(holdFailureReason('timed out', null)).toBe('timed out')
     })
 
-    it('when stderr says nothing, the reason is the exit code, or the app\'s own wait when there is none', () => {
+    it('when stderr says nothing, the reason is the exit code, or the app\'s own wait when that wait ended it', () => {
       const waited = `the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds`
       expect(holdFailureReason('', 4)).toBe('the helper exited with 4')
       expect(holdFailureReason('\n  \n', 4)).toBe('the helper exited with 4')
-      expect(holdFailureReason('', null)).toBe(waited)
-      expect(holdFailureReason('\n  \n', null)).toBe(waited)
+      expect(holdFailureReason('', null, { timedOut: true })).toBe(waited)
+      expect(holdFailureReason('\n  \n', null, { timedOut: true })).toBe(waited)
+    })
+
+    // HELPERPROBE round 4 (recheck item 3): no exit code is not always the
+    // app's wait. A helper that could not be run (a spawn error) and one the
+    // app stopped for printing too much leave none either, and took no 20 s:
+    // only Node's own mark of its timeout (execResultOf) gives the wait.
+    it('no exit code without the app\'s own wait: a spawn error, a stop for printing too much, a signal, each in its own words', () => {
+      const wait = "the app's wait"
+      expect(holdFailureReason('', null, { failure: 'ENOENT' })).toBe('the helper could not be run (ENOENT)')
+      expect(holdFailureReason(`${JOB_NOTE}\n`, null, { failure: 'EACCES' })).toBe('the helper could not be run (EACCES)')
+      expect(holdFailureReason('', null, { failure: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' })).toBe('the app stopped the helper: it printed more than the app reads (ERR_CHILD_PROCESS_STDIO_MAXBUFFER)')
+      expect(holdFailureReason('', null, { failure: 'SIGKILL' })).toBe('the helper was ended by SIGKILL')
+      expect(holdFailureReason('', null)).toBe('the helper ended with no exit code')
+      for (const failure of ['ENOENT', 'EACCES', 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', 'SIGKILL', undefined]) {
+        expect(holdFailureReason('', null, failure ? { failure } : {})).not.toContain(wait)
+      }
     })
 
     // `hold --detach` prints the note before it waits. When the app's own wait
@@ -1074,10 +1090,11 @@ describe('which terminals, and the hold step', () => {
     // kills it with the note as everything it said and no exit code: the
     // note is then the one line that says nothing of why.
     it('the note is never the reason when it is all there is: no exit code gives the app\'s own wait, an exit code gives the code', () => {
-      expect(holdFailureReason(`${JOB_NOTE}\n`, null)).toBe(`the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds`)
-      expect(holdFailureReason(`\r\n  ${JOB_NOTE}  \r\n`, null)).toContain('did not answer')
+      expect(holdFailureReason(`${JOB_NOTE}\n`, null, { timedOut: true })).toBe(`the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds`)
+      expect(holdFailureReason(`\r\n  ${JOB_NOTE}  \r\n`, null, { timedOut: true })).toContain('did not answer')
       expect(holdFailureReason(`${JOB_NOTE}\n`, 1)).toBe('the helper exited with 1')
       expect(holdFailureReason(`${JOB_NOTE}\n`, 1)).not.toContain('job does not let')
+      expect(holdFailureReason(`${JOB_NOTE}\n`, null, { timedOut: true })).not.toContain('job does not let')
       expect(holdFailureReason(`${JOB_NOTE}\n`, null)).not.toContain('job does not let')
     })
 
@@ -1087,8 +1104,72 @@ describe('which terminals, and the hold step', () => {
     })
   })
 
+  // HELPERPROBE round 4 (recheck item 3): Node's own marks, as execFile gives
+  // them (child_process.js execFile): its timeout kills the command with
+  // killSignal and marks the error `killed`, with that signal and no exit
+  // code; a spawn error is the spawn's own error (a string code); a stop for
+  // printing past maxBuffer is ERR_CHILD_PROCESS_STDIO_MAXBUFFER, unmarked.
+  // The real marks on each system: session-helper-exec-marks.test.ts (CI).
+  describe('execResultOf', () => {
+    const failed = (fields: Record<string, unknown>) => Object.assign(new Error('Command failed'), fields)
+
+    it('the app\'s own wait: killed, with the kill signal and no exit code', () => {
+      expect(execResultOf(failed({ killed: true, signal: 'SIGTERM', code: null }), '', 'note\n')).toEqual({ code: null, stdout: '', stderr: 'note\n', timedOut: true })
+    })
+
+    it('a spawn error: its code is the failure, and it is no timeout', () => {
+      const r = execResultOf(failed({ code: 'ENOENT', errno: -4058, syscall: 'spawn' }), undefined, undefined)
+      expect(r).toEqual({ code: null, stdout: '', stderr: '', failure: 'ENOENT' })
+      expect(r.timedOut).toBeUndefined()
+    })
+
+    it('a stop for printing past maxBuffer: its code is the failure, and it is no timeout', () => {
+      const r = execResultOf(Object.assign(new RangeError('stdout maxBuffer length exceeded'), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }), 'x', '')
+      expect(r).toEqual({ code: null, stdout: 'x', stderr: '', failure: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' })
+      expect(r.timedOut).toBeUndefined()
+    })
+
+    it('a signal from another program: not killed by the app, so the signal is the failure', () => {
+      expect(execResultOf(failed({ killed: false, signal: 'SIGKILL', code: null }), '', '')).toEqual({ code: null, stdout: '', stderr: '', failure: 'SIGKILL' })
+    })
+
+    it('an exit code is kept as it was, and no error is exit code 0', () => {
+      expect(execResultOf(failed({ killed: false, signal: null, code: 3 }), '', 'already\n')).toEqual({ code: 3, stdout: '', stderr: 'already\n' })
+      expect(execResultOf(null, 'out\n', '')).toEqual({ code: 0, stdout: 'out\n', stderr: '' })
+    })
+  })
+
+  // The sweep of round 3 item 5 runs only after the app's own wait: a start
+  // that left no exit code another way is reported in its own words and
+  // ends nothing. The fake's holdStopped starts the holder before it gives
+  // that result, so a sweep that ran would have found its record.
+  describe('a hold --detach that gave no exit code but was not ended by the app\'s own wait', () => {
+    for (const [failure, words] of [
+      ['ENOENT', 'the helper could not be run (ENOENT)'],
+      ['ERR_CHILD_PROCESS_STDIO_MAXBUFFER', 'the app stopped the helper: it printed more than the app reads (ERR_CHILD_PROCESS_STDIO_MAXBUFFER)'],
+    ] as const) {
+      it(`${failure}: logs that, not the app's wait, and ends no holder`, async () => {
+        helper.holdStopped = { stderr: '', failure }
+        const m = await started(makeManager())
+        setSessionHelper(m)
+        const logs: string[] = []
+        ;(m as unknown as { deps: { log: (s: string) => void } }).deps.log = (s) => logs.push(s)
+        const app = failure === 'ENOENT' ? 'abcdef0123456789abcdef4a' : 'abcdef0123456789abcdef4b'
+        const p = spawnPlainPty({ plain: true, sessionId: app }, SHELL, [], opts())
+        await until(() => ptySpawn.mock.calls.length === 1, 'the usual start')
+        expect((p as HelperPty).throughHelper).toBe(false)
+        const said = logs.find((l) => l.includes('because the helper could not hold it'))
+        expect(said).toBe(`[session-helper] ${heldSessionId(app)}: starting it the usual way, because the helper could not hold it: ${words}`)
+        expect(said).not.toContain("the app's wait")
+        expect(helper.made).toHaveLength(1)
+        expect(helper.made[0].endsAsked).toBe(0)
+        expect(logs.some((l) => l.includes('timed-out start'))).toBe(false)
+      })
+    }
+  })
+
   it('a start the app\'s own wait ended, with the job note as everything the helper said, logs the wait and not the note', async () => {
-    helper.holdFails = { code: null, stderr: `${JOB_NOTE}\n` }
+    helper.holdFails = { code: null, stderr: `${JOB_NOTE}\n`, timedOut: true }
     const m = await started(makeManager())
     setSessionHelper(m)
     const logs: string[] = []

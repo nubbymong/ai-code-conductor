@@ -190,6 +190,11 @@ export interface ExecResult {
   code: number | null
   stdout: string
   stderr: string
+  /** The app's own wait (the exec's timeout) ended it, by Node's own marks
+   *  (execResultOf). Only then does a missing exit code mean that wait. */
+  timedOut?: boolean
+  /** No exit code and no timeout: why, as Node gave it (execResultOf). */
+  failure?: string
 }
 
 type SpawnArgs = string[] | string
@@ -851,11 +856,34 @@ function helperEnv(): NodeJS.ProcessEnv {
   return env
 }
 
-function execHelper(file: string, args: string[], timeoutMs: number): Promise<ExecResult> {
+/** The signal execFile ends a helper command with when its time is up. */
+const HELPER_KILL_SIGNAL = 'SIGTERM'
+
+/** What one helper command gave, from execFile's callback. Node's execFile
+ *  (child_process.js) marks its own timeout: it ends the command with
+ *  killSignal, and the error it gives then carries `killed` and that signal
+ *  (and no exit code). Nothing else marks it so here: a spawn error is the
+ *  spawn's own error (a string code: ENOENT, EACCES), and a stop for printing
+ *  past maxBuffer is ERR_CHILD_PROCESS_STDIO_MAXBUFFER, neither of them
+ *  `killed`; a command another program ended has its signal but is not
+ *  `killed`. HELPERPROBE round 4 (recheck item 3): before it, no exit code
+ *  was read as the app's wait whatever the cause. */
+export function execResultOf(err: unknown, stdout: unknown, stderr: unknown): ExecResult {
+  const out = { stdout: String(stdout ?? ''), stderr: String(stderr ?? '') }
+  if (!err) return { code: 0, ...out }
+  const e = err as { code?: unknown; killed?: unknown; signal?: unknown }
+  if (typeof e.code === 'number') return { code: e.code, ...out }
+  if (e.killed === true && e.signal === HELPER_KILL_SIGNAL) return { code: null, ...out, timedOut: true }
+  const failure = typeof e.code === 'string' ? e.code : typeof e.signal === 'string' ? e.signal : undefined
+  return { code: null, ...out, ...(failure ? { failure } : {}) }
+}
+
+/** One helper command, run with no shell and the helper's own variables
+ *  (helperEnv); its end as execResultOf reads it. */
+export function execHelper(file: string, args: string[], timeoutMs: number): Promise<ExecResult> {
   return new Promise((resolve) => {
-    execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024, env: helperEnv(), encoding: 'utf8' }, (err, stdout, stderr) => {
-      const raw = (err as { code?: unknown } | null)?.code
-      resolve({ code: err ? (typeof raw === 'number' ? raw : null) : 0, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') })
+    execFile(file, args, { timeout: timeoutMs, killSignal: HELPER_KILL_SIGNAL, windowsHide: true, maxBuffer: 4 * 1024 * 1024, env: helperEnv(), encoding: 'utf8' }, (err, stdout, stderr) => {
+      resolve(execResultOf(err, stdout, stderr))
     })
   })
 }
@@ -883,15 +911,23 @@ const JOB_NOTE = /^aicc-helper: note: this process's job does not let a process 
  *  it was ready (...)"). The note is never the reason, not even when it is all
  *  there is: the app's own wait (HOLD_TIMEOUT_MS, longer than the helper's 15
  *  seconds) ends `hold --detach` with the note as everything it said and no
- *  exit code, and the helper's failure line is then never written. With no exit
- *  code the reason is that wait; with one, that the helper exited with it.
- *  (No exit code is also what a helper that could not be started leaves; that
- *  reads the same.) */
-export function holdFailureReason(stderr: string, code: number | null): string {
+ *  exit code, and the helper's failure line is then never written. Then the
+ *  reason is: that wait, when it ended it (`timedOut`, Node's own mark:
+ *  execResultOf); the exit code, when there is one; else why there is none
+ *  (`failure`): a helper that could not be run (a spawn error), one the app
+ *  stopped for printing more than it reads, or one a signal ended. None of
+ *  those took the wait, and none is said to. */
+export function holdFailureReason(stderr: string, code: number | null, stop: Pick<ExecResult, 'timedOut' | 'failure'> = {}): string {
   const lines = stderr.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
   const said = lines.find((l) => !JOB_NOTE.test(l))
   if (said) return said
-  return code === null ? `the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds` : `the helper exited with ${code}`
+  if (stop.timedOut) return `the helper did not answer within the app's wait of ${HOLD_TIMEOUT_MS / 1000} seconds`
+  if (code !== null) return `the helper exited with ${code}`
+  const failure = stop.failure
+  if (!failure) return 'the helper ended with no exit code'
+  if (failure === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return `the app stopped the helper: it printed more than the app reads (${failure})`
+  if (/^SIG[A-Z0-9]+$/.test(failure)) return `the helper was ended by ${failure}`
+  return `the helper could not be run (${failure})`
 }
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -2267,22 +2303,23 @@ export class SessionHelperManager implements MachinesSource {
     if (abandoned()) throw new NothingStartedError('it was ended before its holder started')
     if (this.quitting) throw new Error('the app is quitting')
     const r = await this.deps.exec(exe, ['hold', '--store', this.store, '--session', sid, '--label', label, '--detach'], HOLD_TIMEOUT_MS)
-    // No exit code: the app's own wait (HOLD_TIMEOUT_MS) or a signal ended
-    // `hold --detach`, and the holder it started is not ended with it (only
-    // the helper's own deadline ends that one). The start falls back to the
-    // usual way below, so the holder that appeared for this session meanwhile
-    // is ended the way a left one is above, and nothing of this session runs
-    // on beside the terminal that follows. One whose record is not there yet
-    // is not seen by this: it ends by its away clock, or at the next start's
-    // clean-up above.
-    if (r.code === null) await this.endStoredHolder(sid, (why) => `the holder the timed-out start left running did not answer its end (${why}); its away clock ends it`)
+    // The app's own wait (HOLD_TIMEOUT_MS) ended `hold --detach` (Node's own
+    // mark, execResultOf), and the holder it started is not ended with it
+    // (only the helper's own deadline ends that one). The start falls back to
+    // the usual way below, so the holder that appeared for this session
+    // meanwhile is ended the way a left one is above, and nothing of this
+    // session runs on beside the terminal that follows. One whose record is
+    // not there yet is not seen by this: it ends by its away clock, or at the
+    // next start's clean-up above. No exit code for another reason (a spawn
+    // error, a stop for printing too much) took no wait and sweeps nothing.
+    if (r.timedOut) await this.endStoredHolder(sid, (why) => `the holder the timed-out start left running did not answer its end (${why}); its away clock ends it`)
     if (r.code === EXIT_ALREADY_RUNNING) {
       // A holder of this session runs already: the app connects to it (section 15).
       const running = this.readStoreRecords().find((x) => x.session === sid)
       if (running) return running
       throw new Error('a holder for this terminal runs already, and its record cannot be read')
     }
-    if (r.code !== 0) throw new Error(holdFailureReason(r.stderr, r.code))
+    if (r.code !== 0) throw new Error(holdFailureReason(r.stderr, r.code, r))
     if (/does not let a process leave/.test(r.stderr) && !this.insideJob) {
       // The holder runs, but inside the app's job: it ends with the app.
       this.insideJob = true

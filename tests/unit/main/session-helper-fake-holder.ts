@@ -861,10 +861,12 @@ export class FakeHelper {
   listFails = false
   /** `hold --detach` notes that the holder stays inside the app's job. */
   insideJob = false
-  /** Set: a `hold` that arrives fails with this exit code and standard error, and starts no holder (a start that did not come ready). No exit code (null): `hold --detach` gave none, as the app's own wait (HOLD_TIMEOUT_MS) leaves one it ended. */
-  holdFails: { code: number | null; stderr: string } | null = null
-  /** Set: a `hold` that arrives starts its holder, which writes its record, and then the app's own wait ends `hold --detach`: no exit code (execFile killed it), nothing on standard output, this standard error. The holder keeps running, as a holder does that its starter was killed after it started it. */
+  /** Set: a `hold` that arrives fails with this exit code and standard error, and starts no holder (a start that did not come ready). No exit code (null): `hold --detach` gave none; `timedOut` says the app's own wait (HOLD_TIMEOUT_MS) ended it, `failure` says why else (Node's error code, as execResultOf gives it). */
+  holdFails: { code: number | null; stderr: string; timedOut?: true; failure?: string } | null = null
+  /** Set: a `hold` that arrives starts its holder, which writes its record, and then the app's own wait ends `hold --detach`: no exit code (execFile killed it: `timedOut`), nothing on standard output, this standard error. The holder keeps running, as a holder does that its starter was killed after it started it. */
   holdTimesOut: { stderr: string } | null = null
+  /** Set: as holdTimesOut, but the exec ends with no exit code for another reason than the app's own wait (`failure`: a spawn error's ENOENT, ERR_CHILD_PROCESS_STDIO_MAXBUFFER). A stand-in: such a start leaves no holder in fact (a spawn error runs nothing; `hold --detach` prints one line), but the holder it starts here shows that nothing but the app's own wait sweeps one. */
+  holdStopped: { stderr: string; failure: string } | null = null
   /** Set: a `hold` that arrives waits for it before its holder starts (a slow start). */
   holdGate: Promise<void> | null = null
   /** Set: a `list` that arrives waits for it, then lists the holders as they are then (a slow listing). */
@@ -896,7 +898,10 @@ export class FakeHelper {
     if (cmd === 'hold') {
       const sid = opt('--session')
       if (this.holdGate) await this.holdGate
-      if (this.holdFails) return { code: this.holdFails.code, stdout: '', stderr: this.holdFails.stderr }
+      if (this.holdFails) {
+        const { code, stderr, timedOut, failure } = this.holdFails
+        return { code, stdout: '', stderr, ...(timedOut ? { timedOut } : {}), ...(failure ? { failure } : {}) }
+      }
       const existing = this.holders.get(sid)
       if (existing && !existing.ended && !existing.gone) return { code: 3, stdout: '', stderr: 'aicc-helper: a holder for this session is already running\n' }
       const h = new FakeHolder(sid, opt('--label'), opt('--store'))
@@ -912,7 +917,8 @@ export class FakeHelper {
       h.writeRecord()
       this.holders.set(sid, h)
       this.made.push(h)
-      if (this.holdTimesOut) return { code: null, stdout: '', stderr: this.holdTimesOut.stderr }
+      if (this.holdTimesOut) return { code: null, stdout: '', stderr: this.holdTimesOut.stderr, timedOut: true }
+      if (this.holdStopped) return { code: null, stdout: '', stderr: this.holdStopped.stderr, failure: this.holdStopped.failure }
       const note = this.insideJob ? "aicc-helper: note: this process's job does not let a process leave it, so the holder runs inside the job and ends when the job does\n" : ''
       return { code: 0, stdout: `${JSON.stringify(h.record())}\n`, stderr: note }
     }
