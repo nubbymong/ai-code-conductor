@@ -75,7 +75,7 @@ wait is longer.
 - The holder's path to its record (serve.rs:3280 to :3321) has one wait in it, the store's
   lock (store.rs:265, LOCK_WAIT 10 s, store.rs:45). A lock that timed out ends the holder
   with an error, which `hold --detach` reports as "exited before it was ready"
-  (main.rs:491 to :497 at base, :510 to :517 at the tip), not as this message; the store folder was new and only this holder
+  (main.rs:491 to :498 at base, :511 to :518 at the tip, each arm to its closing brace), not as this message; the store folder was new and only this holder
   used it. The rest (store prepare, record read, the pipe's bind with its user-only
   descriptor, 16 random bytes, the record's write with sync_all and rename) has no wait
   that could reach 15 s by itself.
@@ -242,7 +242,7 @@ One bullet per item, each with what changed.
   with a code ended its own holder and left no record.
 
 - Line numbers (item 4). The note's `eprintln` is at main.rs:464 at the tip (the module
-  doc comment gained lines; it stood at :460 at base). The round 1 references to
+  doc comment gained lines; it stood at :459 at base). The round 1 references to
   main.rs in "What the 15 s message covers" are base lines of a loop that round 2
   replaced, and are labelled so there: `try_wait` errors are now recorded (state 3 names its
   error), one more read follows the loop, and each of the four states prints its own
