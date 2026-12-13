@@ -7,9 +7,10 @@
  *
  * - a tab on this computer: what the session helper made of it at this start
  *   (session-helper/manager.ts handoverOutcomes): kept, or stopped (its
- *   holder ended while the app was closed); else a Terminal only tab starts a
- *   new terminal when opened, and an agent session's tab resumes its
- *   conversation then;
+ *   holder ended while the app was closed; 2.1.3-beta.38: or, with the
+ *   reason notKept, this start ended it by its own rule); else a Terminal
+ *   only tab starts a new terminal when opened, and an agent session's tab
+ *   resumes its conversation then;
  * - an SSH tab: a Terminal only one starts a new terminal when opened (a
  *   plain terminal is never kept); another goes back to the session its
  *   machine kept (reattach), or starts again when opened, with why it was
@@ -35,7 +36,7 @@ import { withResolvedRemoteOs, type MachineSystem } from '../shared/remote-os'
 import type { SSHOptions } from './ssh-options'
 import type { RouteReason } from './remote-helper/route'
 import type { RestoredTabStanding } from './remote-helper/index'
-import type { HandoverOutcome, HandoverReason, HandoverTab } from '../shared/update-handover'
+import type { HandoverOutcome, HandoverReason, HandoverTab, LocalHandover } from '../shared/update-handover'
 import type { DetachedRemoteLiveness } from '../shared/types'
 
 /** Each route reason as the notice's state (a closed set the renderer words). */
@@ -74,8 +75,8 @@ export function handoverReasonOf(s: Exclude<RestoredTabStanding, 'reattach'>): H
 
 /** What the answer reads, given by update-handlers.ts (and by tests). */
 export interface HandoverDeps {
-  /** What the session helper made of these local tabs' sessions (kept or stopped; left out: neither). */
-  local: (tabs: ReadonlyArray<{ id: string; terminal: boolean }>) => Promise<ReadonlyMap<string, 'kept' | 'stopped'>>
+  /** What the session helper made of these local tabs' sessions (kept, stopped or notKept; left out: none of them). */
+  local: (tabs: ReadonlyArray<{ id: string; terminal: boolean; atStart?: boolean }>) => Promise<ReadonlyMap<string, LocalHandover>>
   /** An SSH tab's saved config as its start is bound to it, or null when it
    *  is gone or not an SSH config (savedSshOf). */
   savedSsh: (configId: string | undefined) => SSHOptions | null
@@ -151,9 +152,11 @@ export async function handoverOutcomes(tabs: ReadonlyArray<HandoverTab>, deps: H
     standings.set(t.id, standing)
   }
   const [local, gone] = await Promise.all([
-    (async (): Promise<ReadonlyMap<string, 'kept' | 'stopped'>> => {
+    (async (): Promise<ReadonlyMap<string, LocalHandover>> => {
       try {
-        return await deps.local(tabs.filter((t) => t.where === 'local').map((t) => ({ id: t.id, terminal: t.terminal })))
+        // 2.1.3-beta.38 (fix round 1): with the window's question at its load
+        // named (`atStart`), which the session helper answers only after a crash.
+        return await deps.local(tabs.filter((t) => t.where === 'local').map((t) => ({ id: t.id, terminal: t.terminal, ...(t.atStart === true ? { atStart: true } : {}) })))
       } catch {
         return new Map() /* nothing kept here */
       }
@@ -170,7 +173,10 @@ export async function handoverOutcomes(tabs: ReadonlyArray<HandoverTab>, deps: H
   const out: HandoverOutcome[] = []
   for (const t of tabs) {
     if (t.where === 'local') {
-      out.push({ id: t.id, outcome: local.get(t.id) ?? (t.terminal ? 'terminal' : 'resume') })
+      // 2.1.3-beta.38 (fix round 2): one this start ended by its own rule is
+      // a stop with its own reason, so the notice says why truly.
+      const said = local.get(t.id)
+      out.push(said === 'notKept' ? { id: t.id, outcome: 'stopped', reason: 'notKept' } : { id: t.id, outcome: said ?? (t.terminal ? 'terminal' : 'resume') })
       continue
     }
     if (t.terminal) {

@@ -221,8 +221,97 @@ describe('ci.yml: the Paste e2e job only reads, runs Playwright once per test, a
 
   it('has a job timeout set per part, which no step raises', () => {
     const minutes = (part: string) => Number(evalValue(job['timeout-minutes'], dispatch({ paste_e2e: part })))
-    expect(minutes('probe')).toBe(60)
-    expect(minutes('readings')).toBe(50)
+    // 2.1.3-beta.38: 60 and 50, then the crash resume check's two tests
+    // (agent sessions through the helper off and on, 240 s each).
+    const spec = read('tests/e2e/crash-keepers.spec.ts')
+    expect(spec).toContain('test.setTimeout(240_000)')
+    expect(spec).toContain('for (const routeOn of [false, true])')
+    expect(minutes('probe')).toBe(68)
+    expect(minutes('readings')).toBe(58)
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
+  })
+})
+
+// 2.1.3-beta.38, crash recovery phase 3 ("Sessions outlive the app", PR 1):
+// the guard on macOS and Linux, where no take-over is built: two tabs
+// resumed, the app killed with SIGKILL, and the next start's Resume prompt
+// offers each tab. It runs for either part, after the paste runs whatever
+// they answered, under Xvfb on Linux, with retries off and its own report
+// read by the no-retry check, and its own output folder.
+describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
+  const CRASH_SPEC = 'tests/e2e/crash-keepers.spec.ts'
+  const RUN = 'Run the crash resume check'
+  const CHECK = 'Fail a crash resume run Playwright retried or reported flaky'
+
+  it('runs that one spec once on each system, under Xvfb on Linux, retries off, one worker, its own output folder, after the paste runs', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    const lines = cmd.split('\n').map((l) => l.trim())
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toBe('if [ "$RUNNER_OS" = "Linux" ]; then set -- xvfb-run -a --server-args="-screen 0 1920x1080x24"; else set --; fi')
+    expect(lines[1].startsWith(`"$@" npx playwright test ${CRASH_SPEC} `), lines[1]).toBe(true)
+    expect(lines[1].split(/\s+/)).toContain('--retries=0')
+    expect(lines[1].split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\||continue-on-error/)
+    expect(lines[1]).toMatch(/--reporter=\S*\bjson\b/)
+    expect(lines[1].endsWith(' --output "$CRASH_RESULTS"'), lines[1]).toBe(true)
+    expect(String(run.env?.CRASH_RESULTS).startsWith(`${String(step('Run the paste end-to-end check (macOS)').env?.PASTE_E2E_OUT)}/`)).toBe(true)
+    expect(String(run.if)).toBe('${{ !cancelled() }}')
+    for (const os of ['macOS', 'Linux'] as const) for (const part of ['probe', 'readings']) expect(on(run, os, part), `${os} ${part}`).toBe(true)
+    const lastPaste = names().indexOf('Fail a Linux run Playwright retried or reported flaky, wl-paste alone')
+    expect(names().indexOf('Fail a macOS run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+    expect(lastPaste).toBeLessThan(names().indexOf(RUN))
+    expect(read(CRASH_SPEC)).toContain("'SIGKILL'")
+  })
+
+  // Fix round 1: off Windows the next start is ended as closeIsolatedApp ends
+  // a start (a close raced against 5 s, then its process group), and then
+  // what the test's starts left running is swept as paste-unix.spec.ts sweeps
+  // it: the vision browser the app starts at boot on this run's port is
+  // detached and keeps the app's output open, so Playwright's worker teardown
+  // waited past its 30 s on Linux once the next start lived through its Resume
+  // (runs 49159210874 and 49160790931).
+  it('ends the next start off Windows as closeIsolatedApp ends a start, not by its main process alone', () => {
+    const spec = read(CRASH_SPEC)
+    const cleanUp = spec.slice(spec.indexOf('async function cleanUp('), spec.indexOf('async function firstRun('))
+    expect(cleanUp).toContain('if (IS_WIN) kill(pidOf(next?.app))\n  else await endStart(next?.app)')
+    const end = spec.slice(spec.indexOf('async function endStart('), spec.indexOf('async function cleanUp('))
+    expect(end).toMatch(/Promise\.race\(\[app\.close\(\)[^\n]*sleep\(5_000\)\]\)/)
+    const groupKill = /process\.kill\(-pid, 'SIGKILL'\)/
+    expect(end).toMatch(groupKill)
+    expect(end.indexOf('Promise.race')).toBeLessThan(end.search(groupKill))
+  })
+
+  it('sweeps what the starts left running off Windows, the vision browser on this run\'s port included, and records it', () => {
+    const spec = read(CRASH_SPEC)
+    const cleanUp = spec.slice(spec.indexOf('async function cleanUp('), spec.indexOf('async function firstRun('))
+    expect(cleanUp).toContain('if (!IS_WIN && dataDir) await sweepLeftovers(dataDir, tag ?? process.platform)')
+    expect(cleanUp.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(cleanUp.indexOf('await sweepLeftovers('))
+    expect(spec).toContain('const VISION_PORT = resolveCdpPort(false)')
+    expect(spec).toContain('args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)')
+    expect(spec).toContain('!runningBefore.has(processKey(p))')
+    expect(spec).toContain("record(`teardown-${tag}`, { leftovers: shown(left), refused, after: shown(leftovers(dataDir)) })")
+    const test = spec.slice(spec.indexOf("test.describe('A crash offers each tab resumed (macOS, Linux)'"))
+    expect(test.indexOf('noteRunningBefore()')).toBeLessThan(test.indexOf('await launchIsolatedApp('))
+    expect(test).toContain("await cleanUp(`${process.platform}-route-${routeOn ? 'on' : 'off'}`)")
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads it with the readings', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(names().indexOf(CHECK)).toBe(names().indexOf(RUN) + 1)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(String(check.if)).toContain('!cancelled()')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    const pasteReports = job.steps.filter((s) => String(s.name ?? '').startsWith('Run the paste end-to-end check')).map((s) => s.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(pasteReports).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    const out = String(step('Run the paste end-to-end check (macOS)').env?.PASTE_E2E_OUT)
+    for (const v of [run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME, run.env?.CRASH_E2E_OUT]) expect(String(v).startsWith(`${out}/`), String(v)).toBe(true)
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the reports'))
+  })
+
+  it('is named in the text of the dispatch input that starts it', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.paste_e2e.description)).toContain('crash resume check')
   })
 })

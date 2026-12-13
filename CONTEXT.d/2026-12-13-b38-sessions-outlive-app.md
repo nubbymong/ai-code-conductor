@@ -1,0 +1,334 @@
+## 2026-12-13 -- Sessions outlive the app (beta.38, crash recovery phase 3)
+
+Crash recovery phase 3, in three PRs. PR 1 (this branch) is the app keeping
+and taking back. PR 2 (the helper tells the user, through the tray) and PR 3
+(the local helper becomes the default) follow; neither is started here.
+This branch is PR 1 alone: items (f) to (j) of the brief are not on it.
+ADR-048 records the decision (046 and 047 are taken on the other beta.38
+branches).
+
+### PR 1: the app keeps and takes back
+
+What a user sees: on Windows, after a crash, or after the app is ended in Task
+Manager, each assistant tab the session helper holds on this computer comes
+back running at the next start, on its own account, with nothing asked. It is
+the same CLI with the same conversation, not a resumed one. The Resume prompt
+lists only the tabs whose session ended. Don't open ends no live session.
+
+- **The record.** Each held agent session the app can take back has one file,
+  `<helper root>/kept/<session>.json`, mode 0o600. It is the record format
+  beta.37's update already wrote and read, plus `tab`: the tab entry exactly
+  as the session save handed it over (noteSavedTabs). It is written once the
+  launch succeeds (the driver's `launched`), then only when a fact changes:
+  the conversation (first known, or new after /clear: the hook event that
+  follows is the look), the account (a Switch account is a new launch), or
+  the tab entry (a config change reaches it at the next session save). The
+  write is async and atomic (atomic-write.ts atomicWriteFileDurable: a temp
+  file, then a rename). The latest facts win, and two changes in one tick make
+  one write. Nothing is written on the output path. It is removed on a close,
+  on the session's end, on a quit, and when agents are switched off (it comes
+  back when they are switched on again). A quit waits for a write in flight,
+  so none is left half done once it settles. Only a session the app can take back
+  has one: Windows, agents through the helper, a provider with a take-over,
+  its tools served, not a run. The record stays after a take-over, so a second
+  crash keeps the session again. A record of beta.37's shape (no `tab`) still
+  reads.
+- **The clock.** A tab's agent hold on Windows passes `--away 1800`
+  (`AGENT_AWAY_SECS`, one named constant). Plain terminals, a run's hold, the
+  helper's own default (120 s) elsewhere, and remote holders keep their
+  clocks.
+- **The crash start.** With the running mark present (the last run did not
+  quit), every record whose holder still runs is kept for its tab and taken
+  over as after an update: the same holder, no launch, the account checked.
+  After a crash no 5-minute limit is armed (the limit stays for an update's
+  start). Two starts in a row keep the sessions both times. The ones still
+  ended, each with its reason logged and its tab offered resumed:
+  - its holder is gone (the store has no record of it, or it cannot be
+    reached: the restore notice reads it as stopped);
+  - its provider has no take-over;
+  - agent sessions do not go through the helper now (the route is off: the
+    restore notice reads it as stopped, with the reason "Not kept");
+  - it is not on Windows;
+  - its tab is not among the saved tabs. This is judged only when the saved
+    file reads. When the file is missing or does not read, the records decide,
+    and session:load answers their tab entries (each read with
+    migrateConfigToProviderShape, the conversation as its resume target);
+  - the session load answered tabs without it (tabsLoaded), since a crash keep
+    has no limit;
+  - a normal quit came before (no running mark): a record left behind is
+    ended;
+  - it has no record (not keepable when it ran, or its record was not
+    written): the sweep after the keeping logs one line for each such
+    session, naming it, not only a count, and the restore notice reads it
+    as stopped, with the reason "Not kept".
+- **The window.** At the startup load, the renderer asks main which saved
+  local agent tabs are kept (update:restoreOutcomes, an existing channel),
+  an Ask Conductor tab too (its session is held and kept as any agent
+  session's), each named `atStart`. Main answers `atStart` only after a run
+  that did not quit, never right after an update, so a set an update saved
+  with the Resume prompt unanswered (no Save sessions mark) is offered by the
+  prompt with its 5-minute limit, as in beta.37. The kept tabs are named to
+  main at once (tabsComingBack) and restored at the resume prompt's turn with
+  nothing asked, each on its own account (the update's Save sessions path:
+  afterUpdate). The Resume prompt lists only the rest; once it restores them,
+  the tabs keep the saved order (restoreSessions' `order`). Don't open closes
+  each declined local tab in main (pty:kill, as a closed tab), so a session
+  main kept for a tab the prompt offered anyway (its answer at the load did
+  not come) ends rather than waiting with no limit. The restore notice says
+  how each tab came back in its existing states (kept, stopped): after the
+  live restore, and after Resume when the load found a session ended before
+  this start (stopped), so that session is said on screen once its tab is
+  back. Its title after a crash drops "in update" ("1 session stopped").
+- **Changelog line for the cut** (no entry on this branch: the aggregate
+  already has the beta.38 entry; fold this into its changes): "On Windows,
+  after a crash, or when the app is ended in Task Manager, each assistant tab
+  the session helper holds on this computer comes back running at the next
+  start, on its own account, with nothing asked: the same session, not a
+  resumed one. A held session now waits 30 minutes for the app, not 2. A tab
+  whose session ended in the meantime is offered in Resume, and the restore
+  notice says it stopped once it is back."
+- **The guard.** After kill -9 on macOS and Linux, with agent sessions
+  through the helper off and on, each saved tab is offered in Resume and
+  comes back on its own account (Paste e2e, `Run the crash resume check`;
+  two tests, so the job's timeout rises by 4 minutes to 68 and 58).
+
+A pre-existing fix in its own commit: **Don't open saved nothing of the tabs
+open now.** It cleared the saved file whenever no detached remote was left,
+even with tabs open (one launched while the prompt was up, or, from this PR, a
+live tab restored before it). A crash from there brought nothing back.
+`persistAfterDontOpen` (session-persistence.ts) saves the tabs open now, and
+clears as before only when none is open. Red test:
+session-persistence-crash-restore.test.ts, "Don't open saves the tabs open
+now".
+
+**Cost.** Measured in session-helper-launch-record.test.ts ("the cost of a
+10-tab start"): a 10-tab start writes 10 records at the launches, 10 more when
+the first session save hands the tab entries over, and 10 more when each
+conversation is first known: 30 writes of about 0.5 to 2 KB each, then none.
+A start whose save lands before the launches, or whose conversations are known
+at the launch (a resume), writes fewer (down to 10 or 20). 1000 output chunks,
+100 status lines and 100 hook events that change no fact write nothing. A
+crash take-over rewrites a record only if a fact changed.
+
+**Simpler design, and what was dropped.**
+- The records are the kept-store files beta.37 already reads (keptRecordOf,
+  readKeptStore). Dropped: a second record schema and folder.
+- No new IPC channel: session:load and update:restoreOutcomes carry the
+  answers. Dropped: a crash-outcomes channel.
+- The renderer keeps the prompt's offer as the whole saved set and holds only
+  the live ids. Dropped: a separate live-offer state, which would have
+  touched the close, the update mark and the gate conditions.
+- One notice title for a crash, cut from the update's ("1 session stopped",
+  no "in update"). Dropped: a crash notice of its own.
+
+**Remote and other systems.** Remote holders' argv, clock and kept list are
+unchanged. On macOS and Linux no take-over is built, so the 30-minute clock is
+not applied there and a crash offers each tab resumed, as before. This is the
+named gap for "remote has the same abilities as local": the crash take-over
+is Windows-local only in this PR.
+
+**Tests.** New: session-helper-launch-record (19), session-helper-crash-keep
+(19), session-persistence-crash-restore (15), the e2e crash-keepers.spec.ts
+(3 Windows tests and 2 macOS and Linux tests). Changed:
+session-helper-manager (6 new cases: `--away 1800` before `--detach`, none for
+a plain terminal or a run, none on macOS or on Linux, and the guard that no
+remote module reaches the local agent clock or records), session-helper-take-over, session-helper-update-keep,
+session-helper-app-wiring (3 new cases for the load from records), the
+other provider's hook hand-over test, update-handover-helper, app-lifecycle-wiring,
+config-accounts-doors, beta35-release-copy, snap-e2e-job, paste-e2e-job,
+the shared and main update-handover tests (`atStart`), update-handover-notice
+(its pin of the restore's return).
+Mutants, each red on a named test: the record written on every chunk (the
+output case); the write after /clear dropped (the /clear case); 120 s kept
+(the away case); sessions ended on a crash mark (every crash-keep case);
+the 5-minute limit armed after a crash (the limit case); the records over a
+saved file that reads (the app-wiring load case, and the crash-keep
+saved-file case); a live tab restored through the prompt (the crash-restore
+plan cases, and the app-lifecycle gate case).
+
+**Fix round 1** (the independent review's findings, all fixed): an Ask
+Conductor tab asked at the load; Don't open closing the declined tabs in
+main; `atStart`, so only a crash start restores at once; the stopped state
+said on screen after Resume; the sweep's line for each record-less session;
+the ADR renumbered and the changelog entry moved here; the remote and
+off-Windows guards; the e2e on both route states with each tab's account;
+the saved order kept; a write an update overtook asked again; the take-over's
+log line by its mark. Its first two CI runs failed on Linux after both crash
+resume tests passed: Playwright's worker teardown ran past 30 s. The next
+start now lives through its Resume long enough to start the vision browser
+the app starts at boot, detached on this run's port, which keeps the app's
+output open past the app (paste-unix.spec.ts met the same). Off Windows the
+cleanup now closes the next start as closeIsolatedApp closes one, then sweeps
+the run's leftovers as paste-unix.spec.ts does, and records them. The
+10-tab cost case now waits for its ten writes rather than a flat 30 ms (one
+was still in flight under a loaded local run).
+
+**Fix round 2** (the recheck's findings). A held session that a start after
+a crash ends by its own rule is now said on screen, not only in the log: the
+route switched off since the crash, the record-less sweep, or any other
+reason keptAtStart logs but the holder's end. Main answers its tab
+`notKept` (session-helper/manager.ts), which goes over
+update:restoreOutcomes as `stopped` with `reason: 'notKept'`; the load
+counts it stopped, and once Resume brings its tab back the restore notice
+lists it with the reason "Not kept" (the existing SSH reason word). A stop
+whose holder ended keeps "Helper ended while app closed"; with both, the
+reason line says each once ("Not kept · Helper ended while app closed").
+Red first: 5 cases across session-helper-crash-keep (the route-off and the
+record-less cases), the main and shared update-handover tests, and
+update-handover-notice. This holds for a start after a crash only: right
+after an update's mark the update notice keeps its beta.34 meaning and says
+nothing of such a session (a holder that ended still reads stopped); fix
+round 3 gates it (afterUpdateMark), with 3 update-path cases in
+session-helper-crash-keep.
+
+**Open points.**
+- Default taken, for the owner to confirm: after a crash the restore notice's
+  title for a stopped session is "1 session stopped" (the update's title with
+  "in update" cut); its reason line ("Helper ended while app closed") and
+  rows are the update's, and a session the start ended by its own rule
+  reads "Not kept" (fix round 2). Mockup of the notice:
+  `.ccc-canvas/b38-crash-restore-notice.html`.
+- A stopped session whose tab is declined with Don't open is not said on
+  screen: the user chose not to reopen it, and the notice reads open tabs.
+- For PR 3: off Windows the crash resume check's "route on" case runs with
+  no helper binary (Paste e2e has no helper build step), so it tests the
+  direct-launch fallback, not a held session; a held session after kill -9
+  there is covered by unit tests only. When Paste e2e gains its helper build
+  step (`cargo build --locked --release --bin aicc-helper`), the route-on
+  case asserts that the session was held before the kill (a helper store
+  record exists), then that the tab is offered and comes back on its own
+  account.
+- A follow-up the merge into the aggregate does, in one commit:
+  `src/main/sessions/launch-bindings.ts` (line 516 here) words the take-over's
+  log line "took over the session the last update kept running" for every
+  take-over, so a crash take-over still says it. It is left alone here (another
+  beta.38 lane edits that file); the follow-up words that line by the kept
+  entry's `afterCrash` flag, as the manager's own take-over line already does
+  (session-helper/manager.ts, "the last run held when it did not quit").
+- **A Snap e2e start whose first Escape press is not answered: cause
+  UNPROVEN.** Recorded so a repeat is read against it; no test was changed
+  for it (no retry, no longer limit, no skip). CI run 49162577795 on
+  940d3fe93, Snap e2e (windows-2025), artifact 16697396725
+  (launch-stall-ccc-e2e-E0uovz.json): crash keepers test 1
+  (crash-keepers.spec.ts:355, firstRun at :326) stopped in launchIsolatedApp
+  at step `escape unanswered`, "Escape 1 of 3: no answer in 10000 ms". Main
+  answered in 13 ms (1 window: visible, not minimized, not focused), the
+  renderer in 12 ms (page visible); 8 processes (the launcher, Electron's
+  main and its children), electron.exe responding; main's log went on past the press (the press
+  began about 21:03:07.66, the log's last line is at 21:03:12.782). Tests 2
+  and 3 passed in the same run. The same step with the same readings was
+  seen once before on this branch, with no session helper in the install:
+  run 49146752215 on ebc3d7242, Snap e2e (windows-2025), artifact
+  16690606593, hang-record.spec.ts:332 test 5 ("Escape 1 of 3"; main 13 ms,
+  1 window visible, not focused; renderer 12 ms, page visible; the app's log
+  says the session helper is not in this install). Before this lane: runs
+  49049037190 and 48985535213 (Remote helper e2e, windows-x64;
+  CONTEXT.d/2026-12-13-b37-start-stall-evidence.md), without these readings.
+  What is known. The press is Playwright's keyboard.press, sent over the
+  DevTools protocol to the page, not through Windows' input queue, and
+  answered once the page acknowledges the key. "Not focused" names no
+  candidate: every e2e start's window is shown inactive and off every
+  display (E2E_HEADLESS=1 in isolated-env.ts; src/main/index.ts moves it to
+  -10000,-10000, then showInactive), so no start's window is focused, and
+  every other start's presses answer in that state. The helper's tray
+  started 59 ms before the press (tray: started 7336 at 21:03:07.600), and
+  crash keepers is the only Snap e2e spec with the helper beside the app;
+  but the hang-record sighting had no helper and no tray, and tests 2 and 3
+  each started a fresh tray and their presses answered, so the tray is not
+  needed for the stall and is not shown to add to it. A press that answers
+  records no time, so no baseline says how close a healthy start's tray
+  came to its press.
+- **Linux: a resume list that outlives a killed app** (not this lane's code,
+  and no product change here: the fix is not one small change, and its
+  mechanism is inferred, not measured). Paste e2e (ubuntu), run 49162577795,
+  artifact paste-e2e-ubuntu-latest (16695504636), crash-keepers-readings.json:
+  in both route states one `node <data>/resources/scripts/resume-picker.js
+  --settings <data>/home/.claude/settings-crash-keepers-a.json --mcp-config
+  ...` outlived the app (teardown-linux-route-off pid 6400,
+  teardown-linux-route-on pid 7154), and the sweep took it. Tab A's alone,
+  though the first run starts both tabs' resume lists (a restored local tab
+  with no exact conversation opens one); none on macOS (the same run's
+  paste-e2e-macos-latest). Its pid is below the vision browser's in both
+  (6400 < 6409, 7154 < 7164): it started before the browser the first run
+  starts at boot, which the next start reuses.
+  The cause as far as proven. The picker waits in spawnSync on the CLI
+  (scripts/resume-picker.js launchClaude), so it lives as long as the CLI,
+  and both end when their terminal hangs up, which happens when the last
+  copy of its PTY master closes. On Linux, node-pty 1.2.0-beta.15 (forkpty)
+  marks descriptors close-on-exec only in its own child; the master in main
+  gets O_NONBLOCK alone (pty.cc pty_nonblock), and libuv's Linux spawn
+  closes no inherited descriptor. So the vision browser (vision-manager.ts:
+  spawn, detached, stdio ignore) inherits the master of each PTY open when
+  it starts, and keeps it open after the app is killed. Tab A, on screen,
+  starts at Resume, before the browser; tab B when it is clicked, after
+  (inferred from the pid order and which list is left; the browser's open
+  descriptors were not read). On macOS libuv spawns with
+  POSIX_SPAWN_CLOEXEC_DEFAULT, so nothing is inherited. The same holds for a
+  real CLI: after a crash on Linux, a session started before the vision
+  browser runs on, unseen, until that browser ends. Fix directions (it is fixed in
+  its own beta.38 lane): start the vision browser through a launcher that closes
+  descriptors above 2, or set FD_CLOEXEC on node-pty's master in the parent
+  (a dependency patch). The e2e sweep still takes the picker, by its
+  data-folder command line, and the vision browser by its port; the CLI
+  stand-in under it (`sleep 3600`) names no data folder and is not in the
+  sweep's list.
+
+### PR 2: the helper tells the user (follows)
+
+Not started. Owner questions still open, for PR 2: the stall notice ("not
+responding"); and whether the notice stays silent through an update's restart
+unless the app is still gone 2 minutes later.
+
+### PR 3: the local helper becomes the default (follows)
+
+Not started.
+
+### ADR-009 note
+
+Betas skip the adversarial pass (owner rule); one round is due before stable.
+Security-sensitive paths this PR touches:
+- PTY argv: `--away 1800` is added to the helper's `hold` argv for a tab's
+  agent session on Windows. It is a constant (AGENT_AWAY_SECS), never taken
+  from input.
+- Records trusted at start when the saved file is missing or does not read:
+  shape-checked (keptRecordOf: the session id, the tab id, the provider, the
+  conversation and the account each checked), size-capped (256 KiB a record
+  file, checked before the read; 64 KiB of JSON a tab entry, and the entry's
+  id must be its record's tab). A record that does not read is removed with a
+  log line. Each tab entry is then read by migrateConfigToProviderShape, as a
+  saved file's are. A record holds an opaque account id, never an e-mail or a
+  token; no credential file is read or written.
+- No new IPC channel. Two existing channels answer more, and one request
+  carries one more field:
+  - `session:load` can now answer from the helper folder's records, when the
+    saved tabs file is missing or does not read after a run that did not quit
+    (app-wiring.ts loadOrHelperRecords). A saved file that reads always wins.
+  - `update:restoreOutcomes` is now also asked at every start by the
+    renderer's startup load (restorePlanAtStart), before any page, for the
+    local tabs alone (no machine reached), and main answers it after a crash
+    start, not only after an update. Its request gains one optional field,
+    `atStart`, read only as `true` (shared/update-handover.ts
+    handoverTabsFrom); main answers such a tab only after a crash. The
+    answer gains one optional field (fix round 2): a stopped tab's
+    `reason`, read only as `notKept` (handoverOutcomesFrom); any other
+    value is dropped and the tab reads stopped.
+  - Don't open sends `pty:kill` (the renderer's own close of a tab, an
+    existing channel) for each declined local tab not open now.
+- Launch-shaping fields taken from a record: when the saved file is missing
+  or does not read, each record's `tab` entry becomes a restored tab, and its
+  fields shape that tab's launch exactly as a saved file's entry does: the
+  working directory, `claudeOptions.extraArgs` and `permissionMode`, the
+  model, the account (`profileId`, `providerAccountId`), the other provider's options, and
+  the resume target (the record's conversation and folder). Before
+  migrateConfigToProviderShape the entry is checked only for its id (it must
+  be its record's tab) and its size (64 KiB). The record sits in the same
+  user's data folder as the saved file (mode 0o600), so it carries the saved
+  file's trust, not more; the pre-stable round should judge whether the
+  launch fields need the saved file's own checks repeated here.
+- ci.yml: three steps in the dispatched Snap e2e job (the built session
+  helper copied beside out/main, where the unpackaged app reads it; the
+  crash keepers check; its no-retry check), two in the dispatched Paste e2e job (the crash
+  resume check and its no-retry check), the fake CLI built with the helper
+  there, and the two jobs' timeouts (Paste e2e's raised by 4 minutes in fix
+  round 1 for the second crash resume test). Read-only, no secret, no new
+  action.

@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 import { handoverOutcomesFrom, type HandoverOutcome, type HandoverReason, type HandoverTab } from '../../shared/update-handover'
 import { REMOTE_ROUTE_STATES } from '../../shared/remote-machines'
-import type { Session } from '../stores/sessionStore'
-import { onSpawned } from '../ptyTracker'
+import { useSessionStore, type Session } from '../stores/sessionStore'
+import { hasSpawned, onSpawned } from '../ptyTracker'
 
 /**
  * 2.1.3-beta.34 (lane UH; planning #532, the approved update hand-over
@@ -26,6 +26,8 @@ import { onSpawned } from '../ptyTracker'
 export const HANDOVER_WORDS = Object.freeze({
   back: (n: number) => (n === 1 ? '1 tab back' : `${n} tabs back`),
   stopped: (n: number) => (n === 1 ? '1 session stopped in update' : `${n} sessions stopped in update`),
+  /** 2.1.3-beta.38 (fix round 1): the same after a crash, where no update was. */
+  stoppedAfterCrash: (n: number) => (n === 1 ? '1 session stopped' : `${n} sessions stopped`),
   helperEnded: 'Helper ended while app closed',
   resumes: 'Restarts with conversation',
   kept: (n: number) => `${n} kept running`,
@@ -89,7 +91,9 @@ export interface HandoverNoticeModel {
   /** `warning` while a session stopped during the update (frame c). */
   tone: 'info' | 'warning'
   title: string
-  /** Frame (c): the stopped sessions' one reason line. */
+  /** Frame (c): the stopped sessions' one reason line. 2.1.3-beta.38 (fix
+   *  round 2): each stop's reason once, in the order first met: its helper
+   *  ended (helperEnded), or this start ended it by its own rule (Not kept). */
   reason?: string
   stopped: HandoverRow[]
   kept: number
@@ -112,11 +116,13 @@ function nameOf(s: Pick<Session, 'customName' | 'label'>): string {
  * starts at once, and each one opened since, useHandoverNoticeStore.noteStarted)
  * is back and starts on no open; a session of it that stopped in the update is
  * still said. Null when there is nothing to say: every tab came back running,
- * or has been opened.
+ * or has been opened. `afterCrash` (2.1.3-beta.38): the restore after a run
+ * that did not quit, whose stopped sessions' title names no update.
  */
-export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, sessions: ReadonlyArray<HandoverSession>, started: ReadonlySet<string> = new Set()): HandoverNoticeModel | null {
+export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, sessions: ReadonlyArray<HandoverSession>, started: ReadonlySet<string> = new Set(), afterCrash = false): HandoverNoticeModel | null {
   const open = new Map(sessions.map((s) => [s.id, s]))
   const stopped: HandoverRow[] = []
+  const reasons = new Set<string>()
   const ssh: HandoverRow[] = []
   const rest: string[] = []
   let kept = 0
@@ -134,6 +140,7 @@ export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, session
       kept++
     } else if (o.outcome === 'stopped') {
       stopped.push({ id: s.id, name: nameOf(s), state: HANDOVER_WORDS.resumes })
+      reasons.add(o.reason === 'notKept' ? HANDOVER_REASON_WORDS.notKept : HANDOVER_WORDS.helperEnded)
       if (!now) rest.push(s.id)
     } else if (now) {
       // Started already: back, and nothing waits for it.
@@ -152,8 +159,8 @@ export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, session
   const warn = stopped.length > 0
   return {
     tone: warn ? 'warning' : 'info',
-    title: warn ? HANDOVER_WORDS.stopped(stopped.length) : HANDOVER_WORDS.back(total),
-    ...(warn ? { reason: HANDOVER_WORDS.helperEnded } : {}),
+    title: warn ? (afterCrash ? HANDOVER_WORDS.stoppedAfterCrash(stopped.length) : HANDOVER_WORDS.stopped(stopped.length)) : HANDOVER_WORDS.back(total),
+    ...(warn ? { reason: [...reasons].join(' · ') } : {}),
     stopped,
     kept,
     ssh,
@@ -168,6 +175,8 @@ export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, session
 export interface HandoverReport {
   outcomes: HandoverOutcome[]
   started: ReadonlySet<string>
+  /** 2.1.3-beta.38: the restore after a crash (handoverNotice's `afterCrash`). */
+  afterCrash?: true
 }
 
 interface HandoverNoticeState {
@@ -203,9 +212,10 @@ onSpawned((id) => useHandoverNoticeStore.getState().noteStarted(id))
  * and put its answer up for the notice, with the tabs started by the time it
  * came (`started`, ptyTracker's hasSpawned). The notice draws only when
  * there is something to say. Never throws: an answer that does not come or
- * does not read shows nothing.
+ * does not read shows nothing. `afterCrash` (2.1.3-beta.38): the restore
+ * after a run that did not quit (reportCrashRestore, below).
  */
-export async function reportUpdateHandover(sessions: ReadonlyArray<HandoverSession>, started: (id: string) => boolean): Promise<void> {
+export async function reportUpdateHandover(sessions: ReadonlyArray<HandoverSession>, started: (id: string) => boolean, opts: { afterCrash?: boolean } = {}): Promise<void> {
   const tabs = handoverTabsOf(sessions)
   const ask = window.electronAPI?.update?.restoreOutcomes
   if (tabs.length === 0 || typeof ask !== 'function') return
@@ -213,7 +223,24 @@ export async function reportUpdateHandover(sessions: ReadonlyArray<HandoverSessi
     const answer = await ask(tabs)
     const outcomes = handoverOutcomesFrom(answer, new Set(tabs.map((t) => t.id)))
     if (outcomes.length === 0) return
-    useHandoverNoticeStore.getState().show({ outcomes, started: new Set(tabs.map((t) => t.id).filter((id) => started(id))) })
+    useHandoverNoticeStore.getState().show({ outcomes, started: new Set(tabs.map((t) => t.id).filter((id) => started(id))), ...(opts.afterCrash === true ? { afterCrash: true as const } : {}) })
+  } catch {
+    /* nothing said */
+  }
+}
+
+/**
+ * 2.1.3-beta.38 (fix round 1): after a crash, once a restore has landed, main
+ * is asked what came of each tab now open, and the restore notice says it: a
+ * session the last run held that ended before this start reads stopped,
+ * under the crash's title (no update was there). Asked after the live
+ * restore (RestoreAfterUpdate's `onRestored`), and after Resume when the
+ * startup load named a tab stopped (App's resumeSaved). Never throws: an
+ * answer that does not come shows nothing.
+ */
+export async function reportCrashRestore(): Promise<void> {
+  try {
+    await reportUpdateHandover(useSessionStore.getState().sessions, hasSpawned, { afterCrash: true })
   } catch {
     /* nothing said */
   }

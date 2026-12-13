@@ -11,6 +11,7 @@ import { isConfigLaunchBlocked } from './hooks/useLaunchConfig'
 import { isProviderId } from '../shared/providers/ids'
 import { compareVersions, releaseLine } from '../shared/version-order'
 import { tryGetRendererProvider } from './providers/core'
+import { handoverOutcomesFrom, type HandoverTab } from '../shared/update-handover'
 // Type-only: livenessStore imports persistSessionState from THIS module, so a
 // value import of either store here closes a renderer import cycle (benign
 // while nothing reads across it at module scope; a boot-time TDZ crash the day
@@ -465,6 +466,111 @@ export function tellMainTabsComingBack(offer: SessionState): void {
   }
 }
 
+/**
+ * 2.1.3-beta.38 (crash recovery phase 3, "Sessions outlive the app"): how this
+ * start brings the saved set back. `offer` and `atOnce` are
+ * restoreOfferAtStart's. After a run that did not quit, main keeps each local
+ * agent session whose holder still runs for its tab, as after an update, and
+ * answers it `kept` (update:restoreOutcomes, asked for the local tabs alone, so
+ * no machine is reached): those tabs are `live`, restored at the resume
+ * prompt's turn with nothing asked, each on its own account (App's
+ * resumeLive, restoreSavedSessions' `afterUpdate`), and main is told now that
+ * they come back (tellMainTabsComingBack), before any page of the boot chain.
+ * The resume prompt then offers the rest (splitRestoreOffer). `live` is null
+ * when none is: a start after a normal quit has none kept (main answers
+ * nothing), so the prompt offers the whole set as before. After an update the
+ * user chose Save sessions for (`atOnce`) the whole set is restored at once as
+ * before, and nothing is asked here. Never throws: an answer that does not
+ * come or does not read keeps nothing live.
+ *
+ * Fix round 1: each local agent tab is asked, an Ask Conductor tab too (its
+ * session is held and kept as any agent session's), each named `atStart`, so
+ * main answers it kept only after a crash, never right after an update (whose
+ * set saved without the Save sessions mark is offered by the prompt, with
+ * its 5-minute limit, as before). `stopped`: the tabs main answers stopped
+ * (a session the last run held that ended before this start); they stay in
+ * the prompt's offer, and once Resume brings them back the restore notice
+ * says so (lib/update-handover.ts reportCrashRestore). Null when none is.
+ */
+export async function restorePlanAtStart(saved: SessionState, currentVersion: string): Promise<{ offer: SessionState; atOnce: boolean; live: ReadonlySet<string> | null; stopped: ReadonlySet<string> | null }> {
+  const { offer, atOnce } = restoreOfferAtStart(saved, currentVersion)
+  if (atOnce) {
+    tellMainTabsComingBack(offer)
+    return { offer, atOnce, live: null, stopped: null }
+  }
+  const said = await liveTabsAtStart(offer)
+  const live = offer.sessions.filter((s) => said.kept.has(s.id))
+  const stopped = said.stopped.size > 0 ? said.stopped : null
+  if (live.length === 0) return { offer, atOnce, live: null, stopped }
+  tellMainTabsComingBack({ ...offer, sessions: live })
+  return { offer, atOnce, live: new Set(live.map((s) => s.id)), stopped }
+}
+
+/** 2.1.3-beta.38: the offer as the live tabs restored at once (`live`) and
+ *  the rest the resume prompt offers (`rest`; null: none left). */
+export interface RestoreParts {
+  live: SessionState
+  rest: SessionState | null
+}
+export function splitRestoreOffer(offer: SessionState, live: ReadonlySet<string>): RestoreParts {
+  const rest = offer.sessions.filter((s) => !live.has(s.id))
+  return { live: { ...offer, sessions: offer.sessions.filter((s) => live.has(s.id)) }, rest: rest.length > 0 ? { ...offer, sessions: rest } : null }
+}
+
+/** The saved local agent tabs main answers `kept`, and those it answers
+ *  `stopped` (restorePlanAtStart). Only an agent session is kept after a
+ *  crash, an Ask Conductor tab's too, so a Terminal only tab and an SSH tab
+ *  are not asked (no machine is reached at the load). Each is named
+ *  `atStart`: main answers it only after a crash, never right after an
+ *  update. Nothing on any failure. */
+async function liveTabsAtStart(offer: SessionState): Promise<{ kept: Set<string>; stopped: Set<string> }> {
+  const none = { kept: new Set<string>(), stopped: new Set<string>() }
+  const tabs: HandoverTab[] = offer.sessions
+    .filter((s) => s.sessionType !== 'ssh' && s.shellOnly !== true)
+    .map((s) => ({ id: s.id, where: 'local', terminal: false, atStart: true, ...(s.provider ? { provider: s.provider } : {}) }))
+  const ask = window.electronAPI?.update?.restoreOutcomes
+  if (tabs.length === 0 || typeof ask !== 'function') return none
+  try {
+    const outcomes = handoverOutcomesFrom(await ask(tabs), new Set(tabs.map((t) => t.id)))
+    return {
+      kept: new Set(outcomes.filter((o) => o.outcome === 'kept').map((o) => o.id)),
+      stopped: new Set(outcomes.filter((o) => o.outcome === 'stopped').map((o) => o.id)),
+    }
+  } catch {
+    return none
+  }
+}
+
+/**
+ * 2.1.3-beta.38 (fix round 1): the resume prompt's Don't open, for the
+ * offer it declined. Each local tab of it that is not open now is closed in
+ * main, as a closed tab is (closeTabsNotRestored: pty:kill), so a session
+ * main kept for it after a crash ends now rather than waiting with no limit
+ * for a tab that never comes (its answer at the load did not come, so the
+ * prompt offered it). A start that kept none closes nothing that runs. An
+ * SSH tab is left alone: main keeps none of them, and its machine's
+ * left-running entry is the registry's. Never throws.
+ */
+export function closeDeclinedTabs(declined: SessionState | null | undefined): void {
+  const sessions = declined?.sessions
+  if (!Array.isArray(sessions)) return
+  closeTabsNotRestored(sessions.filter((s) => s?.sessionType !== 'ssh'))
+}
+
+/**
+ * The resume prompt's Don't open: the set it offered is dropped. 2.1.3-beta.38
+ * (a fix of its own): a tab open now (one restored live at once, or one
+ * launched while the prompt was up) is saved, not cleared with the rest, so a
+ * crash from here still brings it back; with none open, as before
+ * (persistDetachedOnlyOrClear). The caller clears the offer first
+ * (setUnansweredRestore(null)), so the save keeps none of it.
+ */
+export async function persistAfterDontOpen(): Promise<'saved' | 'cleared'> {
+  if (!useSessionStore.getState().sessions.some((s) => !s.transient)) return persistDetachedOnlyOrClear()
+  await window.electronAPI?.session?.save(buildSessionState())
+  return 'saved'
+}
+
 /** aicc_planning#515 (fix round 4): an after-update restore that did not
  *  land. Main heard at the startup load that these tabs come back
  *  (tellMainTabsComingBack), which took the time limit off the sessions the
@@ -568,6 +674,11 @@ export interface RestoreSavedSessionsDeps {
    *  if this restore does not land, a tab it did not bring back is closed in
    *  main. */
   afterUpdate?: boolean
+  /** 2.1.3-beta.38 (fix round 1): the saved order of the whole offer, for a
+   *  restore in two steps (the live tabs after a crash, then the rest): the
+   *  store keeps the tabs it names in that order (sessionStore
+   *  restoreSessions). */
+  order?: ReadonlyArray<string>
 }
 
 // Restore saved sessions on startup. Lifted out of App.tsx (2.1.1) as a pure
@@ -682,7 +793,7 @@ export async function restoreSavedSessions(
       markRestoredSessionsPredetermined(restoredIds)
     }
 
-    useSessionStore.getState().restoreSessions(restoredSessions, savedState.activeSessionId)
+    useSessionStore.getState().restoreSessions(restoredSessions, savedState.activeSessionId, deps.order)
     // aicc_planning#423: main is told which tabs came back (restoredTabsSignal
     // says what of each), now that the store holds them: a session an update
     // kept for one is served from a few seconds on, and what it says reaches

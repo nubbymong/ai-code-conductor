@@ -329,7 +329,7 @@ interface SessionState {
   getSession: (id: string) => Session | undefined
   hasWorkingSessions: () => boolean  // Check if any session is actively working
   setRestoring: (restoring: boolean) => void
-  restoreSessions: (sessions: Session[], activeId: string | null) => void
+  restoreSessions: (sessions: Session[], activeId: string | null, order?: ReadonlyArray<string>) => void
   /** Enter/leave inline-rename mode for a session (id) or clear it (null). */
   beginRename: (id: string | null) => void
   /** Commit a new custom name. Blank/whitespace clears it (reverts to `label`).
@@ -470,10 +470,18 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   // the restore lands. They stay, after the restored ones, and a restored tab
   // whose id is already open is not added again: the live one stays as it is.
   // The restored active tab is focused, else the one focused already.
-  restoreSessions: (sessions, activeId) =>
+  // 2.1.3-beta.38 (fix round 1): `order`, the saved order of a restore in two
+  // steps (the live tabs after a crash, then the rest): the tabs it names go
+  // first in that order, then every other tab as it stood.
+  restoreSessions: (sessions, activeId, order) =>
     set((state) => {
       const open = new Set(state.sessions.map((s) => s.id))
-      const merged = [...sessions.filter((s) => !open.has(s.id)), ...state.sessions]
+      let merged = [...sessions.filter((s) => !open.has(s.id)), ...state.sessions]
+      if (order) {
+        const at = new Map(order.map((id, i) => [id, i] as const))
+        const named = merged.filter((s) => at.has(s.id)).sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0))
+        merged = [...named, ...merged.filter((s) => !at.has(s.id))]
+      }
       const has = (id: string | null | undefined): id is string => !!id && merged.some((s) => s.id === id)
       return {
         sessions: merged,

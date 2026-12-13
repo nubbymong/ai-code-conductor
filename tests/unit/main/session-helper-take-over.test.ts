@@ -169,6 +169,12 @@ async function startedWith(m: SessionHelperManager, o = ON_AGENTS): Promise<Sess
 function exit(m: SessionHelperManager): void {
   managers.splice(managers.indexOf(m), 1)
   gone.add(m)
+  // 2.1.3-beta.38: a process that is gone removes nothing. Its terminals live
+  // on in this test and see their connections drop; they must not touch the
+  // records a crash leaves (the launch records the next start keeps).
+  const dead = m as unknown as Record<string, unknown>
+  dead.removeKeptRecord = () => {}
+  dead.writeLaunchRecord = () => {}
   setSessionHelper(null)
   for (const h of helper.holders.values()) h.dropAll()
 }
@@ -243,6 +249,11 @@ async function updated(): Promise<{ hc: FakeHolder; ho: FakeHolder; stream: numb
   const stream = hc.openToolStream({ away: true })!
   ho.openToolStream({ away: true })
   await until(() => served.length === 1 && servedOther.length === 1, 'run 1 to serve both tool streams')
+  // 2.1.3-beta.38: the record the Claude Code session's launch wrote is in
+  // place before the update, as it is long before a real one: a write still
+  // in flight at the release is dropped, and its staging file would sit
+  // beside the update's record until that write removed it.
+  await until(() => keptOnDisk().join() === `${claudeSid}.json`, 'its launch record to be in place')
   m1.noteSavedTabs([{ id: CLAUDE_TAB, label: 'Claude' }, { id: OTHER_TAB, label: 'Other' }])
   expect(m1.releaseForUpdate(SAVED)).toBe(2)
   claude.kill()
@@ -269,9 +280,14 @@ describe('the count of agent sessions the update dialog shows (aicc_planning#514
   it('a take-over wired for Claude Code only: the Claude Code tab counts, the Codex tab does not (the next start would end its session)', async () => {
     const m = await startedWith(makeManager())
     await bothHeld(m)
+    // 2.1.3-beta.38: the Claude Code session's launch wrote its record (a
+    // start after a crash takes it back); the count leaves it as it is.
+    await until(() => keptOnDisk().join() === `${claudeSid}.json`, 'the launch\'s record, its write done')
+    const before = readFileSync(join(keptDir(), `${claudeSid}.json`), 'utf8')
     expect(count(m)).toEqual([CLAUDE_TAB])
     // A count lets go of nothing and records nothing.
-    expect(keptOnDisk()).toEqual([])
+    expect(keptOnDisk()).toEqual([`${claudeSid}.json`])
+    expect(readFileSync(join(keptDir(), `${claudeSid}.json`), 'utf8')).toBe(before)
     expect(helper.holders.get(claudeSid)!.attached).not.toBeNull()
     expect(helper.holders.get(otherSid)!.attached).not.toBeNull()
   })
@@ -353,8 +369,10 @@ describe('the next start after an update: a restored tab takes its kept session 
     // What the tool host sends reaches the CLI on that stream.
     served[0].link.send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
     await until(() => hc.toolSent.length === 1, 'the message to reach the relay')
-    // The record goes; the files are the session's again (removed at its end).
-    expect(keptOnDisk()).toEqual([])
+    // The files are the session's again (removed at its end). 2.1.3-beta.38:
+    // its record stays, now the record of the session its tab shows, so a
+    // crash from here keeps it again.
+    expect(keptOnDisk()).toEqual([`${claudeSid}.json`])
     expect(removed.map((k) => k.sessionId)).toEqual([OTHER_TAB])
     expect(logs).toContain(`[session-helper] ${claudeSid}: tab ${CLAUDE_TAB} takes over the claude session the last run's update kept running, with no launch (conversation ${CONV}, account profile-abcd1234-0a1b2c, hook folder none)`)
     // Asked again: nothing more is kept for it.
@@ -518,7 +536,9 @@ describe('a start after an update that does not finish leaves the update\'s mark
     expect(logs.some((l) => l.startsWith('[session-helper] the app was updated')), 'not as an update').toBe(false)
     expect(logs.some((l) => l.includes('this start does not follow an app update')), 'nothing ended for not following an update').toBe(false)
     expect(logs).toContain(keptLine)
-    expect((await m3.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false }], 10)).size, 'no restore notice of an update after a crash').toBe(0)
+    // 2.1.3-beta.38: a start after a crash keeps as one after an update does,
+    // and answers the restore notice the same way.
+    expect((await m3.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false }], 10)).get(CLAUDE_TAB), 'the restore notice after a crash').toBe('kept')
     const taken = takeKeptSession(CLAUDE_TAB, 'claude', SIZE)
     expect(taken, 'the restored tab takes the kept session over').not.toBeNull()
     await until(() => !!hc.attached && hc.attached.ackedCaps.includes('hooks') && hc.attached.ackedCaps.includes('mcp'), 'the tab to attach with hooks and tools')
@@ -534,10 +554,11 @@ describe('a start after an update that does not finish leaves the update\'s mark
     const before = readFileSync(markerFile(), 'utf8')
     // What the start reads before it keeps anything; it writes the mark only after.
     const m2 = makeManager()
-    const keptAtStart = (m2 as unknown as { keptAtStart: (u: boolean) => void }).keptAtStart.bind(m2)
-    ;(m2 as unknown as { keptAtStart: (u: boolean) => void }).keptAtStart = () => {
+    // 2.1.3-beta.38 fix round 1: it answers the sessions it ended (the sweep after it names none again).
+    const keptAtStart = (m2 as unknown as { keptAtStart: (...a: unknown[]) => unknown }).keptAtStart.bind(m2)
+    ;(m2 as unknown as { keptAtStart: (...a: unknown[]) => unknown }).keptAtStart = (...a: unknown[]) => {
       expect(readFileSync(markerFile(), 'utf8'), 'the mark as the update left it while the start keeps what it kept').toBe(before)
-      keptAtStart(true)
+      return keptAtStart(...a)
     }
     void m2.start(ON_AGENTS)
     expect(markReason(), 'once it has kept it: the session waits for its tab').toBe('kept')
@@ -571,7 +592,10 @@ describe('a start after an update that does not finish leaves the update\'s mark
     expect(markReason()).toBeUndefined()
   })
 
-  it('a crash after the take-over is a crash: the next start ends the session, and its tab resumes the conversation', async () => {
+  // 2.1.3-beta.38 (crash recovery phase 3): before, a crash after the
+  // take-over ended the session at the next start. Now its record stays from
+  // the take-over on, so the next start keeps it for its tab again.
+  it('a crash after the take-over: the next start keeps the session for its tab again, and the tab takes it over with no launch', async () => {
     const { hc } = await updated()
     const m2 = await startedWith(makeManager())
     expect(takeKeptSession(CLAUDE_TAB, 'claude', SIZE)).not.toBeNull()
@@ -580,11 +604,16 @@ describe('a start after an update that does not finish leaves the update\'s mark
     exit(m2)
     await until(() => hc.conns.size === 0, 'the second run to be gone')
     logs.length = 0
+    const holdsBefore = helper.holds()
     const m3 = makeManager()
     void m3.start(ON_AGENTS)
+    setSessionHelper(m3)
     expect(logs.some((l) => l.startsWith('[session-helper] the app did not quit normally'))).toBe(true)
-    expect(logs.some((l) => l.includes(`${claudeSid}: the last run's update kept`)), 'no record of it is read as kept').toBe(false)
-    await until(() => hc.ended, 'the session to be ended')
+    expect(logs.some((l) => l.startsWith(`[session-helper] ${claudeSid}: the last run held this claude session of tab ${CLAUDE_TAB} when it did not quit`) && l.endsWith('it is kept for its tab to take over'))).toBe(true)
+    expect(takeKeptSession(CLAUDE_TAB, 'claude', SIZE), 'its tab takes it over').not.toBeNull()
+    await until(() => !!hc.attached?.ackedCaps.includes('mcp'), 'the take-over to attach')
+    expect(helper.holds()).toBe(holdsBefore)
+    expect(hc.ended).toBe(false)
   })
 
   it('an update that does not start, with a session the last update kept still waiting for its tab: the mark says kept again', async () => {
@@ -622,12 +651,18 @@ describe('the next start after an update: a kept session no tab takes over is en
     await endedAtStart(hc, 'its tab is not among the saved sessions')
   })
 
-  it('the start does not follow an update (the running mark says a crash)', async () => {
+  // 2.1.3-beta.38: a crash's running mark keeps them now (the crash-keep
+  // suite); a start with no running mark (the last run quit normally) still
+  // ends a record left behind.
+  it('the last run quit normally (no running mark): a record left behind is ended', async () => {
     const { hc } = await updated()
-    writeFileSync(markerFile(), JSON.stringify({ v: 1, pid: 1, at: 1 }))
+    rmSync(markerFile(), { force: true })
     logs.length = 0
     await nextStart(makeManager())
-    await endedAtStart(hc, 'this start does not follow an app update')
+    expect(logs.some((l) => l.startsWith(`[session-helper] ${claudeSid}: the last run left a record of this claude session of tab ${CLAUDE_TAB}`) && l.endsWith('because the last run quit normally'))).toBe(true)
+    expect(takeKeptSession(CLAUDE_TAB, 'claude', SIZE)).toBeNull()
+    expect(keptOnDisk()).toEqual([])
+    await until(() => hc.ended, 'the kept session to be ended')
   })
 
   it('the agent sessions\' setting is off at the start', async () => {
@@ -760,7 +795,8 @@ describe('a Codex session an update kept running (B1.2)', () => {
     expect(helper.holds()).toBe(holdsBefore)
     expect(ho.requests.filter((r) => r.t === 'term.launch')).toHaveLength(1)
     expect(ptySpawn).not.toHaveBeenCalled()
-    expect(keptOnDisk()).toEqual([`${claudeSid}.json`])
+    // 2.1.3-beta.38: the taken-over session's record stays too.
+    expect(keptOnDisk()).toEqual([`${claudeSid}.json`, `${otherSid}.json`].sort())
     expect(removed.map((k) => k.sessionId)).toEqual([])
   })
 
@@ -917,7 +953,8 @@ describe('a restored tab not on screen keeps the session an update kept for it u
       await until(() => events.length === 1, 'the hook event its holder queued meanwhile')
       await until(() => served.length === 1, 'the kept tool stream to be served')
       expect(hc.keptStreams.has(stream)).toBe(false)
-      expect(keptOnDisk()).toEqual([])
+      // 2.1.3-beta.38: the record stays, the taken-over session's.
+      expect(keptOnDisk()).toEqual([`${claudeSid}.json`])
       expect(hc.ended).toBe(false)
     } finally {
       vi.useRealTimers()
@@ -1199,7 +1236,8 @@ describe('B1d: a session kept for a restored tab not shown is served its tool ca
     expect(ptySpawn).not.toHaveBeenCalled()
     // The take-over's own teardown (its spawn's killPty) clears what serving bound; the manager unbinds nothing more.
     expect(unserved).toEqual([])
-    expect(keptOnDisk()).toEqual([])
+    // 2.1.3-beta.38: the record stays, the taken-over session's.
+    expect(keptOnDisk()).toEqual([`${claudeSid}.json`])
   })
 
   it('both providers kept, each tab restored with its own folder: each is served under its own tab with that tab\'s folder, the Codex one with its kept hook folder and by its own tool functions, not told a tool list changed', async () => {

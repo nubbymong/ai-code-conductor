@@ -198,3 +198,7 @@ agentSessionsThroughHelper off.
   same folder, relative to the same workspace, as the programs that do upload.
 - On Windows the `responding` reading asks the window (up to 5 s for one not yet marked hung);
   the 5 s bound holds, but then the whole process list reads as no answer.
+- Two more sightings with these readings (an Escape press unanswered; main and the renderer
+  answered) are recorded in CONTEXT.d/2026-12-13-b38-sessions-outlive-app.md: run 49162577795
+  (artifact 16697396725, crash keepers test 1) and run 49146752215 (artifact 16690606593,
+  hang-record test 5). The cause is still unproven.

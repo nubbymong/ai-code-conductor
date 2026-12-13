@@ -29,7 +29,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
 
 import { createRequire } from 'module'
-import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, agentRecordsIn, crashMarkIn, execResultOf, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type ExecResult, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
+import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, AGENT_AWAY_SECS, agentRecordsIn, crashMarkIn, execResultOf, holdFailureReason, nodePtyCommandLine, offStillHoldingSentence, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type ExecResult, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
 import { HolderConnection, TOOL_STREAM_SENTENCES } from '../../../src/main/session-helper/connection'
@@ -4575,5 +4575,89 @@ describe("a launch's route is said where the session helper takes its terminal (
     expect(routeOf('abcdef0123456789abcdef5e', () => spawnAgentPty(claudeTab('abcdef0123456789abcdef5e'), SHELL, [], agentOpts()))).toBe('local')
     setSessionHelper(null)
     expect(routeOf('abcdef0123456789abcdef9e', () => spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef9e' }, SHELL, [], opts()))).toBe('local')
+  })
+})
+
+// 2.1.3-beta.38 (crash recovery phase 3, "Sessions outlive the app"): the
+// holder of a local agent session's tab waits AGENT_AWAY_SECS (half an hour)
+// for the app on Windows, so a start after a crash finds it and takes it back.
+// A plain terminal's holder, a run's of the app's own and one off Windows keep
+// the helper's default clock. Mutant: keep 120 s (or send no --away): the
+// first case is red.
+describe('the away clock of an agent session\'s holder (2.1.3-beta.38)', () => {
+  const holdArgs = (label: string): string[] | undefined => helper.calls.find((c) => c.args[0] === 'hold' && c.args[c.args.indexOf('--label') + 1] === label)?.args
+  const awayOf = (args: string[] | undefined): string | null => {
+    const at = args?.indexOf('--away') ?? -1
+    return at < 0 ? null : args![at + 1]
+  }
+
+  it('a Claude Code tab on Windows: its hold names --away 1800, the one named constant, before --detach', async () => {
+    expect(AGENT_AWAY_SECS).toBe(1800)
+    const m = await startedWith(makeManager(), ON_BOTH)
+    setSessionHelper(m)
+    const tab = 'abcdef0123456789abcdefb1'
+    expect(spawnAgentPty(claudeTab(tab), SHELL, [], agentOpts())).toBeInstanceOf(HelperPty)
+    await until(() => !!holdArgs(tab), 'the hold')
+    const args = holdArgs(tab)!
+    expect(awayOf(args)).toBe(String(AGENT_AWAY_SECS))
+    expect(args.slice(-3)).toEqual(['--away', '1800', '--detach'])
+  })
+
+  it('a plain terminal\'s hold names no --away: the helper\'s default clock', async () => {
+    const m = await startedWith(makeManager(), ON_BOTH)
+    setSessionHelper(m)
+    const tab = 'abcdef0123456789abcdefb2'
+    expect(spawnPlainPty({ plain: true, sessionId: tab }, SHELL, [], opts())).toBeInstanceOf(HelperPty)
+    await until(() => !!holdArgs(tab), 'the hold')
+    expect(holdArgs(tab)).not.toContain('--away')
+  })
+
+  it('a run of the app\'s own names no --away', async () => {
+    const m = await startedWith(makeManager(), ON_AGENTS)
+    setSessionHelper(m)
+    const p = spawnRunPty({ runId: 'insights-work', kind: 'claude' }, 'C:\\Users\\someone\\.local\\bin\\claude.exe', [], { name: 'xterm-256color', cols: 120, rows: 30, cwd: CWD, env: { Path: 'C:\\Windows' } })
+    expect(p).toBeInstanceOf(HelperPty)
+    await until(() => !!holdArgs('insights-work'), 'the hold')
+    expect(holdArgs('insights-work')).not.toContain('--away')
+  })
+
+  // Fix round 1 (review MINOR, the missing guards). Mutant: drop the Windows
+  // condition from the agent hold's clock: this case is red.
+  for (const platform of ['darwin', 'linux'] as const) {
+    it(`a Claude Code tab's hold on ${platform} names no --away: no take-over is built there, so the helper's default clock`, async () => {
+      const m = await startedWith(makeManager({ platform, checkEndpointFolder: () => null }), ON_AGENTS)
+      setSessionHelper(m)
+      const tab = platform === 'darwin' ? 'abcdef0123456789abcdefb3' : 'abcdef0123456789abcdefb4'
+      spawnAgentPty(claudeTab(tab), '/usr/local/bin/claude', [], { name: 'xterm-256color', cols: 120, rows: 30, cwd: '/home/u/project', env: { PATH: '/bin' } })
+      await until(() => !!holdArgs(tab), 'the hold')
+      expect(holdArgs(tab)).not.toContain('--away')
+    })
+  }
+
+  // The brief's guard: a remote session's holder, its clock and its kept
+  // list are not this lane's. The remote holds keep the remote clock
+  // (REMOTE_AWAY_SECS, two minutes) in both script tables, and no remote
+  // module reaches the local manager (where the agent hold's clock and the
+  // launch records live) or the local kept folder. Mutant: a remote hold
+  // passing AGENT_AWAY_SECS, or a remote module importing the manager: red.
+  it('remote holders keep their own clock and kept list: no remote module reaches the local agent clock or records', async () => {
+    const { REMOTE_AWAY_SECS } = await import('../../../src/main/remote-helper/scripts')
+    expect(REMOTE_AWAY_SECS).toBe(120)
+    const dirOf = join(__dirname, '../../../src/main/remote-helper')
+    const files = readdirSync(dirOf).filter((n) => n.endsWith('.ts'))
+    expect(files).toEqual(expect.arrayContaining(['scripts.ts', 'scripts-windows.ts', 'kept.ts']))
+    const text = (n: string) => readFileSync(join(dirOf, n), 'utf8')
+    for (const n of files) {
+      expect(text(n), `${n} reaches the local manager`).not.toMatch(/session-helper\/manager['"]/)
+      expect(text(n), `${n} names the local agent clock`).not.toContain('AGENT_AWAY_SECS')
+      expect(text(n), `${n} names the local launch records`).not.toMatch(/writeLaunchRecord|launchRecords|keptAtStart/)
+    }
+    // Every remote hold line names the remote clock, never the half hour.
+    const holds = [...text('scripts.ts').matchAll(/[^\n]*\bhold --store[^\n]*/g), ...text('scripts-windows.ts').matchAll(/[^\n]*'hold',[^\n]*/g)].map((m) => m[0])
+    expect(holds.length).toBeGreaterThanOrEqual(4)
+    for (const h of holds) {
+      expect(h).not.toContain('1800')
+      if (/--away|'away'/.test(h)) expect(h).toContain('REMOTE_AWAY_SECS')
+    }
   })
 })

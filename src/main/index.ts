@@ -109,7 +109,7 @@ import { registerHooksHandlers } from './ipc/hooks-handlers'
 import { registerServiceHealthHandlers } from './ipc/service-health-handlers'
 import { registerMachinesHandlers, getMachinesSource } from './ipc/machines-handlers'
 import { registerRemoteMachinesHandlers } from './ipc/remote-machines-handlers'
-import { initSessionHelper, applySessionHelperSettings, noteSessionHelperTabs, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders } from './session-helper/app-wiring'
+import { initSessionHelper, applySessionHelperSettings, noteSessionHelperTabs, shutdownSessionHelper, holdQuitForSessionHelper, sessionHelperServiceState, sessionHelperKeptIds, sessionHelperKeptHookFolders, loadOrHelperRecords } from './session-helper/app-wiring'
 import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
 import { createServiceRegistry } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
@@ -196,7 +196,11 @@ const sessionDurability = createAppSessionDurability()
 // also seeds the config accounts record: each config that has no entry takes
 // the account its saved tab names, before the user can answer Don't open
 // (config-accounts.ts). The same state is answered; nothing more is read.
-sessionDurability.loadNewest = seedConfigAccountsOnLoad(sessionDurability.loadNewest)
+// 2.1.3-beta.38 (crash recovery phase 3): when the saved file is missing or
+// does not read after a run that did not quit, the session helper's records
+// answer the tabs instead (session-helper/app-wiring.ts loadOrHelperRecords);
+// a saved file that reads is answered as it is.
+sessionDurability.loadNewest = seedConfigAccountsOnLoad(loadOrHelperRecords(sessionDurability.loadNewest))
 
 // Multi-instance (dev alongside prod): a dev build must NOT share prod's data
 // dir (CONFIG/sessions/transcripts/profiles). Point it at a dedicated dev root

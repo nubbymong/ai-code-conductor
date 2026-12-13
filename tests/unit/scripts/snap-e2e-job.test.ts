@@ -138,7 +138,8 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
 
   it('builds the helper in release with the lock file and checks its imports, installs as the Windows test jobs do, and builds the app, before Playwright runs', () => {
     const build = step('Build the helper')
-    expect(build.run).toBe('cargo build --locked --release --bin aicc-helper')
+    // 2.1.3-beta.38: and the fake CLI, which the crash keepers check runs as Claude Code.
+    expect(build.run).toBe('cargo build --locked --release --bin aicc-helper --bin aicc-fake-cli')
     expect(build['working-directory']).toBe('helper')
     expect(step('Check the helper carries its own C runtime').run).toBe('node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe')
     expect(step('Install dependencies').run).toBe('npm ci --ignore-scripts')
@@ -273,6 +274,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const hangRecord = slots('tests/e2e/hang-record.spec.ts')
     expect({ hooks: hangRecord.hooks, tests: hangRecord.tests, own: hangRecord.own }, 'the hang record spec: its start hook, then its five tests, each with a bound of its own; its close hook takes the config\'s').toEqual({ hooks: 2, tests: 5, own: [150_000, 60_000, 180_000, 300_000, 120_000, 180_000] })
     expect(hangRecord.ms / MIN).toBe(17)
+    // 2.1.3-beta.38, crash recovery phase 3: the crash keepers check, three
+    // Windows tests and the macOS and Linux test (skipped on this runner but
+    // counted), each with a bound of its own; no hooks.
+    const crashKeepers = slots('tests/e2e/crash-keepers.spec.ts')
+    expect({ hooks: crashKeepers.hooks, tests: crashKeepers.tests, own: crashKeepers.own }, 'the crash keepers spec: four tests, each with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 4, own: [480_000, 480_000, 480_000, 240_000] })
+    expect(crashKeepers.ms / MIN).toBe(28)
 
     // Part three (the paste part) is read from snap-windows.spec.ts: its
     // constants, and the expressions that use them, which must still be there.
@@ -302,12 +309,12 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 1_920_000])
 
     const build = 45 * MIN
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms
-    expect(checks / MIN).toBe(64)
+    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms
+    expect(checks / MIN).toBe(92)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([109, 142, 141])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([137, 170, 169])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -881,6 +888,79 @@ describe('ci.yml: the Snap e2e dispatch also runs the hang record spec', () => {
   })
 })
 
+// 2.1.3-beta.38, crash recovery phase 3 ("Sessions outlive the app", PR 1):
+// the same dispatch runs the crash keepers spec against the built app, after
+// the hang record check, whatever the checks before it answered, with
+// retries off, and fails on a retried or flaky test as they do. The fake CLI
+// it runs as Claude Code is built with the helper.
+describe('ci.yml: the Snap e2e dispatch also runs the crash keepers spec', () => {
+  const CRASH_SPEC = 'tests/e2e/crash-keepers.spec.ts'
+  const RUN = 'Run the crash keepers check'
+  const CHECK = 'Fail a crash keepers run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the hang record check, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith(`npx playwright test ${CRASH_SPEC} `), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd.match(/--retries\b/g)).toHaveLength(1)
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(cmd).toMatch(/--reporter=\S*\bjson\b/)
+    expect(run.shell).toBe('bash')
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(RUN))
+    expect(names().indexOf('Fail a hang record run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('puts the session helper the job built beside out/main, where the unpackaged app reads it, just before the run', () => {
+    const PUT = 'Put the session helper beside the built app for the crash keepers check'
+    const put = step(PUT)
+    expect(put.if).toBe('${{ !cancelled() }}')
+    expect(String(put.run)).toContain('cp helper/target/release/aicc-helper.exe out/main/helper/target/release/aicc-helper.exe')
+    expect(names().indexOf('Build the helper (release)')).toBeLessThan(names().indexOf(PUT))
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(PUT))
+    expect(names().indexOf(PUT) + 1).toBe(names().indexOf(RUN))
+    expect(read(CRASH_SPEC)).toContain("path.join(appPath, 'helper', 'target', 'release', 'aicc-helper.exe')")
+  })
+
+  it('runs the fake CLI the job built, from where the helper build puts it, and waits 150 s after each crash', () => {
+    const spec = read(CRASH_SPEC)
+    expect(String(step('Build the helper (release)').run).split(/\s+/)).toEqual(expect.arrayContaining(['--bin', 'aicc-fake-cli']))
+    expect(spec).toContain("'../../helper/target/release/aicc-fake-cli.exe'")
+    expect(spec).toContain('const AWAY_WAIT_MS = 150_000')
+    expect(spec).toContain("['/pid', String(pid), '/T', '/F']")
+  })
+
+  it('hands the spec a readings folder inside the uploaded one, and the spec writes its readings there', () => {
+    const run = step(RUN)
+    const out = String(run.env?.CRASH_E2E_OUT ?? '')
+    expect(out, 'CRASH_E2E_OUT is not set').not.toBe('')
+    expect(out.startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const spec = read(CRASH_SPEC)
+    expect(spec).toContain('process.env.CRASH_E2E_OUT')
+    expect(spec).toContain("'crash-keepers-readings.json'")
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and uploads that report', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.shell).toBe('bash')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    const others = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check'].map((n) => step(n).env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(others).not.toContain(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
+  })
+
+  it('is named in the text of the dispatch input that starts it', () => {
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('crash keepers check')
+  })
+})
+
 // nubbymong/aicc_planning#555 (review of the motion step): every `playwright
 // test` run clears its output folder when it starts, test-results unless
 // --output names another (Playwright 1.63, runner/tasks: "clear output"), and
@@ -890,7 +970,7 @@ describe('ci.yml: the Snap e2e dispatch also runs the hang record spec', () => {
 // test-results, and each run after it writes its own folder inside the
 // uploaded one.
 describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s files', () => {
-  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check']
+  const RUNS = ['Run the Snap end-to-end check', 'Run the Accounts page layout check', 'Run the window motion check', 'Run the tab toast layout check', 'Run the sidebar refresh shots', 'Run the Services usage shots', 'Run the Sentinel shots', 'Run the command button shots', 'Run the Cloud Agents page check', 'Run the sidebar group drag check', 'Run the hang record check', 'Run the crash keepers check']
   // The folder a run writes its Playwright files to: its --output, read
   // through the step's env (a shell line may not hold an expression), or the
   // default.
@@ -926,6 +1006,7 @@ describe('ci.yml: the Snap e2e job\'s Playwright runs do not clear each other\'s
     expect(dirs).not.toContain(String(step(RUNS[7]).env?.COMMAND_BUTTONS_E2E_OUT))
     expect(dirs).not.toContain(String(step(RUNS[9]).env?.GROUP_DRAG_E2E_OUT))
     expect(dirs).not.toContain(String(step(RUNS[10]).env?.HANG_E2E_OUT))
+    expect(dirs).not.toContain(String(step(RUNS[11]).env?.CRASH_E2E_OUT))
     for (const a of dirs.slice(1)) for (const b of dirs.slice(1)) if (a !== b) expect(a.startsWith(`${b}/`), `${a} in ${b}`).toBe(false)
   })
 

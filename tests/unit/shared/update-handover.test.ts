@@ -21,6 +21,21 @@ describe('handoverTabsFrom (main reads the renderer\'s list)', () => {
     ])
   })
 
+  // 2.1.3-beta.38 fix round 1: the window's question at its load names
+  // `atStart` (main answers it kept only after a crash, never right after an
+  // update); read only as true, as the mark is.
+  it('keeps atStart only as true', () => {
+    expect(handoverTabsFrom([
+      { id: 'tab1', where: 'local', terminal: false, atStart: true },
+      { id: 'tab2', where: 'local', terminal: false, atStart: 'yes' },
+      { id: 'tab3', where: 'local', terminal: false, atStart: false },
+    ])).toEqual([
+      { id: 'tab1', where: 'local', terminal: false, atStart: true },
+      { id: 'tab2', where: 'local', terminal: false },
+      { id: 'tab3', where: 'local', terminal: false },
+    ])
+  })
+
   it('leaves out a tab that does not read, and names each tab once (the first wins)', () => {
     expect(handoverTabsFrom([
       null, 7, 'tab', [],
@@ -59,6 +74,20 @@ describe('handoverOutcomesFrom (the renderer reads main\'s answer)', () => {
       { id: 'd', outcome: 'terminal' },
       { id: 'e', outcome: 'resume' },
       { id: 'f', outcome: 'stopped' },
+    ])
+  })
+
+  // 2.1.3-beta.38 fix round 2 (recheck MINOR): a stop this start made by its
+  // own rule carries its reason. Red before: the reason was dropped.
+  it('a stop keeps the one reason a stop can carry (notKept); another reason is dropped and the stop kept', () => {
+    expect(handoverOutcomesFrom([
+      { id: 'a', outcome: 'stopped', reason: 'notKept' },
+      { id: 'b', outcome: 'stopped', reason: 'machineNotAdded' },
+      { id: 'c', outcome: 'stopped' },
+    ], asked)).toEqual([
+      { id: 'a', outcome: 'stopped', reason: 'notKept' },
+      { id: 'b', outcome: 'stopped' },
+      { id: 'c', outcome: 'stopped' },
     ])
   })
 

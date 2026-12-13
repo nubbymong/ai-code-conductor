@@ -95,6 +95,25 @@ describe('the notice (handoverNotice)', () => {
     expect(n.rest).toEqual(['s1', 's2', 't1', 't2', 'm1', 'x1', 'x2'])
   })
 
+  // 2.1.3-beta.38 fix round 2 (recheck MINOR): a session the start ended by
+  // its own rule (agent sessions no longer through the helper, or held with
+  // no record) is said stopped with its own reason, Not kept, never the
+  // helper's end; beside one whose helper ended, each reason once. Red
+  // before: every stop read 'Helper ended while app closed'.
+  it('a stop the start made by its own rule reads Not kept; beside a stop whose helper ended, each reason once', () => {
+    const own = handoverNotice([{ id: 'x1', outcome: 'stopped', reason: 'notKept' }], [tab('x1')], new Set(), true)!
+    expect(own.tone).toBe('warning')
+    expect(own.title).toBe('1 session stopped')
+    expect(own.reason).toBe('Not kept')
+    expect(own.stopped).toEqual([{ id: 'x1', name: 'x1', state: 'Restarts with conversation' }])
+    const both = handoverNotice(
+      [{ id: 'x1', outcome: 'stopped', reason: 'notKept' }, { id: 'x2', outcome: 'stopped' }, { id: 'x3', outcome: 'stopped' }],
+      [tab('x1'), tab('x2'), tab('x3')], new Set(), true,
+    )!
+    expect(both.title).toBe('3 sessions stopped')
+    expect(both.reason).toBe('Not kept · Helper ended while app closed')
+  })
+
   it('nothing when every tab came back running (kept, or re-attached)', () => {
     expect(handoverNotice([{ id: 'k1', outcome: 'kept' }, { id: 'r1', outcome: 'reattach' }], SESSIONS)).toBeNull()
     expect(handoverNotice([], SESSIONS)).toBeNull()
@@ -430,6 +449,8 @@ describe('Start the rest: each tab starts behind the one shown, then hides again
     const paneOpen = app.lastIndexOf('<PaneFade', view)
     expect(app.slice(paneOpen, view)).toContain('className="relative flex-1 flex flex-col"')
     expect(app.slice(paneOpen, view)).toContain('style={terminalPaneStyle({ shown: !isShowingPartner && !altPaneShowing, startsBehind: mainStartsBehind })}')
-    expect(app).toContain('return restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate })')
+    // 2.1.3-beta.38 fix round 1: with the saved order after a live restore, and the promise still the one returned.
+    expect(app).toContain('const landed = restoreSavedSessions(saved, restoreUnsettledRef, { probeGoneSessions, pingAllDetachedHosts, afterUpdate, ...(savedOrderRef.current ? { order: savedOrderRef.current } : {}) })')
+    expect(app).toContain('return landed\n  }')
   })
 })
