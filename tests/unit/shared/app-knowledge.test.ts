@@ -1650,6 +1650,9 @@ describe('surfaces after the 2.1.1-beta.3 fixes', () => {
     // the prompt reads ready"; a Claude Code session's is.
     expect(k).toContain('the tab and the Agent Canvas say why. In a Claude Code session the line still goes in as soon as the prompt reads ready.')
     expect(k).toContain("In a Codex session that sends turn events the line is written again when the agent's turn ends, so text typed in its input box or a question on screen holds it until then: clear the input box or answer the question, then press Send again.")
+    // 2.1.3-beta.37 (recheck round 5): a question that came up just after the
+    // line was typed leaves it in the input box, and it is not written again.
+    expect(k).toContain('If a question came up just after the line was typed, the line may still be in the input box, and it is not written again: send it or clear it in the session.')
     expect(k).not.toContain('say why, and the line still goes in as soon as the prompt reads ready')
     expect(k).toContain('say it in chat ("I approved version 4", or "I sent version 4 back, there are 3 notes")')
   })

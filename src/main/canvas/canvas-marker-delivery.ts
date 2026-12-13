@@ -64,8 +64,10 @@
 // session's next Stop, unless the record has it delivered by then
 // (2.1.3-beta.37: a "not now" answer only in a session whose main agent's hook
 // events have been heard; with none heard there is no Stop; and not one whose
-// notice hands the line to the user, not drawn or too tall, HANDED_TO_USER.
-// The record keeps each, with Send again, and canvas_inbox lists it).
+// notice hands the line to the user, not drawn or too tall, HANDED_TO_USER, nor
+// a question that came up after the line was typed, which is told as not drawn:
+// TYPED_BEFORE_THE_PROMPT. The record keeps each, with Send again, and
+// canvas_inbox lists it).
 //
 // The teardown invariant stands with the record live (fix round 1, review
 // BLOCKER 2; sessions/launch-bindings.ts, adversarial review 2026-09-01,
@@ -176,6 +178,16 @@ const WAITS_FOR_NEXT_STOP: ReadonlyMap<SubmitNotDeliveredReason, string> = new M
  *  remain. Text the prompt cannot take is still written again: that write
  *  fails the same way every time. */
 const HANDED_TO_USER: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotDeliveredReason>(['not-drawn', 'too-tall'])
+
+/** 2.1.3-beta.37 (recheck round 5, MINOR; exactly once wins): the reason a
+ *  "not now" answer is kept and told under when the composer door says the line
+ *  was already written (`typed`): a question came up as it was typed, before it
+ *  was confirmed or before the take-back, and nothing was taken back, so the
+ *  line may still be in the input box. It is the user's then, as a line that
+ *  was not drawn is (HANDED_TO_USER): the same reason and words, and not
+ *  written again at the next Stop, where it would reach the agent twice once
+ *  the user submits the copy in the box. */
+const TYPED_BEFORE_THE_PROMPT: SubmitNotDeliveredReason = 'not-drawn'
 
 /** 2.1.3-beta.37 (recheck MAJOR): the sessions whose main agent's hook events
  *  have been heard since their run began here (the subscribe callback), so a
@@ -316,19 +328,23 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
       // one that has sent none no Stop comes: it is not written again (one
       // typed by hand would otherwise reach the agent twice once a Stop did
       // come), the record says nothing sends it again, and its canvas is told.
-      const waitReason = WAITS_FOR_NEXT_STOP.get(result.reason)
+      // Recheck round 5: a question that came up AFTER the line was written
+      // (`typed`) is not the question that was up before anything was: the line
+      // may be in the input box, so it is told, kept and left as a not-drawn one.
+      const reason: SubmitNotDeliveredReason = result.typed === true && WAITS_FOR_NEXT_STOP.has(result.reason) ? TYPED_BEFORE_THE_PROMPT : result.reason
+      const waitReason = WAITS_FOR_NEXT_STOP.get(reason)
       const notNow = waitReason !== undefined
       const waits = notNow && heard.has(sessionId)
-      const kept = waitReason === undefined ? result.reason : waits ? waitReason : NO_TURN_EVENTS_REASON
+      const kept = waitReason === undefined ? reason : waits ? waitReason : NO_TURN_EVENTS_REASON
       try {
         if (door) door.release(sessionId, key, kept)
         else decisionInbox()?.setReason(sessionId, key, kept)
       } catch { /* the record's own */ }
       // 2.1.3-beta.37 (recheck MINOR): one handed to the user is theirs now.
-      const writtenAgain = notNow ? waits : !HANDED_TO_USER.has(result.reason)
+      const writtenAgain = notNow ? waits : !HANDED_TO_USER.has(reason)
       if (stillHeld && writtenAgain) writeAgainLater(sessionId, line, canvasId)
       if (!canvasId || !stillHeld) {
-        logWarn(`[canvas-marker] a marker for ${sessionId} was not delivered (${result.reason}); ${canvasId ? 'the session ended or its markers were cleared since' : 'no canvas was named for it'}, so no canvas is told`)
+        logWarn(`[canvas-marker] a marker for ${sessionId} was not delivered (${reason}); ${canvasId ? 'the session ended or its markers were cleared since' : 'no canvas was named for it'}, so no canvas is told`)
         return
       }
       if (waits) {
@@ -337,11 +353,11 @@ function writeThrough(wiring: CanvasMarkerWiring, sessionId: string, line: strin
         // the canvas as not sent ended "you can type it into the session
         // yourself", and a hand-typed copy plus the Stop's write reached the
         // agent twice.
-        logInfo(`[canvas-marker] a marker for ${sessionId} waits for the session's next Stop (${result.reason}); no canvas is told it was not sent`)
+        logInfo(`[canvas-marker] a marker for ${sessionId} waits for the session's next Stop (${reason}); no canvas is told it was not sent`)
         return
       }
-      logInfo(`[canvas-marker] a marker for ${sessionId} was not delivered (${result.reason})`)
-      try { wiring.onUndelivered?.({ sessionId, canvasId, line, reason: result.reason }) } catch { /* the window is gone */ }
+      logInfo(`[canvas-marker] a marker for ${sessionId} was not delivered (${reason}${reason !== result.reason ? `, answered ${result.reason} after it was typed` : ''})`)
+      try { wiring.onUndelivered?.({ sessionId, canvasId, line, reason }) } catch { /* the window is gone */ }
     },
     () => {
       settle()

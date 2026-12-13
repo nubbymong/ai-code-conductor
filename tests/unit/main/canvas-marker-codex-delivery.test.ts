@@ -170,6 +170,27 @@ describe('a marker the composer door did not deliver: written again at the next 
     })
   }
 
+  // 2.1.3-beta.37 (canvas decisions lane, recheck round 5): the composer door
+  // answers prompt-on-screen with `typed` when the line was already written
+  // into the input box as the question came up, so the line may still be there.
+  // It is handed to the user as a not-drawn line is: told to its canvas as not
+  // drawn, and not written again at the next Stop. A prompt-on-screen answer
+  // without `typed` (a question up before anything was written) is the
+  // waiting one above. Mutant: drop the typed check in writeThrough: this goes
+  // red (written again at the Stop, and no canvas told).
+  it('prompt-on-screen with typed: handed to the user (told as not drawn), and not written again at the next Stop', async () => {
+    const written: string[] = []
+    answer = (_s, line) => { written.push(line); return Promise.resolve(written.length === 1 ? { delivered: false, reason: 'prompt-on-screen', typed: true } : { delivered: true }) }
+    emit(SID, 'SessionStart')
+    marker.deliverCanvasMarker(SID, LINE, CID)
+    await flush()
+    expect(undelivered).toEqual([{ sessionId: SID, canvasId: CID, line: LINE, reason: 'not-drawn' }])
+    emit(SID, 'UserPromptSubmit')
+    emit(SID, 'Stop')
+    await flush()
+    expect(written).toEqual([LINE])
+  })
+
   it('refused-text: still written again at the next Stop (it fails the same way)', async () => {
     const written: string[] = []
     answer = (_s, line) => { written.push(line); return Promise.resolve({ delivered: false, reason: 'refused-text' }) }

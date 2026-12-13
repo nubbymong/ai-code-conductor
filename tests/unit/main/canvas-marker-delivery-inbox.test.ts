@@ -52,7 +52,7 @@ afterEach(() => {
   inboxMod._resetDecisionInboxForTest()
 })
 
-function started(write: (sessionId: string, line: string) => void | Promise<{ delivered: boolean; reason?: string }>, takes = true, live?: (sessionId: string) => boolean) {
+function started(write: (sessionId: string, line: string) => void | Promise<{ delivered: boolean; reason?: string; typed?: boolean }>, takes = true, live?: (sessionId: string) => boolean) {
   const inbox = inboxMod.startDecisionInbox({ route: () => ({ route: 'none', why: 'gateway-off' }), takesHookReply: () => takes })
   const told: Array<Record<string, unknown>> = []
   delivery.startCanvasMarkerQueue({
@@ -186,6 +186,53 @@ describe('a marker whose write answered not delivered is never dropped', () => {
       expect(inbox.get(SID, `${CANVAS}:R1`)?.state).toBe('typed')
     })
   }
+
+  // 2.1.3-beta.37 (recheck round 5, MINOR; exactly once wins): a question that
+  // came up AFTER the line was written into the input box (the composer door
+  // answers prompt-on-screen with `typed`) leaves the line in the box. It is
+  // the user's then, as a line that was not drawn is: not written again at the
+  // next Stop (the agent would get it twice once the user submits the one in the
+  // box), and the record never promises "when the next turn ends". A question
+  // that was up BEFORE anything was written still waits for the next Stop (the
+  // loop above). Mutant: drop the typed check in writeThrough: the Stop writes
+  // it again, and the record keeps question-turn-end.
+  it('prompt-on-screen after the line was typed (a heard session): not written again at the next Stop, the record hands it to the user, the canvas is told', async () => {
+    const out: string[] = []
+    const { inbox, told } = started((_s, l) => { out.push(l); return Promise.resolve({ delivered: false, reason: 'prompt-on-screen', typed: true }) }, false)
+    emit!(SID, 'SessionStart')
+    emit!(SID, 'Stop')
+    delivery.deliverCanvasMarker(SID, R1, CANVAS)
+    await tick()
+    expect(out).toEqual([R1])
+    expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: 'not-drawn' })
+    expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS, line: R1, reason: 'not-drawn' }])
+    const [notice] = decisionNoticesFor(SID)
+    const words = decisionNoticeText(notice)
+    expect(words).toMatch(/If it is still there, send it or clear it in the session/)
+    expect(words).not.toMatch(/when the next turn ends|as soon as the prompt|when the prompt is free/)
+    // The next turn's end writes nothing: the user's copy in the box is the one.
+    emit!(SID, 'Stop')
+    await tick()
+    emit!(SID, 'Stop')
+    await tick()
+    expect(out).toEqual([R1])
+    // Send again is the user's own word, and writes it once.
+    expect(delivery.sendDecisionAgain(SID, `${CANVAS}:R1`)).toBe(true)
+    await tick()
+    expect(out).toEqual([R1, R1])
+  })
+
+  it('prompt-on-screen after the line was typed (a session that sent no hook event): the record says it may still be in the box, never that nothing sends it again', async () => {
+    const out: string[] = []
+    const { inbox, told } = started((_s, l) => { out.push(l); return Promise.resolve({ delivered: false, reason: 'prompt-on-screen', typed: true }) }, false)
+    delivery.deliverCanvasMarker(SID, R1, CANVAS)
+    await tick()
+    expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: 'not-drawn' })
+    expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS, line: R1, reason: 'not-drawn' }])
+    emit!(SID, 'Stop')
+    await tick()
+    expect(out).toEqual([R1])
+  })
 
   // 2.1.3-beta.37 (recheck round 4, NIT): a main-agent event that arrives after
   // its session's run ended (no run is held for it) is not that session

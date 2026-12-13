@@ -183,7 +183,7 @@ describe('the pane is drawn before it is read (ADR-009 round 1)', () => {
     screen.feedCodexScreen(SID, READY)
     await new Promise((r) => setTimeout(r, 30))
     const r = await screen.submitCodexText(SID, MARKER, { readyWaitMs: 5_000 })
-    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(r).toEqual({ delivered: false, reason: 'prompt-on-screen', typed: true })
     expect(sent).toEqual([MARKER])
     expect(vi.mocked(logInfo).mock.calls.map((c) => String(c[0]))).toContain(`[codex-submit] ${SID}: a prompt came up as the text was typed; no further key sent`)
   })
