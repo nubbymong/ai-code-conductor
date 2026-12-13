@@ -711,7 +711,7 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
   // F2 (owner, 12 Dec 2026): a weekly window past its reset is not known,
   // never 0%: Auto ranks it after every account with a known figure, for
   // each assistant, and asks for no fresh read to find out.
-  it('Auto ranks an account whose week is past its reset after a known 96%, for each assistant', async () => {
+  it('Auto ranks an account whose week is past its reset after a known 96%, for each assistant', () => offAMac(async () => {
     claudeUpdateNotes()
     const past = (used: number) => [{ key: 'weekly', label: 'Weekly', group: 'weekly', percent: used, resetsAt: new Date(Date.now() - 90 * 60_000).toISOString(), severity: 'normal' }]
     claudeAccounts.list = [{ id: 'profile-a', accountEmail: 'A', isPrimary: true }, { id: 'profile-b', accountEmail: 'B' }]
@@ -727,7 +727,7 @@ describe("each assistant's own account and record (2.1.3-beta.36)", () => {
     expect(snap(s).harnesses?.claude?.account).toEqual({ id: 'profile-a', auto: true })
     expect(snap(s).harnesses?.codex?.account).toEqual({ id: 'acct-known', auto: true })
     for (const a of held.usageAsks) expect(a.opts).toEqual({ read: false })
-  })
+  }))
 
   it('an account set in Settings is used as set, whatever Auto would pick', async () => {
     claudeUpdateNotes()
