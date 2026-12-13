@@ -270,6 +270,9 @@ async function firstRun(): Promise<{ dataDir: string; keepers: Keeper[]; log: st
     },
   })
   current.ctx = ctx
+  // The unpackaged app reads its own session helper beside out/main (app.getAppPath()); the job puts it there.
+  const appPath = await ctx.app.evaluate(({ app }) => app.getAppPath())
+  expect(fs.existsSync(path.join(appPath, 'helper', 'target', 'release', 'aicc-helper.exe')), `the job did not put the session helper where the app reads it (${appPath})`).toBe(true)
   await resumeAndShow(ctx.page)
   const keepers = await keepersOf(ctx.dataDir, 60_000)
   current.holders = keepers.map((k) => k.holderPid)

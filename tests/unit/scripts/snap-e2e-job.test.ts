@@ -913,6 +913,17 @@ describe('ci.yml: the Snap e2e dispatch also runs the crash keepers spec', () =>
     expect(names().indexOf('Fail a hang record run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
   })
 
+  it('puts the session helper the job built beside out/main, where the unpackaged app reads it, just before the run', () => {
+    const PUT = 'Put the session helper beside the built app for the crash keepers check'
+    const put = step(PUT)
+    expect(put.if).toBe('${{ !cancelled() }}')
+    expect(String(put.run)).toContain('cp helper/target/release/aicc-helper.exe out/main/helper/target/release/aicc-helper.exe')
+    expect(names().indexOf('Build the helper (release)')).toBeLessThan(names().indexOf(PUT))
+    expect(names().indexOf('Build the app')).toBeLessThan(names().indexOf(PUT))
+    expect(names().indexOf(PUT) + 1).toBe(names().indexOf(RUN))
+    expect(read(CRASH_SPEC)).toContain("path.join(appPath, 'helper', 'target', 'release', 'aicc-helper.exe')")
+  })
+
   it('runs the fake CLI the job built, from where the helper build puts it, and waits 150 s after each crash', () => {
     const spec = read(CRASH_SPEC)
     expect(String(step('Build the helper (release)').run).split(/\s+/)).toEqual(expect.arrayContaining(['--bin', 'aicc-fake-cli']))

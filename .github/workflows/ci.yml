@@ -2315,7 +2315,16 @@ jobs:
       # waited, the app started again: the same holders, each tab taking its
       # own back with no new CLI; then with the saved file deleted; then with
       # one holder ended beside a live one. Same rules: retries off, and a
-      # retried or flaky test fails the job.
+      # retried or flaky test fails the job. The unpackaged app reads its own
+      # session helper beside out/main (app.getAppPath(); install.ts
+      # bundledHelperPath), so the release build above is put there first.
+      - name: Put the session helper beside the built app for the crash keepers check
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          mkdir -p out/main/helper/target/release
+          cp helper/target/release/aicc-helper.exe out/main/helper/target/release/aicc-helper.exe
+
       - name: Run the crash keepers check
         if: ${{ !cancelled() }}
         shell: bash

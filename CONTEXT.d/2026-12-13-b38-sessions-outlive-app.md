@@ -151,7 +151,8 @@ Security-sensitive paths this PR touches:
   saved file's are. A record holds an opaque account id, never an e-mail or a
   token; no credential file is read or written.
 - No new IPC channel.
-- ci.yml: two steps in the dispatched Snap e2e job (the crash keepers check
-  and its no-retry check), two in the dispatched Paste e2e job (the crash
+- ci.yml: three steps in the dispatched Snap e2e job (the built session
+  helper copied beside out/main, where the unpackaged app reads it; the
+  crash keepers check; its no-retry check), two in the dispatched Paste e2e job (the crash
   resume check and its no-retry check), the fake CLI built with the helper
   there, and the two jobs' timeouts. Read-only, no secret, no new action.
