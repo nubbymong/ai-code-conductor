@@ -8,7 +8,7 @@
 
 use aicc_helper::serve::{APP_LOOK_EVERY, TICK};
 use aicc_helper::store::{self, Lifetime, Record, DEFAULT_AWAY_SECS};
-use aicc_helper::tray::{self, App, Decision, Light, Reading, Request, Shown, Silence, Start};
+use aicc_helper::tray::{self, App, Decision, Light, Look, NextStart, Reading, Request, Shown, Silence, Start};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -39,18 +39,27 @@ fn record(sid: &str, attached: bool, lifetime: Lifetime) -> Record {
 
 #[test]
 fn the_tooltips_say_what_the_helper_knows_in_the_owners_words() {
-    let cases: [(Shown, &str); 11] = [
+    let keeps = |sessions: usize, left: Option<Duration>| Shown::Closed { sessions, left, next: NextStart::Keeps };
+    let ends = |sessions: usize, left: Option<Duration>| Shown::Closed { sessions, left, next: NextStart::Ends };
+    let cases: [(Shown, &str); 15] = [
         (Shown::Starting, "AI Code Conductor is starting"),
         (Shown::Running { sessions: 5 }, "AI Code Conductor: 5 sessions running"),
         (Shown::Running { sessions: 1 }, "AI Code Conductor: 1 session running"),
         (Shown::Running { sessions: 0 }, "AI Code Conductor: no sessions running"),
         (Shown::NotResponding { sessions: 5 }, "AI Code Conductor is not responding. 5 sessions still running"),
         (Shown::NotResponding { sessions: 0 }, "AI Code Conductor is not responding"),
-        (Shown::Closed { sessions: 5, left: Some(secs(120)) }, "AI Code Conductor closed. 5 sessions end in 2 min"),
-        (Shown::Closed { sessions: 5, left: Some(secs(119)) }, "AI Code Conductor closed. 5 sessions end in 1 min"),
-        (Shown::Closed { sessions: 5, left: Some(secs(59)) }, "AI Code Conductor closed. 5 sessions end in under a minute"),
-        (Shown::Closed { sessions: 1, left: Some(secs(150)) }, "AI Code Conductor closed. 1 session ends in 2 min"),
-        (Shown::Closed { sessions: 3, left: None }, "AI Code Conductor closed. 3 sessions still running"),
+        // The app closed for an update: its next start keeps them for their
+        // tabs, so the tip is the owner's words alone.
+        (keeps(5, Some(secs(120))), "AI Code Conductor closed. 5 sessions end in 2 min"),
+        (keeps(5, Some(secs(119))), "AI Code Conductor closed. 5 sessions end in 1 min"),
+        (keeps(5, Some(secs(59))), "AI Code Conductor closed. 5 sessions end in under a minute"),
+        (keeps(1, Some(secs(150))), "AI Code Conductor closed. 1 session ends in 2 min"),
+        (keeps(3, None), "AI Code Conductor closed. 3 sessions still running"),
+        // Any other close: the next start ends them at once, and the tip says so.
+        (ends(5, Some(tray::left_after(secs(DEFAULT_AWAY_SECS), secs(0)))), "AI Code Conductor closed. 5 sessions end in 1 min, or when it opens"),
+        (ends(5, Some(secs(30))), "AI Code Conductor closed. 5 sessions end in under a minute, or when it opens"),
+        (ends(1, Some(secs(90))), "AI Code Conductor closed. 1 session ends in 1 min, or when it opens"),
+        (ends(3, None), "AI Code Conductor closed. 3 sessions still running, until it opens"),
     ];
     for (shown, want) in cases {
         let tip = shown.tooltip();
@@ -75,11 +84,18 @@ fn the_countdown_is_whole_minutes_rounded_down_and_under_one_reads_under_a_minut
 
 #[test]
 fn the_menu_has_a_two_line_header_and_items_that_name_the_product() {
-    let closed = Shown::Closed { sessions: 5, left: Some(secs(120)) };
+    // The app closed for an update: the owner's two lines.
+    let closed = Shown::Closed { sessions: 5, left: Some(secs(120)), next: NextStart::Keeps };
     assert_eq!(closed.header(), ("AI Code Conductor closed".to_string(), Some("5 sessions held \u{b7} 2 min left".to_string())));
-    let closing = Shown::Closed { sessions: 5, left: Some(secs(30)) };
+    let closing = Shown::Closed { sessions: 5, left: Some(secs(30)), next: NextStart::Keeps };
     assert_eq!(closing.header().1.as_deref(), Some("5 sessions held \u{b7} under a minute left"));
-    assert_eq!(Shown::Closed { sessions: 2, left: None }.header().1.as_deref(), Some("2 sessions held"));
+    assert_eq!(Shown::Closed { sessions: 2, left: None, next: NextStart::Keeps }.header().1.as_deref(), Some("2 sessions held"));
+    // Any other close: the second line says that opening the app (the menu's
+    // default item) ends them.
+    let crashed = Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(DEFAULT_AWAY_SECS), secs(0))), next: NextStart::Ends };
+    assert_eq!(crashed.header(), ("AI Code Conductor closed".to_string(), Some("5 sessions held \u{b7} 1 min left \u{b7} opening ends them".to_string())));
+    assert_eq!(Shown::Closed { sessions: 1, left: Some(secs(30)), next: NextStart::Ends }.header().1.as_deref(), Some("1 session held \u{b7} under a minute left \u{b7} opening ends it"));
+    assert_eq!(Shown::Closed { sessions: 2, left: None, next: NextStart::Ends }.header().1.as_deref(), Some("2 sessions held \u{b7} opening ends them"));
     assert_eq!(Shown::Running { sessions: 5 }.header(), ("AI Code Conductor is running".to_string(), Some("5 sessions running".to_string())));
     assert_eq!(Shown::Running { sessions: 0 }.header().1.as_deref(), Some("No sessions running"));
     assert_eq!(Shown::NotResponding { sessions: 5 }.header(), ("AI Code Conductor is not responding".to_string(), Some("5 sessions still running".to_string())));
@@ -98,7 +114,8 @@ fn each_state_has_its_own_light() {
     assert_eq!(Shown::Starting.light(), Light::Grey);
     assert_eq!(Shown::Running { sessions: 3 }.light(), Light::Green);
     assert_eq!(Shown::NotResponding { sessions: 3 }.light(), Light::Amber);
-    assert_eq!(Shown::Closed { sessions: 3, left: None }.light(), Light::Red);
+    assert_eq!(Shown::Closed { sessions: 3, left: None, next: NextStart::Ends }.light(), Light::Red);
+    assert_eq!(Shown::Closed { sessions: 3, left: None, next: NextStart::Keeps }.light(), Light::Red);
     assert_eq!(Light::ALL, [Light::Grey, Light::Green, Light::Amber, Light::Red]);
 }
 
@@ -112,11 +129,16 @@ fn the_state_follows_the_app_process_the_held_sessions_and_the_silence() {
     assert_eq!(tray::decide(Some(App::Running), five, Some(tray::SETTLE)), Decision::Show(Shown::NotResponding { sessions: 5 }));
     assert_eq!(tray::decide(Some(App::Running), Reading::default(), None), Decision::Show(Shown::Running { sessions: 0 }), "the app runs: the tray stays");
     // The app process is gone: red while an agent session is held.
-    let gone = |s: u64| Some(App::Gone { gone_for: secs(s) });
-    assert_eq!(tray::decide(gone(0), five, None), Decision::Show(Shown::Closed { sessions: 5, left: Some(secs(DEFAULT_AWAY_SECS) - APP_LOOK_EVERY - TICK) }));
-    assert_eq!(tray::decide(gone(61), five, None), Decision::Show(Shown::Closed { sessions: 5, left: Some(Duration::from_millis(57_750)) }));
-    assert_eq!(tray::decide(gone(500), five, None), Decision::Show(Shown::Closed { sessions: 5, left: Some(secs(0)) }), "past the clock, still held");
-    assert_eq!(tray::decide(gone(0), Reading { sessions: 3, away: None }, None), Decision::Show(Shown::Closed { sessions: 3, left: None }));
+    let gone = |s: u64| Some(App::Gone { gone_for: secs(s), next: NextStart::Ends });
+    let red = |sessions: usize, left: Option<Duration>| Decision::Show(Shown::Closed { sessions, left, next: NextStart::Ends });
+    assert_eq!(tray::decide(gone(0), five, None), red(5, Some(secs(DEFAULT_AWAY_SECS) - APP_LOOK_EVERY - TICK)));
+    assert_eq!(tray::decide(gone(61), five, None), red(5, Some(Duration::from_millis(57_750))));
+    assert_eq!(tray::decide(gone(500), five, None), red(5, Some(secs(0))), "past the clock, still held");
+    assert_eq!(tray::decide(gone(0), Reading { sessions: 3, away: None }, None), red(3, None));
+    // What the next start does goes through to what is shown.
+    let updated = Some(App::Gone { gone_for: secs(0), next: NextStart::Keeps });
+    assert_eq!(tray::decide(updated, five, None), Decision::Show(Shown::Closed { sessions: 5, left: Some(secs(DEFAULT_AWAY_SECS) - APP_LOOK_EVERY - TICK), next: NextStart::Keeps }));
+    assert_eq!(tray::decide(updated, Reading::default(), None), Decision::End);
     // Silence means nothing once the app process is gone.
     assert_eq!(tray::decide(gone(0), five, Some(secs(600))), tray::decide(gone(0), five, None));
     // Gone with no agent session held: the tray ends itself.
@@ -140,9 +162,12 @@ fn the_countdown_never_promises_more_than_the_holders_keep() {
     assert_eq!(TICK, Duration::from_millis(250));
     assert_eq!(tray::left_after(secs(DEFAULT_AWAY_SECS), secs(0)), Duration::from_millis(118_750));
     assert_eq!(tray::left_after(secs(182), secs(0)), Duration::from_millis(180_750));
-    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(182), secs(0))) }.tooltip(), "AI Code Conductor closed. 5 sessions end in 3 min");
+    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(182), secs(0))), next: NextStart::Keeps }.tooltip(), "AI Code Conductor closed. 5 sessions end in 3 min");
     // One second less and the whole minutes read one fewer: never rounded up.
-    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(181), secs(0))) }.tooltip(), "AI Code Conductor closed. 5 sessions end in 2 min");
+    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(181), secs(0))), next: NextStart::Keeps }.tooltip(), "AI Code Conductor closed. 5 sessions end in 2 min");
+    // The app's own away clock (DEFAULT_AWAY_SECS, 120 s) reads "1 min" from
+    // the first moment: 118.75 s, rounded down.
+    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(DEFAULT_AWAY_SECS), secs(0))), next: NextStart::Keeps }.tooltip(), "AI Code Conductor closed. 5 sessions end in 1 min");
 }
 
 #[test]
@@ -192,13 +217,13 @@ fn the_tray_looks_again_only_when_a_fact_can_change_without_an_event() {
     // While red: every CLOSED_LOOK, and sooner when the countdown's whole
     // minutes change before then, so the tip never reads a minute it no
     // longer has (just past the edge, by one millisecond).
-    let closed = |left: Duration| Shown::Closed { sessions: 2, left: Some(left) };
+    let closed = |left: Duration| Shown::Closed { sessions: 2, left: Some(left), next: NextStart::Ends };
     assert_eq!(tray::next_look(&closed(secs(90)), None), Some(tray::CLOSED_LOOK));
     assert_eq!(tray::next_look(&closed(secs(62)), None), Some(Duration::from_millis(2_001)));
     assert_eq!(tray::next_look(&closed(secs(60)), None), Some(Duration::from_millis(1)));
     assert_eq!(tray::next_look(&closed(Duration::from_millis(120_500)), None), Some(Duration::from_millis(501)));
     assert_eq!(tray::next_look(&closed(secs(59)), None), Some(tray::CLOSED_LOOK), "under a minute reads the same down to 0");
-    assert_eq!(tray::next_look(&Shown::Closed { sessions: 2, left: None }, None), Some(tray::CLOSED_LOOK));
+    assert_eq!(tray::next_look(&Shown::Closed { sessions: 2, left: None, next: NextStart::Ends }, None), Some(tray::CLOSED_LOOK));
     for ms in (0..=200_000u64).step_by(250) {
         let left = Duration::from_millis(ms);
         let wait = tray::next_look(&closed(left), None).expect("red looks again");
@@ -287,4 +312,69 @@ fn each_light_is_one_embedded_icon_of_seven_png_frames() {
     short.extend_from_slice(&[0u8; 16]);
     assert!(tray::ico_frames(&short).is_err());
     assert_eq!(tray::png_size(b"\x89PNG\r\n\x1a\n"), None);
+}
+
+#[test]
+fn the_icon_and_its_tip_change_only_when_what_they_say_changes() {
+    let closed = |left_ms: u64| Shown::Closed { sessions: 5, left: Some(Duration::from_millis(left_ms)), next: NextStart::Ends };
+    // Two readings 1 s apart within the same whole minute: the readings
+    // differ, what the notification area shows does not.
+    assert_ne!(closed(118_750), closed(117_750));
+    assert_eq!(closed(118_750).look(), closed(117_750).look());
+    assert_eq!(closed(118_750).look(), Look { light: Light::Red, tip: "AI Code Conductor closed. 5 sessions end in 1 min, or when it opens".to_string() });
+    assert_eq!(closed(1_000).look(), closed(0).look(), "under a minute reads the same down to 0");
+    // Across a minute edge the tip changes, and the light does not.
+    let (before, after) = (closed(60_500).look(), closed(59_500).look());
+    assert_ne!(before, after);
+    assert_eq!(before.light, after.light);
+    assert_eq!(after.tip, "AI Code Conductor closed. 5 sessions end in under a minute, or when it opens");
+    // A session more or fewer, another state, or what the next start does, is a change.
+    assert_ne!(Shown::Running { sessions: 5 }.look(), Shown::Running { sessions: 4 }.look());
+    assert_ne!(Shown::Running { sessions: 5 }.look(), Shown::NotResponding { sessions: 5 }.look());
+    assert_ne!(closed(90_000).look(), Shown::Closed { sessions: 5, left: Some(secs(90)), next: NextStart::Keeps }.look());
+    assert_eq!(Shown::Running { sessions: 5 }.look(), Look { light: Light::Green, tip: "AI Code Conductor: 5 sessions running".to_string() });
+    assert_eq!(Shown::Starting.look(), Look { light: Light::Grey, tip: Shown::Starting.tooltip() });
+}
+
+#[test]
+fn the_next_start_keeps_the_sessions_only_after_an_update_by_the_mark_beside_the_store() {
+    // The app's running mark (manager.ts MARKER, markReason): there while it
+    // runs, removed at a normal quit, written again saying "update" when an
+    // update lets go of its sessions. Only after an update does the next
+    // start keep them (for their tabs); after a crash, a quit that could not
+    // end them in time, or a run that ended while an update's session still
+    // waited ("kept"), it ends every agent session it does not keep for a
+    // tab, so the tray says opening ends them.
+    assert_eq!(tray::MARK, "app-running.json");
+    assert_eq!(tray::next_start_of(None), NextStart::Ends, "no mark");
+    assert_eq!(tray::next_start_of(Some(br#"{"v":1,"pid":4321,"at":1765600000000}"#)), NextStart::Ends, "a crash's mark");
+    assert_eq!(tray::next_start_of(Some(br#"{"v":1,"pid":4321,"at":1765600000000,"reason":"update"}"#)), NextStart::Keeps, "an update's mark");
+    assert_eq!(tray::next_start_of(Some(br#"{"v":1,"pid":4321,"at":1765600000000,"reason":"kept"}"#)), NextStart::Ends, "a crash while an update's session waited");
+    for bad in [&b"not json"[..], b"", br#"{"reason":"Update"}"#, br#"["update"]"#, br#""update""#, br#"{"reason":["update"]}"#] {
+        assert_eq!(tray::next_start_of(Some(bad)), NextStart::Ends, "{}", String::from_utf8_lossy(bad));
+    }
+    // Read from the store's parent folder, where the app keeps it.
+    let root = std::env::temp_dir().join(format!("aicc-tray-mark-{}", std::process::id()));
+    let store = root.join("store");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&store).expect("make the store");
+    assert_eq!(tray::next_start(&store), NextStart::Ends, "no mark");
+    std::fs::write(root.join(tray::MARK), br#"{"v":1,"pid":1,"at":1,"reason":"update"}"#).expect("write the mark");
+    assert_eq!(tray::next_start(&store), NextStart::Keeps);
+    std::fs::write(root.join(tray::MARK), br#"{"v":1,"pid":1,"at":1}"#).expect("write the mark");
+    assert_eq!(tray::next_start(&store), NextStart::Ends);
+    // A mark too long to be the app's is not read as an update's.
+    let mut long = br#"{"v":1,"pid":1,"at":1,"reason":"update","pad":""#.to_vec();
+    long.extend(std::iter::repeat(b'x').take(8192));
+    long.extend_from_slice(br#""}"#);
+    std::fs::write(root.join(tray::MARK), &long).expect("write the mark");
+    assert_eq!(tray::next_start(&store), NextStart::Ends);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_tray_left_in_the_apps_job_says_so_on_its_started_line() {
+    assert_eq!(tray::started_words(4321, false), "started 4321");
+    assert_eq!(tray::started_words(4321, true), "started 4321 inside-job");
+    assert_eq!(tray::INSIDE_JOB, "inside-job");
 }
