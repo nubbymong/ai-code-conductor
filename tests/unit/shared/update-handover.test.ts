@@ -77,6 +77,20 @@ describe('handoverOutcomesFrom (the renderer reads main\'s answer)', () => {
     ])
   })
 
+  // 2.1.3-beta.38 fix round 2 (recheck MINOR): a stop this start made by its
+  // own rule carries its reason. Red before: the reason was dropped.
+  it('a stop keeps the one reason a stop can carry (notKept); another reason is dropped and the stop kept', () => {
+    expect(handoverOutcomesFrom([
+      { id: 'a', outcome: 'stopped', reason: 'notKept' },
+      { id: 'b', outcome: 'stopped', reason: 'machineNotAdded' },
+      { id: 'c', outcome: 'stopped' },
+    ], asked)).toEqual([
+      { id: 'a', outcome: 'stopped', reason: 'notKept' },
+      { id: 'b', outcome: 'stopped' },
+      { id: 'c', outcome: 'stopped' },
+    ])
+  })
+
   it('every reason main can give reads, the machine\'s session helper no longer holding the session among them', () => {
     expect(HANDOVER_REASONS).toContain('sessionEnded')
     for (const reason of HANDOVER_REASONS) expect(handoverOutcomesFrom([{ id: 'a', outcome: 'sshWaits', reason }], asked)).toEqual([{ id: 'a', outcome: 'sshWaits', reason }])

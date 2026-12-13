@@ -88,7 +88,9 @@ export interface HandoverNoticeModel {
   /** `warning` while a session stopped during the update (frame c). */
   tone: 'info' | 'warning'
   title: string
-  /** Frame (c): the stopped sessions' one reason line. */
+  /** Frame (c): the stopped sessions' one reason line. 2.1.3-beta.38 (fix
+   *  round 2): each stop's reason once, in the order first met: its helper
+   *  ended (helperEnded), or this start ended it by its own rule (Not kept). */
   reason?: string
   stopped: HandoverRow[]
   kept: number
@@ -117,6 +119,7 @@ function nameOf(s: Pick<Session, 'customName' | 'label'>): string {
 export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, sessions: ReadonlyArray<HandoverSession>, started: ReadonlySet<string> = new Set(), afterCrash = false): HandoverNoticeModel | null {
   const open = new Map(sessions.map((s) => [s.id, s]))
   const stopped: HandoverRow[] = []
+  const reasons = new Set<string>()
   const ssh: HandoverRow[] = []
   const rest: string[] = []
   let kept = 0
@@ -134,6 +137,7 @@ export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, session
       kept++
     } else if (o.outcome === 'stopped') {
       stopped.push({ id: s.id, name: nameOf(s), state: HANDOVER_WORDS.resumes })
+      reasons.add(o.reason === 'notKept' ? HANDOVER_REASON_WORDS.notKept : HANDOVER_WORDS.helperEnded)
       if (!now) rest.push(s.id)
     } else if (now) {
       // Started already: back, and nothing waits for it.
@@ -153,7 +157,7 @@ export function handoverNotice(outcomes: ReadonlyArray<HandoverOutcome>, session
   return {
     tone: warn ? 'warning' : 'info',
     title: warn ? (afterCrash ? HANDOVER_WORDS.stoppedAfterCrash(stopped.length) : HANDOVER_WORDS.stopped(stopped.length)) : HANDOVER_WORDS.back(total),
-    ...(warn ? { reason: HANDOVER_WORDS.helperEnded } : {}),
+    ...(warn ? { reason: [...reasons].join(' · ') } : {}),
     stopped,
     kept,
     ssh,

@@ -332,7 +332,11 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     expect(logs.some(endedLine(otherSid, 'agent sessions do not go through the session helper now'))).toBe(true)
     await until(() => hc.ended && ho.ended, 'both to end')
     // Offered resumed: nothing says kept (the window's prompt offers each).
-    expect((await m2.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false }, { id: OTHER_TAB, terminal: false }], 50)).size).toBe(0)
+    // Fix round 2 (recheck MINOR): ended by this start's own rule, each is
+    // said on screen as stopped with a reason of its own (notKept), never
+    // only in the log. Red before: nothing was answered for them.
+    const outcomes = await m2.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false }, { id: OTHER_TAB, terminal: false }], 50)
+    expect([...outcomes]).toEqual([[CLAUDE_TAB, 'notKept'], [OTHER_TAB, 'notKept']])
   })
 
   it('a provider with no take-over: its session is ended, its tab offered resumed, the reason logged', async () => {
@@ -354,7 +358,11 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     const { hc, ho } = await crashedWithTwo()
     rmSync(join(keptDir(), `${otherSid}.json`), { force: true })
     logs.length = 0
-    await startedWith(makeManager())
+    const m2 = await startedWith(makeManager())
+    // Fix round 2 (recheck MINOR): said on screen as stopped, with a reason
+    // of its own (notKept), beside the kept one. Red before: no outcome.
+    const outcomes = await m2.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false }, { id: OTHER_TAB, terminal: false }], 50)
+    expect([...outcomes]).toEqual([[CLAUDE_TAB, 'kept'], [OTHER_TAB, 'notKept']])
     expect(logs).toContain(`[session-helper] ${otherSid}: the last run held this agent session (${OTHER_TAB}) with no record of it, so it was not kept for a take-over; it is ended (a run of the app's own is never kept; a session whose routes did not go through its holder, or whose record was not written, is not)`)
     expect(logs).toContain('[session-helper] the app did not quit normally; 0 held terminal(s) may be shown again, 1 agent session(s) are kept for their tabs to take over, and 1 agent session(s) it held are ended')
     await until(() => ho.ended, 'the record-less session to end')

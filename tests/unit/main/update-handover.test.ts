@@ -130,6 +130,15 @@ describe('handoverOutcomes: one outcome for each tab, in the order asked', () =>
     expect(localAsked).toEqual([[{ id: 'L1', terminal: false, atStart: true }, { id: 'L2', terminal: false }]])
   })
 
+  // 2.1.3-beta.38 fix round 2 (recheck MINOR): a session the start ended by
+  // its own rule (the session helper's notKept) reads stopped with that
+  // reason, so the notice says it with a reason true for it; a stop whose
+  // holder ended reads as before. Red before: it read as an outcome 'notKept'.
+  it('a local session the session helper says it did not keep reads stopped with the reason notKept', async () => {
+    const out = await handoverOutcomes([local('L1'), local('L2')], deps({ local: async () => new Map([['L1', 'notKept'], ['L2', 'stopped']]) }))
+    expect(out).toEqual([{ id: 'L1', outcome: 'stopped', reason: 'notKept' }, { id: 'L2', outcome: 'stopped' }])
+  })
+
   it('a part that fails: the local tabs read as nothing kept, an SSH tab as not kept', async () => {
     const out = await handoverOutcomes([local('L1'), local('T1', true), ssh('S1'), ssh('S2')], deps({
       local: async () => { throw new Error('no helper') },

@@ -46,7 +46,8 @@ lists only the tabs whose session ended. Don't open ends no live session.
   - its holder is gone (the store has no record of it, or it cannot be
     reached: the restore notice reads it as stopped);
   - its provider has no take-over;
-  - agent sessions do not go through the helper now (the route is off);
+  - agent sessions do not go through the helper now (the route is off: the
+    restore notice reads it as stopped, with the reason "Not kept");
   - it is not on Windows;
   - its tab is not among the saved tabs. This is judged only when the saved
     file reads. When the file is missing or does not read, the records decide,
@@ -58,7 +59,8 @@ lists only the tabs whose session ended. Don't open ends no live session.
     ended;
   - it has no record (not keepable when it ran, or its record was not
     written): the sweep after the keeping logs one line for each such
-    session, naming it, not only a count.
+    session, naming it, not only a count, and the restore notice reads it
+    as stopped, with the reason "Not kept".
 - **The window.** At the startup load, the renderer asks main which saved
   local agent tabs are kept (update:restoreOutcomes, an existing channel),
   an Ask Conductor tab too (its session is held and kept as any agent
@@ -161,6 +163,20 @@ the run's leftovers as paste-unix.spec.ts does, and records them. The
 10-tab cost case now waits for its ten writes rather than a flat 30 ms (one
 was still in flight under a loaded local run).
 
+**Fix round 2** (the recheck's findings). A held session that a start after
+a crash ends by its own rule is now said on screen, not only in the log: the
+route switched off since the crash, the record-less sweep, or any other
+reason keptAtStart logs but the holder's end. Main answers its tab
+`notKept` (session-helper/manager.ts), which goes over
+update:restoreOutcomes as `stopped` with `reason: 'notKept'`; the load
+counts it stopped, and once Resume brings its tab back the restore notice
+lists it with the reason "Not kept" (the existing SSH reason word). A stop
+whose holder ended keeps "Helper ended while app closed"; with both, the
+reason line says each once ("Not kept · Helper ended while app closed").
+Red first: 5 cases across session-helper-crash-keep (the route-off and the
+record-less cases), the main and shared update-handover tests, and
+update-handover-notice.
+
 **Open points.**
 - Default taken, for the owner to confirm: after a crash the restore notice's
   title for a stopped session is "1 session stopped" (the update's title with
@@ -206,7 +222,9 @@ Security-sensitive paths this PR touches:
     start, not only after an update. Its request gains one optional field,
     `atStart`, read only as `true` (shared/update-handover.ts
     handoverTabsFrom); main answers such a tab only after a crash. The
-    answer's shape is unchanged.
+    answer gains one optional field (fix round 2): a stopped tab's
+    `reason`, read only as `notKept` (handoverOutcomesFrom); any other
+    value is dropped and the tab reads stopped.
   - Don't open sends `pty:kill` (the renderer's own close of a tab, an
     existing channel) for each declined local tab not open now.
 - Launch-shaping fields taken from a record: when the saved file is missing

@@ -26,7 +26,9 @@
  *   conversation when opened.
  * - stopped: an agent session the update kept running whose session helper
  *   ended while the app was closed; it starts again on its conversation when
- *   opened.
+ *   opened. 2.1.3-beta.38 (fix round 2): `reason` notKept, one this start
+ *   ended by its own rule instead (agent sessions do not go through the
+ *   session helper now, or the last run held it with no record of it).
  */
 
 /** Why an SSH tab's session was not kept through the update. */
@@ -73,9 +75,20 @@ export interface HandoverTab {
   atStart?: boolean
 }
 
+/** 2.1.3-beta.38 (fix round 2): the one reason a stop carries: this start
+ *  ended the session by its own rule (`stopped`, above). None: its session
+ *  helper ended while the app was closed. */
+export type StoppedReason = 'notKept'
+
+/** What the session helper on this computer says of a local tab's session
+ *  (main's update-handover.ts makes its outcome): kept; stopped, its holder
+ *  ended; notKept, this start ended it by its own rule. */
+export type LocalHandover = 'kept' | 'stopped' | StoppedReason
+
 export type HandoverOutcome =
-  | { id: string; outcome: Exclude<HandoverOutcomeKind, 'sshWaits'> }
+  | { id: string; outcome: Exclude<HandoverOutcomeKind, 'sshWaits' | 'stopped'> }
   | { id: string; outcome: 'sshWaits'; reason: HandoverReason }
+  | { id: string; outcome: 'stopped'; reason?: StoppedReason }
 
 /** At most this many tabs are read; more is not a real window. */
 export const HANDOVER_MAX_TABS = 512
@@ -121,7 +134,7 @@ export function handoverTabsFrom(raw: unknown): HandoverTab[] {
 /** The renderer's read of main's answer: one outcome for each tab it asked
  *  about (`asked`), the first answer for a tab winning; an answer for a tab
  *  it did not ask about, an outcome it does not know, or a wait with no
- *  reason it knows is left out. */
+ *  reason it knows is left out. A stop keeps only its own reason (notKept). */
 export function handoverOutcomesFrom(raw: unknown, asked: ReadonlySet<string>): HandoverOutcome[] {
   if (!Array.isArray(raw)) return []
   const out: HandoverOutcome[] = []
@@ -133,6 +146,8 @@ export function handoverOutcomesFrom(raw: unknown, asked: ReadonlySet<string>): 
     if (o.outcome === 'sshWaits') {
       if (!isReason(o.reason)) continue
       out.push({ id: o.id, outcome: 'sshWaits', reason: o.reason })
+    } else if (o.outcome === 'stopped') {
+      out.push({ id: o.id, outcome: 'stopped', ...(o.reason === 'notKept' ? { reason: 'notKept' as const } : {}) })
     } else {
       out.push({ id: o.id, outcome: o.outcome })
     }

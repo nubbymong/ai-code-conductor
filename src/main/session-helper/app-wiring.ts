@@ -18,6 +18,7 @@ import { tryGetProvider } from '../providers'
 import { attachInboxHolder, decisionInbox, detachInboxHolder, inboxStateFromHolder, readsHookReply } from '../canvas/decision-inbox'
 import type { ProviderId } from '../../shared/providers/ids'
 import { NOTHING_KEPT, type UpdateKeepCounts, type UpdateKeepTabs } from '../../shared/update-keep'
+import type { LocalHandover } from '../../shared/update-handover'
 import type { SavedSession, SessionState } from '../../shared/types'
 import { bundledHelperPath, helperRootDir } from './install'
 import { noteSavedSessions } from '../session-accounts'
@@ -293,12 +294,12 @@ export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepCount
 /**
  * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): what came of these
  * restored local tabs' sessions through the app update this start follows
- * (the manager's handoverOutcomes): kept, stopped, or left out when nothing
- * kept it. None when the helper was never switched on this run. 2.1.3-beta.38:
- * after a crash too; a tab named `atStart` (the window's question at its
+ * (the manager's handoverOutcomes): kept, stopped, notKept (this start ended
+ * it by its own rule), or left out when nothing kept it. None when the
+ * helper was never switched on this run. 2.1.3-beta.38: after a crash too; a tab named `atStart` (the window's question at its
  * load) only after a crash, never right after an update.
  */
-export function localHandoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean; atStart?: boolean }>): Promise<Map<string, 'kept' | 'stopped'>> {
+export function localHandoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean; atStart?: boolean }>): Promise<Map<string, LocalHandover>> {
   const m = getSessionHelper()
   return m ? m.handoverOutcomes(tabs) : Promise.resolve(new Map())
 }

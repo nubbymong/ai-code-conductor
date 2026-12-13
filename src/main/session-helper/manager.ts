@@ -185,6 +185,7 @@ import type { HelperMcpConfigResult } from '../hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ResumePick } from '../providers/types'
 import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, setKeptLaunchCheck, setKeptTabSignals, setKeptTakeOver, unserveKeptLaunch, type RestoredTab } from '../sessions/kept-launches'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
+import type { LocalHandover } from '../../shared/update-handover'
 import { InstallError, bundledConptySource, checkedConpty, copyMatches, installHelperCopy, removeOldVersionFolders, sha256File, type InstalledHelper } from './install'
 import { recordedAccountId } from '../session-accounts'
 
@@ -1154,7 +1155,7 @@ export class SessionHelperManager implements MachinesSource {
   private listing: HolderRecord[] = []
   /** 2.1.3-beta.34 (lane UH): what this start made of each tab's session the
    *  last run's update kept running, by tab id (handoverOutcomes). */
-  private readonly handover = new Map<string, 'kept' | 'stopped'>()
+  private readonly handover = new Map<string, LocalHandover>()
   /** 2.1.3-beta.34 (lane UH): the bring-up this start began (the listing that
    *  settles which held terminal each tab takes over). */
   private up: Promise<void> | null = null
@@ -1365,6 +1366,9 @@ export class SessionHelperManager implements MachinesSource {
           // 2.1.3-beta.38 (fix round 1): each with its reason logged; one
           // keptAtStart ended has its line already.
           if (!explained.has(r.session)) this.deps.log(`[session-helper] ${r.session}: the last run held this agent session (${r.label}) with no record of it, so it was not kept for a take-over; it is ended (a run of the app's own is never kept; a session whose routes did not go through its holder, or whose record was not written, is not)`)
+          // 2.1.3-beta.38 (fix round 2): said on screen as stopped by this
+          // start's own rule (notKept), unless its tab has an answer already.
+          if (!this.handover.has(r.label)) this.handover.set(r.label, 'notKept')
           void this.clearAgent(r.session, r)
           continue
         }
@@ -3323,6 +3327,9 @@ export class SessionHelperManager implements MachinesSource {
    * sessions' setting is off now; not on Windows; its tab is not among the
    * saved tabs when the saved file reads. Answers the sessions it ended, each
    * with its line logged, so the sweep after it names none of them again.
+   * Each ended one's tab is answered stopped (its holder gone) or notKept
+   * (any other reason: this start's own rule) to the restore notice
+   * (handoverOutcomes; fix round 2).
    */
   private keptAtStart(crashed: boolean, mark: 'update' | 'kept' | null): ReadonlySet<string> {
     const ended = new Set<string>()
@@ -3362,8 +3369,10 @@ export class SessionHelperManager implements MachinesSource {
         this.deps.log(`[session-helper] ${sid}: ${what}; it is ended, and its tab resumes the conversation as before, because ${why ?? 'its holder is not known'}`)
         // 2.1.3-beta.34 (lane UH; planning #532 frame c): its holder ended
         // while the app was closed, so the restore notice reads it as stopped
-        // during the update. Any other reason was this start's own rule.
-        if (why === HOLDER_ENDED) this.handover.set(kept.label, 'stopped')
+        // during the update. Any other reason was this start's own rule:
+        // 2.1.3-beta.38 (fix round 2) said stopped too, as notKept, so its
+        // end is on screen with a reason true for it, never only logged.
+        this.handover.set(kept.label, why === HOLDER_ENDED ? 'stopped' : 'notKept')
         this.forgetKept(kept)
         continue
       }
@@ -3556,9 +3565,14 @@ export class SessionHelperManager implements MachinesSource {
    * terminal, `terminal`). `stopped`: an agent session the update kept
    * running whose holder ended while the app was closed (the store had no
    * record of it, or it could not be reached); its tab resumes the
-   * conversation. A tab with neither is left out: nothing here kept its
-   * session. It waits first, at most `waitMs`, for this start's bring-up
-   * (the listing) and each keeper to attach or fail, so the answer is what
+   * conversation. `notKept` (2.1.3-beta.38, fix round 2): an agent session
+   * the last run held that this start ended by its own rule (agent sessions
+   * do not go through the session helper now, it held no record of it, or
+   * another reason keptAtStart logs); its tab resumes the conversation, and
+   * the notice says it stopped with its own reason. A tab with none is left
+   * out: nothing here kept its session. It waits first, at most `waitMs`,
+   * for this start's bring-up (the listing) and each keeper to attach or
+   * fail, so the answer is what
    * holds by then. None on a start that does not follow an update. Reads
    * only. 2.1.3-beta.38: a start after a crash answers the same way (it keeps
    * the live sessions as one after an update does): the window restores each
@@ -3568,8 +3582,8 @@ export class SessionHelperManager implements MachinesSource {
    * at its load, session-persistence.ts liveTabsAtStart) is answered only
    * after a crash, never right after an update (afterUpdateMark).
    */
-  async handoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean; atStart?: boolean }>, waitMs: number = HANDOVER_SETTLE_MS): Promise<Map<string, 'kept' | 'stopped'>> {
-    const out = new Map<string, 'kept' | 'stopped'>()
+  async handoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean; atStart?: boolean }>, waitMs: number = HANDOVER_SETTLE_MS): Promise<Map<string, LocalHandover>> {
+    const out = new Map<string, LocalHandover>()
     if (!this.afterCrash) return out
     let timer: ReturnType<typeof setTimeout> | undefined
     const settled = Promise.allSettled([this.up ?? Promise.resolve(), ...[...this.keepers.values()].map((k) => k.ready)])
