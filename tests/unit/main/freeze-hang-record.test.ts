@@ -1,0 +1,241 @@
+// 2.1.3-beta.37 (crash recovery phase 1, part 2): while the main thread is
+// held, the watchdog's worker writes the hang record itself. The worker's own
+// run(), started as a stable build would start it (env {}, version 2.1.3), its
+// log folder and heartbeat under the test's own temp folder; time is fake, and
+// main is held while time moves and the beat does not (startRun below says
+// why the worker runs in this thread here). Then the pure hang step: no
+// record for a sleep of the PC, none while main waits on the user, none for a
+// slow quit under 30 s; the watchdog's start and stop; and the quit guard.
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { createRequire } from 'node:module'
+import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { EventEmitter } from 'node:events'
+
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
+
+const D = await import('../../../src/main/freeze-watchdog')
+const ops = await import('../../../src/main/main-thread-ops')
+const T = await import('../../../src/main/main-thread-timing')
+
+const SRC = resolve(__dirname, '..', '..', '..', 'src', 'main')
+type Step = { state: Record<string, unknown>; line: { n: number; atMs: number; ms: number } | null; stalled: boolean; began: boolean; ended: boolean }
+const W = createRequire(join(SRC, 'x.js'))('./freeze-watchdog-worker.cjs') as {
+  hangStep: (s: Record<string, unknown>, beat: number, flags: number, now: number) => Step
+  freshHang: (now: number) => Record<string, unknown>
+  HANG_LABEL: Record<string, number>
+  STALL_MS: number
+  JUMP_MS: number
+  RELINE_MS: number
+  QUIT_HANG_MS: number
+  run: (data: unknown, port: unknown) => void
+}
+
+let dir = ''
+afterEach(() => {
+  D._stopFreezeWatchdogForTest()
+  ops._resetMainThreadOpsForTest()
+  T._resetMainThreadTimingForTest()
+  vi.useRealTimers()
+  if (dir) rmSync(dir, { recursive: true, force: true })
+  dir = ''
+})
+
+const req = createRequire(join(SRC, 'x.js'))
+const IO = req('./hang-io-worker.cjs') as { runJob: (job: unknown, fs: unknown, path: unknown, hooks: boolean) => Record<string, unknown> }
+const realFs = req('node:fs')
+const realPath = req('node:path')
+const wt = req('node:worker_threads') as { Worker: unknown }
+
+/**
+ * The worker's own run() (the text main hands to new Worker is this file's:
+ * pinned below), in this thread, as the app starts it. The test isolation
+ * guard refuses a real eval worker thread in a unit test
+ * (tests/helpers/home-guard-core.mjs patchWorkers), so its io workers are
+ * stand-ins that run the io worker's own job code (hang-io-worker.cjs
+ * runJob) on the real file system, in a temp folder; time is the fake
+ * timers' (its looks, Date.now). "Main is held" while time moves and the
+ * beat does not. That the worker writes while main is truly held, in its own
+ * thread, is R6's (tests/e2e/hang-record.spec.ts, the built app).
+ */
+function startRun(version = '2.1.3'): { logDir: string; data: ReturnType<typeof D.watchdogWorkerData>; posted: Array<Record<string, unknown>>; stop: () => void } {
+  vi.useFakeTimers({ now: new Date(2026, 11, 12, 1, 54, 0).getTime() })
+  dir = mkdtempSync(join(tmpdir(), 'frz-hang-'))
+  const logDir = join(dir, 'debug')
+  const sab = new SharedArrayBuffer(ops.HANG_LABEL_BYTES)
+  const data = D.watchdogWorkerData({ version, env: {}, logDir, heartbeatPath: join(dir, 'hang-heartbeat.json'), watched: [] }, sab)
+  ops.attachHangLabel(sab)
+  const posted: Array<Record<string, unknown>> = []
+  const saved = wt.Worker
+  class InThreadIo extends EventEmitter {
+    constructor(src: string, o: { workerData?: { cccHangIo?: boolean } }) {
+      super()
+      expect(src).toBe(D.HANG_IO_WORKER_SOURCE)
+      expect(o.workerData?.cccHangIo).toBe(true)
+    }
+    postMessage(job: { id: number }) { this.emit('message', { id: job.id, ...IO.runJob(job, realFs, realPath, false) }) }
+    unref() {}
+    terminate() { return Promise.resolve(0) }
+  }
+  wt.Worker = InThreadIo
+  const port = Object.assign(new EventEmitter(), { postMessage: (m: Record<string, unknown>) => { posted.push(m) }, close: () => {} })
+  try {
+    W.run(data, port)
+  } finally {
+    wt.Worker = saved
+  }
+  return { logDir, data, posted, stop: () => port.emit('message', 'stop') }
+}
+
+/** Main is free: the beat moves each 250 ms for `ms`. */
+function free(data: { beat: Int32Array }, ms: number) {
+  for (let t = 0; t < ms; t += 250) { Atomics.add(data.beat, ops.HANG_LABEL.beat, 1); vi.advanceTimersByTime(250) }
+}
+
+const hangLines = (logDir: string) => {
+  const file = join(logDir, 'freezes.jsonl')
+  if (!existsSync(file)) return []
+  return readFileSync(file, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)).filter((r) => r.kind === 'hang')
+}
+
+describe('R1: main held, the worker writes the record while main is still held', () => {
+  it('the text main runs is this worker\'s and this io worker\'s', () => {
+    expect(D.FREEZE_WATCHDOG_WORKER_SOURCE.replace(/\r\n/g, '\n')).toBe(readFileSync(join(SRC, 'freeze-watchdog-worker.cjs'), 'utf8').replace(/\r\n/g, '\n'))
+    expect(D.HANG_IO_WORKER_SOURCE.replace(/\r\n/g, '\n')).toBe(readFileSync(join(SRC, 'hang-io-worker.cjs'), 'utf8').replace(/\r\n/g, '\n'))
+  })
+
+  it('a stable build: one hang line within 3 s of the hold, said while it lasts', () => {
+    const r = startRun('2.1.3')
+    expect(r.data).toMatchObject({ stack: false, stackOff: 'a stable build' })
+    free(r.data, 1_000)
+    expect(r.posted.some((m) => m.kind === 'ready')).toBe(true)
+    const t0 = Date.now()
+    vi.advanceTimersByTime(3_000)
+    const t1 = Date.now()
+    const got = hangLines(r.logDir)
+    expect(got).toHaveLength(1)
+    expect(got[0]).toMatchObject({ v: 2, kind: 'hang', n: 1, app: '2.1.3', stack: 'off (a stable build)' })
+    expect(got[0].saidAtMs).toBeLessThanOrEqual(t1)
+    expect(got[0].saidAtMs - t0).toBeLessThanOrEqual(3_000)
+    expect(got[0].saidAtMs).toBeGreaterThanOrEqual(t0)
+    expect(got[0].ms).toBeGreaterThanOrEqual(2_000)
+    // The heartbeat beside the run record says the stall too.
+    const hb = JSON.parse(readFileSync(join(dir, 'hang-heartbeat.json'), 'utf8'))
+    expect(hb).toMatchObject({ v: 1, app: '2.1.3', quit: false, stall: { sinceMs: got[0].atMs } })
+    r.stop()
+  })
+})
+
+describe('R2: the record names the label set before the held call, with its drive', () => {
+  it('readFileSync of settings.json on F:, inside ipc config:save', () => {
+    const r = startRun('2.1.3')
+    free(r.data, 1_000)
+    const fs = { readFileSync: (_p: string) => { vi.advanceTimersByTime(3_000); return '{}' } }
+    T.installMainThreadTiming({ fs, platform: 'win32' })
+    const end = ops.noteMainThreadOp('ipc config:save')
+    fs.readFileSync('F:\\data\\resources\\CONFIG\\settings.json')
+    end()
+    const got = hangLines(r.logDir)
+    expect(got).toHaveLength(1)
+    expect(got[0]).toMatchObject({ call: 'readFileSync', file: 'settings.json', drive: 'F:', ops: ['ipc config:save'] })
+    expect(JSON.stringify(got[0])).not.toContain('CONFIG')
+    r.stop()
+  })
+})
+
+describe('the hang step', () => {
+  const run = (from: Record<string, unknown>, beats: (t: number) => number, flags: (t: number) => number, t0: number, t1: number) => {
+    let s = from
+    const lines: Array<{ t: number; n: number; ms: number }> = []
+    for (let t = t0; t <= t1; t += 250) {
+      const r = W.hangStep(s, beats(t), flags(t), t)
+      s = r.state
+      if (r.line) lines.push({ t, n: r.line.n, ms: r.line.ms })
+    }
+    return { s, lines }
+  }
+
+  it('the first line once the beat has been still 2 s, then one each 30 s while it lasts', () => {
+    const { lines } = run(W.freshHang(0), (t) => (t < 1_000 ? t : 1_000), () => 0, 0, 70_000)
+    expect(lines.map((l) => [l.t, l.n])).toEqual([[3_000, 1], [33_000, 2], [63_000, 3]])
+    expect(lines[0].ms).toBe(W.STALL_MS)
+    expect(W.RELINE_MS).toBe(30_000)
+  })
+
+  it('a look JUMP_MS after the one before (the PC slept) writes nothing and starts again', () => {
+    let s = W.freshHang(0)
+    s = W.hangStep(s, 1, 0, 0).state
+    s = W.hangStep(s, 1, 0, 250).state
+    const woke = W.hangStep(s, 1, 0, 250 + W.JUMP_MS)
+    expect(woke.line).toBeNull()
+    expect(woke.stalled).toBe(false)
+    // A real stall after the wake is still said, 2 s after it.
+    const { lines } = run(woke.state, () => 1, () => 0, 250 + W.JUMP_MS + 250, 250 + W.JUMP_MS + 3_000)
+    expect(lines.map((l) => l.n)).toEqual([1])
+  })
+
+  it('G2: nothing while main waits on the user; a stall after the box closes counts from then', () => {
+    const box = W.HANG_LABEL.userWait
+    const { lines } = run(W.freshHang(0), () => 1, (t) => (t < 20_000 ? box : 0), 0, 21_500)
+    expect(lines).toEqual([])
+    const after = run(W.freshHang(0), () => 1, (t) => (t < 20_000 ? box : 0), 0, 22_250)
+    expect(after.lines.map((l) => l.t)).toEqual([21_750])
+  })
+
+  it('G3: while the app quits, a hold of 5 s writes nothing; a hold of 30 s does', () => {
+    const quit = W.HANG_LABEL.quitting
+    expect(run(W.freshHang(0), (t) => (t < 1_000 ? t : 1_000), () => quit, 0, 6_000).lines).toEqual([])
+    const long = run(W.freshHang(0), (t) => (t < 1_000 ? t : 1_000), () => quit, 0, 32_000)
+    expect(long.lines.map((l) => [l.t, l.n])).toEqual([[31_000, 1]])
+    expect(W.QUIT_HANG_MS).toBe(30_000)
+  })
+})
+
+describe('the watchdog in main, as the app starts it', () => {
+  it('a stable build starts the worker and hands it stack off; a beta hands it stack on', () => {
+    let data: Record<string, unknown> = {}
+    const worker = () => Object.assign(new EventEmitter(), { unref: vi.fn(), terminate: vi.fn(async () => 0), postMessage: vi.fn() })
+    expect(D.startFreezeWatchdog({ version: '2.1.3', env: {}, logDir: dir || 'L', makeWorker: (_s, d) => { data = d as Record<string, unknown>; return worker() } })).toBe(true)
+    expect(data).toMatchObject({ stack: false, stackOff: 'a stable build', app: '2.1.3' })
+    expect(D.watchdogState()).toEqual({ off: 'a stable build' })
+    D._stopFreezeWatchdogForTest()
+    expect(D.startFreezeWatchdog({ version: '2.1.3-beta.37', env: {}, logDir: 'L', makeWorker: (_s, d) => { data = d as Record<string, unknown>; return worker() } })).toBe(true)
+    expect(data).toMatchObject({ stack: true, stackOff: null })
+    expect(D.watchdogState()).toBe('on')
+  })
+
+  it('stop marks the quit in shared memory and tells the worker; it does not end it', () => {
+    const w = Object.assign(new EventEmitter(), { unref: vi.fn(), terminate: vi.fn(async () => 0), postMessage: vi.fn() })
+    let beat: Int32Array | null = null
+    D.startFreezeWatchdog({ version: '2.1.3', env: {}, logDir: 'L', makeWorker: (_s, d) => { beat = (d as { beat: Int32Array }).beat; return w } })
+    D.stopFreezeWatchdog()
+    expect(Atomics.load(beat!, ops.HANG_LABEL.flags) & ops.HANG_LABEL.quitting).toBe(ops.HANG_LABEL.quitting)
+    expect(w.postMessage).toHaveBeenCalledWith('quit')
+    expect(w.terminate).not.toHaveBeenCalled()
+  })
+})
+
+describe('G8: the quit guard', () => {
+  it('a drive not answering at the quit: one line, then the injected exit, once', () => {
+    const exit = vi.fn()
+    const log = vi.fn()
+    expect(D.quitGuard({ exit, log, stuck: () => 1, logStuck: () => false })).toBe(true)
+    expect(exit).toHaveBeenCalledTimes(1)
+    expect(log).toHaveBeenCalledTimes(1)
+  })
+
+  it('the log folder\'s own drive stuck: no line (it would hold the end too), the exit all the same', () => {
+    const exit = vi.fn()
+    const log = vi.fn()
+    expect(D.quitGuard({ exit, log, stuck: () => 2, logStuck: () => true })).toBe(true)
+    expect(exit).toHaveBeenCalledTimes(1)
+    expect(log).not.toHaveBeenCalled()
+  })
+
+  it('none stuck: never', () => {
+    const exit = vi.fn()
+    expect(D.quitGuard({ exit, log: vi.fn(), stuck: () => 0, logStuck: () => false })).toBe(false)
+    expect(exit).not.toHaveBeenCalled()
+  })
+})

@@ -278,6 +278,63 @@ describe('bounded and rotated as app.log is', () => {
   })
 })
 
+// 2.1.3-beta.37 (crash recovery phase 1): the watchdog's worker writes its
+// own lines to freezes.jsonl; while it runs, this record's lines go to it
+// too (G4: one writer per file). A stall that was a wait on the user (an
+// error box) is no freeze (G2). The worker's v 2 lines are skipped when
+// read back (G5).
+describe('one writer, the user\'s wait, and the worker\'s own lines', () => {
+  it('G4: with the watchdog running, a line goes to its writer, and this record writes no file', async () => {
+    const handed: Array<[string, string]> = []
+    await R.startFreezeRecord(deps({ appendLine: (file, line) => { handed.push([file, line]); return true }}))
+    J.startJankDetector(() => perf)
+    await stall('ipc session:save', 3_000)
+    await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
+    await R._freezeRecordIdleForTest()
+    expect(handed).toHaveLength(1)
+    expect(handed[0][0]).toBe('freezes.jsonl')
+    expect(JSON.parse(handed[0][1])).toMatchObject({ v: 1, kind: 'main' })
+    expect(existsSync(join(dir, R.FREEZES_FILE))).toBe(false)
+  })
+
+  it('G4: with it off (its writer says no), this record writes the file as before', async () => {
+    await R.startFreezeRecord(deps({ appendLine: () => false }))
+    J.startJankDetector(() => perf)
+    await stall('ipc session:save', 3_000)
+    await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
+    await R._freezeRecordIdleForTest()
+    expect(lines()).toHaveLength(1)
+  })
+
+  it('G2: a stall that spanned an error box waiting on the user is not recorded, nothing to show', async () => {
+    const heard: unknown[] = []
+    await R.startFreezeRecord(deps({ onRecord: (e) => heard.push(e) }))
+    J.startJankDetector(() => perf)
+    await vi.advanceTimersByTimeAsync(250)
+    perf += 250; wall += 250
+    O.setUserWaitFlag(true, wall + 100)
+    perf += 6_000; wall += 6_000
+    O.setUserWaitFlag(false, wall)
+    await vi.advanceTimersByTimeAsync(250)
+    await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
+    await R._freezeRecordIdleForTest()
+    expect(existsSync(join(dir, R.FREEZES_FILE))).toBe(false)
+    expect(heard).toEqual([])
+    // A real stall a minute later is recorded as ever.
+    perf += 60_000; wall += 60_000
+    await stall('ipc session:save', 3_000)
+    await vi.advanceTimersByTimeAsync(R.COLLECT_WAIT_MS)
+    await R._freezeRecordIdleForTest()
+    expect(lines()).toHaveLength(1)
+  })
+
+  it('G5: a v 2 line (the worker\'s hang, drive or gap line) is not a record', () => {
+    const hang = JSON.stringify({ v: 2, kind: 'hang', at: 'x', atMs: 1, n: 1, ms: 2_000, call: 'fsyncSync', file: 'a.json', drive: 'F:', ops: [], drives: [], stack: 'off (a stable build)', saidAtMs: 2, app: '2.1.3', pid: 1 })
+    expect(R.readRecordLine(hang)).toBeNull()
+    expect(R.readRecordLine(JSON.stringify({ v: 2, kind: 'main', at: 'x', atMs: 1, ms: 3_000, what: 'w', window: {} }))).toBeNull()
+  })
+})
+
 describe('today\'s freezes, read back at start', () => {
   it('only today\'s, from the file\'s tail, and a bad line is skipped', async () => {
     const mk = (atMs: number, ms: number) => JSON.stringify({ v: 1, at: new Date(atMs).toISOString(), atMs, kind: 'main', ms, what: 'ipc x', window: { unresponsive: false, unresponsiveMs: 0, longTasks: null }, poolwatch: null, app: '2.1.3-beta.34' })

@@ -3,8 +3,10 @@
 // step over a beat counter the main thread moves (a fake blocked loop here:
 // the counter stops), at most one capture per stall and a few an hour; the
 // capture talks to an inspector session (a stand-in here: nothing pauses) and
-// always resumes, disables and disconnects, whatever happens. The watchdog
-// never starts in a test, and is off unless the version is a prerelease.
+// always resumes, disables and disconnects, whatever happens. Since
+// 2.1.3-beta.37 (crash recovery phase 1) the worker runs on every build, the
+// stack capture only on a beta; a unit test never starts it, and an e2e run
+// only with CCC_E2E_WATCHDOG=1 (the stack capture off).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
@@ -239,14 +241,28 @@ describe('the watchdog in main', () => {
   beforeEach(() => { D._stopFreezeWatchdogForTest() })
   afterEach(() => { D._stopFreezeWatchdogForTest(); vi.useRealTimers() })
 
-  it('is off unless the version is a prerelease, and never in a test', () => {
-    expect(D.watchdogAllowed('2.1.3', {})).toBe(false)
+  it('runs on a stable build and a beta alike; never in a unit test; in an e2e run only with CCC_E2E_WATCHDOG=1', () => {
+    expect(D.watchdogAllowed('2.1.3', {})).toBe(true)
     expect(D.watchdogAllowed('2.1.3-beta.34', {})).toBe(true)
-    expect(D.watchdogAllowed('2.1.3-beta.34', { VITEST: 'true' })).toBe(false)
-    expect(D.watchdogAllowed('2.1.3-beta.34', { VITEST_WORKER_ID: '1' })).toBe(false)
-    expect(D.watchdogAllowed('2.1.3-beta.34', { NODE_ENV: 'test' })).toBe(false)
-    expect(D.watchdogAllowed('2.1.3-beta.34', { CCC_E2E_DATA_DIR: 'x' })).toBe(false)
-    expect(D.watchdogAllowed('2.1.3-beta.34', { E2E_HEADLESS: '1' })).toBe(false)
+    for (const v of ['2.1.3', '2.1.3-beta.34']) {
+      expect(D.watchdogAllowed(v, { VITEST: 'true' })).toBe(false)
+      expect(D.watchdogAllowed(v, { VITEST_WORKER_ID: '1' })).toBe(false)
+      expect(D.watchdogAllowed(v, { VITEST: 'true', CCC_E2E_WATCHDOG: '1' })).toBe(false)
+      expect(D.watchdogAllowed(v, { VITEST_WORKER_ID: '1', CCC_E2E_WATCHDOG: '1' })).toBe(false)
+      for (const env of [{ NODE_ENV: 'test' }, { CCC_E2E_DATA_DIR: 'x' }, { E2E_HEADLESS: '1' }]) {
+        expect(D.watchdogAllowed(v, env), JSON.stringify(env)).toBe(false)
+        expect(D.watchdogAllowed(v, { ...env, CCC_E2E_WATCHDOG: '1' }), JSON.stringify(env)).toBe(true)
+        expect(D.watchdogAllowed(v, { ...env, CCC_E2E_WATCHDOG: 'true' }), JSON.stringify(env)).toBe(false)
+        expect(D.watchdogAllowed(v, { ...env, CCC_E2E_WATCHDOG: '0' }), JSON.stringify(env)).toBe(false)
+      }
+    }
+  })
+
+  it('the stack capture: a beta outside a test only; never under CCC_E2E_WATCHDOG=1', () => {
+    expect(D.stackOffReason('2.1.3', {})).toBe('a stable build')
+    expect(D.stackOffReason('2.1.3-beta.34', {})).toBeNull()
+    expect(D.stackOffReason('2.1.3-beta.34', { CCC_E2E_DATA_DIR: 'x', CCC_E2E_WATCHDOG: '1' })).toBe('a test run')
+    expect(D.stackOffReason('2.1.3-beta.34', { VITEST: 'true' })).toBe('a test run')
   })
 
   it('under this test runner it starts nothing, whatever the version', () => {
@@ -257,17 +273,26 @@ describe('the watchdog in main', () => {
 
   // The beta.34 VM check (finding 3): "off" named only a stable build. The
   // state keeps which reason applied, for the freeze record's label.
-  it('names why it is off: a stable build, or a test run (never the one for the other)', () => {
-    expect(D.watchdogOffReason('2.1.3', {})).toBe('a stable build')
-    expect(D.watchdogOffReason('2.1.3', { VITEST: 'true' })).toBe('a stable build')
+  it('names why the stack is off: a stable build, or a test run (never the one for the other)', () => {
+    expect(D.watchdogOffReason('2.1.3', {})).toBeNull()
     for (const env of [{ VITEST: 'true' }, { VITEST_WORKER_ID: '1' }, { CCC_E2E_DATA_DIR: 'x' }, { NODE_ENV: 'test' }, { E2E_HEADLESS: '1' }]) {
       expect(D.watchdogOffReason('2.1.3-beta.34', env), JSON.stringify(env)).toBe('a test run')
     }
     expect(D.watchdogOffReason('2.1.3-beta.34', {})).toBeNull()
     expect(D.watchdogState()).toBe('off')
-    expect(D.startFreezeWatchdog({ version: '2.1.3', env: {}, makeWorker: vi.fn() })).toBe(false)
+    // A stable build starts the worker; the stack's state still reads off (a stable build).
+    const w = () => Object.assign(new EventEmitter(), { unref: vi.fn(), terminate: vi.fn(async () => 0), postMessage: vi.fn() })
+    expect(D.startFreezeWatchdog({ version: '2.1.3', env: {}, makeWorker: w })).toBe(true)
     expect(D.watchdogState()).toEqual({ off: 'a stable build' })
-    expect(D.startFreezeWatchdog({ version: '2.1.3-beta.34', env: { CCC_E2E_DATA_DIR: 'x' }, makeWorker: vi.fn() })).toBe(false)
+    D._stopFreezeWatchdogForTest()
+    const make = vi.fn(w)
+    expect(D.startFreezeWatchdog({ version: '2.1.3-beta.34', env: { CCC_E2E_DATA_DIR: 'x' }, makeWorker: make })).toBe(false)
+    expect(make).not.toHaveBeenCalled()
+    expect(D.watchdogState()).toEqual({ off: 'a test run' })
+    // Under CCC_E2E_WATCHDOG=1 the worker starts, the stack capture off.
+    let data: Record<string, unknown> = {}
+    expect(D.startFreezeWatchdog({ version: '2.1.3-beta.34', env: { CCC_E2E_DATA_DIR: 'x', CCC_E2E_WATCHDOG: '1' }, makeWorker: (_s, d) => { data = d as Record<string, unknown>; return w() } })).toBe(true)
+    expect(data).toMatchObject({ stack: false, stackOff: 'a test run' })
     expect(D.watchdogState()).toEqual({ off: 'a test run' })
   })
 

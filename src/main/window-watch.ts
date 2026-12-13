@@ -11,6 +11,14 @@
 // stall, for the same record. readRendererLongTasks asks the page for its
 // long tasks in a span's minutes (lib/long-task-summary.ts on the page):
 // figures only, read back bounded, every value checked.
+//
+// 2.1.3-beta.37 (crash recovery phase 1, the planner's question 7): a span
+// is only written once the window answers again or closes, so a window ended
+// from Task Manager while it did not answer left nothing. The span's start
+// and end now also go to one listener handed in at start
+// (setWindowSpanListener; index.ts hands the freeze watchdog's
+// noteWindowSpan, no import of the watchdog here), so the watchdog's
+// heartbeat carries it and the next start can say it.
 import { logInfo } from './debug-logger'
 
 /** A span the window did not answer, Date.now() times. */
@@ -24,6 +32,17 @@ const KEEP = 32
 
 let spans: UnresponsiveSpan[] = []
 let clock: () => number = () => Date.now()
+/** Told when a span begins (its start) and when it ends (null). */
+let spanListener: ((sinceMs: number | null) => void) | null = null
+
+/** The one listener told each span's start and end, as they happen. */
+export function setWindowSpanListener(fn: ((sinceMs: number | null) => void) | null): void {
+  spanListener = fn
+}
+
+function tellSpan(sinceMs: number | null): void {
+  try { spanListener?.(sinceMs) } catch { /* a listener never stops the watch */ }
+}
 const listeners = new Set<(span: { fromMs: number; toMs: number; ms: number }) => void>()
 
 interface WindowLike {
@@ -39,12 +58,14 @@ export function watchWindowResponsiveness(win: WindowLike): void {
     spans.push(open)
     if (spans.length > KEEP) spans = spans.slice(-KEEP)
     try { logInfo('[freeze] the window is not answering') } catch { /* logging never breaks the watch */ }
+    tellSpan(open.fromMs)
   })
   const close = () => {
     if (!open) return
     open.toMs = clock()
     const span = { fromMs: open.fromMs, toMs: open.toMs, ms: Math.round(open.toMs - open.fromMs) }
     open = null
+    tellSpan(null)
     try { logInfo(`[freeze] the window answered again after ${span.ms} ms (counted from when Electron said it was not answering)`) } catch { /* logging never breaks the watch */ }
     for (const fn of listeners) { try { fn(span) } catch { /* a listener never stops the watch */ } }
   }
@@ -112,5 +133,6 @@ export async function readRendererLongTasks(
 export function _resetWindowWatchForTest(now?: () => number): void {
   spans = []
   listeners.clear()
+  spanListener = null
   clock = now ?? (() => Date.now())
 }

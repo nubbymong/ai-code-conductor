@@ -23,6 +23,13 @@ describe('a run\'s freezes', () => {
     expect(F.countFreezes('', 0, 1)).toEqual({ count: 0, over5s: 0, longestMs: 0, window: 0 })
   })
 
+  it('G5 (2.1.3-beta.37): the watchdog worker\'s own lines (v 2: hang, drive, gap) are not counted as freezes', () => {
+    const hang = JSON.stringify({ v: 2, kind: 'hang', at: new Date(2_000).toISOString(), atMs: 2_000, n: 1, ms: 9_000, call: 'fsyncSync', file: 'a.json', drive: 'F:', ops: [], drives: [], stack: 'off (a stable build)', saidAtMs: 4_000, app: '2.1.3', pid: 1 })
+    const drive = JSON.stringify({ v: 2, kind: 'drive', at: new Date(2_500).toISOString(), atMs: 2_500, drive: 'F:', ok: false, mainHeld: true, app: '2.1.3' })
+    const gap = JSON.stringify({ v: 2, kind: 'gap', at: new Date(3_000).toISOString(), atMs: 3_000, ms: 60_000, call: '', file: '', drive: '', ops: [], failed: [], app: '2.1.3' })
+    expect(F.countFreezes([hang, drive, gap, line(2_000, 9_000)].join('\n'), 1_000, 5_000)).toEqual({ count: 1, over5s: 1, longestMs: 9_000, window: 0 })
+  })
+
   it('reads the file and the newest rotated one; none written is no freeze; another error is said', () => {
     const files: Record<string, string> = { [join('D', 'freezes.jsonl.1')]: line(1_500, 7_000), [join('D', 'freezes.jsonl')]: line(2_500, 3_000) }
     const fsOk = { readFileSync: (p: string) => { if (p in files) return files[p]; throw Object.assign(new Error('gone'), { code: 'ENOENT' }) } }
