@@ -30,7 +30,7 @@ export interface MoveEngineDeps {
   /** The machines list; null when this run has none. */
   machines(): (MoveMachines & { findByTarget(t: { host: string; port: number; username: string }): unknown }) | null
   mark: { present(): boolean; write(text: string): boolean }
-  version: string
+  version: () => string
   now(): number
   log(line: string): void
 }
@@ -73,7 +73,7 @@ export function moveEngine(deps: MoveEngineDeps): MoveEngine {
         deps.log(plan ? moveCountsLine(plan.counts, start) : '[upgrade] old configs: not read; nothing done')
       }
       if (start === 'mark' && plan) {
-        if (!deps.mark.write(moveRecordText(moveRecordOf(plan, () => false, [], deps.version, deps.now(), false)))) deps.log('[upgrade] the mark could not be written; asked again at the next start')
+        if (!deps.mark.write(moveRecordText(moveRecordOf(plan, () => false, [], deps.version(), deps.now(), false)))) deps.log('[upgrade] the mark could not be written; asked again at the next start')
         return NOT_DUE
       }
       return start === 'ask' && plan ? { due: true, rows: plan.rows, left: plan.left } : NOT_DUE
@@ -84,7 +84,7 @@ export function moveEngine(deps: MoveEngineDeps): MoveEngine {
       const machines = deps.machines()
       if (!plan || !files.read || !machines) return false
       const added = (target: string) => { const t = targetOf(target); return t !== null && machines.findByTarget(t) !== undefined }
-      const ok = deps.mark.write(moveRecordText(moveRecordOf(plan, added, notReached, deps.version, deps.now(), true)))
+      const ok = deps.mark.write(moveRecordText(moveRecordOf(plan, added, notReached, deps.version(), deps.now(), true)))
       if (!ok) deps.log('[upgrade] the mark could not be written; asked again at the next start')
       return ok
     },
