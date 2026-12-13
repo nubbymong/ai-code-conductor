@@ -210,6 +210,73 @@ describe('R4: the log folder on the dead drive: the record waits in memory, then
   })
 })
 
+describe('the e2e stuck drive (test hooks only)', () => {
+  it('a held job on a drive of its own is counted for the quit, writes no drive line, and is never a stall\'s failed drive', () => {
+    const puts: string[] = []
+    let holdFor: string | null = null
+    const co = coordinator({
+      testHooks: true,
+      heartbeatPath: 'L:\\logs\\hang-heartbeat.json', heartbeatDrive: 'L:',
+      makeIo: (drive: string, onAnswer: (m: unknown) => void) => ({
+        send: (job: Job) => {
+          if (job.op === 'put') puts.push(String(job.text))
+          if (job.op === 'append') written.push(JSON.parse(String(job.line)))
+          if (drive === 'test-stuck') { holdFor = String(job.path); return }
+          onAnswer({ id: job.id, ok: true })
+        },
+        terminate: () => {},
+      }),
+    })
+    co.start()
+    looks(co, 1_000)
+    co.onMessage({ kind: 'test-stick', path: '\\\\.\\pipe\\x' })
+    expect(holdFor).toBe('\\\\.\\pipe\\x')
+    looks(co, 2_000)
+    expect(Atomics.load(i32, ops.HANG_LABEL.stuck)).toBe(1)
+    expect(written.filter((l) => l.kind === 'drive')).toEqual([])
+    looks(co, 6_000, true)
+    const last = JSON.parse(puts[puts.length - 1])
+    expect(last.stall).toBeDefined()
+    expect(last.failed).toEqual([])
+    expect(last.drives.map((d: { drive: string }) => d.drive)).not.toContain('test-stuck')
+    co.stop()
+  })
+
+  it('one that goes down inside a stall is not a failed drive of that stall either', () => {
+    const puts: string[] = []
+    const co = coordinator({
+      testHooks: true,
+      heartbeatPath: 'L:\\logs\\hang-heartbeat.json', heartbeatDrive: 'L:',
+      makeIo: (drive: string, onAnswer: (m: unknown) => void) => ({
+        send: (job: Job) => {
+          if (job.op === 'put') puts.push(String(job.text))
+          if (drive === 'test-stuck') return
+          onAnswer({ id: job.id, ok: true })
+        },
+        terminate: () => {},
+      }),
+    })
+    co.start()
+    looks(co, 1_000)
+    looks(co, 2_500, true)
+    co.onMessage({ kind: 'test-stick', path: 'y' })
+    looks(co, 6_000, true)
+    const last = JSON.parse(puts[puts.length - 1])
+    expect(last.stall).toBeDefined()
+    expect(Atomics.load(i32, ops.HANG_LABEL.stuck)).toBe(1)
+    expect(last.failed).toEqual([])
+    co.stop()
+  })
+
+  it('without the test hooks the message does nothing', () => {
+    const co = coordinator()
+    co.start()
+    co.onMessage({ kind: 'test-stick', path: 'x' })
+    expect(co.drives().map((d) => d.drive)).not.toContain('test-stuck')
+    co.stop()
+  })
+})
+
 describe('the io worker\'s jobs', () => {
   let dir = ''
   beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'frz-io-')) })
@@ -244,6 +311,13 @@ describe('the io worker\'s jobs', () => {
     writeFileSync(file, `{"v":1,"pad":"${'x'.repeat(70_000)}"}`)
     expect(statSync(file).size).toBeGreaterThan(64 * 1024)
     expect(IO.runJob({ op: 'take', file }, fs, path, false)).toEqual({ ok: true, value: null })
+  })
+
+  it('hold, with the test hooks, reads one byte and answers (a file that has one answers at once)', () => {
+    const file = join(dir, 'one.txt')
+    writeFileSync(file, 'x')
+    expect(IO.runJob({ op: 'hold', path: file }, fs, path, true)).toEqual({ ok: true })
+    expect(IO.runJob({ op: 'hold', path: join(dir, 'gone.txt') }, fs, path, true)).toEqual({ ok: true })
   })
 
   it('hold is refused without the test hooks; an unknown job is refused', () => {

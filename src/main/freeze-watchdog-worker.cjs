@@ -445,7 +445,7 @@ function createCoordinator(deps) {
       d.ok = false
       d.downAt = at
       d.since = at
-      if (hang.stalled || windowSince !== null) failed.add(d.name)
+      if ((hang.stalled || windowSince !== null) && !d.test) failed.add(d.name)
       for (const j of d.queue) j.held = true
     } else {
       d.ok = true

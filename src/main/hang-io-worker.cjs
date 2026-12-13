@@ -79,7 +79,15 @@ function runJob(job, fs, path, testHooks) {
       }
       case 'hold': {
         if (!testHooks) return { ok: false, error: 'no test hooks' }
-        try { fs.readFileSync(String(job.path)) } catch { /* it answered at last */ }
+        // One read of one byte, no stat first: on a named pipe nobody
+        // writes to, the read waits (a stat of a pipe may answer an error).
+        let fd = -1
+        try {
+          fd = fs.openSync(String(job.path), 'r')
+          fs.readSync(fd, Buffer.alloc(1), 0, 1, null)
+        } catch { /* it answered at last */ } finally {
+          if (fd >= 0) { try { fs.closeSync(fd) } catch { /* closed */ } }
+        }
         return { ok: true }
       }
       default:
