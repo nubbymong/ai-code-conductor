@@ -9,7 +9,8 @@
  * failed leaves none. Nothing in them comes from a transcript, a status line,
  * a hook event or a terminal title, and they carry no account (the tab's is
  * accountOf's). Beside them, one pure function: the folders this computer may
- * serve to the run (localServedFolders).
+ * serve to the run (localServedFolders), proved equal here to what the two
+ * registration sites hand the canvas store today.
  *
  * Driven through the real spawnPty: node-pty, the session helper's manager
  * (a stand-in whose spawn hands back the helper's terminal) and the helper's
@@ -569,3 +570,36 @@ describe('launch facts: read-only, one per run', () => {
   })
 })
 
+// ---------------------------------------------------------------------------
+// The equality pin: localServedFolders is what the two registration sites register today.
+// ---------------------------------------------------------------------------
+
+describe('localServedFolders equals what the registration sites hand the canvas store today', () => {
+  const handed = (id: string): string[] => h.registered.filter(([sid]) => sid === id).map(([, , dir]) => dir)
+
+  for (const [kind, extra] of [
+    ['Claude Code', {}],
+    ['the second provider', { provider: SECOND, [named('{w}Options')]: { permissionsPreset: 'read-only' }, [named('{w}Launch')]: undefined }],
+    ['a plain terminal', { shellOnly: true, plainTerminal: true }],
+    ['a sign-in tab', { shellOnly: true, localAccountSignIn: true, profileId: 'acct-one' }],
+  ] as Array<[string, Record<string, unknown>]>) {
+    for (const folder of ['project', 'home'] as const) {
+      it(`${kind}, a ${folder} folder`, async () => {
+        const id = tab('pin')
+        const cwd = folder === 'project' ? PROJECT : os.homedir()
+        const opts = { cwd, cols: 100, rows: 30, ...extra }
+        if (named('{w}Launch') in extra) opts[named('{w}Launch')] = secondAccount()
+        spawnPty(win, id, opts as never)
+        await started(id)
+        const run = currentRun(id)!
+        const served = localServedFolders(run)
+        // The sites hand the store the configured folder unless it is home or above (their own first floor),
+        // and the designated worktree; the function names the folders, and that floor stays the reader's.
+        expect(handed(id)).toEqual(served.filter((d) => !(d === run.launch!.configuredFolder && isHomeOrAncestor(d))))
+        if (run.agent === null) expect(served).toEqual([])
+        else expect(served).toEqual(run.launch!.designatedWorktree ? [resolveCwd(cwd), run.launch!.designatedWorktree] : [resolveCwd(cwd)])
+        close(id)
+      })
+    }
+  }
+})
