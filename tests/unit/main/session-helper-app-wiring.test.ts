@@ -591,6 +591,27 @@ describe("a held Codex session's screen reads (2.1.3-beta.14, plan section B2)",
   })
 })
 
+// 2.1.3-beta.37 (lane TRAY37): the helper's tray icon watches this app's
+// process, and its menu opens the installed app; a dev run has none to open.
+describe('the tray icon (2.1.3-beta.37)', () => {
+  it('the manager gets this process for the tray icon, and the installed app to open only when packaged', async () => {
+    h.settings = { agentSessionsThroughHelper: true }
+    initSessionHelper(() => {})
+    expect(h.made[0].deps.tray).toEqual({ appPid: process.pid, open: null })
+    const { app } = await import('electron')
+    const packaged = app as unknown as { isPackaged: boolean }
+    packaged.isPackaged = true
+    try {
+      h.current = null
+      initSessionHelper(() => {})
+      expect(h.made).toHaveLength(2)
+      expect(h.made[1].deps.tray).toEqual({ appPid: process.pid, open: process.execPath })
+    } finally {
+      packaged.isPackaged = false
+    }
+  })
+})
+
 describe('the take-over of a session an update kept running (2.1.3-beta.17, plan section B1)', () => {
   it('the manager is told to take over Claude Code\'s and Codex\'s kept sessions, reads the saved tabs from the saved file when asked, and only Claude Code\'s tool streams given back say the tool list changed', () => {
     h.settings = { agentSessionsThroughHelper: true }

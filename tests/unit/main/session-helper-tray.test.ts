@@ -1,0 +1,233 @@
+/**
+ * The helper's tray icon, the app's side (2.1.3-beta.37, lane TRAY37). On
+ * Windows, once the helper is ready with either setting on, the manager runs
+ * `aicc-helper tray` from the checked helper copy, once a run, naming the
+ * store, this app's process and the installed app the tray's menu opens (none
+ * in a dev run). At a normal quit, once the quit's terminals have ended, it
+ * asks that tray to end (`tray --end`); the tray itself declines while agent
+ * sessions are held (`AICC-TRAY kept`, helper/src/tray.rs). No tray on macOS
+ * or Linux, with both settings off, or with no `tray` given: the manager's
+ * other tests give none, and run exactly as before.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import type { IPty } from 'node-pty'
+
+const ptySpawn = vi.hoisted(() => vi.fn())
+vi.mock('node-pty', () => ({ spawn: ptySpawn }))
+// As session-helper-manager.test.ts: the settings writer's secure write as a
+// plain one, and no Conductor tool host.
+vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
+  const fs = await import('node:fs')
+  return {
+    ...(await importOriginal<typeof import('../../../src/main/account-profiles')>()),
+    mkdirSecure: (d: string) => { fs.mkdirSync(d, { recursive: true }) },
+    hardenCredentialDir: () => {},
+    atomicWriteSecure: (f: string, data: string) => { fs.writeFileSync(f, data) },
+  }
+})
+vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
+
+import { SessionHelperManager, setSessionHelper, spawnPlainPty, type ExecResult } from '../../../src/main/session-helper/manager'
+import { heldSessionId } from '../../../src/main/session-helper/protocol'
+import { FakeHelper } from './session-helper-fake-holder'
+
+const OPEN = 'C:\\Program Files\\AI Code Conductor\\AI Code Conductor.exe'
+const APP_PID = 4242
+const SHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+
+async function until(cond: () => boolean, what: string, ms = 3000): Promise<void> {
+  const end = Date.now() + ms
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
+    await tick(5)
+  }
+}
+
+function fakeDirect(): IPty {
+  return { pid: 1, cols: 80, rows: 24, process: 'x', handleFlowControl: false, onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), resize() {}, clear() {}, write() {}, kill() {}, pause() {}, resume() {} } as unknown as IPty
+}
+
+const ptyOpts = () => ({ name: 'xterm-256color', cols: 120, rows: 30, cwd: 'C:\\Users\\someone\\project', env: { Path: 'C:\\Windows' }, useConpty: true })
+
+interface TrayCall { file: string; args: string[]; state: string; ended: boolean }
+
+let dir: string
+let bundled: string
+let root: string
+let helper: FakeHelper
+let logs: string[]
+let trayCalls: TrayCall[]
+/** What the helper's tray command answers, by its arguments. */
+let trayAnswer: (args: string[]) => ExecResult
+const managers: SessionHelperManager[] = []
+const starts: Promise<unknown>[] = []
+
+function makeManager(over: Partial<ConstructorParameters<typeof SessionHelperManager>[0]> = {}): SessionHelperManager {
+  let self: SessionHelperManager | undefined
+  const m = new SessionHelperManager({
+    platform: 'win32', root, bundled,
+    exec: async (file, args) => {
+      if (args[0] !== 'tray') return helper.exec(file, args)
+      // The state the manager was in, and whether every holder had ended, when it asked.
+      trayCalls.push({ file, args, state: self?.serviceState().state ?? 'none', ended: [...helper.holders.values()].every((h) => h.ended) })
+      return trayAnswer(args)
+    },
+    openStream: async (endpoint) => helper.openStream(endpoint),
+    spawnDirect: (file, args, o) => ptySpawn(file, args, o),
+    newTabId: () => 'newtab0123456789abcdef01',
+    conptySource: () => null,
+    log: (line) => { logs.push(line) },
+    tray: { appPid: APP_PID, open: OPEN },
+    ...over,
+  })
+  self = m
+  managers.push(m)
+  const start = m.start.bind(m)
+  m.start = (o) => {
+    const p = start(o)
+    starts.push(p)
+    return p
+  }
+  return m
+}
+
+/** The store and the checked copy the manager's own listing used. */
+function listing(): { exe: string; store: string } {
+  const list = helper.calls.find((c) => c.args[0] === 'list')
+  if (!list) throw new Error('the helper was never listed')
+  return { exe: list.file, store: list.args[list.args.indexOf('--store') + 1] }
+}
+
+beforeEach(() => {
+  ptySpawn.mockReset()
+  ptySpawn.mockImplementation(() => fakeDirect())
+  dir = mkdtempSync(join(tmpdir(), 'aicc-helper-tray-'))
+  mkdirSync(join(dir, 'install', 'helper'), { recursive: true })
+  bundled = join(dir, 'install', 'helper', 'aicc-helper.exe')
+  writeFileSync(bundled, 'MZ the installed helper')
+  root = join(dir, 'user', 'helper')
+  helper = new FakeHelper()
+  logs = []
+  trayCalls = []
+  trayAnswer = (args) => ({ code: 0, stdout: args.includes('--end') ? 'AICC-TRAY end asked\n' : 'AICC-TRAY started 777\n', stderr: '' })
+})
+
+afterEach(async () => {
+  const quits = managers.splice(0).map((m) => { try { return m.shutdown() } catch { return null } })
+  setSessionHelper(null)
+  for (const h of helper.holders.values()) h.dropAll()
+  let timer: NodeJS.Timeout | undefined
+  await Promise.race([
+    Promise.allSettled([...quits, ...starts.splice(0)]),
+    new Promise<void>((r) => { timer = setTimeout(r, 3000) }),
+  ]).finally(() => clearTimeout(timer))
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 })
+})
+
+describe('the tray icon starts once the helper is ready on Windows', () => {
+  it('runs `tray` from the checked copy once the helper is ready, with the store, this app\'s process and the installed app', async () => {
+    const m = makeManager()
+    await m.start({ atStartup: true, plain: true })
+    const { exe, store } = listing()
+    expect(trayCalls.map((c) => c.args)).toEqual([['tray', '--store', store, '--app-pid', String(APP_PID), '--open', OPEN]])
+    expect(trayCalls[0].file).toBe(exe)
+    expect(trayCalls[0].file).not.toBe(bundled)
+    expect(trayCalls[0].state).toBe('ready')
+    expect(logs).toContain('[session-helper] tray: started 777')
+  })
+
+  it('a dev run names no app for the menu to open', async () => {
+    const m = makeManager({ tray: { appPid: APP_PID, open: null } })
+    await m.start({ atStartup: true, plain: true })
+    expect(trayCalls.map((c) => c.args)).toEqual([['tray', '--store', listing().store, '--app-pid', String(APP_PID)]])
+  })
+
+  it('once a run: a later start or a setting changed starts no second one', async () => {
+    const m = makeManager()
+    await m.start({ atStartup: true, plain: true })
+    await m.start({ atStartup: false, plain: true, agents: true })
+    m.setRouting({ plain: false, agents: true })
+    await tick(20)
+    expect(trayCalls).toHaveLength(1)
+  })
+
+  it('a tray already running is handed this app (the helper answers `handed`)', async () => {
+    trayAnswer = () => ({ code: 0, stdout: 'AICC-TRAY handed\n', stderr: '' })
+    const m = makeManager()
+    await m.start({ atStartup: true, agents: true, plain: false })
+    expect(logs).toContain('[session-helper] tray: handed')
+  })
+
+  it('both settings off: none, until one is switched on', async () => {
+    const m = makeManager()
+    await m.start({ atStartup: true, plain: false, agents: false })
+    expect(trayCalls).toHaveLength(0)
+    await m.start({ atStartup: false, plain: true, agents: false })
+    expect(trayCalls.map((c) => c.args[0])).toEqual(['tray'])
+    expect(trayCalls[0].args).toContain('--app-pid')
+  })
+
+  it('none on Linux (nor on macOS: the helper has no tray there), and none when no tray is given', async () => {
+    const linux = makeManager({ platform: 'linux', checkEndpointFolder: () => null })
+    await linux.start({ atStartup: true, plain: true })
+    await until(() => linux.serviceState().state === 'ready', 'the helper to be ready')
+    const none = makeManager({ tray: undefined })
+    await none.start({ atStartup: true, plain: true })
+    await until(() => none.serviceState().state === 'ready', 'the helper to be ready')
+    expect(trayCalls).toHaveLength(0)
+    expect(none.shutdown()).toBeNull()
+  })
+
+  it('a start that fails is logged with the helper\'s own words, and the quit asks no tray to end', async () => {
+    trayAnswer = () => ({ code: 1, stdout: '', stderr: 'aicc-helper: the tray (process 5) did not show its window in 10 s\n' })
+    const m = makeManager()
+    await m.start({ atStartup: true, plain: true })
+    expect(logs).toContain('[session-helper] the tray icon could not be started (exit 1): aicc-helper: the tray (process 5) did not show its window in 10 s')
+    expect(m.shutdown()).toBeNull()
+    expect(trayCalls).toHaveLength(1)
+  })
+})
+
+describe('a normal quit asks the tray to end', () => {
+  it('with nothing through the helper: the quit waits only for that ask', async () => {
+    const m = makeManager()
+    await m.start({ atStartup: true, plain: true })
+    const done = m.shutdown()
+    expect(done).not.toBeNull()
+    await done
+    expect(trayCalls.map((c) => c.args)).toEqual([
+      ['tray', '--store', listing().store, '--app-pid', String(APP_PID), '--open', OPEN],
+      ['tray', '--store', listing().store, '--end'],
+    ])
+    expect(trayCalls[1].file).toBe(listing().exe)
+    expect(logs).toContain('[session-helper] tray: end asked')
+  })
+
+  it('only once the quit\'s terminals have ended', async () => {
+    const m = makeManager()
+    await m.start({ atStartup: true, plain: true })
+    setSessionHelper(m)
+    spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef14' }, SHELL, [], ptyOpts())
+    const sid = heldSessionId('abcdef0123456789abcdef14')
+    await until(() => !!helper.holders.get(sid)?.attached, 'attached')
+    const done = m.shutdown()
+    expect(done).not.toBeNull()
+    await done
+    expect(helper.holders.get(sid)!.ended).toBe(true)
+    const end = trayCalls.find((c) => c.args.includes('--end'))
+    expect(end).toBeDefined()
+    expect(end!.ended).toBe(true)
+  })
+
+  it('a tray that keeps held agent sessions says so, and the app logs it', async () => {
+    trayAnswer = (args) => ({ code: 0, stdout: args.includes('--end') ? 'AICC-TRAY kept\n' : 'AICC-TRAY started 777\n', stderr: '' })
+    const m = makeManager()
+    await m.start({ atStartup: true, plain: true })
+    await m.shutdown()
+    expect(logs).toContain('[session-helper] tray: kept')
+  })
+})
