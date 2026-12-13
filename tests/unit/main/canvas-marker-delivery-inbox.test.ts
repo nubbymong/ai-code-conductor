@@ -52,13 +52,14 @@ afterEach(() => {
   inboxMod._resetDecisionInboxForTest()
 })
 
-function started(write: (sessionId: string, line: string) => void | Promise<{ delivered: boolean; reason?: string }>, takes = true) {
+function started(write: (sessionId: string, line: string) => void | Promise<{ delivered: boolean; reason?: string }>, takes = true, live?: (sessionId: string) => boolean) {
   const inbox = inboxMod.startDecisionInbox({ route: () => ({ route: 'none', why: 'gateway-off' }), takesHookReply: () => takes })
   const told: Array<Record<string, unknown>> = []
   delivery.startCanvasMarkerQueue({
     write: (s, l) => write(s, l) as never,
     subscribe: (cb) => { emit = cb },
     onUndelivered: (u) => { told.push({ ...u }) },
+    ...(live ? { live } : {}),
   })
   return { inbox, told }
 }
@@ -185,6 +186,39 @@ describe('a marker whose write answered not delivered is never dropped', () => {
       expect(inbox.get(SID, `${CANVAS}:R1`)?.state).toBe('typed')
     })
   }
+
+  // 2.1.3-beta.37 (recheck round 4, NIT): a main-agent event that arrives after
+  // its session's run ended (no run is held for it) is not that session
+  // being heard, or the NEXT run of the same tab id would count as heard
+  // before it sent anything, and a not-now answer would wait for a Stop that
+  // never comes. Mutant: drop the live check in the subscribe callback: the
+  // late event re-adds the id and the record says busy-turn-end.
+  it('a main-agent event after its run ended does not make the next run heard; the next run is heard once it sends one itself', async () => {
+    const runs = new Set<string>([SID])
+    const out: string[] = []
+    const { inbox, told } = started((_s, l) => { out.push(l); return Promise.resolve({ delivered: false, reason: 'busy-timeout' }) }, false, (s) => runs.has(s))
+    emit!(SID, 'SessionStart')
+    // The run ends: its run is gone, then its markers are cleared.
+    runs.delete(SID)
+    delivery.forgetCanvasMarkers(SID)
+    // A late event of the ended run, with no run held.
+    emit!(SID, 'UserPromptSubmit')
+    emit!(SID, 'Stop')
+    // The next run of the same tab id starts and has sent nothing yet.
+    runs.add(SID)
+    delivery.deliverCanvasMarker(SID, R1, CANVAS)
+    await tick()
+    expect(inbox.get(SID, `${CANVAS}:R1`)).toMatchObject({ state: 'waiting', reason: 'no-turn-events' })
+    expect(told).toEqual([{ sessionId: SID, canvasId: CANVAS, line: R1, reason: 'busy-timeout' }])
+    emit!(SID, 'Stop')
+    await tick()
+    expect(out).toEqual([R1])
+    // Once that run sends an event itself, it is heard.
+    emit!(SID, 'SessionStart')
+    delivery.deliverCanvasMarker(SID, R2, CANVAS)
+    await tick()
+    expect(inbox.get(SID, `${CANVAS}:R2`)).toMatchObject({ state: 'waiting', reason: 'busy-turn-end' })
+  })
 
   it('a session that ended before its write answered is not written again; the record keeps it with the reason', async () => {
     const out: string[] = []

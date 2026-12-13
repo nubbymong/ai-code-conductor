@@ -1328,6 +1328,9 @@ if (!gotTheLock) {
       subscribe: (cb) => {
         onHookEvent((e) => { if (e.sessionId) cb(e.sessionId, e.event, { agentId: e.agentId, toolName: e.toolName }) })
       },
+      // 2.1.3-beta.37: a hook event of a run the app no longer holds does not
+      // make the tab's next run count as one whose turn events are heard.
+      live: (sessionId) => isSessionWritable(sessionId),
     })
     // P3.10 (row 47): Codex sessions' own hook events map to attention too;
     // aicc_planning#423 (B1d): so do those of a session holding a Codex

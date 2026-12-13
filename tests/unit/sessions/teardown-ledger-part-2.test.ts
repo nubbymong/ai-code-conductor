@@ -379,8 +379,9 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   // Input and screens
   'input pasteQueues': { store: 'session-input/index.ts:794', klass: 'run', how: 'state', read: (id) => inputStoresForTest(id).pasteQueues },
   'markers queue': { store: 'canvas/canvas-marker-queue.ts:158', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).queue },
-  'markers awaiting': { store: 'canvas/canvas-marker-delivery.ts:125', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).awaiting },
-  'markers again': { store: 'canvas/canvas-marker-delivery.ts:190', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).again },
+  'markers awaiting': { store: 'canvas/canvas-marker-delivery.ts:254', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).awaiting },
+  'markers again': { store: 'canvas/canvas-marker-delivery.ts:152', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).again },
+  'markers heard': { store: 'canvas/canvas-marker-delivery.ts:189 (2.1.3-beta.37: the sessions whose main agent\'s hook events were heard)', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).heard },
   'markers typing chain': { store: 'canvas/claude-marker-typing.ts:422', klass: 'run', how: 'state', read: (id) => markerChainHeldForTest(id) },
   'second run screen': { store: 'providers/<second>/session-screen.ts:114', klass: 'run', how: 'state', read: (id) => secondScreen[named('has{W}Screen')](id) as boolean },
   // Canvas, vision, review
@@ -760,6 +761,8 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   take('markers awaiting', () => { deliverCanvasMarker(id, 'ledger marker 0', 'canvas-ledger') })
   take('markers queue', () => { markerTurn?.(id, 'UserPromptSubmit'); deliverCanvasMarker(id, 'ledger marker 1', 'canvas-ledger') })
   take('markers again', () => { for (let i = 2; i <= 34; i++) deliverCanvasMarker(id, `ledger marker ${i}`, 'canvas-ledger') })
+  // The main agent's UserPromptSubmit above is a hook event of its own: the session is heard (the ledger's wiring gives no run check).
+  take('markers heard', () => {})
   take('markers typing chain', () => { queueClaudeMarkerLine(id, 'ledger typed marker', () => true, 'canvas-ledger') })
   take('canvas spawnInfo', () => { noteSessionSpawnForCanvas(id, { cwd: project }) })
   take('canvas uatRootsBySession', () => { registerCanvasUatRoot(id, project) })

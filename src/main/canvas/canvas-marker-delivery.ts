@@ -130,6 +130,15 @@ export interface CanvasMarkerWiring {
    *  markers were cleared: it is told at the clear and may still be typed
    *  (see the header). */
   onUndelivered?: (u: CanvasMarkerUndelivered) => void
+  /**
+   * 2.1.3-beta.37 (recheck round 4): whether the app holds a run for the
+   * session now (its PTY). Optional. Given, a main-agent hook event counts as
+   * the session being heard only while a run is held, so a late event of a
+   * run that has ended cannot make the next run of the same tab id count as
+   * heard before it has sent anything (a not-now answer would then wait for a
+   * Stop that never comes). Absent, every session counts as live.
+   */
+  live?: (sessionId: string) => boolean
 }
 
 let queue: CanvasMarkerQueue | null = null
@@ -174,7 +183,9 @@ const HANDED_TO_USER: ReadonlySet<SubmitNotDeliveredReason> = new Set<SubmitNotD
  *  none (the app's Hooks gateway off, or its assistant's hooks not trusted for
  *  the account) gets no Stop: a "not now" answer there is told to its canvas,
  *  is not written again, and the record says so (NO_TURN_EVENTS_REASON).
- *  Cleared with the session's other stores (forgetCanvasMarkers). */
+ *  Cleared with the session's other stores (forgetCanvasMarkers). Added to
+ *  only while the app holds a run for the session (CanvasMarkerWiring.live),
+ *  so a late event of an ended run does not make the next run heard. */
 const heard = new Set<string>()
 
 function writeAgainLater(sessionId: string, line: string, canvasId: string | undefined): void {
@@ -351,6 +362,14 @@ function tellForgotten(wiring: CanvasMarkerWiring, sessionId: string, line: stri
   try { wiring.onUndelivered?.({ sessionId, canvasId, line, reason: 'session-gone' }) } catch { /* the window is gone */ }
 }
 
+/** Whether the app holds a run for the session (CanvasMarkerWiring.live); a
+ *  wiring that gives no answer, or one that fails, is read as: not held, so a
+ *  session is never taken for heard on a guess. Absent: every session is. */
+function runHeld(wiring: CanvasMarkerWiring, sessionId: string): boolean {
+  if (!wiring.live) return true
+  try { return wiring.live(sessionId) === true } catch { return false }
+}
+
 /** Wire the queue to the PTY and the hook stream. Called once, at boot. */
 export function startCanvasMarkerQueue(wiring: CanvasMarkerWiring): void {
   if (queue) return
@@ -391,7 +410,7 @@ export function startCanvasMarkerQueue(wiring: CanvasMarkerWiring): void {
       // 2.1.3-beta.37 (recheck MAJOR): this session's main agent sends hook
       // events, so its Stop will come. Not on its SessionEnd: that is its
       // last, and may come after its session's stores were cleared.
-      if (mainAgent && event !== 'SessionEnd') heard.add(sessionId)
+      if (mainAgent && event !== 'SessionEnd' && runHeld(wiring, sessionId)) heard.add(sessionId)
       // 2.1.3-beta.31 (plan D9): a marker whose write was not delivered, or
       // that the queue's cap pushed out, goes again at the main agent's next
       // Stop; one the record has delivered (a Send again, a pull) or ended
