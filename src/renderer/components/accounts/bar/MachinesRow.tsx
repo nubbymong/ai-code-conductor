@@ -18,8 +18,6 @@ export interface MachinesRowProps {
   /** The account's key: the list closes when another account opens. */
   accountKey: string
   machines: AccountMachines
-  /** Remote sessions are on: off, the menu is there and greyed. */
-  switchOn: boolean
   onSignIn: (did: string) => void
   onAdopt: (did: string) => void
   /** Show the machine on the Machines page (null: This computer). Absent
@@ -35,7 +33,7 @@ const chevron = (open: boolean) => (
   </svg>
 )
 
-export function MachinesRow({ accountKey, machines, switchOn, onSignIn, onAdopt, onOpen, control }: MachinesRowProps) {
+export function MachinesRow({ accountKey, machines, onSignIn, onAdopt, onOpen, control }: MachinesRowProps) {
   const { rows, count, offers } = machines
   // Open by itself while a sign-in tab runs (its row says Signing in).
   const signing = rows.some((r) => r.kind === 'signing-in')
@@ -70,7 +68,6 @@ export function MachinesRow({ accountKey, machines, switchOn, onSignIn, onAdopt,
                 ...(o.word ? { detail: o.word } : {}),
                 onSelect: () => (o.action === 'adopt' ? onAdopt(o.did) : onSignIn(o.did)),
               }))}
-              disabled={!switchOn}
               label={SIGN_IN_ON_ANOTHER}
               testId="accounts-machines-menu"
               itemTestId={(k) => `accounts-machines-menu-${k}`}

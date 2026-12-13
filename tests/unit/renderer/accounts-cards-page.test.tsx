@@ -669,10 +669,10 @@ describe('change 7: the Machines row (#540, D37, D54)', () => {
     expect(all('accounts-machine-row').map((r) => [r.dataset.kind, one('accounts-machine-name', r)?.textContent, one('accounts-machine-end', r)?.textContent])).toEqual([['here', 'This computer', '1 session']])
   })
 
-  it('remote sessions off: the menu is there and greyed; signed in nowhere: "None", nothing to open', async () => {
-    await draw(seed({ machines: machinesData({ switchOn: false }) }))
-    await click(card(RESEARCH))
-    expect((one('accounts-machines-menu') as HTMLButtonElement).disabled).toBe(true)
+  // 2.1.3-beta.38 (the remote cutover): its first part, the menu greyed
+  // with remote sessions off, went with the switch.
+  it('signed in nowhere: "None", nothing to open', async () => {
+    await draw(seed())
     // Client C: its sign-in here has run out, and no machine read names it.
     await click(card(profileKey('cl1entc')))
     expect(one('accounts-machines-count')?.textContent).toBe('None')

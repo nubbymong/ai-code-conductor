@@ -283,8 +283,8 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
         ...(id ? { tabId: id } : {}),
         word: keptState(r).text,
         ...(r.open && id ? { goTo: () => goToSession(id) } : {}),
-        // Re-attach while remote sessions are on (off: the list says so, with Turn on).
-        ...(!r.open && r.session.untilEnded && r.config && state?.switchOn ? { reattach: () => { const out = remote.reattachKept(m.did, r); if (!out.ok) say(out, '') } } : {}),
+        // Re-attach (2.1.3-beta.38, the remote cutover: with no switch to wait for).
+        ...(!r.open && r.session.untilEnded && r.config ? { reattach: () => { const out = remote.reattachKept(m.did, r); if (!out.ok) say(out, '') } } : {}),
         ...(!r.open || !r.session.attached ? { end: () => { void remote.endKept(m.did, r).then((out) => say(out, ENDED, r.label)).then(() => runningHeading.current?.focus()) } } : {}),
       }
     })
@@ -481,7 +481,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
             onOpenAccount: (a) => openAccounts(a),
           }}
           onSignOut={(a, confirm) => onSignOut(m.did, a, confirm)}
-          connection={connectionRowsOf(m, !!state?.switchOn, listed)}
+          connection={connectionRowsOf(m, listed)}
           helperVersion={m.helperVersion}
           harnesses={harnessesOf(m)}
           lastSeen={m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null}
@@ -570,7 +570,6 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
               onRename={onRename}
               onAdd={() => (bar?.kind === 'add' ? closeAdd() : openBar({ kind: 'add' }))}
               addRef={addButton}
-              onTurnOn={() => { void remote.turnOn() }}
               onRefresh={() => { void remote.refresh() }}
             />
           )}

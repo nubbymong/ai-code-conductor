@@ -366,7 +366,6 @@ export const MACHINE_ACTIONS = Object.freeze({
   refresh: 'Refresh',
   check: 'Check',
   openSettings: 'Open Settings',
-  turnOn: 'Turn on',
   addMachine: 'Add a machine',
   openAccounts: 'Open Accounts',
   goToTab: 'Go to tab',
@@ -389,8 +388,6 @@ export const MACHINE_WORDS = Object.freeze({
   /** This computer's empty list, and the list while its helper is not ready. */
   noSessions: 'No sessions',
   notAvailable: 'Not available',
-  /** Remote sessions switched off (with Turn on). */
-  remoteOff: 'Remote sessions off',
   /** No other machines (with Add a machine). */
   noMachines: 'No other machines',
   /** Removing a machine that does not answer: its one reason line. */

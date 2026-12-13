@@ -251,9 +251,10 @@ describe('a record that names a machine', () => {
 
   // Review round 1, NIT 3: on the usual SSH path the machine's own sign-in
   // runs the tab, so a machine's record is read only while a start there goes
-  // through the session helper: the switch on, or a provider that runs there
-  // through the helper only.
-  it('is read only while a start there goes through the session helper', () => {
+  // through the session helper. 2.1.3-beta.38 (the remote cutover): every
+  // start there does (a NOT-YET shape's is main's route to say), so its
+  // switch-off half went with the switch.
+  it('is read while a start there goes through the session helper', () => {
     useHostAccountsStore.setState({ machines: [view as never], loaded: true })
     useProviderAccountsStore.setState({ snapshot: null })
     useConfigAccountsStore.getState().receive([
@@ -262,8 +263,6 @@ describe('a record that names a machine', () => {
       entry({ accountId: 'profile-a' }),
     ])
     expect(lastAccountFieldsNow(remote)).toEqual({ profileId: 'profile-a' })
-    switchTo(false)
-    expect(lastAccountFieldsNow(remote), 'the usual SSH path').toEqual({})
     expect(lastAccountFieldsNow({ id: 'cfgX' }), 'This computer reads its own as before').toEqual({ profileId: 'profile-a' })
     expect(lastAccountFieldsNow({ ...remote, provider: REGISTRY }), 'a provider through the helper only').toEqual({ providerAccountId: ACCT_A })
   })

@@ -135,30 +135,17 @@ describe('training-steps', () => {
   // preview)"; 2.1.3-beta.29 added the Mac to the label.) From 2.1.3-beta.30
   // (planning #491, screen S1) the switch shows on every system and its
   // label names no host system, so the row no longer starts "On Windows:".
-  describe('the Machines card names the remote sessions switch', () => {
-    it('has a Remote row pointing at the switch by its Settings label and place', () => {
+  // 2.1.3-beta.38 (the remote cutover, ADR-045): the switch is gone, so the
+  // card names none, and Settings shows no such row.
+  describe('the Machines card names no remote sessions switch', () => {
+    it('has no Remote row, and Settings shows no remote sessions switch', () => {
       const card = trainingSteps.find((s) => s.id === 'machines')
       if (!card) throw new Error('no trainingSteps entry with id "machines"')
-      const row = (card.howToTrigger ?? []).find((t) => t.label === 'Remote')
-      expect(row?.value).toBe('Settings -> General -> Remote sessions through the session helper (preview)')
+      expect((card.howToTrigger ?? []).find((t) => t.label === 'Remote')).toBeUndefined()
+      expect(JSON.stringify(card)).not.toContain('Remote sessions through the session helper')
       const page = readFileSync(resolve(__dirname, '../../src/renderer/components/SettingsPage.tsx'), 'utf8')
-      // The label is the text the switch's own <span> starts with.
-      const at = page.indexOf('data-testid="setting-remote-sessions-helper"')
-      expect(at).toBeGreaterThan(-1)
-      const label = /<span>\s*([^<]+?)\s*<span/.exec(page.slice(at))?.[1]
-      expect(label).toBe('Remote sessions through the session helper (preview)')
-      expect(row?.value).toContain(`Settings -> General -> ${label}`)
-      // ...in the General tab's Terminal section, as the row's path says.
-      const general = page.indexOf("activeTab === 'general'")
-      const terminal = page.indexOf('<Section title="Terminal"', general)
-      const next = page.indexOf('<Section title=', terminal + 1)
-      expect(general).toBeGreaterThan(-1)
-      expect(terminal).toBeGreaterThan(general)
-      expect(at).toBeGreaterThan(terminal)
-      expect(at).toBeLessThan(next)
-      // ...and shown on every system, as the row, which names none, says.
-      expect(page.slice(at - 240, at)).not.toContain('electronPlatform')
-      expect(row?.value).not.toMatch(/Windows|Linux|Mac/)
+      expect(page).not.toContain('data-testid="setting-remote-sessions-helper"')
+      expect(page).not.toContain('remoteSessionsThroughHelper')
     })
   })
 

@@ -17,7 +17,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { REMOTE_SWITCH_TEXT, REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { CONTAINER_LEFT, ROUTE_WHY } from '../../../src/main/remote-helper/route'
@@ -31,58 +31,28 @@ const EM_DASH = String.fromCharCode(0x2014)
 // 2.1.3-beta.30 (plan section 7, L9): a Windows machine goes through the helper too.
 const NOT_YET = 'Not through the helper yet: a Claude Code or Codex session in a container (Claude Code keeps the usual SSH path, and a Codex session starts nothing and says what to change), and a code review on any machine but a Linux x86-64 one ('
 
-describe('the Settings switch text (planning #488 review)', () => {
-  const parts = REMOTE_SWITCH_TEXT.split('\n\n')
-
-  it('a Claude Code tab: its sudo by name answered once, a sudo after that in the terminal, and a sudo not by name keeps the usual path', () => {
-    expect(parts[0]).toContain("A sudo the command calls by that name is answered with the config's saved sudo password through the helper, once, never typed into the terminal; a sudo that asks after that (a wrong saved password, or a second sudo on a machine that asks for every one) asks in the terminal.")
-    expect(parts[0]).toContain('or one whose config saves a sudo password while the command calls no sudo by that name (its sudo is inside a script, or called by its full path (/usr/bin/sudo)) keeps the usual SSH path')
-    expect(parts[0]).not.toContain('one with a saved sudo password')
-  })
-
-  it('a Terminal only tab: in a container too, with the line when it leaves; the usual path only for a shell outside the sh family or a sudo not by name', () => {
-    expect(parts[2]).toContain('A Terminal only tab, and the partner terminal beside any SSH tab (on the machine itself, also for a container config), go through the helper')
-    expect(parts[2]).toContain('one whose config runs in a container enters it after that command')
-    expect(parts[2]).toContain('when you leave the container a line says you are back on the machine')
-    // The recheck at the lane merge, F7: only a tab with a post-connect command of its own (its container entry alone calls sudo by name or none).
-    expect(parts[2]).toContain('or where it has a post-connect command and its config saves a sudo password while neither that command nor its container entry calls sudo by that name')
-    expect(parts[2]).not.toContain('or where its config saves a sudo password while neither its command')
-    expect(parts[2]).toContain('A config whose Runtime settings the app does not accept (a container name or folder it refuses) keeps the usual SSH path for any tab, which refuses it and says why.')
-    expect(parts[2]).not.toContain('A Terminal only tab with no container')
-    expect(parts[2]).not.toContain('unless its config saves a sudo password for it')
-  })
-
-  // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Add takes a Mac, so the switch text names the machines by system
-  // only (the 32-bit ARM Linux row is on HOLD: plan step L5.11).
-  // 2.1.3-beta.30 (plan section 7, L9): and a Windows machine.
-  it('a tab goes through the helper on a Linux, Mac or Windows machine', () => {
-    expect(parts[0]).toContain('with no container, to a Linux, Mac or Windows machine you added and checked on the Machines page,')
-    expect(REMOTE_SWITCH_TEXT).not.toContain('x86-64 or arm64')
-  })
-
-  it('the not-yet list names a Claude Code or Codex session in a container, not containers as a whole', () => {
-    expect(parts[3].startsWith(NOT_YET)).toBe(true)
-    expect(REMOTE_SWITCH_TEXT).not.toContain('Not through the helper yet: containers')
-  })
-})
+// 2.1.3-beta.38 (the remote cutover, ADR-045): the Settings switch text, and
+// this file's four cases of it, went with the switch.
 
 describe('How remote tabs work (planning #488 review)', () => {
-  it('point 2: a Terminal only tab in a container, sudo by name once, and when a sudo password keeps the usual path', () => {
+  // 2.1.3-beta.38 (the remote cutover): a sudo not called by name keeps no
+  // tab on the usual path any more; it asks in the terminal.
+  it('point 2: a Terminal only tab in a container, sudo by name once, and a sudo not by name asks in the terminal', () => {
     const p = REMOTE_ROUTE_POINTS[1]
     expect(p.startsWith('A Terminal only tab (one whose config runs in a container too: it enters the container after its post-connect command, and a line says when you are back on the machine), and the partner terminal')).toBe(true)
-    expect(p).toContain("A sudo a post-connect command calls by that name, and a container's own sudo, are answered with the config's saved sudo password, once; a sudo that asks after that asks in the terminal.")
-    expect(p).toContain('or when its config saves a sudo password while the command calls no sudo by that name (its sudo is inside a script, or called by its full path (/usr/bin/sudo)).')
-    expect(p).toContain('A Codex session, which has no usual path, starts nothing on a shell outside the sh family and says what to change; with a sudo not called by name it goes through the helper all the same, and that sudo asks in the terminal.')
+    expect(p).toContain("A sudo a post-connect command calls by that name, and a container's own sudo, are answered with the config's saved sudo password, once; a sudo that asks after that, or one the command does not call by that name (inside a script, or by its full path (/usr/bin/sudo)), asks in the terminal.")
+    expect(p).not.toContain('or when its config saves a sudo password while the command calls no sudo by that name')
     expect(p).not.toContain('when its config saves a sudo password for it or')
   })
 
-  it('the not-yet point says the same as the Settings text', () => {
+  it('the not-yet point names a Claude Code or Codex session in a container, not containers as a whole', () => {
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
     expect(notYet.startsWith(NOT_YET)).toBe(true)
+    expect(notYet).not.toContain('Not through the helper yet: containers')
   })
 
   it('no em dash and no "Codex tab" in either', () => {
-    for (const text of [REMOTE_SWITCH_TEXT, ...REMOTE_ROUTE_POINTS]) {
+    for (const text of [...REMOTE_ROUTE_POINTS]) {
       expect(text).not.toContain(EM_DASH)
       expect(text).not.toMatch(/\bCodex tab\b/)
     }

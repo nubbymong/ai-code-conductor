@@ -236,7 +236,8 @@ describe('every system', () => {
       expect(deps[0].runner, p).toBe(ssh)
       expect(deps[0].machines, p).toBeInstanceOf(RemoteMachines)
       const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
-      expect(s, p).toMatchObject({ available: true, switchOn: true })
+      expect(s, p).toMatchObject({ available: true })
+      expect(s, p).not.toHaveProperty('switchOn')
       expect(s.machines.map((m) => m.did), p).toEqual([DID])
       expect(s.candidates.map((c) => c.configId), p).toEqual(['cfg-key'])
       expect((await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key')).ok, p).toBe(true)
@@ -324,7 +325,7 @@ describe('every system', () => {
     expect(REMOTE_NOT_AVAILABLE).not.toMatch(/Windows|macOS|Linux/)
   })
 
-  it('on Windows the PTY manager is plugged in once; its settings() reads the saved settings at each spawn, and the state\'s switch follows them', async () => {
+  it('on Windows the PTY manager is plugged in once; its settings() reads the saved settings at each spawn, and the state names no switch', async () => {
     register('win32')
     expect(deps).toHaveLength(1)
     const d = deps[0]
@@ -339,14 +340,12 @@ describe('every system', () => {
     expect(d).not.toHaveProperty('onOutput')
     expect(typeof d.watchdog?.arm).toBe('function')
     expect(d.watchdog).not.toHaveProperty('feed')
-    h.settings = { remoteSessionsThroughHelper: true, theme: 'light' }
-    expect(d.settings()).toEqual({ remoteSessionsThroughHelper: true, theme: 'light' })
-    expect(((await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState).switchOn).toBe(true)
+    // 2.1.3-beta.38 (the remote cutover): the state carries no switch.
+    h.settings = { theme: 'light' }
+    expect(d.settings()).toEqual({ theme: 'light' })
     h.settings = {}
     expect(d.settings()).toEqual({})
-    expect(((await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState).switchOn).toBe(false)
-    h.settings = { remoteSessionsThroughHelper: 'yes' }
-    expect(((await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState).switchOn).toBe(false)
+    expect(await call(IPC.MACHINES_REMOTE_STATE)).not.toHaveProperty('switchOn')
   })
 })
 
@@ -367,7 +366,7 @@ describe('the cards', () => {
     h.stored = kept
     register()
     const s = (await call(IPC.MACHINES_REMOTE_STATE)) as RemoteMachinesState
-    expect(s).toEqual({ available: true, switchOn: true, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, bundledCode: 'remote-state-unread', machines: [], candidates: [] })
+    expect(s).toEqual({ available: true, bundled: { ok: false, why: REMOTE_STATE_UNREAD }, bundledCode: 'remote-state-unread', machines: [], candidates: [] })
     expect(h.stored).toBe(kept)
     // Each action refuses, and none writes the file or starts an ssh.
     expect((await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key')).ok).toBe(false)

@@ -19,7 +19,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { REMOTE_SWITCH_TEXT, REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { trainingSteps } from '../../../src/renderer/training-steps'
@@ -33,12 +33,6 @@ const ALL_KNOWLEDGE = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join(' ')
 const section = (id: string) => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
 
 describe('Settings help for remote sessions through the helper', () => {
-  it('Restart on a Connection SSH tab carries on with its conversation, and only a tab opened again starts a new one', () => {
-    expect(REMOTE_SWITCH_TEXT).not.toContain('Restart on such a tab starts a new conversation')
-    expect(REMOTE_SWITCH_TEXT).toContain('Restart on such a tab carries on with the conversation it was on')
-    expect(REMOTE_SWITCH_TEXT).toContain('a tab you close and open again starts a new one')
-  })
-
   it('a Codex config is named as running through the helper, never in the not-yet list', () => {
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet'))!
     expect(notYet).not.toMatch(/Codex sessions/)

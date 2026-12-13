@@ -14,7 +14,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { REMOTE_SWITCH_TEXT, REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 
@@ -47,14 +47,13 @@ describe('SSH Persistent where logind ends your processes at logout: what the su
     expect(k).not.toContain(EM_DASH)
   })
 
-  it('the Settings switch text and How remote tabs work say it is not kept there, and how it ends', () => {
-    const sw = flat(REMOTE_SWITCH_TEXT)
-    expect(sw).toContain('An SSH Persistent tab (the default for a config that never chose a Connection) runs through the helper too. On a machine whose logind does not end your processes when you log out, it is kept there until you end it:')
-    expect(sw).toContain('On a machine whose logind ends them, it is not kept (its card says so): it ends when you close it, quit or lose the connection, and its next start carries on with its conversation. On one whose logind gave the Check no answer, it keeps the usual SSH path, and a Codex session there is not kept.')
-    expect(sw).not.toContain('runs through the helper too, on a machine whose logind does not end your processes when you log out, and is kept there')
+  // 2.1.3-beta.38 (the remote cutover): the Settings switch text went with
+  // the switch; where logind gave no answer a tab goes through the helper
+  // not kept, and where no Check of this build read it, nothing starts.
+  it('How remote tabs work says it is not kept there, and how it ends', () => {
     const points = REMOTE_ROUTE_POINTS.map(flat).join(' ')
-    expect(points).toContain('Not on a machine whose logind ends your processes when you log out (its card says SSH Persistent tabs are not kept there): it ends when you close it, quit or lose the connection, and its next start carries on with its conversation. On one whose logind gave the Check no answer, it keeps the usual SSH path, and a Codex session there is not kept.')
-    expect(sw + points).not.toContain(EM_DASH)
+    expect(points).toContain('Not on a machine whose logind ends your processes when you log out (its card says SSH Persistent tabs are not kept there): it ends when you close it, quit or lose the connection, and its next start carries on with its conversation. On one whose logind gave the Check no answer, it goes through the helper not kept; on one whose logind no Check of this build read, it starts nothing until you press Check.')
+    expect(points).not.toContain(EM_DASH)
   })
 
   it('the tip and the user guide say the same', () => {
@@ -80,7 +79,6 @@ describe('SSH Persistent where logind ends your processes at logout: what the su
   it('no surface names UsePAM, or a login that is no logind session, as a cause or a workaround', () => {
     const texts: Array<[string, string]> = [
       ['the Feature Guide', APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join(' ')],
-      ['the Settings switch text', flat(REMOTE_SWITCH_TEXT)],
       ['How remote tabs work', REMOTE_ROUTE_POINTS.map(flat).join(' ')],
       ['the tips', TIPS_LIBRARY.map((t) => flat(JSON.stringify(t))).join(' ')],
       ['the user guide', flat(readFileSync(resolve(ROOT, 'docs/USER_GUIDE.md'), 'utf8'))],

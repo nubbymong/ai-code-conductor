@@ -21,7 +21,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { REMOTE_SWITCH_TEXT, REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 
@@ -32,10 +32,9 @@ const ALL_KNOWLEDGE = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join(' ')
 const section = (id: string) => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
 
 describe('password sign-in on the surfaces a user reads (planning #487)', () => {
-  it('the Settings text and How remote tabs work: not on the not-yet list, and how a saved password is used', () => {
-    const tail = REMOTE_SWITCH_TEXT.split('\n\n')[3]
+  it('How remote tabs work: not on the not-yet list, and how a saved password is used', () => {
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
-    for (const text of [tail, notYet]) {
+    for (const text of [notYet]) {
       // planning #488 review: containers are not on the list as a whole any more (a Terminal only tab's goes through).
       // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Macs go through the helper, so only Windows machines are on the list.
       // 2.1.3-beta.30 (plan section 7, L9): a Windows machine goes through the helper too, so only a review off Linux x86-64 is on the list.
@@ -50,9 +49,8 @@ describe('password sign-in on the surfaces a user reads (planning #487)', () => 
       // The lane-merge recheck, L3: in the two cases the app cannot run a password sign-in, it asks for no passphrase either (machines.ts lease).
       expect(text).toContain('or this computer\'s ssh is older than OpenSSH 8.4. In those two cases nothing is asked, a key\'s passphrase included: use a key with no passphrase, or one the ssh agent holds. A password the machine refused')
     }
-    expect(REMOTE_SWITCH_TEXT.split('\n\n')[0]).toContain('A Claude Code tab whose saved config signs in by key or with its saved password, with no container,')
     expect(REMOTE_ROUTE_POINTS[0]).toContain('A Claude Code or Codex config that signs in by key or with its saved password, with no container,')
-    expect([REMOTE_SWITCH_TEXT, ...REMOTE_ROUTE_POINTS].join(' ')).not.toMatch(/password sign-in, containers|uses key sign-in|on key sign-in/)
+    expect([...REMOTE_ROUTE_POINTS].join(' ')).not.toMatch(/password sign-in, containers|uses key sign-in|on key sign-in/)
   })
 
   it('the Feature Guide: Add takes a saved password, and the not-yet list no longer names it', () => {

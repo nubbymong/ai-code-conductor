@@ -37,7 +37,7 @@ export interface SessionDialogLaunchAck {
 /** 2.1.3-beta.25 phase 2 (aicc_planning#481): what a Codex config on
  *  another machine needs, said under the connection cards, on every system
  *  from 2.1.3-beta.30 (planning #491, screen S9). */
-const CODEX_SSH_TEXT = 'On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): turn on Remote sessions through the session helper in Settings, General, and add the machine on the Machines page.'
+const CODEX_SSH_TEXT = 'On another machine Codex runs through the session helper only, on the Codex account you pick for it there (or that machine\'s own Codex sign-in): add the machine on the Machines page.'
 
 export type SessionType = 'local' | 'ssh'
 

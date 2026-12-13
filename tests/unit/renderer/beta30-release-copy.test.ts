@@ -18,7 +18,7 @@ import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
-import { REMOTE_ROUTE_POINTS, REMOTE_SWITCH_TEXT } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
@@ -130,7 +130,8 @@ describe('the 2.1.3-beta.30 changelog entry', () => {
   it('adds the remote preview from a Mac or a Linux app, with the switch\'s own label', () => {
     const l = line('now run from the app on a Mac or a Linux computer too')
     expect(l).toContain('Settings, General, Terminal shows the switch, Remote sessions through the session helper (preview), on every system')
-    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('Remote sessions through the session helper (preview)')
+    // 2.1.3-beta.38 (the remote cutover, ADR-045): the switch this entry names is gone from Settings.
+    expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('Remote sessions through the session helper (preview)')
     expect(l).toContain('The Mac and Linux packages carry the session helper for every kind of machine')
   })
 
@@ -253,10 +254,9 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
     expect(machines).toContain('\'SSH Persistent tabs are not kept here (no re-attach).\'')
   })
 
-  it('the Settings switch text and How remote tabs work take a Windows machine, and only a review off Linux x86-64 stays out', () => {
-    expect(REMOTE_SWITCH_TEXT.split('\n\n')[0]).toContain('with no container, to a Linux, Mac or Windows machine you added and checked on the Machines page')
+  it('How remote tabs work takes a Windows machine, and only a review off Linux x86-64 stays out', () => {
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
-    for (const text of [REMOTE_SWITCH_TEXT.split('\n\n')[3], notYet]) {
+    for (const text of [notYet]) {
       expect(text).toContain('and a code review on any machine but a Linux x86-64 one (')
       expect(text).toContain('On a Windows machine a post-connect command runs in its SSH shell, the few the session helper cannot run there keep the usual SSH path and say why, and its card says whether SSH Persistent tabs are kept there.')
       expect(text).not.toContain('and Windows machines (')
@@ -277,10 +277,6 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('(Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi, the Linux penguin, a plain laptop outline for a Mac, or the Windows mark)')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('(a Linux machine whose logind ends your processes when you log out, or a Windows machine that ends a session when its connection closes)')
     expect(read('src/main/remote-helper/machines.ts')).toContain('This machine ends a session when its connection closes.')
-    // L9 fix round (the review's NIT 10): paragraph 1's shell-family clause is
-    // a Linux machine's or a Mac's; paragraph 4 says a Windows machine's.
-    expect(REMOTE_SWITCH_TEXT.split('\n\n')[0]).toContain('one on a Linux machine or a Mac whose login shell is outside the sh family (bash, zsh, sh, dash, ksh, mksh, ash or yash)')
-    expect(REMOTE_SWITCH_TEXT.split('\n\n')[0]).not.toContain('one on a login shell outside the sh family')
     // L9 fix round (the review's NIT 12): the tour's comment says every system.
     expect(read('src/renderer/components/GuidedTour.tsx')).toContain('from 2.1.3-beta.30, in the app on every system (its switch is drawn on')
     expect(read('src/renderer/components/GuidedTour.tsx')).not.toContain('app on Windows only (its switch is drawn there alone)')
@@ -410,7 +406,9 @@ describe('the tour cards and the user guide: a Windows machine, and the preview 
   it('the Code review and Settings cards place the preview on every system and name a Windows machine', () => {
     expect(card('code-review')).toContain('on a Linux machine (a preview, off by default) can ask for a')
     expect(card('code-review')).toContain('Linux x86-64 machines so far (a Mac or a Windows machine refuses it)')
-    expect(card('settings')).toContain('A third preview, **Remote sessions through the session helper**, in the app on every system, runs a Claude Code SSH tab, or a ')
+    // 2.1.3-beta.38 (the remote cutover, ADR-045): no switch to name as a third preview.
+    expect(card('settings')).toContain('Remote sessions have no switch: a Claude Code SSH tab, or a ')
+    expect(card('settings')).not.toContain('A third preview, **Remote sessions through the session helper**')
     expect(card('settings')).toContain('config\'s tab, to a Linux machine, a Mac or a Windows machine you added')
     // 2.1.3-beta.32 (lane L10 fix round 1): SSH Persistent's row is in the bar's Connection (lane L6).
     expect(card('settings')).toContain('(on a Windows machine, where its bar\'s **Connection** says such tabs are kept)')

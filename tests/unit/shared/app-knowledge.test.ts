@@ -20,7 +20,7 @@ import { CODEX_PREALLOWED_TOOLS } from '../../../src/main/providers/codex/sessio
 import { codexModelOptions, codexNewConfigModel } from '../../../src/renderer/codex-models'
 import type { ModelRegistry } from '../../../src/shared/model-registry'
 import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
-import { REMOTE_ROUTE_POINTS, REMOTE_SWITCH_TEXT } from '../../../src/shared/remote-machines'
+import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 import registryJson from '../../../resources/model-registry.json'
 import { escapeRegExp } from '../../helpers/escape-regexp'
 import { claudeExtraArgsProblem, CLAUDE_ALLOWED } from '../../../src/shared/extra-args'
@@ -3389,10 +3389,12 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   // How remote tabs work now; its last point says what the preview lacks.
   // 2.1.3-beta.25 plan phase 2 (aicc_planning#481): Codex sessions are no
   // longer on the not-yet list; a Codex config runs through the helper only.
-  it('the remote switch text and the How remote tabs work note say a Codex config runs through the helper only, and the review that runs on the machine', () => {
-    const tail = REMOTE_SWITCH_TEXT.split('\n\n')[3]
+  // 2.1.3-beta.38 (the remote cutover, ADR-045): the Settings switch text this
+  // case also read went with the switch; its words on what a Codex config
+  // has there went with it, and How remote tabs work keeps the rest.
+  it('the How remote tabs work note says a Codex config runs through the helper only, and the review that runs on the machine', () => {
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
-    for (const text of [tail, notYet]) {
+    for (const text of [notYet]) {
       // Phase 4 merge review (finding 4): a Claude review asked for from a Codex
       // session there runs on the machine too (claude-review-remote.ts, the same proof).
       // 2.1.3-beta.29 (plan steps L4.1 and L4.7): Macs go through the helper, so only Windows machines are on the list.
@@ -3405,22 +3407,12 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
       expect(text).not.toContain('a Codex review asked for from such a tab')
       expect(text).not.toMatch(/and Codex\.(\s|$)/)
     }
-    for (const text of [tail, REMOTE_ROUTE_POINTS[REMOTE_ROUTE_POINTS.length - 1]]) {
+    for (const text of [REMOTE_ROUTE_POINTS[REMOTE_ROUTE_POINTS.length - 1]]) {
       // 2.1.3-beta.25 plan phase 4 (aicc_planning#482): on its Codex account signed in there.
       expect(text).toContain("A Codex config runs through the helper only, on its Codex account signed in on the machine (with no account, on the machine's own Codex sign-in)")
       expect(text).toContain('nothing starts and the tab says what to change')
     }
-    for (const text of [REMOTE_SWITCH_TEXT, ...REMOTE_ROUTE_POINTS]) expect(text).not.toMatch(/\bCodex tab\b|—/)
-    // Plan phase 3 fix round 1: what a Codex config has there now.
-    // Plan phase 5 (aicc_planning#481): its account name and weekly bars, and image paste
-    // and Snap, are there now too, so the not-yet list is gone. Fix round 1 (review
-    // MAJOR 2): the bars of its limits by model are this computer's current reading only.
-    expect(tail).toContain("the Conductor's tools, its hooks, its status line, the Watchdog, prompt buttons and broadcast, Compact, the model pill, Plan mode, its account name, the limits by model of its Codex account while this computer has a current reading of that account, and image paste and Snap;")
-    expect(tail).not.toContain('weekly bars')
-    expect(tail).not.toContain('not yet its account name')
-    expect(tail).not.toContain('or image paste;')
-    expect(tail).not.toContain('Codex accounts or reviews')
-    expect(tail).not.toContain('and its hooks so far')
+    for (const text of [...REMOTE_ROUTE_POINTS]) expect(text).not.toMatch(/\bCodex tab\b|—/)
   })
 
   // aicc_planning#475 (2.1.3-beta.25, with its review): only a Check removes
@@ -4031,10 +4023,6 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     expect(highlights).not.toContain('**Sign out** and **Archive**')
     expect(tip).toContain('**Sign in again now**, **Make reviewer** and **Remove** on a Claude Code account; **Make default**, **Make reviewer**, **Sign out of Codex** and, once it is inactive, **Archive** on a Codex account.')
     expect(tip).not.toContain('holds the rest: **Make default**, **Make reviewer**, **Remove** or **Archive**.')
-    // The Accounts page names no machine: a machine's sign-in is on the Machines page.
-    expect(REMOTE_SWITCH_TEXT).not.toContain('Account usage')
-    expect(REMOTE_SWITCH_TEXT).not.toContain("account's card")
-    expect(REMOTE_SWITCH_TEXT).toContain("sign it in on that machine from the machine's card on the Machines page. Switch Account")
     // Settings, General: the per-limit toggles' hint named a view that is gone.
     const settings = flat('src', 'renderer', 'components', 'SettingsPage.tsx')
     expect(settings).not.toContain('open the account usage view')

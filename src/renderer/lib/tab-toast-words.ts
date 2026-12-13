@@ -251,7 +251,7 @@ const NOTE_RULES: ReadonlyArray<{ test: (note: string) => boolean; words: (note:
     test: (n) => n.startsWith('This tab took the usual SSH path'),
     words: (n) => ({
       text: LAUNCH_WORDS.usualPath,
-      hint: [/remote sessions switch is off/.test(n) ? 'helper switch off' : /End it to move this config/.test(n) ? 'End to move' : /press Check on the Machines page/.test(n) ? 'press Check' : 'not session helper'],
+      hint: [/End it to move this config/.test(n) ? 'End to move' : /press Check on the Machines page/.test(n) ? 'press Check' : 'not session helper'],
     }),
   },
 ]

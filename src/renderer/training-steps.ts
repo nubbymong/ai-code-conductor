@@ -704,7 +704,6 @@ export const trainingSteps: TrainingStep[] = [
       { label: 'Open', value: 'Left rail -> Machines, beside Tokenomics' },
       { label: 'Switch on', value: 'Settings -> General -> Plain terminals through the session helper' },
       { label: 'Sessions', value: 'Settings -> General -> Claude Code and Codex sessions through the session helper' },
-      { label: 'Remote', value: 'Settings -> General -> Remote sessions through the session helper (preview)' },
       { label: 'Add', value: 'Machines -> Add a machine' },
       { label: 'Accounts', value: 'The Accounts page -> an account -> Machines' },
       { label: 'Services', value: 'Title bar -> Services (first group) -> Session helpers' },
@@ -844,7 +843,7 @@ export const trainingSteps: TrainingStep[] = [
       'Every preference you can set lives here, organised in a left rail. Sandboxed renderer + signed updates + zod-validated IPC keep the app safe; the visible knobs let you tune everything else.',
     highlights: [
       'General -- default working dir, machine name, update channel, security toggles, and the Tokenomics switch (the usage index can be switched off)',
-      'General, under Terminal -- previews, each off by default. **Plain terminals through the session helper** keeps local Terminal only tabs and local partner terminals running on Windows if the app crashes, or through an update when you choose **Keep running**. **Claude Code and Codex sessions through the session helper** runs local Claude Code and Codex sessions inside the helper. The **Machines** page shows the helper and what it holds. A third preview, **Remote sessions through the session helper**, in the app on every system, runs a Claude Code SSH tab, or a Codex config\'s tab, to a Linux machine, a Mac or a Windows machine you added on the Machines page through the helper there, with its status line, its hooks and the Conductor\'s tools, and keeps an SSH Persistent tab there until you end it, through a quit or an update (on a Windows machine, where its bar\'s **Connection** says such tabs are kept)',
+      'General, under Terminal -- previews, each off by default. **Plain terminals through the session helper** keeps local Terminal only tabs and local partner terminals running on Windows if the app crashes, or through an update when you choose **Keep running**. **Claude Code and Codex sessions through the session helper** runs local Claude Code and Codex sessions inside the helper. The **Machines** page shows the helper and what it holds. Remote sessions have no switch: a Claude Code SSH tab, or a Codex config\'s tab, to a Linux machine, a Mac or a Windows machine you added on the Machines page runs through the session helper there, with its status line, its hooks and the Conductor\'s tools, and an SSH Persistent tab is kept there until you end it, through a quit or an update (on a Windows machine, where its bar\'s **Connection** says such tabs are kept)',
       'Accounts -- the Providers card (Claude Code and Codex on or off), which account runs code reviews, and archived accounts; the accounts themselves are on the **Accounts** page',
       'Status Line -- toggle each element of the in-terminal status bar + font + size',
       'Shortcuts -- rebind every keyboard shortcut',

@@ -80,17 +80,12 @@ describe('a saved SSH Persistent config row\'s chip title', () => {
     expect(title()).not.toContain('tmux')
   })
 
-  it('a config with an open tab the helper keeps: names the helper, also with the switch turned off since', () => {
+  it('a config with an open tab the helper keeps: names the helper', () => {
     useSessionStore.setState({ sessions: [tab('helper')] })
-    expect(title()).toBe(HELPER_TITLE)
-    SETTINGS.settings.remoteSessionsThroughHelper = false
     expect(title()).toBe(HELPER_TITLE)
   })
 
-  it('a config on the usual path keeps the tmux title: the switch off, or a session of it under tmux', () => {
-    SETTINGS.settings.remoteSessionsThroughHelper = false
-    expect(title()).toBe(TMUX_TITLE)
-    SETTINGS.settings.remoteSessionsThroughHelper = true
+  it('a config on the usual path keeps the tmux title: a session of it under tmux', () => {
     useDetachedRemotesStore.setState({ entries: [entry('tmux')] })
     expect(title()).toBe(TMUX_TITLE)
     useDetachedRemotesStore.setState({ entries: [] })
@@ -98,21 +93,24 @@ describe('a saved SSH Persistent config row\'s chip title', () => {
     expect(title()).toBe(TMUX_TITLE)
   })
 
-  it('a config whose path nothing has decided (the switch on, no session of it) names both, never only tmux', () => {
+  it('a config whose path nothing has decided (no session of it) names both, never only tmux', () => {
     const t = title()
     expect(t).toContain('by the session helper or in tmux')
     expect(t).not.toBe(TMUX_TITLE)
     expect(t).not.toContain('—')
   })
 
+  // 2.1.3-beta.38 (the remote cutover): the tmux title with the switch off
+  // until then; now this row's own path is undecided (both named).
   it('another config\'s kept session, open or left running on another machine, does not name the helper on this row', () => {
-    SETTINGS.settings.remoteSessionsThroughHelper = false
     useSessionStore.setState({ sessions: [{ ...tab('helper'), id: 'tab-other', configId: 'cfg-other' }] })
-    expect(title()).toBe(TMUX_TITLE)
+    expect(title()).not.toBe(HELPER_TITLE)
+    expect(title()).toContain('by the session helper or in tmux')
     useSessionStore.setState({ sessions: [] })
     // Another host too: the matcher falls back to the destination by design.
     useDetachedRemotesStore.setState({ entries: [{ ...entry('helper'), sessionId: 'left-other', configId: 'cfg-other', host: 'other.lan' }] })
-    expect(title()).toBe(TMUX_TITLE)
+    expect(title()).not.toBe(HELPER_TITLE)
+    expect(title()).toContain('by the session helper or in tmux')
   })
 
   // planning #489's review (MINOR): an open tab of it that goes through the
@@ -125,15 +123,14 @@ describe('a saved SSH Persistent config row\'s chip title', () => {
     expect(title()).toBe(HELPER_TITLE)
   })
 
-  it('the rule itself: a helper mark wins; the switch off or a usual-path session is tmux; nothing decided is either', () => {
-    expect(persistentKeeperOf({ switchOn: true, openTabs: ['notKept'], leftRunning: [] })).toBe('notKept')
-    expect(persistentKeeperOf({ switchOn: false, openTabs: [undefined, 'notKept'], leftRunning: ['tmux'] })).toBe('notKept')
-    expect(persistentKeeperOf({ switchOn: true, openTabs: ['notKept'], leftRunning: ['helper'] })).toBe('helper')
-    expect(persistentKeeperOf({ switchOn: false, openTabs: [], leftRunning: ['helper'] })).toBe('helper')
-    expect(persistentKeeperOf({ switchOn: true, openTabs: [undefined, 'helper'], leftRunning: [] })).toBe('helper')
-    expect(persistentKeeperOf({ switchOn: false, openTabs: [], leftRunning: [] })).toBe('tmux')
-    expect(persistentKeeperOf({ switchOn: true, openTabs: [undefined], leftRunning: [] })).toBe('tmux')
-    expect(persistentKeeperOf({ switchOn: true, openTabs: [], leftRunning: ['tmux'] })).toBe('tmux')
-    expect(persistentKeeperOf({ switchOn: true, openTabs: [], leftRunning: [] })).toBe('either')
+  it('the rule itself: a helper mark wins; a usual-path session is tmux; nothing decided is either', () => {
+    expect(persistentKeeperOf({ openTabs: ['notKept'], leftRunning: [] })).toBe('notKept')
+    expect(persistentKeeperOf({ openTabs: [undefined, 'notKept'], leftRunning: ['tmux'] })).toBe('notKept')
+    expect(persistentKeeperOf({ openTabs: ['notKept'], leftRunning: ['helper'] })).toBe('helper')
+    expect(persistentKeeperOf({ openTabs: [], leftRunning: ['helper'] })).toBe('helper')
+    expect(persistentKeeperOf({ openTabs: [undefined, 'helper'], leftRunning: [] })).toBe('helper')
+    expect(persistentKeeperOf({ openTabs: [undefined], leftRunning: [] })).toBe('tmux')
+    expect(persistentKeeperOf({ openTabs: [], leftRunning: ['tmux'] })).toBe('tmux')
+    expect(persistentKeeperOf({ openTabs: [], leftRunning: [] })).toBe('either')
   })
 })
