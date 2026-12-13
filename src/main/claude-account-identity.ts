@@ -12,7 +12,7 @@ import { colourForEmail } from './account-color'
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import type { IdentityColorKey } from '../shared/identity-colors'
 import { getLogSupervisor } from './logging/logging-service'
-import { accountOf, currentRun, setAccount, type TabAccount } from './sessions/session-directory'
+import { accountOf, currentRun, setAccount, setRunAccount, type TabAccount } from './sessions/session-directory'
 import type { ProviderId } from '../shared/types'
 
 const bySession = new Map<string, string>()
@@ -107,8 +107,7 @@ export function noteRemoteSessionProfile(sessionId: string, profileId: string): 
  *  account reports its email too) keeps its launch's. */
 export function noteStatusLineAccount(sessionId: string, profileId: string | undefined): void {
   if (!sessionId || captured.has(sessionId)) return
-  const provider = currentRun(sessionId)?.agent
-  if (provider) setAccount(sessionId, profileId ? { provider, id: profileId } : null)
+  setRunAccount(sessionId, profileId)
 }
 
 /** The sessions on other machines that report as `profileId`'s account. */

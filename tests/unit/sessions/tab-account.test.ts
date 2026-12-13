@@ -1,6 +1,6 @@
 /**
  * S2.7.4: which account a tab runs on, one field of the tab's record in the session directory, and its doors
- * (setAccount, accountOf), on their own. A fact of the tab: written on the record of an open tab only
+ * (setAccount, accountOf, setRunAccount), on their own. A fact of the tab: written on the record of an open tab only
  * (its tab scope open, from its first spawn to its close; a tab with no record makes none, and nothing is written
  * after the close); kept across a run's end (a kill, an exit, a Restart, the session's end), which it keeps the
  * record for; let go of by the tab's close (releaseTabScope). The default account (an id of null) is an account;
@@ -135,6 +135,29 @@ describe('the account field and its doors', () => {
     expect(dir.accountOf(id), 'after it: the tab\'s, until its close').toEqual({ provider: P, id: 'profile-a' })
     dir.releaseTabScope(id)
     expect(dir.session(id)).toBeUndefined()
+  })
+
+  it('setRunAccount: the account under the tab\'s current run\'s provider; none known; a tab with no run, nothing', () => {
+    const setRunAccount = (dir as unknown as Record<string, (id: string, accountId: string | undefined) => void>).setRunAccount
+    expect(typeof setRunAccount, 'the one door of a start through the helper and a status line').toBe('function')
+    const id = fresh()
+    dir.openScopes(id, createScope)
+    dir.adoptRun(id, { ...fields(8), agent: Q })
+    setRunAccount(id, 'acct-q')
+    expect(dir.accountOf(id)).toEqual({ provider: Q, id: 'acct-q' })
+    setRunAccount(id, undefined)
+    expect(dir.accountOf(id), 'none known, never the default account').toBeNull()
+    setRunAccount(id, 'acct-q')
+    dir.dropRun(id, 'ending')
+    setRunAccount(id, 'acct-r')
+    expect(dir.accountOf(id), 'no run: nothing written').toEqual({ provider: Q, id: 'acct-q' })
+    const shell = fresh()
+    dir.openScopes(shell, createScope)
+    dir.adoptRun(shell, fields(9))
+    setRunAccount(shell, 'profile-a')
+    expect(dir.accountOf(shell), 'a terminal\'s run names no provider: nothing written').toBeNull()
+    dir.releaseTabScope(id)
+    dir.releaseTabScope(shell)
   })
 })
 

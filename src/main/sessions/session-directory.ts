@@ -59,7 +59,7 @@
  * by the launch that names it (the account identity module's capture, the
  * launch bindings' lease bind, pty-manager.ts for a plain shell) and by a
  * start through the helper or a status line on another machine
- * (statusline-watcher.ts, the account identity module), read
+ * (setRunAccount: statusline-watcher.ts, the account identity module), read
  * by every store that held a copy. A fact of the tab: kept across a run's end
  * (a kill, an exit, a Restart, a Switch's gap, the session's end), which it
  * keeps the record for, and let go of by the tab's close (releaseTabScope),
@@ -889,8 +889,9 @@ export function notIndexedOf(id: string): NotIndexedMark | null { return records
 // S2.7.4: which account the tab runs on. Its writers: a local launch (an
 // account capture, a provider's lease becoming the tab's, a plain shell's
 // profile), a start through the helper (the account it resolved or
-// the one kept for its launch) and a status line on another machine. Its
-// readers ask it with a fact of their own (a capture held, a watch, a lease).
+// the one kept for its launch) and a status line on another machine
+// (setRunAccount). Its readers ask it with a fact of their own (a capture
+// held, a watch, a lease).
 // ---------------------------------------------------------------------------
 
 /** The tab runs on `account` (null: none known). Written on the tab's record
@@ -903,6 +904,15 @@ export function setAccount(id: string, account: TabAccount | null): void {
   if (!r || r.closed) return
   r.account = account
   if (account === null) settle(r)
+}
+
+/** A start through the helper, or a status line on another machine: the tab
+ *  runs on `accountId` (undefined: no account known) under its current run's
+ *  provider. A tab with no run, or a terminal's (it names no provider), has
+ *  nothing written. */
+export function setRunAccount(id: string, accountId: string | undefined): void {
+  const provider = records.get(id)?.run?.agent
+  if (provider) setAccount(id, accountId ? { provider, id: accountId } : null)
 }
 
 /** The account the tab runs on, or null: kept from the session's end to the
