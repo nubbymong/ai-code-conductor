@@ -274,9 +274,9 @@ function setTransport<K extends keyof TransportPart>(sessionId: string, fact: K,
   part[fact] = value
   if (holdsNothing(part)) dropTransportPart(sessionId)
 }
-/** The tab's `fact` goes only while it is still `pty`: an earlier start's late exit or kill touches nothing of a newer start's. */
-function letGoOf(sessionId: string, fact: 'open' | 'started', pty: IPty): void {
-  if (transportOf(sessionId)?.[fact] === pty) setTransport(sessionId, fact, null)
+/** The tab's `fact` goes only while it is still `terminal`: an earlier start's late exit or kill touches nothing of a newer start's. */
+function letGoOf(sessionId: string, fact: 'open' | 'started', terminal: IPty): void {
+  if (transportOf(sessionId)?.[fact] === terminal) setTransport(sessionId, fact, null)
 }
 /** The renderer's kill door (T1, forgetRemoteHelperTab): the tab's route mark
  *  and how the helper held it go; its open terminal is its own exit's or its
