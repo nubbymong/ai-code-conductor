@@ -133,6 +133,12 @@ describe('every config type after the page, by hand', () => {
     for (const k of REMOTE_NOT_YET) expect(REMOTE_ROUTE_STATES[k]).toEqual({ state: 'Usual SSH path', action: k === 'sessionUnderTmux' || k === 'restoredUnmarked' ? 'end' : null })
   })
 
+  it('the NOT-YET list by hand: each of its shapes reads NOT YET, never as through the helper', () => {
+    const notYet = ['configUnderTmux', 'container', 'password', 'postCommandOpens', 'postCommandShell', 'restoredUnmarked', 'sessionUnderTmux', 'windowsCmdLine', 'windowsCmdPercent', 'windowsContainer', 'windowsGitBashCli', 'windowsPostCommandShell']
+    expect([...REMOTE_NOT_YET].sort()).toEqual(notYet)
+    for (const row of ROWS) if (notYet.includes(row.want)) expect(REMOTE_ROUTE_REASONS[row.want as RemoteRouteReason].class, row.shape).toBe('notYet')
+  })
+
   it('the three tmux keys stay NOT YET, and their lift names the old code\'s deletion (the page\'s End ends such a session now)', () => {
     for (const k of ['sessionUnderTmux', 'restoredUnmarked', 'configUnderTmux'] as const) {
       expect(REMOTE_ROUTE_REASONS[k].class).toBe('notYet')

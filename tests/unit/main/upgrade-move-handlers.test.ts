@@ -87,14 +87,17 @@ describe('the upgrade migration\'s doors', () => {
     expect(ssh.calls).toEqual([])
   })
 
-  it('the plan reaches no machine, and logs its counts line once', () => {
+  it('the plan reaches no machine, and logs its counts line once', async () => {
     const p = plan()
     expect(p.due).toBe(true)
     expect(p.rows.length).toBe(9)
     plan()
     expect(logs.filter((l) => l.startsWith('[upgrade] old configs:'))).toHaveLength(1)
     expect(logs.join('\n')).not.toMatch(/example|dev@/)
+    // Nothing reaches a machine later either (a run started by the plan would show by now).
+    await new Promise((r) => setTimeout(r, 50))
     expect(ssh.calls).toEqual([])
+    expect(runner.commands).toEqual([])
   })
 
   it('passing writes the mark beside remote-machines.json, and nothing else', async () => {
