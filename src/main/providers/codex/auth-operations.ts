@@ -58,6 +58,7 @@
 //   (decideReauth, recordAuthCheck): no decision is made here.
 import path from 'node:path'
 import type { AuthMethod, AuthRealm, KnownAuthState, RealmOwnership, RealmUse } from '../../../shared/providers'
+import { REGISTRY_LABEL_MAX } from '../../../shared/providers'
 import type {
   ProviderAuthOperations, RealmRef, AuthOperationResult, AuthLoginInput, AuthLogoutOptions, AuthStatusOptions, AuthFailureCode, AuthCredentialKind, LaunchPreparation,
 } from '../core'
@@ -137,9 +138,9 @@ export interface CodexAuthDeps {
 const LOGIN_BROWSER_LOOKUP_MS = 3_000
 /** How long a result waits for the identity read before it names nobody. */
 const SIGN_IN_IDENTITY_MS = 3_000
-/** The longest label the registry keeps whole (registry.ts LABEL_MAX): an
- *  email longer than it would be cut, so it is no label. */
-const ACCOUNT_LABEL_MAX = 120
+/** The longest label the registry keeps whole: an email longer than it
+ *  would be cut, so it is no label. */
+const ACCOUNT_LABEL_MAX = REGISTRY_LABEL_MAX
 
 /** The private-window command for this browser sign-in, or null: never
  *  throws, never waits past LOGIN_BROWSER_LOOKUP_MS. */

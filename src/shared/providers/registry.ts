@@ -149,6 +149,11 @@ export const GROUP_NAME_MAX = 40
 const LABEL_MAX = 120
 const PLAN_MAX = 60
 const SUBJECT_MAX = 256
+/** The longest provider label the registry keeps whole, and the longest
+ *  subject or authority it takes: a provider bounds what it reads by these,
+ *  never by a copy of them (review round, 2.1.3-beta.37). */
+export const REGISTRY_LABEL_MAX = LABEL_MAX
+export const REGISTRY_SUBJECT_MAX = SUBJECT_MAX
 const PATH_REF_MAX = 512
 const GROUP_ORDER_MAX = 1_000_000
 /** Date.now() in milliseconds; the largest value a Date can hold. */

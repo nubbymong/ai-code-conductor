@@ -8,6 +8,7 @@
 import { compareVersions } from '../../../shared/version-order'
 import { stripSpoofableText } from '../../../shared/safe-text'
 import type { Compatibility, KnownAuthState } from '../../../shared/providers'
+import { REGISTRY_SUBJECT_MAX } from '../../../shared/providers'
 
 /** The oldest release the managed flows were proven on. */
 export const CODEX_MIN_SUPPORTED_VERSION = '0.153.4'
@@ -101,8 +102,8 @@ export const CODEX_SIGN_IN_FILE_MAX = 64 * 1024
 /** The most of an ID token read (as the session helper bounds it on a
  *  machine, helper/src/claims.rs). */
 export const CODEX_ID_TOKEN_MAX = 16 * 1024
-/** The longest person or account id taken (as the registry bounds a subject). */
-const CLAIM_ID_MAX = 256
+/** The longest person or account id taken: the registry's own bound. */
+const CLAIM_ID_MAX = REGISTRY_SUBJECT_MAX
 /** One address: as a machine's sign-in reads (remote-helper/host-accounts.ts). */
 const EMAIL_RE = /^[^\s@]{1,128}@[^\s@]{1,253}$/
 const EMAIL_MAX = 254
