@@ -343,6 +343,8 @@ describe('the next start after an update: a restored tab takes its kept session 
     expect(taken).not.toBeNull()
     // 2.1.3-beta.19 section 6.2: the take-over names its provider too.
     expect(taken!.pty).toHaveProperty('provider', 'claude')
+    // The beta.38 merge's follow-up: an update's keep is not a crash's, so the seam names no afterCrash.
+    expect(taken!).not.toHaveProperty('afterCrash')
     // `at`: when the update let go of it, read back from its record (the take-over's not-indexed windows open from it).
     expect(taken!.kept).toMatchObject({ conversation: CONV, account: 'profile-abcd1234-0a1b2c', hookFolder: null, folder: CWD, at: expect.any(Number) })
     expect(taken!.kept.at).toBeGreaterThanOrEqual(beforeRelease)

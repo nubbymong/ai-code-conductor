@@ -515,7 +515,8 @@ export function takeOverKeptLaunch(b: KeptTakeOverBinding): KeptSessionTakenOver
   // now, not at the blanks' ten minutes (planning #579 review round 4). A
   // start's mark of having gone without its files is kept: its tab says so.
   giveBackSessionTokenFiles(b.sessionId)
-  logInfo(`[pty] ${b.sessionId}: took over the session the last update kept running, with no launch (conversation ${kept.conversation ?? 'none'})`)
+  // 2.1.3-beta.38: worded by the keep it took over, as the session helper's own take-over line is (manager.ts takeOverKept).
+  logInfo(`[pty] ${b.sessionId}: took over the session ${taken.afterCrash ? 'the last run held when it did not quit' : 'the last update kept running'}, with no launch (conversation ${kept.conversation ?? 'none'})`)
   const now = Date.now()
   return { ptyProcess: proc, launchCwd, conversation: kept.conversation, profileId, since: kept.at > 0 ? Math.min(kept.at, now) : now }
 }

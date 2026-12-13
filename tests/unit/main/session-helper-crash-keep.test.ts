@@ -210,6 +210,10 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     expect(takenOther).not.toBeNull()
     expect(takenClaude!.kept).toMatchObject({ conversation: CONV, account: ACCOUNT_A, folder: CWD })
     expect(takenOther!.kept).toMatchObject({ conversation: OTHER_CONV, account: ACCOUNT_B, folder: CWD })
+    // The beta.38 merge's follow-up: the seam says it was a crash's keep, so the launch bindings' own log line
+    // (launch-bindings.ts takeOverKeptLaunch) words it as this one does. Mutant: drop the flag from the answer: red.
+    expect(takenClaude!.afterCrash).toBe(true)
+    expect(takenOther!.afterCrash).toBe(true)
     const shown: string[] = []
     takenClaude!.pty.onData((d) => shown.push(d))
     await until(() => !!hc.attached?.ackedCaps.includes('mcp') && !!ho.attached?.ackedCaps.includes('mcp'), 'both take-overs to attach')

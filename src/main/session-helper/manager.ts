@@ -1906,7 +1906,7 @@ export class SessionHelperManager implements MachinesSource {
     if (tools) this.agentRoutes.set(wrapper, { kind: ctx.kind, tools, ...(hooks ? { hooks } : {}) })
     this.adoptRecord(wrapper, kept)
     this.deps.log(`[session-helper] ${sid}: tab ${ctx.sessionId} takes over the ${kept.provider} session ${entry.afterCrash ? 'the last run held when it did not quit' : 'the last run\'s update kept running'}, with no launch (${keptBindsText(kept)})`)
-    return { pty: wrapper, kept }
+    return { pty: wrapper, kept, ...(entry.afterCrash ? { afterCrash: true as const } : {}) }
   }
 
   /**
