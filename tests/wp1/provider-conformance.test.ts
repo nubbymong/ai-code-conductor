@@ -414,9 +414,10 @@ describe('the harness contract: each registered package claims a level, and is h
    *  an item for a first-party harness today (harness, item, place, file,
    *  export). It only shrinks: S2.10 and the later launch move empty it, and a
    *  row added here is a step backwards that needs an owner decision. The
-   *  ceiling below is the count today; a row added to this list and to a claim
-   *  in one change shows as a changed number in review, as the provider-name
-   *  ceilings do. */
+   *  ceiling below is the count today and must equal it, as the provider-name
+   *  ceilings do: a row added to this list and to a claim in one change raises
+   *  the number, and a row taken out lowers it in the same change, so a freed
+   *  row can never be added back without a changed number in review. */
   const BUILT_IN_CEILING = 18
   const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
     ['claude', 'icon', null, 'src/renderer/components/sidebar/Badges.tsx', 'harnessGlyph'],
@@ -549,8 +550,8 @@ describe('the harness contract: each registered package claims a level, and is h
     expect(used).toEqual(BUILT_IN.map((b) => b.join('|')).sort())
   })
 
-  it('the closed built-in list is within its ceiling: a row added is a changed number, not a quiet line', () => {
-    expect(BUILT_IN.length).toBeLessThanOrEqual(BUILT_IN_CEILING)
+  it('the closed built-in list is at its ceiling: a row added or taken out is a changed number, not a quiet line', () => {
+    expect(BUILT_IN.length).toBe(BUILT_IN_CEILING)
   })
 
   it('the table: harness by item by place, each cell its members, built in or a gap', () => {
