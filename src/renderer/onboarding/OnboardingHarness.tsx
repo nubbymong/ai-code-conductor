@@ -3,6 +3,8 @@ import type { ReactNode } from 'react'
 import './onboarding.css'
 import { OnboardingShell } from './OnboardingShell'
 import { stepsNewSince } from './gate'
+import { MachinesMoveStep } from './MachinesMoveStep'
+import { upgradeMoveDue } from '../stores/upgradeMoveStore'
 import { WhatsNewV2Step } from './WhatsNewV2Step'
 import { WelcomeStep } from './WelcomeStep'
 import { CommandBarStep } from './CommandBarStep'
@@ -166,6 +168,9 @@ const PAGES: BuiltStep[] = [
       />
     ),
   },
+  // The upgrade migration (2.1.3-beta.38): straight after the notes, while main
+  // says it is due (read with the config load; passing it sets it false).
+  { id: 'machinesMove', phase: 0, when: upgradeMoveDue, render: (nav, _ctx, _done, run) => <MachinesMoveStep onNext={nav.onNext} isLast={run.isLast} /> },
   { id: 'welcome', phase: 0, render: (nav) => <WelcomeStep onNext={nav.onNext} /> },
   {
     id: 'whatsNewV2Fresh',
@@ -349,7 +354,9 @@ export function OnboardingHarness({
     const fresh = new Set(stepsNewSince(lastSeen, { codexEnabled, claudeEnabled }).map((s) => s.id))
     const handOff = codexHandOff()
     return {
-      pages: PAGES.filter((p) => p.id === 'whatsNewV2' || fresh.has(p.id) || (handOff && (p.id === 'codexSetup' || p.id === 'helloCodex'))),
+      // The machines page joins every notes run; its when() (main's due test) decides, so an
+      // upgrade that quit on it is asked again even once its version was stamped.
+      pages: PAGES.filter((p) => p.id === 'whatsNewV2' || p.id === 'machinesMove' || fresh.has(p.id) || (handOff && (p.id === 'codexSetup' || p.id === 'helloCodex'))),
       newIds: fresh,
     }
   })
