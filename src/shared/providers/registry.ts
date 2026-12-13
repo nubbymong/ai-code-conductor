@@ -981,6 +981,20 @@ function subjectTaken(doc: ProviderRegistryDoc, providerId: ProviderId, authorit
     && a.providerAuthorityId === authority && a.providerSubject === subject)
 }
 
+/** Whether a status reading names someone another live account here already
+ *  is: the same test recordAuthCheck makes before it adopts a first reading,
+ *  without recording anything. A reading that is not reliable (no subject, or
+ *  no authority) is nobody's, so never taken. */
+export function readingHeldByAnotherAccount(
+  doc: ProviderRegistryDoc, accountId: string, reading: { providerSubject?: string; providerAuthorityId?: string },
+): boolean {
+  const account = findAccount(doc, accountId)
+  if (!account) return false
+  const subject = safeToken(reading.providerSubject, SUBJECT_MAX)
+  const authority = safeToken(reading.providerAuthorityId, SUBJECT_MAX)
+  return subject !== undefined && authority !== undefined && subjectTaken(doc, account.providerId, authority, subject, accountId)
+}
+
 export interface AuthCheckInput {
   state: KnownAuthState
   authMethod?: AuthMethod

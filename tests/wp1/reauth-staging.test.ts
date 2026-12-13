@@ -1840,7 +1840,11 @@ describe('an account from an earlier build: its first reading is never a mismatc
     expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), providerLabel: P1.email })
   })
 
-  it('Sign in again on one never checked since whose own sign-in is already another account here: held before any sign-in runs, nothing else changed (WP1.45)', async () => {
+  // Review round 3 (the pre-read made this case worse): two accounts an
+  // earlier build set up on one ChatGPT sign-in, the first checked, the
+  // second not. The second's own sign-in is already the first account here,
+  // so reading it decides nothing: the sign-in being run decides.
+  it('Sign in again on one never checked since whose own sign-in is already another account here, as another person: it moves to that person (its old reading decides nothing)', async () => {
     const { f, h } = await withFiles()
     f.next.readable = false
     const a = await addCodexAccount(h, 'A')
@@ -1849,13 +1853,31 @@ describe('an account from an earlier build: its first reading is never a mismatc
     expect(await h.service.refreshStatus({ accountId: a })).toEqual({ ok: true, state: 'signed-in' })
     const oldRealm = realmIdOf(h, b)
     const logins = h.args().filter((x) => x === 'login').length
-    const realms = h.doc().realms.length
     f.next.as = P2
-    expect(await h.service.signInAgain({ sameAccount: true, accountId: b, method: 'browser' }, 1)).toMatchObject({ ok: false, code: 'sign-in-changed' })
-    expect(findAccount(h.doc(), b)).toMatchObject({ authRealmId: oldRealm, operationalState: 'blocked' })
-    expect(findAccount(h.doc(), b)!.providerSubject).toBeUndefined()
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: b, method: 'browser' }, 1)).toEqual({ ok: true, state: 'signed-in' })
+    expect(h.args().filter((x) => x === 'login').length).toBe(logins + 1)
+    expect(realmIdOf(h, b)).not.toBe(oldRealm)
+    // Attention, not blocked: its old sign-in is still to be removed.
+    expect(findAccount(h.doc(), b)).toMatchObject({ ...recorded(P2), providerLabel: P2.email })
+    expect(findAccount(h.doc(), b)!.operationalState).not.toBe('blocked')
     expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), operationalState: 'ready' })
-    expect(h.args().filter((x) => x === 'login').length).toBe(logins)
+    expect(h.doc().journals).toEqual([])
+    expect(checkRegistryInvariants(h.doc())).toEqual([])
+  })
+
+  it('the same, signing in again as the ChatGPT account the first one already is: refused, removed, nothing changed (WP1.45: one sign-in is never two accounts)', async () => {
+    const { f, h } = await withFiles()
+    f.next.readable = false
+    const a = await addCodexAccount(h, 'A')
+    const b = await addCodexAccount(h, 'B')
+    f.next.readable = true
+    expect(await h.service.refreshStatus({ accountId: a })).toEqual({ ok: true, state: 'signed-in' })
+    const oldRealm = realmIdOf(h, b)
+    const realms = h.doc().realms.length
+    const before = JSON.stringify(h.doc().accounts)
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: b, method: 'browser' }, 1)).toMatchObject({ ok: false, code: 'subject-conflict' })
+    expect(JSON.stringify(h.doc().accounts)).toBe(before)
+    expect(realmIdOf(h, b)).toBe(oldRealm)
     expect(h.doc().realms).toHaveLength(realms)
     expect(h.doc().journals).toEqual([])
   })

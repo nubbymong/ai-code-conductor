@@ -31,7 +31,7 @@
 import {
   beginAccountSetup, abandonAccountSetup, commitAccountSetup, markSetupCredentialsWritten, markSetupDiscarding, createIdentity, updateIdentity,
   createGroup, renameGroup, deleteGroup, linkAccountIdentity, unlinkAccountIdentity, setAccountLifecycle, restoreArchivedAccount, setProviderDefault,
-  recordAuthCheck, recordAccountPlan, reconcileAccountSignIn, resolveIdentityConflict, setReviewerDefault, chooseReviewerAccount, chooseSessionAccount,
+  recordAuthCheck, readingHeldByAnotherAccount, recordAccountPlan, reconcileAccountSignIn, resolveIdentityConflict, setReviewerDefault, chooseReviewerAccount, chooseSessionAccount,
   recordProviderMigration, resolveLaunchBinding, findAccount, findRealm, findIdentity, isLegacyLinked,
   beginAccountReauth, rebindAccountRealm, releaseReauthAsSetup, settleSupersededRealm, decideReauth, unsettledSupersededRealms, reauthJournalOf,
   earlierManagedRealms,
@@ -1461,11 +1461,14 @@ export class AccountsService {
    *  not only with the user's answer. Only a reading that names someone is
    *  recorded here: one that cannot run, or that names nobody (an API key, a
    *  sign-in this app cannot read), changes nothing and the user's answer
-   *  decides, as before. A reading that holds the account (its sign-in is
-   *  already another account here, or of another kind than its record)
-   *  refuses the sign in again before any sign-in runs: the account reads
-   *  Needs attention, exactly as after Check sign-in. The account's realm is
-   *  only checked. Run under the caller's sign-in lease. */
+   *  decides, as before. A reading that is already another live account's
+   *  records nothing (round 3): it says only that this account's old sign-in
+   *  is a duplicate, and the sign-in the user is about to run decides: as the
+   *  right ChatGPT account it moves the account there, as the taken one it
+   *  is refused at the decision. A reading of another kind than the record's
+   *  holds the account and refuses the sign in again before any sign-in
+   *  runs: it reads Needs attention, exactly as after Check sign-in. The
+   *  account's realm is only checked. Run under the caller's sign-in lease. */
   private async recordFirstSignInReading(store: AccountRegistryStore, p: ProviderPackage, accountId: string): Promise<AccountsFailure | null> {
     const doc = store.current()
     const a = doc ? findAccount(doc, accountId) : undefined
@@ -1476,7 +1479,11 @@ export class AccountsService {
     if (this.cliRefusal(p.id)) return null
     const status = await p.auth.status({ authRealmId: a.authRealmId }).catch(() => null)
     if (!status?.ok || status.state !== 'signed-in' || status.providerSubject === undefined || status.providerAuthorityId === undefined) return null
-    const recorded = await store.mutate((d, t) => recordAuthCheck(d, accountId, this.checkInput(status), t))
+    // Decided inside the one transition that would record it, so another
+    // account taking the reading meanwhile cannot slip between the two.
+    const recorded = await store.mutate((d, t) => (readingHeldByAnotherAccount(d, accountId, status)
+      ? { ok: true as const, doc: d }
+      : recordAuthCheck(d, accountId, this.checkInput(status), t)))
     // Not saved: nothing is decided on a reading the record does not hold.
     const bad = this.fromStore(recorded)
     if (bad) return bad
