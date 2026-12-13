@@ -9,6 +9,8 @@
  * over the onboarding pages.
  */
 import React from 'react'
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -258,7 +260,7 @@ describe('the closed maps', () => {
 })
 
 describe('the sign-in dialog over the onboarding pages', () => {
-  it('opens above the pages (z-index over .ob-root\'s 100) and is answerable there', () => {
+  it('opens above the pages (its layer over .ob-root\'s, read from the stylesheet) and is answerable there', () => {
     let push: (a: RemoteSignInAsk) => void = () => {}
     const answer = vi.fn(async () => true)
     ;(window as unknown as { electronAPI: unknown }).electronAPI = { machines: { remote: { onSignInAsk: (cb: (a: RemoteSignInAsk) => void) => { push = cb; return () => {} }, signInAnswer: answer } } }
@@ -268,7 +270,14 @@ describe('the sign-in dialog over the onboarding pages', () => {
     act(() => { root.render(<RemoteSignInDialog />) })
     act(() => { push({ id: 'a'.repeat(32), kind: 'passphrase', machine: 'dev@linux1.example:22', subject: '/home/dev/.ssh/id_ed25519', firstConnection: false, waitMs: 60_000 } as RemoteSignInAsk) })
     const overlay = q('[data-testid="remote-sign-in"]')!
-    expect(overlay.className).toContain('z-[110]')
+    // Its layer, read from its class, is above .ob-root's, read from the stylesheet:
+    // raising the pages' layer, or lowering the dialog's, fails here.
+    const dialogZ = Number(/(?:^|\s)z-\[(\d+)\](?:\s|$)/.exec(overlay.className)?.[1] ?? NaN)
+    const css = readFileSync(resolve(__dirname, '../../../src/renderer/onboarding/onboarding.css'), 'utf8')
+    const rootRule = /(?:^|\n)\.ob-root\s*\{([^}]*)\}/.exec(css)?.[1] ?? ''
+    const pagesZ = Number(/z-index:\s*(\d+)/.exec(rootRule)?.[1] ?? NaN)
+    expect(Number.isFinite(dialogZ) && Number.isFinite(pagesZ)).toBe(true)
+    expect(dialogZ).toBeGreaterThan(pagesZ)
     expect(overlay.closest('[inert]')).toBeNull()
   })
 })
