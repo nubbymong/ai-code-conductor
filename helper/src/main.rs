@@ -502,6 +502,42 @@ fn detached(store_dir: &Path, sid: &str, label: &str, lifetime: Lifetime, ring_b
     fail(&format!("the holder (process {pid}) did not write its record in 15 seconds"))
 }
 
+/// What the last read of the holder's record gave, once `hold --detach` had
+/// stopped waiting for it.
+#[allow(dead_code)]
+enum RecordSeen {
+    /// There was no record file.
+    NoFile,
+    /// A record file was there and did not read; why.
+    Unreadable(String),
+    /// A record that reads, of another process: one the holder had not replaced.
+    OtherProcess(u32),
+    /// A record that reads, with the holder's own process id.
+    Holders,
+}
+
+/// What `hold --detach` knows when its wait for the holder's record ends
+/// without the record having been seen.
+#[allow(dead_code)]
+struct WaitFacts {
+    pid: u32,
+    /// From the start of the wait to its end, in milliseconds.
+    waited_ms: u128,
+    /// The longest time between the starts of two checks of the wait, the
+    /// last one counted up to the end of the wait, in milliseconds.
+    longest_gap_ms: u128,
+    record: RecordSeen,
+    /// The last error a check of the holder's process gave.
+    wait_error: Option<String>,
+}
+
+/// The one line `hold --detach` fails with when the wait ends: the facts it
+/// has, so a next sighting says which of the states it was.
+#[allow(dead_code)]
+fn holder_wait_failure(f: &WaitFacts) -> String {
+    format!("the holder (process {}) did not write its record in 15 seconds", f.pid)
+}
+
 /// Close every descriptor from 3 up the way named (`best` is the holder's
 /// own order), say `closed` on stdout, then wait for standard input to end,
 /// so a test can see what this process still holds while it runs. Exits
@@ -720,6 +756,88 @@ fn cmd_list(args: &[String]) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use super::{holder_wait_failure, RecordSeen, WaitFacts};
+
+    /// The wait of run 49079356442: the holder's process 1528, a wait of
+    /// 15 s whose checks were 27 ms apart at most.
+    fn facts(record: RecordSeen) -> WaitFacts {
+        WaitFacts { pid: 1528, waited_ms: 15003, longest_gap_ms: 27, record, wait_error: None }
+    }
+
+    #[test]
+    fn a_wait_that_saw_no_record_file_says_so() {
+        let line = holder_wait_failure(&facts(RecordSeen::NoFile));
+        assert!(line.starts_with("the holder (process 1528) did not write its record in 15 seconds"), "{line}");
+        assert!(line.contains("no record file was there when the wait ended"), "{line}");
+    }
+
+    #[test]
+    fn a_wait_that_found_a_record_that_would_not_read_names_why() {
+        let line = holder_wait_failure(&facts(RecordSeen::Unreadable("not JSON".to_string())));
+        assert!(line.starts_with("the holder (process 1528) did not write its record in 15 seconds"), "{line}");
+        assert!(line.contains("a record file was there when the wait ended but did not read (not JSON)"), "{line}");
+    }
+
+    #[test]
+    fn a_wait_that_found_another_processs_record_names_that_process() {
+        let line = holder_wait_failure(&facts(RecordSeen::OtherProcess(99)));
+        assert!(line.starts_with("the holder (process 1528) did not write its record in 15 seconds"), "{line}");
+        assert!(line.contains("another process's (process 99)"), "{line}");
+    }
+
+    #[test]
+    fn a_record_that_read_back_only_after_the_wait_is_not_called_unwritten() {
+        let line = holder_wait_failure(&facts(RecordSeen::Holders));
+        assert!(line.starts_with("the holder (process 1528) wrote its record"), "{line}");
+        assert!(line.contains("read back only when read once more after the wait ended"), "{line}");
+        assert!(!line.contains("did not write"), "{line}");
+    }
+
+    #[test]
+    fn the_four_states_read_differently_with_the_same_numbers() {
+        let lines = [
+            holder_wait_failure(&facts(RecordSeen::NoFile)),
+            holder_wait_failure(&facts(RecordSeen::Unreadable("not JSON".to_string()))),
+            holder_wait_failure(&facts(RecordSeen::OtherProcess(99))),
+            holder_wait_failure(&facts(RecordSeen::Holders)),
+        ];
+        for i in 0..lines.len() {
+            for j in (i + 1)..lines.len() {
+                assert_ne!(lines[i], lines[j], "states {i} and {j} read the same");
+            }
+        }
+    }
+
+    #[test]
+    fn the_length_of_the_wait_and_its_longest_gap_are_in_the_line_in_milliseconds() {
+        let held = WaitFacts { pid: 1528, waited_ms: 29000, longest_gap_ms: 14000, record: RecordSeen::NoFile, wait_error: None };
+        let line = holder_wait_failure(&held);
+        assert!(line.contains("the wait lasted 29000 ms"), "{line}");
+        assert!(line.contains("the longest gap between two checks was 14000 ms"), "{line}");
+        let line = holder_wait_failure(&facts(RecordSeen::NoFile));
+        assert!(line.contains("the wait lasted 15003 ms"), "{line}");
+        assert!(line.contains("the longest gap between two checks was 27 ms"), "{line}");
+    }
+
+    #[test]
+    fn a_failed_check_of_the_holders_process_is_named_and_none_is_not_mentioned() {
+        let line = holder_wait_failure(&facts(RecordSeen::NoFile));
+        assert!(!line.contains("failed"), "{line}");
+        let with_error = WaitFacts { wait_error: Some("access denied".to_string()), ..facts(RecordSeen::NoFile) };
+        let line = holder_wait_failure(&with_error);
+        assert!(line.contains("a check of the holder's process failed: access denied"), "{line}");
+    }
+
+    #[test]
+    fn the_line_is_one_line_whatever_the_reasons_hold() {
+        let record = RecordSeen::Unreadable("first\r\nsecond".to_string());
+        let with_error = WaitFacts { wait_error: Some("one\ntwo".to_string()), ..facts(record) };
+        let line = holder_wait_failure(&with_error);
+        assert!(!line.contains('\n') && !line.contains('\r'), "{line:?}");
+        assert!(line.contains("did not read (first second)"), "{line}");
+        assert!(line.contains("a check of the holder's process failed: one two"), "{line}");
+    }
+
     /// Every command of the usage line keeps its own meaning when ssh's
     /// askpass token is set (askpass.rs HELPER_COMMANDS), and so does each
     /// command main takes that the usage line leaves out.
