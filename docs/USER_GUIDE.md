@@ -643,8 +643,8 @@ Claude and Codex.
 
 - At least one provider always stays on.
 - A provider cannot be turned off while anything of it is running: its
-  sessions, its cloud agents, a code review, a sign-in in progress, a Sentinel
-  check or analysis, or an Insights report. The row says so (for example
+  sessions, a code review, a sign-in in progress, a Sentinel check or
+  analysis, or an Insights report. The row says so (for example
   *"Codex is in use (2)."*); close those and switch it off again.
 - Once a provider is off, nothing of it starts anywhere. Its saved configs say
   why instead of launching (*"Codex is off. Turn it on in Settings, Accounts to
@@ -652,9 +652,8 @@ Claude and Codex.
   *"Not started. Codex is off. Turn it on in Settings, Accounts, then Restart
   this tab."* The tab and its conversation are kept: turn the provider back
   on, then Restart the tab.
-- With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on
-  Codex, and Cloud Agents runs Codex agents only. **Terminal only** configs still
-  run.
+- With Claude Code off, Insights runs for Codex accounts only and Ask Conductor runs
+  on Codex. **Terminal only** configs still run.
 
 ## Codex accounts
 
@@ -1035,10 +1034,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   to run: it asks for administrator permission, can take a long time on a large
   user folder, and gives Codex's sandbox accounts read access to most of your
   user folder. A Codex session on another Windows machine runs on the non-admin
-  sandbox. Do not run CCC as administrator. A Codex cloud agent run takes its
-  sandbox by the same rule, and with the non-admin sandbox its commands can
-  fail, because PowerShell does not start there. The Feature Guide's known
-  issues say how to remove an administrator sandbox.
+  sandbox. Do not run CCC as administrator. The Feature Guide's known issues
+  say how to remove an administrator sandbox.
 - **On the Auto preset, Codex refuses the app's own tools** other than the canvas
   snapshot and review: the Agent Canvas render and its other tools, Vision, the
   push to the in-app browser, the host screenshot fetch and the Claude review.
@@ -1160,10 +1157,12 @@ Tokenomics shows Claude Code and Codex apart once both have usage:
 
 The README covers these in depth: **Tokenomics** (cost/usage analytics),
 **Memory** page, **Sentinel**, **Conductor MCP** (incl. vision capture),
-**Cloud Agents**, **Codex** provider, **GitHub** PR context, **Combined Mode /
-Draw**, **Snap / Vision**, and **Dynamic workflows**. See the README, in
-particular *And the rest of the surface*; Codex accounts and code review are
-covered above.
+**Codex** provider, **GitHub** PR context, **Combined Mode / Draw**, **Snap /
+Vision**, and **Dynamic workflows**. See the README, in particular *And the
+rest of the surface*; Codex accounts and code review are covered above.
+
+**Cloud Agents** is being replaced in 2.2 with new features: in this version
+no agent starts, and the agents you saved are kept.
 
 ## Best practices
 
