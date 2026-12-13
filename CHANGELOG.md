@@ -47,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In a Codex session that sends no turn events (its hooks not trusted for the account, or the HTTP Hooks Gateway switch off), a canvas decision it could not take because it was busy or showing a question no longer shows as still waiting on the canvas and the tab: nothing writes it again there. Press Send again, or type it into the session yourself.
 - A canvas decision a Codex session's prompt could not confirm, that was too tall for it, or that a question interrupted just after the line was typed, is no longer written again when the session's turn ends. The canvas hands it to you (send it or clear it in the session, or type it in), and doing that as well made the agent get it twice. Send again stays on the canvas.
 - The time an error box waits for you is no longer recorded as a freeze.
-- A Terminal only tab on another machine now opens in its config's folder, as one on this computer does. Through the session helper its After connecting, run command runs in that folder too, and a folder that is not on the machine opens your home folder with one line saying so. Over the usual SSH path the app types the cd into that folder at the first shell prompt, as it does for the partner terminal; a config with an After connecting, run command still opens in your home folder there.
+- A Terminal only tab on another machine opens in its config's folder; a folder not on the machine opens your home folder, with one line. Over the usual SSH path, a config with an After connecting, run command still opens in your home folder.
 
 ## [2.1.3-beta.36] - 2026-12-12
 

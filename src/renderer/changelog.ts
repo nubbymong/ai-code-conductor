@@ -76,7 +76,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'Cloud agents is being replaced in 2.2 with new features. The Cloud Agents page now says so and nothing else, and no cloud agent starts. An agent that was running when you updated is not resumed. The agents you saved are kept as they are, for 2.2.' },
       { type: 'feature', description: 'A freeze the app never comes back from now leaves its own record. A watcher of its own writes it down while it lasts, with the file and the drive the app was waiting on, and writes down a drive the app keeps its files on that stops answering. When the app had to be ended during a freeze, the next start says Not responding, for how long and from when, on the tab you are in, with Copy report. Stable builds do this too.' },
       { type: 'fix', description: 'The time an error box waits for you is no longer recorded as a freeze.' },
-      { type: 'fix', description: 'A Terminal only tab on another machine now opens in its config\'s folder, as one on this computer does. Through the session helper its After connecting, run command runs in that folder too, and a folder that is not on the machine opens your home folder with one line saying so. Over the usual SSH path the app types the cd into that folder at the first shell prompt, as it does for the partner terminal; a config with an After connecting, run command still opens in your home folder there.' },
+      { type: 'fix', description: 'A Terminal only tab on another machine opens in its config\'s folder; a folder not on the machine opens your home folder, with one line. Over the usual SSH path, a config with an After connecting, run command still opens in your home folder.' },
     ],
   },
   {
