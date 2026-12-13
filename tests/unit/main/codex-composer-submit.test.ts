@@ -30,6 +30,8 @@
 // paste, and (plan D24) the rest, shown whole, is sent without it and the
 // answer counts it (`leftOut`; red on 2da16e413, which left it unsent); and
 // 0.157.1's trust prompt ("Trust this folder?") reads as a prompt on screen.
+// CODEX177 (2.1.3-beta.37), the last block: Codex 0.177.1's composer between
+// two rules (`borders`), as the F6 check's CI run drew it on Linux and macOS.
 import { describe, it, expect } from 'vitest'
 import {
   submitToCodexComposer, submitIngestionWindowMs, submitTextRefusal, estimateComposerRows, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY,
@@ -89,6 +91,9 @@ interface SimOptions {
   /** With busyFromWrite: the turn ends as the first take-back key arrives, so
    *  the composer reads ready once it is empty (fix round 2). */
   busyEndsAtCtrlU?: boolean
+  /** CODEX177: the composer between two rules, as Codex 0.177.1 draws it
+   *  where the terminal does not say its background colour. */
+  borders?: boolean
 }
 
 /** A simulated Codex composer, with the rule's deps over it. */
@@ -148,7 +153,8 @@ function sim(opts: SimOptions = {}) {
     // As the F6 check's CI run on macOS drew 0.157.1's (2.1.3-beta.31).
     if (kind === 'trust157') return [plain('  Folder access'), plain('  /private/var/folders/demo/work'), plain('  Trust this folder? Codex can read, edit, and run files here, subject to your permission settings. Folder settings'), plain('  can run code automatically, even without a model request. Continue only if you trust these files. Your trust'), plain('  decision will be saved.'), plain(`${P} 1. Trust and continue`), plain('  2. Quit'), plain(`  enter continue ${DOT} esc quit`)]
     if (kind === 'offer') return [...head, plain('  Meet GPT-6 Sol'), plain(''), plain('  Our latest Sol is more intelligent and more efficient so your usage limits go further.'), plain(''), plain(`${P} 1. Try new model`), plain('  2. Use existing model'), plain(''), plain(`  enter/esc confirm ${DOT} ctrl+c quit`)]
-    return [...head, ...(busy() ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), ...composerRows(), footer]
+    const rule = opts.borders ? [plain(String.fromCharCode(0x2500).repeat(cols))] : []
+    return [...head, ...(busy() ? [plain('\u2022 Working (2s \u2022 esc to interrupt)')] : []), ...rule, ...composerRows(), ...rule, footer]
   }
 
   const deps: ComposerSubmitDeps = {
@@ -929,5 +935,52 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
     expect(needsBracketedPaste(MARKER)).toBe(false)
     expect(needsBracketedPaste(TWO_SHORT)).toBe(true)
     expect(needsBracketedPaste(`a ${PARTY}`)).toBe(true)
+  })
+})
+
+// CODEX177 (2.1.3-beta.37): Codex 0.174.0 and later draw the composer between
+// two gray rules where the terminal does not say its background colour
+// (openai/codex PR 63741: the composer's top and bottom padding rows, U+2500
+// across the pane). The F6 check's CI run drew them on Linux and macOS with
+// Codex 0.177.1 (run 49065254875), and the shared reading refused that ready
+// composer, so the door never typed: every case here is busy-timeout with
+// nothing typed on a1ccfe7c8. The simulated composer draws the rules
+// (`borders`) as that run captured them, the composer's rows between. Red
+// first: each case marked it.fails fails on a1ccfe7c8; the fix turns them
+// into plain cases.
+describe('CODEX177: Codex 0.177.1\'s composer between two rules', () => {
+  const LF = String.fromCharCode(10)
+  const paste = (body: string): string => `${PASTE_START}${body}${PASTE_END}`
+
+  it.fails('a plain text is typed in one write, confirmed between the rules, then Enter', async () => {
+    const s = sim({ borders: true })
+    expect(await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+    expect(s.submitted).toEqual([MARKER])
+    noCtrlC(s.writes)
+  })
+
+  it.fails('a two-line paste is confirmed on its rows, and one of 8,000 code points by its placeholder, each then sent', async () => {
+    const two = `Stand-up in five minutes.${LF}Bring the release notes.`
+    const s = sim({ borders: true })
+    expect(await submitToCodexComposer(two, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([paste(two), ENTER])
+    const long = Array.from({ length: 80 }, () => ascii(99)).join(LF)
+    const f = sim({ borders: true, drawMs: () => 2_850 })
+    expect(await submitToCodexComposer(long, f.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
+    expect(f.writes.map((w) => w.data)).toEqual([paste(long), ENTER])
+    expect([...s.submitted, ...f.submitted]).toEqual([two, long])
+  })
+
+  it.fails('waits while a turn runs, then delivers', async () => {
+    const s = sim({ borders: true, busyUntil: 20_000 })
+    expect(await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 120_000 })).toEqual({ delivered: true })
+    expect(s.writes[0].at).toBeGreaterThanOrEqual(20_000)
+  })
+
+  it.fails('a write never drawn is taken back with Ctrl+U: the composer between the rules is read', async () => {
+    const s = sim({ borders: true, held: true })
+    expect(await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, TAKE_BACK_KEY])
   })
 })
