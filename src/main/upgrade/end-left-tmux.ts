@@ -17,8 +17,9 @@
  *   leftDestinationAgrees), or nothing runs: ending through a config that
  *   was pointed elsewhere would reach another destination.
  * - It runs over the session helper path's own ssh runner, with Add's sign-in:
- *   a key, or the saved password through the app's askpass (never typed,
- *   never on a command line), as one exec.
+ *   End is the user's press (the sign-in's retry, so a key's passphrase is
+ *   asked in the sign-in dialog), then a key, or the saved password through
+ *   the app's askpass (never typed, never on a command line), as one exec.
  * - A container's sudo is tried with `sudo -n` only: no sudo password is
  *   read. Where sudo needs one, the outcome is `needsSudo` with the command
  *   to run there (a gap the page names).
@@ -151,6 +152,9 @@ export async function endLeftTmux(deps: EndDeps, left: OldLeftRunning, config: O
   try {
     const version = await runner.version()
     const keyFile = keyFileOf(runner, target)
+    // The address the helper path takes, before any sign-in: execArgv throws
+    // for one it refuses (a space in the host, say), so no press reaches the
+    // sign-in and nothing runs.
     execArgv(target, { version, ...(keyFile !== undefined ? { keyFile } : {}) }, command)
     // The user's own press, as Add's is (machines.ts add): its ssh may ask
     // them for a key's passphrase in the sign-in dialog, and a saved password
