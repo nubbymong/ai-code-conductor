@@ -116,8 +116,16 @@ rule removed (an exec for a machine not added); a NOT-YET key without a lift; th
 an unlisted tool through; the gate applied to a local session; a NOT-YET start that says
 nothing on the tab; a NOT-YET key started through the helper; a table row flipped; a reason
 key with no class; a state worded as a sentence; an action over 3 words; Install opening the
-page without the tab's config; the switch read again. Run against explicit files with a
-baseline-green check first; the source was restored after each.
+page without the tab's config; Install connecting before consent; the switch read again; a kept
+tab sent the old way; a helper-only tab sent the old way; a served tool dropped from the list.
+18 in all, run against explicit files with a baseline-green check first; the source was
+restored after each.
+
+The whole unit suite was run on this PC too (every file but the host-quarantined ones, in
+parts): it found two tests the lane's lists had missed, both leaning on the switch off
+(remote-os-windows-machine, quick-start-panel), now fixed. One file fails here and not in CI:
+installer-branding-guard pins app-builder-lib 26.18.0, and this PC's shared node_modules has
+26.15.3 (no package file changed in this lane).
 
 ### Open points
 
