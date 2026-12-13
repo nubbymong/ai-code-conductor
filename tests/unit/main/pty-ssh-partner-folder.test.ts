@@ -3,9 +3,11 @@
 // The partner is a plain connection (shell-only, no post-connect command, no
 // persistence), so the session's setup line and its `cd` never run for it.
 // Once it reaches its first shell prompt (zsh's `%` included, on a window of
-// any width), the SSH flow types one line, `cd -- <folder>`, and only then:
-// never for a terminal-only
-// SSH session (unchanged: it opens at home), never for home itself, a Windows
+// any width), the SSH flow types one line, `cd -- <folder>`, and only then.
+// 2.1.3-beta.37 (the remote Terminal-only folder report): a Terminal only
+// SSH session gets the same line on the same rules (it opened at home
+// before), and none when its config runs a post-connect command (that
+// command is typed at the first prompt instead). Never for home itself, a Windows
 // host or a folder the session's own `cd` would refuse, never into a waiting
 // sign-in prompt (a password, a verification code, a key passphrase) whatever
 // character it ends in, split across reads or with its words on the line
@@ -674,12 +676,66 @@ describe('the partner never types its folder line after the user has typed into 
   })
 })
 
-describe('everything else is as it was', () => {
-  it('a terminal-only SSH session opens at home: nothing is typed', () => {
+// 2.1.3-beta.37 (the remote Terminal-only folder report): a Terminal only SSH
+// session opens in its config's folder, by the partner's line and rules.
+// Mutation to prove this can fail: partnerFolderLine answers for a partner id
+// only (the code before this change: a Terminal only session opened at home).
+describe('a Terminal only SSH session', () => {
+  it('opens in the config\'s remote folder: one cd line at its first prompt', () => {
     toPrompt(BASE, { ...PLAIN, remotePath: '/srv/app' })
     expect(getSshFlow(SID)!.getState().state).toBe('shell-only')
+    expect(cdWrites()).toEqual(['cd -- /srv/app\r'])
+    feed('\r\ndev@box:/srv/app$ ')
+    vi.advanceTimersByTime(3000)
+    expect(cdWrites()).toHaveLength(1)
+  })
+
+  it('its config SSH Persistent, on a zsh host: the cd line is typed', () => {
+    toPrompt(BASE, { ...PLAIN, detachable: undefined, remotePath: '~/proj' }, 'ops@mac ~ % ')
+    vi.advanceTimersByTime(2000)
+    expect(getSshFlow(SID)!.getState().state).toBe('shell-only')
+    expect(cdWrites()).toEqual(['cd -- ~/proj\r'])
+  })
+
+  it('home itself, a Windows host or a folder the session\'s own cd would refuse: nothing is typed', () => {
+    for (const [ssh, prompt] of [[{ remotePath: '~' }, 'dev@box:~$ '], [{ remotePath: '/srv/app', remoteOs: 'windows' }, 'C:\\Users\\dev>'], [{ remotePath: '/srv/a;b' }, 'dev@box:~$ ']] as const) {
+      BASE = `sshpfold${String(++seq).padStart(16, '0')}`
+      h.dataCbs = []; h.writes = []
+      toPrompt(BASE, { ...PLAIN, ...ssh }, prompt)
+      vi.advanceTimersByTime(3000)
+      expect(cdWrites(), JSON.stringify(ssh)).toEqual([])
+      killPty(SID)
+    }
+  })
+
+  it('never into a waiting password prompt', () => {
+    SID = BASE
+    spawnPty(fakeWin, SID, { ssh: { ...PLAIN, remotePath: '/srv/app' }, shellOnly: true } as never)
+    feed("dev@box.example.com's password: ")
+    vi.advanceTimersByTime(20_000)
     expect(cdWrites()).toEqual([])
   })
+
+  it('keys typed ahead of the first prompt: no folder line', () => {
+    SID = BASE
+    spawnPty(fakeWin, SID, { ssh: { ...PLAIN, remotePath: '/srv/app' }, shellOnly: true } as never)
+    feed('Welcome to box\r\n')
+    writePty(SID, 'l')
+    writePty(SID, 's')
+    feed('dev@box:~$ ')
+    vi.advanceTimersByTime(20_000)
+    expect(h.writes).toEqual(['l', 's'])
+  })
+
+  it('a post-connect command: the command is typed at its first prompt, and no cd line', () => {
+    toPrompt(BASE, { ...PLAIN, remotePath: '/srv/app', postCommand: 'tmux attach -t work' })
+    vi.advanceTimersByTime(3000)
+    expect(h.writes).toContain('tmux attach -t work\r')
+    expect(cdWrites()).toEqual([])
+  })
+})
+
+describe('everything else is as it was', () => {
 
   it('the partner\'s prompt reading: the text after the line\'s last carriage return, escapes stripped', () => {
     expect(partnerPromptTail('Welcome\r\ndev@box:~$ ')).toBe('dev@box:~$')
@@ -751,12 +807,14 @@ describe('everything else is as it was', () => {
     expect(partnerRecentOutput('a'.repeat(5000), 'b').length).toBeLessThanOrEqual(4096)
   })
 
-  it('the helper answers only for a shell-only partner id', () => {
+  it('the helper answers for a shell-only session only: a partner or a Terminal only session (2.1.3-beta.37)', () => {
     const ssh = { remotePath: '/srv/app' }
     expect(partnerFolderLine(`${BASE}-partner`, { shellOnly: true }, ssh)).toBe('cd -- /srv/app\r')
     expect(partnerFolderLine(`${BASE}-partner`, { shellOnly: false }, ssh)).toBeNull()
     expect(partnerFolderLine(`${BASE}-partner`, undefined, ssh)).toBeNull()
-    expect(partnerFolderLine(BASE, { shellOnly: true }, ssh)).toBeNull()
-    expect(partnerFolderLine(`${BASE}-partnerx`, { shellOnly: true }, ssh)).toBeNull()
+    expect(partnerFolderLine(BASE, { shellOnly: true }, ssh)).toBe('cd -- /srv/app\r')
+    expect(partnerFolderLine(`${BASE}-partnerx`, { shellOnly: true }, ssh)).toBe('cd -- /srv/app\r')
+    expect(partnerFolderLine(BASE, { shellOnly: false }, ssh)).toBeNull()
+    expect(partnerFolderLine(BASE, {}, ssh)).toBeNull()
   })
 })

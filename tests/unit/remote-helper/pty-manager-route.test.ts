@@ -910,12 +910,14 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
     return { holder, sent, nodePty, launch: holder.launch as { argv: string[]; cwd: string; env: Record<string, string> } }
   }
 
-  it('a Terminal only tab (its config SSH Persistent): no node-pty; its login shell in the home folder, held with the away clock; no host reads, account read or session files; typed input reaches it; closing it ends it', async () => {
+  // 2.1.3-beta.37 (the remote Terminal-only folder report): in its config's
+  // folder there, as a Terminal only tab on this computer opens in its own.
+  it('a Terminal only tab (its config SSH Persistent): no node-pty; its login shell in its config\'s folder there, held with the away clock; no host reads, account read or session files; typed input reaches it; closing it ends it', async () => {
     const id = 'route-plain-shell'
     const { holder, sent, nodePty, launch } = await startPlain(id, { ...SSH_TAB, detachable: undefined, remotePath: '~/work' })
     expect(nodePty).toBeNull()
     expect(launch.argv).toEqual(['/bin/bash', '-il'])
-    expect(launch.cwd).toBe('/home/ops')
+    expect(launch.cwd).toBe('/home/ops/work')
     expect(launch.env.COLORFGBG).toBe('0;15')
     expect(launch.env).not.toHaveProperty(POST_CONNECT_ENV)
     // Only the hold and its link: nothing read on the host, no files written there.
@@ -1135,6 +1137,25 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
     expect(logs.join('\n')).not.toContain('/srv/gone')
     writePty(id, 'pwd\r')
     await until(() => Buffer.concat(holder.input).toString() === 'pwd\r')
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  // 2.1.3-beta.37 (the remote Terminal-only folder report): a Terminal only
+  // tab whose folder is not on the machine opens in the home folder, saying
+  // so in one line, as a partner does. Mutation to prove this can fail: give
+  // the home folder to fall back on to a partner only (index.ts
+  // plainTerminalPty), as before: the tab ends with its launch refused.
+  it('a Terminal only tab whose folder is not on the machine: its launch is made again in the home folder, and the tab says so in one line', async () => {
+    const id = 'route-plain-gone-shell-folder'
+    const why = 'could not start the program: No such file or directory (os error 2)'
+    const { holder, sent, launch } = await startPlain(id, { ...SSH_TAB, remotePath: '/srv/gone' }, { prep: (h) => { h.launchRefusals.push({ code: 'io', text: why }) } })
+    expect(holder.requests.filter((r) => r.t === 'term.launch').map((r) => r.cwd)).toEqual(['/srv/gone', '/home/ops'])
+    expect(launch.cwd).toBe('/home/ops')
+    expect(launch.argv).toEqual(['/bin/bash', '-il'])
+    await until(() => shownTo(sent, id).includes('home folder'))
+    expect(shownTo(sent, id)).toContain(`[/srv/gone could not be opened on ${MACHINE.host} (${why}), so this terminal opened in your home folder there.]`)
+    expect(logs.join('\n')).not.toContain('/srv/gone')
     killPty(id)
     await until(() => holder.ended)
   })

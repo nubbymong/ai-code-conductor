@@ -12,9 +12,10 @@
  * and so does a container: its entry is a step in the login shell after the
  * command; a Runtime the app does not compose keeps the usual path, which
  * refuses it. A Claude Code tab's route is unchanged. The launch is the login
- * shell itself, in the home folder for a Terminal only tab and in the
- * session's folder for a partner, with the command carried by a variable and
- * never by an argument, and nothing of any provider.
+ * shell itself, in the session's folder for a Terminal only tab and a partner
+ * (2.1.3-beta.37: a Terminal only tab opened in the home folder before), with
+ * the command carried by a variable and never by an argument, and nothing of
+ * any provider.
  */
 import { describe, it, expect } from 'vitest'
 import { CONTAINER_LEFT, HELPER_ONLY_STEP, HELPER_ONLY_WHY, PASSWORD_SIGN_IN_ABSENT, PLAIN_WHY, ROUTE_WHY, helperPostConnect, routeSshTab, type PersistentStanding, type RouteInput } from '../../../src/main/remote-helper/route'
@@ -253,15 +254,25 @@ describe('route: a plain terminal of a helper-only (Codex) config', () => {
 describe('the launch of a plain terminal (remotePlainLaunchSpec)', () => {
   const env = { COLORFGBG: '0;15' }
 
-  it('a Terminal only tab: the login shell itself, interactive and login, in the home folder (as the usual path opens it), its config\'s folder not used', () => {
+  // 2.1.3-beta.37 (the remote Terminal-only folder report): a Terminal only
+  // tab opens in its config's folder there, as one on this computer does.
+  // Mutation to prove this can fail: launch a Terminal only tab in the home
+  // folder again (session.ts remotePlainLaunchSpec's cwd).
+  it('a Terminal only tab: the login shell itself, interactive and login, in its config\'s folder there', () => {
     const spec = remotePlainLaunchSpec(MACHINE, { partner: false }, env, '~/work', 100, 30)
     expect(spec).toEqual({
       argv: ['/bin/bash', '-il'],
-      cwd: '/home/dev',
+      cwd: '/home/dev/work',
       env: { HOME: '/home/dev', USER: 'dev', LOGNAME: 'dev', SHELL: '/bin/bash', PATH: '/usr/local/bin:/usr/bin:/bin', LANG: 'en_GB.UTF-8', TERM: 'xterm-256color', COLORTERM: 'truecolor', COLORFGBG: '0;15' },
       cols: 100, rows: 30,
     })
     expect(checkLaunch(spec, 'unix')).toBeNull()
+    expect(remotePlainLaunchSpec(MACHINE, { partner: false }, env, '/srv/app', 100, 30).cwd).toBe('/srv/app')
+    expect(remotePlainLaunchSpec(MACHINE, { partner: false }, env, 'proj', 100, 30).cwd).toBe('/home/dev/proj')
+    // No folder, or the home folder itself: the home folder.
+    for (const p of ['~', '', undefined]) expect(remotePlainLaunchSpec(MACHINE, { partner: false }, env, p, 100, 30).cwd, String(p)).toBe('/home/dev')
+    // A folder the spawn's door refuses is refused here too, as for a partner.
+    expect(() => remotePlainLaunchSpec(MACHINE, { partner: false }, env, '/srv/a;b', 100, 30)).toThrow(/cannot be started in through the session helper/)
   })
 
   it('a partner terminal: the same, in the session\'s folder there, with no typed cd line', () => {
@@ -275,12 +286,12 @@ describe('the launch of a plain terminal (remotePlainLaunchSpec)', () => {
     expect(remotePlainLaunchSpec(FISH, { partner: false, postCommand: ' ' }, env, '~', 80, 24).argv).toEqual(['/usr/bin/fish', '-l'])
   })
 
-  it('a post-connect command (D20): the fixed wrapper in the login shell, the shell after it as $0, and the command in a variable, never an argument', () => {
+  it('a post-connect command (D20): the fixed wrapper in the login shell, in its config\'s folder there, the shell after it as $0, and the command in a variable, never an argument', () => {
     const spec = remotePlainLaunchSpec(MACHINE, { partner: false, postCommand: ATTACH }, env, '~/work', 100, 30)
     expect(spec.argv).toEqual(['/bin/bash', '-il', '-c', POST_CONNECT_WRAPPER, '/bin/bash'])
     expect(spec.argv.join(' ')).not.toContain('tmux')
     expect(spec.env[POST_CONNECT_ENV]).toBe(ATTACH)
-    expect(spec.cwd).toBe('/home/dev')
+    expect(spec.cwd).toBe('/home/dev/work')
     expect(checkLaunch(spec, 'unix')).toBeNull()
     // A command of spaces only is none.
     expect(remotePlainLaunchSpec(MACHINE, { partner: false, postCommand: '  ' }, env, '~', 100, 30)).toMatchObject({ argv: ['/bin/bash', '-il'] })

@@ -783,11 +783,17 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
   // CI runner's), and taken as given elsewhere.
   const INTERACTIVE = '$(case $- in (*i*) echo i;; (*) echo n;; esac)'
   const LOGIN = (): string => (/\/bash$/.test(machine.shell) ? '$(shopt -q login_shell && echo L || echo n)' : 'L')
-  it('a Terminal only tab: its login shell, interactive, in the home folder, the rc files read; no session folder written; exit ends it (planning #485)', async () => {
+  // 2.1.3-beta.37 (the remote Terminal-only folder report): in its config's
+  // folder there, as a Terminal only tab on this computer opens in its own
+  // (it opened in the home folder before).
+  it('a Terminal only tab: its login shell, interactive, in its config\'s folder there, the rc files read; no session folder written; exit ends it (planning #485)', async () => {
     const id = 'e2e-plain-1'
+    const d = remoteFakeDir
+    expect(d).toMatch(/aicc-e2e\./)
     const plain = plainTerminalOf(id, {})
     expect(plain).toEqual({ partner: false })
-    const spec = remotePlainLaunchSpec(machine, plain, { COLORFGBG: '15;0' }, '~/not-used', 100, 30)
+    const spec = remotePlainLaunchSpec(machine, plain, { COLORFGBG: '15;0' }, d, 100, 30)
+    expect(spec.cwd).toBe(d)
     note('plain-1-argv', spec.argv)
     inUse = 1
     const pty = new RemoteHelperPty({ appPtyId: id, machine, installId: machines.installId(), runner, spec, kind: 'away', log: sessionLog })
@@ -798,7 +804,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     try {
       // Each marker reads only once the shell expanded it, never in the echo of the typed line.
       pty.write(`echo "P1:$(pwd):${LOGIN()}:${INTERACTIVE}:\${COLORFGBG}"\r`)
-      await until('the shell\'s answer', () => out.includes(`P1:${machine.home}:L:i:15;0`))
+      await until('the shell\'s answer', () => out.includes(`P1:${d}:L:i:15;0`))
       if (expectRc) {
         expect(out).toContain(`rc file: hello from ${LEG.rcFile}`)
         pty.write('echo "R1:${AICC_RC_MARK:-unset}"\r')

@@ -260,7 +260,8 @@ describe('L6.4: a plain or partner terminal on a Windows machine starts its own 
     const spec = remotePlainLaunchSpec(WINDOWS, { partner: false }, TERMINAL, '~\\work', 80, 24)
     expect(spec.argv).toEqual([CMD])
     expect(spec.line).toBeUndefined()
-    expect(spec.cwd).toBe('C:\\Users\\ops')
+    // 2.1.3-beta.37 (the remote Terminal-only folder report): in its config's folder there, by Windows' rules.
+    expect(spec.cwd).toBe('C:\\Users\\ops\\work')
     expect(spec.envBase).toBe('own')
     expect(spec.conpty).toBe('bundled')
     expect(checkLaunch(spec, 'windows')).toBeNull()
@@ -273,6 +274,15 @@ describe('L6.4: a plain or partner terminal on a Windows machine starts its own 
     expect(spec.argv).toEqual([CMD])
     expect(spec.cwd).toBe('C:\\Users\\ops\\my work\\b\u00e9b\u00e9')
     expect(checkLaunch(spec, 'windows')).toBeNull()
+  })
+
+  it('a Terminal only tab opens in its config\'s folder there too, by Windows\' rules; with none, in the home folder', () => {
+    const spec = remotePlainLaunchSpec(WINDOWS, { partner: false }, TERMINAL, '~/my work/b\u00e9b\u00e9', 80, 24)
+    expect(spec.cwd).toBe('C:\\Users\\ops\\my work\\b\u00e9b\u00e9')
+    expect(checkLaunch(spec, 'windows')).toBeNull()
+    expect(remotePlainLaunchSpec(WINDOWS, { partner: false }, TERMINAL, 'D:\\src', 80, 24).cwd).toBe('D:\\src')
+    expect(remotePlainLaunchSpec(WINDOWS, { partner: false }, TERMINAL, undefined, 80, 24).cwd).toBe('C:\\Users\\ops')
+    expect(remotePlainLaunchSpec({ ...WINDOWS, outerShell: 'powershell' }, { partner: false, postCommand: 'Set-Location C:\\work' }, TERMINAL, '~\\work', 80, 24).cwd).toBe('C:\\Users\\ops\\work')
   })
 
   it('Windows PowerShell as the ssh shell: the record\'s own powershell.exe', () => {
