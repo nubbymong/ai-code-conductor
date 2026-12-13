@@ -197,8 +197,36 @@ async function resumeAndShow(page: Page): Promise<void> {
 
 type Keeper = { tab: string; session: string; holderPid: number; account: unknown; tabEntry: unknown }
 
+/** The helper's folders and its log lines, for a wait that did not come: made-up ids only, the data folder written <data>; kept in OUT. */
+function helperStateOf(dataDir: string): string {
+  const kept = keptRecords(dataDir).map((k) => ({ label: k.label, session: k.session, provider: k.provider, account: k.account, tab: !!k.tab }))
+  const store = storeRecords(dataDir).map((r) => ({ label: r.label, session: r.session, pid: r.pid }))
+  const lines = sessionLines(dataDir).slice(-60).map((l) => l.split(dataDir).join('<data>'))
+  const state = `kept ${JSON.stringify(kept)}\nstore ${JSON.stringify(store)}\n${lines.join('\n')}`
+  fs.mkdirSync(OUT, { recursive: true })
+  fs.writeFileSync(path.join(OUT, `helper-state-${process.platform}-${Date.now()}.txt`), state)
+  return state
+}
+
+/** A failed step's error with the helper's folders and log after it (helperStateOf), once. */
+function withHelperState(e: unknown): Error {
+  const err = e instanceof Error ? e : new Error(String(e))
+  const dataDir = current.ctx?.dataDir
+  if (!dataDir || err.message.includes("the helper's folders and log")) return err
+  err.message = `${err.message}; the helper's folders and log: ${helperStateOf(dataDir).slice(0, 4000)}`
+  return err
+}
+
 /** Each tab's holder and record, once both records carry their tab entry (written at the session save). */
 async function keepersOf(dataDir: string, ms: number): Promise<Keeper[]> {
+  try {
+    return await keepersBy(dataDir, ms)
+  } catch (e) {
+    throw new Error(`${(e as Error).message}; the helper's folders and log: ${helperStateOf(dataDir).slice(0, 4000)}`)
+  }
+}
+
+async function keepersBy(dataDir: string, ms: number): Promise<Keeper[]> {
   return until('both records with their tab entries, and both holders', ms, () => {
     const kept = keptRecords(dataDir)
     const store = storeRecords(dataDir)
@@ -277,6 +305,8 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       expect(after.map((k) => [k.tab, k.holderPid, k.account])).toEqual(run.keepers.map((k) => [k.tab, k.holderPid, k.account]))
       for (const k of after) expect(alive(k.holderPid)).toBe(true)
       expect(cliStarts(run.log).length, 'no new CLI was started').toBe(starts)
+    } catch (e) {
+      throw withHelperState(e)
     } finally {
       await cleanUp()
     }
@@ -300,6 +330,8 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       const after = await keepersOf(run.dataDir, 30_000)
       expect(after.map((k) => [k.tab, k.holderPid, k.account])).toEqual(run.keepers.map((k) => [k.tab, k.holderPid, k.account]))
       expect(cliStarts(run.log).length, 'no new CLI was started').toBe(starts)
+    } catch (e) {
+      throw withHelperState(e)
     } finally {
       await cleanUp()
     }
@@ -328,6 +360,8 @@ test.describe('Sessions outlive the app: a crash keeps and takes back (Windows)'
       expect(alive(live.holderPid)).toBe(true)
       expect(tookOver(run.dataDir, gone.tab)).toBe(false)
       await expect(current.next.page.locator(`[data-session-id="${gone.tab}"]`)).toHaveCount(0)
+    } catch (e) {
+      throw withHelperState(e)
     } finally {
       await cleanUp()
     }
@@ -359,6 +393,8 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
       await expect(prompt).toBeVisible({ timeout: 30_000 })
       for (const id of [TAB_A, TAB_B]) await expect(prompt).toContainText(LABEL[id])
       record(`resumed-${process.platform}`, { offered: [LABEL[TAB_A], LABEL[TAB_B]] })
+    } catch (e) {
+      throw withHelperState(e)
     } finally {
       await cleanUp()
     }
