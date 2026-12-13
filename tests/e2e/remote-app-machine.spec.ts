@@ -269,6 +269,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { closeIsolatedApp, launchIsolatedApp, type LaunchProbe } from './helpers/electron-app'
+import { localEvidenceScrub, scrubValue, type EvidenceScrub } from './helpers/launch-evidence'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 import { remoteFolderRefusal } from '../../src/shared/remote-names'
 import { DRIVE_PATH_NEEDS_MACHINE } from '../../src/shared/remote-os'
@@ -2226,6 +2227,8 @@ type LaunchStart = { at: string; steps: Array<{ step: string; ms: number }>; err
 const RC1_LAUNCH_LIMIT_MS = 90_000
 /** When a start, not yet ready, is read while it waits (ms from the start of its launch). */
 const LAUNCH_SNAPSHOT_AT_MS = [45_000, 80_000]
+/** The repo's root, which a start's record names as <repo> (the scrub in launchWatch). */
+const WATCH_REPO_ROOT = path.resolve(__dirname, '../..')
 
 /** Every process, without blocking this process (the launch it reads goes on meanwhile). */
 function processesAsync(): Promise<Array<{ pid: number; ppid: number; args: string }>> {
@@ -2285,10 +2288,25 @@ type LaunchWatch = {
   readUnfinished: () => Promise<void>
 }
 
-/** A watch for the next start, from now: read at LAUNCH_SNAPSHOT_AT_MS while it is not ready, and when it fails. `launchTimeoutMs` is electron.launch's own limit (absent, Playwright's). */
+/** A watch for the next start, from now: read at LAUNCH_SNAPSHOT_AT_MS while it is not ready, and when it fails. `launchTimeoutMs` is electron.launch's own limit (absent, Playwright's).
+ *  The record goes into the readings file, a public artifact: every string in it (main's output, the app's log, the processes' command lines, an
+ *  error) is scrubbed when it is written (launch-evidence.ts scrubValue), by a scrub made as soon as the start's first step names its data dir. */
 function launchWatch(launchTimeoutMs?: number): LaunchWatch {
   const t0 = Date.now()
   const start: LaunchStart = { at: new Date(t0).toISOString(), steps: [], snapshots: [] }
+  /** What is put in place of this computer's folders and account in the record; remade once the start's data dir is named (a failed start's is removed before the afterAll, and its real path is read while it is there). */
+  let scrub: EvidenceScrub = localEvidenceScrub(undefined, WATCH_REPO_ROOT)
+  Object.defineProperty(start, 'toJSON', {
+    value: () => {
+      try {
+        return scrubValue(start, scrub)
+      } catch {
+        // Nothing unscrubbed is written, and the readings file still is.
+        return { scrubFailed: true }
+      }
+    },
+    enumerable: false,
+  })
   /** The start's data dir as soon as it is made (launchIsolatedApp's probe), so a start that never returns can be read. */
   let dataDir = ''
   /** What its main process printed after electron.launch returned, its last 64 KB. */
@@ -2314,6 +2332,7 @@ function launchWatch(launchTimeoutMs?: number): LaunchWatch {
   const timers = LAUNCH_SNAPSHOT_AT_MS.map((ms) => setTimeout(() => { if (lastStep !== 'ready') snapshot(`${ms / 1000} s, last step ${lastStep}`) }, ms))
   const probe: LaunchProbe = {
     step: (name, at, dir) => {
+      if (dir !== dataDir) scrub = localEvidenceScrub(dir, WATCH_REPO_ROOT)
       dataDir = dir
       start.steps.push({ step: name, ms: at - t0 })
       lastStep = name

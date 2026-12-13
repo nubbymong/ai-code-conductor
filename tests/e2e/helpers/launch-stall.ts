@@ -92,6 +92,9 @@ export interface StallCalls {
   keep: (readings: StallReadings) => Promise<string> | string
   /** The step reached (the launch probe's). */
   step?: (name: string) => void
+  /** Put through every message a reading or the keep threw, before it is cut and kept (what a call answers is the call's to scrub): an error
+   *  carries a path, or a command line, and what is kept goes into a public artifact. None: kept as thrown. */
+  scrub?: (text: string) => string
 }
 
 /** A start whose press did not answer: the step, a one-line summary of the readings, the readings and the file they are kept in. */
@@ -110,16 +113,25 @@ export class LaunchStallError extends Error {
   }
 }
 
-/** An error's message on one line, its first `max` characters. */
-const oneLine = (err: unknown, max = 300): string => String((err as Error)?.message ?? err).replace(/\s+/g, ' ').trim().slice(0, max)
+/** An error's message on one line, scrubbed (when a scrub is given) and then cut to its first `max` characters: a cut made first could leave a part
+ *  of what the scrub would have taken. A scrub that throws leaves nothing of the message. */
+const oneLine = (err: unknown, max = 300, scrub?: (text: string) => string): string => {
+  const text = String((err as Error)?.message ?? err).replace(/\s+/g, ' ').trim()
+  if (!scrub) return text.slice(0, max)
+  try {
+    return scrub(text).slice(0, max)
+  } catch {
+    return '[scrub failed]'
+  }
+}
 
-/** `call`, raced against `limitMs`: what it answered, what it threw, or that it did not answer in time; its time either way. A late answer is dropped, never unhandled; no timer is left once it settles. */
-export async function bounded<T>(call: () => Promise<T> | T, limitMs: number): Promise<Reading<T>> {
+/** `call`, raced against `limitMs`: what it answered, what it threw (its message through `scrub` when given), or that it did not answer in time; its time either way. A late answer is dropped, never unhandled; no timer is left once it settles. */
+export async function bounded<T>(call: () => Promise<T> | T, limitMs: number, scrub?: (text: string) => string): Promise<Reading<T>> {
   const t0 = Date.now()
   let timer: ReturnType<typeof setTimeout> | undefined
   const answer = Promise.resolve().then(call).then(
     (value): Reading<T> => ({ outcome: 'answered', ms: Date.now() - t0, value }),
-    (err: unknown): Reading<T> => ({ outcome: 'threw', ms: Date.now() - t0, error: oneLine(err) }),
+    (err: unknown): Reading<T> => ({ outcome: 'threw', ms: Date.now() - t0, error: oneLine(err, 300, scrub) }),
   )
   const late = new Promise<Reading<T>>((resolve) => { timer = setTimeout(() => resolve({ outcome: 'no answer', ms: Date.now() - t0 }), limitMs) })
   try {
@@ -162,13 +174,13 @@ export async function pressOrRead(calls: StallCalls, press: string, limits: Stal
   const at = new Date().toISOString()
   calls.step?.(STALL_STEP)
   const [main, renderer, processes, appLog] = await Promise.all([
-    bounded(calls.main, limits.readingMs),
-    bounded(calls.renderer, limits.readingMs),
-    bounded(calls.processes, limits.readingMs),
-    bounded(calls.appLog, limits.readingMs),
+    bounded(calls.main, limits.readingMs, calls.scrub),
+    bounded(calls.renderer, limits.readingMs, calls.scrub),
+    bounded(calls.processes, limits.readingMs, calls.scrub),
+    bounded(calls.appLog, limits.readingMs, calls.scrub),
   ])
   const readings: StallReadings = { step: STALL_STEP, press, pressLimitMs: limits.pressMs, readingLimitMs: limits.readingMs, at, main, renderer, processes, appLog }
-  const kept = await bounded(() => calls.keep(readings), limits.readingMs)
+  const kept = await bounded(() => calls.keep(readings), limits.readingMs, calls.scrub)
   const where = kept.outcome === 'answered' ? `readings in ${kept.value}`
     : kept.outcome === 'threw' ? `readings not kept (${kept.error.slice(0, 120)})` : `readings not kept (no answer in ${kept.ms} ms)`
   throw new LaunchStallError(readings, `${stallSummary(readings)}; ${where}`, kept.outcome === 'answered' ? kept.value : null)

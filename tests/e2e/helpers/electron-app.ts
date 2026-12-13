@@ -219,6 +219,7 @@ function stallCalls(app: ElectronApplication, page: Page, dataDir: string, reach
     processes: () => appProcesses(app.process().pid, READING_LIMIT_MS, clean),
     appLog: () => appLogTail(path.join(dataDir, 'debug', 'app.log'), clean),
     keep: (readings) => keepStallReadings(dataDir, readings),
+    scrub: clean,
     step: reach,
   }
 }
