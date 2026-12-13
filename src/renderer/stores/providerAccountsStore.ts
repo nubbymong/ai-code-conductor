@@ -597,9 +597,10 @@ export function signInMethodLabel(account: Pick<AccountView, 'authMethod'>, p: P
 
 /** An account's sign-in state as a row says it. A blocked account (a check
  *  found it signed in a different way than before, such as an API key where
- *  there was a ChatGPT sign-in) says so before anything else. */
+ *  there was a ChatGPT sign-in, or as another account) says so before
+ *  anything else. */
 export function accountState(account: Pick<AccountView, 'operationalState' | 'lastKnownAuthState' | 'oldSignInLeft'>): { text: string; tone: StatusTone } {
-  if (account.operationalState === 'blocked') return { text: 'Needs attention: signed in a different way than before', tone: 'warn' }
+  if (account.operationalState === 'blocked') return { text: 'Needs attention: signed in a different way or as another account', tone: 'warn' }
   // A sign in again moved it to a new sign-in; the old one is still there:
   // kept on purpose, or not removed (oldSignInText says why and what to do).
   if (account.oldSignInLeft === 'kept') return { text: 'Needs attention: the old sign-in is kept', tone: 'warn' }

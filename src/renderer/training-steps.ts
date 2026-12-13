@@ -179,7 +179,7 @@ export const trainingSteps: TrainingStep[] = [
       'Claude Code or Codex missing, or Codex too old? Its row lists the install or update commands, the publisher\'s own installer first, each with **Run it for me** and **Copy**',
       '**Add account**, then **Codex account**, on the Accounts page: sign in with ChatGPT or an API key, then give it a name, or say it is the same person as an account you already have',
       'A Codex account\'s details have **Sign in again** and **Check sign-in** under **Sign-in**, and the **Active** switch; their menu (the three dots) has **Make default**, **Make reviewer**, **Sign out of Codex** and, once the account is inactive, **Archive**. Archived accounts wait under **Archived** in Settings, Accounts, each with **Restore**',
-      'An account whose sign-in reads **Needs attention** (point at it for why) may have a new kind of sign-in (say, an API key where it had a ChatGPT sign-in); **Still my account**, in its details, checks it again and confirms it',
+      'An account whose sign-in reads **Needs attention** (point at it for why) may have a new kind of sign-in (say, an API key where it had a ChatGPT sign-in), or be signed in as another ChatGPT account; **Still my account**, in its details, checks it again and confirms it',
     ],
     howToTrigger: [
       { label: 'Providers', value: 'Settings -> Accounts (the Providers card)' },

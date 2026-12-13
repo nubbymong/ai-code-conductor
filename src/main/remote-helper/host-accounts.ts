@@ -192,7 +192,10 @@ const sameAccount = (email: string | undefined, identity: string | null): boolea
  * folder (`match` 'folder', RemoteAccounts.folderMatch: its accounts here
  * carry no email): then its own folder signed in reads `signed-in-here`
  * whoever it names, and `someone-else` only when this computer knows
- * another email for it.
+ * another email for it. Such a provider's account never takes the
+ * machine's own sign-in, email or not (2.1.3-beta.37 review round): its
+ * email tells only that its folder is someone else's, and the same
+ * person's other workspace has the same email and spends another pool.
  */
 export function signInStateOf(email: string | undefined, folder: HostSignInFacts | undefined, own: HostSignInFacts | null, match: RemoteAccounts['folderMatch'] = 'email'): Pick<HostAccountSignIn, 'state' | 'facts' | 'folder'> {
   if (folder?.credentials) {
@@ -200,7 +203,7 @@ export function signInStateOf(email: string | undefined, folder: HostSignInFacts
       ? { state: 'signed-in-here', facts: folder, folder: true }
       : { state: 'someone-else', facts: folder, folder: true }
   }
-  if (own?.credentials && sameAccount(email, own.identity)) return { state: 'machine-own', facts: own, folder: !!folder }
+  if (match !== 'folder' && own?.credentials && sameAccount(email, own.identity)) return { state: 'machine-own', facts: own, folder: !!folder }
   return { state: 'not-signed-in', facts: null, folder: !!folder }
 }
 

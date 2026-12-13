@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest'
 import {
   emptyRegistry, checkRegistryInvariants, createIdentity, beginAccountSetup, commitAccountSetup,
   recordAuthCheck, setAccountLifecycle, setProviderDefault, parseRegistryDoc, resolveLaunchBinding,
-  linkAccountIdentity, realmShapeProblem,
+  linkAccountIdentity, realmShapeProblem, readingHeldByAnotherAccount,
 } from '../../src/shared/providers'
 import type { ProviderRegistryDoc } from '../../src/shared/providers'
 
@@ -187,6 +187,32 @@ describe('reliable subjects (WP1.45, WP1.53)', () => {
     // The same pair, or no subject at all, is not drift.
     expect(ok(recordAuthCheck(base, acct(1), { state: 'signed-in', providerSubject: 'user-a', providerAuthorityId: 'auth.example' }, 11)).accounts[0].operationalState).toBe('ready')
     expect(ok(recordAuthCheck(base, acct(1), { state: 'signed-out' }, 11)).accounts[0].operationalState).toBe('attention')
+  })
+})
+
+describe('a reading another live account already is, asked without recording (CODEXID round 3)', () => {
+  it('is held only by a reliable pair another live account holds; nothing is written', () => {
+    let doc = add(add(add(emptyRegistry(), 1), 2), 3, { providerId: 'claude', external: true })
+    doc = ok(recordAuthCheck(doc, acct(1), { state: 'signed-in', providerSubject: 'user-a', providerAuthorityId: 'auth.example' }, 10))
+    const before = JSON.stringify(doc)
+    const asked = (id: string, r: { providerSubject?: string; providerAuthorityId?: string }) => readingHeldByAnotherAccount(doc, id, r)
+    expect(asked(acct(2), { providerSubject: 'user-a', providerAuthorityId: 'auth.example' })).toBe(true)
+    // Its own pair is not another account's.
+    expect(asked(acct(1), { providerSubject: 'user-a', providerAuthorityId: 'auth.example' })).toBe(false)
+    // Another person, another authority, a partial or a malformed pair: not held.
+    expect(asked(acct(2), { providerSubject: 'user-b', providerAuthorityId: 'auth.example' })).toBe(false)
+    expect(asked(acct(2), { providerSubject: 'user-a', providerAuthorityId: 'tenant-2' })).toBe(false)
+    expect(asked(acct(2), { providerSubject: 'user-a' })).toBe(false)
+    expect(asked(acct(2), { providerAuthorityId: 'auth.example' })).toBe(false)
+    expect(asked(acct(2), { providerSubject: 'user-a\u200b', providerAuthorityId: 'auth.example' })).toBe(false)
+    // Another provider's account never holds it; an unknown account holds nothing.
+    expect(asked(acct(3), { providerSubject: 'user-a', providerAuthorityId: 'auth.example' })).toBe(false)
+    expect(asked(acct(9), { providerSubject: 'user-a', providerAuthorityId: 'auth.example' })).toBe(false)
+    // An archived account no longer holds it.
+    const moved = ok(setProviderDefault(doc, acct(2), 19))
+    const archived = ok(setAccountLifecycle(ok(setAccountLifecycle(moved, acct(1), 'inactive', { consumers: 0 }, 20)), acct(1), 'archived', { consumers: 0 }, 21))
+    expect(readingHeldByAnotherAccount(archived, acct(2), { providerSubject: 'user-a', providerAuthorityId: 'auth.example' })).toBe(false)
+    expect(JSON.stringify(doc)).toBe(before)
   })
 })
 

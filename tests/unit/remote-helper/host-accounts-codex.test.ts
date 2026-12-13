@@ -13,7 +13,7 @@
  *   on that account runs there;
  * - each provider's read, sign-out and Remove touch only its own folders.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -34,6 +34,7 @@ import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
 import { _resetRemoteSignInDoneForTest, onRemoteSignInDone } from '../../../src/main/account-web/remote-sign-in-done'
 import { adoptRun } from '../../../src/main/sessions/session-directory'
+import { accountMachineState, accountStateIn } from '../../../src/shared/account-state-words'
 /** pty-manager.ts's door: the terminal remoteHelperPty returns is adopted at once as its session's run, as the spawn
  *  does (S2.6 H4: a helper tab's output reaches its tab while that run is current, the one answer every output site gives). */
 const remoteHelperPty = (...a: Parameters<typeof remoteHelperDoor>): ReturnType<typeof remoteHelperDoor> => {
@@ -354,6 +355,39 @@ describe('a Codex sign-in tab', () => {
     } finally {
       _resetRemoteSignInDoneForTest()
       forgetRemoteHelperTab(id)
+    }
+  })
+
+  // CODEXID (2.1.3-beta.37): an account whose sign-in on this computer named
+  // its email (its label) is compared with the sign-in its tab there ends as.
+  it('one that ends as another account than this computer recorded for it reads Other account, never signed in here; as that account, signed in here', async () => {
+    const snapshot = {
+      registry: { mode: 'ready' },
+      identities: [{ id: 'idn-1', friendlyName: 'Fresh', colourKey: 'c' }],
+      accounts: [{ id: FRESH, providerId: 'codex', identityId: 'idn-1', lifecycle: 'active', external: false, providerLabel: 'fresh@mail.example' }],
+    }
+    const pa = await import('../../../src/main/provider-accounts')
+    const spy = vi.spyOn(pa, 'getAccountsService').mockReturnValue({ snapshot: () => snapshot } as never)
+    try {
+      codexHeld = [...await CODEX_REMOTE_ACCOUNTS.profiles()]
+      for (const [signedInAs, state] of [['other@mail.example', 'someone-else'], ['Fresh@Mail.example', 'signed-in-here']] as const) {
+        const id = `codex-signin-${state}`
+        sent = []
+        folders.delete(FRESH)
+        start(id, { providerAccountId: FRESH, remoteAccountSignIn: true, shellOnly: true })
+        await until(() => launchOf() !== null)
+        folders.set(FRESH, codexSignIn(signedInAs))
+        try {
+          holder.exitChild(0)
+          await until(() => notices().length === 1)
+          expect(notices()[0], signedInAs).toMatchObject({ kind: 'sign-in-ended', profileId: FRESH, state, provider: 'codex' })
+          expect(accountStateIn(accountMachineState(notices()[0].state), 'accounts').word).toBe(state === 'someone-else' ? 'Other account' : 'Signed in')
+        } finally {
+          forgetRemoteHelperTab(id)
+        }
+      }
+    } finally {
+      spy.mockRestore()
     }
   })
 

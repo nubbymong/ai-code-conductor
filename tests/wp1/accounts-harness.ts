@@ -208,6 +208,11 @@ export interface HarnessOpts {
    *  invert this default, or seed the record by writing the registry and
    *  delete the seam, is left to the release's ADR-009 security review. */
   retiredAdoption?: boolean
+  /** CODEXID (2.1.3-beta.37): who each realm's sign-in names, as the package's
+   *  identity read gives it (auth-operations.ts CodexAuthDeps.signInIdentity).
+   *  Absent: none is read, as with a test folder tree the package reads no
+   *  sign-in file on its own. */
+  signInIdentity?: (home: string) => Promise<{ subject: string; authority: string; email?: string } | null>
 }
 
 /** A usage filesystem with nothing in it. */
@@ -318,6 +323,7 @@ export async function harness(o: HarnessOpts = {}) {
       executablePorts: { resolve: () => EXE, realpath: (p) => p, stat: () => state.exeStat, platform: 'win32' },
       baseEnv: async () => { baseEnvReads++; return { PATH: 'C:\\Tools', SystemRoot: 'C:\\Windows', OPENAI_API_KEY: 'sk-ambient-0000000000000000' } },
       envFilePresent: (home) => state.envFile.has(home.toLowerCase()),
+      ...(o.signInIdentity ? { signInIdentity: o.signInIdentity } : {}),
       run: async (cmd: CodexCommand, opts: CodexRunOptions): Promise<CodexRunResult> => {
         const r: CliRun = { args: cmd.args.join(' '), home: opts.env.CODEX_HOME ?? '', env: { ...opts.env }, opts }
         runs.push(r)

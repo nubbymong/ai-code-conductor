@@ -145,7 +145,7 @@ describe('the Sign-in cell', () => {
     expect(codexSignInCell({ ...build, lastKnownAuthState: 'signed-in' } as AccountView)).toEqual({ text: 'Signed in', tone: 'plain' })
     // Review F3 (second round): the store's sentence cut to a state, the
     // sentence its hover.
-    expect(codexSignInCell({ ...build, operationalState: 'blocked' } as AccountView)).toEqual({ text: 'Needs attention', tone: 'warning', title: 'Needs attention: signed in a different way than before' })
+    expect(codexSignInCell({ ...build, operationalState: 'blocked' } as AccountView)).toEqual({ text: 'Needs attention', tone: 'warning', title: 'Needs attention: signed in a different way or as another account' })
     expect(codexSignInCell({ ...build, oldSignInLeft: 'kept' } as AccountView, true)).toEqual({ text: 'Needs attention', tone: 'danger', title: 'Needs attention: the old sign-in is kept' })
     expect(codexSignInCell({ ...build, lastKnownAuthState: 'unsupported' } as AccountView)).toEqual({ text: 'Can’t check here', tone: 'muted', title: "Can't check the sign-in here" })
   })

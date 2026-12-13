@@ -757,8 +757,8 @@ Claude and Codex.
 To start a Codex session, open **New saved config** (the sidebar's + New, then
 Config), choose the **Codex** card and an account. The default account is
 listed first, an account you confirm at each launch says so, and an account
-signed in a different way than before cannot be picked until you confirm it
-(see *Sign-in recovery* below).
+signed in a different way or as another account cannot be picked until you
+confirm it (see *Sign-in recovery* below).
 
 - **Model and effort.** The model list is the one your installed Codex offers
   in its own picker, read from it when the app finds it, so a model a new
@@ -824,12 +824,12 @@ signed in a different way than before cannot be picked until you confirm it
     files than CCC carries over is refused with nothing changed: to keep them,
     sign out first, then sign in again, which signs in within the account's own
     folder.
-- **Needs attention** (signed in a different way than before). A check notices
-  when an account is now signed in a different way than the one on record, for
-  example with an API key where it had a ChatGPT sign-in. Nothing launches or
-  reviews on the account until you press **Still my account**, which
-  checks it again and records the new sign-in; that is the only way to clear
-  it.
+- **Needs attention** (signed in a different way or as another account). A
+  check notices when an account is now signed in a different way than the one
+  on record, for example with an API key where it had a ChatGPT sign-in, or as
+  another ChatGPT account. Nothing launches or reviews on the account until
+  you press **Still my account**, which checks it again and records the new
+  sign-in; that is the only way to clear it.
 - A signed-out *This computer's Codex* (only there if you chose **Use this
   sign-in** in 2.1.1-beta.2): run `codex login` in a terminal, then **Check
   sign-in**, or move to a Codex account you add, as described above.

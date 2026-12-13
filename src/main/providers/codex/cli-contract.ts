@@ -2,8 +2,13 @@
 // plan A7, A8; design 5.6, 9.2). PURE: text in, classification out. Nothing
 // here spawns the CLI, reads a file or keeps the text it was given -- the
 // runner hands over output, gets a verdict back, and the output is dropped.
+// CODEXID (2.1.3-beta.37): the same for the sign-in file's text, which the
+// realm folders' bounded read hands over (readCodexSignInIdentity): who its
+// ID token names comes back, never a token, and the text is dropped.
 import { compareVersions } from '../../../shared/version-order'
+import { stripSpoofableText } from '../../../shared/safe-text'
 import type { Compatibility, KnownAuthState } from '../../../shared/providers'
+import { REGISTRY_SUBJECT_MAX } from '../../../shared/providers'
 
 /** The oldest release the managed flows were proven on. */
 export const CODEX_MIN_SUPPORTED_VERSION = '0.153.4'
@@ -85,4 +90,111 @@ export function parseCodexLoginStatus(exitCode: number | null, stdout: string, s
   }
   if (exitCode === 1 && /^Not logged in\b/.test(line)) return { state: 'signed-out' }
   return { state: 'error' }
+}
+
+// ---------------------------------------------------------------------------
+// CODEXID (2.1.3-beta.37): who a ChatGPT sign-in names
+// ---------------------------------------------------------------------------
+
+/** The most of the sign-in file read: the CLI's file holds three tokens and a
+ *  few fields, a few KiB; anything larger is not its file. */
+export const CODEX_SIGN_IN_FILE_MAX = 64 * 1024
+/** The most of an ID token read (as the session helper bounds it on a
+ *  machine, helper/src/claims.rs). */
+export const CODEX_ID_TOKEN_MAX = 16 * 1024
+/** The longest person or account id taken: the registry's own bound. */
+const CLAIM_ID_MAX = REGISTRY_SUBJECT_MAX
+/** One address: as a machine's sign-in reads (remote-helper/host-accounts.ts). */
+const EMAIL_RE = /^[^\s@]{1,128}@[^\s@]{1,253}$/
+const EMAIL_MAX = 254
+/** The claim that holds the person and the ChatGPT account the sign-in acts in. */
+const CHATGPT_AUTH_CLAIM = 'https://api.openai.com/auth'
+/** The person, as the CLI itself reads one from that claim (codex-rs login,
+ *  token_data.rs parse_chatgpt_jwt_claims: `chatgpt_user_id.or(user_id)`),
+ *  the first present (not null) of these. The token's `sub` names the login
+ *  (google-oauth2|..., auth0|...): one person signing in another way would
+ *  read as someone else, and the CLI never reads it. */
+const PERSON_CLAIMS = ['chatgpt_user_id', 'user_id'] as const
+const BASE64URL_RE = /^[A-Za-z0-9_-]+$/
+
+/** Who a ChatGPT sign-in names: the person (the OpenAI user id the CLI takes
+ *  for the user, PERSON_CLAIMS), the ChatGPT account it acts in
+ *  (`chatgpt_account_id`, the account id the CLI keeps beside its tokens)
+ *  and, when the token carries a clean one, the email. Never a token, never
+ *  another claim. */
+export interface CodexSignInIdentity {
+  subject: string
+  authority: string
+  email?: string
+}
+
+const plainObject = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
+const own = (o: Record<string, unknown>, k: string): unknown => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined)
+
+/** An id as the registry takes one (registry.ts safeToken): 1 to 256
+ *  characters, no control or spoofing character, no space at either end. */
+function cleanId(v: unknown): string | null {
+  if (typeof v !== 'string' || !v.length || v.length > CLAIM_ID_MAX) return null
+  return stripSpoofableText(v, CLAIM_ID_MAX) === v && v.trim() === v ? v : null
+}
+
+/** One clean address, or null: as the sign-in's email claim is taken, and
+ *  as a Codex account's recorded label is taken for its email on a machine
+ *  (remote-launch.ts codexHostProfiles). */
+export function codexSignInEmail(v: unknown): string | null {
+  if (typeof v !== 'string' || v.length > EMAIL_MAX || !EMAIL_RE.test(v)) return null
+  return stripSpoofableText(v, EMAIL_MAX) === v ? v : null
+}
+
+/** The claims of an ID token (its middle part, base64url JSON), or null. */
+function idTokenClaims(token: unknown): Record<string, unknown> | null {
+  if (typeof token !== 'string' || token.length > CODEX_ID_TOKEN_MAX) return null
+  const parts = token.split('.')
+  if (parts.length !== 3) return null
+  const padded = parts[1]
+  const body = padded.replace(/={1,2}$/, '')
+  if (!BASE64URL_RE.test(body) || body.length % 4 === 1) return null
+  if (body.length !== padded.length && padded.length % 4 !== 0) return null
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(body, 'base64url'))
+    const claims: unknown = JSON.parse(text)
+    return plainObject(claims) ? claims : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Who the sign-in file's text names, or null when it names nobody this app
+ * can be sure of: not a file the CLI writes, no ID token (an API key sign-in),
+ * a token that is not three parts of base64url JSON, no person or no ChatGPT
+ * account, either of them not a clean id, or an email that is not one clean
+ * address (the whole identity is refused then: a claim that does not read
+ * cleanly is not evidence of anyone). PURE: never throws, keeps nothing.
+ */
+export function parseCodexSignInIdentity(text: unknown): CodexSignInIdentity | null {
+  try {
+    if (typeof text !== 'string' || text.length > CODEX_SIGN_IN_FILE_MAX) return null
+    const file: unknown = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
+    if (!plainObject(file)) return null
+    const tokens = own(file, 'tokens')
+    if (!plainObject(tokens)) return null
+    const claims = idTokenClaims(own(tokens, 'id_token'))
+    if (!claims) return null
+    const auth = own(claims, CHATGPT_AUTH_CLAIM)
+    if (!plainObject(auth)) return null
+    // The first person claim there: one that does not read cleanly is
+    // refused, never passed over for the next.
+    const person = PERSON_CLAIMS.map((k) => own(auth, k)).find((v) => v !== undefined && v !== null)
+    const subject = cleanId(person)
+    const authority = cleanId(own(auth, 'chatgpt_account_id'))
+    if (subject === null || authority === null) return null
+    const raw = own(claims, 'email')
+    if (raw === undefined || raw === null) return { subject, authority }
+    const email = codexSignInEmail(raw)
+    return email === null ? null : { subject, authority, email }
+  } catch {
+    return null
+  }
 }
