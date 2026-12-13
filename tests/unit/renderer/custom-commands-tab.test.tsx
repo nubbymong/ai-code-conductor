@@ -455,7 +455,7 @@ describe('Commands card -- a plain searchable list', () => {
     expect(words('c1')).toBe('Command · This computer · My project · Release')
     // p1: a page button has no place.
     expect(words('p1')).toBe('Page · Global')
-    // s1: on an SSH config the partner runs on its machine (#86), named as
+    // s1: on an SSH config the partner runs on its machine, named as
     // the sidebar names it.
     expect(words('s1')).toBe('Command · box · Box')
     for (const id of ['g1', 'c1', 'p1', 's1']) expect(rowFor(id)!.textContent).not.toMatch(/this PC|runs in|shows in/)

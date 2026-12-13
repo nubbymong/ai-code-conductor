@@ -17,7 +17,6 @@
 // time, so the slow-call log is read without waiting. The platform is forced
 // to Windows so the registry branch runs.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import * as path from 'path'
 
 const h = vi.hoisted(() => ({
   keys: new Map<string, Map<string, string>>(),
@@ -70,8 +69,13 @@ vi.mock('child_process', () => ({
 vi.mock('../../../src/main/windows-programs', () => ({ systemTool: (rel: string) => `C:\\Windows\\System32\\${rel}` }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logDebug: vi.fn() }))
 
-/** A full path on this computer that is not there (no file is read or made in it). */
-const full = (name: string) => path.join(process.platform === 'win32' ? 'C:\\' : '/', 'ccc-test-no-such-folder', name)
+/** A full Windows path that is not there (no file is read or made in it).
+ *  Written out as a string, never built with the runner's path module: the
+ *  registry branch runs as on Windows on every runner, and on a Linux or
+ *  macOS runner path.join gave a value that starts with `/`, which
+ *  writeRegValue rightly refuses (reg.exe would read it as an option), so
+ *  the migration copied nothing and never reached its delete. */
+const full = (name: string) => `C:\\ccc-test-no-such-folder\\${name}`
 // An installed app (the update watcher reads its source folder from the
 // registry only then), with a userData folder that is not there.
 vi.mock('electron', () => ({

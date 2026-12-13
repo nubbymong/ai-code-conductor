@@ -51,7 +51,7 @@ function generationOf(session: PaneSession, place: PartnerPlace): number {
  * pressing one that is not open opens it. A session on this computer has its
  * one partner, named This computer, which is no button.
  *
- * #86: the session's machine's partner is a plain shell on the session's host,
+ * The session's machine's partner is a plain shell on the session's host,
  * its own plain connection (utils/partnerShell.ts); a local session's is a
  * shell here in the session's folder. This computer's partner of a far session
  * is a shell here, at home (no ssh block, no folder: main starts it there).

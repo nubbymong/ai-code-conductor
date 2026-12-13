@@ -20,7 +20,7 @@ a dated PR 2 section; no new ADR.
   tab writes only to `<id>-partner-here`. It opens that partner and brings it
   into view first, and types once its shell is up (`writeWhenUp`: one onData
   listener, gone at the first output or at a 10 s cap that says Not typed:
-  partner not started). It never takes the machine's partner's connection
+  partner not up). It never takes the machine's partner's connection
   gate. On Windows the GUI probe and the captured run of such a button use
   the home folder here (app:homeDir), never the session's folder on the
   machine.

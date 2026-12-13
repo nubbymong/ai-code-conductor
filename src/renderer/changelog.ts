@@ -71,12 +71,14 @@ export const changelog: ChangelogEntry[] = [
   },
   {
     version: '2.1.3-beta.36',
-    date: '2026-12-11',
-    highlights: 'In the Services overlay\'s Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine\'s helper and sessions. Nothing reads usage in the background. Sentinel opens beside Services, one row for each assistant you use, and its result shows on that assistant\'s group in the title bar; it never opens by itself.',
+    date: '2026-12-12',
+    highlights: 'In the Services overlay\'s Advanced view, a chevron reads where the CPU and memory go, once, when you press it: the app itself, apart from its helpers, and each machine\'s helper and sessions. Nothing reads usage in the background. Sentinel opens beside Services, one row for each assistant you use, and its result shows on that assistant\'s group in the title bar; it never opens by itself. A session on another machine has a second partner terminal, on This computer, and a command button runs where its short dialog says: on that machine or on This computer. A session is now ended and cleaned up where it was left running or kept what it held: a start that fails after its process launched, a broken input or output, and a process that ends without reporting it. On Windows a registry that does not answer no longer holds the app\'s start for good.',
     warnings: [
       'A session on a machine whose session helper is older than this version shows a line of dashes in that machine\'s Usage, and Sessions adds up only the sessions that answered. Restart that tab to start it on this version\'s helper.',
       'Going back to 2.1.3-beta.35 runs a command button set to This computer in the partner on the session\'s machine, as every partner button ran there before: that version does not know where a button runs. On a session on another machine, a button with a secret set to This computer is greyed there.',
       'A Sentinel account you never chose now means Auto: each assistant is checked on its usable account with the most weekly allowance left, where before Sentinel used the primary account for Claude Code and the review account for Codex. Choose an Account for each in Settings, General, under Sentinel, to keep one.',
+      'The warnings of 2.1.3-beta.35 still apply.',
+      'To go back to 2.1.3-beta.35, download its installer from the GitHub releases page and run it over this version.',
     ],
     changes: [
       { type: 'feature', description: 'In the Services overlay\'s Advanced view, the chevron after App (its whole line) reads the app itself on this computer, once: the AICC app\'s total, then main (the main process and its services), window and GPU, each with its CPU and memory and the time it was read. Press it again to close it; opening it again reads again.' },

@@ -6,7 +6,7 @@ import { usageTimeText, type UsageGroupModel } from './servicesModel'
 // under the App head, a machine's on its card. The head: when it was read,
 // then the two columns, CPU and Memory. Under it each group in its own block,
 // its first line its label and its own figures, then its parts or sessions.
-// Words: labels and names only (planning #565).
+// Words: labels and names only.
 
 /** The chevron that opens a read: the app's own (accounts/bar/MachinesRow.tsx),
  *  pointing right, turned down while what it opens is open (CSS). */

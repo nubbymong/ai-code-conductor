@@ -2,7 +2,7 @@
 
 Lane DEP (branch build/b35-deps, base c2aef4ea5, the beta.34 aggregate head). The dependency lane
 of the road to go-live: "Dependencies: tar 8; vite 8 and electron-vite 6; a lock refresh"
-(planning #503, the public Dependabot pull request #781, planning #127). The public repo's
+(the tar 8 update, the public Dependabot pull request #781, the lock refresh). The public repo's
 Dependabot alerts are computed on main; this lane reads each open one against its own lockfile.
 No alert was dismissed.
 
@@ -35,7 +35,7 @@ versions).
 
 ### The steps
 
-- tar 8 (#503). tar 8 removed Node streams and callbacks; every command returns a promise.
+- The tar 8 update. tar 8 removed Node streams and callbacks; every command returns a promise.
   app-builder-lib 26 (latest 26.18.1 still asks tar ^7.5.7) takes 8 through the override: its two
   calls, create({ file, portable, cwd, prefix }, [dir]) and extract({ file, cwd, strip }), are
   tar 8 commands. node-gyp 12 piped a download into tar.extract() as a Node stream, so it cannot;
@@ -54,8 +54,8 @@ versions).
   their own majors (@electron/asar 3.4.1, @electron/universal 2.0.3, dir-compare, filelist, glob 7)
   sit on paths these builds do not take: the asar is packed with createPackageFromStreams, and
   @electron/universal builds universal macOS apps only (the macOS target is arm64).
-- The lock refresh (#127). npm update --package-lock-only over the 423 names that sit only in the
-  development tree. #127 asked for either electron-builder without got 11 (electron-builder 27, a
+- The lock refresh. npm update --package-lock-only over the 423 names that sit only in the
+  development tree. The lock refresh asked for either electron-builder without got 11 (electron-builder 27, a
   prerelease) or a patched http-cache-semantics in range: 4.3.0 is in, and its advisory
   (GHSA-ch52-4w7c-c8xp) was withdrawn on 2026-10-28, so npm audit no longer names it. The got 11
   chain (app-builder-lib's @electron/get 3.1.0) stays until electron-builder 27.
@@ -161,7 +161,7 @@ own floors (^8.5.34, ^4.0.7) so the existing global overrides do not sit below w
 | npm audit | 15 vulnerabilities (12 moderate, 3 high): tar, minimatch (2 advisories), glob, and the build-chain packages that depend on them | 10 moderate severity vulnerabilities: one advisory, glob GHSA-c6wh-w8c3-cv3g, counted on glob, @electron/asar, @electron/universal, app-builder-lib, dmg-builder, electron-builder, electron-builder-squirrel-windows, electron-winstaller, rimraf and temp |
 | npm audit --omit=dev | found 0 vulnerabilities | found 0 vulnerabilities |
 
-### ADR-009 note for #320
+### ADR-009 note (for the pre-stable round)
 
 Betas skip the pass (owner, 2026-11-15: one round before stable). No package.json dependency
 (runtime) moves. What changes in shipped bytes:
@@ -211,11 +211,11 @@ touched.
   rimraf 2.6.3 (temp, under electron-winstaller). The fix is only in glob 14.0.6, whose API is a
   promise: @electron/asar 3's promisify(glob) would never resolve. electron-builder 27 (a
   prerelease) is the way out. Not forced here.
-- planning #127 can be closed by its owner: the advisory is withdrawn and 4.3.0 is in; the got 11
+- The lock refresh's ticket can be closed by its owner: the advisory is withdrawn and 4.3.0 is in; the got 11
   chain alone is left for electron-builder 27.
 - vitest.config.ts's esbuild options can move to oxc once the local install is on vite 8.
 - KNOWN GAP, for the stable checklist: no CI job shows node-gyp 13 compiling through tar 8
-  (planning #503 asks to prove the native rebuild, node-pty through node-gyp). On Windows nothing
+  (the tar 8 update asks to prove the native rebuild, node-pty through node-gyp). On Windows nothing
   is compiled: the build job runs npm ci --ignore-scripts and the installer packs with
   --config.npmRebuild=false. On macOS and Linux the conformance jobs run @electron/rebuild for
   node-pty and better-sqlite3 (run 48743396490: 4.3 s on Linux, 12.2 s on macOS, and the step

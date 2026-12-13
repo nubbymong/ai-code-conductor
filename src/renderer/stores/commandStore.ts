@@ -19,8 +19,8 @@ export type CommandReviewReason =
    *  into the fixed Global band. */
   | 'section-dissolved'
   /** A shell button scoped to an SSH config. Written when its partner shell
-   *  ran on this computer, which the old row label never said; since #86
-   *  (2.1.1) the partner runs on the host. The id is stored, so it keeps its
+   *  ran on this computer, which the old row label never said; since 2.1.1
+   *  the partner runs on the host. The id is stored, so it keeps its
    *  name. Command buttons v1: the dialog's This computer row is its fix, and
    *  saving clears it. */
   | 'ssh-partner-is-local'

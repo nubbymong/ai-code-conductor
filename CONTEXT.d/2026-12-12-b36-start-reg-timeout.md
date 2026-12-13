@@ -155,8 +155,8 @@ arguments) and changes what its callers do when it is reached. No SSH statusline
   nested read). When a registry line started it (the migration's, on a registry that does not
   answer), note() leaves the read's own lines out (its did-not-answer, could-not-be-read,
   slow-call and adopted lines), so the migration's line is the only one, on the console. Either
-  way no registry line reaches the app log, and the error box is the visible record. (Corrected
-  twice: review round 3, then the beta.36 merge check.)
+  way none of those lines reaches the app log; when the read does not answer, the error box is
+  the visible record. (Corrected three times: review round 3, then two beta.36 merge checks.)
 - Review round 3: the RC1 row's start error is now kept in the helper's beforeClose hook before
   any wait (the hook is given the error), so a start that fails late is not lost to the
   beforeAll's own 120 s limit while the close runs. Pinned in start-wiring-guard.test.ts.

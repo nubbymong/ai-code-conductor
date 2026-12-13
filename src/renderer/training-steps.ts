@@ -569,20 +569,20 @@ export const trainingSteps: TrainingStep[] = [
     highlights: [
       'Pinned to the same session -- pane state survives tab switches',
       'Address bar, back/forward, favourites, a home page per config, and open-in-your-real-browser',
-      'A command can "watch for a page" or simply "open a page" -- the one button that types nothing',
+      'A command can watch for a page (**Page watch**, under **More** in its dialog), or be a **Page** button -- the one button that types nothing',
       'Status pulse: green when reachable, red when the URL fails to load',
       'Freeze + Excalidraw -- capture a frame and draw over it without leaving the session',
       'Esc closes the pane back to terminal-only view',
     ],
     howToTrigger: [
-      { label: 'Open', value: 'Session toolbar → Web (visible when a webview command exists)' },
-      { label: 'Pin URL', value: 'Custom command → enable webview + URL field' },
+      { label: 'Open', value: 'Browser in the command bar, on every session but Ask Conductor' },
+      { label: 'Pin URL', value: 'New button → Page and its address, or a Command → More → Page watch' },
       { label: 'Freeze', value: 'Web pane header → Freeze (opens Excalidraw on the snapshot)' },
     ],
     proTip:
       'Wire your dev server URL into a custom command -- every session for that config gets a one-click in-app preview without ever leaving the keyboard.',
     bullets: [
-      '**Embed any URL** in the session pane via webview-enabled custom commands',
+      '**Open any URL** in the session pane, from its address bar or a **Page** button',
       '**Freeze** the current frame and annotate it in Excalidraw',
       'Status indicator turns **green when reachable, red when broken**',
       'Closes with **Esc** or the toolbar button toggle',
@@ -904,7 +904,7 @@ export const trainingSteps: TrainingStep[] = [
       'Status Line -- toggle each element of the in-terminal status bar + font + size',
       'Shortcuts -- rebind every keyboard shortcut',
       'GitHub -- sign in (OAuth / PAT / gh CLI) and configure per-session integration',
-      'Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**, which leaves its text for you to send with Enter; **Announce** follows the same choice',
+      'Custom Commands -- every command button across your configs, and what a prompt button does in every session: **Send the prompt** (the default) or **Type it only**, which leaves its text for you to send with Enter; **Announce** follows the same choice. Each button\'s row gives its kind, where it runs and where it shows',
       'About -- version, build time, replay training, view What\'s New',
       'Services -- **Services**, beside Sentinel in the title bar\'s first group, opens the Services overlay: a row for each background service (hooks gateway, session logging, Tokenomics, Watchdog, MCP server) with its real state and a Restart where one makes sense, and a card for the session helper on every machine, with **Open machine** in its menu. **Simple** or **Advanced**, as you chose last; on a beta, Advanced also lists today\'s freezes, and a freeze of 5 s or more shows **Froze** on your tab, with **Copy report**. In Advanced, the **chevron** on the App head, or beside a machine\'s name, reads its CPU and memory once: the app\'s main, window and GPU, or a machine\'s helper and its sessions. Its dot turns amber, with no word, while the helper on a machine you added needs you',
     ],

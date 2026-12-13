@@ -86,7 +86,7 @@ export const RELEASE_ROWS = [
    *  being its session's process (`ending`). */
   { row: 'kill', block: 'kill' },
   // Cleanup (T3).
-  /** A plain shell's hold on its account profile (#48). */
+  /** A plain shell's hold on its account profile, kept for the shell's life. */
   { row: 'profileHold', block: 'cleanup' },
   /** The first part of the launch's teardown: its provider's own unbind. */
   { row: 'launchProvider', block: 'cleanup' },

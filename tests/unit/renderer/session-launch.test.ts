@@ -28,7 +28,7 @@ describe('the partner header names the tab\'s own assistant (walk fix N4)', () =
     expect(head).not.toMatch(/\n\s*Back to Claude\n/)
   })
 
-  // The header's markup (#86's machine, the switch) is rendered and pinned in
+  // The header's markup (the session's machine, the switch) is rendered and pinned in
   // partner-terminal-pane.test.tsx. App keeps no header of its own.
   it('App renders the partners through PartnerTerminalPane only: no second header, no second partner view', () => {
     const app = fs.readFileSync(path.resolve(process.cwd(), 'src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')

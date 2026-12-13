@@ -239,29 +239,39 @@ describe('sectionsFor — which highlights the upgrade page shows, by anchor', (
     // and the tabs in the sidebar's order. 2.1.3-beta.34 adds five (the VM
     // review of that candidate, finding 1): the Memory page and the freeze
     // record (Across the app), then the one Restart, the notice after an
-    // update and the tab's name as the session's (Sessions).
-    expect(titlesFor('2.1.2')).toEqual(['New models, no update.', 'Fable 5.2.', 'A Machines page.', 'Snap, its own overlay.', 'Pictures through the clipboard.', 'Machines show their kind.', 'Memory, as one tree.', 'Freezes are recorded.', 'Switch Account by week.', 'One pie per account.', 'Send a prompt to every session.', 'Remote sessions preview.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Send to all sessions.', 'Pictures, reviews on a machine.', 'Search and Compact view.', 'Tabs follow the sidebar.', 'One Restart.', 'A notice after an update.', 'Tab name, session name.'])
+    // update and the tab's name as the session's (Sessions). 2.1.3-beta.36
+    // adds four (the release sweep before the cut): the Services usage read
+    // and Sentinel beside Services (Across the app), then the partner on This
+    // computer and where a button runs (Sessions).
+    expect(titlesFor('2.1.2')).toEqual(['New models, no update.', 'Fable 5.2.', 'A Machines page.', 'Snap, its own overlay.', 'Pictures through the clipboard.', 'Machines show their kind.', 'Memory, as one tree.', 'Freezes are recorded.', 'Usage on a press.', 'Sentinel beside Services.', 'Switch Account by week.', 'One pie per account.', 'Send a prompt to every session.', 'Remote sessions preview.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Send to all sessions.', 'Pictures, reviews on a machine.', 'Search and Compact view.', 'Tabs follow the sidebar.', 'One Restart.', 'A notice after an update.', 'Tab name, session name.', 'A partner on This computer.', 'Buttons run where they say.'])
   })
 
   it('nothing curated since the anchor gives nothing: the page then shows its fixes line, never an older set', () => {
     // The beta.2 rule fell back to the NEWEST set on a line with none of its
     // own, which is the owner's complaint again on the next patch (O1 verdict).
-    // The anchor is the newest curated tag (2.1.3-beta.34 since its five
-    // lines; 2.1.3-beta.33 before it, since its four; 2.1.3-beta.23 before
-    // it, since its one line, the Machines kinds;
-    // 2.1.3-beta.21 before it, since its three lines; 2.1.3-beta.19 before
-    // it, since its text smoke's line).
+    // The anchor is the newest curated tag (2.1.3-beta.36 since its four
+    // lines; 2.1.3-beta.34 before it, since its five; 2.1.3-beta.33 before
+    // it, since its four; 2.1.3-beta.23 before it, since its one line, the
+    // Machines kinds; 2.1.3-beta.21 before it, since its three lines;
+    // 2.1.3-beta.19 before it, since its text smoke's line).
     const B33 = ['Switch Account by week.', 'One pie per account.', 'Search and Compact view.', 'Tabs follow the sidebar.']
-    // beta.34's lines sit in the sets' own order: two in Across the app (before
-    // beta.33's Accounts & usage lines), three at the end of Sessions.
+    // beta.34's and beta.36's lines sit in the sets' own order: in Across the
+    // app (before beta.33's Accounts & usage lines), and at the end of
+    // Sessions, beta.34's first each time.
+    const B36_ACROSS = ['Usage on a press.', 'Sentinel beside Services.']
+    const B36_SESSIONS = ['A partner on This computer.', 'Buttons run where they say.']
     const B34_ACROSS = ['Memory, as one tree.', 'Freezes are recorded.']
     const B34_SESSIONS = ['One Restart.', 'A notice after an update.', 'Tab name, session name.']
-    expect(titlesFor('2.1.3-beta.34')).toEqual([])
-    expect(titlesFor('2.1.3-beta.33')).toEqual([...B34_ACROSS, ...B34_SESSIONS])
-    expect(titlesFor('2.1.3-beta.23')).toEqual([...B34_ACROSS, ...B33, ...B34_SESSIONS])
-    expect(titlesFor('2.1.3-beta.21')).toEqual(['Machines show their kind.', ...B34_ACROSS, ...B33, ...B34_SESSIONS])
-    expect(titlesFor('2.1.3-beta.19')).toEqual(['Pictures through the clipboard.', 'Machines show their kind.', ...B34_ACROSS, 'Switch Account by week.', 'One pie per account.', 'Send to all sessions.', 'Pictures, reviews on a machine.', 'Search and Compact view.', 'Tabs follow the sidebar.', ...B34_SESSIONS])
-    expect(titlesFor('2.1.3-beta.17')).toEqual(['Pictures through the clipboard.', 'Machines show their kind.', ...B34_ACROSS, 'Switch Account by week.', 'One pie per account.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Send to all sessions.', 'Pictures, reviews on a machine.', 'Search and Compact view.', 'Tabs follow the sidebar.', ...B34_SESSIONS])
+    const SINCE33_ACROSS = [...B34_ACROSS, ...B36_ACROSS]
+    const SINCE33_SESSIONS = [...B34_SESSIONS, ...B36_SESSIONS]
+    expect(titlesFor('2.1.3-beta.36')).toEqual([])
+    expect(titlesFor('2.1.3-beta.35')).toEqual([...B36_ACROSS, ...B36_SESSIONS])
+    expect(titlesFor('2.1.3-beta.34')).toEqual([...B36_ACROSS, ...B36_SESSIONS])
+    expect(titlesFor('2.1.3-beta.33')).toEqual([...SINCE33_ACROSS, ...SINCE33_SESSIONS])
+    expect(titlesFor('2.1.3-beta.23')).toEqual([...SINCE33_ACROSS, ...B33, ...SINCE33_SESSIONS])
+    expect(titlesFor('2.1.3-beta.21')).toEqual(['Machines show their kind.', ...SINCE33_ACROSS, ...B33, ...SINCE33_SESSIONS])
+    expect(titlesFor('2.1.3-beta.19')).toEqual(['Pictures through the clipboard.', 'Machines show their kind.', ...SINCE33_ACROSS, 'Switch Account by week.', 'One pie per account.', 'Send to all sessions.', 'Pictures, reviews on a machine.', 'Search and Compact view.', 'Tabs follow the sidebar.', ...SINCE33_SESSIONS])
+    expect(titlesFor('2.1.3-beta.17')).toEqual(['Pictures through the clipboard.', 'Machines show their kind.', ...SINCE33_ACROSS, 'Switch Account by week.', 'One pie per account.', 'Raspberry Pi and arm64 machines.', 'Persistent tabs on the helper.', 'Send to all sessions.', 'Pictures, reviews on a machine.', 'Search and Compact view.', 'Tabs follow the sidebar.', ...SINCE33_SESSIONS])
     expect(titlesFor('2.2.0')).toEqual([])
   })
 
