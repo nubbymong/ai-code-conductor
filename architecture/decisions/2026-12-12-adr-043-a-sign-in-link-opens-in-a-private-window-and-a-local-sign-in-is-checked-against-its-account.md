@@ -74,14 +74,15 @@ shown.
   without telling the app. Both are Feature Guide known issues (close the
   other private windows first); the identity check is the guard behind
   them: Decision 4 for a Claude sign-in, and the amendment below for a
-  Codex sign-in, except the sign-ins the amendment's consequences name.
+  Codex sign-in, except the sign-ins the amendment names as not checked
+  (its first consequence and Decision 7).
 - On macOS the private window is built from the table and has not been tried
   on a Mac; the Feature Guide lists it as a known issue with its workaround.
 - A private window carries no work sign-on of the computer, so an SSO
   sign-in that needs it can be refused there; Copy link address and the
   normal browser remain (a Feature Guide known issue).
-- A labelled account cannot be relabelled by signing it in as another
-  address; Remove and add again does that.
+- For a Claude sign-in, a labelled account cannot be relabelled by signing
+  it in as another address; Remove and add again does that.
 - The re-auth poll judges a new credential stamp once it has held for a
   whole poll, and while the identity file is still older than the
   credentials it waits up to three more polls for it, because Claude Code
@@ -90,10 +91,13 @@ shown.
   longer. A tab closed inside that gap gets one last look: when the
   credentials moved, read as signed in and the identity is not behind them,
   the identity refresh runs and the card is read again.
-- Nothing signs anyone out, ends a session or refuses a launch: an account
-  signed in as another stays usable for whatever it is signed in as, and its
-  card says so. A running non-shell Claude session on such a home still
-  reports through its status line; refusing that launch was left out.
+- For a Claude sign-in (Decision 4), nothing signs anyone out, ends a
+  session or refuses a launch: an account signed in as another stays usable
+  for whatever it is signed in as, and its card says so. A running non-shell
+  Claude session on such a home still reports through its status line;
+  refusing that launch was left out. A Codex account the amendment holds
+  launches nothing until Still my account records the new sign-in and its
+  label; the amendment's consequences name the hold it cannot clear.
 - The opener, the IPC door, the BROWSER allow-list boundary, and the
   identity check are security-sensitive (ADR-009) and are listed for the
   round before stable.
@@ -145,7 +149,8 @@ changes.
    another live account holds is a conflict, and an in-place sign-in as
    another account is held. An account with no subject on record (any
    account an earlier build set up) adopts its first reliable reading and
-   is never held for it. Sign in again on such an account, while it is
+   is not held for it, unless another live account holds that reading.
+   Sign in again on such an account, while it is
    still signed in, first runs a status check in its own realm and records
    that reading, so the decision compares against who the account is.
 7. **On another machine, by email only.** A sign-in tab there that ends as
@@ -162,13 +167,15 @@ changes.
   keyring store), and a read that takes longer than 3 s. It also covers an
   account set up before this version that is signed out when it is signed
   in again. In all of these, the sign-in is taken as the account and its
-  reading is recorded from then on. The Feature Guide says so.
+  reading is recorded from then on, except one that names a ChatGPT account
+  already here, which is held. The Feature Guide says so.
 - Two accounts that an earlier build set up on one ChatGPT sign-in cannot
   both stay live (WP1.45). The first one checked keeps the sign-in, and the
-  other is held. Still my account cannot clear that hold. The way out is
-  Sign out of Codex, then Still my account, then Sign in again as the right
-  ChatGPT account, or archiving the duplicate. This is a Feature Guide
-  known issue, pinned by a test.
+  other is held, as is an account signed in again in its own folder as
+  another of your accounts. Still my account cannot clear that hold. The
+  way out is Sign out of Codex, then Still my account, then Sign in again
+  as the right ChatGPT account, or archiving the duplicate. This is a
+  Feature Guide known issue, pinned by a test.
 - The WP1.57 guard (`tests/wp1/legacy-codex-retired.test.ts`) still flags
   every use of `CODEX_AUTH_FILE` except two: the absence probe's path, and
   the first argument of an awaited `readSignInFile(...)` call that is itself
