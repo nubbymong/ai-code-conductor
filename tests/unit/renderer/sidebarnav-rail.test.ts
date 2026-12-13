@@ -7,7 +7,7 @@ import { act } from 'react'
 
 const { default: SidebarNav } = await import('../../../src/renderer/components/sidebar/SidebarNav')
 
-const props = { currentView: 'sessions' as any, onViewChange: () => {}, insightsStatus: null, insightsMessage: null, cloudAgentRunning: 0 }
+const props = { currentView: 'sessions' as any, onViewChange: () => {}, insightsStatus: null, insightsMessage: null }
 
 describe('SidebarNav rail', () => {
   let container: HTMLDivElement; let root: Root

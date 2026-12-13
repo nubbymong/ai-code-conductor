@@ -72,8 +72,6 @@ const { default: CommandDialog } = await import('../../../src/renderer/component
 const { default: CodexRunConfirm } = await import('../../../src/renderer/components/insights/CodexRunConfirm')
 const { useFocusTrap } = await import('../../../src/renderer/hooks/useFocusTrap')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
-const { default: CloudAgentsPage } = await import('../../../src/renderer/components/CloudAgentsPage')
-const { useCloudAgentStore } = await import('../../../src/renderer/stores/cloudAgentStore')
 const { default: AiUsagePopover } = await import('../../../src/renderer/components/AiUsagePopover')
 const { default: AddProfileModal } = await import('../../../src/renderer/components/github/config/AddProfileModal')
 const { default: TrainingWalkthrough } = await import('../../../src/renderer/components/TrainingWalkthrough')
@@ -442,32 +440,6 @@ describe('a hand-written key listener of a layer in a hidden tab hears nothing (
       layer: <CodexRunConfirm choice={{ value: 'codex:a', provider: 'codex', id: 'a', label: 'Work', disabled: false, needsAck: true, external: false } as any} onRun={noop} onCancel={onCancel} trigger={trigger} />,
       acted: () => onCancel.mock.calls.length,
     })
-  })
-
-  it('the Cloud Agents page\'s agent menu left open, then Ctrl+1 to a session: Escape in the terminal reaches it, and the menu stays', () => {
-    ;(window as any).electronAPI = { cloudAgent: { onStatusChanged: () => noop, onOutputChunk: () => noop } }
-    useCloudAgentStore.setState({ agents: [{ id: 'ca-1', name: 'Fix the build', description: 'D', projectPath: 'demo', status: 'completed', createdAt: 1, output: '', cost: null }] as any, selectedAgentId: null, error: null })
-    try {
-      const terminalKey = vi.fn()
-      const at = (view: 'sessions' | 'memory') => <Shell view={view} session={<TerminalStandIn onKey={terminalKey} />} page={<CloudAgentsPage />} />
-      const menuOpen = () => (container.textContent ?? '').includes('Copy Description')
-      mount(at('memory'))
-      const card = [...container.querySelectorAll('[data-testid="memory-page"] *')].find((el) => el.textContent === 'Fix the build')!
-      act(() => { card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5 })) })
-      expect(menuOpen()).toBe(true)
-
-      mount(at('sessions'))
-      const e = pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
-      expect(terminalKey).toHaveBeenCalledTimes(1)
-      expect(e.defaultPrevented).toBe(false)
-      expect(menuOpen(), 'the hidden menu stays open').toBe(true)
-
-      mount(at('memory'))
-      pressEscapeOn(document.body)
-      expect(menuOpen()).toBe(false)
-    } finally {
-      useCloudAgentStore.setState({ agents: [], selectedAgentId: null, error: null })
-    }
   })
 
   it('the usage popover: drawn in a hidden tab it takes no Escape; portalled as the chip draws it (<PortalOnScreen>), it stays on screen and does', () => {

@@ -203,7 +203,7 @@ const SECTIONS_211: WhatsNewSection[] = [
     heading: 'Across the app',
     items: [
       { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Ask Conductor on Codex.', desc: 'It runs on Codex too; with both assistants on, pick which in Settings, General.' },
-      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Three more for Codex.', desc: 'Sentinel, Insights and Cloud Agents cover Codex sessions and accounts too.' },
+      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Two more for Codex.', desc: 'Sentinel and Insights cover Codex sessions and accounts too.' },
       { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Claude 5.5 models.', desc: 'Opus 5.5, Sonnet 5.5 and Haiku 5.5 are in the model picker.', needsClaude: true },
       { since: '2.1.1-beta.1', upgradeOnly: true, title: 'Remote scrolling.', desc: "The mouse wheel scrolls an SSH Persistent session's history, as it does a local one.", needsClaude: true },
     ],

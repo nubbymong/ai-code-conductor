@@ -702,7 +702,7 @@ describe('since tags: pinned, parseable, and curated for the newest release', ()
     'Accounts & usage / Tokenomics by account.': '2.1.1-beta.2',
     'Accounts & usage / chatgpt.com in the app.': '2.1.1-beta.2',
     'Across the app / Ask Conductor on Codex.': '2.1.1-beta.2',
-    'Across the app / Three more for Codex.': '2.1.1-beta.2',
+    'Across the app / Two more for Codex.': '2.1.1-beta.2',
     'Across the app / Claude 5.5 models.': '2.1.1-beta.2',
     'Across the app / Remote scrolling.': '2.1.1-beta.1',
     'Before you start / Codex asks once.': '2.1.1-beta.2',
@@ -1185,5 +1185,19 @@ describe('#525 — the rename/roadmap page', () => {
     render({ anchor: FROM_210 })
     expect(q('rename-page')).toBeNull()
     expect(q('whatsnew-heading')).not.toBeNull()
+  })
+})
+
+// 2.1.3-beta.37: cloud agents is retired and replaced in 2.2 with new
+// features, so nothing an upgrader reads offers it as working: an upgrader
+// from 2.1.0 would read it there, then find a page that says it is being
+// replaced.
+describe('cloud agents is retired: What\'s New and the pages do not offer it', () => {
+  it('no item and no page names it', () => {
+    const items = ALL_SECTIONS.flatMap((s: any) => s.items.map((i: any) => `${s.heading} / ${i.title} ${i.desc}`))
+    expect(items.length).toBeGreaterThan(0)
+    expect(items.filter((line: string) => /cloud agents?/i.test(line))).toEqual([])
+    expect(SHOWCASES.length).toBeGreaterThan(0)
+    expect(SHOWCASES.filter((p) => /cloud agents?/i.test(JSON.stringify(p))).map((p) => p.id)).toEqual([])
   })
 })

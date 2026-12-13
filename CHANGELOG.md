@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deleting an account, or archiving a Codex account, takes it off every config, so nothing starts on it again. An account only made inactive is kept: a config goes back to it once it is active again.
 - Where no private window can open (another default browser, or one the app cannot find), the link opens in your normal browser and the tab or dialog says Normal window, with the reason on hover.
 - A tab's header shows its groups in one order in every tab: the app's (the account and the Watchdog), the assistant's, where the session runs, then GitHub. A tab on this computer now has a Local group with This computer, as an SSH tab has its machine; it turns green with a link mark, Local-Persistent on its hover, while the session helper on this computer holds the session.
+- Cloud agents is being replaced in 2.2 with new features. The Cloud Agents page now says so and nothing else, and no cloud agent starts. An agent that was running when you updated is not resumed. The agents you saved are kept as they are, for 2.2.
 
 ### Fixed
 - A change to the terminal font, Font Size or Line Height in Settings now reaches the terminals already open, not only the ones opened after it. Each keeps its scrollback and its cursor, and a terminal on a tab not on screen takes the new size when it is shown.

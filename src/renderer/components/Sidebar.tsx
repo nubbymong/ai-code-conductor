@@ -8,7 +8,6 @@ import { commandSecretKey } from '../../shared/command-secret'
 import { reorderWithinScope, moveWithinScope, neighbourInScope, scopeIndex, dropPlaceAt, nextDropMark, leaveDropMark, type DropMark, type DropPlace } from '../utils/reorderWithinScope'
 import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
-import { useCloudAgentStore } from '../stores/cloudAgentStore'
 import { useConductorMcpStore } from '../stores/conductorMcpStore'
 import { useAccountAuthStore, claudeCodeNotChecked } from '../stores/accountAuthStore'
 import { useClaudeOff } from '../lib/claudeOff'
@@ -161,7 +160,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const insightsStatus = useInsightsStore((s) => s.status)
   const insightsMessage = useInsightsStore((s) => s.statusMessage)
   const tokenomicsIndexComplete = useTokenomicsStore((s) => s.indexJustCompleted)
-  const cloudAgentRunning = useCloudAgentStore((s) => s.agents.filter(a => a.status === 'running' || a.status === 'pending').length)
   const visionRunning = useConductorMcpStore((s) => s.browserRunning)
   // P7.7: sidebar dot now reflects MCP server health (the per-task reviewer
   // missed that visionConnected gated the dot on browser CDP attach instead
@@ -1103,7 +1101,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           onViewChange={onViewChange}
           insightsStatus={insightsStatus}
           insightsMessage={insightsMessage}
-          cloudAgentRunning={cloudAgentRunning}
           visionRunning={visionRunning}
           serverRunning={serverRunning}
           tokenomicsIndexComplete={tokenomicsIndexComplete}
@@ -1384,7 +1381,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onViewChange={onViewChange}
         insightsStatus={insightsStatus}
         insightsMessage={insightsMessage}
-        cloudAgentRunning={cloudAgentRunning}
         visionRunning={visionRunning}
         serverRunning={serverRunning}
         tokenomicsIndexComplete={tokenomicsIndexComplete}

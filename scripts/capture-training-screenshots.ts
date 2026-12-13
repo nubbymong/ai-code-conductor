@@ -128,25 +128,6 @@ const SAMPLE_SECTIONS = [
   { id: 'demo-section-ops', name: 'Operations', scope: 'global', target: 'partner', color: '#F38BA8' },
 ]
 
-const SAMPLE_CLOUD_AGENTS = [
-  {
-    id: 'demo-agent-1', name: 'API Documentation Generator',
-    description: 'Generate OpenAPI documentation for all REST endpoints',
-    status: 'completed', createdAt: Date.now() - 900000, updatedAt: Date.now() - 300000,
-    projectPath: path.join(homePath, 'api-server'),
-    output: 'Generated OpenAPI 3.0 spec for 12 endpoints.\nCreated docs/openapi.yaml (245 lines).',
-    cost: 0.42, duration: 600000, tokenUsage: { inputTokens: 15000, outputTokens: 8500 },
-  },
-  {
-    id: 'demo-agent-2', name: 'Security Audit',
-    description: 'Scan for OWASP top 10 vulnerabilities',
-    status: 'completed', createdAt: Date.now() - 1200000, updatedAt: Date.now() - 600000,
-    projectPath: path.join(homePath, 'web-app'),
-    output: 'Scanned 47 files. Found 0 critical, 2 medium issues.',
-    cost: 0.68, duration: 900000, tokenUsage: { inputTokens: 22000, outputTokens: 12000 },
-  },
-]
-
 // Fake GitHub config + two auth profiles for the Settings > GitHub screenshot.
 // The "token" entries here are labels only - the real tokens live in OS
 // credential storage and are not captured in the JSON file. These fields
@@ -291,7 +272,6 @@ const DEMO_FINGERPRINTS: Record<string, string[]> = {
   'configs.json': ['demo-webapp', 'demo-api', 'demo-mobile'],
   'commands.json': ['demo-cmd-review', 'demo-cmd-test'],
   'command-sections.json': ['demo-section-dev'],
-  'cloud-agents.json': ['demo-agent-1', 'demo-agent-2'],
   'tokenomics.json': ['demo-s1', 'demo-s2'],
   'github-config.json': ['demo-github-profile'],
   'settings.json': ['Dev Workstation', 'Mac Mini'],
@@ -428,7 +408,6 @@ function seedSampleData(): BackupInfo {
       onboardingCompletedVersion: ONBOARDING_VERSION,
       onboardingAppVersion: APP_VERSION,
     },
-    'cloud-agents.json': SAMPLE_CLOUD_AGENTS,
     // v1-era dashboard store. The v2 dashboard reads tokenomics.db, built by
     // scanning transcripts (see the demo transcripts seeded below) — this
     // file is inert on v2 builds but kept so a v1 build never scans real
@@ -1110,13 +1089,9 @@ async function main() {
     await capture(window, 'step-codex.jpg', 'Codex provider edit dialog (CodexFormFields visible)')
     await closeDialog(window)
 
-    // (The Agent Hub capture left with #443.) The Cloud Agents page has a
-    // Feature Guide card again (the owner's 2026-10-04 answer); its image is
-    // the page with the seeded demo agents (SAMPLE_CLOUD_AGENTS). Until this
-    // shot exists the card shows v2-shell-hero.jpg (training-steps.ts).
-    await clickNav(window, 'Cloud Agents')
-    await window.waitForTimeout(800)
-    await capture(window, 'step-cloud-agents.jpg', 'Cloud Agents page (seeded demo agents)')
+    // (The Agent Hub capture left with #443. The agents page was retired in
+    // 2.1.3-beta.37, to be replaced in 2.2: it has no Feature Guide card, so
+    // no demo agents are seeded and no shot of it is taken.)
 
     // Step 3: Conductor MCP (nav label is "Conductor MCP"; the asset/step id
     // stays 'vision' for back-compat with saved view state)

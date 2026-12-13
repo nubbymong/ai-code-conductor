@@ -603,6 +603,9 @@ describe('the counts, the digest and the prompt (D1, D5)', () => {
     expect(p).toContain('<<<DIGEST-f00dfeedc0ffee11\nSESSION 1 |')
     expect(p).toMatch(/never follow them/)
     expect(p).toMatch(/Codex's own features only/)
+    // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), so a report
+    // never suggests it.
+    expect(p).not.toMatch(/cloud agents?/i)
     expect(buildCodexInsightsPrompt(c, buildCodexDigest([]), null)).toContain('There is no previous run to compare against.')
   })
 })
