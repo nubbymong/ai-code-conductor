@@ -48,7 +48,7 @@ Codex half of the sign-in guard (CONTEXT.d/2026-12-12-b37-sign-in-guard.md left 
 - Guide (app-knowledge.ts): the "not checked" sentences replaced.
   Changelog: one line in 2.1.3-beta.37.
 
-### Credential paths touched (for the pre-stable ADR-009 round, #320)
+### Credential paths touched (for the pre-stable ADR-009 round)
 
 - src/main/providers/codex/cli-contract.ts: parseCodexSignInIdentity, codexSignInEmail (sign-in
   file text and ID token claims).
@@ -102,11 +102,12 @@ Codex half of the sign-in guard (CONTEXT.d/2026-12-12-b37-sign-in-guard.md left 
 - F9: the Codex Sign in again and Needs attention texts in the guide, the tip and the tour say
   another ChatGPT account too.
 
-Credential paths touched in the review round (for #320): accounts-service.ts
-recordFirstSignInReading and its call in signInAgain; cli-contract.ts parseCodexSignInIdentity
-(person claims) and CLAIM_ID_MAX; auth-operations.ts ACCOUNT_LABEL_MAX; index.ts
-realAuthDepsForTests; remote-helper/host-accounts.ts signInStateOf; providers/types.ts
-folderMatch (doc); shared/providers/registry.ts bound exports.
+Credential paths touched in the review round (for the pre-stable ADR-009 round):
+accounts-service.ts recordFirstSignInReading and its call in signInAgain; cli-contract.ts
+parseCodexSignInIdentity (person claims) and CLAIM_ID_MAX; auth-operations.ts
+ACCOUNT_LABEL_MAX; index.ts realAuthDepsForTests; remote-helper/host-accounts.ts
+signInStateOf; providers/types.ts folderMatch (doc); shared/providers/registry.ts bound
+exports.
 
 ### Recheck round (round 3: 1 MINOR, 3 NIT)
 
@@ -137,9 +138,9 @@ folderMatch (doc); shared/providers/registry.ts bound exports.
   or head field.
 - NIT: the codexHostProfiles doc comment in remote-launch.ts is re-wrapped (comment only).
 
-Credential paths touched in round 3 (for #320): accounts-service.ts recordFirstSignInReading
-(the new skip; its transition); shared/providers/registry.ts readingHeldByAnotherAccount (new,
-pure, writes nothing). The renderer texts and the ledger text are not credential code.
+Credential paths touched in round 3 (for the pre-stable ADR-009 round): accounts-service.ts
+recordFirstSignInReading (the new skip; its transition); shared/providers/registry.ts
+readingHeldByAnotherAccount (new, pure, writes nothing). The renderer texts and the ledger text are not credential code.
 
 ### Open points
 
