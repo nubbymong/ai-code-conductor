@@ -1120,7 +1120,9 @@ export interface PlainTerminal {
   /** A session's partner terminal (its PTY id ends in `-partner`), or else a
    *  Terminal only tab. Each opens in the session's folder there, as the
    *  usual path's typed `cd` line takes it there (2.1.3-beta.37: a Terminal
-   *  only tab opened in the home folder before). */
+   *  only tab opened in the home folder before), except a Terminal only tab
+   *  that enters a container, which plainTerminalLaunchOf starts in the home
+   *  folder, as on the usual path. */
   partner: boolean
   /** A Terminal only tab's post-connect command (D20), run first; none when
    *  it is only spaces. The route sends one only to a machine whose login
@@ -1145,6 +1147,8 @@ export interface PlainTerminal {
  * tab's as a partner's, as a Terminal only tab on this computer opens in its
  * own; its post-connect command runs there. A folder not on the machine
  * opens the home folder (index.ts gives every plain terminal cwdFallback).
+ * The folder is the one it is given: index.ts plainTerminalLaunchOf gives
+ * none (the home folder) to a Terminal only tab that enters a container.
  */
 export function remotePlainLaunchSpec(m: RemoteMachineRecord, plain: PlainTerminal, terminalEnv: Readonly<Record<string, string>>, remotePath: string | undefined, cols: number, rows: number, sudo?: SudoLaunch): LaunchSpec {
   const postCommand = plain.postCommand !== undefined && plain.postCommand.trim() !== '' ? plain.postCommand : undefined
