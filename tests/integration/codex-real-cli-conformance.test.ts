@@ -58,7 +58,9 @@
 //      Ctrl+U clearing only the line the cursor is on. So it also checks
 //      the door sending such a paste on Windows without its emoji, the
 //      answer counting it (plan D24, fix round 1), and with it elsewhere,
-//      and the keys the take-back sends clearing three lines.
+//      and the keys the take-back sends clearing three lines. From Codex
+//      0.175.0 the Windows composer keeps the emoji too, and the door's
+//      case expects it kept there (CODEX177, WINDOWS_KEEPS_ASTRAL_FROM).
 //   8. (2.1.3-beta.35, CXSB) the words the app reads Codex's Windows sandbox
 //      by (its three screens; from 0.162.0 its MXC refusal) are found in the
 //      native program the npm launcher starts; asserted on Windows legs.
@@ -570,8 +572,9 @@ describe.skipIf(LIVE)('the real Codex CLI, no sign-in', () => {
 // under 64 characters, one over 256 and one over 1,000 code points (Codex
 // folds that into its paste placeholder) each arrive as one turn, its text
 // exactly the text sent, both lines in it. The emoji through the door (d):
-// sent with it on Linux and macOS; on Windows, whose composer drops it, sent
-// without it, both lines whole, and the answer counts it (plan D24). Prove-red (the dispatch input): the door's cases expect the text
+// sent with it on Linux and macOS; on Windows before Codex 0.175.0, whose
+// composer drops it, sent without it, both lines whole, and the answer counts
+// it (plan D24); from 0.175.0 on Windows too, with it (CODEX177). Prove-red (the dispatch input): the door's cases expect the text
 // with its second line missing, so the job goes red with each case named.
 const F6_COLS = 120
 const F6_ROWS = 36
@@ -580,6 +583,16 @@ const F6_TURN_MS = 30_000
 const F6_CASE_MS = 120_000
 const LF = String.fromCharCode(10)
 const PARTY = String.fromCodePoint(0x1f389)
+/** CODEX177 (2.1.3-beta.37): from Codex 0.175.0 the Windows composer keeps a
+ *  character outside the BMP from a paste, as Linux and macOS do. That
+ *  version moved Codex's crossterm fork (openai-oss-forks/crossterm) from
+ *  37ca4a2 to dba8a0c, which pairs a surrogate's two key presses ("Preserve
+ *  non-BMP characters pasted into Windows Terminal", #28) and decodes a
+ *  bracketed paste carried by Win32 key reports (#26, for openai/codex PR
+ *  65367 "Enable bracketed paste in the Windows TUI"). The rc leg of CI run
+ *  49068583569 read case d on 0.177.1 with the emoji kept; the minimum and
+ *  pinned legs (0.153.4, 0.155.1) still drop it. */
+const WINDOWS_KEEPS_ASTRAL_FROM = '0.175.0'
 type F6Event = { ev: string; id?: number; kind?: string; run?: string | null; text?: string | null }
 type F6StandIn = { listen(): Promise<number>; close(): Promise<void> }
 const { createModelStandIn } = createRequire(__filename)('../../helper/probes/p11-model-stand-in.cjs') as { createModelStandIn: (o: { onEvent: (e: F6Event) => void }) => F6StandIn }
@@ -825,7 +838,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await clean()
   }, F6_CASE_MS)
 
-  it('the app\'s prompt door sends a two-line text holding an emoji as one prompt: with it where the composer keeps it, without it on Windows, counted (plan D24)', async () => {
+  it('the app\'s prompt door sends a two-line text holding an emoji as one prompt: with it where the composer keeps it, without it on Windows before 0.175.0, counted (plan D24)', async () => {
     expect(started, 'Codex reached its ready composer').toBe(true)
     await clean()
     const run = 'ann-door-emoji-1'
@@ -835,7 +848,7 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await settled()
     const composerAfter = codexComposerDraft(screen(), null)
     record({ case: 'd: emoji through the door', result, turn: got, emojiKept: got === null ? null : got.includes(PARTY), composerAfter })
-    if (process.platform === 'win32') {
+    if (process.platform === 'win32' && !codexVersionAtLeast(VERSION, WINDOWS_KEEPS_ASTRAL_FROM)) {
       expect(result).toEqual({ delivered: true, leftOut: 1 })
       expect(got, PROVE_RED ? WRONG : 'the turn carries the text less its emoji, both lines').toBe(PROVE_RED ? WRONG : codexPromptKeeps(text).text)
     } else {
