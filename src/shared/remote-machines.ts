@@ -84,6 +84,74 @@ export function remoteAiccFolder(windows: boolean): string {
  *  looks on the logon's Path and in the usual install folders. */
 export const REMOTE_NO_CLAUDE_NOTE_WINDOWS = 'Its last Check found no Claude Code on its Path or in the usual places, so Claude Code tabs here do not go through the session helper. Press Check once it is there.'
 
+/**
+ * 2.1.3-beta.38 (the remote cutover, lane CUT38): what each reason a remote
+ * tab's route gives does to the tab (main's remote-helper/route.ts
+ * ROUTE_WHY has one key for each, and words for the log). One class each:
+ *
+ * - `machine`: the machine (or the config's saved password) is not ready.
+ *   Nothing starts, and the tab says the state and the one action that
+ *   mends it.
+ * - `helper`: once a reason the tab went the old way; from the cutover it
+ *   goes through the session helper all the same, and the difference is a
+ *   known issue with its workaround in the Feature Guide. No rule gives it.
+ * - `refused`: the old path refuses it too. Nothing starts.
+ * - `notYet`: a shape the session helper cannot run yet, or a session that
+ *   already runs under tmux. It starts on the old path, as before the
+ *   cutover, with no switch and no choice, and says so on the tab every
+ *   time. `lift` names the lane that moves it to the helper. The list can
+ *   only shrink; the old path's deletion waits until it is empty.
+ *
+ * A tab the helper keeps, and a tab of an assistant that runs on other
+ * machines through the helper only, start nothing for every reason.
+ */
+export type RemoteRouteClass = 'machine' | 'helper' | 'refused' | 'notYet'
+
+export interface RemoteRouteReasonRow {
+  class: RemoteRouteClass
+  /** A `notYet` reason's lift: the lane, then what it builds. */
+  lift?: string
+}
+
+export const REMOTE_ROUTE_REASONS = Object.freeze({
+  notAdded: { class: 'machine' },
+  notChecked: { class: 'machine' },
+  cleanUpUnknown: { class: 'machine' },
+  noHelper: { class: 'machine' },
+  oldHelper: { class: 'machine' },
+  passwordSaved: { class: 'machine' },
+  windowsShell: { class: 'machine' },
+  launch: { class: 'machine' },
+  sudoNotByName: { class: 'helper' },
+  windowsSudo: { class: 'helper' },
+  cleanUpUnread: { class: 'helper' },
+  containerUnread: { class: 'refused' },
+  container: { class: 'notYet', lift: 'CONT: a CLI tab in a container through the session helper' },
+  windowsContainer: { class: 'notYet', lift: 'CONT: a container entry on a Windows machine' },
+  postCommandShell: { class: 'notYet', lift: 'SHELL: a post-connect command in a login shell outside the sh family' },
+  windowsPostCommandShell: { class: 'notYet', lift: 'WINPC: a post-connect command in any Windows ssh shell' },
+  windowsGitBashCli: { class: 'notYet', lift: 'WINPC: the session helper starts the CLI after a Git Bash command itself' },
+  windowsCmdLine: { class: 'notYet', lift: 'WINPC: a cmd.exe command that takes the rest of its line' },
+  windowsCmdPercent: { class: 'notYet', lift: 'WINPC: a cmd.exe command with % expanded as typed' },
+  postCommandOpens: { class: 'notYet', lift: 'OPENS: the CLI started inside the shell its post-connect command opens' },
+  password: { class: 'notYet', lift: 'ASKP: a password sign-in where the app\'s own askpass cannot run (an ssh older than 8.4, a folder name the Windows ssh cannot start)' },
+  sessionUnderTmux: { class: 'notYet', lift: 'MIG38: a left-running tmux session ended without the old code; until then it moves when its session ends' },
+  restoredUnmarked: { class: 'notYet', lift: 'MIG38: a left-running tmux session ended without the old code; until then it moves when its session ends' },
+  configUnderTmux: { class: 'notYet', lift: 'MIG38: a left-running tmux session ended without the old code; until then it moves when its session ends' },
+} as const satisfies Record<string, RemoteRouteReasonRow>)
+
+/** A reason a remote tab's route gives (REMOTE_ROUTE_REASONS' keys). */
+export type RemoteRouteReason = keyof typeof REMOTE_ROUTE_REASONS
+
+/** Whether `v` is a reason key. */
+export function isRemoteRouteReason(v: unknown): v is RemoteRouteReason {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(REMOTE_ROUTE_REASONS, v)
+}
+
+/** The reasons that still start on the old path (`notYet`), in the map's
+ *  order: the list the old path's deletion waits on, until it is empty. */
+export const REMOTE_NOT_YET: readonly RemoteRouteReason[] = Object.freeze((Object.keys(REMOTE_ROUTE_REASONS) as RemoteRouteReason[]).filter((k) => REMOTE_ROUTE_REASONS[k].class === 'notYet'))
+
 /** The most UTF-16 units a usual-path note may hold (usualPathNoteOf; the
  *  preload drops a longer one). */
 export const REMOTE_USUAL_PATH_NOTE_MAX = 1000

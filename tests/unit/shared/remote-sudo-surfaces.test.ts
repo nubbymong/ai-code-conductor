@@ -92,7 +92,8 @@ describe('How remote tabs work (planning #488 review)', () => {
 describe('the route says the same in its own words', () => {
   it('ROUTE_WHY.sudoNotByName and the not-by-name wording agree; the container line is the one the surfaces describe', () => {
     expect(ROUTE_WHY.sudoNotByName).toContain('does not call sudo by that name')
-    expect(ROUTE_WHY.sudoNotByName).toContain('the usual SSH path types the saved password at any sudo prompt after the command')
+    // 2.1.3-beta.38 (the remote cutover): given by no rule; such a sudo asks in the terminal (the usual SSH path typed it until then).
+    expect(ROUTE_WHY.sudoNotByName).toContain('any other sudo asks in the terminal')
     expect(CONTAINER_LEFT).toContain('[Back on the machine, outside the container.]')
   })
 })

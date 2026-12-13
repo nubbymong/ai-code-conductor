@@ -229,13 +229,14 @@ describe('upgraders: what beta.31 and the last stable saved loads, checks and si
     expect(route.via).toBe('helper')
   })
 
-  it('the last stable kept no machine list: an empty list loads, its config still signs in from its own password, and its tab keeps the usual path', () => {
+  // 2.1.3-beta.38 (the remote cutover): its tab kept the usual path until then; now it starts nothing (Needs helper, Install).
+  it('the last stable kept no machine list: an empty list loads, its config still signs in from its own password, and its tab starts nothing until its machine is added', () => {
     const m = machines(new FakeSsh(host()), memoryStore(null))
     expect(m.list()).toEqual([])
     expect(m.machinePasswordFor(TARGET)).toBeNull()
     expect(machineThenConfigsPassword(m.machinePasswordFor(TARGET), [CONFIG], TARGET, configPassword)).toEqual({ password: 'config-pw' })
     const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...CONFIG.sshConfig, detachable: false }, shellOnly: false, machine: m.findByTarget(CONFIG.sshConfig), bundledSha256: () => SHA, passwordSignIn: null })
-    expect(route.via).toBe('today')
+    expect(route.via).toBe('nothing')
   })
 
   it('the last stable\'s config is on the Add list and adds with its saved password: the user types nothing, and its Check passes', async () => {

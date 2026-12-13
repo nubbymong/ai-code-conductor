@@ -328,15 +328,16 @@ describe('a Windows machine: no session there is under tmux', () => {
   const LATER_GAP = 'Claude\'s launch needs the session helper to read its settings files on the machine, which it does not do on a Windows machine in this preview'
   afterEach(() => { table.lacking.clear() })
   /** The tab was routed past the standing rules, to the helper, whose
-   *  launch there refused it for GAP alone: node-pty got the usual path, and
-   *  no exec ran on the machine. */
+   *  launch there refused it for GAP alone: no exec ran on the machine, and
+   *  (2.1.3-beta.38, the remote cutover; node-pty got the usual path until
+   *  then) nothing started, node-pty included. */
   const pastStanding = (id: string, got: unknown): void => {
     const said = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: `)).join('\n')
     for (const why of STANDING) expect(said, said).not.toContain(why)
-    expect(said.split('\n'), said).toEqual([`[remote-helper] ${id}: the usual SSH path, because ${GAP}`])
-    expect(got, said).not.toBeNull()
+    expect(said.split('\n'), said).toEqual([`[remote-helper] ${id}: nothing started, because ${GAP}`])
+    expect(got, said).toBeNull()
     expect(ssh.calls, said).toHaveLength(0)
-    expect(isRemoteHelperTab(id), said).toBe(false)
+    expect(isRemoteHelperTab(id), said).toBe(true)
   }
 
   // Lane L8 part 1 (step L8.2): a CLI tab whose launch reads no settings
@@ -354,10 +355,11 @@ describe('a Windows machine: no session there is under tmux', () => {
       try {
         const got = spawnSsh(id, PERSISTENT, { configId: 'cfg-win' })
         const said = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: `)).join('\n')
+        // 2.1.3-beta.38 (the remote cutover): with no such folder it kept the usual path until then; it starts nothing now.
         if (!local) {
-          expect(got, said).not.toBeNull()
+          expect(got, said).toBeNull()
           expect(said, said).toContain('its record does not keep where that folder is (its local application data folder); press Check on its card')
-          expect(isRemoteHelperTab(id), said).toBe(false)
+          expect(said, said).toContain('nothing started')
           continue
         }
         expect(got, said).toBeNull()
@@ -388,11 +390,11 @@ describe('a Windows machine: no session there is under tmux', () => {
       try {
         const got = spawnSsh(id, PERSISTENT, { configId: 'cfg-win' })
         const said = logs.filter((l) => l.startsWith(`[remote-helper] ${id}: `)).join('\n')
+        // 2.1.3-beta.38 (the remote cutover): with no such folder it kept the usual path until then; it starts nothing now.
         if (!local) {
-          expect(said.split('\n'), said).toEqual([`[remote-helper] ${id}: the usual SSH path, because ${GAP}`])
-          expect(got, said).not.toBeNull()
+          expect(said.split('\n'), said).toEqual([`[remote-helper] ${id}: nothing started, because ${GAP}`])
+          expect(got, said).toBeNull()
           expect(runner.calls, said).toHaveLength(0)
-          expect(isRemoteHelperTab(id), said).toBe(false)
           continue
         }
         expect(got, said).toBeNull()

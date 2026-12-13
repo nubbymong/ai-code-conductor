@@ -363,20 +363,23 @@ describe('the route rules follow the shell that runs the command (plan step L6.5
     for (const w of [ROUTE_WHY.windowsCmdLine, HELPER_ONLY_STEP.windowsCmdLine]) expect(w).toMatch(/^[\x20-\x7e]+$/)
   })
 
-  it('a saved sudo password with a post-connect command of its own keeps the usual path on a Windows machine, whether or not the command names sudo', () => {
+  // 2.1.3-beta.38 (the remote cutover): such a tab kept the usual path until
+  // then (windowsSudo, sudoNotByName); now every tab goes through the helper
+  // all the same, and its sudo asks in the terminal.
+  it('a saved sudo password with a post-connect command of its own goes through the helper on a Windows machine, whether or not the command names sudo', () => {
     for (const machine of [WINDOWS, WINDOWS_PS]) {
       for (const shellOnly of [false, true]) {
         for (const postCommand of ['sudo net session', 'cd C:\\work']) {
-          expect(route({ machine, shellOnly, ssh: { ...PLAIN, postCommand, sudoPassword: 'pw' } }), postCommand).toEqual({ via: 'today', why: ROUTE_WHY.windowsSudo })
+          expect(route({ machine, shellOnly, ssh: { ...PLAIN, postCommand, sudoPassword: 'pw' } }), postCommand).toEqual(helper(machine))
         }
       }
-      // A tab with no usual path goes through the helper all the same.
+      // A tab with no usual path goes through the helper too.
       expect(route({ machine, helperOnly: true, ssh: { ...PLAIN, postCommand: 'cd C:\\work', sudoPassword: 'pw' } })).toEqual(helper(machine))
       // No post-connect command of its own: nothing to answer.
       expect(route({ machine, ssh: { ...PLAIN, sudoPassword: 'pw' } })).toEqual(helper(machine))
     }
-    // The sh rule as before on a POSIX machine.
-    expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'cd /srv', sudoPassword: 'pw' } })).toEqual({ via: 'today', why: ROUTE_WHY.sudoNotByName })
+    // A POSIX machine: through the helper, called by name or not.
+    expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'cd /srv', sudoPassword: 'pw' } })).toEqual(helper(POSIX))
     expect(route({ machine: POSIX, ssh: { ...PLAIN, postCommand: 'sudo true', sudoPassword: 'pw' } })).toEqual(helper(POSIX))
   })
 

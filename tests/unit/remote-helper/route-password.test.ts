@@ -53,7 +53,25 @@ describe('route: a tab whose config keeps a password, where the app can run its 
     expect(tab({ ...CAN, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', why: ROUTE_WHY.container })
     expect(tab({ ...CAN, ssh: { ...PLAIN, postCommand: 'sudo -v', sudoPassword: 'pw' } })).toEqual(AWAY)
     expect(tab({ ...CAN, ssh: { ...PLAIN, remoteOs: 'windows' } })).toEqual(tab({ ...CAN, ssh: PLAIN }))
-    expect(tab({ ...CAN, machine: undefined })).toEqual({ via: 'today', why: ROUTE_WHY.notAdded })
+    // 2.1.3-beta.38 (the remote cutover): a machine not added starts nothing (Needs helper, Install).
+    expect(tab({ ...CAN, machine: undefined })).toEqual({ via: 'nothing', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
+  })
+})
+
+describe('route: a tab whose config\'s saved password cannot be used now (2.1.3-beta.38, the remote cutover)', () => {
+  it('starts nothing, for every kind, and names why: the config is corrected, never the old path', () => {
+    for (const problem of [ASKPASS_TEXT.notSaved, ASKPASS_TEXT.unreadable]) {
+      const why = `${ROUTE_WHY.passwordSaved}: ${problem}`
+      expect(tab({ ...CAN, savedPassword: problem })).toEqual({ via: 'nothing', why, step: HELPER_ONLY_STEP.passwordSaved })
+      expect(tab({ ...CAN, savedPassword: problem, shellOnly: true })).toEqual({ via: 'nothing', why, step: HELPER_ONLY_STEP.passwordSaved })
+      expect(tab({ ...CAN, savedPassword: problem, helperOnly: true })).toEqual({ via: 'nothing', why, step: HELPER_ONLY_STEP.passwordSaved })
+      expect(tab({ ...CAN, savedPassword: problem, ssh: PERSISTENT, standing: { ...NEW, marked: true } })).toEqual({ via: 'nothing', why, step: MARKED_STEP.end })
+    }
+  })
+
+  it('the app\'s own problem comes first (the old path, which types the password itself); a key tab is asked neither', () => {
+    expect(tab({ passwordSignIn: ASKPASS_TEXT.nonAscii, savedPassword: ASKPASS_TEXT.notSaved })).toEqual({ via: 'today', why: `${ROUTE_WHY.password}: ${ASKPASS_TEXT.nonAscii}` })
+    expect(tab({ ...CAN, savedPassword: ASKPASS_TEXT.notSaved, ssh: { ...PLAIN, password: undefined } })).toEqual(AWAY)
   })
 })
 

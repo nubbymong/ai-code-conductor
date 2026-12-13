@@ -66,10 +66,12 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(shellTab({ ssh: { ...PERSISTENT, detachable: true }, machine: { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } } })).not.toHaveProperty('noReattach')
   })
 
-  it('a saved mark (a forged or stale remoteVia) does not make it kept, and the helper not taking it sends it the usual way, never to nothing', () => {
+  // 2.1.3-beta.38 (the remote cutover): the helper not taking it sent it the
+  // usual way until then; now it starts nothing, with an unmarked tab's step.
+  it('a saved mark (a forged or stale remoteVia) does not make it kept: the helper not taking it starts nothing with an unmarked tab\'s step, never a kept one\'s', () => {
     const marked: PersistentStanding = { ...NEW, marked: true }
     expect(shellTab({ standing: marked })).toEqual(AWAY)
-    expect(shellTab({ standing: marked, machine: undefined })).toEqual({ via: 'today', why: ROUTE_WHY.notAdded })
+    expect(shellTab({ standing: marked, machine: undefined })).toEqual({ via: 'nothing', why: ROUTE_WHY.notAdded, step: HELPER_ONLY_STEP.notAdded })
     expect(shellTab({ standing: marked, switchOn: false })).toEqual({ via: 'today', why: ROUTE_WHY.off })
   })
 
@@ -109,8 +111,11 @@ describe('route: a plain terminal goes through the session helper, never kept', 
   // planning #488's review (MAJOR): the helper answers only a sudo the tab's
   // command (its own, then its container's entry) calls by that name; the
   // usual path types the saved password at any sudo prompt after it.
-  it('a saved sudo password with a command that calls no sudo by that name keeps the usual path, saying why; by name, its own or its container entry\'s, it goes through', () => {
-    const notByName = { via: 'today', why: ROUTE_WHY.sudoNotByName }
+  // 2.1.3-beta.38 (the remote cutover): a command that calls no sudo by that
+  // name kept the usual path until then (sudoNotByName); now it goes through
+  // the helper all the same, and such a sudo asks in the terminal.
+  it('a saved sudo password goes through the helper, whether or not its command (or its container entry) calls sudo by that name', () => {
+    const notByName = AWAY
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: './bring-up.sh', sudoPassword: 'pw' } })).toEqual(notByName)
     expect(shellTab({ ssh: { ...PERSISTENT, postCommand: '/usr/bin/sudo -v', sudoPassword: 'pw' } })).toEqual(notByName)
     // A container entered with no sudo, and a sudo only in the script before it.
@@ -149,8 +154,10 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     expect(helperPostConnect({ postCommand: 'sudo docker exec -it dev sh' }, true)).toBe('sudo docker exec -it dev sh')
   })
 
-  it('a Runtime the app does not compose keeps the usual path, which refuses it and says why', () => {
-    const unread = { via: 'today', why: ROUTE_WHY.containerUnread }
+  // 2.1.3-beta.38 (the remote cutover): the usual path refused it, saying
+  // why, until then; now nothing starts, and the tab says so (Edit config).
+  it('a Runtime the app does not compose starts nothing and says why', () => {
+    const unread = { via: 'nothing', why: ROUTE_WHY.containerUnread, step: HELPER_ONLY_STEP.containerUnread }
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev; rm -rf ~' } } })).toEqual(unread)
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container' } } })).toEqual(unread)
     expect(shellTab({ ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'dev', containerDir: '/srv/my app' } } })).toEqual(unread)
@@ -171,14 +178,8 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     ['the switch off', { switchOn: false }, ROUTE_WHY.off],
     // 2.1.3-beta.30 (planning #491): the app on macOS or Linux is no reason any
     // more (route-app-systems.test.ts).
-    ['a Runtime the app does not compose', { ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'bad name' } } }, ROUTE_WHY.containerUnread],
     // 2.1.3-beta.26 (planning #487): with no password sign-in plugged in (route-password.test.ts: with one).
     ['a password sign-in', { ssh: { ...PERSISTENT, password: 'pw' } }, `${ROUTE_WHY.password}: ${PASSWORD_SIGN_IN_ABSENT}`],
-    ['a machine not added', { machine: undefined }, ROUTE_WHY.notAdded],
-    ['a machine not checked', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }, ROUTE_WHY.notChecked],
-    ['no helper for its architecture', { bundledSha256: () => null }, ROUTE_WHY.noHelper],
-    // 2.1.3-beta.32 (lane L15; planning #566): only once the app's own update of it failed.
-    ['another helper there, its update failed', { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } }, otherHelperFailed: true }, ROUTE_WHY.oldHelper],
   ]
   for (const [name, over, why] of usual) {
     it(`${name}: the usual path, saying why`, () => {
@@ -186,11 +187,26 @@ describe('route: a plain terminal goes through the session helper, never kept', 
     })
   }
 
-  it('the reasons a plain terminal keeps the usual path never call it a Claude Code tab', () => {
-    for (const [, over] of usual) {
+  // 2.1.3-beta.38 (the remote cutover): each took the usual path, saying why, until then.
+  const nothing: Array<[string, Partial<RouteInput>, keyof typeof ROUTE_WHY]> = [
+    ['a Runtime the app does not compose', { ssh: { ...PERSISTENT, runtime: { type: 'container', container: 'bad name' } } }, 'containerUnread'],
+    ['a machine not added', { machine: undefined }, 'notAdded'],
+    ['a machine not checked', { machine: { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } } }, 'notChecked'],
+    ['no helper for its architecture', { bundledSha256: () => null }, 'noHelper'],
+    // 2.1.3-beta.32 (lane L15; planning #566): only once the app's own update of it failed.
+    ['another helper there, its update failed', { machine: { ...MACHINE, helper: { ...MACHINE.helper, sha256: 'b'.repeat(64) } }, otherHelperFailed: true }, 'oldHelper'],
+  ]
+  for (const [name, over, reason] of nothing) {
+    it(`${name}: nothing starts, saying why and the step`, () => {
+      expect(shellTab(over)).toEqual({ via: 'nothing', why: ROUTE_WHY[reason], step: HELPER_ONLY_STEP[reason] })
+    })
+  }
+
+  it('the reasons a plain terminal is not taken for never call it a Claude Code tab', () => {
+    for (const [, over] of [...usual, ...nothing]) {
       const r = shellTab(over)
-      expect(r.via).toBe('today')
-      expect(r.via === 'today' ? r.why : '').not.toMatch(/Claude Code/)
+      expect(r.via).not.toBe('helper')
+      expect(r.via !== 'helper' ? r.why : '').not.toMatch(/Claude Code/)
     }
     expect(Object.keys(ROUTE_WHY)).not.toContain('shellOnly')
   })

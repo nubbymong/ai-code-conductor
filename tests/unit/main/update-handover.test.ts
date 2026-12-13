@@ -357,14 +357,18 @@ describe('restoredTabStanding: where a restored SSH tab stands before it starts,
     expect(standing()).toBe('notKeptThere')
   })
 
-  it('a machine not added: tmux keeps it on a POSIX machine; to a Windows one it waits with the machine not added', () => {
+  // 2.1.3-beta.38 (the remote cutover): tmux kept it on a POSIX machine
+  // until then; a machine not added makes no exec now, so it waits with the
+  // machine not added on every machine.
+  it('a machine not added: it waits with the machine not added, on a POSIX machine as on a Windows one', () => {
     machine = undefined
-    expect(standing()).toBe('reattach')
+    expect(standing()).toBe('notAdded')
     expect(standing({ remoteOs: 'windows' })).toBe('notAdded')
   })
 
+  // 2.1.3-beta.38: a machine not added is the route's first rule now, so the
+  // config's machine is added here (an expected value unchanged).
   it('a password the helper cannot use, to a Windows machine: Password sign-in', () => {
-    machine = undefined
     expect(standing({ remoteOs: 'windows', password: 'saved' })).toBe('password')
   })
 

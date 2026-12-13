@@ -9,7 +9,8 @@
  * - main's word on an update: Updating helper (held-back screen, no time);
  *   updated: the tab's own Restart (the manual Check and Restart path) and
  *   nothing more said; failed: Helper update failed, one reason line, Retry
- *   (the tab's Restart); usual-path: the tab's Restart, no failure toast;
+ *   (the tab's Restart); 2.1.3-beta.38 (the remote cutover): no usual-path
+ *   notice any more (a failed update says so with Retry for every tab);
  * - the held-back screen: .34 and nearly grey while it re-attaches, .1 while
  *   it restarts, back to full on attach, no move with reduced motion;
  * - Update and restart (with its version) and Close the app: running and
@@ -126,7 +127,6 @@ describe('main\'s word on a tab\'s helper update', () => {
     const was = useHostAccountsStore.getState().load
     useHostAccountsStore.setState({ load } as never)
     helperUpdateNotice({ sessionId: 'tab-1', state: 'updated' }, deps())
-    helperUpdateNotice({ sessionId: 'tab-1', state: 'usual-path' }, deps())
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(load.mock.calls).toEqual([[{ force: true }]])
     useHostAccountsStore.setState({ load: was } as never)
@@ -168,13 +168,6 @@ describe('main\'s word on a tab\'s helper update', () => {
     expect(toastOf().hint).toEqual(['Self-test: Failed'])
     helperUpdateNotice({ sessionId: 'tab-1', state: 'failed', data: 'no space left on device' }, deps())
     expect(toastOf().hint).toEqual(['no space left on device'])
-  })
-
-  it('usual-path: the tab starts again, and no failure is said here (the usual path\'s note says why)', () => {
-    helperUpdateNotice({ sessionId: 'tab-1', state: 'updating' }, deps())
-    helperUpdateNotice({ sessionId: 'tab-1', state: 'usual-path' }, deps())
-    expect(restart.session).toHaveBeenCalledWith(TAB)
-    expect(toastOf()).toBeUndefined()
   })
 
   it('a tab already closed: nothing happens', () => {

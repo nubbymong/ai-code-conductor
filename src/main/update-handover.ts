@@ -57,12 +57,14 @@ export const ROUTE_REASON_STATE: Readonly<Record<RouteReason, HandoverReason>> =
   postCommandOpens: 'postConnect',
   sudoNotByName: 'sudoPassword',
   password: 'passwordSignIn',
+  passwordSaved: 'passwordSignIn',
   windowsSudo: 'sudoPassword',
   windowsShell: 'windowsShell',
   notAdded: 'machineNotAdded',
   notChecked: 'notChecked',
   noHelper: 'noHelperBuild',
   oldHelper: 'helperUpdateFailed',
+  launch: 'notKept',
 })
 
 /** Why a restored SSH tab that is not re-attached was not kept, as the notice's state. */

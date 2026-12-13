@@ -23,7 +23,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createHash } from 'crypto'
 import { RemoteMachines, MACHINE_TEXT, consentDetails, type BundledHelpers, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { CHANGED_HOST_HELPER, HOST_HELPER_ROWS, NO_HOST_HELPER, hostHelperRow, type BundledHostHelper, type HostPair, type HostRowId } from '../../../src/main/remote-helper/manifest'
-import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { LOGIND_READS, SCRIPT_NAMES, scriptText, type ScriptName } from '../../../src/main/remote-helper/scripts'
 import { REMOTE_OTHER_HELPER } from '../../../src/shared/remote-machines'
 import { FakeSsh, result, type ExecCall, type FakeAnswer } from './fake-ssh'
@@ -429,8 +429,8 @@ describe('Check, the cards and the routing use the entry of the machine\'s own a
     const rec = { did: 'a'.repeat(32), host: 'arm.lan', port: 22, user: 'dev', label: 'x', addedAt: 1, os: 'Linux', arch: 'x86_64', home: '/home/dev', shell: '/bin/bash', shellIsSh: true, claudePath: '/usr/bin/claude', path: '/usr/bin', lang: null, helper: { path: X64.path, version: '0.1.0', sha256: X64_SHA, folder: X64.folder }, check: { at: 1, ok: true } }
     expect(route(rec, bundledFor([X64, ARM]))).toEqual({ via: 'helper', machine: rec, kind: 'away' })
     expect(route({ ...rec, helper: { ...rec.helper, sha256: ARM_SHA } }, bundledFor([X64, ARM]))).toMatchObject({ via: 'helper', otherHelper: true })
-    // A build with no helper for that architecture sends the tab the usual way.
-    expect(route(rec, bundledFor([ARM]))).toEqual({ via: 'today', why: ROUTE_WHY.noHelper })
+    // A build with no helper for that architecture starts nothing (2.1.3-beta.38, the remote cutover: the usual way until then).
+    expect(route(rec, bundledFor([ARM]))).toEqual({ via: 'nothing', why: ROUTE_WHY.noHelper, step: HELPER_ONLY_STEP.noHelper })
   })
 
   it('Check of an aarch64 machine holding another helper installs the arm64 file first; holding this build\'s, it uploads nothing', async () => {

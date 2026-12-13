@@ -1448,9 +1448,10 @@ code's). Why a tab keeps the usual SSH path, after "because" (`ROUTE_WHY`), and 
 (`ROUTE_FIX`):
 
 - `windowsSudo`: "its config saves a sudo password and has a post-connect command, and on a
-  Windows machine the session helper answers no sudo prompt in this preview (the usual SSH path
-  types the saved password at the prompt)"; step: "remove its config's saved sudo password or its
-  post-connect command, then Restart".
+  Windows machine the session helper answers no sudo prompt in this preview (the sudo asks in the
+  terminal)"; step: "remove its config's saved sudo password or its post-connect command, then
+  Restart". **As built in 2.1.3-beta.38:** given by no rule; such a tab goes through the helper
+  all the same, and its sudo asks in the terminal (ADR-045).
 - `windowsContainer`: "it enters a container, and the session helper enters none on a Windows
   machine in this preview"; step: "set its config's Runtime to On the host, then Restart".
 - `windowsGitBashCli`: "its post-connect command would run in Git Bash, its Windows machine's ssh

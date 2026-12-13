@@ -290,12 +290,23 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
   // planning #489's review (MAJOR): no loginctl there, or no logind, where
   // processes outlive a logout and nothing measured a holder: as before
   // planning #489, the usual path, where tmux keeps it.
-  it('on a machine whose logind gave the Check no answer: the usual path, as before, saying why; a restored tab with no mark too', () => {
+  // 2.1.3-beta.38 (the remote cutover): the usual path, saying why, until
+  // then; now through the helper not kept, on the one-shot hold (no anchor:
+  // nothing measured one there), as a helper-only tab went. A restored tab with no
+  // mark keeps the usual path (restoredUnmarked is on the NOT-YET list).
+  it('on a machine whose logind gave the Check no answer: through the helper not kept, on the one-shot hold; a restored tab with no mark keeps the usual path, saying why', async () => {
     machine = UNREAD
-    expect(rhPty(win, 'nr-unread', { ssh: PERSISTENT, configId: 'cfg-rocky' }, 100, 30)).toBeNull()
-    expect(ssh.calls).toHaveLength(0)
-    expect(logs).toContain(`[remote-helper] nr-unread: the usual SSH path, because ${ROUTE_WHY.cleanUpUnread}`)
-    forgetRemoteHelperTab('nr-unread')
+    const tab = await started('nr-unread')
+    try {
+      expect(ssh.scripts()).toContain('hold')
+      expect(ssh.scripts()).not.toContain('anchor')
+      expect(tab.pty.untilEnded).toBe(false)
+      expect(remoteHelperFlowState('nr-unread')).toMatchObject({ state: 'through-helper', noReattach: true })
+      expect(remoteHelperFlowState('nr-unread')).not.toMatchObject({ anchored: true })
+    } finally {
+      tab.pty.kill()
+      forgetRemoteHelperTab('nr-unread')
+    }
     noteRestoredRemoteTabs([{ id: 'nr-unread-restored' }])
     expect(rhPty(win, 'nr-unread-restored', { ssh: PERSISTENT, configId: 'cfg-other' }, 100, 30)).toBeNull()
     expect(logs).toContain(`[remote-helper] nr-unread-restored: the usual SSH path, because ${ROUTE_WHY.restoredUnmarked}`)

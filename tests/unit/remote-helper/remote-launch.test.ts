@@ -34,7 +34,7 @@ import { createClaudePackage } from '../../../src/main/providers/claude'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import { colorFgBgValue, resolveHostColorScheme } from '../../../src/main/providers/host-color-scheme'
 import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers/ids'
-import { remoteHelperPty, remoteLaunchOf, setRemoteHelperDeps, type RemoteSpawnOptions } from '../../../src/main/remote-helper'
+import { forgetRemoteHelperTab, remoteHelperFlowState, remoteHelperPty, remoteLaunchOf, setRemoteHelperDeps, type RemoteSpawnOptions } from '../../../src/main/remote-helper'
 import { remoteCwd, remoteHelperCommands, remoteLaunchSpec, remoteSessionId, windowsProgramStart } from '../../../src/main/remote-helper/session'
 import type { RemoteMachineRecord, RemoteMachines } from '../../../src/main/remote-helper/machines'
 import type { LaunchSpec } from '../../../src/main/session-helper/protocol'
@@ -351,13 +351,18 @@ describe('core asks the tab\'s provider, by its id, through the registry', () =>
     ['a launch that sets the terminal\'s scheme', () => provider(DEFAULT, { hostReads: () => [], launch: () => ({ program: '/opt/cli', args: [], env: { COLORFGBG: '1;2' }, files: [], statusKeep: [], hookKeep: [] }) }), 'the provider\'s launch sets COLORFGBG, which the session helper\'s launch sets itself'],
     ['a launch that throws', () => provider(DEFAULT, { hostReads: () => [], launch: () => { throw new Error('the package could not build it') } }), 'the package could not build it'],
   ]
+  // 2.1.3-beta.38 (the remote cutover): each took the usual path until then
+  // (a null answer, node-pty's); now nothing starts and the tab says why.
   for (const [name, make, why] of usualCases) {
-    it(`${name}: the usual path, nothing asked of the machine, and the log says why`, () => {
+    it(`${name}: nothing starts, nothing asked of the machine, and the log says why`, () => {
       registerProvider(make())
       plugIn()
-      expect(remoteHelperPty(win, 'rl-usual', { ssh: SSH_TAB }, 100, 30)).toBeNull()
+      forgetRemoteHelperTab('rl-usual')
+      expect(remoteHelperPty(win, 'rl-usual', { ssh: SSH_TAB }, 100, 30)).not.toBeNull()
+      expect(remoteHelperFlowState('rl-usual')).toMatchObject({ nothing: true })
       expect(ssh.calls).toHaveLength(0)
-      expect(logs).toEqual([`[remote-helper] rl-usual: the usual SSH path, because ${why}`])
+      expect(logs).toEqual([`[remote-helper] rl-usual: nothing started, because ${why}`])
+      forgetRemoteHelperTab('rl-usual')
     })
   }
 })

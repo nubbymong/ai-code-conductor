@@ -15,7 +15,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { RemoteMachines, MACHINE_TEXT, NO_CLI_FOUND, RECORDS_UNREAD, fileStore, sizeText, type MachineStore, type RemoteMachineRecord } from '../../../src/main/remote-helper/machines'
 import { hostHelperRow, hostHelperRowById, type BundledHostHelper, type HostHelperRow, type HostRowId } from '../../../src/main/remote-helper/manifest'
-import { routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
+import { HELPER_ONLY_STEP, routeSshTab, ROUTE_WHY } from '../../../src/main/remote-helper/route'
 import { SWEEP_SESSIONS_MAX } from '../../../src/main/remote-helper/scripts'
 import { remoteHelperCommands } from '../../../src/main/remote-helper/session'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
@@ -689,7 +689,8 @@ describe('remote machines: Add', () => {
     expect(m.list()).toEqual([])
   })
 
-  it('a failed self-test leaves the machine added but not checked, and its tabs take the usual path', async () => {
+  // 2.1.3-beta.38 (the remote cutover): its tabs took the usual path until then; now they start nothing (Not checked, Check).
+  it('a failed self-test leaves the machine added but not checked, and its tabs start nothing', async () => {
     const ssh = new FakeSsh(linuxHost({ selftest: (c) => ({ code: 1, stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\nAICC-RESULT ${c.values[0]} {"ok":false,"helper":"0.1.0","checks":[{"name":"pty","ok":false}]}\n` }) }))
     const m = machines(ssh)
     const q = await m.prepare(CONFIGS, 'cfg-key')
@@ -700,7 +701,7 @@ describe('remote machines: Add', () => {
     const [rec] = m.list()
     expect(rec.check).toMatchObject({ ok: false, detail: 'its self-test failed (pty)' })
     const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: false, machine: m.findByTarget({ host: 'rocky.lan', port: 22, username: 'dev' }), bundledSha256: () => SHA })
-    expect(route).toEqual({ via: 'today', why: ROUTE_WHY.notChecked })
+    expect(route).toEqual({ via: 'nothing', why: ROUTE_WHY.notChecked, step: HELPER_ONLY_STEP.notChecked })
   })
 
   // 2.1.3-beta.29 (plan step L4.1): a Mac has a row now; a build that carries no file for it refuses it.
@@ -1512,7 +1513,8 @@ describe('a machine where neither CLI is found', () => {
     // 2.1.3-beta.32 (planning #551): its probe here prints no name of its own, so it is user@host.
     expect(await m.check(rec.did)).toEqual({ ok: false, message: `dev@rocky.lan (dev@rocky.lan:22) did not pass its check: ${NO_CLI_FOUND}` })
     expect(m.views(() => SHA)[0].noCliNote).toBeUndefined()
-    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
+    // 2.1.3-beta.38 (the remote cutover): the usual path until then; nothing starts now.
+    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'nothing' })
   })
 
   it('a machine on that row where a CLI is found has no such line', async () => {
@@ -1533,7 +1535,8 @@ describe('a machine where neither CLI is found', () => {
     const v = m.views(() => SHA)[0]
     expect(v.checked).toBe(false)
     expect(v.noCliNote).toBeUndefined()
-    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
+    // 2.1.3-beta.38 (the remote cutover): the usual path until then; nothing starts now.
+    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'nothing' })
   })
 
   // The same line, for a machine this computer started ssh for and could not reach:
@@ -1547,7 +1550,8 @@ describe('a machine where neither CLI is found', () => {
     const v = m.views(() => SHA)[0]
     expect(v).toMatchObject({ checked: false, reachable: false })
     expect(v.noCliNote).toBeUndefined()
-    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'today' })
+    // 2.1.3-beta.38 (the remote cutover): the usual path until then; nothing starts now.
+    expect(terminalOnly(m.list()[0])).toMatchObject({ via: 'nothing' })
   })
 
   // Review of L4 (round 2, NIT): an app build with no file for the machine's row (a record
@@ -1557,7 +1561,7 @@ describe('a machine where neither CLI is found', () => {
     const { m } = await addedOn(ARCH, NO_CLI)
     expect(m.views(() => SHA)[0].noCliNote).toBe(REMOTE_NO_CLI_NOTE)
     expect(m.views(() => null)[0].noCliNote).toBeUndefined()
-    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine: m.list()[0], bundledSha256: () => null })).toMatchObject({ via: 'today' })
+    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine: m.list()[0], bundledSha256: () => null })).toMatchObject({ via: 'nothing' })
   })
 
   it('a machine on that row holding another helper file than the app carries has no such line', async () => {

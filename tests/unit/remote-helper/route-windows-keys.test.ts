@@ -40,7 +40,7 @@ describe('the two Windows reasons have their words, their helper-only words and 
   })
 
   it('the words, pinned so the lanes that add the rules (L6.5, and C1 with Q8) share them', () => {
-    expect(ROUTE_WHY.windowsSudo).toBe('its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview (the usual SSH path types the saved password at the prompt)')
+    expect(ROUTE_WHY.windowsSudo).toBe('its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview (the sudo asks in the terminal)')
     expect(HELPER_ONLY_WHY.windowsSudo).toBe('its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview')
     expect(HELPER_ONLY_STEP.windowsSudo).toBe('remove its config\'s saved sudo password or its post-connect command, then Restart')
     expect(ROUTE_WHY.windowsShell).toBe('its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is one the session helper does not run through in this preview')
@@ -68,12 +68,13 @@ describe('the two Windows reasons have their words, their helper-only words and 
 })
 
 describe('lane L1 changes no route: no input gives either Windows reason, but the one plan step L6.5 adds', () => {
-  // 2.1.3-beta.30 (plan step L6.5): `windowsSudo` is given from here, to a
+  // 2.1.3-beta.30 (plan step L6.5): `windowsSudo` was given from there, to a
   // Windows record with a saved sudo password and a post-connect command
-  // (windows-post-connect.test.ts has its table); no other input gives it.
-  it('a Windows record, a saved sudo password and a post-connect command: windowsSudo, from plan step L6.5', () => {
+  // (windows-post-connect.test.ts has its table). 2.1.3-beta.38 (the remote
+  // cutover): no input gives it; the tab goes through the helper all the same.
+  it('a Windows record, a saved sudo password and a post-connect command: through the helper (windowsSudo is given by no rule from 2.1.3-beta.38)', () => {
     const r = routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...PLAIN, postCommand: 'cd C:\\work', sudoPassword: 'pw' }, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA })
-    expect(r).toEqual({ via: 'today', why: ROUTE_WHY.windowsSudo })
+    expect(r).toEqual({ via: 'helper', machine: WINDOWS, kind: 'away' })
   })
   const inputs: Array<[string, Partial<RouteInput>]> = [
     ['a Linux machine', {}],
