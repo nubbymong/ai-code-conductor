@@ -66,9 +66,25 @@
  * after which nothing writes it until a spawn opens the tab again. Whether a
  * run is on it now is the record's own facts, or the reader's.
  *
+ * A tab's record keeps its transport part (S2.8): how the tab reaches its
+ * session through the session helper on another machine (its open terminal,
+ * its latest start's route mark, how the helper holds it), before that three
+ * stores of the remote helper module (remote-helper/index.ts openTabs,
+ * startedThroughHelper and heldAs), keyed by the tab. One part per tab, opaque
+ * here: that module alone writes and reads it, and lets go of each of its
+ * facts at that fact's own points (its terminal's exit or kill, the tab's next
+ * start, the renderer's kill door), as before. A record holding it is kept;
+ * a tab closed while a run of it still ends is given no new one until a spawn
+ * opens the tab again.
+ *
+ * A run carries its launch facts (S2.8, LaunchFacts below): what its launch
+ * said of itself, one read-only record per run for every kind of tab, from
+ * the launch's own options (read before its spawn) and the places that decide
+ * its route and its machine, placed on the run at its adoption. A start that
+ * failed leaves none, and nothing in them is saved.
+ *
  * Not here yet (each comes with its own step of the plan): what a run
- * acquired (S2.9's acquire sites fill the session's and the tab's scopes), and
- * the transport parts (S2.8).
+ * acquired (S2.9's acquire sites fill the session's and the tab's scopes).
  */
 import type { IPty } from 'node-pty'
 import type { BrowserWindow } from 'electron'
@@ -233,7 +249,86 @@ export interface Run {
    *  release), for the run's life: set by holdProfile, let go of by the
    *  cleanup row that takes it (takeProfileHold). */
   readonly profileHold: (() => void) | null
+  /** S2.8: what its launch said of itself (LaunchFacts), placed at the adoption; null for a run adopted with no
+   *  launch under way (a test's adoption). */
+  readonly launch: LaunchFacts | null
 }
+
+/** S2.8: how a run reaches its program: on this computer, started by node-pty
+ *  (`local`) or held by the session helper here (`local-helper`: the helper
+ *  took the tab's terminal as its own at the spawn, a kept session's take-over
+ *  too; a hold that fails after the spawn leaves the fact as said); on
+ *  another machine, through the session helper there (`remote-helper`: the
+ *  remote helper module's start door answered, so a start that started
+ *  nothing, a NOT-YET shape whose folder or user the old path refuses, or one
+ *  that waits for that machine's helper update, is `remote-helper` too) or
+ *  the old SSH path (`ssh`, a NOT-YET shape the old path took: said by that
+ *  branch alone, pty-manager.ts, the one place the deletion removes; a
+ *  remote launch whose route nobody said is `remote-helper`, never `ssh`). */
+export type LaunchRoute = 'local' | 'local-helper' | 'remote-helper' | 'ssh'
+
+/**
+ * S2.8: what a run's launch said of itself. One per run, for every kind of
+ * tab, frozen: set from the launch's own options before its spawn
+ * (beginLaunch), with its route and a remote tab's machine said by the place
+ * that decides each (sayLaunch: spawnPlainPty and spawnAgentPty, the session
+ * helper's manager as it takes a terminal, the take-over, the remote helper's
+ * start, the old SSH path), and placed on the run at its adoption. A start
+ * that failed leaves none. Nothing of it is saved or read from the
+ * terminal's class. Its provider is the run's `agent`; the account is not
+ * here: the tab's is accountOf(tabId).
+ *
+ * Where each field comes from, exactly (a reader that authorises on a fact
+ * reads this):
+ *  - machine, route, configuredFolder, designatedWorktree and configId come
+ *    from the launch's own options and the places that decide them, and from
+ *    nothing an agent or a remote machine writes (a transcript, a status line,
+ *    a hook event, a terminal title).
+ *  - labelFolder, resumeUuid and configLabel are labels only: nothing may
+ *    authorise on them. The first two are the launch's resume option, a
+ *    conversation target, and that target can first have been read off a
+ *    transcript (a restored tab's saved target; the one a managed launch's
+ *    Restart carries through its wait): they are not a folder the app serves.
+ *  - configuredFolder is where the config's cwd resolves on THIS computer, and
+ *    names a folder served from here only when machine is 'local' (a remote
+ *    tab's is the same resolution of its config, a folder of no root:
+ *    localServedFolders gives none for it).
+ */
+export interface LaunchFacts {
+  /** 'local' for a run on this computer; else the id of the registered
+   *  machine its start resolved, or null when it resolved none (a NOT-YET
+   *  shape whose config names no registered machine, a run with no remote
+   *  machines). Never 'local' for a tab on another machine: no say of 'local'
+   *  is taken (sayLaunch). */
+  readonly machine: string | null
+  readonly route: LaunchRoute
+  /** The config's folder, resolved (path-utils resolveCwd(options.cwd));
+   *  never a resumed conversation's folder. Meaningful as a folder of this
+   *  computer only when `machine` is 'local'. */
+  readonly configuredFolder: string
+  /** The worktree the app designates for an agent run on this computer, from
+   *  the configured folder and the tab's id (canvas-worktree.ts); null for a
+   *  terminal, a sign-in tab, a run on another machine, a home (or above)
+   *  folder and a folder that is not a primary git checkout. */
+  readonly designatedWorktree: string | null
+  /** A label only: the resume's folder, else the config's folder as given.
+   *  The resume's can be a folder first read off a transcript (above). */
+  readonly labelFolder: string | undefined
+  /** The resume option's conversation id, a label (above). */
+  readonly resumeUuid: string | undefined
+  /** The config's id, only one that passes CANVAS_CONFIG_ID_RE. */
+  readonly configId: string | undefined
+  readonly configLabel: string | undefined
+}
+/** No key of LaunchFacts names an account or a profile: npm run typecheck fails here on one (the tab's account is accountOf's). */
+type LaunchKeyNamingAnAccount = Extract<Lowercase<keyof LaunchFacts>, `${string}account${string}` | `${string}profile${string}`>
+const LAUNCH_FACTS_NAME_NO_ACCOUNT: [LaunchKeyNamingAnAccount] extends [never] ? true : never = true
+/** The machine of a launch on this computer: its own options say it (beginLaunch), no place that decides says it (sayLaunch). */
+const LOCAL_MACHINE = 'local'
+/** What the launch's own options give, read before its spawn (beginLaunch); `machine` 'local' for a launch on this computer. */
+export type LaunchOwnFacts = Omit<LaunchFacts, 'machine' | 'route' | 'designatedWorktree'> & { readonly machine?: typeof LOCAL_MACHINE }
+/** What the place that decides each says during the spawn (sayLaunch). */
+export type LaunchSaid = Partial<Pick<LaunchFacts, 'machine' | 'route' | 'designatedWorktree'>>
 
 /** A session's end parked on a pending start: the run whose exit it is, and
  *  that exit's code. */
@@ -354,16 +449,22 @@ type Slots = { -readonly [K in Exclude<keyof SessionRecord, 'ending'>]: SessionR
    *  record (settle). `closed`: the tab's close let go of it while something else still holds the record (a run still
    *  ending, a tab fact); no account is written then, until a spawn opens the tab again (openScopes). */
   account: TabAccount | null; closed: boolean
+  /** S2.8: the tab's transport part (transportPartOf), opaque here; it keeps the record (settle). */
+  transport: object | null
 }
 type RunSlots = { -readonly [K in keyof Run]: Run[K] }
 
 const records = new Map<string, Slots>()
 let clock = 0
+/** S2.8: the launch of the spawn under way, its facts as far as they are said (beginLaunch, sayLaunch), until its
+ *  adoption takes them (adoptRun), its failure drops them (dropSpawnClaims) or the next spawn begins its own. One at a
+ *  time: a spawn runs from its first line to its adoption without a turn of the event loop. */
+let underWay: { readonly id: string; readonly own: LaunchOwnFacts; readonly said: { -readonly [K in keyof LaunchSaid]: LaunchSaid[K] } } | null = null
 
 function slots(id: string): Slots {
   let r = records.get(id)
   if (!r) {
-    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, closed: false }
+    r = { id, live: false, starting: null, run: null, restartMark: 0, launchProvider: null, ending: new Set(), awaitedEnd: null, sessionScope: null, tabScope: null, runOrder: 0, startOrder: 0, seqs: 0, spawnSeq: null, keys: new Map(), spawnPart: null, tab: null, indexed: null, indexedOrder: 0, notIndexed: null, account: null, closed: false, transport: null }
     records.set(id, r)
   }
   return r
@@ -375,7 +476,7 @@ function slots(id: string): Slots {
  *  it, and is never current again (isCurrent). */
 function settle(r: Slots): void {
   if (r.live || r.starting || r.run || r.restartMark !== 0 || r.launchProvider || r.ending.size > 0 || r.awaitedEnd) return
-  if (r.spawnPart || (r.tab?.size ?? 0) > 0) return
+  if (r.spawnPart || r.transport || (r.tab?.size ?? 0) > 0) return
   if (r.indexed || r.notIndexed || r.account) return
   if ((r.sessionScope?.held().length ?? 0) > 0 || (r.tabScope?.held().length ?? 0) > 0) return
   if (records.get(r.id) === r) records.delete(r.id)
@@ -455,8 +556,8 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
   const end = processEnd(fields.ptyProcess)
   let settleEnded!: (reported: boolean) => void
   const ended = new Promise<boolean>((resolve) => { settleEnded = resolve })
-  // S2.7: the provider part its spawn made is the run's from here.
-  const run: RunSlots = { ...fields, session: r, seq: r.spawnSeq ?? ++r.seqs, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null }, provider: r.spawnPart, profileHold: null }
+  // S2.7: the provider part its spawn made is the run's from here. S2.8: and its launch facts.
+  const run: RunSlots = { ...fields, session: r, seq: r.spawnSeq ?? ++r.seqs, end, logSup: null, ended, phase: 'live', input: { launchPending, pending: [], lastSubmit: null }, provider: r.spawnPart, profileHold: null, launch: takeLaunch(id) }
   r.spawnSeq = null
   r.spawnPart = null
   endedSettlers.set(run, settleEnded)
@@ -666,6 +767,7 @@ export function takeKey<T>(id: string, key: RunKey, acquire: () => T, release: (
  *  part goes under the same rule (its failure let go of what the part held), last, so nothing of a record settle let
  *  go of is written after. */
 export function dropSpawnClaims(id: string): void {
+  if (underWay?.id === id) underWay = null // S2.8: a start that failed leaves no launch facts
   const r = records.get(id)
   if (!r || (r.spawnSeq !== null && r.starting?.seq === r.spawnSeq)) return
   if (r.spawnSeq !== null) {
@@ -919,6 +1021,94 @@ export function setRunAccount(id: string, accountId: string | undefined): void {
  *  tab's close, so a walk of a run's end reads it on the record. */
 export function accountOf(id: string): TabAccount | null {
   return records.get(id)?.account ?? null
+}
+
+// ---------------------------------------------------------------------------
+// S2.8: a run's launch facts (LaunchFacts).
+// ---------------------------------------------------------------------------
+
+/** The spawn under way for tab `id` begins its launch facts with its options' own, read before its spawn (pty-manager.ts
+ *  spawnPtyResolved). A spawn that begins again (a deferred one's re-entry, the next spawn) begins its own. */
+export function beginLaunch(id: string, own: LaunchOwnFacts): void {
+  underWay = { id, own, said: {} }
+}
+/** The place that decides a fact of tab `id`'s launch says it: the first say of each fact is kept, and a say for a tab
+ *  with no spawn under way (after its adoption, or none) is refused. A machine said is a registered machine's id (or
+ *  null: none resolved): a say of 'local' is refused here, so that no caller can make a launch on another machine
+ *  read as this computer's (a launch on this computer is 'local' by its own options, beginLaunch). */
+export function sayLaunch(id: string, said: LaunchSaid): void {
+  if (underWay?.id !== id) return
+  const into = underWay.said
+  if (said.machine !== undefined && said.machine !== LOCAL_MACHINE && into.machine === undefined) into.machine = said.machine
+  if (said.route !== undefined && into.route === undefined) into.route = said.route
+  if (said.designatedWorktree !== undefined && into.designatedWorktree === undefined) into.designatedWorktree = said.designatedWorktree
+}
+/** The adoption takes the spawn under way's launch facts for tab `id`, whole and frozen; null when none is under way.
+ *  A route none said is this computer's own for a launch here and the session helper's for one on another machine:
+ *  'ssh' is only ever said, by the old SSH branch (the one place that says it). */
+function takeLaunch(id: string): LaunchFacts | null {
+  const u = underWay
+  if (u?.id !== id) return null
+  underWay = null
+  const machine = u.own.machine ?? u.said.machine ?? null
+  return Object.freeze<LaunchFacts>({
+    machine,
+    route: u.said.route ?? (machine === LOCAL_MACHINE ? 'local' : 'remote-helper'),
+    configuredFolder: u.own.configuredFolder,
+    designatedWorktree: machine === LOCAL_MACHINE ? u.said.designatedWorktree ?? null : null,
+    labelFolder: u.own.labelFolder,
+    resumeUuid: u.own.resumeUuid,
+    configId: u.own.configId,
+    configLabel: u.own.configLabel,
+  })
+}
+
+/** S2.8: the folders this computer may serve to `run` (the Agent Canvas's roots): its configured folder and its
+ *  designated worktree, for an agent run on this computer; none for a terminal or a sign-in tab (no `agent`), a run on
+ *  another machine, or a run with no launch facts. The canvas store's own floors (home or above, the resources folder, a
+ *  volume root) stay its reader's: a folder named here can still be refused there. No caller yet. */
+export function localServedFolders(run: Pick<Run, 'launch' | 'agent'>): string[] {
+  const launch = run.launch
+  if (!launch || launch.machine !== LOCAL_MACHINE || run.agent === null) return []
+  return launch.designatedWorktree === null ? [launch.configuredFolder] : [launch.configuredFolder, launch.designatedWorktree]
+}
+
+// ---------------------------------------------------------------------------
+// S2.8: the tab's transport part: how the tab reaches its session through the
+// session helper on another machine. Written and read by the remote helper
+// module only (remote-helper/index.ts), which lets go of each of its facts at
+// that fact's own points; nothing here reads it.
+// ---------------------------------------------------------------------------
+
+/** The tab's transport part, or null. With `make`, a tab that has none is
+ *  given the one `make` returns (its record made with it), unless the tab
+ *  was closed while something still holds its record (S2.7.4's rule: nothing
+ *  of a closed tab is written until a spawn opens it again, openScopes). */
+export function transportPartOf<T extends object>(id: string, make?: () => T): T | null {
+  const held = records.get(id)?.transport as T | null | undefined
+  if (held || !make) return held ?? null
+  const r = slots(id)
+  if (r.closed) return null
+  const part = make()
+  r.transport = part
+  return part
+}
+
+/** The tab's transport part goes (its module let go of every fact it held),
+ *  and with it the record, when nothing else holds it. */
+export function dropTransportPart(id: string): void {
+  const r = records.get(id)
+  if (!r?.transport) return
+  r.transport = null
+  settle(r)
+}
+
+/** Every tab's transport part, with its tab's id, in the order its tab's
+ *  record was made (no reader depends on the order). */
+export function transportParts(): Array<[string, object]> {
+  const out: Array<[string, object]> = []
+  for (const r of records.values()) if (r.transport) out.push([r.id, r.transport])
+  return out
 }
 
 /** S2.7.4: `run`, a plain shell on a profile, holds that profile for its life

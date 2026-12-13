@@ -1449,7 +1449,7 @@ const OUT: Record<string, string> = {
   'remote-helper/review-sessions.ts:28': HELPERS,
   'ipc/github-handlers.ts:265, :304; github/session/sync-orchestrator.ts:93': 'the renderer\'s GitHub unregister, also for tabs that never ran; no PTY ending touches them (plan 1.3)',
   'webview-manager.ts:16 views': 'OUT: the tab\'s browser pane, opened and closed by the renderer (ipc/webview-handlers.ts webview:open, webview:close) and at quit (closeAllWebviews); no PTY ending reaches it. conductor-mcp-server.ts:48 imports pushAgentUrlToWebview, which sends the renderer a page and never touches views (webview-manager.ts:323); the account web handlers import closeWebview for their own sign-in panes. The test below reads both',
-  'remote-helper/index.ts:223 openTabs, :228 startedThroughHelper, :445 heldAs': HELPERS,
+  'remote-helper/index.ts transport part (session-directory.ts transportPartOf: open, started, held; before S2.8 openTabs, startedThroughHelper, heldAs)': HELPERS,
   'remote-helper/session.ts:1212 endings': HELPERS,
   'remote-helper/index.ts:235 signInTabs, :282 freshAsked, :397 programRestarts, :1235 statusModels, :1239 promptsSeen': HELPERS,
   'remote-helper/index.ts:240 lastPath, :249 keptOn, :251 keptShown, :258 clockShown, :268 conversations': HELPERS,

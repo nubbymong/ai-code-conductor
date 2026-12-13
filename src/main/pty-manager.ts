@@ -75,6 +75,7 @@ import { writeLocalSessionSettings, writeLocalSessionMcpConfig } from './hooks/p
 import { unregisterCodexReviewSession, releaseMcpSessionProvider } from './conductor-mcp-server'
 import { ensureCanvasPlugin } from './canvas/canvas-plugin'
 import { designatedWorktreeDir } from './canvas/canvas-worktree'
+import { CANVAS_CONFIG_ID_RE } from '../shared/canvas'
 import { forgetSessionForCanvas, setCanvasCodexConversationLookup } from './canvas/canvas-session-link'
 import { disposeSession as disposeCodexReviewUsage } from './codex-review-usage'
 import { getProfileConfigDir, setupProfileLinks, getPrimaryProfileId, isValidProfileId, backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal, withProfileHome, checkProfileCredentialFolders, assertAccountActive, MANAGED_LAUNCH_REFUSAL, refusalSentenceOrMessage } from './account-profiles'
@@ -95,7 +96,7 @@ import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, 
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
@@ -2237,6 +2238,29 @@ export function spawnPty(win: BrowserWindow, sessionId: string, options?: SpawnP
   }
 }
 
+/** S2.8: a launch's own facts (session-directory.ts LaunchFacts), from its options alone, read before its spawn: the
+ *  configured folder resolved (never a resume's), the folder its tab is labelled with (the resume's, else the config's
+ *  as given), the resume's id, the config's id (only one CANVAS_CONFIG_ID_RE passes) and its label. */
+function launchOwnFacts(options: { cwd?: string; ssh?: unknown; resume?: { uuid: string; cwd: string }; configId?: unknown; configLabel?: string } | undefined, configuredFolder: string): LaunchOwnFacts {
+  const configId = options?.configId
+  return {
+    ...(options?.ssh ? {} : { machine: 'local' as const }),
+    configuredFolder,
+    labelFolder: options?.resume?.cwd ?? options?.cwd,
+    resumeUuid: options?.resume?.uuid,
+    configId: typeof configId === 'string' && CANVAS_CONFIG_ID_RE.test(configId) ? configId : undefined,
+    configLabel: options?.configLabel,
+  }
+}
+/** S2.8: the worktree the app designates for an agent launch on this computer, by the take-over's rule (the Claude Code
+ *  branch computes its own once, below, by the same rule). The second provider's own start computes it too, by its own
+ *  rule (its canvas roots module), which answers a throw with none: a say of a fact never fails a start, so this
+ *  answers none as well. launch-facts.test.ts pins the two equal. */
+function launchWorktree(configuredFolder: string, sessionId: string): string | null {
+  if (isHomeOrAncestor(configuredFolder)) return null
+  try { return designatedWorktreeDir(configuredFolder, sessionId) } catch { return null }
+}
+
 function spawnPtyResolved(
   win: BrowserWindow,
   sessionId: string,
@@ -2386,6 +2410,9 @@ function spawnPtyResolved(
   // previously declared inside the codex/claude branches and so were out of scope
   // at capture?.start() in the tail -> a latent ReferenceError on spawn-with-logging.
   const resolvedCwd = resolveCwd(options?.cwd)
+  // S2.8: this launch's own facts, read before its spawn; its route and a remote tab's machine are said by the place
+  // that decides each, and its run is given them all at its adoption (session-directory.ts LaunchFacts).
+  beginLaunch(sessionId, launchOwnFacts(options, resolvedCwd))
   // FIX 4: the directory Claude is ACTUALLY launched in. Defaults to the
   // configured resolvedCwd, but the Claude branch overrides it to the resume
   // target's real cwd (claudeCwd) when an exact-resume applies. runStart()'s
@@ -2439,6 +2466,7 @@ function spawnPtyResolved(
     // 2.1.3-beta.17 A2: through the session helper on its machine (remote-helper/), or on as below.
     const viaHelper = remoteHelperPty(win, sessionId, options, cols, rows)
     if (viaHelper) { ptyProcess = viaHelper; break sshBranch }
+    sayLaunch(sessionId, { route: 'ssh' }) // S2.8: the old SSH path (a NOT-YET shape); a start through the helper said its own
     // 2.1.3-beta.25: Codex has no usual SSH path (remoteHelperPty answers every Codex session); fail closed.
     if ((options?.provider ?? 'claude') === 'codex') throw new Error('Codex runs on other machines through the session helper only; it was not started.')
 
@@ -5538,6 +5566,7 @@ function spawnPtyResolved(
     })
   } else if (localLaunch && (takenOver = takeOverKeptLaunch({ win, sessionId, launch: localLaunch, resolvedCwd, cols, rows, codexLaunch: options?.codexLaunch, profileId: options?.profileId, isAsk: options?.isAsk === true }))) {
     ({ ptyProcess, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, profileId: resolvedProfileId, since: claudeLaunchedAt } = takenOver); codexLaunchedAt = claudeLaunchedAt
+    sayLaunch(sessionId, { route: 'local-helper', designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8: the helper hands its kept session back
     if (options?.provider === undefined) options = { ...options, provider: localLaunch.id } // as the Claude Code branch does: its options name the provider looked up
   } else if (localLaunch?.local) {
     // 2.1.3-beta.19 section 2 (aicc_planning#439): a provider whose CLI is the
@@ -5546,6 +5575,7 @@ function spawnPtyResolved(
     // names, whose package has one). This branch names no provider: the
     // group is the session's own provider's, given the provider the lookup
     // found, and this run's records and doors (localLaunchCore).
+    sayLaunch(sessionId, { designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8: said before the spawn (its route: its spawnAgentPty's)
     ;({ ptyProcess, launchedAt: codexLaunchedAt } = localLaunch.local.start({ win, sessionId, id: localLaunch.id, provider: localLaunch.provider, options, resolvedCwd, cols, rows }, localLaunchCore))
   } else {
     // Local session — delegate binary + env construction to the provider.
@@ -5807,6 +5837,7 @@ function spawnPtyResolved(
     const designatedWorktree = !shellOnly && !isHomeOrAncestor(resolvedCwd)
       ? designatedWorktreeDir(resolvedCwd, sessionId)
       : null
+    sayLaunch(sessionId, { designatedWorktree }) // S2.8: this launch's facts (its route: its spawn's)
     // Set only when THIS session designates; otherwise DELETE any value inherited
     // from CCC's own environment (a dev CCC launched from inside a guarded tile
     // inherits the outer tile's CCC_SESSION_WORKTREE — it must not leak into a
