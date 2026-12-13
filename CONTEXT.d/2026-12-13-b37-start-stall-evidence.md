@@ -54,11 +54,14 @@ fixes nothing: it makes the next sighting say which it is.
   The error is built within about 20 s of the press (10 s for the press, up to 5 s for the
   readings, up to 5 s to keep them). The test then fails once the start has been read and closed:
   in the direct and RC1 rows their probe first reads the start's processes and log (up to 40 s),
-  then the close runs (app.close raced against 5 s, taskkill up to 10 s, the folder's removal
-  up to 5 s: about 20 s), so by the limits in the code it ends within about 80 s of the press
-  (about 20 s for the error, up to 40 s for the probe, up to about 20 s for the close; not
-  measured on a real stall), elsewhere sooner; in place of running out its whole limit
-  (8 minutes for a direct row).
+  then the close runs (app.close raced against 5 s; on Windows taskkill up to 10 s; then the
+  folder's removal, which Node 24's rmSync retries up to 10 times with a wait that grows on
+  each try: up to 33 s of waiting on Windows and 30 s on Linux and macOS, not counting the
+  tries themselves; CI's legs ran Node v24.22.3 on Linux x64 and v24.23.0 on the others), so
+  by the limits in the code it ends within about 110 s of the press on Windows and about 95 s
+  on Linux and macOS (about 20 s for the error, up to 40 s for the probe, up to about 48 s or
+  35 s for the close; not measured on a real stall), elsewhere sooner; in place of running out
+  its whole limit (8 minutes for a direct row).
   Everything thrown by a reading, or by the keep, goes through the same scrub as the log lines
   before it is cut and kept (it can carry a path or a command line).
 - The direct rows carry the RC1 row's start probe, one function now (launchWatch in the spec):
