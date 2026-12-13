@@ -296,11 +296,13 @@ export const CODEX_SHARED_FILES: readonly string[] = Object.freeze(['AGENTS.md']
  *  (signInStateOf). One with none recorded is taken by its folder
  *  (folderMatch), as before. The machine's own sign-in is never taken for
  *  a Codex account, email or not (folderMatch 'folder': the same person's
- *  other ChatGPT workspace has the same email and another usage pool). Throws while the registry does not read, so a
- *  launch says so rather than "not on this computer". Fix round 2: one that
- *  starts no session here now (made inactive, or blocked until its sign-in
- *  here is confirmed) is listed `stopped`, so a tab on it starts none there
- *  either, as a launch here, Switch Account and the notice's list refuse it. */
+ *  other ChatGPT workspace has the same email and another usage pool).
+ *  Throws while the registry does not read, so a launch says so rather
+ *  than "not on this computer". Fix round 2: one that starts no session
+ *  here now (made inactive, or blocked until its sign-in here is
+ *  confirmed) is listed `stopped`, so a tab on it starts none there
+ *  either, as a launch here, Switch Account and the notice's list refuse
+ *  it. */
 async function codexHostProfiles(): Promise<Array<{ id: string; name?: string; accountEmail?: string; stopped?: true }>> {
   const service = (await import('../../provider-accounts')).getAccountsService()
   const snap = service?.snapshot()
