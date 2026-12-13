@@ -38,7 +38,7 @@ import {
 
 const TONE: Record<MoveRowView['state'] | MoveLeftView['state'], DotTone> = {
   needsHelper: 'none', installing: 'amber', added: 'green', notReached: 'red', skipped: 'none', refused: 'none',
-  underTmux: 'amber', ending: 'amber', ended: 'green', needsSudo: 'red',
+  underTmux: 'amber', ending: 'amber', ended: 'green', needsSudo: 'red', unavailable: 'none',
 }
 
 export function MachinesMoveStep({ onNext, isLast }: { onNext: () => void; isLast: boolean }) {
@@ -118,7 +118,9 @@ export function MachinesMoveStep({ onNext, isLast }: { onNext: () => void; isLas
       if (registry.entries.some((e) => e.sessionId === sessionId)) { registry.remove(sessionId); void persistSessionState() }
     }
     else if (r.kind === 'needsSudo') setLeft((ls) => withLeft(ls, sessionId, { state: 'needsSudo', command: r.command }))
-    else setLeft((ls) => withLeft(ls, sessionId, { state: 'notReached', ...(r.kind === 'notReached' ? { why: r.why } : {}) }))
+    else if (r.kind === 'notReached') setLeft((ls) => withLeft(ls, sessionId, { state: 'notReached', why: r.why }))
+    // Nothing ran on the machine (moved, refused): no reach was tried, so neither Not reachable nor End again.
+    else setLeft((ls) => withLeft(ls, sessionId, { state: 'unavailable' }))
   }
 
   const pass = async () => {

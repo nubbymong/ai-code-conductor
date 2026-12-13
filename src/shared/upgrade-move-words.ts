@@ -13,7 +13,7 @@ import { REMOTE_ROUTE_ACTION_WORDS, REMOTE_ROUTE_STATES } from './remote-machine
 /** A machine row's state on the page. */
 export type MoveRowState = 'needsHelper' | 'installing' | 'added' | 'notReached' | 'skipped' | 'refused'
 /** A left-running session's state on the page. */
-export type MoveLeftState = 'underTmux' | 'ending' | 'ended' | 'notReached' | 'needsSudo'
+export type MoveLeftState = 'underTmux' | 'ending' | 'ended' | 'notReached' | 'needsSudo' | 'unavailable'
 /** A row's action. */
 export type MoveAction = 'install' | 'skip' | 'retry' | 'end'
 
@@ -39,13 +39,17 @@ export function refusedState(code: MachineReasonCode | undefined): string {
   return (code ? MACHINE_REASON_WORDS[code].state : undefined) ?? 'Not available'
 }
 
-/** Each left-running session state's words and actions. */
+/** Each left-running session state's words and actions. `unavailable`: End ran
+ *  nothing (the plan no longer offers that session, or the door refused), so
+ *  it says what a refused machine row says when its reason has no state of
+ *  its own (refusedState), and offers nothing. */
 export const MOVE_LEFT_STATES: Readonly<Record<MoveLeftState, Readonly<{ state: string; actions: readonly MoveAction[] }>>> = Object.freeze({
   underTmux: { state: 'Under tmux', actions: ['end'] },
   ending: { state: 'Under tmux', actions: [] },
   ended: { state: MACHINE_WORDS.done.end, actions: [] },
   notReached: { state: MACHINE_STATE_WORDS.notReachable, actions: ['end'] },
   needsSudo: { state: 'Needs sudo', actions: [] },
+  unavailable: { state: refusedState(undefined), actions: [] },
 })
 
 /** The page's own words: its heading, its sessions group, its two actions. */
