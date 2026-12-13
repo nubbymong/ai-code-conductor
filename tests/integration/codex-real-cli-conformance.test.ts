@@ -96,7 +96,7 @@ import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, CODEX
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
 import { codexMxcReadingFor } from '../../src/main/providers/codex/discovery'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
-import { submitToCodexComposer, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
+import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import {
   createCodexPackage, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
   parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse,
@@ -571,7 +571,10 @@ describe.skipIf(LIVE)('the real Codex CLI, no sign-in', () => {
 // bracketed paste. Asserted, the live proof of the door: a two-line text
 // under 64 characters, one over 256 and one over 1,000 code points (Codex
 // folds that into its paste placeholder) each arrive as one turn, its text
-// exactly the text sent, both lines in it. The emoji through the door (d):
+// exactly the text sent, both lines in it. CODEX177 round 4: and a one-line
+// text, a plain write (the most common door use: a canvas note, an Ask
+// Conductor question, a Watchdog retry), on every leg. The emoji through the
+// door (d):
 // sent with it on Linux and macOS; on Windows before Codex 0.175.0, whose
 // composer drops it, sent without it, both lines whole, and the answer counts
 // it (plan D24); from 0.175.0 on Windows too, with it (CODEX177). Prove-red (the dispatch input): the door's cases expect the text
@@ -824,6 +827,20 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     record({ case: `door: ${_name}`, length: text.length, result, turn: got })
     expect(result).toEqual({ delivered: true })
     expect(got, PROVE_RED ? WRONG : 'the turn carries the text exactly, both lines').toBe(PROVE_RED ? text.split(LF)[0] : text)
+    await clean()
+  }, F6_CASE_MS)
+
+  it('the app\'s prompt door sends a one-line text (a plain write: a canvas note, an Ask Conductor question, a Watchdog retry) as one prompt, delivered with its turn', async () => {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    await clean()
+    const run = 'ann-door-plain-1'
+    const text = `p11 probe ${run} a one-line note, sent as one plain write`
+    expect(needsBracketedPaste(text), 'a text with no line break, tab or astral character goes as one plain write').toBe(false)
+    const result = await door(text)
+    const got = await turnText(run)
+    record({ case: 'door: a one-line text (a plain write)', length: text.length, result, turn: got })
+    expect(result).toEqual({ delivered: true })
+    expect(got, PROVE_RED ? WRONG : 'the turn carries the text exactly').toBe(PROVE_RED ? WRONG : text)
     await clean()
   }, F6_CASE_MS)
 
