@@ -234,7 +234,16 @@ vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled:
 vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
 
 const { spawnPty, killPty, killAllPty, isSessionWritable, writePty, resizePty } = await import('../../../src/main/pty-manager')
-const { currentRun, endingRuns, session, heldKeys } = await import('../../../src/main/sessions/session-directory')
+const { currentRun, endingRuns, session, heldKeys, accountOf, releaseTabScope } = await import('../../../src/main/sessions/session-directory')
+/** S2.7.4: nothing of the tab is kept but its account (session-directory.ts accountOf: a fact of the tab, written by
+ *  its launch, kept from its session's end to its close, and let go of by the close's tab row, releaseTabScope): a
+ *  record left holds an account, and goes with it. */
+function nothingKeptButTheAccount(id: string): boolean {
+  if (session(id) === undefined) return true
+  if (accountOf(id) === null) return false
+  releaseTabScope(id)
+  return session(id) === undefined
+}
 const { RELEASE_ROWS, RUN_KEYS } = await import('../../../src/main/sessions/release-table')
 const launchBindings = await import('../../../src/main/sessions/launch-bindings') as unknown as Record<string, unknown>
 const { isPtySessionLive } = await import('../../../src/main/session-registry')
@@ -475,7 +484,7 @@ describe('H3: a launch that throws after its process was adopted ends that proce
         const options = kind in KINDS ? KINDS[kind as Kind]() : MORE[kind as More]()
         expect(() => spawnPty(win, id, options as never), 'the error reaches the caller').toThrow(`injected at ${at}`)
         h.throwAt = null
-        if (at === 'onExit') expect(session(id), 'no exit can be heard: nothing of it is kept, at once').toBeUndefined()
+        if (at === 'onExit') expect(nothingKeptButTheAccount(id), 'no exit can be heard: nothing of it is kept, at once').toBe(true)
         const seen = h.journal.slice(from)
         const run = h.runs[h.runs.length - 1]
         expect(seen.filter((l) => l.startsWith('fx kill ')), 'the process is killed, once').toHaveLength(1)
@@ -493,7 +502,7 @@ describe('H3: a launch that throws after its process was adopted ends that proce
         expect(h.sent.filter(([ch]) => ch === `pty:exit:${id}`), 'still told once').toHaveLength(1)
         // Its record goes at its exit; with a throw at the exit listener's own registration no exit can be heard, so the
         // session's end lets go of the run at once (process-gone.ts sessionEndedBeforeExit) and the record is gone already.
-        expect(session(id), 'nothing of it is kept after its exit').toBeUndefined()
+        expect(nothingKeptButTheAccount(id), 'nothing of it is kept after its exit').toBe(true)
       })
     }
   }

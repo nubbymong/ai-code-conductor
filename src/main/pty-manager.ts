@@ -95,7 +95,7 @@ import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, 
 import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
-import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
+import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
@@ -246,18 +246,6 @@ function emitSshSessionInfo(win: BrowserWindow, sessionId: string, info: { tmuxP
     win.webContents.send(`ssh:sessionInfo:${sessionId}`, info)
   } catch { /* renderer gone */ }
 }
-
-// #48: a shell-only session pinned to a profile (a plain shell, or the
-// add-account /login shell) runs in that profile's credential home for its whole
-// life, but by design never captures an identity (B3), so it was invisible to
-// isProfileInUseByLiveSession -- the usage page could rotate the token under a
-// /login in progress, and the account could be deleted under an open shell.
-// Each such session holds a transient-consumer ref instead, keyed by session id.
-// Re-established per spawn (spawnPty opens with killPty -> the cleanup rows,
-// which releases the previous hold) and released on both exit paths through
-// the cleanup rows. Interactive Claude sessions are NOT here: the
-// identity maps already cover them.
-const shellOnlyProfileHolds = new Map<string, () => void>()
 
 /** A Codex session's launch, prepared and held in main (WP2, plan A10): the
  *  lease on its account, the executable setup proved (re-verified at
@@ -5861,14 +5849,6 @@ function spawnPtyResolved(
       })
       localStarted = ptyProcess
 
-      // #48: hold the profile for this shell's life (see shellOnlyProfileHolds).
-      // Only after pty.spawn succeeded, mirroring B3 for the identity capture:
-      // a spawn throw must not leave a ref nothing will ever release.
-      if (resolvedProfileId) {
-        shellOnlyProfileHolds.get(sessionId)?.()
-        shellOnlyProfileHolds.set(sessionId, acquireProfileConsumer(resolvedProfileId, { maxAgeMs: Infinity }))
-      }
-
       // Explicitly cd to ensure the shell is in the right directory
       // (PowerShell profiles can change cwd before the user sees the prompt)
       const isWin = os.platform() === 'win32'
@@ -6332,13 +6312,30 @@ function spawnPtyResolved(
   // terminal here (agent null, appStartedCli false), and `signInProvider`
   // makes it count as the provider it starts in use while it is open
   // (Run.signInProvider).
-  run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : (options?.provider ?? 'claude'), appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
+  const launchAgent = options?.provider ?? 'claude'
+  run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : launchAgent, appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
   const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
     armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))
     openScopes(sessionId, createScope) // the session's and the tab's (opened by the spawn; again if its session ended since)
     // 2.1.3-beta.19 section 2: whose lifecycle object its teardown's first part asks.
     if (localLaunch) noteLaunchProvider(sessionId, localLaunch.id)
+    // S2.7.4: a plain shell runs on the profile it was started under, under
+    // its tab's provider; with none, no account is known.
+    if (options?.shellOnly) setAccount(sessionId, resolvedProfileId ? { provider: launchAgent, id: resolvedProfileId } : null)
+    // #48: a shell-only session pinned to a profile (a plain shell, or the
+    // add-account /login shell) runs in that profile's credential home for its
+    // whole life, but by design never captures an identity (B3), so it was
+    // invisible to isProfileInUseByLiveSession -- the usage page could rotate
+    // the token under a /login in progress, and the account could be deleted
+    // under an open shell. Its run holds a transient-consumer ref instead
+    // (S2.7.4: the run's, session-directory.ts Run.profileHold), taken only
+    // after pty.spawn succeeded, mirroring B3 for the identity capture (a spawn
+    // throw must not leave a ref nothing will ever release), and let go of on
+    // both exit paths by the cleanup row profileHold: the kill's, or the
+    // session's end. Interactive Claude sessions are not held here: the
+    // identity capture covers them.
+    if (options?.shellOnly && resolvedProfileId) holdProfile(run, acquireProfileConsumer(resolvedProfileId, { maxAgeMs: Infinity }))
     // P3.15 rounds 3 and 4 (K1, P4): every session's PTY, of every kind: an
     // error on its input or its output never quits the app.
     guardSessionPty(win, sessionId, run)
@@ -6509,7 +6506,7 @@ setLaunchBindingPorts({
   takenCodexLeases,
   noteGatewayToken, dropGatewayToken, markCodexConversationUncertain, dropConversationDoubt, conversationUncertain: (uuid) => uncertainCodexConversations.has(uuid),
   endSessionNotIndexed, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
-  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, shellOnlyProfileHolds, uncertainCodexConversations, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
+  closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, uncertainCodexConversations, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
 /** 2.1.3-beta.19 section 2: what a provider's local launch group is handed
  *  (SessionProvider.localLaunch): its lifecycle core (the launch bindings'),
@@ -6605,7 +6602,7 @@ export function resizePty(sessionId: string, cols: number, rows: number): void {
  *  started; each call is a no-op when there is nothing to release. Not here on purpose: the SSH targets and the tmux flag
  *  (the kill tail's), which a natural exit (a transient drop) keeps for a later End (adversarial review 2026-08-18). */
 const CLEANUP_ROWS: CleanupCalls = {
-  profileHold: (id) => { const hold = shellOnlyProfileHolds.get(id); if (hold) { shellOnlyProfileHolds.delete(id); hold() } },
+  profileHold: (id) => { takeProfileHold(id)?.() },
   launchProvider: (id) => unbindLaunchProvider(id),
   integrityCount: (id) => getPtyIntegrityMonitor()?.resetSession(id),
   statusTail: (id) => { sshOscBuffers.delete(id) },

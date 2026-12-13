@@ -196,6 +196,9 @@ describe('what the release records of a kept session (describeLaunch)', () => {
     launched(KEPT)
     dir.setTabFact(KEPT, 'codex', 'keptConversation', { uuid: ID }, 512)
     part(KEPT)!.lease = { accountId: 'acct-7', release: () => {} }
+    // S2.7.4: the lease's bind writes the tab's account (session-directory.ts accountOf), which the description reads;
+    // the lease is held by hand here, so the account the bind would write is written with it.
+    dir.setAccount(KEPT, { provider: dir.partOf(KEPT)!.id, id: 'acct-7' })
     expect(lb.describeLaunch(KEPT)).toEqual({ conversation: ID, account: 'acct-7', hookFolder: `${FOLDER}-${KEPT}` })
   })
 

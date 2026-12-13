@@ -97,7 +97,7 @@ import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
 import { getSessionMeta } from '../session-registry'
-import { awaitedEndOf, currentRun, dropTabFact, indexedOf, isCurrentProcess, isLive, launchProviderOf, notIndexedOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setIndexed, setLaunchProvider, setNotIndexed, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
+import { accountOf, awaitedEndOf, currentRun, dropTabFact, indexedOf, isCurrentProcess, isLive, launchProviderOf, notIndexedOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setAccount, setIndexed, setLaunchProvider, setNotIndexed, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -145,9 +145,9 @@ export interface LaunchBindingPorts {
 
 /** What the ledger asks of a store: whether it holds a key. A map, a set and a weak map all answer, and none can be written through this. */
 type Held = Pick<ReadonlySet<unknown>, 'has'>
-/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 10 and no other (a misspelt or a missing one does not compile). */
+/** The per-session stores of pty-manager.ts the ports above do not carry, each by its own name there: these 9 and no other (a misspelt or a missing one does not compile). */
 export interface LedgerStores {
-  sshNonceBySession: Held; sshEntryNonceBySession: Held; sshFlows: Held; shellOnlyProfileHolds: Held
+  sshNonceBySession: Held; sshEntryNonceBySession: Held; sshFlows: Held
   uncertainCodexConversations: Held
   sshTargetBySession: Held; endDispatchedBySession: Held; sshSetupTargetBySession: Held; sshTmuxWrappedBySession: Held; sshOscBuffers: Held
 }
@@ -274,6 +274,8 @@ export function bindCodexLease(sessionId: string, lease: AccountLease): void {
   // every registered provider's that holds leases).
   for (const lifecycle of holdersOf(sessionId, 'holdLease')) lifecycle.holdLease?.(sessionId, lease, lifecycleCore())
   ports().takenCodexLeases.add(lease)
+  // S2.7.4: the tab runs on the lease's account from here (session-directory.ts accountOf).
+  setAccount(sessionId, { provider: lease.providerId, id: lease.accountId })
 }
 
 /**
@@ -721,6 +723,7 @@ export function lifecycleCore(): LifecycleCore {
     partOf, spawnPartOf, partsOf, tabPartsOf, tabFact, setTabFact, dropTabFact, takeTabFact, tabFacts, isCurrentProcess,
     notIndexedOf, dropNotIndexed: (sessionId) => setNotIndexed(sessionId, null),
     currentAgent: (sessionId) => currentRun(sessionId)?.agent ?? null,
+    accountOf,
   }
   return core
 }
@@ -860,7 +863,7 @@ export const SESSION_STORE_NAMES = {
   folderSpellings: 'session-directory run.provider folders', keptConversations: 'session-directory tab keptConversation', contextRollouts: 'session-directory tab contextRollout',
   uncertainConversations: 'uncertainCodexConversations', lastResumeTarget: 'session-directory tab resumeTarget', indexedRuns: 'session-directory indexed',
   notIndexedSessions: 'session-directory notIndexed', claudeTranscripts: 'session-directory run.provider transcript', claudeFolders: 'session-directory run.provider folder',
-  windowClosersOnExit: 'session-directory end.closer', shellOnlyProfileHolds: 'shellOnlyProfileHolds',
+  windowClosersOnExit: 'session-directory end.closer', shellOnlyProfileHolds: 'session-directory run.profileHold',
   livePtySessions: 'session-directory live', sessionMeta: 'session-registry registry',
 } as const
 export type SessionStoreFact = keyof typeof SESSION_STORE_NAMES
@@ -890,6 +893,8 @@ export function sessionStoresForTest(sessionId: string, keys: { runs?: readonly 
   // S2.7, second part: the two logging facts of the tab's record in the session directory.
   facts.indexedRuns = indexedOf(sessionId) !== null
   facts.notIndexedSessions = notIndexedOf(sessionId) !== null
+  // S2.7.4: a plain shell's profile hold is its run's: the tab's current run's, or one of the runs given.
+  facts.shellOnlyProfileHolds = [currentRun(sessionId), ...(keys.runs ?? []).map((proc) => processEndOf(proc)?.run ?? null)].some((run) => (run?.profileHold ?? null) !== null)
   // S2.7: the facts a provider's run part, its tab slot and its own records hold, read by its package's own reader.
   for (const lifecycle of everyLifecycle()) {
     for (const [fact, value] of Object.entries(lifecycle.factsForTest?.(sessionId, lifecycleCore()) ?? {})) {

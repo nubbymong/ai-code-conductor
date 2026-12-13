@@ -387,14 +387,16 @@ export const CODEX_LIFECYCLE: ProviderLifecycle<CodexLaunchBinding> = Object.fre
       codexLease.release()
     }
   },
-  /** Its claim (the conversation it is on), its lease's account, its hook
-   *  folder, and (aicc_planning#419) a launch through the resume list's pick. */
+  /** Its claim (the conversation it is on), the tab's account while its run
+   *  holds its lease (S2.7.4: the lease's account, as the lease's bind wrote
+   *  it on the tab's record), its hook folder, and a launch through the
+   *  resume list's pick. */
   describe: (sessionId, core) => {
     const part = reached(sessionId, core)
     const hookFile = part?.hookFile?.hookFile
     let pick: ResumePick | null = null
     try { pick = part?.telemetry?.pick?.() ?? null } catch { pick = null }
-    return { conversation: keptOf(sessionId, core)?.uuid ?? null, account: part?.lease?.accountId ?? null, hookFolder: hookFile ? path.dirname(hookFile) : null, ...(pick ? { pick } : {}) }
+    return { conversation: keptOf(sessionId, core)?.uuid ?? null, account: part?.lease ? core.accountOf(sessionId)?.id ?? null : null, hookFolder: hookFile ? path.dirname(hookFile) : null, ...(pick ? { pick } : {}) }
   },
   partLease: (part) => (part as OwnRunPart).lease,
   takePartLease: (part) => {

@@ -736,6 +736,9 @@ export interface LifecycleCore {
   isCurrentProcess(sessionId: string, proc: IPty): boolean
   /** S2.7: the agent the tab's current run runs, or null (none, or a terminal). */
   currentAgent(sessionId: string): ProviderId | null
+  /** S2.7.4: which account the tab runs on (sessions/session-directory.ts accountOf): its provider and the account's
+   *  id there (null: the provider's default account), or null when none is known. */
+  accountOf(sessionId: string): { readonly provider: ProviderId; readonly id: string | null } | null
   codexRunWriters(codexRun: IPty): { write: (data: string) => void; writeColourAnswer: (bytes: string) => void }
   bindCodexLease(sessionId: string, lease: AccountLease): void
   bindCodexPane(binding: { sessionId: string; codexRun: IPty; runScreen: SessionRunScreen | undefined; cols: number; rows: number; write: (data: string) => void; writeColourAnswer: (bytes: string) => void }): { filter(data: string): string }
