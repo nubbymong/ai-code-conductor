@@ -12,12 +12,16 @@ import { colourForEmail } from './account-color'
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import type { IdentityColorKey } from '../shared/identity-colors'
 import { getLogSupervisor } from './logging/logging-service'
+import { currentRun, setAccount, type TabAccount } from './sessions/session-directory'
 
 const bySession = new Map<string, string>()
 // sessionId -> the profileId the session spawned under (undefined => default/single-account).
 // Captured at spawn alongside the email, first-write-wins, so tokenomics can stamp a stable
 // account key that survives a friendly-name/email change.
 const profileBySession = new Map<string, string>()
+// S2.7.4: the sessions whose launch on this computer captured their account
+// (held until the capture is let go of, with the maps above).
+const captured = new Set<string>()
 
 export function getDefaultAccountEmail(): string | null {
   try {
@@ -31,6 +35,12 @@ export function getDefaultAccountEmail(): string | null {
     const email = (JSON.parse(raw) as { oauthAccount?: { emailAddress?: unknown } })?.oauthAccount?.emailAddress
     return typeof email === 'string' && email ? email : null
   } catch { return null }
+}
+
+/** S2.7.4: the account a Claude Code launch on this computer runs on, as the
+ *  tab's record keeps it: its profile, or (null) the default account. */
+function launchAccount(profileId: string | undefined): TabAccount {
+  return { provider: 'claude', id: profileId || null }
 }
 
 /** Capture once at spawn. profileId undefined => single-account/default.
@@ -49,6 +59,9 @@ export function captureClaudeAccount(sessionId: string, profileId: string | unde
   // retry tick where the email read failed the first time. The first reading wins
   // within one profile.
   if (profileId && !profileBySession.has(sessionId)) profileBySession.set(sessionId, profileId)
+  captured.add(sessionId)
+  // S2.7.4: the tab runs on this launch's account (session-directory.ts accountOf).
+  setAccount(sessionId, launchAccount(profileId))
   if (bySession.has(sessionId)) return // drift-immune: the first reading wins within one profile
   const email = profileId
     ? readProfileAccountEmail(profileId)
@@ -62,7 +75,9 @@ export function getClaudeAccountMap(): ReadonlyMap<string, string> { return bySe
 /** What captureClaudeAccount took for the session (its account and profile), and nothing else: S2.6 H1, a run's own
  *  release when its process is gone and its tab goes on, so the account mark of a newer run of the tab on another
  *  machine (below) stays. */
-export function forgetClaudeAccountCapture(sessionId: string): void { bySession.delete(sessionId); profileBySession.delete(sessionId) }
+export function forgetClaudeAccountCapture(sessionId: string): void { bySession.delete(sessionId); profileBySession.delete(sessionId); captured.delete(sessionId) }
+/** S2.7.4: whether the session's launch on this computer captured its account (and the capture is held). */
+export function capturedAtLaunch(sessionId: string): boolean { return captured.has(sessionId) }
 /** The session's end: its capture, and the account mark it had on another machine. */
 export function clearClaudeAccount(sessionId: string): void { forgetClaudeAccountCapture(sessionId); remoteProfileBySession.delete(sessionId) }
 
@@ -84,6 +99,17 @@ export function noteRemoteSessionProfile(sessionId: string, profileId: string): 
   if (!sessionId) return
   if (profileId) remoteProfileBySession.set(sessionId, profileId)
   else remoteProfileBySession.delete(sessionId)
+}
+
+/** S2.7.4: a session whose launch here captured no account (an SSH tab, on
+ *  its machine's own sign-in) runs on the account its status line names,
+ *  under its run's provider: that profile's, or (none held here) no account
+ *  known. A session that captured one (a tab on this computer's default
+ *  account reports its email too) keeps its launch's. */
+export function noteStatusLineAccount(sessionId: string, profileId: string | undefined): void {
+  if (!sessionId || captured.has(sessionId)) return
+  const provider = currentRun(sessionId)?.agent
+  if (provider) setAccount(sessionId, profileId ? { provider, id: profileId } : null)
 }
 
 /** The sessions on other machines that report as `profileId`'s account. */
@@ -392,6 +418,8 @@ async function followCredentialRotation(profileId: string): Promise<void> {
 /** Start polling a live session's identity file for mid-session account changes. */
 export function startWatchingAccountIdentity(sessionId: string, profileId: string | undefined): void {
   watched.set(sessionId, profileId)
+  // S2.7.4: the launch's account, as its capture wrote it (the same profile).
+  setAccount(sessionId, launchAccount(profileId))
   if (!pollTimer) {
     pollTimer = setInterval(() => { void recheckAllAsync() }, POLL_MS)
     // Never keep the process alive just for this poll.
@@ -433,6 +461,7 @@ export function classifyIdentityChange(
 export function _resetClaudeAccounts(): void {
   bySession.clear()
   profileBySession.clear()
+  captured.clear()
   remoteProfileBySession.clear()
   watched.clear()
   lastMtimeMs.clear()

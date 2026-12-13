@@ -46,6 +46,7 @@ import { REMOTE_ACCOUNT_NOT_SHOWN, type RemoteAccountNotShown, type RemoteUsageN
 import type { RemoteAccountUsage } from './providers/types'
 import { EXTRA_USAGE_OFF, RemoteTabUsageReader, heldProfileFor, helperFrameBuckets } from './usage/remote-tab-usage'
 import { forgetTabLaunch, noteTabLaunch, setFilesOnAgreement, tabLaunchRecord } from './remote-helper/tab-launch-account'
+import { currentRun, setAccount } from './sessions/session-directory'
 
 /** The boot heal of a legacy global statusLine stanza, kept here for its boot
  *  caller and done by the Claude package through the registry. Throws while
@@ -339,6 +340,14 @@ function inTabOrder(appPtyId: string, call: () => void | Promise<void>): Promise
   return next
 }
 
+/** S2.7.4: the tab runs on the account this start of it found here (or the
+ *  one kept for its launch), under its run's provider; none: no account
+ *  known (session-directory.ts accountOf). */
+function noteHelperTabAccount(appPtyId: string, profileId: string | undefined): void {
+  const provider = currentRun(appPtyId)?.agent
+  if (provider) setAccount(appPtyId, profileId ? { provider, id: profileId } : null)
+}
+
 /** The tab's session on its held account is over (the tab ended, or a new
  *  start of it reads its account again): its usage source is told. */
 function endHelperTabSession(appPtyId: string, st: HelperAccount | undefined): void {
@@ -378,6 +387,7 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
   deliverHelperAccount(appPtyId)
   if (!email || !source) {
     st.resolved = true
+    noteHelperTabAccount(appPtyId, undefined)
     return
   }
   void (async () => {
@@ -394,12 +404,14 @@ export function setHelperAccount(appPtyId: string, read: HelperAccountRead, usag
     if (!id) {
       now.usageNotShown = 'own-sign-in'
       now.resolved = true
+      noteHelperTabAccount(appPtyId, undefined)
       deliverHelperAccount(appPtyId)
       await applyHelperStart(appPtyId)
       return
     }
     now.profileId = id
     now.resolved = true
+    noteHelperTabAccount(appPtyId, id)
     // The tab is a session open on that account (in use on the Accounts
     // page), told before any of its readings and before this start's end,
     // which tells its usage source in turn.
@@ -454,6 +466,7 @@ async function applyHelperStart(appPtyId: string): Promise<void> {
   endHelperTabSession(appPtyId, st)
   const gen = st.gen
   st.profileId = want
+  noteHelperTabAccount(appPtyId, want)
   st.lastWindows = undefined
   if (!want) {
     st.usageNotShown = 'own-sign-in'

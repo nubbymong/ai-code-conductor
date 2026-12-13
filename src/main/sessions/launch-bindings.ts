@@ -97,7 +97,7 @@ import { tryGetProvider } from '../providers'
 import { launchKeptForUpdate, setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts, type KeptUnseen } from './kept-launches'
 import { HelperPty } from '../session-helper/helper-pty'
 import { getSessionMeta } from '../session-registry'
-import { awaitedEndOf, currentRun, dropTabFact, indexedOf, isCurrentProcess, isLive, launchProviderOf, notIndexedOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setIndexed, setLaunchProvider, setNotIndexed, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
+import { awaitedEndOf, currentRun, dropTabFact, indexedOf, isCurrentProcess, isLive, launchProviderOf, notIndexedOf, partOf, partsOf, pendingStart, processEndOf, restartPending, runFolders, setAccount, setIndexed, setLaunchProvider, setNotIndexed, setTabFact, spawnPartOf, tabFact, tabFacts, tabPartsOf, takeKey, takeTabFact, type Run } from './session-directory'
 // B1e: pty-manager.ts's hook transcript route asks it, through this module (its one import of the kept-session seam).
 export { keptForItsTab } from './kept-launches'
 
@@ -274,6 +274,8 @@ export function bindCodexLease(sessionId: string, lease: AccountLease): void {
   // every registered provider's that holds leases).
   for (const lifecycle of holdersOf(sessionId, 'holdLease')) lifecycle.holdLease?.(sessionId, lease, lifecycleCore())
   ports().takenCodexLeases.add(lease)
+  // S2.7.4: the tab runs on the lease's account from here (session-directory.ts accountOf).
+  setAccount(sessionId, { provider: lease.providerId, id: lease.accountId })
 }
 
 /**

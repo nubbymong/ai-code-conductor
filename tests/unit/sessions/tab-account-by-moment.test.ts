@@ -48,6 +48,8 @@ const h = vi.hoisted(() => ({
   sources: [] as FakeSource[],
   /** The e-mail each made-up profile is signed in as. */
   emails: {} as Record<string, string>,
+  /** The profiles listProfiles hands (S2.7.4's status line writer only). */
+  profiles: [] as Array<{ id: string; accountEmail: string }>,
 }))
 const P1 = 'tabacctprofile1'
 const P2 = 'tabacctprofile2'
@@ -137,7 +139,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   getProfileConfigDir: (id: string) => path.join(h.root, 'profiles', id),
   sharedRoot: () => path.join(h.root, 'home', '.claude'),
   readProfileAccountEmail: (id: string) => h.emails[id] ?? null,
-  listProfiles: () => [],
+  listProfiles: () => h.profiles,
   getPrimaryProfileId: () => null,
   assertAccountActive: () => {},
   assertSignInTabAccountActive: () => {},
@@ -212,6 +214,7 @@ beforeEach(() => {
   h.emails = { [P1]: E1, [P2]: E2 }
   h.ptys = []
   h.sources = []
+  h.profiles = []
 })
 afterEach(() => {
   _resetClaudeAccounts()
@@ -471,5 +474,150 @@ describe('session-accounts.json: the window\'s saved tab, whatever main holds', 
     sessionAccounts.noteSavedSessions({ sessions: [{ id: tab, provider: W.DEFAULT, profileId: P2, sessionType: 'ssh', remoteVia: 'helper', remoteDid: '0123456789abcdef0123456789abcdef', label: 'a tab' }] })
     const kept = JSON.parse(fs.readFileSync(file, 'utf8')) as { sessions: Array<{ sessionId: string; accountId: string }> }
     expect(kept.sessions.map((s) => [s.sessionId, s.accountId])).toEqual([[tab, P2]])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// S2.7.4: the field (session-directory.ts accountOf), at the same moments. Added with the writers; the readers above
+// are unchanged by them.
+// ---------------------------------------------------------------------------
+const dir = await import('../../../src/main/sessions/session-directory')
+const { recordLiveUsageForSession, _resetLiveUsageForTest } = await import('../../../src/main/usage/account-usage')
+const { recheckSessionIdentity } = identity
+const { markPtySessionGone } = await import('../../../src/main/session-registry')
+
+describe('the field: written by each launch, kept across a run\'s end, never by the old run\'s late end', () => {
+  it('Claude Code on a named profile: its capture writes it; Switch\'s relaunch is the write; the session\'s end lets the record go', () => {
+    const id = fresh('field-switch')
+    const first = claudeOn(id, P1)
+    expect(dir.accountOf(id), 'a launch').toEqual({ provider: W.DEFAULT, id: P1 })
+    killPty(id, { reason: 'restart' })
+    expect(dir.accountOf(id), 'Switch, after the kill: nothing written').toEqual({ provider: W.DEFAULT, id: P1 })
+    const second = claudeOn(id, P2)
+    expect(dir.accountOf(id), 'Switch, after the new launch').toEqual({ provider: W.DEFAULT, id: P2 })
+    exitOf(first)
+    expect(dir.accountOf(id), 'the old run\'s late end neither writes nor clears it').toEqual({ provider: W.DEFAULT, id: P2 })
+    exitOf(second)
+    expect(dir.accountOf(id), 'the session\'s end: nothing of the tab is left, its record goes').toBeNull()
+    closeTab(id)
+    expect(dir.accountOf(id)).toBeNull()
+  })
+
+  it('the default account is an account (an id of null), never none', () => {
+    const id = fresh('field-default')
+    const run = claudeOn(id)
+    expect(dir.accountOf(id)).toEqual({ provider: W.DEFAULT, id: null })
+    killPty(id)
+    exitOf(run)
+  })
+
+  it('a /login inside the tab does not write it', () => {
+    const id = fresh('field-login')
+    const run = claudeOn(id, P1)
+    fs.writeFileSync(path.join(h.root, 'profiles', P1, '.claude.json'), '{}')
+    h.emails[P1] = 'relogged@example.test'
+    expect(recheckSessionIdentity(id, P1), 'the tab\'s e-mail followed the /login').toBe('relogged@example.test')
+    expect(dir.accountOf(id)).toEqual({ provider: W.DEFAULT, id: P1 })
+    killPty(id)
+    exitOf(run)
+  })
+
+  it('the second provider: its lease, once the tab\'s, writes it; the next launch\'s lease replaces it', () => {
+    const id = fresh('field-second')
+    const first = secondOn(id, 'acct-a')
+    expect(dir.accountOf(id)).toEqual({ provider: W.id, id: 'acct-a' })
+    killPty(id, { reason: 'restart' })
+    expect(dir.accountOf(id), 'the lease let go of with the kill; the field kept').toEqual({ provider: W.id, id: 'acct-a' })
+    const second = secondOn(id, 'acct-b')
+    exitOf(first)
+    expect(dir.accountOf(id)).toEqual({ provider: W.id, id: 'acct-b' })
+    exitOf(second)
+    expect(dir.accountOf(id)).toBeNull()
+  })
+
+  it('a plain shell on a profile writes it under its tab\'s provider; with no profile, no account is known', () => {
+    const id = fresh('field-shell')
+    const run = shellOn(id, P1)
+    expect(dir.accountOf(id)).toEqual({ provider: W.DEFAULT, id: P1 })
+    closeTab(id)
+    exitOf(run)
+    const bare = fresh('field-shell-bare')
+    spawnPty(win, bare, { cwd, shellOnly: true, plainTerminal: true } as never)
+    expect(dir.accountOf(bare)).toBeNull()
+    closeTab(bare)
+    exitOf(lastPty())
+  })
+
+  it('a tab restarted as another kind: the newest launch\'s account, while the Claude Code readers keep the ending run\'s', () => {
+    const id = fresh('field-kind')
+    const first = claudeOn(id, P1)
+    killPty(id, { reason: 'restart' })
+    const shell = shellOn(id, P2)
+    expect(dir.accountOf(id)).toEqual({ provider: W.DEFAULT, id: P2 })
+    expect(getClaudeProfileId(id), 'the ending run\'s capture (the table\'s row)').toBe(P1)
+    exitOf(first)
+    expect(dir.accountOf(id), 'the old run\'s end leaves it').toEqual({ provider: W.DEFAULT, id: P2 })
+    closeTab(id)
+    exitOf(shell)
+  })
+})
+
+describe('the field: a tab through the session helper, and a legacy SSH tab', () => {
+  const M1 = '0123456789abcdef0123456789abcdef'
+  const source = { profiles: async () => [{ id: P1, accountEmail: E1 }, { id: P2, accountEmail: E2 }], usage: async () => null, tabSession: async () => {} }
+  const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); for (let i = 0; i < 20; i++) await Promise.resolve() }
+  /** A tab with a run of the default provider in the directory, as its launch leaves it. */
+  const tabRun = (id: string): void => { markPtySessionAlive(id); dir.adoptRun(id, { ptyProcess: { pid: 1 } as never, window: win as never, agent: W.DEFAULT, appStartedCli: false }) }
+  /** Its run gone and its session ended: nothing of the tab is left. */
+  const done = (id: string): void => { dir.dropRun(id, 'ended'); markPtySessionGone(id) }
+  beforeEach(() => { tabLaunch.initTabLaunchAccounts({ file: () => path.join(h.root, 'tab-launch-accounts.json') }) })
+  afterEach(() => { _resetLiveUsageForTest() })
+
+  it('a helper start writes the account it found; an attach the one kept for its launch; one this computer does not hold, none', async () => {
+    const tab = fresh('field-helper')
+    tabRun(tab)
+    setHelperAccount(tab, { account: E1 }, source as never)
+    noteHelperStart(tab, 'launch', M1)
+    await settle()
+    expect(dir.accountOf(tab), 'a launch').toEqual({ provider: W.DEFAULT, id: P1 })
+    endHelperAccount(tab, true)
+    await settle()
+    expect(dir.accountOf(tab), 'its run ending: nothing written').toEqual({ provider: W.DEFAULT, id: P1 })
+    _resetHelperUsageForTest()
+    setHelperAccount(tab, { account: E2 }, source as never)
+    noteHelperStart(tab, 'attach', M1)
+    await settle()
+    expect(dir.accountOf(tab), 'the attach takes the account kept for its launch').toEqual({ provider: W.DEFAULT, id: P1 })
+    setHelperAccount(tab, { account: 'three@example.test' }, source as never)
+    noteHelperStart(tab, 'launch', M1)
+    await settle()
+    expect(dir.accountOf(tab), 'an account this computer does not hold: none known, never the default').toBeNull()
+    endHelperAccount(tab, false)
+    await settle()
+    done(tab)
+  })
+
+  it('a legacy SSH tab: the profile its status line matched; an e-mail this computer does not hold, none', () => {
+    h.profiles = [{ id: P1, accountEmail: E1 }, { id: P2, accountEmail: E2 }]
+    const tab = fresh('field-ssh')
+    tabRun(tab)
+    const bars = [{ key: 'five_hour', label: '5h', group: 'session', percent: 10, resetsAt: '2099-01-01T00:00:00Z' }]
+    recordLiveUsageForSession(tab, bars, false, undefined, 1000, E2)
+    expect(dir.accountOf(tab)).toEqual({ provider: W.DEFAULT, id: P2 })
+    recordLiveUsageForSession(tab, bars, false, undefined, 2000, 'three@example.test')
+    expect(dir.accountOf(tab)).toBeNull()
+    done(tab)
+  })
+
+  it('a tab on this computer\'s default account whose status line names a held profile\'s e-mail keeps its launch\'s account', () => {
+    h.profiles = [{ id: P1, accountEmail: E1 }]
+    const id = fresh('field-default-report')
+    const run = claudeOn(id)
+    const bars = [{ key: 'five_hour', label: '5h', group: 'session', percent: 10, resetsAt: '2099-01-01T00:00:00Z' }]
+    recordLiveUsageForSession(id, bars, false, undefined, 1000, E1)
+    expect(dir.accountOf(id), 'the capture\'s default account').toEqual({ provider: W.DEFAULT, id: null })
+    expect(remoteSessionsOnProfile(P1), 'the report: a different fact').toEqual([id])
+    killPty(id)
+    exitOf(run)
   })
 })
