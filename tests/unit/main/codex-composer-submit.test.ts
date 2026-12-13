@@ -30,10 +30,12 @@
 // paste, and (plan D24) the rest, shown whole, is sent without it and the
 // answer counts it (`leftOut`; red on 2da16e413, which left it unsent); and
 // 0.157.1's trust prompt ("Trust this folder?") reads as a prompt on screen.
-// CODEX177 (2.1.3-beta.37), the last block: Codex 0.177.1's composer between
-// two rules (`borders`), as the F6 check's CI run drew it on Linux and macOS,
-// and (`narrowEmoji`) the cell after an emoji as xterm.js's default widths
-// leave it there.
+// CODEX177 (2.1.3-beta.37), the second last block: Codex 0.177.1's composer
+// between two rules (`borders`), as the F6 check's CI run drew it on Linux and
+// macOS, and (`narrowEmoji`) the cell after an emoji as xterm.js's default
+// widths leave it there. The last block (CODEX177 round 3): Codex 0.174.0 and
+// later's paste burst (`pasteBurst`), where an Enter that comes too soon after
+// a text's last key is a line break, and the door's answer after its Enter.
 import { describe, it, expect } from 'vitest'
 import {
   submitToCodexComposer, submitIngestionWindowMs, submitTextRefusal, estimateComposerRows, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY,
@@ -102,6 +104,28 @@ interface SimOptions {
    *  Codex never writes, keeps a rule cell of an earlier frame (the fix run's
    *  case d), marked as such (`staleCells`). */
   narrowEmoji?: boolean
+  /** CODEX177 round 3: Codex 0.174.0 and later's paste burst
+   *  (codex-rs/tui/src/bottom_pane/paste_burst.rs at rust-v0.177.1). A write
+   *  that reaches Codex as keys, not as one paste event, is drawn only once
+   *  no key came for `idleMs` (PASTE_BURST_ACTIVE_IDLE_TIMEOUT: 60 ms on
+   *  Windows, 8 elsewhere; flush_if_due compares with `>`, so the draw is
+   *  1 ms past it). An Enter no later than 120 ms after its last key
+   *  (PASTE_ENTER_SUPPRESS_WINDOW; in_burst_window is `now <= until`) is a
+   *  line break in the burst, which starts the window again
+   *  (append_recent_paste_separator); since openai/codex PR 63785 (0.174.0)
+   *  that window outlives the draw. A take-back key ends the burst, its keys
+   *  drawn first (flush_before_modified_input). `keys`: which writes come as
+   *  keys: 'plain' (a write with no paste marks, on every system) or 'all'
+   *  (a bracketed paste too: Windows' console key records, where the
+   *  terminal reports no Win32 input mode and framed paste is not set up).
+   *  `lastKeyMs`: how long after the write Codex takes in its last key (a
+   *  long text read in several chunks); 0 by default. */
+  pasteBurst?: { idleMs: number; keys: 'plain' | 'all'; lastKeyMs?: number }
+  /** CODEX177 round 3: every Enter is a line break, however late (the F6
+   *  run's Windows case d: the whole text still in the composer after it). */
+  enterBreaksLine?: boolean
+  /** CODEX177 round 3: a prompt comes up as Enter is pressed, and stays. */
+  promptOnEnter?: Prompt
 }
 
 /** A simulated Codex composer, with the rule's deps over it. */
@@ -127,6 +151,13 @@ function sim(opts: SimOptions = {}) {
   const promptNow = (): Prompt => (opts.prompt && t >= opts.prompt.from && t < opts.prompt.to ? opts.prompt.kind : null)
   let firstWriteAt: number | null = null
   let ctrlUSeen = false
+  // CODEX177 round 3 (pasteBurst): the end of the Enter window, while one is open.
+  let burstUntil: number | null = null
+  const burstKey = (at: number, text: string): void => {
+    const idle = opts.pasteBurst?.idleMs ?? 0
+    pending = pending && burstUntil !== null && at <= burstUntil ? { text: pending.text + text, drawAt: at + idle + 1 } : { text, drawAt: at + idle + 1 }
+    burstUntil = at + 120
+  }
   const busy = (): boolean => (opts.busyUntil ?? 0) > t || (!!opts.busyFromWrite && firstWriteAt !== null && t >= firstWriteAt && !(opts.busyEndsAtCtrlU && ctrlUSeen))
 
   const composerRows = (): ScreenLine[] => {
@@ -183,10 +214,21 @@ function sim(opts: SimOptions = {}) {
       writes.push({ at: t, data })
       settle()
       if (data === ENTER) {
+        if (opts.promptOnEnter) opts.prompt = { kind: opts.promptOnEnter, from: t, to: Number.POSITIVE_INFINITY }
+        if (opts.enterBreaksLine || (opts.pasteBurst && burstUntil !== null && t <= burstUntil)) {
+          // A line break in the burst, drawn with its next flush.
+          burstKey(t, '\n')
+          return
+        }
         if (pending || composer === '') return // swallowed: nothing drawn yet
         submitted.push(composer)
         composer = ''
         return
+      }
+      if ((opts.pasteBurst || opts.enterBreaksLine) && (data === TAKE_BACK_KEY || data === TAKE_BACK_JOIN_KEY)) {
+        // A key that is no character ends the burst: its keys are drawn first.
+        if (pending) { composer += pending.text; pending = null }
+        burstUntil = null
       }
       if (data === TAKE_BACK_KEY) {
         // F6: the line the cursor (at the end) is on, to its start; a folded
@@ -209,7 +251,12 @@ function sim(opts: SimOptions = {}) {
           : data.slice(PASTE_START.length, -PASTE_END.length)
         if (opts.pasteDropsAstral) text = [...text].filter((ch) => (ch.codePointAt(0) ?? 0) <= 0xffff).join('')
       }
-      pending = { text, drawAt: t + (opts.drawMs ?? ((n) => 250 + n * 0.3))([...text].length) }
+      if (opts.pasteBurst && (opts.pasteBurst.keys === 'all' || !data.startsWith(PASTE_START))) burstKey(t + (opts.pasteBurst.lastKeyMs ?? 0), text)
+      else {
+        // An explicit paste ends any burst (clear_after_explicit_paste).
+        burstUntil = null
+        pending = { text, drawAt: t + (opts.drawMs ?? ((n) => 250 + n * 0.3))([...text].length) }
+      }
       if (opts.promptOnWrite) opts.prompt = { kind: opts.promptOnWrite, from: t, to: t + (opts.promptOnWriteMs ?? Number.POSITIVE_INFINITY) }
     },
     live: () => alive && !quit,
@@ -1012,5 +1059,86 @@ describe('CODEX177: Codex 0.177.1\'s composer between two rules', () => {
     expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
     expect(s.writes.map((w) => w.data)).toEqual([paste(text), ENTER])
     expect(s.submitted).toEqual([text])
+  })
+})
+
+// CODEX177 round 3: the F6 check's Windows reds on Codex 0.177.1 (runs
+// 49065254875, 49068583569, 49073078273): the door said delivered, no turn
+// came, and in case d the whole text was still in the composer after its
+// Enter. The cause, from Codex's source (rust-v0.177.1): a text that reaches
+// Codex as keys is a paste burst, drawn once no key came for 60 ms on
+// Windows (8 elsewhere), and an Enter no later than 120 ms after its last key
+// is a line break (paste_burst.rs: PASTE_ENTER_SUPPRESS_WINDOW,
+// newline_should_insert_instead_of_submit; since openai/codex PR 63785, in
+// 0.174.0, that window outlives the draw). On Windows Codex reads the
+// console's key records, so even a bracketed paste comes as keys, unless the
+// terminal reports the Win32 input mode (crossterm fork's framed-paste probe:
+// xterm.js 6.0.0 answers mode 9001 with 0, not recognised). A plain write is
+// keys on every system. The door sent its Enter at the first read that
+// showed the text, 100 ms after the write: inside that window. The simulated
+// composer models the rule (`pasteBurst`). Red first: each case but the
+// last failed on the door before the fix (marked it.fails in this commit).
+describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered only once the composer is empty', () => {
+  const LF = String.fromCharCode(10)
+  const paste = (body: string): string => `${PASTE_START}${body}${PASTE_END}`
+  const LONG_TWO = `p11 probe ann-door-long-1 ${'the first line of a longer announcement '.repeat(4).trim()}${LF}${'and its second line, kept as its own line '.repeat(3).trim()}`
+  const enterAt = (writes: Array<{ at: number; data: string }>): number => writes.find((w) => w.data === ENTER)!.at
+
+  it.fails('Windows: a bracketed paste taken in as keys is drawn, then its Enter goes past the window and submits it (F6\'s >256-character case)', async () => {
+    const s = sim({ pasteBurst: { idleMs: 60, keys: 'all' } })
+    const r = await submitToCodexComposer(LONG_TWO, s.deps, { readyWaitMs: 10_000, paste: true })
+    expect(s.submitted).toEqual([LONG_TWO])
+    expect(r).toEqual({ delivered: true })
+    expect(enterAt(s.writes) - s.writes[0].at).toBeGreaterThan(120)
+    expect(s.composer).toBe('')
+  })
+
+  it.fails('Linux and macOS: a plain write is keys too, so the same window holds its Enter back (a canvas note)', async () => {
+    const s = sim({ pasteBurst: { idleMs: 8, keys: 'plain' } })
+    const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })
+    expect(s.submitted).toEqual([MARKER])
+    expect(r).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
+  })
+
+  it.fails('the window runs from the LAST key: a text whose last key Codex takes in late, drawn just before a read, still gets its Enter past it', async () => {
+    // Last key 91 ms after the write, drawn 9 ms later, at the door's first
+    // read (100 ms): the window ends at 211 ms, so an Enter sent less than
+    // 112 ms after that read is a line break.
+    const s = sim({ pasteBurst: { idleMs: 8, keys: 'plain', lastKeyMs: 91 } })
+    const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })
+    expect(s.submitted).toEqual([MARKER])
+    expect(r).toEqual({ delivered: true })
+    expect(enterAt(s.writes) - s.writes[0].at).toBeGreaterThan(91 + 120)
+  })
+
+  it.fails('a composer that still holds the text after Enter (F6 case d on Windows) is not delivered, and the text is taken back', async () => {
+    const text = `p11 probe ann-door-emoji-1 party done${LF}second line`
+    const s = sim({ enterBreaksLine: true })
+    const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.submitted).toEqual([])
+    expect(s.composer).toBe('')
+    expect(s.writes[0].data).toBe(paste(text))
+    expect(s.writes[1].data).toBe(ENTER)
+    expect(s.writes.slice(2).every((w) => w.data === TAKE_BACK_KEY || w.data === TAKE_BACK_JOIN_KEY)).toBe(true)
+    noCtrlC(s.writes)
+  })
+
+  it.fails('a placeholder still in the composer after Enter (F6\'s >1,000 code point case) is not delivered either, and taken back', async () => {
+    const text = `p11 probe ann-door-folded-1 ${'a long first line '.repeat(10).trim()}${LF}${'x'.repeat(1_100)}`
+    const s = sim({ enterBreaksLine: true })
+    const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.submitted).toEqual([])
+    expect(s.composer).toBe('')
+  })
+
+  it('a prompt that comes up as Enter is pressed hides the composer: delivered, as the door said before (nothing more is typed)', async () => {
+    const s = sim({ promptOnEnter: 'approval' })
+    const r = await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })
+    expect(r).toEqual({ delivered: true })
+    expect(s.submitted).toEqual([MARKER])
+    expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
   })
 })
