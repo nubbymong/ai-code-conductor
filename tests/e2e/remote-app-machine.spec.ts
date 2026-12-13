@@ -625,8 +625,6 @@ function seed(dir: string): void {
   const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
   fs.writeFileSync(settingsFile, JSON.stringify({
     ...settings,
-    // The Settings switch "Remote sessions through the session helper (preview)".
-    remoteSessionsThroughHelper: true,
     // The DOM renderer, so the terminal's rows can be read.
     terminal: { ...((settings.terminal as Record<string, unknown> | undefined) ?? {}), gpuRendering: false },
     gpuDefaultOnMigrated: true,
