@@ -53,7 +53,11 @@ describe('the 2.1.3-beta.37 changelog entry', () => {
   it('has highlights that name each user-facing lane', () => {
     const h = entry!.highlights ?? ''
     expect(h).toContain('now says No reading since reset, with the age of its last reading, instead of 0%. Refresh reads that one account now.')
-    expect(h).toContain('A sign-in link the app opens goes to a private window of your default browser')
+    // "Most": a Claude account's own link from another machine opens in its
+    // window in the app, and a browser sign-in the CLI opens itself on Windows
+    // and macOS opens the normal browser.
+    expect(h).toContain('Most sign-in links the app opens go to a private window of your default browser')
+    expect(h).not.toContain('A sign-in link the app opens goes to a private window')
     expect(h).toContain('A saved config starts on the account it last ran on.')
     expect(h).toContain('an icon in the notification area says what became of your sessions when the app stops answering or closes')
     expect(h).toContain('A sidebar group moves by dragging its header, the command bar has a Compact view, a font change reaches the terminals already open')
@@ -164,8 +168,23 @@ describe('a sign-in link in a private window', () => {
     expect(body).toContain('**Normal window**')
   })
 
-  it('is in the README\'s Account isolation row', () => {
-    expect(source('README.md')).toContain('A sign-in link the app opens goes to a private window of your default browser, so it does not start from the browser\'s own sign-in')
+  it('says, in the tip, the two sign-ins that open elsewhere', () => {
+    // src/main/account-web/sign-in-link.ts: a Claude account's own address
+    // from a sign-in tab on another machine takes that account's window in
+    // the app, unless SSO or an account this computer does not hold; and the
+    // Feature Guide's known issue for the browser sign-in the CLI opens itself.
+    const body = tip('tip.sign-in-private-window')!.variants.primary.body
+    expect(body).toContain('In a sign-in tab on another machine, a Claude account\'s own sign-in link opens in that account\'s own window in the app, when this computer holds the account and it does not sign in with SSO.')
+    expect(body).toContain('browser sign-in on this computer opens your normal browser on Windows and macOS, because')
+    expect(body).toContain('the device sign-in\'s address, clicked in **Accounts**, opens in a private window.')
+  })
+
+  it('is in the README\'s Account isolation row, with the account window exception', () => {
+    expect(source('README.md')).toContain('A sign-in link the app opens goes to a private window of your default browser, so it does not start from the browser\'s own sign-in (a Claude account\'s own sign-in link in a sign-in tab on another machine opens in that account\'s own window in the app instead, when this computer holds the account and it does not sign in with SSO)')
+  })
+
+  it('is qualified on the update screen', () => {
+    expect(source('src/renderer/onboarding/WhatsNewV2Step.tsx')).toContain('title: \'Sign-in in a private window.\', desc: \'Most sign-in links the app opens go to a private window of your default browser.\'')
   })
 })
 

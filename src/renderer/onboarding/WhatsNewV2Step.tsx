@@ -262,7 +262,7 @@ const SECTIONS_213: WhatsNewSection[] = [
       // 2.1.3-beta.37: No reading since reset with Refresh, and a sign-in
       // link in a private window.
       { since: '2.1.3-beta.37', upgradeOnly: true, title: 'No reading since reset.', desc: 'An account past its reset with no newer reading says so, with the reading\'s age, never 0%; Refresh reads it.' },
-      { since: '2.1.3-beta.37', upgradeOnly: true, title: 'Sign-in in a private window.', desc: 'A sign-in link the app opens goes to a private window of your default browser.' },
+      { since: '2.1.3-beta.37', upgradeOnly: true, title: 'Sign-in in a private window.', desc: 'Most sign-in links the app opens go to a private window of your default browser.' },
     ],
   },
   {
