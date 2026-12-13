@@ -211,19 +211,21 @@ describe('logind as the last Check read it', () => {
   for (const [logind, want] of cases) {
     it(`${JSON.stringify(logind)} reads ${want}`, () => { expect(logoutCleanUp({ user: 'dev', logind })).toBe(want) })
   }
-  it('the card says why SSH Persistent tabs are not kept, or keep the usual path, and nothing where they are kept until ended', () => {
+  it('the card says why SSH Persistent tabs are not kept, or start nothing until a Check, and nothing where they are kept until ended', () => {
     expect(persistentNote({ user: 'dev', logind: { kill: 'no', exclude: '', linger: 'no' } })).toBeUndefined()
     // planning #489: through the helper, not kept (no re-attach).
     expect(persistentNote({ user: 'dev', logind: { kill: 'yes', exclude: 'root', linger: 'no' } })).toBe('SSH Persistent tabs are not kept here (no re-attach): a session ends with its tab, a quit or a lost connection, and its next start carries on its conversation. Its logind ends your processes when you log out (KillUserProcesses yes, Linger no).')
-    expect(persistentNote({ user: 'dev', logind: undefined })).toBe('SSH Persistent tabs keep the usual SSH path here: its last check did not read whether logind ends your processes when you log out. Press Check.')
+    expect(persistentNote({ user: 'dev', logind: undefined })).toBe('SSH Persistent tabs start nothing here: its last check did not read whether logind ends your processes when you log out. Press Check.')
   })
-  // planning #489's review (MAJOR): such a machine keeps SSH Persistent tabs
-  // on the usual path again (a Codex one, with none, is not kept), and the
-  // Check reads the logind manager's settings, not the ssh login's session,
-  // so an sshd's UsePAM is no cause of a check with no answer.
+  // planning #489's review (MAJOR): such a machine kept SSH Persistent tabs
+  // on the usual path (a Codex one, with none, was not kept); from
+  // 2.1.3-beta.38 (the remote cutover, its fix round) every one goes through
+  // the helper not kept, as the card says. The Check reads the logind
+  // manager's settings, not the ssh login's session, so an sshd's UsePAM is
+  // no cause of a check with no answer.
   it('a Check that read nothing from logind is never told to press Check again, and names no ssh login setting as the cause', () => {
     const note = persistentNote({ user: 'dev', logind: { kill: '', exclude: '', linger: '' } })
-    expect(note).toBe('SSH Persistent tabs keep the usual SSH path here, and a Codex one is not kept (no re-attach): its last check got no answer from logind (no loginctl there, or no logind).')
+    expect(note).toBe('SSH Persistent tabs are not kept here (no re-attach): they go through the session helper, and a session ends with its tab, a quit or a lost connection. Its last check got no answer from logind (no loginctl there, or no logind).')
     expect(note).not.toContain('Press Check')
     expect(note).not.toMatch(/UsePAM|logind session/)
   })

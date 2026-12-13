@@ -188,7 +188,7 @@ describe('a machine\'s kept sessions', () => {
   // 2.1.3-beta.38 (the remote cutover): the row reads Not kept (the route
   // state's words), where it read Usual path.
   it('SSH Persistent on a machine whose logind gave no answer: SSH Persistent, Not kept, the note its hover', async () => {
-    const note = 'SSH Persistent tabs keep the usual SSH path here: its logind ends your processes when you log out (KillUserProcesses yes, Linger no).'
+    const note = 'SSH Persistent tabs are not kept here (no re-attach): they go through the session helper, and a session ends with its tab, a quit or a lost connection. Its last check got no answer from logind (no loginctl there, or no logind).'
     const pi = { ...PI, persistentCode: 'persistent-usual-path' as const, persistentNote: note, persistentTone: 'warn' as const }
     setUp({ machines: [pi] })
     await mount(page())
