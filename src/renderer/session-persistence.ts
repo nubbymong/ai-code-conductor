@@ -524,6 +524,20 @@ async function liveTabsAtStart(offer: SessionState): Promise<Set<string>> {
   }
 }
 
+/**
+ * The resume prompt's Don't open: the set it offered is dropped. 2.1.3-beta.38
+ * (a fix of its own): a tab open now (one restored live at once, or one
+ * launched while the prompt was up) is saved, not cleared with the rest, so a
+ * crash from here still brings it back; with none open, as before
+ * (persistDetachedOnlyOrClear). The caller clears the offer first
+ * (setUnansweredRestore(null)), so the save keeps none of it.
+ */
+export async function persistAfterDontOpen(): Promise<'saved' | 'cleared'> {
+  if (!useSessionStore.getState().sessions.some((s) => !s.transient)) return persistDetachedOnlyOrClear()
+  await window.electronAPI?.session?.save(buildSessionState())
+  return 'saved'
+}
+
 /** aicc_planning#515 (fix round 4): an after-update restore that did not
  *  land. Main heard at the startup load that these tabs come back
  *  (tellMainTabsComingBack), which took the time limit off the sessions the

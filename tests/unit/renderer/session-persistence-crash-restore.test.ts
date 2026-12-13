@@ -6,7 +6,8 @@
 // the resume prompt's turn with nothing asked, each on its own account, and
 // main is told now that they come back (pty:tabsComingBack), before any page
 // of the boot chain; the prompt offers the rest alone. Nothing kept: the
-// prompt as before (guard).
+// prompt as before (guard). Don't open saves the tabs open now instead of
+// clearing them with the rest (a fix of its own).
 //
 // Mutant: restore a live tab through the prompt (restorePlanAtStart naming
 // no tab live, or splitRestoreOffer leaving it in the rest): the first case
@@ -34,7 +35,7 @@ const comingBack: string[][] = []
   pty: { tabsComingBack: (ids: string[]) => { comingBack.push([...ids]) }, tabsRestored: () => {} },
 }
 
-const { restorePlanAtStart, splitRestoreOffer, markSavedForUpdate, setUnansweredRestore } = await import('../../../src/renderer/session-persistence')
+const { restorePlanAtStart, splitRestoreOffer, persistAfterDontOpen, markSavedForUpdate, setUnansweredRestore } = await import('../../../src/renderer/session-persistence')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
 
@@ -118,5 +119,22 @@ describe('the window after a crash (2.1.3-beta.38)', () => {
     expect(plan.offer.sessions.map((s) => s.id)).toEqual([A, B])
     expect(comingBack).toEqual([[A, B]])
     expect(asked).toEqual([])
+  })
+})
+
+describe('Don\'t open saves the tabs open now (2.1.3-beta.38, a fix of its own)', () => {
+  it('with tabs open (restored live, or launched while the prompt was up) it saves them, and none of the declined offer', async () => {
+    useSessionStore.setState({ sessions: [{ id: A, label: 'Live', workingDirectory: 'C:/work', color: '#89B4FA', sessionType: 'local', provider: 'claude', status: 'idle', createdAt: 1 } as never], activeSessionId: A })
+    setUnansweredRestore(null)
+    expect(await persistAfterDontOpen()).toBe('saved')
+    expect(clear).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls[0][0].sessions.map((s) => s.id)).toEqual([A])
+  })
+
+  it('with none open: cleared as before', async () => {
+    expect(await persistAfterDontOpen()).toBe('cleared')
+    expect(clear).toHaveBeenCalledTimes(1)
+    expect(save).not.toHaveBeenCalled()
   })
 })

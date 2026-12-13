@@ -352,8 +352,11 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       cancelSessionAutosave: () => { order.push('cancelAutosave') },
       hydrateDetachedFromSavedState: (s: unknown) => { order.push(`hydrate:${s === saved}`); return 1 },
       pingAllDetachedHosts: () => { order.push('ping') },
-      persistDetachedOnlyOrClear: async () => { order.push('persist'); return 'saved' },
-      // 2.1.3-beta.38: the tally counts the live tabs restored before the prompt.
+      // 2.1.3-beta.38: the tabs open now are saved, not cleared with the
+      // rest (session-persistence.ts persistAfterDontOpen; its cases are in
+      // session-persistence-crash-restore.test.ts), and the tally counts the
+      // live tabs restored before the prompt.
+      persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
       liveBackRef: { current: [] },
     })
     handler()
@@ -366,7 +369,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       useCommandBarStore: { getState: () => ({ reconcile: () => {} }) },
       useSessionStore: { getState: () => ({ sessions: [] }) },
       cancelSessionAutosave: () => {}, hydrateDetachedFromSavedState: () => 0, pingAllDetachedHosts: () => {},
-      persistDetachedOnlyOrClear: async () => { order.push('persist'); return 'saved' },
+      persistAfterDontOpen: async () => { order.push('persist'); return 'saved' },
       liveBackRef: { current: [{ id: 'live-1' }, { id: 'live-2' }] },
     })
     afterLive()

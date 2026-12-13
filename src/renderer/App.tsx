@@ -120,7 +120,7 @@ import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
-import { buildSessionState, buildSessionStateWithResumeTargets, persistDetachedOnlyOrClear, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk } from './session-persistence'
+import { buildSessionState, buildSessionStateWithResumeTargets, persistSessionState, hydrateDetachedFromSavedState, loadSavedStateAtStartup, closeWithNoSessions, discardAndClose, restoreSavedSessions, refreshRestoreOffer, setUnansweredRestore, markSavedForUpdate, restorePlanAtStart, splitRestoreOffer, dropUpdateMarkOnDisk, persistAfterDontOpen } from './session-persistence'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
@@ -1672,7 +1672,8 @@ export default function App() {
               // live tabs restored before it (2.1.3-beta.38) and the
               // left-running remotes just kept.
               setRestoreTally({ sessions: liveBackRef.current, detached: useDetachedRemotesStore.getState().entries })
-              void persistDetachedOnlyOrClear()
+              // 2.1.3-beta.38: a tab open now is saved, not cleared with the rest.
+              void persistAfterDontOpen()
             }}
             onRefresh={async () => {
               // The list is a boot-time snapshot; re-read the saved set so a
