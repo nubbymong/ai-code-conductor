@@ -77,8 +77,6 @@ export function getClaudeAccountMap(): ReadonlyMap<string, string> { return bySe
  *  release when its process is gone and its tab goes on, so the account mark of a newer run of the tab on another
  *  machine (below) stays. */
 export function forgetClaudeAccountCapture(sessionId: string): void { bySession.delete(sessionId); captured.delete(sessionId) }
-/** S2.7.4: whether the session's launch on this computer captured its account (and the capture is held). */
-export function capturedAtLaunch(sessionId: string): boolean { return captured.has(sessionId) }
 /** The session's end: its capture, and the account mark it had on another machine. */
 export function clearClaudeAccount(sessionId: string): void { forgetClaudeAccountCapture(sessionId); remoteProfileBySession.delete(sessionId) }
 
