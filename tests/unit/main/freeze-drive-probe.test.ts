@@ -301,7 +301,13 @@ describe('R7: a drive is judged by its own time, not by its worker\'s boot or by
     Atomics.add(i32, ops.HANG_LABEL.beat, 1)
     co.look()
     expect(written.filter((l) => l.kind === 'drive')).toEqual([])
-    looks(co, W.DEADLINE_MS)
+    // The late look counted LOOK_MS, not its 1.5 s and not none: one look
+    // short of the deadline after it, the drive is not marked yet...
+    looks(co, W.DEADLINE_MS - 2 * W.LOOK_MS)
+    expect(written.filter((l) => l.kind === 'drive')).toEqual([])
+    // ...and the next look reaches DEADLINE_MS. A late look that set every
+    // deadline going again would be a look short here.
+    looks(co, W.LOOK_MS)
     expect(written.filter((l) => l.kind === 'drive').map((l) => [l.drive, l.ok])).toEqual([['F:', false]])
     co.stop()
   })
