@@ -69,6 +69,10 @@ let logs: string[]
 let facts: Record<string, KeptLaunchFacts>
 let writes: Array<{ file: string; text: string; mode: number }>
 let serving: boolean
+/** A write waits for this before it begins, when set (the quit case). */
+let writeGate: Promise<void> | null
+/** The writes over (put in place, or dropped). */
+let writesDone: number
 const managers: SessionHelperManager[] = []
 const starts: Promise<unknown>[] = []
 
@@ -87,9 +91,12 @@ function makeManager(o: { takeOver?: 'both' | 'claude' | false; root?: string } 
     hooks: { claude: hooks },
     tools: { claude: claudeTools(), [OTHER]: otherTools() },
     ...(o.takeOver === false ? {} : { takeOver: o.takeOver === 'claude' ? { claude: true as const } : { claude: true as const, [OTHER]: true as const } }),
-    writeRecord: (file, text, opts) => {
+    writeRecord: async (file, text, opts) => {
       writes.push({ file, text, mode: opts.mode })
-      return atomicWriteFileDurable(file, text, opts)
+      try {
+        if (writeGate) await writeGate
+        return await atomicWriteFileDurable(file, text, opts)
+      } finally { writesDone++ }
     },
   })
   managers.push(m)
@@ -123,6 +130,8 @@ beforeEach(() => {
   logs = []
   writes = []
   serving = true
+  writeGate = null
+  writesDone = 0
   facts = {
     [CLAUDE_TAB]: { conversation: CONV, account: ACCOUNT_A, hookFolder: null },
     [OTHER_TAB]: { conversation: OTHER_CONV, account: 'acct-7', hookFolder: null },
@@ -319,6 +328,21 @@ describe('the record of a held agent session, from its launch (2.1.3-beta.38)', 
     managers.splice(managers.indexOf(m), 1)
     await done
     expect(keptOnDisk()).toEqual([])
+  })
+
+  it('a quit waits for a record write in flight, so none is left half done once the quit settles', async () => {
+    const m = await startedWith(makeManager())
+    let open!: () => void
+    writeGate = new Promise<void>((r) => { open = r })
+    spawnAgentPty({ sessionId: CLAUDE_TAB, kind: 'claude' }, SHELL, [], agentOpts())
+    await until(() => writesOf(claudeSid).length === 1, 'its launch write to begin')
+    const done = m.shutdown()
+    managers.splice(managers.indexOf(m), 1)
+    setTimeout(open, 200)
+    await done
+    expect(writesDone, 'the write over before the quit settles').toBe(1)
+    // Nothing in the folder: no record, and no staging file of the write the quit overtook.
+    expect(existsSync(keptDir()) ? readdirSync(keptDir()) : []).toEqual([])
   })
 
   it('the agent sessions switched off removes it; on again writes it again', async () => {

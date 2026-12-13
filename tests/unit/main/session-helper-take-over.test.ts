@@ -249,6 +249,11 @@ async function updated(): Promise<{ hc: FakeHolder; ho: FakeHolder; stream: numb
   const stream = hc.openToolStream({ away: true })!
   ho.openToolStream({ away: true })
   await until(() => served.length === 1 && servedOther.length === 1, 'run 1 to serve both tool streams')
+  // 2.1.3-beta.38: the record the Claude Code session's launch wrote is in
+  // place before the update, as it is long before a real one: a write still
+  // in flight at the release is dropped, and its staging file would sit
+  // beside the update's record until that write removed it.
+  await until(() => keptOnDisk().join() === `${claudeSid}.json`, 'its launch record to be in place')
   m1.noteSavedTabs([{ id: CLAUDE_TAB, label: 'Claude' }, { id: OTHER_TAB, label: 'Other' }])
   expect(m1.releaseForUpdate(SAVED)).toBe(2)
   claude.kill()

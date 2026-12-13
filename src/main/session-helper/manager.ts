@@ -1083,6 +1083,9 @@ export class SessionHelperManager implements MachinesSource {
    *  make one look, and at most one write. */
   private readonly recordsDue = new Set<string>()
   private recordsLook = false
+  /** 2.1.3-beta.38: the record writes in flight (pumpLaunchRecord), which a
+   *  quit waits for, so none is left half done once it settles. */
+  private readonly recordWrites = new Set<Promise<void>>()
   /** 2.1.3-beta.38: each saved tab's entry as the last session save handed
    *  it over (noteSavedTabs), by tab id, as its JSON. */
   private readonly savedTabEntries = new Map<string, string>()
@@ -3195,7 +3198,11 @@ export class SessionHelperManager implements MachinesSource {
     r.wanted = text
     r.last = record
     r.seq++
-    if (!r.writing) void this.pumpLaunchRecord(sid, r)
+    if (!r.writing) {
+      const p = this.pumpLaunchRecord(sid, r)
+      this.recordWrites.add(p)
+      void p.then(() => this.recordWrites.delete(p))
+    }
   }
 
   /** Write `r`'s latest facts until none newer is asked for; a write a later
@@ -3689,7 +3696,8 @@ export class SessionHelperManager implements MachinesSource {
     this.agentsOn = false
     // 2.1.3-beta.38: a quit ends its sessions, so it leaves no record of them.
     this.dropAllLaunchRecords()
-    const waits: Promise<unknown>[] = []
+    // A write in flight is dropped (the quit made it stale) and waited for.
+    const waits: Promise<unknown>[] = [...this.recordWrites]
     for (const w of this.live.values()) {
       // Every one is ended; only one through a holder is waited for (one that
       // fell back to the usual way ends with the app, as any terminal does).
