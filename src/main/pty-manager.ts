@@ -581,7 +581,7 @@ function codexRunWriters(codexRun: pty.IPty): { write: (data: string) => void; w
 /** P3.10 round 1 (B1): the session's gateway token was just minted, by a
  *  Codex launch or not. */
 function noteGatewayToken(sessionId: string, codex: boolean): void {
-  noteTokenMinted(sessionId, codex)
+  noteTokenMinted(sessionId, codex ? 'codex' : CLAUDE_SHELL_PROVIDER)
 }
 
 /** P3.10 round 1 (B1, B2): the session's gateway token goes -- its process
