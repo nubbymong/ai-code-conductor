@@ -9,7 +9,10 @@
  * Made-up names only: no real host, no account, no secret. A saved password
  * is a flag here.
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import type { SshConfig } from '../../../src/shared/types'
+import { DEFAULT_PROVIDER_ID, PROVIDER_IDS } from '../../../src/shared/providers/ids'
 
 export interface Saved {
   /** The config's SSH block as stored. */
@@ -61,3 +64,120 @@ export const SAVED = {
 } satisfies Record<string, Saved>
 
 export type SavedName = keyof typeof SAVED
+
+// ── The upgrade seeds (tests/fixtures/upgrade/stable-2.1.2, beta-latest) ────
+//
+// Each seed folder is a CONFIG folder as a build left it: configs.json,
+// session-state.json, settings.json and app-meta.json, and for the latest
+// beta the machines it added (remote-machines.json, which the app keeps
+// beside its data, not in CONFIG). Every SSH config of the seeds is one of
+// the shapes above on one made-up machine, listed here by hand; the tables
+// read this list, and a test holds the seed files and it to each other.
+//
+// The second assistant's configs are added by seedFolder, with its id read
+// from the provider list, never written into a fixture file.
+
+/** The made-up machines the seeds reach, and the case each stands for. */
+export const SEED_MACHINES = {
+  /** Linux; Install given. Added already in the beta seed. */
+  l1: { host: 'linux1.example', system: 'linux' },
+  /** macOS; Install given. Added with an older helper file in the beta seed. */
+  mac: { host: 'mac1.example', system: 'mac' },
+  /** A Windows machine its configs do not say is Windows: asked again for its own files. */
+  win: { host: 'win1.example', system: 'windows' },
+  /** A Windows machine its config says is Windows. */
+  wos: { host: 'win2.example', system: 'windows' },
+  /** Skipped. */
+  skip: { host: 'linux2.example', system: 'linux' },
+  /** Not reached. */
+  gone: { host: 'linux3.example', system: 'linux' },
+  /** A saved password the app's askpass signs in with. */
+  pw: { host: 'linux4.example', system: 'linux' },
+  /** A saved password the app cannot use here: Add refuses it. */
+  pwbad: { host: 'linux5.example', system: 'linux' },
+  /** An address Add refuses (it holds a space). */
+  bad: { host: 'bad host.example', system: 'linux' },
+} as const
+export type SeedMachine = keyof typeof SEED_MACHINES
+
+/** `cli`: a Claude Code tab's config; `second`: the other assistant's;
+ *  `terminal`: Terminal only. */
+export type SeedKind = 'cli' | 'second' | 'terminal'
+
+export interface SeedSsh { machine: SeedMachine; shape: SavedName; kind: SeedKind }
+
+/** Every SSH config of both seeds, by id, by hand. */
+export const SEED_SSH: Readonly<Record<string, SeedSsh>> = {
+  'cfg-l1-key': { machine: 'l1', shape: 'key', kind: 'cli' },
+  'cfg-l1-persistent': { machine: 'l1', shape: 'persistent', kind: 'cli' },
+  'cfg-l1-persistent-chosen': { machine: 'l1', shape: 'persistentChosen', kind: 'cli' },
+  'cfg-l1-cd': { machine: 'l1', shape: 'cd', kind: 'cli' },
+  'cfg-l1-sudo-named': { machine: 'l1', shape: 'sudoNamed', kind: 'cli' },
+  'cfg-l1-sudo-script': { machine: 'l1', shape: 'sudoScript', kind: 'cli' },
+  'cfg-l1-opens': { machine: 'l1', shape: 'opens', kind: 'cli' },
+  'cfg-l1-runtime': { machine: 'l1', shape: 'runtime', kind: 'cli' },
+  'cfg-l1-runtime-bad': { machine: 'l1', shape: 'runtimeBad', kind: 'cli' },
+  'cfg-l1-docker': { machine: 'l1', shape: 'docker', kind: 'cli' },
+  'cfg-l1-docker-sudo': { machine: 'l1', shape: 'dockerSudo', kind: 'cli' },
+  'cfg-l1-term': { machine: 'l1', shape: 'key', kind: 'terminal' },
+  'cfg-l1-docker-term': { machine: 'l1', shape: 'docker', kind: 'terminal' },
+  'cfg-l1-second': { machine: 'l1', shape: 'key', kind: 'second' },
+  'cfg-mac-persistent': { machine: 'mac', shape: 'persistent', kind: 'cli' },
+  'cfg-win-cd': { machine: 'win', shape: 'winCd', kind: 'cli' },
+  'cfg-win-sudo': { machine: 'win', shape: 'winSudo', kind: 'cli' },
+  'cfg-win-rem': { machine: 'win', shape: 'cmdRem', kind: 'cli' },
+  'cfg-win-percent': { machine: 'win', shape: 'percent', kind: 'cli' },
+  'cfg-wos-key': { machine: 'wos', shape: 'winOs', kind: 'cli' },
+  'cfg-skip-key': { machine: 'skip', shape: 'key', kind: 'cli' },
+  'cfg-gone-persistent': { machine: 'gone', shape: 'persistent', kind: 'cli' },
+  'cfg-pw-password': { machine: 'pw', shape: 'password', kind: 'cli' },
+  'cfg-pwbad-password': { machine: 'pwbad', shape: 'password', kind: 'cli' },
+  'cfg-bad-key': { machine: 'bad', shape: 'key', kind: 'cli' },
+}
+
+/** The local configs of both seeds: Claude Code, the other assistant (added
+ *  by seedFolder), Terminal only. */
+export const SEED_LOCAL: Readonly<Record<string, SeedKind>> = {
+  'cfg-local-claude': 'cli',
+  'cfg-local-second': 'second',
+  'cfg-local-term': 'terminal',
+}
+
+export type SeedName = 'stable-2.1.2' | 'beta-latest'
+export const SEED_DIR = (name: SeedName): string => path.join(__dirname, name)
+
+/** The files a seed holds in its CONFIG folder, and the one it keeps beside it. */
+export const SEED_CONFIG_FILES = ['configs.json', 'session-state.json', 'settings.json', 'app-meta.json'] as const
+export const SEED_MACHINES_FILE = 'remote-machines.json'
+
+/** The second assistant's id: the provider list's other entry. */
+export function secondProviderId(): string {
+  const id = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)
+  if (!id) throw new Error('no second provider id')
+  return id
+}
+
+/**
+ * A seed's files as text, the second assistant's two configs added (one on
+ * this computer, one on the Linux machine, as the other configs are kept).
+ * `null` for a file the seed does not hold.
+ */
+export function seedFolder(name: SeedName): Record<(typeof SEED_CONFIG_FILES)[number] | typeof SEED_MACHINES_FILE, string | null> {
+  const dir = SEED_DIR(name)
+  const read = (f: string): string | null => (fs.existsSync(path.join(dir, f)) ? fs.readFileSync(path.join(dir, f), 'utf8') : null)
+  const configs = JSON.parse(read('configs.json') ?? '[]') as Array<Record<string, unknown>>
+  const second = secondProviderId()
+  const local = configs.find((c) => c.id === 'cfg-local-claude')!
+  const key = configs.find((c) => c.id === 'cfg-l1-key')!
+  const added = [
+    { ...local, id: 'cfg-local-second', label: 'Local second', provider: second, claudeOptions: undefined },
+    { ...key, id: 'cfg-l1-second', label: 'l1-second', provider: second, claudeOptions: undefined, profileId: undefined },
+  ].map((c) => JSON.parse(JSON.stringify(c)) as Record<string, unknown>)
+  return {
+    'configs.json': JSON.stringify([...configs, ...added], null, 2),
+    'session-state.json': read('session-state.json'),
+    'settings.json': read('settings.json'),
+    'app-meta.json': read('app-meta.json'),
+    'remote-machines.json': read(SEED_MACHINES_FILE),
+  }
+}
