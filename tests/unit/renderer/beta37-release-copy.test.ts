@@ -60,6 +60,9 @@ describe('the 2.1.3-beta.37 changelog entry', () => {
     // and macOS opens the normal browser.
     expect(h).toContain('Most sign-in links the app opens go to a private window of your default browser')
     expect(h).not.toContain('A sign-in link the app opens goes to a private window')
+    // The Codex catch holds once the app has read that account's sign-in
+    // (README's Account isolation row says the same).
+    expect(h).toContain('a Claude sign-in on this computer or a Codex sign-in that ends as another account is caught (the Codex one once the app has read that account\'s sign-in).')
     expect(h).toContain('A saved config starts on the account it last ran on.')
     expect(h).toContain('an icon in the notification area says what became of your sessions when the app stops answering or closes')
     expect(h).toContain('A sidebar group moves by dragging its header, the command bar has a Compact view, a font change reaches the terminals already open')
@@ -195,7 +198,11 @@ describe('a sign-in link in a private window', () => {
     // It names both assistants (the Feature Guide's filter shows a line that
     // names Claude to someone on the other assistant alone only then).
     const accounts = card('accounts')
-    expect(accounts).toContain('Most sign-in links open in a **private window** of your default browser: a Claude account\'s own link from a sign-in tab on another machine opens in that account\'s window in the app, and a ')
+    // src/main/account-web/sign-in-link.ts (signInLinkFitsAccountWindow): the
+    // account's own window only when this computer holds the account and it
+    // does not sign in with SSO; an SSO account's link, and the link of an
+    // account this computer does not hold, go to a private window.
+    expect(accounts).toContain('Most sign-in links open in a **private window** of your default browser: a Claude account\'s own link from a sign-in tab on another machine opens in that account\'s window in the app (when this computer holds the account and it does not sign in with SSO), and a ')
     expect(accounts).toContain(' browser sign-in on Windows and macOS opens your normal browser; where no private window could open, the tab or dialog says **Normal window**, with the reason on hover')
   })
 
