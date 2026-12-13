@@ -120,8 +120,9 @@ function seed(dataDir: string, agentsThroughHelper: boolean): void {
   fs.mkdirSync(profiles, { recursive: true })
   fs.writeFileSync(path.join(profiles, 'profiles.json'), JSON.stringify({
     profiles: [
-      { id: ACCOUNT_A, name: 'Account A', isPrimary: true },
-      { id: ACCOUNT_B, name: 'Account B' },
+      // Shape-complete (AccountProfile): no address, as an account not signed in has none.
+      { id: ACCOUNT_A, name: 'Account A', accountEmail: '', createdAt: 1, isPrimary: true },
+      { id: ACCOUNT_B, name: 'Account B', accountEmail: '', createdAt: 2 },
     ],
   }, null, 2))
   // Each account's own folder, with no sign-in in it.
@@ -160,9 +161,25 @@ function standInBin(dataDir: string): string {
 
 const resumePrompt = (page: Page) => page.getByRole('dialog', { name: /Resume previous sessions/i })
 
+/** What the window shows when a step does not come: its text (raced, so a page that does not answer says so) and a screenshot, kept in OUT. */
+async function screenOf(page: Page, tag: string): Promise<string> {
+  const race = <T>(p: Promise<T>, ms: number): Promise<T | null> => Promise.race([p, sleep(ms).then(() => null)])
+  const text = (await race(page.evaluate(() => document.body?.innerText ?? '').catch((e: unknown) => `the page did not answer: ${String(e)}`), 5_000)) ?? 'the page did not answer in 5 s'
+  fs.mkdirSync(OUT, { recursive: true })
+  await race(page.screenshot({ path: path.join(OUT, `${tag}-${process.platform}.png`) }).catch(() => null), 10_000)
+  fs.writeFileSync(path.join(OUT, `${tag}-${process.platform}.txt`), text)
+  return text.replace(/\s+/g, ' ').trim().slice(0, 800)
+}
+
 /** Show each tab, so each starts (a restored tab starts, or takes its kept session over, once shown). */
 async function showEach(page: Page, ids: string[]): Promise<void> {
-  await page.locator('[data-testid="panel-tab-running"]').click()
+  const running = page.locator('[data-testid="panel-tab-running"]')
+  try {
+    await expect(running).toHaveCount(1, { timeout: 20_000 })
+  } catch {
+    throw new Error(`the sidebar's Running tab did not show; the window reads: ${await screenOf(page, 'no-running-tab')}`)
+  }
+  await running.click()
   for (const id of ids) {
     await expect(page.locator(`[data-session-id="${id}"]`)).toHaveCount(1, { timeout: 45_000 })
     await page.locator(`[data-session-id="${id}"]`).click()
