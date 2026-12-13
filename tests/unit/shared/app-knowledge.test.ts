@@ -2144,16 +2144,27 @@ describe('2.1.1: the stable entry and its known issues', () => {
     expect(paraStarting('If you used Codex in 2.1.0, add your Codex account once in the app.')).toContain('or later turn Codex on in Settings, Accounts and choose Add account on the Accounts page.')
   })
 
-  it('the newer-Codex line and entry name the Providers card, which says so whether or not Sentinel is on', () => {
-    const store = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'stores', 'providerAccountsStore.ts'), 'utf8')
-    // 2.1.3-beta.37 (SENTVER): a newer Codex reads ready there, as one inside the range.
-    expect(store).not.toContain('is newer than the versions this app was tested with')
+  // 2.1.3-beta.37 (SENTVER, the owner's call of 13 Dec): Codex is judged as
+  // Claude Code is, by a minimum alone, so a newer Codex raises no notice of
+  // its own: the Providers card reads ready and Set up Codex Version
+  // supported, and the entry says only what Sentinel's version check shows.
+  // The 2.1.1 row is history and keeps its words.
+  it('the newer-Codex entry says it runs with no notice, as a newer Claude Code does, and what Sentinel\'s version check reads', () => {
+    const src = (...p: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', ...p), 'utf8')
+    const section = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+    expect(src('renderer', 'stores', 'providerAccountsStore.ts')).not.toContain('is newer than the versions this app was tested with')
+    expect(src('renderer', 'onboarding', 'CodexSetupStep.tsx')).not.toContain('Newer than the versions this app was tested with')
     const row = rows().find((d) => d.startsWith('Known issue: with a Codex newer than'))
     expect(row).toContain('the Providers card in Settings, Accounts, the Set up Codex page and Sentinel (when it is on) show a notice.')
     expect(row).toContain('; in PowerShell on Windows, npm.cmd install -g @openai/codex@')
     const entry = paraStarting('This release is tested with Codex up to version')
-    expect(entry).toContain('the Providers card in Settings, Accounts says it is newer than the versions this app was tested with and will still be used')
+    expect(entry).toContain("A newer Codex runs with no notice, as a newer Claude Code does; Sentinel (when it is on) shows it in Codex's row, whose version check reads newer, or untested until Sentinel has checked that version.")
+    expect(entry).not.toMatch(/Providers card|Set up Codex|will still be used/)
     expect(entry).toContain("A closed Codex account's line on the Accounts page then shows its last reading (see the entry below on a closed account's allowance).")
+    expect(section('sentinel')).toContain('A newer version of either assistant raises nothing by itself: the analysis of its release notes says whether it breaks anything. A Codex older than the app supports is a breaking finding (Codex sessions will not start with it).')
+    expect(section('sentinel')).not.toContain('newer than it was tested with')
+    expect(section('providers')).toContain('Codex needs version 0.153.4 or newer. ')
+    expect(section('providers')).not.toContain('with a note saying so')
     const k = knownIssues()
     expect(k.indexOf("If Codex cannot check a closed account's allowance")).toBeGreaterThan(k.indexOf('This release is tested with Codex up to version'))
     expect(row).toContain('such as GPT-6.1-Sol, and Sentinel then says it is not in the model picker: choose Default: follows Codex in the config')
