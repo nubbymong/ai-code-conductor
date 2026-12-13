@@ -149,7 +149,7 @@ the next setting nobody thought of.
 ### Sighting 3 (13 Dec 2026, read at the beta.37 merge of the remote Terminal only folder lane)
 
 CI run 49088052016 (13 Dec), job 150998024609, Remote helper e2e (windows-x64), at d2da4cc1e,
-that lane's tip. Its base f4508f7bd predates this lane's merge (e1d21c0ec), so the run has no
+that lane's tip. Its base f4508f7bd predates this lane's merge (c906694db), so the run has no
 launch-stall guard, no launch-stall file and no start record. Test 19,
 tests/e2e/remote-app-machine.spec.ts:2083 (the saved password test), failed in openPage (:772,
 called at :2155): `locator.click: Timeout 30000ms exceeded` on `aside [data-tour="nav-insights"]`.

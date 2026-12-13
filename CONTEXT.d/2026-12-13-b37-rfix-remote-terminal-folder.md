@@ -2,7 +2,7 @@
 
 Lane RFIX (branch fix/b37-remote-terminal-folder-ctrl-c, base f4508f7bd), roadmap item
 "Remote fixes: a Terminal-only tab opens in its folder; Ctrl-C kept on a zsh host" (the
-approved go-live roadmap of 11 Dec 2026). Two reports from the private planning backlog:
+approved go-live roadmap of 11 Dec 2026). Two of the owner's reports:
 the remote Terminal-only folder report and the zsh Ctrl-C report.
 
 ### Premise
