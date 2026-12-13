@@ -147,6 +147,7 @@ import { isPartnerPtyId, parentOfPartnerPtyId, partnerPlaceOfPtyId } from '../..
 import { randomId } from '../../shared/id'
 import { PROVIDER_IDS, isOpaqueId, type ProviderId } from '../../shared/providers/ids'
 import { isValidProfileId } from '../../shared/profile-id'
+import { atomicWriteFileDurable } from '../atomic-write'
 import { bundledConptyFailed } from '../bundled-conpty'
 import { spawnEndingConsoleHost } from '../console-host-end'
 import { processGone } from '../process-alive'
@@ -282,6 +283,10 @@ export interface SessionHelperDeps {
    *  it. Asked once, only when a kept session would be kept; absent: every
    *  tab counts as restored. */
   savedTabs?: () => ReadonlySet<string>
+  /** 2.1.3-beta.38: the write of a held agent session's record, atomic and
+   *  off the main thread (atomic-write.ts atomicWriteFileDurable; tests count
+   *  the writes). Resolves false when `stillWanted` said no before the rename. */
+  writeRecord?: (file: string, text: string, opts: { mode: number; stillWanted: () => boolean }) => Promise<boolean>
   /** How long a kept session waits for its tab to take it over (tests shorten it). */
   keptTakeOverWaitMs?: number
   /** How long after Resume a session kept for a restored tab not shown yet is
@@ -721,6 +726,13 @@ const STORE_LOCK = '.lock'
  *  two its session is kept with no limit (restoredTabs, aicc_planning#423):
  *  until the tab is shown and takes it over, or is closed. */
 const KEPT_TAKE_OVER_WAIT_MS = 5 * 60_000
+/** 2.1.3-beta.38: the largest record file read from the kept folder, in
+ *  bytes. A larger one does not read: it is removed with a log line, never
+ *  trusted (readKeptStore). */
+const KEPT_RECORD_MAX_BYTES = 256 * 1024
+/** 2.1.3-beta.38: the largest saved tab entry a record carries, in
+ *  characters of its JSON; a larger one is left out of the record. */
+const KEPT_TAB_MAX_CHARS = 64 * 1024
 /** Why a kept agent session's record is ended at a start when the store has
  *  no record of its holder (keptAtStart): its holder ended while the app was
  *  closed (2.1.3-beta.34, lane UH: the restore notice's stopped sessions). */
@@ -751,6 +763,17 @@ const UNSEEN_SERVE_AFTER_MS = 3_000
  * through its holder, so its take-over takes them there and (a Codex
  * session) writes no hook file again; a record an earlier version wrote has
  * none (a Codex session's take-over then writes its hook file again).
+ *
+ * 2.1.3-beta.38 (crash recovery phase 3): the same record is written for a
+ * held agent session the app can take back (recordable: Windows, the agent
+ * sessions' setting on, its routes through its holder, its provider's
+ * take-over wired) once its launch has succeeded, and again only when one of
+ * its facts changes (writeLaunchRecord), so a start after a crash keeps it
+ * for its tab as one after an update does. `tab`: the tab's saved entry as
+ * the last session save handed it over (noteSavedTabs), in the saved file's
+ * own shape, read back by the saved file's own reader (app-wiring.ts
+ * savedStateFromHelperRecords) when that file is missing or does not read;
+ * a record an earlier version wrote has none. `at`: when it was last written.
  */
 export interface KeptRecord {
   session: string
@@ -763,6 +786,7 @@ export interface KeptRecord {
   bundled?: true
   pick?: ResumePick
   hooks?: 'holder'
+  tab?: Record<string, unknown>
   at: number
 }
 
@@ -813,6 +837,7 @@ function keptRecordOf(v: unknown, sid: string, os: HelperOs): KeptRecord | null 
   if (provider === undefined || r.provider !== provider) return null
   const text = (x: unknown, re: RegExp): string | null => (typeof x === 'string' && re.test(x) ? x : null)
   const pick = keptPickOf(r.pick)
+  const tab = keptTabOf(r.tab, label)
   return {
     session: sid,
     label,
@@ -824,12 +849,29 @@ function keptRecordOf(v: unknown, sid: string, os: HelperOs): KeptRecord | null 
     ...(r.bundled === true ? { bundled: true as const } : {}),
     ...(pick ? { pick } : {}),
     ...(r.hooks === 'holder' ? { hooks: 'holder' as const } : {}),
+    ...(tab ? { tab } : {}),
     at: typeof r.at === 'number' && Number.isFinite(r.at) ? r.at : 0,
   }
 }
 
+/** 2.1.3-beta.38: a kept record's saved tab entry: a plain object whose id is
+ *  the record's tab, at most KEPT_TAB_MAX_CHARS of JSON; null otherwise. Its
+ *  fields are the saved file's own, read by that file's reader when it is
+ *  used (app-wiring.ts), never here. */
+function keptTabOf(x: unknown, label: string): Record<string, unknown> | null {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null
+  const t = x as Record<string, unknown>
+  if (t.id !== label) return null
+  try {
+    return JSON.stringify(t).length <= KEPT_TAB_MAX_CHARS ? t : null
+  } catch {
+    return null
+  }
+}
+
 /** The kept records in the helper's folder, by session id; null for one that
- *  does not read. No holder is asked. `os`: the helper's system (helperOs). */
+ *  does not read (2.1.3-beta.38: one over KEPT_RECORD_MAX_BYTES does not
+ *  read either). No holder is asked. `os`: the helper's system (helperOs). */
 function readKeptStore(root: string, os: HelperOs = helperOs()): Array<{ sid: string; record: KeptRecord | null }> {
   const dir = path.join(root, KEPT)
   let names: string[]
@@ -843,7 +885,10 @@ function readKeptStore(root: string, os: HelperOs = helperOs()): Array<{ sid: st
     const m = /^(.+)\.json$/.exec(name)
     if (!m || !SID_RE.test(m[1])) continue
     let record: KeptRecord | null = null
-    try { record = keptRecordOf(JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')), m[1], os) } catch { /* below */ }
+    try {
+      const file = path.join(dir, name)
+      if (fs.statSync(file).size <= KEPT_RECORD_MAX_BYTES) record = keptRecordOf(JSON.parse(fs.readFileSync(file, 'utf8')), m[1], os)
+    } catch { /* below */ }
     out.push({ sid: m[1], record })
   }
   return out
@@ -950,6 +995,20 @@ type UpdateKeep =
   | { how: 'release'; sid: string; label: string; forTab: boolean; w: HelperPty; keeps: { kind: ProviderId; hooks: boolean } | null; record: HolderRecord }
   | { how: 'keptForTab' | 'runsOn'; sid: string; label: string; forTab: true }
 
+/** 2.1.3-beta.38: a held agent session's record from its launch on (the
+ *  kept folder, one file a session): the terminal it is of (`w`), the facts
+ *  last asked to be written (`wanted`: their JSON without the time; null
+ *  while none is on the disk for them) and what they were (`last`), whether a
+ *  write is in flight, and `seq`, moved on by every later want and by a
+ *  removal, so a write they overtook is never put in place (latest wins). */
+interface LaunchRecord {
+  w: HelperPty
+  wanted: string | null
+  last?: KeptRecord
+  writing: boolean
+  seq: number
+}
+
 /** A session kept for its restored tab (SessionHelperManager keptForTabs). */
 interface KeptForTab {
   kept: KeptRecord
@@ -972,7 +1031,7 @@ export class SessionHelperManager implements MachinesSource {
   private readonly os: HelperOs
   private readonly root: string
   private readonly store: string
-  private readonly deps: Required<Pick<SessionHelperDeps, 'exec' | 'spawnDirect' | 'newTabId' | 'log' | 'now' | 'conptySource' | 'sleep' | 'processGone'>> & SessionHelperDeps
+  private readonly deps: Required<Pick<SessionHelperDeps, 'exec' | 'spawnDirect' | 'newTabId' | 'log' | 'now' | 'conptySource' | 'sleep' | 'processGone' | 'writeRecord'>> & SessionHelperDeps
 
   /** Plain terminals go through the helper (the first setting). */
   private plainOn = false
@@ -1005,6 +1064,17 @@ export class SessionHelperManager implements MachinesSource {
    *  `shown`: its tab was shown. `serve` (B1d): the wait before its tool
    *  calls are served while its tab is not shown (restoredTabs). */
   private readonly keptForTabs = new Map<string, KeptForTab>()
+  /** 2.1.3-beta.38: the records of held agent sessions the app can take back
+   *  (writeLaunchRecord), by session id. */
+  private readonly launchRecords = new Map<string, LaunchRecord>()
+  /** Session ids whose record's facts are looked at again on the next turn
+   *  of the event loop's microtasks (recordDue): two changes in one tick
+   *  make one look, and at most one write. */
+  private readonly recordsDue = new Set<string>()
+  private recordsLook = false
+  /** 2.1.3-beta.38: each saved tab's entry as the last session save handed
+   *  it over (noteSavedTabs), by tab id, as its JSON. */
+  private readonly savedTabEntries = new Map<string, string>()
   /** An agent session's routes, by its terminal: what an update asks before
    *  it keeps one running (releaseForUpdate). */
   private readonly agentRoutes = new WeakMap<HelperPty, { kind: ProviderId; tools: ToolRoute; hooks?: HookRoute }>()
@@ -1080,6 +1150,7 @@ export class SessionHelperManager implements MachinesSource {
       conptySource: () => bundledConptySource({ platform: deps.platform }),
       sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
       processGone,
+      writeRecord: atomicWriteFileDurable,
       ...deps,
     }
   }
@@ -1293,6 +1364,11 @@ export class SessionHelperManager implements MachinesSource {
   setRouting(routing: HelperRouting): void {
     this.plainOn = routing.plain
     this.agentsOn = routing.agents
+    // 2.1.3-beta.38: a session's record only while the agent sessions go
+    // through the helper: switched off, each goes now, so a crash from here
+    // ends them and their tabs resume; on again, each is looked at again.
+    if (routing.agents) this.recordsAllDue()
+    else this.unwriteLaunchRecords()
     this.changed()
   }
 
@@ -1708,7 +1784,10 @@ export class SessionHelperManager implements MachinesSource {
     // starts the usual way after all says so (notHeldNote), and one whose
     // holder is gone starts again, resuming its conversation (restartsWhenLost).
     const driver: HelperPtyDriver = { ...this.driver(direct, true, spec.conpty === 'bundled', cleared, hooks, tools, screen, screen), ...own, ...(ctx.run === true ? {} : { notHeldNote: true as const, restartsWhenLost: true as const }) }
-    const wrapper = this.track(new HelperPty({ sid, label: ctx.sessionId, spec, driver, redraw: this.redrawFor(spec), provider: ctx.kind }), ctx.sessionId)
+    let wrapper: HelperPty | undefined
+    // 2.1.3-beta.38: a tab's session has its record from its launch.
+    if (ctx.run !== true) this.recordsFrom(driver, () => wrapper)
+    wrapper = this.track(new HelperPty({ sid, label: ctx.sessionId, spec, driver, redraw: this.redrawFor(spec), provider: ctx.kind }), ctx.sessionId)
     if (hooks) void wrapper.ended.then(() => hooks.ended())
     if (tools) this.agentRoutes.set(wrapper, { kind: ctx.kind, tools, ...(hooks ? { hooks } : {}) })
     return wrapper
@@ -1765,7 +1844,8 @@ export class SessionHelperManager implements MachinesSource {
     this.keptForTabs.delete(sid)
     if (entry.timer) clearTimeout(entry.timer)
     if (entry.serve) clearTimeout(entry.serve)
-    this.removeKeptRecord(sid)
+    // 2.1.3-beta.38: its record stays, as the record of the session this tab
+    // now shows (adoptRecord, below), so a crash from here keeps it again.
     this.keptForTabsChanged()
     const { kept, record } = entry
     // B1e: on from the last hook event its keeper took while its tab was not
@@ -1778,10 +1858,13 @@ export class SessionHelperManager implements MachinesSource {
     // do; the screen's title too for a provider whose composer rule reads it.
     // Its `direct` starts nothing: it only says the session was ended.
     const driver: HelperPtyDriver = { ...this.driver(direct, false, false, undefined, hooks, tools, true, this.deps.screens?.[ctx.kind] === true), startsNothing: true, restartsWhenLost: true }
-    const wrapper = this.track(new HelperPty({ sid, label: ctx.sessionId, spec, adopt: record, driver, redraw: this.redrawFor(spec), provider: ctx.kind }), ctx.sessionId)
+    let wrapper: HelperPty | undefined
+    this.recordsFrom(driver, () => wrapper)
+    wrapper = this.track(new HelperPty({ sid, label: ctx.sessionId, spec, adopt: record, driver, redraw: this.redrawFor(spec), provider: ctx.kind }), ctx.sessionId)
     if (hooks) void wrapper.ended.then(() => hooks.ended())
     // Its routes, for the next update to keep it again.
     if (tools) this.agentRoutes.set(wrapper, { kind: ctx.kind, tools, ...(hooks ? { hooks } : {}) })
+    this.adoptRecord(wrapper, kept)
     this.deps.log(`[session-helper] ${sid}: tab ${ctx.sessionId} takes over the ${kept.provider} session the last run's update kept running, with no launch (${keptBindsText(kept)})`)
     return { pty: wrapper, kept }
   }
@@ -1976,6 +2059,10 @@ export class SessionHelperManager implements MachinesSource {
         feed.taken(e, lastSeq)
         lastSeq = e.seq
         deps.event(appId, e)
+        // 2.1.3-beta.38: an event can follow a fact of its record that
+        // changed (a /clear's new conversation): looked at once on this turn,
+        // written only if a fact changed (writeLaunchRecord).
+        this.recordDue(sid)
       },
       ended: () => {
         if (on) deps.ended(appId)
@@ -2242,6 +2329,10 @@ export class SessionHelperManager implements MachinesSource {
     const sid = wrapper.sid
     this.live.set(sid, wrapper)
     void wrapper.ended.then(() => {
+      // 2.1.3-beta.38: an ended terminal's session has no record (one whose
+      // end did not pass its driver's `ending`: a take-over that could not
+      // attach, which starts nothing).
+      this.dropLaunchRecord(sid, wrapper)
       // Only the terminal that still holds this id lets go of it: a tab
       // started again before this one finished ending runs under the same
       // id and keeps its binding. One let go of for an update keeps its
@@ -2925,9 +3016,14 @@ export class SessionHelperManager implements MachinesSource {
    *  helper's folder, with the folder its CLI was launched in and its ConPTY
    *  (`shape`, for the take-over), and (2.1.3-beta.18) the mark that its hook
    *  events go through its holder (`hooks`). Undefined, with one log line,
-   *  when it cannot be written. */
+   *  when it cannot be written. 2.1.3-beta.38: with its tab's saved entry
+   *  (noteSavedTabs), and over the record its launch wrote, if any (a fact
+   *  not known now keeps the one that record holds); that record's own
+   *  write is stopped first, so this one stands. */
   private recordKept(sid: string, label: string, provider: ProviderId, shape: { cwd: string; bundled: boolean }, hooks: boolean): KeptRecord | undefined {
-    const record = keptRecordOf({ v: 1, session: sid, label, provider, ...describeKeptLaunch(label), folder: shape.cwd, ...(shape.bundled ? { bundled: true } : {}), ...(hooks ? { hooks: 'holder' } : {}), at: this.deps.now() }, sid, this.os)
+    const launch = this.launchRecords.get(sid)
+    if (launch) { launch.seq++; launch.wanted = null }
+    const record = this.recordOf(sid, label, provider, shape, hooks, launch?.last, this.deps.now())
     if (!record) {
       this.deps.log(`[session-helper] ${sid}: the agent session could not be recorded, so it is ended at the update as before`)
       return undefined
@@ -2946,6 +3042,196 @@ export class SessionHelperManager implements MachinesSource {
 
   private removeKeptRecord(sid: string): void {
     try { fs.rmSync(path.join(this.root, KEPT, `${sid}.json`), { force: true }) } catch { /* the next start removes it */ }
+  }
+
+  // ── the records from a launch on (2.1.3-beta.38, crash recovery phase 3) ──
+
+  /** Whether `w`'s session has a record, so a start after a crash takes it
+   *  back: on Windows, not at a quit or an update, not let go of, its routes
+   *  through its holder (keepable), its provider's take-over wired. */
+  private recordable(w: HelperPty): ProviderId | null {
+    if (this.os !== 'windows' || this.quitting || this.updating || w.isReleased) return null
+    const keeps = this.keepable(w)
+    return keeps !== null && this.deps.takeOver?.[keeps.kind] === true ? keeps.kind : null
+  }
+
+  /** The record of a session: its conversation and account
+   *  (describeKeptLaunch; one not known now keeps the one `last` holds, the
+   *  last record of the same terminal: a new account is a new launch, with a
+   *  record of its own), its folder and ConPTY (`shape`), its hooks' route,
+   *  and its tab's saved entry (noteSavedTabs; the one `last` holds while none
+   *  is given). Null when they do not make a record. */
+  private recordOf(sid: string, label: string, provider: ProviderId, shape: { cwd: string; bundled: boolean }, hooks: boolean, last: KeptRecord | undefined, at: number): KeptRecord | null {
+    const facts = describeKeptLaunch(label)
+    const tabText = this.savedTabEntries.get(label)
+    let tab: unknown = last?.tab
+    if (tabText !== undefined) { try { tab = JSON.parse(tabText) } catch { /* the last one */ } }
+    const pick = facts.pick ?? last?.pick
+    return keptRecordOf({
+      v: 1, session: sid, label, provider,
+      conversation: facts.conversation ?? last?.conversation ?? null,
+      account: facts.account ?? last?.account ?? null,
+      hookFolder: facts.hookFolder ?? last?.hookFolder ?? null,
+      folder: shape.cwd,
+      ...(shape.bundled ? { bundled: true } : {}),
+      ...(pick ? { pick } : {}),
+      ...(hooks ? { hooks: 'holder' } : {}),
+      ...(tab ? { tab } : {}),
+      at,
+    }, sid, this.os)
+  }
+
+  /** The facts of `w`'s session as its record holds them, the time aside (recordOf). */
+  private factsOf(sid: string, w: HelperPty, provider: ProviderId, last?: KeptRecord): KeptRecord | null {
+    return this.recordOf(sid, w.label, provider, w.launchShape, this.keepable(w)?.hooks === true, last, 0)
+  }
+
+  /** Wrap a tab's session's driver so its record is written once its holder
+   *  launched its CLI, and removed once it ends (a close, its CLI's exit, a
+   *  give-up, a quit's kill; never an update's release, which writes its
+   *  own). `wrapper`: its terminal, once made. */
+  private recordsFrom(driver: HelperPtyDriver, wrapper: () => HelperPty | undefined): void {
+    const launched = driver.launched
+    const ending = driver.ending
+    driver.launched = (conn) => {
+      launched?.call(driver, conn)
+      const w = wrapper()
+      if (w) this.recordDue(w.sid, w)
+    }
+    driver.ending = (sid, done) => {
+      ending.call(driver, sid, done)
+      this.dropLaunchRecord(sid, wrapper())
+    }
+  }
+
+  /** A session kept for its tab, taken over by it: the record on the disk is
+   *  now the record of the terminal that shows it, and is written again only
+   *  when one of its facts changes. */
+  private adoptRecord(w: HelperPty, kept: KeptRecord): void {
+    const { at: _at, ...facts } = kept
+    const was = this.launchRecords.get(w.sid)
+    this.launchRecords.set(w.sid, { w, wanted: JSON.stringify(facts), last: kept, writing: false, seq: (was?.seq ?? 0) + 1 })
+    this.recordDue(w.sid)
+  }
+
+  /** Look at `sid`'s record's facts once on this turn's microtasks: two
+   *  changes in one tick make one look, and at most one write. `w`: its
+   *  terminal, for a session with no record yet (its launch). */
+  private recordDue(sid: string, w?: HelperPty): void {
+    if (w) {
+      const was = this.launchRecords.get(sid)
+      if (!was || was.w !== w) {
+        // A new launch under the same id (a Switch account's): a record of its own.
+        if (this.live.get(sid) !== w) return
+        this.launchRecords.set(sid, { w, wanted: null, writing: false, seq: (was?.seq ?? 0) + 1 })
+      }
+    }
+    if (!this.launchRecords.has(sid)) return
+    this.recordsDue.add(sid)
+    if (this.recordsLook) return
+    this.recordsLook = true
+    queueMicrotask(() => {
+      this.recordsLook = false
+      const due = [...this.recordsDue]
+      this.recordsDue.clear()
+      for (const id of due) this.writeLaunchRecord(id)
+    })
+  }
+
+  /** Every record's facts looked at again (the saved tabs, or the setting). */
+  private recordsAllDue(): void {
+    for (const sid of this.launchRecords.keys()) this.recordDue(sid)
+  }
+
+  /**
+   * 2.1.3-beta.38: write `sid`'s record when its facts changed since the last
+   * write asked for (the conversation, first known or new after a /clear;
+   * the account, a Switch account's new launch; the tab's saved entry, its
+   * config's change at the next session save), atomically and off the main
+   * thread (deps.writeRecord: a staging file, then a rename), the latest
+   * facts winning. Nothing is written while the facts stand, so no output
+   * chunk, status line or hook event that changes none writes. A session
+   * that is not recordable now has its record removed.
+   */
+  private writeLaunchRecord(sid: string): void {
+    const r = this.launchRecords.get(sid)
+    if (!r || this.updating || this.quitting) return
+    const provider = this.recordable(r.w)
+    const record = provider ? this.factsOf(sid, r.w, provider, r.last) : null
+    if (!record) {
+      if (r.wanted !== null || r.writing) {
+        r.seq++
+        r.wanted = null
+        r.last = undefined
+        this.removeKeptRecord(sid)
+      }
+      return
+    }
+    const { at: _at, ...facts } = record
+    const text = JSON.stringify(facts)
+    if (text === r.wanted) return
+    r.wanted = text
+    r.last = record
+    r.seq++
+    if (!r.writing) void this.pumpLaunchRecord(sid, r)
+  }
+
+  /** Write `r`'s latest facts until none newer is asked for; a write a later
+   *  want or a removal overtook is never put in place (`stillWanted`). One
+   *  that fails is logged and asked again at the next change. */
+  private async pumpLaunchRecord(sid: string, r: LaunchRecord): Promise<void> {
+    r.writing = true
+    try {
+      while (this.launchRecords.get(sid) === r && r.wanted !== null && r.last) {
+        const seq = r.seq
+        const text = JSON.stringify({ v: 1, ...r.last, at: this.deps.now() })
+        const dir = path.join(this.root, KEPT)
+        try {
+          await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
+          await this.deps.writeRecord(path.join(dir, `${sid}.json`), text, { mode: 0o600, stillWanted: () => this.launchRecords.get(sid) === r && r.seq === seq && !this.updating && !this.quitting })
+        } catch (err) {
+          this.deps.log(`[session-helper] ${sid}: its record could not be written (${message(err)}); written again at its next change`)
+          if (r.seq === seq) r.wanted = null
+        }
+        if (r.seq === seq) break
+      }
+    } finally {
+      r.writing = false
+    }
+  }
+
+  /** `sid`'s session ended (closed, its CLI over, given up, a quit): its
+   *  record goes, now. `w`: the terminal ending, so a later one's record of
+   *  the same session is left as it is. */
+  private dropLaunchRecord(sid: string, w: HelperPty | undefined): void {
+    const r = this.launchRecords.get(sid)
+    if (!r || (w && r.w !== w)) return
+    this.launchRecords.delete(sid)
+    this.recordsDue.delete(sid)
+    r.seq++
+    // Let go of for an update: the update's own record stands.
+    if (r.w.isReleased) return
+    this.removeKeptRecord(sid)
+  }
+
+  /** Every launch record's file removed now, its session still followed
+   *  (agent sessions switched off: on again, each is written again). */
+  private unwriteLaunchRecords(): void {
+    for (const [sid, r] of this.launchRecords) {
+      r.seq++
+      r.wanted = null
+      if (!r.w.isReleased) this.removeKeptRecord(sid)
+    }
+  }
+
+  /** Every launch record removed now (a quit). */
+  private dropAllLaunchRecords(): void {
+    for (const [sid, r] of [...this.launchRecords]) {
+      this.launchRecords.delete(sid)
+      r.seq++
+      if (!r.w.isReleased) this.removeKeptRecord(sid)
+    }
+    this.recordsDue.clear()
   }
 
   /** An agent session an update kept running that is kept no longer: its
@@ -3245,6 +3531,9 @@ export class SessionHelperManager implements MachinesSource {
   reclaim(): number {
     if (!this.updating) return 0
     this.updating = false
+    // 2.1.3-beta.38: the records of the sessions it did not let go of are
+    // looked at again (none was written while the update was on).
+    queueMicrotask(() => this.recordsAllDue())
     const released = [...this.released.values()]
     this.released.clear()
     let kept = 0
@@ -3327,6 +3616,8 @@ export class SessionHelperManager implements MachinesSource {
     this.quitting = true
     this.plainOn = false
     this.agentsOn = false
+    // 2.1.3-beta.38: a quit ends its sessions, so it leaves no record of them.
+    this.dropAllLaunchRecords()
     const waits: Promise<unknown>[] = []
     for (const w of this.live.values()) {
       // Every one is ended; only one through a holder is waited for (one that
@@ -3373,13 +3664,21 @@ export class SessionHelperManager implements MachinesSource {
   noteSavedTabs(tabs: ReadonlyArray<{ id: string; label?: string; customName?: string; profileId?: unknown; providerAccountId?: unknown }>): void {
     this.savedTabs.clear()
     this.savedTabAccounts.clear()
+    this.savedTabEntries.clear()
     for (const t of tabs) {
       if (typeof t.id !== 'string') continue
       this.savedTabs.set(t.id, t.customName || t.label || '')
       const profileId = isValidProfileId(t.profileId) ? t.profileId : undefined
       const providerAccountId = isOpaqueId(t.providerAccountId, 'account') ? t.providerAccountId as string : undefined
       if (profileId || providerAccountId) this.savedTabAccounts.set(t.id, { ...(profileId ? { profileId } : {}), ...(providerAccountId ? { providerAccountId } : {}) })
+      // 2.1.3-beta.38: and each one's entry as the save handed it over, for
+      // its session's record (writeLaunchRecord), looked at again below: a
+      // config's change reaches the record here.
+      let entry: string | undefined
+      try { entry = JSON.stringify(t) } catch { entry = undefined }
+      if (entry !== undefined && entry.length <= KEPT_TAB_MAX_CHARS) this.savedTabEntries.set(t.id, entry)
     }
+    this.recordsAllDue()
   }
 
   serviceState(): SessionHelperServiceState {
