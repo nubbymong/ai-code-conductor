@@ -13,6 +13,8 @@
  * codex-cli-capabilities-2026-09-27.md, "Fixtures and anonymisation").
  */
 
+import { codexVersionAtLeast } from '../../src/main/providers/codex/cli-contract'
+
 /** What P3.1 captured into help/, by fixture name, and the argv it ran. On
  *  0.155.1 `mcp-server --help` prints the top-level help (the subcommand is
  *  gone), and its fixture holds that. */
@@ -306,4 +308,43 @@ export function expectedVersion(kind: string | undefined, given: string | undefi
     return { kind, version: given }
   }
   return { error: `unknown version class ${JSON.stringify(kind)} (minimum, pinned or rc)` }
+}
+
+// ---------------------------------------------------------------------------
+// 2.1.3-beta.38 (the -c lane): the -c keys the app keeps on the CLI's own
+// config override. From 0.177.0 the CLI takes a key there only when its frozen
+// list of legacy fields has it, and refuses any other key, even without
+// --strict-config; before it, an unknown key is ignored. The run puts a key
+// that no version's list has beside the app's own keys, so a green run of the
+// app's keys means the list was checked, not skipped (verify the verifier).
+// ---------------------------------------------------------------------------
+
+/** The first version whose -c takes only a frozen list of keys. */
+export const LEGACY_LIST_FROM_VERSION = '0.177.0'
+
+/** A key on no version's legacy list, used as the control. */
+export const OFF_LIST_KEY = 'ccc_not_a_legacy_field'
+
+/** What `features list` with `-c <OFF_LIST_KEY>=1` must do on `version`:
+ *  from 0.177.0 exit non-zero with the CLI's own words about an unknown
+ *  configuration field, before it exit 0. Null when it did; else the problem. */
+export function offListKeyProblem(version: string, run: { exitCode: number | null; stderr: string }): string | null {
+  const said = stderrSaid(run.stderr)
+  if (codexVersionAtLeast(version, LEGACY_LIST_FROM_VERSION)) {
+    if (run.exitCode === 0) return `a key off the legacy list was taken (exit 0), but the CLI refuses it from ${LEGACY_LIST_FROM_VERSION}`
+    if (!/unknown configuration field/.test(run.stderr)) return `a key off the legacy list failed (exit ${run.exitCode}) without the CLI's words for an unknown configuration field: ${said}`
+    return null
+  }
+  return run.exitCode === 0 ? null : `a key off the legacy list was refused (exit ${run.exitCode}) before ${LEGACY_LIST_FROM_VERSION}, which has no list: ${said}`
+}
+
+/** The one stderr line the CLI prints on a Linux or macOS run in a fresh home
+ *  under the temporary folder: it cannot make its helper binaries there. */
+const PATH_ALIAS_WARNING = /^WARNING: proceeding, even though we could not create PATH aliases:/
+
+/** What the CLI said on stderr, for the log: that known, harmless line left
+ *  out first (it fills the cap and hides anything the CLI says about -c), the
+ *  rest on one line, cut at `max` characters. */
+export function stderrSaid(stderr: string, max = 300): string {
+  return stderr.split(/\r?\n/).filter((l) => !PATH_ALIAS_WARNING.test(l.trim())).join(' ').trim().replace(/\s+/g, ' ').slice(0, max)
 }

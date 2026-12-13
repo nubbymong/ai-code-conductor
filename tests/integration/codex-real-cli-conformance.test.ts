@@ -109,6 +109,7 @@ import registryJson from '../../resources/model-registry.json'
 import {
   HELP_CAPTURES, formatCapture, compareCapture, parseFeaturesList, argvShape, flagsMissingFromHelp,
   helpNamesSubcommand, disabledFeatures, expectedVersion, expectedOnPlatform, withRunPaths, withoutLastStdoutLine,
+  OFF_LIST_KEY, LEGACY_LIST_FROM_VERSION, offListKeyProblem, stderrSaid,
 } from './codex-conformance-lib'
 import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-env'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
@@ -422,7 +423,12 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
   // stderr about -c is reported. The words are run as a launch runs them, the
   // program itself or on Windows the install's launcher script by this Node:
   // the app's runner takes only plain words, and a hook command is not one.
-  // Prove-red: a value of the wrong type, which every version refuses.
+  // The control (verify the verifier, in this run, not a separate one): a key
+  // on no version's legacy list, `-c ccc_not_a_legacy_field=1`, must be
+  // refused from 0.177.0 with the CLI's words for an unknown configuration
+  // field and taken before it, so a green run of the app's keys means the
+  // list was checked. Prove-red: a value of the wrong type, which every
+  // version refuses, and the control expecting the other class's behaviour.
   it('every key the app keeps on -c loads: `codex features list` with each launch\'s entries exits 0', async () => {
     const routes = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../fixtures/cli-config-routes.json'), 'utf8')) as { keys: Array<{ key: string; route: string; emittedBy: string[] }> }
     const sid = 'cf0123456789abcdef0123456789abcd'
@@ -448,11 +454,17 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     const loaded: string[] = []
     for (const [label, flags] of sets) {
       const r = await runSet([...flags, 'features', 'list'])
-      const said = r.stderr.trim().replace(/\s+/g, ' ').slice(0, 300)
+      const said = stderrSaid(r.stderr)
       note(`-c entries of ${label}: exit ${r.exitCode}${said ? `; stderr: ${said}` : '; nothing on stderr'}`)
       if (r.exitCode !== 0) { problems.push(`${label}: exited ${r.exitCode}: ${said}`); continue }
       loaded.push(...flags.flatMap((a, i) => (flags[i - 1] === '-c' ? [a.slice(0, a.indexOf('='))] : [])))
     }
+    const control = await runSet(['-c', `${OFF_LIST_KEY}=1`, 'features', 'list'])
+    const controlSaid = stderrSaid(control.stderr)
+    note(`-c ${OFF_LIST_KEY}=1 (on no legacy list): exit ${control.exitCode}${controlSaid ? `; stderr: ${controlSaid}` : '; nothing on stderr'}`)
+    const asVersion = PROVE_RED ? (codexVersionAtLeast(VERSION, LEGACY_LIST_FROM_VERSION) ? '0.0.1' : LEGACY_LIST_FROM_VERSION) : VERSION
+    const controlProblem = offListKeyProblem(asVersion, control)
+    if (controlProblem) problems.push(`the control: ${controlProblem}`)
     const matches = (pattern: string, key: string) => {
       const p = pattern.split('.')
       const k = key.split('.')
