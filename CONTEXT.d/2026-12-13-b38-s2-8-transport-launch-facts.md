@@ -17,16 +17,16 @@ count it.
 
 ### The transport part
 
-- The directory holds it as an opaque `object` (`Slots.transport`, :428). The
+- The directory holds it as an opaque `object` (`Slots.transport`, :453). The
   directory imports nothing from the remote helper and never reads a field of
   the part.
 - The doors:
-  - `transportPartOf(id, make?)` (:1059): a read never makes one. The first
+  - `transportPartOf(id, make?)` (:1087): a read never makes one. The first
     write makes the part, refused after the close (S2.7.4's closed rule;
     `openScopes` reopens the tab).
-  - `dropTransportPart(id)` (:1071).
-  - `transportParts()` (:1080), for the walk over open terminals.
-- A part that holds anything keeps its record: `settle`, :454.
+  - `dropTransportPart(id)` (:1099).
+  - `transportParts()` (:1108), for the walk over open terminals.
+- A part that holds anything keeps its record: `settle`, :479.
 - In `remote-helper/index.ts` it is
   `TransportPart { open, started, held }` (:265). The helpers are
   `transportOf` (:266), `setTransport` (:271, which drops the part once it
@@ -42,7 +42,7 @@ count it.
   - T1 is `forgetRemoteHelperTab` (:437, called from `ipc/pty-handlers.ts`
     :2046). Its first two lines are now `forgetStart`, the part's let-go.
 - Every door kept its name, its answers and its callers.
-  `remoteTabStoresForTest` (:2262) keeps its three keys, answered from the
+  `remoteTabStoresForTest` (:2264) keeps its three keys, answered from the
   part.
 - Index.ts has three fewer module maps (15 to 12). The teardown ledger's
   neighbour row now names the part. RATCHET stays 10 of 10, since
@@ -54,35 +54,60 @@ count it.
 ### Launch facts
 
 - `Run.launch: LaunchFacts | null` (:254) has these fields:
-  - `machine`: 'local', a registered machine's id, or null.
+  - `machine`: 'local', a registered machine's id, or null. Never 'local' for
+    a tab on another machine: `sayLaunch` refuses a say of 'local'.
   - `route`: 'local', 'local-helper', 'remote-helper' or 'ssh'.
-  - `configuredFolder`: resolveCwd of the config's folder, never a resume's.
+  - `configuredFolder`: resolveCwd of the config's folder on this computer,
+    never a resume's. It names a folder served from this computer only when
+    `machine` is 'local'; a remote tab's is the same resolution of its
+    config and is no machine's root.
   - `designatedWorktree`: a folder, or null.
   - `labelFolder`: the resume's folder, else the config's, as given.
   - `resumeUuid`.
   - `configId`: kept only when it passes CANVAS_CONFIG_ID_RE.
   - `configLabel`.
+- Where the fields come from, exactly. This is the first place the rule is
+  written down, so it is written narrowly:
+  - `machine`, `route`, `configuredFolder`, `designatedWorktree` and
+    `configId` come from the launch's own options and the places that
+    decide them. None comes from anything an agent or a remote machine
+    writes (a transcript, a status line, a hook event, a terminal title).
+  - `labelFolder` and `resumeUuid` are the launch's resume option, a
+    conversation target, and that target can first have been read off a
+    transcript: a restored tab's saved target, and the target a managed
+    (account) launch's Restart carries through its project-check wait (the
+    re-entry passes the binder's conversation as `options.resume`). They are
+    labels only. Nothing may authorise on them, and no served folder is
+    made from them.
 - The provider is the run's `agent`. The account is not copied (see
-  `accountOf`). A type check (:301) fails the typecheck on any key that
+  `accountOf`). A type check (:325) fails the typecheck on any key that
   names an account or a profile.
 - How the facts are set:
-  - `beginLaunch` (:1007) is called from the launch's own options before its
-    spawn (`pty-manager.ts` :2412).
+  - `beginLaunch` (:1032) is called from the launch's own options before its
+    spawn (`pty-manager.ts` :2415).
   - Each fact the spawn decides is said once by the place that decides it
-    (`sayLaunch`, :1012; the first say wins):
+    (`sayLaunch`, :1039; the first say of each fact wins, and a say of machine
+    'local' is refused):
     - `spawnPlainPty` and `spawnAgentPty` say 'local' (`session-helper/manager.ts`
       :3693, :3706);
     - the manager's `track` says 'local-helper' (:2247);
-    - the take-over says 'local-helper' (`pty-manager.ts` :5566);
-    - `remoteHelperPty` says 'remote-helper' (index.ts :892) and the machine
-      its start resolved (:1046; the sign-in start at :1825);
-    - the old SSH path says 'ssh' (`pty-manager.ts` :2466);
-    - the designated worktree is said at :5566, :5576 and :5837.
-  - The adoption takes the facts (`takeLaunch`, :1021).
-  - A start that fails leaves none: `dropSpawnClaims`, :745.
-- Nothing in the facts comes from a transcript, a status line, a hook event,
-  a title or the terminal's class. Nothing is saved.
-- `localServedFolders(run)` (:1042) lists the folders this computer may serve
+    - the take-over says 'local-helper' (`pty-manager.ts` :5569);
+    - `remoteHelperPty` says 'remote-helper' (index.ts :894) and the machine
+      its start resolved (:1048; the sign-in start at :1827). It answers for
+      every start of that door, so a start that started nothing, a NOT-YET
+      shape whose folder or user the old path refuses (a note) and one that
+      waits for the helper's update are 'remote-helper' too;
+    - the old SSH path says 'ssh' (`pty-manager.ts` :2469). Nothing else
+      says it, and a remote launch whose route nobody said reads
+      'remote-helper' (`takeLaunch`), never 'ssh';
+    - the designated worktree is said at :5569, :5578 (before the second
+      provider's start, by a rule that answers a throw with none, as that
+      provider's own does) and :5840.
+  - The adoption takes the facts (`takeLaunch`, :1049).
+  - A start that fails leaves none: `dropSpawnClaims`, :770.
+- No fact is read from the terminal's class, and nothing is saved. The
+  sources of the fields are as in "Where the fields come from" above.
+- `localServedFolders(run)` (:1070) lists the folders this computer may serve
   to a run. It has no caller yet. It is pinned equal to what the two
   registration sites hand the canvas store today, for each kind, in a
   project folder and in the home folder.
@@ -102,6 +127,17 @@ count it.
   - the served list drops the worktree;
   - a failed start keeps its facts;
   - track's say is dropped.
+- Review round (an independent review of the first tip), each with its row:
+  - a said machine 'local' is taken (red: the say-'local' row);
+  - an unsaid remote route reads 'ssh' (red: the unsaid-route row);
+  - the worktree rule's throw is not answered with none (red: the
+    throwing-rule row, which was also red on the first tip);
+  - the sign-in start's machine say is taken out (red: the three remote
+    sign-in rows), and the terminal tab's machine say is skipped (red: the
+    three remote terminal rows);
+  - the refusal of a NOT-YET shape's folder says 'ssh' (red: its row);
+  - the label ignores the resume, and the configured folder is taken from it
+    (red: the managed Restart row, and the resume row).
 - Bench: base and branch alternately, 8 pairs in both orders, 400 tabs per
   round, 7 rounds after a warm-up, heap read after gc.
   - Local launch, close and exit are flat.
@@ -111,9 +147,9 @@ count it.
   - Heap is up about 0.15 MB, flat across rounds: the code, not each tab.
   - Output per chunk is flat.
 - Line counts:
-  - `pty-manager.ts`: 6949 to 6977 (cap 7464);
-  - `remote-helper/index.ts`: 2222 to 2270;
-  - `session-directory.ts`: 939 to 1101;
+  - `pty-manager.ts`: 6949 to 6980 (cap 7464);
+  - `remote-helper/index.ts`: 2222 to 2272;
+  - `session-directory.ts`: 939 to 1129;
   - `session-helper/manager.ts`: 4022 to 4028.
 
 ### ADR-009 note
@@ -124,10 +160,19 @@ record for the pre-stable round:
 - The launch facts are meant to become the source of the folders the Agent
   Canvas serves. That is why `configuredFolder` is never a resume's or a
   transcript's folder, and why `configId` is checked against
-  CANVAS_CONFIG_ID_RE.
+  CANVAS_CONFIG_ID_RE. The rule is exact, not general: `machine`, `route`,
+  `configuredFolder`, `designatedWorktree` and `configId` come from nothing
+  an agent or a remote machine writes; `labelFolder` and `resumeUuid` are
+  the launch's resume option, which can be a conversation target first read
+  off a transcript (see "Where the fields come from"), so they are labels
+  only and no served folder may be made from them. `configuredFolder` is a
+  folder of this computer only when `machine` is 'local'. A reader that
+  breaks either is the thing to attack in that round.
 - The pty-manager spawn path was edited, with argv and env unchanged: the
-  edits are a function call before the spawn and say calls after the
-  decisions, and the pinned spawn calls and import line are untouched.
+  edits are a function call before the spawn and say calls at the
+  decisions (the second provider's is before its start, the rest after
+  their decision), and the pinned spawn calls and import line are
+  untouched.
 - The SSH blast radius is touched (pty-manager.ts). The live SSH matrix is
   retired, so it was not run.
 
@@ -135,8 +180,18 @@ record for the pre-stable round:
 
 - Every adopted run started by `spawnPty` has frozen launch facts. A run
   adopted with no launch under way has null.
-- `machine` is 'local' only for a run on this computer.
-- `configuredFolder` is the config's folder, resolved.
+- `machine` is 'local' only for a run on this computer, and no say of
+  'local' is taken: a remote tab's `machine` is a registered machine's id,
+  or null.
+- `configuredFolder` is the config's folder, resolved on this computer. It
+  names a folder to serve from this computer only when `machine` is 'local';
+  for a remote tab it is no root (`localServedFolders` gives none).
+- `labelFolder`, `resumeUuid` and `configLabel` are labels only. The first
+  two are the launch's resume option, which can be a conversation target
+  first read off a transcript; serve nothing from them.
+- `route` is 'ssh' only for a start the old SSH branch took, and 'remote-helper'
+  for every start of the remote helper's door, one that started nothing
+  included.
 - `designatedWorktree` is non-null only for an agent run on this computer, in
   a primary checkout that is not the home folder or above it.
 - `localServedFolders` is today's registration set, minus the home floor,
