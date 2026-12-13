@@ -292,10 +292,11 @@ export const CODEX_SHARED_FILES: readonly string[] = Object.freeze(['AGENTS.md']
  *  label). CODEXID (2.1.3-beta.37): an account whose sign-in here named its
  *  email carries it (its label, which only that reading writes for a Codex
  *  account, when it is one clean address), so a machine's folder signed in
- *  as another email reads Other account, never this account, and the
- *  machine's own sign-in as that email is taken for it, as for a Claude Code
- *  account (signInStateOf). One with none recorded is taken by its folder
- *  (folderMatch), as before. Throws while the registry does not read, so a
+ *  as another email reads Other account, never this account
+ *  (signInStateOf). One with none recorded is taken by its folder
+ *  (folderMatch), as before. The machine's own sign-in is never taken for
+ *  a Codex account, email or not (folderMatch 'folder': the same person's
+ *  other ChatGPT workspace has the same email and another usage pool). Throws while the registry does not read, so a
  *  launch says so rather than "not on this computer". Fix round 2: one that
  *  starts no session here now (made inactive, or blocked until its sign-in
  *  here is confirmed) is listed `stopped`, so a tab on it starts none there

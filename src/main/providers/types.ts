@@ -420,7 +420,9 @@ export interface RemoteAccounts {
    *  knows no email for it (a provider whose accounts here carry none): the
    *  folder was made for that account and signed in from its own sign-in
    *  tab; never when this computer knows another email for it. The machine's
-   *  own sign-in is taken as an account's only by its email, either way. */
+   *  own sign-in is taken as an account's only by its email, and never for a
+   *  `folder` provider's account (2.1.3-beta.37 review round): there the
+   *  email only tells that a folder is someone else's. */
   readonly folderMatch?: 'email' | 'folder'
   /** 2.1.3-beta.25 phase 4: the CLI's name, and where a sign-in the app
    *  could not sign out with the service is ended (the end of a sentence:
