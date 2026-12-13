@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In Settings, Font & Size, the size sliders (Size, each region's Size, the terminal's Font Size and Line Height) no longer jerk the window while you drag them. The value and the sample line follow the slider, and the new size is saved and applied once, when you let go; each arrow or Page key step takes effect at once.
 - A canvas decision a Claude session is still waiting to take, two minutes after you filed it, no longer shows on the canvas as one the agent did not get, with a suggestion to type it in yourself. It was never dropped: it still goes in on its own as soon as the prompt reads ready, and typing it as well made the agent get it twice. The canvas and the tab say it is still waiting.
 - After you approve a canvas, which completes it, telling the agent in chat that the approval was a mistake and to go back to a version now works: the agent brings that canvas back with the version open for review. With another canvas of the session open, the agent says to use Reopen on its row in the Canvas library instead.
+- A canvas decision a Codex session could not take because it was busy or showing a question no longer shows on the canvas as one the agent did not get, with a suggestion to type it in yourself. The app writes it again when the session's turn ends, and typing it as well made the agent get it twice. The canvas and the tab say it is still waiting.
 
 ## [2.1.3-beta.36] - 2026-12-11
 
