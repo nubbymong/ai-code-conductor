@@ -43,9 +43,11 @@
  *   E8 (lane L7 part 2g) A Terminal only config whose folder holds `&` is
  *      refused at the spawn's door (ipc/pty-handlers.ts): its tab shows the
  *      door's sentence, which names the character, and nothing is started.
- *   E9 (lane L7 part 2g, Windows) With the machine removed, a Terminal only
- *      tab takes the usual SSH path and signs in as the space-name account:
- *      its shell names that account.
+ *   E9 (lane L7 part 2g, Windows; 2.1.3-beta.38, the remote cutover,
+ *      ADR-045) With the machine removed, a Terminal only tab starts
+ *      nothing: no ssh runs, main's line says why (its machine is not
+ *      added), and the tab says Needs helper: Install. Until beta.38 it took
+ *      the usual SSH path and signed in as the space-name account.
  *   E13 (2.1.3-beta.31 plan step L10.6, planning #543; run after E5, while
  *      the machine E1 added is there) The path a user takes: a config made
  *      in the New Session dialog, which names no Remote OS. On Windows its
@@ -340,7 +342,7 @@ const POST = { id: 'cfg-e2e-app-post', label: 'E2E post-connect' }
 const PASSWORD = { id: 'cfgE2eAppPassword', label: 'E2E password' }
 /** E8 (lane L7 part 2g): a Terminal only config whose folder holds `&`, which the spawn's door refuses. */
 const AMPERSAND = { id: 'cfgE2eAppAmpersand', label: 'E2E ampersand folder' }
-/** E9 (lane L7 part 2g, Windows): a Terminal only config on the key port, opened once the machine is removed (the usual SSH path). */
+/** E9 (lane L7 part 2g, Windows): a Terminal only config on the key port, opened once the machine is removed (from 2.1.3-beta.38 it starts nothing: Needs helper). */
 const USUAL = { id: 'cfgE2eAppUsual', label: 'E2E usual path' }
 /** E16 (2.1.3-beta.31, aicc_planning #544 part 2, lane L16.6): a Claude Code config whose extra CLI
  *  arguments are the owner's form, a development channel. */
@@ -447,8 +449,6 @@ const SAY = {
   secretOnMachine: (name: string): string => !IS_WIN ? `echo "MSECRET:\${${name}}:END"` : winShell === 'cmd' ? `echo MSECRET:%${name}%:END` : `Write-Output ('MSECRET:' + $env:${name} + ':END')`,
   /** The password case's Terminal only tab: a sum on POSIX, the account's name on Windows. */
   password: (): string => !IS_WIN ? 'echo "PW:$((6*7))"' : winShell === 'cmd' ? 'echo PW:%USERNAME%' : "Write-Output ('PW:' + $env:USERNAME)",
-  /** E9 (Windows): the usual path's Terminal only tab, the account's name. */
-  usual: (): string => winShell === 'cmd' ? 'echo USUAL:%USERNAME%' : "Write-Output ('USUAL:' + $env:USERNAME)",
 }
 
 /** Windows: every process as JSON (its id, its parent's, its command line), for processes() and processesAsync() (a start's readings, launchWatch). */
@@ -2008,21 +2008,22 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
   })
 
   if (IS_WIN) {
-    test('E9: with the machine removed, a Terminal only tab takes the usual SSH path and signs in as the space-name account (lane L7 part 2g)', async () => {
+    test('E9: with the machine removed, a Terminal only tab starts nothing and says Needs helper, with Install (lane L7 part 2g; 2.1.3-beta.38, the remote cutover)', async () => {
       test.setTimeout(180_000)
       const page = pageOf()
       const from = mainLines.length
       const id = await launchConfig(page, USUAL.label)
-      // The main process's own line: the usual SSH path, as the machine is not added (route.ts ROUTE_WHY.notAdded).
-      const usualLine = `[remote-helper] ${id}: the usual SSH path, because its machine is not added on the Machines page`
+      // The main process's own line: nothing started, as the machine is not
+      // added (route.ts ROUTE_WHY.notAdded); a config whose machine is not
+      // added makes no exec (ADR-045).
+      const nothingLine = `[remote-helper] ${id}: nothing started, because its machine is not added on the Machines page`
       const until = Date.now() + 60_000
-      while (Date.now() < until && !mainLines.slice(from).some((l) => l.includes(usualLine))) await sleep(250)
+      while (Date.now() < until && !mainLines.slice(from).some((l) => l.includes(nothingLine))) await sleep(250)
       note('E9-lines', mainLines.slice(from).filter((l) => l.includes(`${id}:`)).slice(-20))
-      expect(mainLines.slice(from).some((l) => l.includes(usualLine)), 'the tab did not take the usual SSH path').toBe(true)
-      // Its shell's prompt (cmd.exe's or a PowerShell's names a drive folder), then the account's name as the shell says it (the typed line names it not).
-      await shows(page, id, /[A-Za-z]:\\[^\n]*>\s*$/m, 'E9-prompt', 60_000)
-      await type(page, id, `${SAY.usual()}\r`)
-      await shows(page, id, new RegExp(`USUAL:${escape(hosts.user)}$`, 'mi'), 'E9-usual', 30_000)
+      expect(mainLines.slice(from).some((l) => l.includes(nothingLine)), 'the tab did not start nothing for a machine not added').toBe(true)
+      expect(mainLines.slice(from).some((l) => l.includes(`${id}: the usual SSH path`)), 'the tab took the usual SSH path').toBe(false)
+      // The tab's terminal: the state and its action (shared/remote-machines.ts routeStateLine).
+      await shows(page, id, /Needs helper: Install/, 'E9-state', 30_000)
       await closeTab(page, USUAL.label, false)
     })
 
