@@ -165,13 +165,16 @@ function plugIn(): void {
   })
 }
 
+/** Each kind's own options, beside the machine's config. A terminal tab and a sign-in tab are given the SSH Persistent
+ *  config where a CLI tab is: the route never keeps them. */
+const OWN_OPTIONS: Record<Kind, Record<string, unknown>> = {
+  claude: {},
+  second: { provider: SECOND, [`${SECOND}Options`]: { model: 'stand-in-model', permissionsPreset: 'standard' } },
+  terminal: { shellOnly: true },
+  signIn: { shellOnly: true, remoteAccountSignIn: true, profileId: 'acct-one' },
+}
 function optionsOf(kind: Kind, hold: Hold): Record<string, unknown> {
-  const base = { cols: 100, rows: 30 }
-  if (kind === 'claude') return { ...base, ssh: CLI_SSH[hold] }
-  if (kind === 'second') return { ...base, ssh: CLI_SSH[hold], provider: SECOND, [`${SECOND}Options`]: { model: 'stand-in-model', permissionsPreset: 'standard' } }
-  // A terminal tab and a sign-in tab are given the SSH Persistent config where a CLI tab is: the route never keeps them.
-  if (kind === 'terminal') return { ...base, ssh: CLI_SSH[hold], shellOnly: true }
-  return { ...base, ssh: CLI_SSH[hold], shellOnly: true, remoteAccountSignIn: true, profileId: 'acct-one' }
+  return { cols: 100, rows: 30, ssh: CLI_SSH[hold], ...OWN_OPTIONS[kind] }
 }
 
 type Terminal = (typeof h.made)[number]
