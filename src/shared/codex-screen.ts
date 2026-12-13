@@ -20,7 +20,9 @@
  * (src/main/providers/codex/composer-submit.ts) reads a long paste's
  * placeholder and the composer's height from here. 2.1.3-beta.25: and so is
  * its offer of a newer model, the screen after the hooks review in an
- * account's first session.
+ * account's first session. 2.1.3-beta.37 (CODEX177): Codex 0.174.0 and later
+ * draw the composer between two rules where the terminal does not say its
+ * background colour; every reader takes that pair off first (shownRows).
  */
 
 /** One row of a terminal's live screen. */
@@ -522,7 +524,7 @@ function rowsToConfirm(shown: ScreenLine[], i: number, footer: RegExp): ScreenLi
  *  under an empty composer is not recorded, so the readers would refuse the
  *  screen Codex really shows (the placeholder, the count alone under it). */
 export function codexScreenLessCountAlone(lines: ScreenLine[]): ScreenLine[] {
-  const shown = lines.filter(nonBlank)
+  const shown = shownRows(lines)
   const i = composerIndex(shown)
   if (i < 0 || !rowsUnder(shown, i).hint?.countAlone) return lines
   const at = lines.lastIndexOf(shown[shown.length - 1])
@@ -646,6 +648,41 @@ function composerIndex(lines: ScreenLine[]): number {
   return -1
 }
 
+/** CODEX177 (2.1.3-beta.37): a rule Codex draws around its composer, U+2500
+ *  from the row's first cell. Codex 0.174.0 and later (openai/codex PR 63741;
+ *  codex-rs/tui/src/bottom_pane/chat_composer.rs at rust-v0.177.1,
+ *  render_with_options) draw the composer's top and bottom padding rows,
+ *  which 0.172.0 draws blank on a filled background, as gray rules where the
+ *  terminal does not say its background colour (the composer block's top and
+ *  bottom borders, across the composer from its left edge). xterm headless
+ *  answers no background query, so the F6 check's CI run (Codex 0.177.1) drew
+ *  them on Linux and macOS: a rule, the composer row (and the rows Codex wraps
+ *  a draft onto), a rule, then the footer. */
+const COMPOSER_RULE_RE = new RegExp(`^${String.fromCharCode(0x2500)}+$`)
+/** The footer row of any model with no folder after its dot (#582). */
+const ANY_FOOTER_NO_FOLDER_RE = footerNoFolderRe(ANY_FOOTER_RE)
+
+/** CODEX177: the rows of the live screen that are not blank, less the pair of
+ *  rules Codex draws around its composer (COMPOSER_RULE_RE), so each reader
+ *  reads the composer, the rows under it and the row above it as it reads
+ *  Codex 0.172.0's: the top rule directly above the composer row, and the
+ *  bottom rule the first row under it past the rows Codex wraps a text onto
+ *  (WRAPPED_ROW_RE) and before any footer row. Only that pair is taken: one
+ *  rule alone, an indented one (a draft's own line of rules, under the
+ *  glyph's two cells), or a rule anywhere else stays a row of the screen, and
+ *  is read as before. */
+function shownRows(lines: ScreenLine[]): ScreenLine[] {
+  const shown = lines.filter(nonBlank)
+  const i = composerIndex(shown)
+  if (i < 1 || !COMPOSER_RULE_RE.test(shown[i - 1].text)) return shown
+  for (let j = i + 1; j < shown.length; j++) {
+    const row = shown[j].text
+    if (COMPOSER_RULE_RE.test(row)) return shown.filter((_, k) => k !== i - 1 && k !== j)
+    if (!WRAPPED_ROW_RE.test(row) || ANY_FOOTER_RE.test(row) || ANY_FOOTER_NO_FOLDER_RE?.test(row) === true) break
+  }
+  return shown
+}
+
 /** A composer row's content: '' only for nothing or one of Codex's dim
  *  placeholders; anything else there, dim or not, is content (round 2, FT). */
 function composerContent(row: ScreenLine): string {
@@ -674,7 +711,7 @@ function layout(lines: ScreenLine[] | null | undefined, models?: readonly string
   // busy: its status row is no turn); its failure and its menu are blocked.
   if (codexSandboxScreen(lines) === 'setup-running') return { screen: 'sandbox-setup', text: '', footer: null }
   if (blocked(lines)) return { screen: 'blocked', text: '', footer: null }
-  const shown = lines.filter(nonBlank)
+  const shown = shownRows(lines)
   const i = composerIndex(shown)
   const text = i < 0 ? '' : composerContent(shown[i])
   if (startup && i > 0 && STARTING_RE.test(shown[i - 1].text)) return { screen: 'starting', text, footer: null }
@@ -722,7 +759,7 @@ export function codexComposerText(lines: ScreenLine[] | null | undefined): strin
  *  recorded, as the last rows, rowsToConfirm). */
 export function codexCommandTyped(lines: ScreenLine[] | null | undefined, command: string, models?: readonly string[] | null, title?: string | null): boolean {
   if (!lines || lines.length === 0 || blocked(lines) || turnShown(lines, title)) return false
-  const shown = lines.filter(nonBlank)
+  const shown = shownRows(lines)
   const i = composerIndex(shown)
   if (i < 0 || composerContent(shown[i]) !== command) return false
   const footer = footerRe(models)
@@ -744,7 +781,7 @@ const WRAPPED_ROW_RE = /^ {2,}\S/
 export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: string, models?: readonly string[] | null, title?: string | null): boolean {
   const want = text.replace(/\s+/g, '')
   if (want === '' || !lines || lines.length === 0 || blocked(lines) || turnShown(lines, title)) return false
-  const shown = lines.filter(nonBlank)
+  const shown = shownRows(lines)
   const i = composerIndex(shown)
   if (i < 0) return false
   const footer = footerRe(models)
@@ -766,7 +803,7 @@ export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: str
  *  the footer wrapped onto two rows as recorded). */
 export function codexComposerDraft(lines: ScreenLine[] | null | undefined, models?: readonly string[] | null): string | null {
   if (!lines || lines.length === 0 || blocked(lines)) return null
-  const shown = lines.filter(nonBlank)
+  const shown = shownRows(lines)
   const i = composerIndex(shown)
   if (i < 0) return null
   const footer = footerRe(models)
@@ -792,7 +829,7 @@ const PASTED_CONTENT_RE = /^\[Pasted Content (\d{1,7}) chars\]$/
 export function codexPastedContentShown(lines: ScreenLine[] | null | undefined, codePoints: number, models?: readonly string[] | null, title?: string | null): boolean {
   if (!Number.isInteger(codePoints) || codePoints < 1) return false
   if (!lines || lines.length === 0 || blocked(lines) || turnShown(lines, title)) return false
-  const shown = lines.filter(nonBlank)
+  const shown = shownRows(lines)
   const i = composerIndex(shown)
   if (i < 0) return false
   const m = PASTED_CONTENT_RE.exec(composerContent(shown[i]))
@@ -814,7 +851,7 @@ export function codexPastedContentShown(lines: ScreenLine[] | null | undefined, 
  *  two rows as recorded. */
 export function codexComposerRows(lines: ScreenLine[] | null | undefined, models?: readonly string[] | null): number | null {
   if (!lines || lines.length === 0) return null
-  const shown = lines.filter(nonBlank)
+  const shown = shownRows(lines)
   const i = composerIndex(shown)
   if (i < 0) return null
   const footer = footerRe(models)

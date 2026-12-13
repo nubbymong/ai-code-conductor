@@ -741,8 +741,9 @@ describe('Review round 5 (#582): a folder on another drive, wrapped after its dr
 // 0.172.0's recordings show it, above the composer, so here above the top
 // rule), and Plan mode at the footer's right. Not checked: a slash command's
 // popup with the rules (0.177.1 can draw a popup above the composer:
-// composer_layout.rs; not captured). Red first: each case marked it.fails
-// fails on the reader of a1ccfe7c8; the fix turns them into plain cases.
+// composer_layout.rs; not captured). Red first: every case but the first, the
+// Windows one and the last failed on the reader of a1ccfe7c8 (marked it.fails
+// in the commit before the fix).
 const RULE = plain(String.fromCharCode(0x2500).repeat(W))
 const xs = (n: number): string => 'x'.repeat(n)
 const LINUX_TEMP = `/tmp/ccc-vitest-${xs(8)}-${xs(6)}/ccc-f6-${xs(6)}`
@@ -798,7 +799,7 @@ describe('Codex 0.177.1: the composer between two rules (openai/codex PR 63741, 
     expect(CAPTURED_177['windows draft after a reply'][8].end).toBe(119)
   })
 
-  it.fails('the captured ready screens on Linux and macOS read ready and empty: the state, the draft and the height', () => {
+  it('the captured ready screens on Linux and macOS read ready and empty: the state, the draft and the height', () => {
     for (const name of ['linux ready', 'macos ready']) {
       const screen = CAPTURED_177[name]
       for (const models of [null, ['gpt-5.5']]) {
@@ -822,7 +823,7 @@ describe('Codex 0.177.1: the composer between two rules (openai/codex PR 63741, 
     }
   })
 
-  it.fails('a draft between the rules is read and confirmed as typed, its rows counted without the rules', () => {
+  it('a draft between the rules is read and confirmed as typed, its rows counted without the rules', () => {
     const screen = bordered(DRAFT_177)
     const text = 'p11 probe ann-plain-lf-1 first line\nsecond line'
     expect(codexComposerDraft(screen, null)).toBe(text.replace(/\s+/g, ''))
@@ -834,13 +835,13 @@ describe('Codex 0.177.1: the composer between two rules (openai/codex PR 63741, 
     expect(codexTextTyped(one, 'p11 note', null, 'work')).toBe(true)
   })
 
-  it.fails('a paste placeholder between the rules is confirmed by its count', () => {
+  it('a paste placeholder between the rules is confirmed by its count', () => {
     const screen = bordered([plain(`${P} [Pasted Content 1308 chars]`)])
     expect(codexPastedContentShown(screen, 1308, null, 'work')).toBe(true)
     expect(codexPastedContentShown(screen, 1307, null, 'work')).toBe(false)
   })
 
-  it.fails('Codex\'s status row above the top rule reads busy, and its start-up row reads starting', () => {
+  it('Codex\'s status row above the top rule reads busy, and its start-up row reads starting', () => {
     const working = bordered([EMPTY], [plain(`${String.fromCharCode(0x2022)} Working (2s ${String.fromCharCode(0x2022)} esc to interrupt)`)])
     expect(readCodexScreen(working)).toEqual({ screen: 'busy', text: '' })
     expect(codexComposerState(working)).toBe('busy')
@@ -850,7 +851,7 @@ describe('Codex 0.177.1: the composer between two rules (openai/codex PR 63741, 
     expect(readCodexScreen(booting, null, { startup: false }).screen).toBe('busy')
   })
 
-  it.fails('Plan mode is read from the footer under the rules', () => {
+  it('Plan mode is read from the footer under the rules', () => {
     const footer = plain(`  GPT-5.5 default ${DOT} ${LINUX_TEMP}/work${' '.repeat(120 - 70 - 9 - 2)}Plan mode  `.trimEnd())
     const screen = [...LOGO_177, RULE, EMPTY, RULE, { ...footer, end: W - 2 }, AGENTS]
     expect(codexPlanModeOnScreen(screen)).toBe(true)

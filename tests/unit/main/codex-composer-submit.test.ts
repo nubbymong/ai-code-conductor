@@ -946,13 +946,13 @@ describe('2.1.3-beta.31 (#538 change 4): a text with line breaks, a tab or an em
 // composer, so the door never typed: every case here is busy-timeout with
 // nothing typed on a1ccfe7c8. The simulated composer draws the rules
 // (`borders`) as that run captured them, the composer's rows between. Red
-// first: each case marked it.fails fails on a1ccfe7c8; the fix turns them
-// into plain cases.
+// first: each case failed on a1ccfe7c8 (marked it.fails in the commit
+// before the fix).
 describe('CODEX177: Codex 0.177.1\'s composer between two rules', () => {
   const LF = String.fromCharCode(10)
   const paste = (body: string): string => `${PASTE_START}${body}${PASTE_END}`
 
-  it.fails('a plain text is typed in one write, confirmed between the rules, then Enter', async () => {
+  it('a plain text is typed in one write, confirmed between the rules, then Enter', async () => {
     const s = sim({ borders: true })
     expect(await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })).toEqual({ delivered: true })
     expect(s.writes.map((w) => w.data)).toEqual([MARKER, ENTER])
@@ -960,7 +960,7 @@ describe('CODEX177: Codex 0.177.1\'s composer between two rules', () => {
     noCtrlC(s.writes)
   })
 
-  it.fails('a two-line paste is confirmed on its rows, and one of 8,000 code points by its placeholder, each then sent', async () => {
+  it('a two-line paste is confirmed on its rows, and one of 8,000 code points by its placeholder, each then sent', async () => {
     const two = `Stand-up in five minutes.${LF}Bring the release notes.`
     const s = sim({ borders: true })
     expect(await submitToCodexComposer(two, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
@@ -972,13 +972,13 @@ describe('CODEX177: Codex 0.177.1\'s composer between two rules', () => {
     expect([...s.submitted, ...f.submitted]).toEqual([two, long])
   })
 
-  it.fails('waits while a turn runs, then delivers', async () => {
+  it('waits while a turn runs, then delivers', async () => {
     const s = sim({ borders: true, busyUntil: 20_000 })
     expect(await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 120_000 })).toEqual({ delivered: true })
     expect(s.writes[0].at).toBeGreaterThanOrEqual(20_000)
   })
 
-  it.fails('a write never drawn is taken back with Ctrl+U: the composer between the rules is read', async () => {
+  it('a write never drawn is taken back with Ctrl+U: the composer between the rules is read', async () => {
     const s = sim({ borders: true, held: true })
     expect(await submitToCodexComposer(MARKER, s.deps, { readyWaitMs: 10_000 })).toEqual({ delivered: false, reason: 'not-drawn' })
     expect(s.writes.map((w) => w.data)).toEqual([MARKER, TAKE_BACK_KEY])
