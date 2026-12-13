@@ -411,6 +411,11 @@ is short, the sections scroll under the overlay's head.
   another group, right-click it and choose **Move to Group** or **Move to
   Section**. A session is drawn in its config's group, and a new session joins
   the bottom of its group.
+- Drag a group by its header, a group of one too, to move it, with everything
+  in it, above or below another group of its own list (the groups of one
+  section, or the groups in no section). With the focus on its header,
+  **Alt+Up** or **Alt+Down** (**Option** on a Mac) moves it one place. The tab
+  bar follows the sidebar's order.
 
 ### Canvas decisions
 
@@ -1217,7 +1222,7 @@ These two are fixed: Settings does not change them.
 | Action | Shortcut |
 |---|---|
 | Jump to session 1–9 | `Ctrl+1`…`Ctrl+9` |
-| Move the focused session card or saved config up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |
+| Move the focused session card or saved config, or the group whose header has the focus, up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |
 
 ## Removing the app
 
