@@ -13,7 +13,7 @@
  * Isolation hook: src/main/data-paths.ts honours CCC_E2E_DATA_DIR. The home
  * (USERPROFILE / HOME) is a folder inside the data dir too (isolated-env.ts).
  */
-import { _electron as electron, ElectronApplication, Page } from '@playwright/test'
+import { _electron as electron, ElectronApplication, Page, test } from '@playwright/test'
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
@@ -22,8 +22,11 @@ import { emptyGitHubConfig } from '../../../src/shared/github-constants'
 import { currentTrainingVersion } from '../../../src/renderer/training-steps'
 import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
+import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
+import { appLogTail, appProcesses, pressOrRead, READING_LIMIT_MS, type StallCalls, type StallReadings } from './launch-stall'
 
 const APP_PATH = path.resolve(__dirname, '../../../out/main/index.js')
+const REPO_ROOT = path.resolve(__dirname, '../../..')
 
 // A leaked dir survives at most one run instead of forever: best-effort sweep
 // of stale ccc-e2e-* dirs (this helper's own prefix, and desktop-import's
@@ -103,8 +106,9 @@ export interface IsolatedApp {
 export interface LaunchProbe {
   /** A step reached: `seeded`, `launch` (electron.launch called), `launched`
    *  (it returned), `window` (firstWindow), `loaded` (domcontentloaded),
-   *  `shell` (the sidebar's anchor), `ready`; or `<step> threw`. With
-   *  Date.now() and the instance's data dir. */
+   *  `shell` (the sidebar's anchor), `escape unanswered` (an Escape press
+   *  after the shell gave no answer in 10 s: launch-stall.ts), `ready`; or
+   *  `<step> threw`. With Date.now() and the instance's data dir. */
   step?: (name: string, at: number, dataDir: string) => void
   /** A chunk the main process printed on stdout or stderr after
    *  electron.launch returned (before that, Playwright's call log holds it). */
@@ -188,6 +192,37 @@ function seedCleanConfig(dataDir: string): void {
   )
 }
 
+/** Where a start whose Escape press did not answer keeps its readings: the running test's output folder (test-results, which the
+ *  Remote helper e2e jobs upload), or test-results itself outside a test; named by the start's data dir, so two starts in one test keep both. */
+function keepStallReadings(dataDir: string, readings: StallReadings): string {
+  const name = `launch-stall-${path.basename(dataDir)}.json`
+  let file: string
+  try {
+    file = test.info().outputPath(name)
+  } catch {
+    file = path.join(REPO_ROOT, 'test-results', name)
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify(readings, null, 2))
+  return file
+}
+
+/** pressOrRead's calls for one start (launch-stall.ts): the press, and what is read when it does not answer, scrubbed as the Snap
+ *  e2e's evidence is (launch-evidence.ts), as the readings go into an artifact anyone can download. */
+function stallCalls(app: ElectronApplication, page: Page, dataDir: string, reach: (name: string) => void): StallCalls {
+  const scrub = localEvidenceScrub(dataDir, REPO_ROOT)
+  const clean = (s: string): string => scrubEvidence(s, scrub)
+  return {
+    press: () => page.keyboard.press('Escape'),
+    main: () => app.evaluate(() => 1),
+    renderer: () => page.evaluate(() => 1),
+    processes: () => appProcesses(app.process().pid, READING_LIMIT_MS, clean),
+    appLog: () => appLogTail(path.join(dataDir, 'debug', 'app.log'), clean),
+    keep: (readings) => keepStallReadings(dataDir, readings),
+    step: reach,
+  }
+}
+
 export async function launchIsolatedApp(opts?: {
   /** Seed extra files into the isolated data dir AFTER the clean config and
    *  BEFORE launch — e.g. an account profiles.json or a restored session-state.
@@ -247,8 +282,15 @@ export async function launchIsolatedApp(opts?: {
     // Belt-and-suspenders: dismiss any first-run boot-gate modal (what's-new /
     // training) the seed didn't fully suppress, so its backdrop can't intercept
     // clicks in tests.
+    // Each press is raced against 10 s (launch-stall.ts): Playwright sends a
+    // key press with no limit of its own, and one that never answered held a
+    // start for its test's whole limit with nothing kept (CI run 49049037190).
+    // A press that answers, or fails, is as before; one that does not answer
+    // is read (main, the renderer, the app's processes, its log) and thrown
+    // as a LaunchStallError naming the step.
+    const calls = stallCalls(app, page, dataDir, reach)
     for (let i = 0; i < 3; i++) {
-      await page.keyboard.press('Escape').catch(() => {})
+      await pressOrRead(calls, `Escape ${i + 1} of 3`)
       await page.waitForTimeout(150)
     }
     reach('ready')
