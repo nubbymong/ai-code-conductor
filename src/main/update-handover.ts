@@ -74,7 +74,7 @@ export function handoverReasonOf(s: Exclude<RestoredTabStanding, 'reattach'>): H
 /** What the answer reads, given by update-handlers.ts (and by tests). */
 export interface HandoverDeps {
   /** What the session helper made of these local tabs' sessions (kept or stopped; left out: neither). */
-  local: (tabs: ReadonlyArray<{ id: string; terminal: boolean }>) => Promise<ReadonlyMap<string, 'kept' | 'stopped'>>
+  local: (tabs: ReadonlyArray<{ id: string; terminal: boolean; atStart?: boolean }>) => Promise<ReadonlyMap<string, 'kept' | 'stopped'>>
   /** An SSH tab's saved config as its start is bound to it, or null when it
    *  is gone or not an SSH config (savedSshOf). */
   savedSsh: (configId: string | undefined) => SSHOptions | null
@@ -152,7 +152,9 @@ export async function handoverOutcomes(tabs: ReadonlyArray<HandoverTab>, deps: H
   const [local, gone] = await Promise.all([
     (async (): Promise<ReadonlyMap<string, 'kept' | 'stopped'>> => {
       try {
-        return await deps.local(tabs.filter((t) => t.where === 'local').map((t) => ({ id: t.id, terminal: t.terminal })))
+        // 2.1.3-beta.38 (fix round 1): with the window's question at its load
+        // named (`atStart`), which the session helper answers only after a crash.
+        return await deps.local(tabs.filter((t) => t.where === 'local').map((t) => ({ id: t.id, terminal: t.terminal, ...(t.atStart === true ? { atStart: true } : {}) })))
       } catch {
         return new Map() /* nothing kept here */
       }

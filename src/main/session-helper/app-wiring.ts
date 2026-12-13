@@ -294,9 +294,11 @@ export function sessionsKeptThroughUpdate(tabs: UpdateKeepTabs): UpdateKeepCount
  * 2.1.3-beta.34 (lane UH; planning #532 frames b and c): what came of these
  * restored local tabs' sessions through the app update this start follows
  * (the manager's handoverOutcomes): kept, stopped, or left out when nothing
- * kept it. None when the helper was never switched on this run.
+ * kept it. None when the helper was never switched on this run. 2.1.3-beta.38:
+ * after a crash too; a tab named `atStart` (the window's question at its
+ * load) only after a crash, never right after an update.
  */
-export function localHandoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean }>): Promise<Map<string, 'kept' | 'stopped'>> {
+export function localHandoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean; atStart?: boolean }>): Promise<Map<string, 'kept' | 'stopped'>> {
   const m = getSessionHelper()
   return m ? m.handoverOutcomes(tabs) : Promise.resolve(new Map())
 }

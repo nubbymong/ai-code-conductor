@@ -66,6 +66,11 @@ export interface HandoverTab {
   provider?: string
   /** An SSH tab whose session the session helper on its machine keeps (its saved mark). */
   marked?: boolean
+  /** 2.1.3-beta.38 (fix round 1): asked by the window at its load, before any
+   *  restore, for the tabs to bring back at once (session-persistence.ts
+   *  liveTabsAtStart): main answers a local tab kept only after a run that
+   *  did not quit, never right after an update. */
+  atStart?: boolean
 }
 
 export type HandoverOutcome =
@@ -87,8 +92,8 @@ const isOutcome = (v: unknown): v is HandoverOutcomeKind => typeof v === 'string
 
 /** Main's read of the renderer's list: each tab of the tab id shape once
  *  (the first naming wins), `where` local or ssh, `terminal` a boolean; a
- *  config id, a provider id and the mark only where they read. Anything
- *  else is left out. */
+ *  config id, a provider id, the mark and `atStart` only where they read
+ *  (the mark and `atStart` only as true). Anything else is left out. */
 export function handoverTabsFrom(raw: unknown): HandoverTab[] {
   if (!Array.isArray(raw)) return []
   const out: HandoverTab[] = []
@@ -107,6 +112,7 @@ export function handoverTabsFrom(raw: unknown): HandoverTab[] {
       ...(typeof t.configId === 'string' && CONFIG_ID_RE.test(t.configId) ? { configId: t.configId } : {}),
       ...(typeof t.provider === 'string' && PROVIDER_ID_RE.test(t.provider) ? { provider: t.provider } : {}),
       ...(t.marked === true ? { marked: true } : {}),
+      ...(t.atStart === true ? { atStart: true } : {}),
     })
   }
   return out

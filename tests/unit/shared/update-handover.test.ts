@@ -21,6 +21,21 @@ describe('handoverTabsFrom (main reads the renderer\'s list)', () => {
     ])
   })
 
+  // 2.1.3-beta.38 fix round 1: the window's question at its load names
+  // `atStart` (main answers it kept only after a crash, never right after an
+  // update); read only as true, as the mark is.
+  it('keeps atStart only as true', () => {
+    expect(handoverTabsFrom([
+      { id: 'tab1', where: 'local', terminal: false, atStart: true },
+      { id: 'tab2', where: 'local', terminal: false, atStart: 'yes' },
+      { id: 'tab3', where: 'local', terminal: false, atStart: false },
+    ])).toEqual([
+      { id: 'tab1', where: 'local', terminal: false, atStart: true },
+      { id: 'tab2', where: 'local', terminal: false },
+      { id: 'tab3', where: 'local', terminal: false },
+    ])
+  })
+
   it('leaves out a tab that does not read, and names each tab once (the first wins)', () => {
     expect(handoverTabsFrom([
       null, 7, 'tab', [],

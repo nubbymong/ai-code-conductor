@@ -554,10 +554,11 @@ describe('a start after an update that does not finish leaves the update\'s mark
     const before = readFileSync(markerFile(), 'utf8')
     // What the start reads before it keeps anything; it writes the mark only after.
     const m2 = makeManager()
-    const keptAtStart = (m2 as unknown as { keptAtStart: (...a: unknown[]) => void }).keptAtStart.bind(m2)
-    ;(m2 as unknown as { keptAtStart: (...a: unknown[]) => void }).keptAtStart = (...a: unknown[]) => {
+    // 2.1.3-beta.38 fix round 1: it answers the sessions it ended (the sweep after it names none again).
+    const keptAtStart = (m2 as unknown as { keptAtStart: (...a: unknown[]) => unknown }).keptAtStart.bind(m2)
+    ;(m2 as unknown as { keptAtStart: (...a: unknown[]) => unknown }).keptAtStart = (...a: unknown[]) => {
       expect(readFileSync(markerFile(), 'utf8'), 'the mark as the update left it while the start keeps what it kept').toBe(before)
-      keptAtStart(...a)
+      return keptAtStart(...a)
     }
     void m2.start(ON_AGENTS)
     expect(markReason(), 'once it has kept it: the session waits for its tab').toBe('kept')

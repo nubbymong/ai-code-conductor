@@ -200,6 +200,9 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     // The restore notice and the window's split read both as kept.
     const outcomes = await m2.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false }, { id: OTHER_TAB, terminal: false }], 50)
     expect([...outcomes]).toEqual([[CLAUDE_TAB, 'kept'], [OTHER_TAB, 'kept']])
+    // The window's own question at its load (atStart) too: after a crash its tabs come back at once.
+    const atLoad = await m2.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false, atStart: true }, { id: OTHER_TAB, terminal: false, atStart: true }], 50)
+    expect([...atLoad]).toEqual([[CLAUDE_TAB, 'kept'], [OTHER_TAB, 'kept']])
     // Each tab takes its session over, on the account it ran on.
     const takenClaude = takeKeptSession(CLAUDE_TAB, 'claude', SIZE)
     const takenOther = takeKeptSession(OTHER_TAB, OTHER, SIZE, ACCOUNT_B)
@@ -217,6 +220,8 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     expect(ptySpawn).not.toHaveBeenCalled()
     expect(hc.ended || ho.ended).toBe(false)
     expect(removed).toEqual([])
+    // Fix round 1 (review NIT): the take-over's log line says the last run did not quit, not that an update kept it.
+    expect(logs).toContain(`[session-helper] ${claudeSid}: tab ${CLAUDE_TAB} takes over the claude session the last run held when it did not quit, with no launch (conversation ${CONV}, account ${ACCOUNT_A}, hook folder none)`)
     // Their records stay: a crash from here keeps them again.
     expect(keptOnDisk()).toEqual([`${claudeSid}.json`, `${otherSid}.json`].sort())
   })
@@ -337,6 +342,49 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     expect(logs.some(endedLine(otherSid, 'a take-over of this provider\'s sessions is not built'))).toBe(true)
     await until(() => ho.ended, 'its session to end')
     expect(hc.ended).toBe(false)
+    // Its reason is logged once: the sweep of record-less sessions does not name it again.
+    expect(logs.filter((l) => l.startsWith(`[session-helper] ${otherSid}: `) && l.includes('it is ended'))).toHaveLength(1)
+  })
+
+  // Fix round 1 (review MINOR): a held agent session with no record (not
+  // keepable when it ran, or its record never written) is ended with its own
+  // reason logged, as every other one is, not only counted. Red without the
+  // fix: the sweep wrote only the count line.
+  it('a held agent session with no record is ended with its own reason logged', async () => {
+    const { hc, ho } = await crashedWithTwo()
+    rmSync(join(keptDir(), `${otherSid}.json`), { force: true })
+    logs.length = 0
+    await startedWith(makeManager())
+    expect(logs).toContain(`[session-helper] ${otherSid}: the last run held this agent session (${OTHER_TAB}) with no record of it, so it was not kept for a take-over; it is ended (a run of the app's own is never kept; a session whose routes did not go through its holder, or whose record was not written, is not)`)
+    expect(logs).toContain('[session-helper] the app did not quit normally; 0 held terminal(s) may be shown again, 1 agent session(s) are kept for their tabs to take over, and 1 agent session(s) it held are ended')
+    await until(() => ho.ended, 'the record-less session to end')
+    expect(hc.ended).toBe(false)
+  })
+
+  // Fix round 1 (review MINOR): only a start after a crash brings its tabs
+  // back at once. Right after an update (its own mark), the window's question
+  // at its load (atStart) is answered nothing kept, so a set saved with the
+  // resume prompt unanswered (no Save sessions mark) is offered by the
+  // prompt and its sessions keep the 5-minute limit, as in beta.37. The
+  // restore notice's question still reads them kept. Red without the fix:
+  // the load's question read them kept, and the window restored them at once.
+  it('right after an update, the window\'s question at its load reads nothing kept; the restore notice\'s still reads them kept', async () => {
+    const m1 = await startedWith(makeManager())
+    spawnAgentPty({ sessionId: CLAUDE_TAB, kind: 'claude' }, SHELL, [], agentOpts())
+    spawnAgentPty({ sessionId: OTHER_TAB, kind: OTHER }, SHELL, [], agentOpts())
+    await until(() => !!helper.holders.get(claudeSid)?.attached && !!helper.holders.get(otherSid)?.attached, 'both sessions to attach')
+    m1.noteSavedTabs([CLAUDE_ENTRY, OTHER_ENTRY])
+    await until(() => keptOnDisk().length === 2 && !!readKept(claudeSid).tab && !!readKept(otherSid).tab, 'both records, with their tabs')
+    expect(m1.releaseForUpdate(new Set([CLAUDE_TAB, OTHER_TAB]))).toBe(2)
+    crash(m1)
+    await until(() => helper.holders.get(claudeSid)!.conns.size === 0 && helper.holders.get(otherSid)!.conns.size === 0, 'run 1 to let go')
+    logs.length = 0
+    const m2 = await startedWith(makeManager())
+    expect(logs.some((l) => l.startsWith(`[session-helper] ${claudeSid}: the last run's update kept`) && l.endsWith('it is kept for its tab to take over'))).toBe(true)
+    const atLoad = await m2.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false, atStart: true }, { id: OTHER_TAB, terminal: false, atStart: true }], 50)
+    expect(atLoad.size).toBe(0)
+    const notice = await m2.handoverOutcomes([{ id: CLAUDE_TAB, terminal: false }, { id: OTHER_TAB, terminal: false }], 50)
+    expect([...notice]).toEqual([[CLAUDE_TAB, 'kept'], [OTHER_TAB, 'kept']])
   })
 
   it('not on Windows: a record is ended, the reason logged', async () => {

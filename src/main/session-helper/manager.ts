@@ -1036,6 +1036,9 @@ interface KeptForTab {
   hooks?: HookRoute
   /** B1f: its keeper's tool route, from the same serving (reclaim() keeps it again). */
   tools?: ToolRoute
+  /** 2.1.3-beta.38: kept by a start after a run that did not quit, not right
+   *  after an update (keptAtStart); the take-over's log line says which. */
+  afterCrash?: true
 }
 
 export class SessionHelperManager implements MachinesSource {
@@ -1051,6 +1054,11 @@ export class SessionHelperManager implements MachinesSource {
   private started = false
   /** This run began after a crash: what the store holds is kept, not ended. */
   private afterCrash = false
+  /** 2.1.3-beta.38 (fix round 1): this run began right after an update (the
+   *  running mark said "update"): the window's question at its load
+   *  (handoverOutcomes' `atStart`) is answered nothing kept, so only a start
+   *  after a crash brings its tabs back at once. */
+  private afterUpdateMark = false
   /** 2.1.3-beta.35 (planning #580): the running mark this run last wrote
    *  has a reason ("update" or "kept", markRunning). */
   private markKeeps = false
@@ -1322,12 +1330,13 @@ export class SessionHelperManager implements MachinesSource {
     // 2.1.3-beta.38: a start after a crash answers the restore notice as one
     // after an update does (handoverOutcomes), since it keeps the same way.
     this.afterCrash = crashed
+    this.afterUpdateMark = crashed && updated
     // What the last run's update kept running (S16 steps 4 and 5), and from
     // 2.1.3-beta.38 what any run that did not quit held for its tabs: each
     // one its restored tab can take over is kept for it, now, before any tab
     // starts; any other is logged and what it left on disk goes now, and the
     // session is ended below with every other agent session in the store.
-    this.keptAtStart(crashed, updated ? 'update' : keptWaiting ? 'kept' : null)
+    const explained = this.keptAtStart(crashed, updated ? 'update' : keptWaiting ? 'kept' : null)
     // The running mark of this run: it says "kept" while a session kept for
     // its tab waits for it (markRunning), so a start or a run that ends
     // before every one is taken over or ended leaves them to the next start,
@@ -1353,6 +1362,9 @@ export class SessionHelperManager implements MachinesSource {
         if (heldIdKind(r.session) === 'agent') {
           if (this.keptForTabs.has(r.session)) continue
           agents++
+          // 2.1.3-beta.38 (fix round 1): each with its reason logged; one
+          // keptAtStart ended has its line already.
+          if (!explained.has(r.session)) this.deps.log(`[session-helper] ${r.session}: the last run held this agent session (${r.label}) with no record of it, so it was not kept for a take-over; it is ended (a run of the app's own is never kept; a session whose routes did not go through its holder, or whose record was not written, is not)`)
           void this.clearAgent(r.session, r)
           continue
         }
@@ -1886,7 +1898,7 @@ export class SessionHelperManager implements MachinesSource {
     // Its routes, for the next update to keep it again.
     if (tools) this.agentRoutes.set(wrapper, { kind: ctx.kind, tools, ...(hooks ? { hooks } : {}) })
     this.adoptRecord(wrapper, kept)
-    this.deps.log(`[session-helper] ${sid}: tab ${ctx.sessionId} takes over the ${kept.provider} session the last run's update kept running, with no launch (${keptBindsText(kept)})`)
+    this.deps.log(`[session-helper] ${sid}: tab ${ctx.sessionId} takes over the ${kept.provider} session ${entry.afterCrash ? 'the last run held when it did not quit' : 'the last run\'s update kept running'}, with no launch (${keptBindsText(kept)})`)
     return { pty: wrapper, kept }
   }
 
@@ -3217,7 +3229,11 @@ export class SessionHelperManager implements MachinesSource {
         const dir = path.join(this.root, KEPT)
         try {
           await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 })
-          await this.deps.writeRecord(path.join(dir, `${sid}.json`), text, { mode: 0o600, stillWanted: () => this.launchRecords.get(sid) === r && r.seq === seq && !this.updating && !this.quitting })
+          const put = await this.deps.writeRecord(path.join(dir, `${sid}.json`), text, { mode: 0o600, stillWanted: () => this.launchRecords.get(sid) === r && r.seq === seq && !this.updating && !this.quitting })
+          // Fix round 1: not put in place with nothing newer asked for (an
+          // update began): asked again, so the next look (reclaim's, if the
+          // update does not go ahead) writes it.
+          if (!put && r.seq === seq) r.wanted = null
         } catch (err) {
           this.deps.log(`[session-helper] ${sid}: its record could not be written (${message(err)}); written again at its next change`)
           if (r.seq === seq) r.wanted = null
@@ -3305,9 +3321,11 @@ export class SessionHelperManager implements MachinesSource {
    * ones still ended, each with its reason logged and its tab offered
    * resumed: its holder is gone; its provider has no take-over; the agent
    * sessions' setting is off now; not on Windows; its tab is not among the
-   * saved tabs when the saved file reads.
+   * saved tabs when the saved file reads. Answers the sessions it ended, each
+   * with its line logged, so the sweep after it names none of them again.
    */
-  private keptAtStart(crashed: boolean, mark: 'update' | 'kept' | null): void {
+  private keptAtStart(crashed: boolean, mark: 'update' | 'kept' | null): ReadonlySet<string> {
+    const ended = new Set<string>()
     const held = new Map(this.readStoreRecords().map((r) => [r.session, r]))
     let saved: ReadonlySet<string> | null | undefined
     const savedTabs = (): ReadonlySet<string> | null => {
@@ -3340,6 +3358,7 @@ export class SessionHelperManager implements MachinesSource {
           ? `the last run held this ${kept.provider} session of tab ${kept.label} when it did not quit (${keptBindsText(kept)})`
           : `the last run left a record of this ${kept.provider} session of tab ${kept.label} (${keptBindsText(kept)})`
       if (why !== null || !record) {
+        ended.add(sid)
         this.deps.log(`[session-helper] ${sid}: ${what}; it is ended, and its tab resumes the conversation as before, because ${why ?? 'its holder is not known'}`)
         // 2.1.3-beta.34 (lane UH; planning #532 frame c): its holder ended
         // while the app was closed, so the restore notice reads it as stopped
@@ -3351,7 +3370,7 @@ export class SessionHelperManager implements MachinesSource {
       this.handover.set(kept.label, 'kept')
       // Right after an update its time limit runs until the renderer names
       // its tab; after a crash it has none until its tab is shown.
-      this.keptForTabs.set(sid, mark === 'update' ? { kept, record, timer: this.keptWait(sid, record, '') } : { kept, record, timer: null, comingBack: true })
+      this.keptForTabs.set(sid, mark === 'update' ? { kept, record, timer: this.keptWait(sid, record, '') } : { kept, record, timer: null, comingBack: true, afterCrash: true })
       this.keep(record)
       // aicc_planning#423: its status line's address file names the last
       // run's address and credential, which this run refuses; emptied, its
@@ -3359,6 +3378,7 @@ export class SessionHelperManager implements MachinesSource {
       holdKeptLaunch({ sessionId: kept.label, provider: kept.provider, hookFolder: kept.hookFolder })
       this.deps.log(`[session-helper] ${sid}: ${what}; it is kept for its tab to take over`)
     }
+    return ended
   }
 
   /** 2.1.3-beta.38: the records a start after a crash read, each with the
@@ -3544,9 +3564,11 @@ export class SessionHelperManager implements MachinesSource {
    * the live sessions as one after an update does): the window restores each
    * tab answered `kept` at once (session-persistence.ts liveTabsAtStart), and
    * the restore notice says how each came back. None on a start that follows
-   * a normal quit.
+   * a normal quit. Fix round 1: a tab named `atStart` (the window's question
+   * at its load, session-persistence.ts liveTabsAtStart) is answered only
+   * after a crash, never right after an update (afterUpdateMark).
    */
-  async handoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean }>, waitMs: number = HANDOVER_SETTLE_MS): Promise<Map<string, 'kept' | 'stopped'>> {
+  async handoverOutcomes(tabs: ReadonlyArray<{ id: string; terminal: boolean; atStart?: boolean }>, waitMs: number = HANDOVER_SETTLE_MS): Promise<Map<string, 'kept' | 'stopped'>> {
     const out = new Map<string, 'kept' | 'stopped'>()
     if (!this.afterCrash) return out
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -3555,6 +3577,11 @@ export class SessionHelperManager implements MachinesSource {
     if (timer) clearTimeout(timer)
     for (const t of tabs) {
       if (!APP_PTY_ID_RE.test(t.id)) continue
+      // Fix round 1: the window's question at its load (`atStart`) brings a
+      // tab back at once only after a crash; right after an update its tab
+      // is offered as before (Save sessions restores the whole set at once
+      // with no question asked).
+      if (t.atStart === true && this.afterUpdateMark) continue
       const said = this.handover.get(t.id)
       if (t.terminal) {
         if (said === 'kept' || this.adoptable.has(this.sidFor(t.id))) out.set(t.id, 'kept')

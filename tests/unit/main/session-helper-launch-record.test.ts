@@ -345,6 +345,27 @@ describe('the record of a held agent session, from its launch (2.1.3-beta.38)', 
     expect(existsSync(keptDir()) ? readdirSync(keptDir()) : []).toEqual([])
   })
 
+  // Fix round 1 (review NIT): a write an update overtook (its staging file
+  // not put in place: the update began) is asked again; reclaim() looks at
+  // the facts again and finds them unwritten. Red without the fix: the want
+  // stayed set, so the look found the facts written and wrote nothing.
+  it('a write an update overtook is written again when the update does not go ahead', async () => {
+    const m = await startedWith(makeManager())
+    let open!: () => void
+    writeGate = new Promise<void>((r) => { open = r })
+    spawnAgentPty({ sessionId: CLAUDE_TAB, kind: 'claude' }, SHELL, [], agentOpts())
+    await until(() => writesOf(claudeSid).length === 1, 'its launch write to begin')
+    // The update begins while that write is in flight; its tab is not one it lets go of.
+    expect(m.releaseForUpdate(new Set())).toBe(0)
+    open()
+    await until(() => writesDone === 1, 'the overtaken write to be over')
+    expect(existsSync(keptFile(claudeSid)), 'not put in place while the update is on').toBe(false)
+    writeGate = null
+    expect(m.reclaim()).toBe(0)
+    await until(() => existsSync(keptFile(claudeSid)), 'its record, written again')
+    expect(readKept(claudeSid)).toMatchObject({ session: claudeSid, label: CLAUDE_TAB, conversation: CONV })
+  })
+
   it('the agent sessions switched off removes it; on again writes it again', async () => {
     const m = await startedWith(makeManager())
     await claudeLaunched()

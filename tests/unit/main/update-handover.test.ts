@@ -122,6 +122,14 @@ describe('handoverOutcomes: one outcome for each tab, in the order asked', () =>
     ])
   })
 
+  // 2.1.3-beta.38 fix round 1: the window's question at its load names each
+  // local tab atStart, and the session helper is asked with it (it answers
+  // kept only after a crash, never right after an update).
+  it('a local tab asked atStart is passed to the session helper with it', async () => {
+    await handoverOutcomes([{ ...local('L1'), atStart: true }, local('L2')], deps())
+    expect(localAsked).toEqual([[{ id: 'L1', terminal: false, atStart: true }, { id: 'L2', terminal: false }]])
+  })
+
   it('a part that fails: the local tabs read as nothing kept, an SSH tab as not kept', async () => {
     const out = await handoverOutcomes([local('L1'), local('T1', true), ssh('S1'), ssh('S2')], deps({
       local: async () => { throw new Error('no helper') },
