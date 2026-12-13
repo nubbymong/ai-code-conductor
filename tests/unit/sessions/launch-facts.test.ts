@@ -32,6 +32,8 @@ const h = vi.hoisted(() => ({
   transcriptCwd: null as string | null,
   registered: [] as Array<[string, string, string]>,
   made: [] as Array<{ appPtyId: string; exit: (code?: number) => void }>,
+  /** The worktree rule (canvas-worktree.ts designatedWorktreeDir) fails, for the row that pins a start going on without it. */
+  worktreeThrows: false,
 }))
 
 function fakePty(file: string, proto: object | null = null): Record<string, unknown> {
@@ -90,6 +92,10 @@ vi.mock('../../../src/main/canvas/canvas-store', async (importOriginal) => {
     registerCanvasUatRoot: (sid: string, dir: string) => { h.registered.push([sid, 'root', dir]); return real.registerCanvasUatRoot(sid, dir) },
     designateCanvasWorktreeRoot: (sid: string, dir: string) => { h.registered.push([sid, 'worktree', dir]); return real.designateCanvasWorktreeRoot(sid, dir) },
   }
+})
+vi.mock('../../../src/main/canvas/canvas-worktree', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/canvas/canvas-worktree')>()
+  return { ...real, designatedWorktreeDir: (...a: Parameters<typeof real.designatedWorktreeDir>) => { if (h.worktreeThrows) throw new Error('the worktree rule failed'); return real.designatedWorktreeDir(...a) } }
 })
 vi.mock('../../../src/main/canvas/canvas-plugin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/canvas/canvas-plugin')>()),
@@ -394,6 +400,16 @@ describe('launch facts: one per run, for every kind of tab', () => {
       close(id)
     })
   }
+
+  it('the second provider\'s start, with a worktree rule that throws, goes on with no worktree (its own rule guards a throw the same way)', () => {
+    h.worktreeThrows = true
+    try {
+      const id = tab('second_throws')
+      spawnPty(win, id, { cwd: PROJECT, cols: 100, rows: 30, provider: SECOND, [named('{w}Options')]: { permissionsPreset: 'read-only' }, [named('{w}Launch')]: secondAccount(), ...CONFIG } as never)
+      expect(factsOf(id), 'the start was not refused for it').toEqual(local('local', { designatedWorktree: null }))
+      close(id)
+    } finally { h.worktreeThrows = false }
+  })
 
   it('a sign-in tab on this computer', async () => {
     const id = tab('signin')

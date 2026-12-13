@@ -2253,9 +2253,12 @@ function launchOwnFacts(options: { cwd?: string; ssh?: unknown; resume?: { uuid:
   }
 }
 /** S2.8: the worktree the app designates for an agent launch on this computer, by the take-over's rule (the Claude Code
- *  branch computes its own once, below, by the same rule). */
+ *  branch computes its own once, below, by the same rule). The second provider's own start computes it too, by its own
+ *  rule (its canvas roots module), which answers a throw with none: a say of a fact never fails a start, so this
+ *  answers none as well. launch-facts.test.ts pins the two equal. */
 function launchWorktree(configuredFolder: string, sessionId: string): string | null {
-  return isHomeOrAncestor(configuredFolder) ? null : designatedWorktreeDir(configuredFolder, sessionId)
+  if (isHomeOrAncestor(configuredFolder)) return null
+  try { return designatedWorktreeDir(configuredFolder, sessionId) } catch { return null }
 }
 
 function spawnPtyResolved(
@@ -5572,8 +5575,8 @@ function spawnPtyResolved(
     // names, whose package has one). This branch names no provider: the
     // group is the session's own provider's, given the provider the lookup
     // found, and this run's records and doors (localLaunchCore).
+    sayLaunch(sessionId, { designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8: said before the spawn (its route: its spawnAgentPty's)
     ;({ ptyProcess, launchedAt: codexLaunchedAt } = localLaunch.local.start({ win, sessionId, id: localLaunch.id, provider: localLaunch.provider, options, resolvedCwd, cols, rows }, localLaunchCore))
-    sayLaunch(sessionId, { designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8 (its route: its spawnAgentPty's)
   } else {
     // Local session — delegate binary + env construction to the provider.
     // The post-spawn shell-write (cd + claude command) stays here; only the
