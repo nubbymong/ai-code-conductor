@@ -33,7 +33,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('../../../src/main/config-manager', () => ({
-  readConfig: (name: string) => (name === 'settings' ? { remoteSessionsThroughHelper: true } : name === 'configs' ? h.configs : null),
+  readConfig: (name: string) => (name === 'settings' ? {} : name === 'configs' ? h.configs : null),
 }))
 vi.mock('../../../src/main/remote-helper', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/remote-helper')>()),
@@ -138,7 +138,7 @@ describe('a Mac Intel record is compared with its own row\'s entry, never the Li
   const mac = (sha256: string) => ({ ...record(MAC_DID, 'x86_64', sha256), os: 'Darwin', label: 'mac' })
   const tab = { host: 'cccc.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
   const route = (machine: RemoteMachineRecord, bundledSha256: (host: HostPair) => string | null) =>
-    routeSshTab({ platform: 'win32', switchOn: true, ssh: tab, shellOnly: false, machine, bundledSha256 })
+    routeSshTab({ platform: 'win32', ssh: tab, shellOnly: false, machine, bundledSha256 })
   const machinesOf = (holding: string) => {
     h.stored = { v: 1, installId: 'f'.repeat(32), machines: [mac(holding)] }
     return deps[0].machines.list() as RemoteMachineRecord[]

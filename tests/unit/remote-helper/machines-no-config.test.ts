@@ -104,7 +104,7 @@ function machines(ssh: FakeSsh, store: MachineStore = memoryStore(), pw = passwo
 /** The session helper's routes, plugged in with this list of machines and this ssh. */
 function plugIn(m: RemoteMachines, ssh: FakeSsh): void {
   setRemoteHelperDeps({
-    platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }), machines: m, runner: ssh, bundledSha256: () => SHA,
+    platform: 'win32', settings: () => ({}), machines: m, runner: ssh, bundledSha256: () => SHA,
     systemPrefersDark: () => true, log: (l) => { logs.push(l) },
   })
 }
@@ -162,7 +162,7 @@ describe('a machine with no saved config runs from its record (L5.4)', () => {
     const ssho = fromRecord(rec)
     const found = m.findByTarget(ssho)
     expect(found?.did).toBe(rec.did)
-    const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...ssho, detachable: false }, shellOnly: false, machine: found, bundledSha256: () => SHA, passwordSignIn: null })
+    const route = routeSshTab({ platform: 'win32', ssh: { ...ssho, detachable: false }, shellOnly: false, machine: found, bundledSha256: () => SHA, passwordSignIn: null })
     expect(route.via).toBe('helper')
     if (route.via === 'helper') expect(route.machine.did).toBe(rec.did)
   })
@@ -192,7 +192,7 @@ describe('a machine with no saved config runs from its record (L5.4)', () => {
     expect(sign.leases.every((l) => l.firstConnection !== true)).toBe(true)
     for (const c of again.calls) expect(whereTo(c), c.script).toEqual(RECORD_TARGET)
     // Its sign-in tab goes through its helper as a key machine's does.
-    const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...fromRecord(m.list()[0]), detachable: false }, shellOnly: false, machine: m.findByTarget(fromRecord(m.list()[0])), bundledSha256: () => SHA, passwordSignIn: null })
+    const route = routeSshTab({ platform: 'win32', ssh: { ...fromRecord(m.list()[0]), detachable: false }, shellOnly: false, machine: m.findByTarget(fromRecord(m.list()[0])), bundledSha256: () => SHA, passwordSignIn: null })
     expect(route.via).toBe('helper')
   })
 })
@@ -225,7 +225,7 @@ describe('upgraders: what beta.31 and the last stable saved loads, checks and si
     // The Check names it by what the machine says (D39); a beta.31 label is kept as its name until then.
     expect(m.list()[0]).toMatchObject({ did: BETA31.did, hostName: 'node' })
     // Its config's tab finds it and goes through its helper.
-    const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...CONFIG.sshConfig, detachable: false }, shellOnly: false, machine: m.findByTarget(CONFIG.sshConfig), bundledSha256: () => SHA, passwordSignIn: null })
+    const route = routeSshTab({ platform: 'win32', ssh: { ...CONFIG.sshConfig, detachable: false }, shellOnly: false, machine: m.findByTarget(CONFIG.sshConfig), bundledSha256: () => SHA, passwordSignIn: null })
     expect(route.via).toBe('helper')
   })
 
@@ -235,7 +235,7 @@ describe('upgraders: what beta.31 and the last stable saved loads, checks and si
     expect(m.list()).toEqual([])
     expect(m.machinePasswordFor(TARGET)).toBeNull()
     expect(machineThenConfigsPassword(m.machinePasswordFor(TARGET), [CONFIG], TARGET, configPassword)).toEqual({ password: 'config-pw' })
-    const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...CONFIG.sshConfig, detachable: false }, shellOnly: false, machine: m.findByTarget(CONFIG.sshConfig), bundledSha256: () => SHA, passwordSignIn: null })
+    const route = routeSshTab({ platform: 'win32', ssh: { ...CONFIG.sshConfig, detachable: false }, shellOnly: false, machine: m.findByTarget(CONFIG.sshConfig), bundledSha256: () => SHA, passwordSignIn: null })
     expect(route.via).toBe('nothing')
   })
 

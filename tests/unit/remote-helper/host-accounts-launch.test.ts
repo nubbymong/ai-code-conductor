@@ -89,7 +89,6 @@ let holder: FakeHolder
 let store = ''
 let sent: Array<[string, unknown]>
 let logs: string[]
-let switchOn: boolean
 let methods: Record<string, string>
 /** Folders whose CLI sign-out there does not finish (it exits 1, or untoldExit); the folder still goes. */
 let untold: Set<string>
@@ -188,7 +187,7 @@ function plugIn(machines?: RemoteMachines): void {
   ssh = new FakeSsh({ answer, bridge: () => holder.connect() })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: switchOn, ...(aliases ? { accountAliases: aliases } : {}) }),
+    settings: () => ({ ...(aliases ? { accountAliases: aliases } : {}) }),
     machines: machines ?? ({ findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => INSTALL } as unknown as RemoteMachines),
     runner: ssh,
     bundledSha256: () => SHA,
@@ -234,7 +233,6 @@ beforeEach(() => {
   aliases = undefined
   sent = []
   logs = []
-  switchOn = true
   signInDone = []
   _resetRemoteSignInDoneForTest()
   onRemoteSignInDone((id) => { signInDone.push(id) })

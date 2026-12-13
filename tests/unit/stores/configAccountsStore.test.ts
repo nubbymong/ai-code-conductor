@@ -45,7 +45,6 @@ beforeEach(() => {
 })
 composeRendererProviders()
 /** The switch (Settings: remote sessions through the session helper). */
-const switchTo = (on: boolean) => useSettingsStore.setState({ settings: { ...useSettingsStore.getState().settings, remoteSessionsThroughHelper: on } })
 
 function bridge(over: Record<string, unknown> = {}): Record<string, ReturnType<typeof vi.fn>> {
   const b = {
@@ -226,11 +225,10 @@ describe('a record that names a machine', () => {
   beforeEach(() => {
     useHostAccountsStore.setState({ machines: [], loaded: false })
     useAccountProfilesStore.setState({ profiles: [{ id: 'profile-a', name: 'A', accountEmail: '', active: true, createdAt: 1 }] as never })
-    switchTo(true)
-    state = vi.fn(async () => ({ available: true, switchOn: true, machines: [view], candidates: [] }))
+    state = vi.fn(async () => ({ available: true, machines: [view], candidates: [] }))
     api.machines = { remote: { state, accounts: vi.fn(async () => ({ machines: [] })) } }
   })
-  afterEach(() => { switchTo(false); useHostAccountsStore.setState({ machines: [], loaded: false }) })
+  afterEach(() => { useHostAccountsStore.setState({ machines: [], loaded: false }) })
 
   it('asks for the added machines once, and a start there then finds its record', async () => {
     bridge({ configAccounts: vi.fn(async () => [entry({ machineId: DID, accountId: 'profile-a' })]) })

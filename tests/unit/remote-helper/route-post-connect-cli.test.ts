@@ -48,7 +48,7 @@ const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, config
 const AWAY = { via: 'helper', machine: MACHINE, kind: 'away' }
 const KEPT = { via: 'helper', machine: MACHINE, kind: 'until-ended' }
 
-const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
+const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
 const codexTab = (o: Partial<RouteInput> = {}) => claudeTab({ helperOnly: true, ...o })
 
 describe('route: a CLI tab with a post-connect command goes through the session helper (D8)', () => {

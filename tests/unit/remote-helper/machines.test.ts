@@ -700,7 +700,7 @@ describe('remote machines: Add', () => {
     expect(r.message).toMatch(/not checked/)
     const [rec] = m.list()
     expect(rec.check).toMatchObject({ ok: false, detail: 'its self-test failed (pty)' })
-    const route = routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: false, machine: m.findByTarget({ host: 'rocky.lan', port: 22, username: 'dev' }), bundledSha256: () => SHA })
+    const route = routeSshTab({ platform: 'win32', ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: false, machine: m.findByTarget({ host: 'rocky.lan', port: 22, username: 'dev' }), bundledSha256: () => SHA })
     expect(route).toEqual({ via: 'nothing', why: ROUTE_WHY.notChecked, step: HELPER_ONLY_STEP.notChecked })
   })
 
@@ -923,7 +923,7 @@ describe('remote machines: Check', () => {
     expect(m.views(() => null)[0]).toMatchObject({ checked: true })
     // 2.1.3-beta.32 (lane L15; planning #566): its tabs wait for the update a
     // tab's start runs there (route otherHelper), no longer the usual path until Check.
-    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: false, machine: m.list()[0], bundledSha256: () => 'b'.repeat(64) })).toMatchObject({ via: 'helper', otherHelper: true })
+    expect(routeSshTab({ platform: 'win32', ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: false, machine: m.list()[0], bundledSha256: () => 'b'.repeat(64) })).toMatchObject({ via: 'helper', otherHelper: true })
     // The compare is by the file's SHA-256: here the machine's helper and the
     // build's are both 0.1.0, so neither line may claim another version.
     expect(m.list()[0].helper.version).toBe('0.1.0')
@@ -1485,7 +1485,7 @@ describe('a machine where neither CLI is found', () => {
     const r = await m.add(q.token)
     return { m, r, ssh }
   }
-  const terminalOnly = (machine: RemoteMachineRecord) => routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine, bundledSha256: () => SHA })
+  const terminalOnly = (machine: RemoteMachineRecord) => routeSshTab({ platform: 'win32', ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine, bundledSha256: () => SHA })
 
   it('the tests\' row is not a row of the shipped table, and no shipped row is one with no vendor CLI build', () => {
     expect(hostHelperRowById(NO_CLI_ROW.id)).toBeNull()
@@ -1561,7 +1561,7 @@ describe('a machine where neither CLI is found', () => {
     const { m } = await addedOn(ARCH, NO_CLI)
     expect(m.views(() => SHA)[0].noCliNote).toBe(REMOTE_NO_CLI_NOTE)
     expect(m.views(() => null)[0].noCliNote).toBeUndefined()
-    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine: m.list()[0], bundledSha256: () => null })).toMatchObject({ via: 'nothing' })
+    expect(routeSshTab({ platform: 'win32', ssh: { host: 'rocky.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }, shellOnly: true, machine: m.list()[0], bundledSha256: () => null })).toMatchObject({ via: 'nothing' })
   })
 
   it('a machine on that row holding another helper file than the app carries has no such line', async () => {

@@ -261,7 +261,7 @@ describe('core asks the tab\'s provider, by its id, through the registry', () =>
   /** The default provider, and another one. */
   const DEFAULT = DEFAULT_PROVIDER_ID
   const OTHER = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
-  function plugIn(settings: Record<string, unknown> = { remoteSessionsThroughHelper: true }): void {
+  function plugIn(settings: Record<string, unknown> = {}): void {
     const mine: string[] = []
     logs = mine
     ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
@@ -299,7 +299,7 @@ describe('core asks the tab\'s provider, by its id, through the registry', () =>
     const other = recording('/opt/other-cli')
     registerProvider(provider(DEFAULT, byDefault.launch))
     registerProvider(provider(OTHER, other.launch))
-    plugIn({ remoteSessionsThroughHelper: true, theme: 'light', classicTerminalCopyPaste: false })
+    plugIn({ theme: 'light', classicTerminalCopyPaste: false })
     const id = 'rl-by-id'
     store = mkdtempSync(join(tmpdir(), 'rh-launch-'))
     const holder = new FakeHolder(remoteSessionId(id), id, store)
@@ -312,7 +312,7 @@ describe('core asks the tab\'s provider, by its id, through the registry', () =>
     expect(byDefault.calls).toEqual([])
     const sid = remoteSessionId(id)
     // No app side plugged in here: the app's tools are not served to it.
-    const options: RemoteLaunchOptions = { model: 'm1', effortLevel: 'high', permissionMode: 'plan', extraArgs: '-a b', disableAutoMemory: true, reconnect: true, cwd: '/home/dev/work', settings: { remoteSessionsThroughHelper: true, theme: 'light', classicTerminalCopyPaste: false }, tools: false }
+    const options: RemoteLaunchOptions = { model: 'm1', effortLevel: 'high', permissionMode: 'plan', extraArgs: '-a b', disableAutoMemory: true, reconnect: true, cwd: '/home/dev/work', settings: { theme: 'light', classicTerminalCopyPaste: false }, tools: false }
     const helper = { helperPath: `/home/dev/.aicc/${MACHINE.did}/helper/${MACHINE.helper.folder}/aicc-helper`, store: `/home/dev/.aicc/${MACHINE.did}/store`, sid, folder: `/home/dev/.aicc/${MACHINE.did}/sessions/${sid}` }
     expect(other.calls).toEqual([
       { step: 'hostReads', options, machine: MACHINE },

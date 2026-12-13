@@ -96,7 +96,7 @@ function plugIn(deps: RemoteSignalDeps | undefined): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: true }),
+    settings: () => ({}),
     machines: { findByTarget: () => MACHINE, installId: () => INSTALL } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,

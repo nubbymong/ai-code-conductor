@@ -374,7 +374,7 @@ function inputOf(row: Row): RouteInput {
   const app = signIn?.problem() ?? null
   const saved = signIn && app === null ? signIn.problem({ host: ssh.host, port: ssh.port, user: ssh.username }) : null
   const password = signIn ? { passwordSignIn: app, ...(saved !== null ? { savedPassword: saved } : {}) } : {}
-  const common = { platform: 'win32' as const, switchOn: true, machine: m.record, bundledSha256: () => (m.bundled === false ? null : SHA), ...password }
+  const common = { platform: 'win32' as const, machine: m.record, bundledSha256: () => (m.bundled === false ? null : SHA), ...password }
   if (row.kind === 'signIn') {
     // signInPty: as a plain SSH tab, never its post-connect command; a legacy docker command is read as its container.
     const runtime = ssh.runtime ?? parseDockerPostCommand(ssh.postCommand ?? '') ?? undefined
@@ -510,7 +510,7 @@ function plugIn(row: Row): FakeSsh {
   if (signIn) runner.signIn = signIn as never
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: true }),
+    settings: () => ({}),
     machines: { findByTarget: () => m.record, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
     runner,
     bundledSha256: () => (m.bundled === false ? null : SHA),

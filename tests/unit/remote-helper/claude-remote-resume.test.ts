@@ -128,7 +128,6 @@ describe('where a launch starts in the conversation', () => {
 
 let store = ''
 let ssh: FakeSsh
-let switchOn = true
 const logs: string[] = []
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 /** Each hook event the tab's signals passed on, by kind: core has read it for the conversation by then. */
@@ -139,7 +138,7 @@ function plugIn(): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+    settings: () => ({}),
     machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
@@ -204,7 +203,6 @@ async function closed(id: string, t: Tab): Promise<void> {
 
 beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-claude-resume-'))
-  switchOn = true
   logs.length = 0
   seen.length = 0
   registerProvider(provider)

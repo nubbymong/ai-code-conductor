@@ -58,11 +58,12 @@ let sends: Array<[string, unknown]> = []
 let logs: string[] = []
 const win = { webContents: { send: (ch: string, payload: unknown) => { sends.push([ch, payload]) } }, isDestroyed: () => false } as never
 
-function plugIn(switchOn: boolean, machine: RemoteMachineRecord | undefined): FakeSsh {
+// Its first argument is the remote sessions switch's old place: nothing reads it since 2.1.3-beta.38 (no switch).
+function plugIn(_switchOn: boolean, machine: RemoteMachineRecord | undefined): FakeSsh {
   const ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+    settings: () => ({}),
     machines: { findByTarget: () => machine, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,

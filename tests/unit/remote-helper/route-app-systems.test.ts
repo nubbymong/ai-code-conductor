@@ -27,7 +27,7 @@ const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
 const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
 
 const route = (platform: NodeJS.Platform, o: Partial<RouteInput> = {}) =>
-  routeSshTab({ platform, switchOn: true, ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, ...o })
+  routeSshTab({ platform, ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, ...o })
 
 const OTHER_SYSTEMS: NodeJS.Platform[] = ['darwin', 'linux']
 

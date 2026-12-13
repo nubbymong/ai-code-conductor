@@ -108,11 +108,12 @@ interface DepsOver {
   /** The machine list itself, in place of the stub built from findByTarget. */
   machines?: RemoteMachines
 }
-function plugIn(switchOn: boolean, machine: RemoteMachineRecord | null = MACHINE, over: DepsOver = {}): void {
+// Its first argument is the remote sessions switch's old place: nothing reads it since 2.1.3-beta.38 (no switch).
+function plugIn(_switchOn: boolean, machine: RemoteMachineRecord | null = MACHINE, over: DepsOver = {}): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: over.settings ?? (() => ({ remoteSessionsThroughHelper: switchOn })),
+    settings: over.settings ?? (() => ({})),
     machines: over.machines ?? ({ findByTarget: over.findByTarget ?? (() => machine ?? undefined), installId: () => 'f'.repeat(32) } as unknown as RemoteMachines),
     runner: ssh,
     bundledSha256: over.bundledSha256 ?? (() => SHA),
@@ -226,14 +227,14 @@ describe('pty-manager SSH branch: the usual path is unchanged for every tab that
     resetHelperUpdates()
   })
 
-  for (const [name, tab, switchOn, machine, why] of cases) {
+  for (const [name, tab, on, machine, why] of cases) {
     it(`${name}: node-pty gets the same file, argv and options as with no remote helper, and the log says why`, () => {
       // Each case is a new tab (2.1.3-beta.19: main remembers a tab's last path until it is closed).
       forgetRemoteHelperTab('route-plain')
       setRemoteHelperDeps(null)
       const before = spawnSsh('route-plain', tab)
       expect(before, 'the usual path reached node-pty').not.toBeNull()
-      plugIn(switchOn, machine)
+      plugIn(on, machine)
       const after = spawnSsh('route-plain', tab)
       expect(after).toEqual(before)
       expect(ssh.calls).toHaveLength(0)
@@ -631,7 +632,7 @@ describe('a tab through the session helper: what goes to its host, and what it t
     store = mkdtempSync(join(tmpdir(), 'rh-route-'))
     const id = 'route-what'
     const holder = new FakeHolder(remoteSessionId(id), id, store)
-    plugIn(true, MACHINE, { settings: () => ({ remoteSessionsThroughHelper: true, theme: 'light' }) })
+    plugIn(true, MACHINE, { settings: () => ({ theme: 'light' }) })
     ssh.host = {
       answer: (c) => {
         if (c.script === 'hold') return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` }
@@ -871,7 +872,7 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
     store = mkdtempSync(join(tmpdir(), 'rh-plain-'))
     const holder = new FakeHolder(remoteSessionId(id), id, store)
     o.prep?.(holder)
-    plugIn(true, MACHINE, { settings: () => ({ remoteSessionsThroughHelper: true, theme: 'light' }), ...o.over })
+    plugIn(true, MACHINE, { settings: () => ({ theme: 'light' }), ...o.over })
     ssh.host = {
       answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` } : { code: 1 }),
       bridge: () => holder.connect(),

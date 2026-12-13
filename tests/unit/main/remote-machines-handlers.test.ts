@@ -109,7 +109,7 @@ beforeEach(() => {
   handlers.clear()
   vi.mocked(ipcMain.handle).mockReset()
   vi.mocked(ipcMain.handle).mockImplementation(((channel: string, fn: Handler) => { handlers.set(channel, fn) }) as any)
-  h.settings = { remoteSessionsThroughHelper: true }
+  h.settings = {}
   h.configs = CONFIGS
   h.stored = { v: 1, installId: 'f'.repeat(32), machines: [record()] }
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })

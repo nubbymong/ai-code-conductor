@@ -40,8 +40,8 @@ const rows = [
 const listed = (sessions = rows): RemoteSessionsState => ({ machines: [{ did: DID, ok: true, sessions }] })
 const page = () => <MachinesPage active />
 
-function setUp(opts: { switchOn?: boolean; sessions?: RemoteSessionsState; machines?: ReturnType<typeof machine>[] } = {}) {
-  const f = install({ remote: remoteState(opts.machines ?? [PI], { switchOn: opts.switchOn ?? true }), sessions: opts.sessions ?? listed() })
+function setUp(opts: { sessions?: RemoteSessionsState; machines?: ReturnType<typeof machine>[] } = {}) {
+  const f = install({ remote: remoteState(opts.machines ?? [PI]), sessions: opts.sessions ?? listed() })
   ;(window as any).electronAPI.session = { save: vi.fn(async () => true) }
   return f
 }

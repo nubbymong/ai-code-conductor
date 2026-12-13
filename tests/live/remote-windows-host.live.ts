@@ -412,7 +412,7 @@ async function closeTab(t: Tab, file: string): Promise<void> {
 /** The tab's route, as the app takes it for this machine (route.ts). */
 function routeOf(m: RemoteMachineRecord, a: Account, o: { shellOnly: boolean; persistent: boolean; postCommand?: string; partner?: boolean; remotePath?: string }): Route {
   const ssh = { host: hosts.host, port: hosts.port, username: a.user, remotePath: o.remotePath ?? '', detachable: o.persistent, ...(o.postCommand ? { postCommand: o.postCommand } : {}) } as SSHOptions
-  return routeSshTab({ platform: 'win32', switchOn: true, ssh, shellOnly: o.shellOnly, machine: m, bundledSha256: () => helper.sha256, ...(o.partner ? { partner: true } : {}) })
+  return routeSshTab({ platform: 'win32', ssh, shellOnly: o.shellOnly, machine: m, bundledSha256: () => helper.sha256, ...(o.partner ? { partner: true } : {}) })
 }
 
 function helperRoute(r: Route): Extract<Route, { via: 'helper' }> {

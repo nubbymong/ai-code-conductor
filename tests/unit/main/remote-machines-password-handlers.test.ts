@@ -122,7 +122,7 @@ const signInOf = (): AskpassBroker => {
 
 beforeEach(() => {
   vi.mocked(ipcMain.handle).mockReset()
-  h.settings = { remoteSessionsThroughHelper: true }
+  h.settings = {}
   h.configs = CONFIGS
   h.stored = { v: 1, installId: 'f'.repeat(32), machines: [] }
   h.runnerArgs = []

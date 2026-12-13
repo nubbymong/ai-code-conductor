@@ -208,7 +208,7 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
   it('after the update on its machine the control reads Restart again: the machine is read again before the restart', async () => {
     useRestartFlowStore.setState({ reading: { latest: { codex: '0.172.0' }, localInstall: ['codex'], localEndsFirst: [], maxTested: {}, remoteNoInstall: {} } })
     // Main checks the machine once the step passed; the page reads that record again.
-    const state = vi.fn(async () => ({ available: true, switchOn: true, machines: [{ ...MACHINE, codexVersion: '0.172.0' }] }))
+    const state = vi.fn(async () => ({ available: true, machines: [{ ...MACHINE, codexVersion: '0.172.0' }] }))
     // The page's own reads, as the app has them (a read that awaits nothing
     // would leave the store's one read in flight for good).
     resetHostAccountsStore()
@@ -232,7 +232,7 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
     const first = new Promise((r) => { answerFirst = r })
     const state = vi.fn()
       .mockImplementationOnce(() => first)
-      .mockImplementation(async () => ({ available: true, switchOn: true, machines: [{ ...MACHINE, codexVersion: '0.172.0' }] }))
+      .mockImplementation(async () => ({ available: true, machines: [{ ...MACHINE, codexVersion: '0.172.0' }] }))
     resetHostAccountsStore()
     useHostAccountsStore.setState({ machines: [MACHINE as any], loaded: false })
     Object.assign((window as any).electronAPI.machines.remote, { state, accounts: vi.fn(async () => ({ machines: [] })) })
@@ -240,7 +240,7 @@ describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta
     expect(state).toHaveBeenCalledTimes(1)
     await restartFromWarning()
     expect(restartProgram).not.toHaveBeenCalled()
-    await act(async () => { answerFirst({ available: true, switchOn: true, machines: [MACHINE] }) })
+    await act(async () => { answerFirst({ available: true, machines: [MACHINE] }) })
     await settle()
     expect(state).toHaveBeenCalledTimes(2)
     expect(restartProgram).toHaveBeenCalledTimes(1)

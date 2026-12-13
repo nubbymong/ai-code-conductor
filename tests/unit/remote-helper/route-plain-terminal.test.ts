@@ -41,8 +41,8 @@ const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
 const ATTACH = 'tmux attach -t main'
 const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
 
-const shellTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PERSISTENT, shellOnly: true, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
-const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, ...o })
+const shellTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PERSISTENT, shellOnly: true, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
+const claudeTab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, ...o })
 const AWAY = { via: 'helper', machine: MACHINE, kind: 'away' }
 
 describe('route: a plain terminal goes through the session helper, never kept', () => {

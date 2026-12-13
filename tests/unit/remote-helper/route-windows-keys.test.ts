@@ -73,7 +73,7 @@ describe('lane L1 changes no route: no input gives either Windows reason, but th
   // (windows-post-connect.test.ts has its table). 2.1.3-beta.38 (the remote
   // cutover): no input gives it; the tab goes through the helper all the same.
   it('a Windows record, a saved sudo password and a post-connect command: through the helper (windowsSudo is given by no rule from 2.1.3-beta.38)', () => {
-    const r = routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...PLAIN, postCommand: 'cd C:\\work', sudoPassword: 'pw' }, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA })
+    const r = routeSshTab({ platform: 'win32', ssh: { ...PLAIN, postCommand: 'cd C:\\work', sudoPassword: 'pw' }, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA })
     expect(r).toEqual({ via: 'helper', machine: WINDOWS, kind: 'away' })
   })
   const inputs: Array<[string, Partial<RouteInput>]> = [
@@ -90,14 +90,14 @@ describe('lane L1 changes no route: no input gives either Windows reason, but th
   const words = new Set<string>(NEW_KEYS.flatMap((k) => [ROUTE_WHY[k], HELPER_ONLY_WHY[k] ?? ROUTE_WHY[k]]))
 
   it.each(inputs)('%s', (_name, over) => {
-    const r = routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: LINUX, bundledSha256: () => SHA, ...over })
+    const r = routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: LINUX, bundledSha256: () => SHA, ...over })
     if (r.via !== 'helper') expect(words.has(r.why), r.why).toBe(false)
   })
 
   // 2.1.3-beta.30 (plan step L5.6): the record decides, not the config's remote OS.
   it('a config whose remote OS is Windows goes the way its machine\'s record says', () => {
-    const plain = routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: LINUX, bundledSha256: () => SHA })
-    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: { ...PLAIN, remoteOs: 'windows' }, shellOnly: false, machine: LINUX, bundledSha256: () => SHA })).toEqual(plain)
+    const plain = routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: LINUX, bundledSha256: () => SHA })
+    expect(routeSshTab({ platform: 'win32', ssh: { ...PLAIN, remoteOs: 'windows' }, shellOnly: false, machine: LINUX, bundledSha256: () => SHA })).toEqual(plain)
     expect(plain.via).toBe('helper')
   })
 })

@@ -82,11 +82,12 @@ let logs: string[] = []
 let ssh: FakeSsh
 let registry: DetachedRemote[] = []
 
-function plugIn(switchOn: boolean, machine: RemoteMachineRecord = MACHINE, runner?: FakeSsh): void {
+// Its first argument is the remote sessions switch's old place: nothing reads it since 2.1.3-beta.38 (no switch).
+function plugIn(_switchOn: boolean, machine: RemoteMachineRecord = MACHINE, runner?: FakeSsh): void {
   ssh = runner ?? new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+    settings: () => ({}),
     machines: { findByTarget: () => machine, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
@@ -258,10 +259,10 @@ describe('a marked tab never starts on the usual path', () => {
   const cases: Array<[string, boolean, RemoteMachineRecord, string, string]> = [
     ['a failed Check', true, { ...MACHINE, check: { at: 1, ok: false, detail: 'x' } }, ROUTE_WHY.notChecked, MARKED_STEP.check],
   ]
-  for (const [name, switchOn, machine, why, step] of cases) {
+  for (const [name, on, machine, why, step] of cases) {
     it(`${name}: nothing starts (no node-pty, so no tmux; no hold), and the tab says the step`, async () => {
       forgetRemoteHelperTab('psr-marked')
-      plugIn(switchOn, machine)
+      plugIn(on, machine)
       expect(spawnSsh('psr-marked', PERSISTENT, { configId: 'cfg-ubuntu', remoteVia: 'helper' })).toBeNull()
       expect(ssh.calls).toHaveLength(0)
       expect(logs).toContain(`[remote-helper] psr-marked: nothing started, because its session is kept by the session helper and ${why}`)
@@ -478,7 +479,7 @@ describe('a Windows machine: no session there is under tmux', () => {
     const both = refused()
     ssh = both
     setRemoteHelperDeps({
-      platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }),
+      platform: 'win32', settings: () => ({}),
       machines: { list: () => all, get: (did: string) => all.find((m) => m.did === did), findByTarget: () => MACHINE, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
       runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, log: (m) => logs.push(m),
     })
@@ -500,7 +501,7 @@ describe('a Windows machine: no session there is under tmux', () => {
     const fake = new FakeWindowsSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
     ssh = fake
     setRemoteHelperDeps({
-      platform: 'win32', settings: () => ({ remoteSessionsThroughHelper: true }),
+      platform: 'win32', settings: () => ({}),
       machines: { list: () => all, get: (did: string) => all.find((m) => m.did === did), findByTarget: () => MACHINE, installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
       runner: ssh, bundledSha256: () => SHA, systemPrefersDark: () => true, log: (m) => logs.push(m),
     })

@@ -16,7 +16,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const SETTINGS = vi.hoisted(() => ({ settings: { codexEnabled: true, remoteSessionsThroughHelper: true } as Record<string, unknown> }))
+const SETTINGS = vi.hoisted(() => ({ settings: { codexEnabled: true } as Record<string, unknown> }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 vi.mock('../../../src/renderer/stores/settingsStore', () => {
   const useSettingsStore: any = (sel: any) => sel(SETTINGS)
@@ -58,7 +58,6 @@ describe('a saved SSH Persistent config row\'s chip title', () => {
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
-    SETTINGS.settings.remoteSessionsThroughHelper = true
     useSessionStore.setState({ sessions: [] })
     useDetachedRemotesStore.setState({ entries: [] })
   })

@@ -72,7 +72,7 @@ beforeEach(() => { logs = []; sent = []; resetHelperUpdates() })
 afterEach(() => { resetHelperUpdates(); vi.useRealTimers() })
 
 describe('the route: another helper file there', () => {
-  const input = (machine: RemoteMachineRecord | undefined, over: Partial<Parameters<typeof routeSshTab>[0]> = {}) => ({ platform: 'win32' as const, switchOn: true, ssh: SSH_TAB, shellOnly: false, machine, bundledSha256: () => NEW, ...over })
+  const input = (machine: RemoteMachineRecord | undefined, over: Partial<Parameters<typeof routeSshTab>[0]> = {}) => ({ platform: 'win32' as const, ssh: SSH_TAB, shellOnly: false, machine, bundledSha256: () => NEW, ...over })
 
   it('a tab the helper takes waits for the update (not the usual path, as before #566)', () => {
     expect(routeSshTab(input(BETA31))).toEqual({ via: 'helper', machine: BETA31, kind: 'until-ended', otherHelper: true })
@@ -148,7 +148,7 @@ function plugIn(machines: unknown, signIn?: SshSignIn): void {
   if (signIn) runner.signIn = signIn
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: true }),
+    settings: () => ({}),
     machines: machines as never,
     runner,
     bundledSha256: () => NEW,
@@ -182,7 +182,7 @@ describe('a tab on a machine with another helper: updated with no user step, the
     expect(notices()).toEqual([{ sessionId: 'kept-1', state: 'updating' }, { sessionId: 'kept-1', state: 'updated' }])
     expect(shown).toEqual([])
     // The tab's Restart: the record is this build's now, so it starts through the helper, waiting for nothing.
-    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: SSH_TAB, shellOnly: false, machine: rec, bundledSha256: () => NEW, standing: { marked: true, sessionUnderTmux: false, configUnderTmux: false } })).toEqual({ via: 'helper', machine: CURRENT, kind: 'until-ended' })
+    expect(routeSshTab({ platform: 'win32', ssh: SSH_TAB, shellOnly: false, machine: rec, bundledSha256: () => NEW, standing: { marked: true, sessionUnderTmux: false, configUnderTmux: false } })).toEqual({ via: 'helper', machine: CURRENT, kind: 'until-ended' })
     pty!.kill()
     expect(logs.some((l) => l.includes('kept-1: waits while the session helper on dev@rocky.lan:22'))).toBe(true)
   })
@@ -593,7 +593,7 @@ describe('the machine: the Check\'s own install, run by a tab\'s start', () => {
   // Lane L15 review (BLOCKER): a failed update must not turn a passing Check
   // into a failed one, or the route stops at notChecked ("press Check") and
   // neither Retry nor the next connection runs the update again.
-  const ROUTE = (rec: RemoteMachineRecord, over: Partial<Parameters<typeof routeSshTab>[0]> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: SSH_TAB, shellOnly: false, machine: rec, bundledSha256: () => NEW, ...over })
+  const ROUTE = (rec: RemoteMachineRecord, over: Partial<Parameters<typeof routeSshTab>[0]> = {}) => routeSshTab({ platform: 'win32', ssh: SSH_TAB, shellOnly: false, machine: rec, bundledSha256: () => NEW, ...over })
   const MARKED = { standing: { marked: true, sessionUnderTmux: false, configUnderTmux: false } }
   for (const [name, fail] of [
     ['it cannot be reached', (base: FakeHost) => ({ answer: () => ({ code: 255, stderr: 'ssh: connect to host rocky.lan port 22: Connection refused' }) }) as FakeHost],

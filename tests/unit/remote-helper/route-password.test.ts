@@ -34,7 +34,7 @@ const AWAY = { via: 'helper', machine: MACHINE, kind: 'away' }
 const KEPT = { via: 'helper', machine: MACHINE, kind: 'until-ended' }
 const CAN = { passwordSignIn: null }
 
-const tab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
+const tab = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
 
 describe('route: a tab whose config keeps a password, where the app can run its sign-in', () => {
   it('goes through the session helper as a key tab does: SSH with the away clock, SSH Persistent kept until it is ended', () => {

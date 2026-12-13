@@ -32,7 +32,7 @@ const PLAIN: SSHOptions = { ...PERSISTENT, detachable: false }
 const NEW: PersistentStanding = { marked: false, sessionUnderTmux: false, configUnderTmux: false }
 const MARKED: PersistentStanding = { marked: true, sessionUnderTmux: false, configUnderTmux: false }
 
-const route = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PERSISTENT, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
+const route = (o: Partial<RouteInput> = {}) => routeSshTab({ platform: 'win32', ssh: PERSISTENT, shellOnly: false, machine: MACHINE, bundledSha256: () => SHA, standing: NEW, ...o })
 
 describe('route: an SSH Persistent tab, switch on', () => {
   it('goes through the helper, kept until it is ended, on a machine whose logind does not end processes at logout', () => {

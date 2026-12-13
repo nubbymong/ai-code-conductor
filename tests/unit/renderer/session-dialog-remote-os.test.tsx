@@ -130,7 +130,7 @@ describe('SessionDialog: the folder rule reads the machine the form names (plann
   // (the Machines page, a helper tab, a sign-in notice). The app just started, the Windows machine
   // added on an earlier day: the dialog reads the machines itself, and until they come it says it
   // is checking, never D25 for a machine that is added.
-  const remoteState = (machines: unknown[]) => ({ available: true, switchOn: true, bundled: { ok: false, why: 'none' }, machines, candidates: [] })
+  const remoteState = (machines: unknown[]) => ({ available: true, bundled: { ok: false, why: 'none' }, machines, candidates: [] })
   const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 
   it('the store not read yet: the dialog reads the machines when it opens, says it is checking, then takes the drive path; Save waits for the read', async () => {

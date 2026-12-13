@@ -93,11 +93,12 @@ const signals: RemoteSignalDeps = {
   serve: () => false,
   ended: () => {},
 }
-function plugIn(switchOn: boolean, machine: RemoteMachineRecord | null = MACHINE, over: { findByTarget?: () => RemoteMachineRecord | undefined } = {}): void {
+// Its first argument is the remote sessions switch's old place: nothing reads it since 2.1.3-beta.38 (no switch).
+function plugIn(_switchOn: boolean, machine: RemoteMachineRecord | null = MACHINE, over: { findByTarget?: () => RemoteMachineRecord | undefined } = {}): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+    settings: () => ({}),
     machines: { findByTarget: over.findByTarget ?? (() => machine ?? undefined), installId: () => 'f'.repeat(32) } as never,
     runner: ssh,
     bundledSha256: () => SHA,
@@ -148,10 +149,10 @@ describe('a Codex SSH tab never takes the usual SSH path: nothing starts and the
     // planning #489: SSH Persistent on a machine whose logind ends your processes
     // at logout goes through the helper, not kept (route-helper-only.test.ts), where it started nothing.
   ]
-  for (const [name, tab, switchOn, machine, reason] of cases) {
+  for (const [name, tab, on, machine, reason] of cases) {
     it(`${name}: node-pty is never reached, no ssh starts, and the note names the reason and the step`, async () => {
       forgetRemoteHelperTab('cx-route')
-      plugIn(switchOn, machine)
+      plugIn(on, machine)
       const { shown, reachedNodePty } = await startCodex('cx-route', tab)
       expect(reachedNodePty).toBe(false)
       expect(ssh.calls).toHaveLength(0)

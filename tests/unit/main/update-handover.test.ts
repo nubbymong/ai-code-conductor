@@ -297,13 +297,12 @@ describe('restoredTabStanding: where a restored SSH tab stands before it starts,
   }
   const CLEANS_UP: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }
   let machine: RemoteMachineRecord | undefined
-  let switchOn: boolean
   const ID = 'abcdef0123456789abcdee31'
 
   function plugIn(): void {
     setRemoteHelperDeps({
       platform: 'win32',
-      settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+      settings: () => ({}),
       machines: { findByTarget: () => machine, get: () => machine, list: () => (machine ? [machine] : []), installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
       runner: { run: () => { throw new Error('nothing runs here') } } as never,
       bundledSha256: () => SHA,
@@ -316,7 +315,6 @@ describe('restoredTabStanding: where a restored SSH tab stands before it starts,
 
   beforeEach(() => {
     machine = MACHINE
-    switchOn = true
     plugIn()
   })
   afterEach(() => {

@@ -174,7 +174,6 @@ function machinesData(over: Partial<AccountMachinesData> = {}): AccountMachinesD
         [ELSEWHERE]: read(ELSEWHERE, 'not-signed-in', { elsewhere: [RESEARCH_ID] }),
       },
     },
-    switchOn: true,
     signingIn: [],
     ...over,
   }

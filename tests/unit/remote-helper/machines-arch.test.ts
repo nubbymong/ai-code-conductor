@@ -311,7 +311,7 @@ describe('a row is both of the host\'s answers, and Add takes every row of the t
     // Its card and tab read the hash of the row its own two answers name: with no system read as Linux there is none.
     expect(m.views(bundledFor(all()))[0]).toMatchObject({ checked: true, os: 'Linux', arch: 'x86-64' })
     const tab = { host: 'old.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
-    expect(routeSshTab({ platform: 'win32', switchOn: true, ssh: tab, shellOnly: false, machine: rec, bundledSha256: bundledFor(all()) })).toMatchObject({ via: 'helper', kind: 'away' })
+    expect(routeSshTab({ platform: 'win32', ssh: tab, shellOnly: false, machine: rec, bundledSha256: bundledFor(all()) })).toMatchObject({ via: 'helper', kind: 'away' })
   })
 
   it('a record saved with the Mac Intel file named keeps it; one with no file named reads the row of its own two answers', () => {
@@ -403,7 +403,7 @@ describe('the question names both files, and its token holds both hashes', () =>
 describe('Check, the cards and the routing use the entry of the machine\'s own architecture', () => {
   const tab = { host: 'arm.lan', port: 22, username: 'dev', remotePath: '~', detachable: false }
   const route = (machine: RemoteMachineRecord, bundledSha256: (host: HostPair) => string | null) =>
-    routeSshTab({ platform: 'win32', switchOn: true, ssh: tab, shellOnly: false, machine, bundledSha256 })
+    routeSshTab({ platform: 'win32', ssh: tab, shellOnly: false, machine, bundledSha256 })
 
   it('an aarch64 machine holding the arm64 entry\'s hash routes through the helper and its card reads this build\'s helper; holding the x86-64 entry\'s it reads another helper', async () => {
     const ssh = new FakeSsh(host('aarch64'))

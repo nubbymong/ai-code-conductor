@@ -53,7 +53,6 @@ const CFG = 'cfgA1'
 let store = ''
 let ssh: FakeSsh
 let holder: FakeHolder
-let switchOn = true
 const logs: string[] = []
 const win = { webContents: { send: () => {} }, isDestroyed: () => false }
 const signals: RemoteSignalDeps = { toolsServed: () => false, status: () => {}, event: () => {}, serve: () => false, ended: () => {} }
@@ -96,7 +95,6 @@ const onMachine = (configId: string) => configAccountEntries().find((e) => e.con
 beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-config-accounts-'))
   logs.length = 0
-  switchOn = true
   registerProvider(provider)
   _resetHostAccountsForTest()
   _resetConfigAccountsForTest()
@@ -109,7 +107,7 @@ beforeEach(() => {
   ssh = new FakeSsh({ answer, bridge: () => holder.connect() })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+    settings: () => ({}),
     machines: { findByTarget: () => MACHINE, get: () => MACHINE, list: () => [MACHINE], installId: () => INSTALL } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,

@@ -298,7 +298,7 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
 
 describe('the route rules follow the shell that runs the command (plan step L6.5)', () => {
   const PLAIN: SSHOptions = { host: 'win.lan', port: 22, username: 'ops', remotePath: '~', detachable: false }
-  const route = (o: Partial<RouteInput>) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA, ...o })
+  const route = (o: Partial<RouteInput>) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA, ...o })
   const helper = (machine: RemoteMachineRecord) => ({ via: 'helper', machine, kind: 'away' })
 
   it('a post-connect command goes through the helper where cmd.exe or Windows PowerShell is the ssh shell; any other keeps the usual path', () => {
@@ -415,7 +415,7 @@ describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record 
   const PWSH: RemoteMachineRecord = { ...WINDOWS, outerShell: 'pwsh', outerShellPath: PWSH_PATH }
   const GIT_BASH: RemoteMachineRecord = { ...WINDOWS, outerShell: 'git-bash', outerShellPath: BASH_PATH }
   const PLAIN: SSHOptions = { host: 'win.lan', port: 22, username: 'ops', remotePath: '~', detachable: false }
-  const route = (o: Partial<RouteInput>) => routeSshTab({ platform: 'win32', switchOn: true, ssh: PLAIN, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA, ...o })
+  const route = (o: Partial<RouteInput>) => routeSshTab({ platform: 'win32', ssh: PLAIN, shellOnly: false, machine: WINDOWS, bundledSha256: () => SHA, ...o })
   const helper = (machine: RemoteMachineRecord) => ({ via: 'helper', machine, kind: 'away' })
   const encoded = (s: string): string => Buffer.from(s, 'utf16le').toString('base64')
 

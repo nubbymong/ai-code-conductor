@@ -67,7 +67,7 @@ beforeEach(() => {
   handlers.clear()
   vi.mocked(ipcMain.handle).mockReset()
   vi.mocked(ipcMain.handle).mockImplementation(((channel: string, fn: Handler) => { handlers.set(channel, fn) }) as any)
-  h.settings = { remoteSessionsThroughHelper: true }
+  h.settings = {}
   h.registry = []
   h.saved = null
   h.listed = []

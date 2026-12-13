@@ -68,7 +68,6 @@ const provider = {
 let store = ''
 let ssh: FakeSsh
 let machine: RemoteMachineRecord = ON
-let switchOn = true
 let registry: DetachedRemote[] = []
 let logs: string[] = []
 const flows = new Map<string, unknown[]>()
@@ -81,7 +80,7 @@ function plugIn(): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: 'win32',
-    settings: () => ({ remoteSessionsThroughHelper: switchOn }),
+    settings: () => ({}),
     machines: { findByTarget: () => machine, get: () => machine, list: () => [machine], installId: () => 'f'.repeat(32) } as unknown as RemoteMachines,
     runner: ssh,
     bundledSha256: () => SHA,
@@ -140,7 +139,6 @@ beforeEach(() => {
   store = fs.mkdtempSync(path.join(os.tmpdir(), 'rh-no-reattach-'))
   registerProvider(provider)
   machine = ON
-  switchOn = true
   registry = []
   logs = []
   flows.clear()

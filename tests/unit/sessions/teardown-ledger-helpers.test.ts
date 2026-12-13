@@ -592,7 +592,7 @@ function plugInRemote(o: { watchdog?: boolean } = {}): void {
   ssh = new FakeSsh({ answer: () => ({ code: 255, stderr: 'Connection refused' }) })
   setRemoteHelperDeps({
     platform: process.platform,
-    settings: () => ({ remoteSessionsThroughHelper: !h.declineRemote }),
+    settings: () => ({}),
     // A declined start: its machine's login shell is outside the sh family and
     // the respawn has a post-connect command (on the NOT-YET list: the usual
     // way), as the switch off declined it until 2.1.3-beta.38.
