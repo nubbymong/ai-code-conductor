@@ -556,9 +556,11 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(k).toMatch(/Two copies run from source at once/)
     expect(k).toMatch(/starting vision in one copy can close the browser the other copy opened/)
     expect(k).toMatch(/The installed app is not affected/)
-    // 2.1.3-beta.38: Start browser went with the Conductor MCP page.
-    expect(k).toMatch(/quit the other copy and restart this one/)
-    expect(k).not.toMatch(/Start browser/)
+    // 2.1.3-beta.38: Start browser went from the Conductor MCP page to the MCP
+    // server row's menu in Services, and the workaround says where.
+    expect(k).toMatch(/quit the other copy and press Start browser in the MCP server row's menu in Services/)
+    expect(k).not.toMatch(/restart this one/)
+    expect(k).not.toMatch(/Start browser on /)
     expect(k).not.toMatch(/another build beside the installed one/)
   })
 
@@ -4851,7 +4853,7 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     const b38 = changelog.find((e) => e.version === '2.1.3-beta.38')!
     expect((b38.warnings ?? []).join('\n')).not.toMatch(/Start or Stop/)
     expect(b38.changes.map((c) => c.description).join('\n')).toContain('its menu has Start browser and Stop browser for Vision\'s browser')
-    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/on the Conductor MCP page|Start browser on|press Start browser/)
+    for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/on the Conductor MCP page|Start browser on /)
   })
 
   it('the Services card names the MCP server row\'s Port, Up and Restarts, and the events the MCP server and This computer\'s card list', () => {
