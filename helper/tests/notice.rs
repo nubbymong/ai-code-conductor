@@ -5,13 +5,17 @@
 //! in place, gone by itself when the app is back or nothing is held, and
 //! hidden by Close until the next closure or stall. None after a clean quit,
 //! none during an update's own restart unless the app is still gone two
-//! minutes later, and none for a sleep. Everything here is pure, so it runs
-//! on every OS the Helper job runs on; the window itself is Windows only
+//! minutes later, and none for a sleep, a stall that begins soon after the
+//! PC wakes included. It speaks for the sessions the app comes back for (a
+//! run of the app's own is not one), sets its words only when they change,
+//! and shows the key alone in its title bar. Everything here is pure, so it
+//! runs on every OS the Helper job runs on; the window itself is Windows only
 //! (`tests/notice_window.rs`).
 
-use aicc_helper::notice::{self, Facts, Rect, Rules, Says};
-use aicc_helper::tray::{App, Shown, Went};
-use std::time::Duration;
+use aicc_helper::notice::{self, Facts, Rect, Rules, Says, Words};
+use aicc_helper::store::{Lifetime, Record, DEFAULT_AWAY_SECS};
+use aicc_helper::tray::{self, App, Decision, Light, Reading, Shown, Went};
+use std::time::{Duration, Instant};
 
 fn secs(n: u64) -> Duration {
     Duration::from_secs(n)
@@ -133,6 +137,92 @@ fn a_late_look_after_a_sleep_gives_no_notice() {
     assert_eq!(notices(&shown), 0, "{shown:?}");
     // Once the app answers, a stall after that is the app's own again.
     assert_eq!(shows(&mut slept, &[answering(3), quiet(3), stalled(3)]), [None, None, Some(Says::NotResponding { sessions: 3 })]);
+}
+
+#[test]
+fn a_stall_that_begins_soon_after_the_pc_wakes_gives_no_notice() {
+    // The app answered before the sleep, so no look was due and none comes
+    // late (tray::slept). The tray hears Windows say the PC woke at `wake`;
+    // the holders let the app's connection go after their idle time, and
+    // the app is slow to come back: the stall that begins then is the
+    // sleep's (tray::woke), for as long as it lasts.
+    let t = Instant::now();
+    let wake = t + secs(600);
+    let at = |facts: Facts, after_wake: u64| Facts { late: tray::woke(Some(wake), wake + secs(after_wake)), ..facts };
+    let mut rules = Rules::new();
+    let shown = vec![rules.look(answering(3)), rules.look(at(quiet(3), 60)), rules.look(at(stalled(3), 75)), rules.look(at(stalled(3), 200))];
+    assert_eq!(notices(&shown), 0, "{shown:?}");
+    // Once the app answers, a stall well after the wake is the app's own.
+    assert_eq!(rules.look(at(answering(3), 300)), None);
+    assert_eq!(rules.look(at(quiet(3), 310)), None);
+    assert_eq!(rules.look(at(stalled(3), 325)), Some(Says::NotResponding { sessions: 3 }));
+    // Without the wake the same looks give the notice.
+    let mut awake = Rules::new();
+    assert_eq!(shows(&mut awake, &[answering(3), quiet(3), stalled(3)])[2], Some(Says::NotResponding { sessions: 3 }));
+    // A closure soon after a wake is still a notice: the app is gone.
+    let mut gone_after = Rules::new();
+    assert!(gone_after.look(at(crashed(secs(0), 3, mins(29)), 10)).is_some());
+}
+
+#[test]
+fn a_run_held_beside_the_tab_sessions_does_not_change_what_the_notice_says() {
+    // Insights' report, held on the helper's two minutes (manager.ts
+    // spawnRun), beside a tab's session on its 30 minutes, when the app
+    // crashes: the notice speaks for the tab's alone.
+    let rec = |session: &str, away: u64| Record {
+        session: session.to_string(),
+        label: "Terminal 1".to_string(),
+        pid: std::process::id(),
+        endpoint: String::new(),
+        nonce: "0123456789abcdef0123456789abcdef".to_string(),
+        helper: "0.4.0".to_string(),
+        started: 0,
+        lifetime: Lifetime::Away(away),
+        attached: false,
+        child: "running".to_string(),
+        code: None,
+    };
+    let reading = Reading::of(&[rec("ag0123456789abcdef0123456789abcd", 1800), rec("agfedcba9876543210fedcba98765432", DEFAULT_AWAY_SECS)]);
+    let app = Some(App::Gone { gone_for: secs(0), went: Went::Crashed });
+    let shown = match tray::decide(app, reading, None) {
+        Decision::Show(shown) => shown,
+        other => panic!("{other:?}"),
+    };
+    let says = Rules::new().look(Facts { app, shown, silent: false, late: false }).expect("a notice for the closure");
+    assert_eq!(says.sentence(), "1 session is still running. It waits 29 minutes for the app, then ends.");
+}
+
+#[test]
+fn the_window_changes_its_words_only_when_what_it_shows_changes() {
+    let closed = |left: Duration| Says::Closed { sessions: 5, left: Some(left) };
+    // Two looks in the same minute: the time left differs, the words do not,
+    // so the window sets nothing again.
+    assert_ne!(closed(mins(27) + secs(10)), closed(mins(27) + secs(5)));
+    assert_eq!(closed(mins(27) + secs(10)).words(), closed(mins(27) + secs(5)).words());
+    assert_eq!(
+        closed(mins(27) + secs(10)).words(),
+        Words { title: "AI Code Conductor closed".to_string(), sentence: "5 sessions are still running. They wait 27 minutes for the app, then end.".to_string(), opens: true }
+    );
+    // The whole minutes, the count or the form changed: new words.
+    assert_ne!(closed(mins(27)).words(), closed(mins(27) - secs(1)).words());
+    assert_ne!(closed(mins(27)).words(), Says::Closed { sessions: 4, left: Some(mins(27)) }.words());
+    let stall = Says::NotResponding { sessions: 5 }.words();
+    assert_ne!(closed(mins(27)).words(), stall);
+    assert!(!stall.opens);
+    assert_eq!(Says::NotResponding { sessions: 5 }.words(), stall, "a stall's words do not change while it lasts");
+}
+
+#[test]
+fn the_title_bar_shows_the_key_alone_at_every_size() {
+    let frames = tray::ico_frames(notice::KEY_ICON).expect("key.ico reads");
+    assert_eq!(frames.iter().map(|f| f.size).collect::<Vec<_>>(), tray::SIZES.to_vec());
+    for f in &frames {
+        assert_eq!(tray::png_size(f.png), Some((f.size, f.size)), "{} px", f.size);
+    }
+    // Not one of the lights: the approved notice shows the key with no state.
+    for light in Light::ALL {
+        assert_ne!(notice::KEY_ICON, light.icon(), "{light:?}");
+    }
 }
 
 #[test]

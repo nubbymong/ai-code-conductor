@@ -11,7 +11,9 @@
 //! start and close showing it again, and the tray's exit removing it. Open
 //! app is greyed when the app named no program to open, and otherwise starts
 //! the app from a folder whose name has a space, an accent and an
-//! apostrophe. The stall form reads its own title and has Close only. A PNG
+//! apostrophe. The stall form reads its own title and has Close only, and a
+//! stall that begins as the PC wakes gives none. The title bar shows the key
+//! alone whatever the tray's light, and does not move the window. A PNG
 //! of the real window, each form, goes beside the Windows helper build
 //! (`target/helper-windows`, the Helper job's upload) when the desktop lets
 //! the screen be read.
@@ -24,16 +26,16 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, RECT};
+use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    CAPTUREBLT, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
+    BitBlt, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, SelectObject, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetClientRect, GetDlgItem, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW,
+    EnumWindows, FindWindowW, GetClassNameW, GetClientRect, GetDlgItem, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, PostMessageW,
     SendMessageTimeoutW, GWL_EXSTYLE, GWL_STYLE, SMTO_ABORTIFHUNG, WM_COMMAND, WM_GETICON, WM_GETTEXT, WM_GETTEXTLENGTH, WM_LBUTTONDOWN, WM_MOUSEACTIVATE,
 };
 
@@ -52,7 +54,14 @@ const WS_EX_NOACTIVATE: isize = 0x0800_0000;
 const WS_DISABLED: isize = 0x0800_0000;
 const MA_NOACTIVATE: isize = 3;
 const HTCLIENT: isize = 1;
+const HTCAPTION: usize = 2;
+const HTBORDER: usize = 18;
 const ICON_SMALL: usize = 0;
+const WM_NCHITTEST: u32 = 0x0084;
+const WM_POWERBROADCAST: u32 = 0x0218;
+const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
+/// The tray's hidden window's class (tray.rs `sys`); its title is `tray::window_title` of the store.
+const TRAY_CLASS: &str = "aicc-helper tray";
 
 /// A tab's agent hold on Windows waits this long (manager.ts AGENT_AWAY_SECS).
 const AGENT_AWAY: u64 = 1800;
@@ -153,6 +162,11 @@ struct Held {
 
 impl Held {
     fn write(store: &Path, session: &str, label: &str, attached: bool) -> Held {
+        Held::write_away(store, session, label, attached, AGENT_AWAY)
+    }
+
+    /// A held session on a clock of `away` seconds.
+    fn write_away(store: &Path, session: &str, label: &str, attached: bool, away: u64) -> Held {
         assert!(store::is_agent(session), "{session}");
         let child = Command::new(HELPER).arg("wait").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("start the stand-in holder");
         let random = "0".repeat(aicc_helper::transport::ENDPOINT_RANDOM_HEX);
@@ -164,7 +178,7 @@ impl Held {
             nonce: "0123456789abcdef0123456789abcdef".to_string(),
             helper: aicc_helper::VERSION.to_string(),
             started: store::now_ms(),
-            lifetime: Lifetime::Away(AGENT_AWAY),
+            lifetime: Lifetime::Away(away),
             attached,
             child: "running".to_string(),
             code: None,
@@ -371,6 +385,37 @@ fn icon_of(window: HWND) -> usize {
     // SAFETY: a message with no pointer in it; `icon` is a local.
     unsafe { SendMessageTimeoutW(window, WM_GETICON, ICON_SMALL, 96, SMTO_ABORTIFHUNG, 5000, &mut icon) };
     icon
+}
+
+/// The tray's hidden window, which Windows' broadcasts reach.
+fn tray_window(store: &Path) -> HWND {
+    let class: Vec<u16> = TRAY_CLASS.encode_utf16().chain(std::iter::once(0)).collect();
+    let title: Vec<u16> = aicc_helper::tray::window_title(store).encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: `class` and `title` are NUL-ended and live through the call.
+    let window = unsafe { FindWindowW(class.as_ptr(), title.as_ptr()) };
+    assert!(!window.is_null(), "no tray window for {}", store.display());
+    window
+}
+
+/// Windows tells a window the PC woke from sleep, as it tells every top-level one.
+fn tell_woke(window: HWND) {
+    let mut answer: usize = 0;
+    // SAFETY: a message with no pointer in it; `answer` is a local.
+    unsafe { SendMessageTimeoutW(window, WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC, 0, SMTO_ABORTIFHUNG, 5000, &mut answer) };
+}
+
+/// What the window answers for a point in its title bar, a little above its client area.
+fn title_bar_hit(window: HWND) -> usize {
+    let mut origin = POINT { x: 0, y: 0 };
+    // SAFETY: `origin` is a local the call writes.
+    unsafe { ClientToScreen(window, &mut origin) };
+    let (width, _) = client_of(window);
+    let (x, y) = (origin.x + width / 2, origin.y - notice::scaled(8, dpi_of(window)));
+    let lparam = (((y as u16 as u32) << 16) | (x as u16 as u32)) as i32 as LPARAM;
+    let mut answer: usize = 0;
+    // SAFETY: a message with no pointer in it; `answer` is a local.
+    unsafe { SendMessageTimeoutW(window, WM_NCHITTEST, 0, lparam, SMTO_ABORTIFHUNG, 5000, &mut answer) };
+    answer
 }
 
 fn foreground() -> HWND {
@@ -729,4 +774,60 @@ fn the_stall_form_says_not_responding_with_close_only_and_goes_when_the_app_answ
     drop(app);
     drop(held);
     drop(tray);
+}
+
+#[test]
+fn a_stall_that_begins_as_the_pc_wakes_gives_no_notice() {
+    let _one = serial();
+    physical_pixels();
+    let root = Root::new("woke");
+    let app = App::start();
+    let mut held = Held::write(&root.store, SESSION_A, "Terminal 1", true);
+    let store_arg = root.store_arg();
+    let tray = start_tray(&["tray", "--store", &store_arg, "--app-pid", &app.pid().to_string()]);
+    // The tray reads the store at its start and sees the session attached:
+    // the app answers, so no look is due and a sleep makes none late.
+    std::thread::sleep(Duration::from_secs(2));
+    // The PC wakes; the holder lets the app's connection go, as one does
+    // after a sleep longer than its idle time, and the app is slow to come
+    // back: past SETTLE and the tray's looks (the stall form's own test
+    // waits up to 30 s for its notice), and within WOKE_QUIET, no notice.
+    tell_woke(tray_window(&root.store));
+    held.attached(false);
+    std::thread::sleep(Duration::from_secs(35));
+    assert!(aicc_helper::tray::WOKE_QUIET > Duration::from_secs(35 + 5));
+    assert!(notices(tray.0).iter().all(|w| !visible(*w)), "a notice for a stall that began as the PC woke");
+    held.attached(true);
+    drop(app);
+    drop(held);
+    drop(tray);
+}
+
+#[test]
+fn the_title_bar_shows_the_key_whatever_the_light_and_does_not_move_the_window() {
+    let _one = serial();
+    physical_pixels();
+    let root = Root::new("key");
+    let dead = App::gone();
+    root.crash_mark(dead);
+    // A tab's session on its 30 minutes: amber.
+    let mut long = Held::write(&root.store, SESSION_A, "Terminal 1", false);
+    let store_arg = root.store_arg();
+    let tray = start_tray(&["tray", "--store", &store_arg, "--app-pid", &dead.to_string()]);
+    let window = shown_notice(tray.0, Duration::from_secs(15));
+    let key = icon_of(window);
+    assert_ne!(key, 0, "no icon in the title bar");
+    // A session of five minutes and a second: counted, and the first held
+    // session now ends within five minutes, so the light turns red.
+    let mut short = Held::write_away(&root.store, SESSION_B, "Terminal 2", false, 301);
+    assert!(until(Duration::from_secs(10), || text_of(item(window, TEXT_ID)).starts_with("2 sessions are still running. They wait ")), "{}", text_of(item(window, TEXT_ID)));
+    let left = minutes_in(&text_of(item(window, TEXT_ID)), "2 sessions are still running. They wait ", " minutes for the app, then end.");
+    assert!(left <= 4, "the first session ends within five minutes: {left}");
+    // The title bar's icon is the key, the same as before the light changed.
+    assert_eq!(icon_of(window), key, "the title bar's icon followed the tray's light");
+    // Its title bar answers as a border: a drag there does not move it.
+    assert_eq!(title_bar_hit(window), HTBORDER, "the title bar is a caption a drag moves (HTCAPTION is {HTCAPTION})");
+    long.end();
+    short.end();
+    assert!(until(Duration::from_secs(15), || !aicc_helper::pids::alive(tray.0)), "the tray did not end");
 }

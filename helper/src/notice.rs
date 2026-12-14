@@ -13,7 +13,8 @@
 //!   unless it is still gone `UPDATE_QUIET` (two minutes) later;
 //! - none for a sleep: the tray starts the silence count again at a look that
 //!   comes long after it was due (`tray::slept`), and a stall first seen at
-//!   such a late look is not the app's, so it gives no notice;
+//!   such a late look, or within `tray::WOKE_QUIET` of Windows saying the PC
+//!   woke (`tray::woke`), is not the app's, so it gives no notice;
 //! - none with no agent session held;
 //! - it goes by itself when the app is back or answers, or nothing is held,
 //!   and Close hides it until the next closure or stall.
@@ -24,7 +25,9 @@
 //! stall form "AI Code Conductor is not responding" and "5 sessions are still
 //! running. End only AI Code Conductor.", with Close only. The minutes are
 //! the tray's own countdown (`tray::left_after`, whole minutes rounded down),
-//! and the text changes in place as the tray reads again.
+//! and the text changes in place as the tray reads again, only when the
+//! words do (`Words`). Its title bar shows the key alone (`KEY_ICON`), as
+//! the approved design does, whatever the tray's light.
 //!
 //! Its geometry (`layout`, `place`): a 446 by 186 client area at 100% under
 //! Windows' own title bar, 16 px to the sides and 12 px above, a 36 px status
@@ -32,7 +35,8 @@
 //! with Close 16 px from the right and 15 px from the bottom and Open app
 //! 8 px before it, each 122 by 34; every length is scaled from its 96-dpi
 //! value for the monitor the window is on. It sits 16 px (scaled) in from the
-//! lower right of that monitor's work area.
+//! lower right of the primary monitor's work area, and stays there: its title
+//! bar does not move it.
 
 use crate::tray::{minutes_text, App, Shown, Went, PRODUCT};
 use std::time::Duration;
@@ -72,6 +76,9 @@ pub const CLOSE_BUTTON: &str = "Close";
 /// How long an update's own restart is given before the notice says the app
 /// closed.
 pub const UPDATE_QUIET: Duration = Duration::from_secs(120);
+/// The title bar's icon: the key alone, with no light (`helper/assets/tray/key.ico`,
+/// made by `scripts/export-tray-icons.mjs` from the approved notice's key).
+pub const KEY_ICON: &[u8] = include_bytes!("../assets/tray/key.ico");
 
 /// A rectangle in pixels, its right and bottom edges outside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,6 +183,23 @@ impl Says {
     pub fn opens(&self) -> bool {
         matches!(self, Says::Closed { .. })
     }
+
+    /// What the window shows for it.
+    pub fn words(&self) -> Words {
+        Words { title: self.title(), sentence: self.sentence(), opens: self.opens() }
+    }
+}
+
+/// What the window shows: its title, its sentence, and whether it offers
+/// Open app. The window sets its words only when these change, not at each
+/// look: a closed notice's time left differs at every look, its whole
+/// minutes do not, and words set again for nothing are drawn again and read
+/// out again by a screen reader.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Words {
+    pub title: String,
+    pub sentence: String,
+    pub opens: bool,
 }
 
 /// What the tray read at one look.
@@ -258,6 +282,12 @@ impl Rules {
 /// colours replace every colour while it is on, and every length follows the
 /// display's scale (`WM_DPICHANGED`).
 ///
+/// It stays where it is put, at the lower right of the primary display's
+/// work area: its title bar answers as a border, not a caption, and a move
+/// from its system menu is refused, so a drag never takes it to a monitor of
+/// another scale and back. A change of scale, of the work area or of the
+/// colours puts it in place again (`arrange`).
+///
 /// It never takes the keyboard focus: it is made with `WS_EX_NOACTIVATE`,
 /// shown with `SW_SHOWNOACTIVATE`, answers a press with `MA_NOACTIVATE`, and
 /// its buttons are drawn here and set nothing's focus (a standard button
@@ -270,7 +300,7 @@ impl Rules {
 #[cfg(windows)]
 #[allow(unsafe_code)]
 pub mod sys {
-    use super::{layout, place, scaled, Layout, Rect, Says, CLASS, CLOSE_BUTTON, OPEN_BUTTON};
+    use super::{layout, place, scaled, Layout, Rect, Says, Words, CLASS, CLOSE_BUTTON, OPEN_BUTTON};
     use crate::tray::PRODUCT;
     use crate::winproc::wide;
     use std::cell::{Cell, RefCell};
@@ -325,6 +355,11 @@ pub mod sys {
     const CLEARTYPE_QUALITY: u32 = 5;
     const FW_NORMAL: i32 = 400;
     const FW_SEMIBOLD: i32 = 600;
+    const WM_NCHITTEST: u32 = 0x0084;
+    const WM_SYSCOMMAND: u32 = 0x0112;
+    const SC_MOVE: usize = 0xF010;
+    const HTCAPTION: LRESULT = 2;
+    const HTBORDER: LRESULT = 18;
 
     type Proc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
 
@@ -843,6 +878,21 @@ pub mod sys {
                 // SAFETY: the message and parameters Windows passed, handed on as they came.
                 None => unsafe { DefWindowProcW(window, message, wparam, lparam) },
             },
+            // Its title bar does not move it (see the module's sys comment):
+            // a press there is a border's, and the system menu's Move does nothing.
+            WM_NCHITTEST => {
+                // SAFETY: the message and parameters Windows passed, handed on as they came.
+                let hit = unsafe { DefWindowProcW(window, message, wparam, lparam) };
+                if hit == HTCAPTION {
+                    HTBORDER
+                } else {
+                    hit
+                }
+            }
+            WM_SYSCOMMAND if (wparam & 0xFFF0) == SC_MOVE => 0,
+            // The window does not move, so a new scale is its monitor's own:
+            // everything again at it, in the same place (the rect Windows
+            // suggests is for a window that was dragged).
             WM_DPICHANGED => {
                 rescale(window, (wparam & 0xFFFF) as u32);
                 0
@@ -1004,7 +1054,7 @@ pub mod sys {
     pub struct Notice {
         window: HWND,
         can_open: bool,
-        said: Option<Says>,
+        said: Option<Words>,
         icon: *mut c_void,
     }
 
@@ -1015,9 +1065,10 @@ pub mod sys {
             Notice { window: std::ptr::null_mut(), can_open, said: None, icon: std::ptr::null_mut() }
         }
 
-        /// Show `says`, with `icon` (the tray's own, alive while this is) in
-        /// the title bar: the same window, its words changed in place, and
-        /// brought up without being activated when it was hidden.
+        /// Show `says`, with `icon` (the key, `KEY_ICON`, made by the tray
+        /// and alive while this is) in the title bar: the same window, its
+        /// words changed in place when they change, and brought up without
+        /// being activated when it was hidden.
         pub fn show(&mut self, says: Says, icon: *mut c_void) {
             if self.window.is_null() {
                 match make(self.can_open) {
@@ -1026,12 +1077,13 @@ pub mod sys {
                 }
             }
             let window = self.window;
-            if self.said != Some(says) {
-                set_text(window, TITLE_ID, &says.title());
-                set_text(window, TEXT_ID, &says.sentence());
+            let words = says.words();
+            if self.said.as_ref() != Some(&words) {
+                set_text(window, TITLE_ID, &words.title);
+                set_text(window, TEXT_ID, &words.sentence);
                 // SAFETY: plain calls on the notice's own control.
-                unsafe { ShowWindow(GetDlgItem(window, OPEN_ID), if says.opens() { SW_SHOWNA } else { SW_HIDE }) };
-                self.said = Some(says);
+                unsafe { ShowWindow(GetDlgItem(window, OPEN_ID), if words.opens { SW_SHOWNA } else { SW_HIDE }) };
+                self.said = Some(words);
             }
             if icon != self.icon {
                 for which in [ICON_SMALL, ICON_BIG] {

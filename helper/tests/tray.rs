@@ -6,7 +6,10 @@
 //! From 2.1.3-beta.38 (RECP3 PR 2) the states run on the holders' own clock
 //! (a tab's agent hold waits 30 minutes): amber while sessions are held and
 //! the app is closed or not answering, red once the first ends within five
-//! minutes, and no text says that opening the app ends them.
+//! minutes, and no text says that opening the app ends them. It counts the
+//! sessions the app comes back for: an agent hold on a clock of RED_WITHIN
+//! or less (a run of the app's own, on the helper's two minutes) is not one.
+//! A stall that begins soon after the PC wakes is the sleep's.
 //! Everything here is pure, so it runs on every OS the Helper job runs on;
 //! the tray process itself is Windows only (`tests/tray_process.rs`).
 
@@ -227,20 +230,69 @@ fn the_countdown_never_promises_more_than_the_holders_keep() {
 #[test]
 fn a_reading_counts_held_agent_sessions_only_and_takes_the_shortest_clock() {
     let records = [
-        record(AGENT_A, true, Lifetime::Away(DEFAULT_AWAY_SECS)),
-        record(AGENT_B, false, Lifetime::Away(300)),
-        record(PLAIN, true, Lifetime::Away(60)),
-        record("list-live-01", true, Lifetime::Away(10)),
+        record(AGENT_A, true, Lifetime::Away(AGENT_AWAY)),
+        record(AGENT_B, false, Lifetime::Away(900)),
+        record(PLAIN, true, Lifetime::Away(AGENT_AWAY)),
+        record("list-live-01", true, Lifetime::Away(AGENT_AWAY)),
     ];
-    assert_eq!(Reading::of(&records), Reading { sessions: 2, away: Some(secs(DEFAULT_AWAY_SECS)) });
+    assert_eq!(Reading::of(&records), Reading { sessions: 2, away: Some(secs(900)) });
     assert_eq!(Reading::of(&[record(AGENT_A, false, Lifetime::UntilEnded)]), Reading { sessions: 1, away: None });
-    assert_eq!(Reading::of(&[record(AGENT_A, false, Lifetime::UntilEnded), record(AGENT_B, false, Lifetime::Away(200))]), Reading { sessions: 2, away: Some(secs(200)) });
+    assert_eq!(Reading::of(&[record(AGENT_A, false, Lifetime::UntilEnded), record(AGENT_B, false, Lifetime::Away(AGENT_AWAY))]), Reading { sessions: 2, away: Some(secs(AGENT_AWAY)) });
     assert_eq!(Reading::of(&[]), Reading::default());
     assert_eq!(Reading::default(), Reading { sessions: 0, away: None });
     assert!(store::is_agent(AGENT_A) && store::is_agent(AGENT_B));
     for not in [PLAIN, "AG0123456789ABCDEF0123456789ABCD", "ag0123456789abcdef0123456789abc", "ag0123456789abcdef0123456789abcde", "ag0123456789abcdef0123456789abcg", "list-live-01", ""] {
         assert!(!store::is_agent(not), "{not}");
     }
+}
+
+#[test]
+fn a_run_of_the_apps_own_on_the_helpers_two_minutes_is_neither_counted_nor_timed() {
+    // Insights' report runs as an agent hold on the helper's default clock
+    // (manager.ts spawnRun gives no --away), and the next start ends it; a
+    // tab's hold waits 30 minutes. Held side by side when the app crashes,
+    // the tray speaks for the tab's alone: amber, 29 minutes, one session.
+    let tab = record(AGENT_A, false, Lifetime::Away(AGENT_AWAY));
+    let run = record(AGENT_B, false, Lifetime::Away(DEFAULT_AWAY_SECS));
+    let both = Reading::of(&[tab.clone(), run.clone()]);
+    assert_eq!(both, Reading { sessions: 1, away: Some(secs(AGENT_AWAY)) });
+    let crashed = Some(App::Gone { gone_for: secs(0), went: Went::Crashed });
+    let shown = match tray::decide(crashed, both, None) {
+        Decision::Show(shown) => shown,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(shown.light(), Light::Amber, "a run's two minutes made the light red");
+    assert_eq!(shown.tooltip(), "AI Code Conductor closed. 1 session held, 29 minutes left.");
+    assert_eq!(shown.header().1.as_deref(), Some("1 session held \u{b7} 29 min left"));
+    // A run alone is nothing the app comes back for: the tray ends with the app gone.
+    assert_eq!(tray::decide(crashed, Reading::of(&[run]), None), Decision::End);
+    // The line: a clock of RED_WITHIN or less is not counted, one past it is,
+    // and a hold with no clock is. A plain terminal never is.
+    assert!(!tray::counted(&record(AGENT_A, false, Lifetime::Away(DEFAULT_AWAY_SECS))));
+    assert!(!tray::counted(&record(AGENT_A, false, Lifetime::Away(300))));
+    assert!(tray::counted(&record(AGENT_A, false, Lifetime::Away(301))));
+    assert!(tray::counted(&record(AGENT_A, false, Lifetime::UntilEnded)));
+    assert!(tray::counted(&tab));
+    assert!(!tray::counted(&record(PLAIN, false, Lifetime::Away(AGENT_AWAY))));
+    assert_eq!(tray::RED_WITHIN, secs(300));
+}
+
+#[test]
+fn a_stall_that_begins_soon_after_the_pc_wakes_is_the_sleeps() {
+    // While the app runs and answers no look is due, so a sleep makes no
+    // look late (tray::slept). Windows says the PC woke; the holders let the
+    // app's connection go within IDLE_TIMEOUT of it, and the silence needs
+    // SETTLE more to read as a stall: a stall that begins within that, and
+    // CLOSED_LOOK more for the looks' own timing, is the sleep's.
+    assert_eq!(tray::WOKE_QUIET, aicc_helper::serve::IDLE_TIMEOUT + tray::SETTLE + tray::CLOSED_LOOK);
+    assert_eq!(tray::WOKE_QUIET, secs(80));
+    let t = Instant::now();
+    assert!(!tray::woke(None, t + secs(5)), "no wake heard");
+    assert!(tray::woke(Some(t), t));
+    assert!(tray::woke(Some(t), t + aicc_helper::serve::IDLE_TIMEOUT + tray::SETTLE));
+    assert!(tray::woke(Some(t), t + secs(80) - Duration::from_millis(1)));
+    assert!(!tray::woke(Some(t), t + secs(80)));
+    assert!(!tray::woke(Some(t), t + secs(3600)), "long after the wake the app's own again");
 }
 
 #[test]

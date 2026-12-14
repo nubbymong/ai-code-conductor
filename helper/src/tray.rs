@@ -68,13 +68,21 @@
 //! words; its rules are there. A look that comes `SLEPT` or more after it was
 //! due came after the PC slept: the silence count starts again
 //! (`Silence::restart`), so a sleep is never read as an app that stopped
-//! answering. The running mark the app leaves beside the store (`MARK`,
-//! manager.ts `markReason`) says "update" when the app closed for an update
-//! (`Went`): the notice then waits for the new version.
+//! answering. While the app runs and answers no look is due, so a sleep then
+//! makes no look late: the tray hears Windows say the PC woke
+//! (`WM_POWERBROADCAST`), and a stall that begins within `WOKE_QUIET` of it
+//! (`woke`) is the sleep's, so it gives no notice; the icon still says it.
+//! The running mark the app leaves beside the store (`MARK`, manager.ts
+//! `markReason`) says "update" when the app closed for an update (`Went`):
+//! the notice then waits for the new version.
 //!
 //! Once the app process is gone and no agent session is held, the tray ends.
-//! It counts agent sessions only (`store::is_agent`); a plain terminal is
-//! neither counted nor ended here.
+//! It counts the agent sessions the app comes back for only (`counted`): a
+//! tab's, on its 30-minute clock. A plain terminal is neither counted nor
+//! ended here, and neither is an agent hold on a clock of `RED_WITHIN` or
+//! less, which is a run of the app's own (Insights' report, on the helper's
+//! two-minute default; the next start ends it) or a session an older version
+//! started.
 //!
 //! It reads the store when the store changes (a holder rewrites its record on
 //! each attach and let-go, and removes it at its end), when the app process
@@ -147,6 +155,12 @@ pub const RED_WITHIN: Duration = Duration::from_secs(5 * 60);
 /// A look that comes this long or more after it was due came after the PC
 /// slept: the longest wait the tray asks for is `SETTLE`.
 pub const SLEPT: Duration = Duration::from_secs(60);
+/// How long after the PC wakes a stall that begins is the sleep's, not the
+/// app's (`woke`): a holder lets the app's connection go once the app has
+/// sent nothing for `serve::IDLE_TIMEOUT` (a sleep longer than that does it
+/// at the wake), the silence then needs `SETTLE` to read as a stall, and
+/// `CLOSED_LOOK` more covers the record's write and the looks' own timing.
+pub const WOKE_QUIET: Duration = Duration::from_secs(crate::serve::IDLE_TIMEOUT.as_secs() + SETTLE.as_secs() + CLOSED_LOOK.as_secs());
 /// Each icon's frames, in pixels.
 pub const SIZES: [u32; 7] = [16, 20, 24, 32, 40, 48, 64];
 /// The first word of each line the starter prints.
@@ -273,11 +287,28 @@ pub struct Reading {
     pub away: Option<Duration>,
 }
 
+/// Whether the tray counts `rec`: an agent session the app comes back for.
+/// The app gives each tab's agent hold on Windows a 30-minute clock
+/// (manager.ts `AGENT_AWAY_SECS`). A hold whose whole clock is `RED_WITHIN`
+/// or less is not one: a run of the app's own (Insights' report keeps the
+/// helper's two-minute default, and the next start ends it), or a session a
+/// version before 2.1.3-beta.38 started. Counted, it would turn the light red
+/// the moment the app went, and the count and the minutes would speak for
+/// sessions that do not wait half an hour. A hold with no clock is counted.
+pub fn counted(rec: &Record) -> bool {
+    store::is_agent(&rec.session)
+        && match rec.lifetime {
+            Lifetime::Away(secs) => Duration::from_secs(secs) > RED_WITHIN,
+            Lifetime::UntilEnded => true,
+        }
+}
+
 impl Reading {
-    /// The held agent sessions of `records` (records of running holders).
+    /// The held agent sessions of `records` (records of running holders)
+    /// that the tray counts (`counted`).
     pub fn of(records: &[Record]) -> Reading {
         let mut reading = Reading::default();
-        for rec in records.iter().filter(|r| store::is_agent(&r.session)) {
+        for rec in records.iter().filter(|r| counted(r)) {
             reading.sessions += 1;
             if let Lifetime::Away(secs) = rec.lifetime {
                 let away = Duration::from_secs(secs);
@@ -383,6 +414,13 @@ pub fn minutes_text(left: Duration) -> String {
 /// PC slept: `SLEPT` or more late. No look due, never.
 pub fn slept(due: Option<Instant>, now: Instant) -> bool {
     due.map_or(false, |due| now.checked_duration_since(due).map_or(false, |late| late >= SLEPT))
+}
+
+/// Whether a look at `now` comes within `WOKE_QUIET` of the PC's last wake
+/// (`resumed`, when Windows said so): a stall that begins then is the
+/// sleep's (`notice::Facts::late`). No wake heard, never.
+pub fn woke(resumed: Option<Instant>, now: Instant) -> bool {
+    resumed.map_or(false, |at| now.checked_duration_since(at).map_or(true, |since| since < WOKE_QUIET))
 }
 
 fn capitalized(text: String) -> String {
@@ -753,8 +791,8 @@ pub fn hidden(raw: &[OsString]) -> ExitCode {
 #[cfg(windows)]
 mod sys {
     use super::{
-        confirm_texts, decide, end_held, ico_frames, mutex_name, next_look, pick, slept, started_words, went, window_title, App, Decision, Light, Look, Reading, Request, Shown, Silence, Start,
-        Went, CLOSED_LOOK, END_ALL_ITEM, EXIT_ANOTHER, EXIT_FAILED, HIDDEN, LINE, OPEN_ITEM, PRODUCT, START_WAIT,
+        confirm_texts, counted, decide, end_held, ico_frames, mutex_name, next_look, pick, slept, started_words, went, window_title, woke, App, Decision, Light, Look, Reading, Request, Shown,
+        Silence, Start, Went, CLOSED_LOOK, END_ALL_ITEM, EXIT_ANOTHER, EXIT_FAILED, HIDDEN, LINE, OPEN_ITEM, PRODUCT, START_WAIT,
     };
     use crate::cmdline::build_command_line;
     use crate::detach::{self, DetachedChild};
@@ -847,6 +885,10 @@ mod sys {
     const SHELL32_MANIFESTS: [u16; 2] = [124, 2];
     /// `CreateIconFromResourceEx`'s format version for icons.
     const ICON_FORMAT: u32 = 0x0003_0000;
+    // winuser.h: Windows tells every top-level window the PC woke.
+    const WM_POWERBROADCAST: u32 = 0x0218;
+    const PBT_APMRESUMESUSPEND: usize = 0x0007;
+    const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
 
     /// `NOTIFYICONDATAW` as shellapi.h lays it out on 64-bit Windows, the
     /// helper's two Windows builds (976 bytes; the tests check it). Windows
@@ -929,6 +971,8 @@ mod sys {
         static VERSION_4: Cell<bool> = const { Cell::new(false) };
         /// The store this tray reads.
         static STORE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+        /// When Windows last said the PC woke.
+        static RESUMED: Cell<Option<Instant>> = const { Cell::new(None) };
     }
 
     /// A library from the system folder only, kept for the life of this process.
@@ -1080,7 +1124,13 @@ mod sys {
     /// `light`'s icon at `size` pixels, from its embedded frame; null when it
     /// cannot be made.
     fn make_icon(light: Light, size: i32) -> *mut c_void {
-        let frames = match ico_frames(light.icon()) {
+        icon_of(light.icon(), size)
+    }
+
+    /// The icon of the embedded ICO `ico` at `size` pixels; null when it
+    /// cannot be made.
+    fn icon_of(ico: &'static [u8], size: i32) -> *mut c_void {
+        let frames = match ico_frames(ico) {
             Ok(frames) => frames,
             Err(_) => return std::ptr::null_mut(),
         };
@@ -1168,6 +1218,13 @@ mod sys {
                 }
                 _ => 0,
             },
+            WM_POWERBROADCAST => {
+                if matches!(wparam, PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND) {
+                    RESUMED.with(|r| r.set(Some(Instant::now())));
+                }
+                // SAFETY: the message and parameters Windows passed, handed on as they came.
+                unsafe { DefWindowProcW(window, message, wparam, lparam) }
+            }
             END => {
                 let held = STORE.with(|s| s.borrow().as_deref().map(agents_held)).unwrap_or(0);
                 if held > 0 {
@@ -1542,9 +1599,11 @@ mod sys {
                 STORE.with(|s| *s.borrow_mut() = Some(start.store.clone()));
                 let size = icon_size();
                 let icons = Light::ALL.map(|light| make_icon(light, size));
-                watch(start, &shell, dialog, window, &icons);
+                // The notice's title bar shows the key alone, whatever the light.
+                let key = icon_of(notice::KEY_ICON, size);
+                watch(start, &shell, dialog, window, &icons, key);
                 shell.call(NIM_DELETE, &icon_data(window));
-                for icon in icons {
+                for icon in icons.into_iter().chain(std::iter::once(key)) {
                     if !icon.is_null() {
                         // SAFETY: an icon `make_icon` made, destroyed once,
                         // after the icon left the notification area.
@@ -1566,7 +1625,7 @@ mod sys {
     /// when what is shown changes, and wait for the next one. The notice
     /// (`notice.rs`) is read at the same looks, so it adds no wake of its own;
     /// it is dropped at the end, before `run` destroys the icons it shows.
-    fn watch(start: &Start, shell: &Shell, dialog: Option<TaskDialogFn>, window: HWND, icons: &[*mut c_void; 4]) {
+    fn watch(start: &Start, shell: &Shell, dialog: Option<TaskDialogFn>, window: HWND, icons: &[*mut c_void; 4], key: *mut c_void) {
         let mut app = AppWatch::open(start.app_pid, &start.store);
         let mut store_watch = StoreWatch::open(&start.store);
         let mut silence = Silence::new();
@@ -1583,10 +1642,15 @@ mod sys {
         // message (a pointer over the icon) reads nothing.
         let mut due = true;
         let mut look_at: Option<Instant> = None;
+        // When Windows last said the PC woke.
+        let mut resumed: Option<Instant> = None;
         let mut ending: Vec<JoinHandle<usize>> = Vec::new();
         loop {
             if pump() {
                 break;
+            }
+            if let Some(at) = RESUMED.with(|r| r.take()) {
+                resumed = Some(at);
             }
             // Open app or Close on the notice: either one hides it until the
             // next closure or stall; Open app starts the app as the menu's
@@ -1616,12 +1680,15 @@ mod sys {
                 due = false;
                 let at = Instant::now();
                 // A look that comes long after it was due came after the PC
-                // slept: a silence under way counts again from now, and the
-                // notice is told (no notice for a sleep).
-                let late = slept(look_at, at);
-                if late {
+                // slept: a silence under way counts again from now. That look,
+                // and any within WOKE_QUIET of Windows saying the PC woke, is
+                // late for the notice: a stall that begins at it is the
+                // sleep's (no notice for a sleep).
+                let after_sleep = slept(look_at, at);
+                if after_sleep {
                     silence.restart(at);
                 }
+                let late = after_sleep || woke(resumed, at);
                 records = store::held(&start.store).unwrap_or_default();
                 let attached: Vec<(&str, bool)> = records.iter().map(|r| (r.session.as_str(), r.attached)).collect();
                 let silent_for = silence.look(&attached, at);
@@ -1631,7 +1698,7 @@ mod sys {
                     Decision::Show(now) => now,
                 };
                 match rules.look(Facts { app: Some(state), shown: now, silent: silent_for.is_some(), late }) {
-                    Some(says) => note.show(says, icons[now.light().index()]),
+                    Some(says) => note.show(says, if key.is_null() { icons[now.light().index()] } else { key }),
                     None => note.hide(),
                 }
                 let mut wait = next_look(&now, silent_for);
@@ -1646,7 +1713,8 @@ mod sys {
                 shown = look;
             }
             if let Some(at) = menu {
-                let agents: Vec<Record> = records.iter().filter(|r| store::is_agent(&r.session)).cloned().collect();
+                // The sessions the menu's header counts, and End all ends.
+                let agents: Vec<Record> = records.iter().filter(|r| counted(r)).cloned().collect();
                 let choice = show_menu(window, &now, at, start.open.is_some(), !agents.is_empty());
                 // A second ask that came while the menu was open (Enter sends two).
                 MENU_AT.with(|m| m.set(None));
@@ -1935,6 +2003,13 @@ mod sys {
                     // SAFETY: the icon just made, destroyed once.
                     unsafe { DestroyIcon(icon) };
                 }
+            }
+            // The notice's title bar's key, at each size too.
+            for size in super::super::SIZES {
+                let icon = icon_of(notice::KEY_ICON, size as i32);
+                assert!(!icon.is_null(), "the key at {size} px");
+                // SAFETY: the icon just made, destroyed once.
+                unsafe { DestroyIcon(icon) };
             }
             assert!(icon_size() >= 16);
         }

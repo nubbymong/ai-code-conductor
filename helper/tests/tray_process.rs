@@ -136,7 +136,9 @@ impl HeldAgent {
             nonce: "0123456789abcdef0123456789abcdef".to_string(),
             helper: aicc_helper::VERSION.to_string(),
             started: aicc_helper::store::now_ms(),
-            lifetime: aicc_helper::store::Lifetime::Away(aicc_helper::store::DEFAULT_AWAY_SECS),
+            // A tab's agent hold on Windows (manager.ts AGENT_AWAY_SECS): the
+            // tray counts only a hold the app comes back for (tray.rs counted).
+            lifetime: aicc_helper::store::Lifetime::Away(1800),
             attached: false,
             child: "running".to_string(),
             code: None,
