@@ -310,6 +310,13 @@ export interface Session {
    *  with, as main reported it at the spawn; per run and not persisted. The
    *  command bar compares the choice for the next start with it. */
   launchedCodexPreset?: CodexOptions['permissionsPreset']
+  /** 2.1.3-beta.38 (lane PICKM38; ADR-053): the version of the CLI this run
+   *  started, where the app knows it: stamped at a fresh start on this
+   *  computer from the installed CLI's reading (the one Restart reads), and
+   *  cleared with the run. Per run and not persisted. Absent (a restored or
+   *  re-attached tab, another machine, a version not read) the strip's Model
+   *  and Effort take the harness's own picker. */
+  launchedCliVersion?: string
   /** WP2: the provider account this Codex session runs under, copied from
    *  its config (an opaque registry id). Absent = the provider default. The
    *  per-launch acknowledgement an unverified sign-in needs is never kept

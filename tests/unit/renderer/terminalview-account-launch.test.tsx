@@ -382,6 +382,28 @@ describe("a Codex session's account reaches pty:spawn", () => {
     expect(H.updates.filter((u) => 'launchedCodexPreset' in u.patch).map((u) => u.patch.launchedCodexPreset)).toEqual(['standard', 'plan', undefined])
   })
 
+  // 2.1.3-beta.38 (lane PICKM38; ADR-053): each fresh run on this computer
+  // records the version of the CLI it started (the provider snapshot's
+  // reading, Restart's), for the strip's Model and Effort; a start that
+  // started nothing and a restored start (which may re-attach an older
+  // terminal) record none.
+  it('records the version of the CLI each fresh run here started; none for a start that started nothing or a restored start', async () => {
+    const versions = () => H.updates.filter((u) => 'launchedCliVersion' in u.patch).map((u) => u.patch.launchedCliVersion)
+    mount(codexSession())
+    await settle()
+    await act(async () => { settles[0].resolve({ started: true }) })
+    await settle()
+    expect(versions()).toEqual(['0.155.1'])
+    await restartTo(codexSession(), 'b')
+    await act(async () => { settles[1].resolve({ started: false }) })
+    await settle()
+    expect(versions()).toEqual(['0.155.1', undefined])
+    await restartTo(codexSession({ resumeUuid: '0f8fad5b-d9cb-469f-a165-70867728950e', resumeCwd: 'C:/proj' }), 'c')
+    await act(async () => { settles[2].resolve({ started: true }) })
+    await settle()
+    expect(versions()).toEqual(['0.155.1', undefined, undefined])
+  })
+
   it('Plan mode: the view going away cancels the wait', async () => {
     planWait.calls.length = 0
     planWait.cancels = 0

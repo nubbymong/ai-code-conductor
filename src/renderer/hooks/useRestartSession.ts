@@ -108,6 +108,9 @@ function newRunFields(merged: Session, status: 'idle' | 'working'): Partial<Sess
     // P3.8 round 4 (L1): the preset the last Codex run launched with was
     // that run's; the new run's spawn reports its own.
     launchedCodexPreset: undefined,
+    // 2.1.3-beta.38 (lane PICKM38): and the version it started; the new
+    // run's start stamps its own.
+    launchedCliVersion: undefined,
     // Graceful-fail: the previous run's live indicators must not linger on the
     // restarted card. Clearing effortLive re-hides the effort pill (and fastMode
     // the bolt) until the new run's first statusline tick confirms them.
