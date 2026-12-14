@@ -334,11 +334,45 @@ pub fn app_stalled(window_hung: bool, mark: Option<&[u8]>, app_pid: u32) -> bool
     went_of(mark) != Went::Update && (window_hung || page_stalled_of(mark, app_pid))
 }
 
-/// The app's window, asked at each `WINDOW_LOOK`: hung once an unbroken run of
-/// misses spans `HUNG_AFTER` (a miss: an ask not answered within `ANSWER_WAIT`).
+/// What one ask of the app's window found (`window_answers`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// It answered within `ANSWER_WAIT`.
+    Answered,
+    /// It did not answer within `ANSWER_WAIT`.
+    Missed,
+    /// It came back unanswered at once, before `ANSWER_WAIT`: Windows already
+    /// counts the window as hung (`SMTO_ABORTIFHUNG` does not wait for one).
+    HungByWindows,
+}
+
+/// An unbroken run of unanswered asks of the app's window (`hang_verdict`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Misses {
+    /// The run's first ask.
+    pub since: Instant,
+    /// Whether Windows called the window hung during the run
+    /// (`Ask::HungByWindows`).
+    pub windows_said: bool,
+}
+
+/// The hang rule, pure (`Hang::look`): from the run of misses before this
+/// ask (None: no run), this ask at `now` (None: the app has no window to
+/// ask), the run after it and whether the window is hung: once a run of
+/// misses spans `HUNG_AFTER`. An answer, or no window to ask, ends a run.
+pub fn hang_verdict(run: Option<Misses>, ask: Option<Ask>, now: Instant) -> (Option<Misses>, bool) {
+    let run = match ask {
+        Some(Ask::Answered) | None => return (None, false),
+        Some(Ask::Missed) => run.unwrap_or(Misses { since: now, windows_said: false }),
+        Some(Ask::HungByWindows) => Misses { windows_said: true, ..run.unwrap_or(Misses { since: now, windows_said: true }) },
+    };
+    (Some(run), now.saturating_duration_since(run.since) >= HUNG_AFTER)
+}
+
+/// The app's window, asked at each `WINDOW_LOOK`, judged by `hang_verdict`.
 #[derive(Debug, Default)]
 pub struct Hang {
-    since: Option<Instant>,
+    run: Option<Misses>,
 }
 
 impl Hang {
@@ -346,28 +380,24 @@ impl Hang {
         Hang::default()
     }
 
-    /// One ask at `now`: Some(true) it answered, Some(false) it did not, None
-    /// the app has no window to ask (starting, or closing). Whether it is hung.
-    pub fn look(&mut self, answered: Option<bool>, now: Instant) -> bool {
-        match answered {
-            Some(false) => now.saturating_duration_since(*self.since.get_or_insert(now)) >= HUNG_AFTER,
-            _ => {
-                self.since = None;
-                false
-            }
-        }
+    /// One ask at `now` (None: the app has no window to ask, starting or
+    /// closing). Whether it is hung.
+    pub fn look(&mut self, ask: Option<Ask>, now: Instant) -> bool {
+        let (run, hung) = hang_verdict(self.run, ask, now);
+        self.run = run;
+        hung
     }
 
     /// A new app process: what the old one's window did says nothing about it.
     pub fn reset(&mut self) {
-        self.since = None;
+        self.run = None;
     }
 
     /// The PC slept (`slept`): a miss under way counts from `now`, so a sleep
     /// is never read as a hung window.
     pub fn restart(&mut self, now: Instant) {
-        if self.since.is_some() {
-            self.since = Some(now);
+        if let Some(run) = self.run.as_mut() {
+            run.since = now;
         }
     }
 }
@@ -930,7 +960,7 @@ pub fn hidden(raw: &[OsString]) -> ExitCode {
 mod sys {
     use super::{
         app_stalled, confirm_texts, counted, decide, end_held, first_notice_due, first_text, ico_frames, mark_told, mutex_name, next_look, pick, read_mark, slept, started_words, went, window_title,
-        with_stall, woke, App, Decision, Hang, Light, Look, Reading, Request, Shown, Silence, Start, Went, ANSWER_WAIT, CLOSED_LOOK, END_ALL_ITEM, EXIT_ANOTHER, EXIT_FAILED, FIRST_TITLE, HIDDEN,
+        with_stall, woke, App, Ask, Decision, Hang, Light, Look, Reading, Request, Shown, Silence, Start, Went, ANSWER_WAIT, CLOSED_LOOK, END_ALL_ITEM, EXIT_ANOTHER, EXIT_FAILED, FIRST_TITLE, HIDDEN,
         LINE, OPEN_ITEM, PRODUCT, START_WAIT, WINDOW_LOOK,
     };
     use crate::cmdline::build_command_line;
@@ -1951,7 +1981,7 @@ mod sys {
                 if slept(Some(at), asked) {
                     hang.restart(asked);
                 }
-                let hung = hang.look(window_answers(app.pid, &mut app.window), asked);
+                let hung = hang.look(window_answers(app.pid, &mut app.window).map(|answered| if answered { Ask::Answered } else { Ask::Missed }), asked);
                 let mark = read_mark(&start.store).ok().flatten();
                 let now_stalled = app_stalled(hung, mark.as_deref(), app.pid);
                 if now_stalled != stalled {
