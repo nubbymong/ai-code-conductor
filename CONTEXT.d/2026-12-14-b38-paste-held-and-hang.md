@@ -84,9 +84,10 @@ here is of an ADR-009 kind (e2e specs, their pins, the Paste and Snap job
 steps, a known issue's text, a changelog line).
 
 **Open points.**
-1. The sessions-outlive-app fragment's open point 1 and its owner step on
-   this known issue are superseded by Part A; that fragment is not edited
-   for it (its open point 2 is marked done, as asked).
+1. The sessions-outlive-app fragment's open points (PR 3) 1 (with its
+   owner step on this known issue) and 2 are answered here: 1 by Part A,
+   2 by Part B. That fragment is not edited (CONTEXT.d/README.md: never
+   edit another entry's); this one is their record.
 2. On the building PC the repo-wide guards ended red on one file,
    installer-branding-guard.test.ts: the shared node_modules has
    app-builder-lib 26.15.3 where the lockfile pins 26.18.0. Not this lane's
