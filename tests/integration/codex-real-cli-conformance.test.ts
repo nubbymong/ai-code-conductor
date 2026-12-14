@@ -101,7 +101,7 @@ import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from '../../src/main/provi
 import { submitToCodexComposer, needsBracketedPaste, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, type ComposerSubmitDeps, type ComposerSubmitResult } from '../../src/main/providers/codex/composer-submit'
 import {
   createCodexPackage, discoverCodex, runCodexCli, cliCommandLine, codexCommandLine, codexShellEnv, codexCliEnv,
-  parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse,
+  parseCodexModelCatalogue, classifyCodexVersion, codexCompatibilityAllowsUse, CODEX_CATALOGUE_MAX_CHARS, CODEX_ACCOUNT_MODELS_TIMEOUT_MS,
   CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, codexReviewArgs, CODEX_REVIEW_EFFORTS,
 } from '../../src/main/providers/codex'
 import type { CodexCliOperation, CodexRunResult, CodexFileStat } from '../../src/main/providers/codex'
@@ -321,12 +321,22 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
   // JSON the app's strict reader takes (the same reader the bundled read
   // uses), and whether that is the bundled list is noted.
   it('the account list read (`codex debug models`, no --bundled) prints what the app\'s reader takes; signed out, the list the CLI carries', async () => {
-    const live = await run(argvOf('account-models'))
+    // As the app runs it (auth-operations.ts readModels): the catalogue is
+    // about half a megabyte, so the read keeps up to the reader's own cap,
+    // not the runner's 64 KiB default.
+    const read = (op: CodexCliOperation, ms: number) => {
+      const cmd = cliCommandLine(BIN, argvOf(op), process.platform, codexShellEnv(process.env, process.platform), 'Codex')
+      if ('refused' in cmd) throw new Error(`the app refuses to run ${op}: ${cmd.refused}`)
+      return withHome((home) => runCodexCli(cmd, { env: codexCliEnv(process.env, home, process.platform), timeoutMs: ms, maxOutput: CODEX_CATALOGUE_MAX_CHARS }))
+    }
+    const live = await read('account-models', CODEX_ACCOUNT_MODELS_TIMEOUT_MS)
+    note(`account list read, signed out: exit ${live.exitCode}, ${live.stdout.length} characters${live.truncated ? ', cut' : ''}`)
     expect(live.exitCode, `debug models: ${live.stderr.trim().slice(0, 300)}`).toBe(0)
+    expect(live.truncated, 'debug models without --bundled, within the reader\'s cap').toBe(false)
     const models = parseCodexModelCatalogue(live.stdout)
     note(`account list read, signed out: ${models ? models.map((m) => m.id).join(', ') : 'not read'}`)
     expect(models, 'debug models without --bundled, through the app\'s reader').not.toBeNull()
-    const bundled = parseCodexModelCatalogue((await run(argvOf('models'))).stdout)
+    const bundled = parseCodexModelCatalogue((await read('models', RUN_MS)).stdout)
     note(`account list read, signed out, against the bundled read: ${JSON.stringify(models) === JSON.stringify(bundled) ? 'equal' : 'differs'}`)
   }, CASE_MS)
 
