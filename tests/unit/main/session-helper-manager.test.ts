@@ -39,6 +39,7 @@ import { versionFolderName } from '../../../src/main/session-helper/install'
 import { PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from '../../../src/main/pty-input-guard'
 import { _resetBundledConptyForTest, bundledConptyChoice } from '../../../src/main/bundled-conpty'
 import { sessionHelperRow } from '../../../src/main/services/service-registry'
+import { SERVICE_LOG_CAP } from '../../../src/shared/service-health'
 import { FakeHelper, FakeHolder } from './session-helper-fake-holder'
 import { buildHelperHooksBlock, buildHooksBlock, switchHooksToHelper, type HelperHookTarget } from '../../../src/main/hooks/session-hooks-writer'
 import type { InboxHolderPort, NoReplyWhy } from '../../../src/main/canvas/decision-inbox'
@@ -1444,6 +1445,22 @@ describe('the Services row\'s log: one line each time its state changes', () => 
     expect(said(m)).toEqual([line('starting'), line('ready'), line('off'), line('ready')])
     // Each line is stamped with the manager's clock.
     expect(m.serviceState().log!.every((e) => typeof e.ts === 'number' && e.ts > 0)).toBe(true)
+  })
+
+  it('keeps the newest lines under the supervised rows\' cap', async () => {
+    const m = await started(makeManager())
+    // The first start says starting and ready; each switch off and on again
+    // says off and ready: 2 + 110 x 2 lines, over the cap.
+    for (let i = 0; i < 110; i++) {
+      m.stopRouting()
+      m.serviceState()
+      await m.start({ atStartup: false })
+      await until(() => m.serviceState().state === 'ready', 'ready again')
+    }
+    const log = m.serviceState().log!
+    expect(log).toHaveLength(SERVICE_LOG_CAP)
+    // Only the newest are kept: the run ends on the latest ready.
+    expect(log.at(-1)).toMatchObject({ code: 'helper-state', message: 'ready' })
   })
 
   it('a failed self-test: one failed line with its reason, and ready once a test passes', async () => {

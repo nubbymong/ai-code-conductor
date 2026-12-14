@@ -17,7 +17,8 @@
  * keeps the time of the last start: the row's Restarts and Up.
  */
 import { describe, it, expect, vi } from 'vitest'
-import { MCP_LOG_CAP, createMcpKeeper, mcpStartReason, type McpKeeperDeps } from '../../../src/main/services/mcp-relaunch'
+import { createMcpKeeper, mcpStartReason, type McpKeeperDeps } from '../../../src/main/services/mcp-relaunch'
+import { SERVICE_LOG_CAP } from '../../../src/shared/service-health'
 import { createServiceRegistry, mcpServerRow } from '../../../src/main/services/service-registry'
 
 const inUse = (port: number) => Object.assign(new Error(`listen EADDRINUSE: address already in use 127.0.0.1:${port}`), { code: 'EADDRINUSE' })
@@ -272,7 +273,7 @@ describe('the MCP server keeper: its log, its restarts and its start time (2.1.3
   })
 
   it('keeps the newest lines under the supervised rows\' cap', async () => {
-    expect(MCP_LOG_CAP).toBe(200)
+    expect(SERVICE_LOG_CAP).toBe(200)
     const r = timed()
     const first = r.keeper.start()
     r.settle().fail(inUse(43917))
@@ -285,7 +286,7 @@ describe('the MCP server keeper: its log, its restarts and its start time (2.1.3
       await flush()
     }
     const log = r.keeper.state().log!
-    expect(log).toHaveLength(MCP_LOG_CAP)
+    expect(log).toHaveLength(SERVICE_LOG_CAP)
     // The oldest 101 went: the first kept is the 51st Relaunch asked.
     expect([log[0].ts, log[0].code]).toEqual([5_051, 'relaunch'])
     expect([log[199].ts, log[199].code]).toEqual([5_150, 'start-failed'])
