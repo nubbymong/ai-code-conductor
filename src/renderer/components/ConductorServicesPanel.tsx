@@ -101,7 +101,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
   // The note says what a press did: its words, whether it worked (a tick draws
   // only for a success), and whether it shows now (the words stay while it fades).
   // A press that failed with a reason of its own gives the whole of it as the
-  // note's hover title, and the note stays while it is pointed at.
+  // note's hover title, and the note stays while it is pointed at. A faded note
+  // keeps its place and words but gives no title: the reason goes with it.
   // Each note is its own: `seq` keys the words, so a second note with the same
   // words is a new text node and the status region says it again.
   const [note, setNote] = useState<{ text: string; ok: boolean; why?: string; seq: number } | null>(null)
@@ -503,7 +504,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               <button type="button" role="tab" className="svc-seg" aria-selected={advanced} onClick={() => setView('advanced')} data-testid="services-view-advanced">Advanced</button>
             </div>
             <div className="svc-note" role="status" aria-live="polite" data-on={noteOn ? '' : undefined}>
-              <span className="svc-note-in" data-testid="services-note" data-tick={note?.ok ? '' : undefined} title={note?.why} onMouseEnter={note?.why ? holdNote : undefined} onMouseLeave={note?.why ? fadeNote : undefined}>
+              <span className="svc-note-in" data-testid="services-note" data-tick={note?.ok ? '' : undefined} title={noteOn ? note?.why : undefined} onMouseEnter={noteOn && note?.why ? holdNote : undefined} onMouseLeave={noteOn && note?.why ? fadeNote : undefined}>
                 {note?.ok ? <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polyline fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" points="20 6 9 17 4 12" /></svg> : null}
                 <span key={note?.seq ?? 0} className="svc-note-t">{note?.text ?? ''}</span>
               </span>
