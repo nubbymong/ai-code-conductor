@@ -37,26 +37,40 @@
 //! store and leave the other's sessions unseen, or end them. The hidden mode
 //! exits 3 when another tray holds it.
 //!
-//! What it shows, from facts the helper has and nothing else (`decide`):
+//! What it shows, from facts the helper has and nothing else (`decide`), as
+//! the owner approved it (helper tray v1, from 2.1.3-beta.38 on the keepers'
+//! own clock):
 //! - grey, a key and a dash: it has started and has no first reading yet;
 //! - green, a circle with a tick: the app process runs and answers;
-//! - amber, a triangle: the app process runs, but every held session it had
-//!   attached has been let go of for `SETTLE`. A holder lets a connection go
-//!   once the app has sent nothing on it for `serve::IDLE_TIMEOUT` (the app
-//!   pings every 15 s), so this is an app that has not answered for that long;
-//! - red, a rounded square with a "!": the app process is gone while agent
-//!   sessions are held. Each ends its away time after the app went
-//!   (`store::DEFAULT_AWAY_SECS`, 120 s, as the app starts them; `serve.rs`
-//!   `counted_away`), less the holder's one-second look and its clock tick.
-//!   The countdown is that time in whole minutes rounded down, never more
-//!   than the holders keep (the app's 120 s reads "1 min" from the first
-//!   moment), and the tray looks again the moment its whole minutes change.
-//!   The next start of the app ends them too, at once, unless the app closed
-//!   for an update: the running mark it leaves beside the store (`MARK`,
-//!   manager.ts `markReason`) says "update" then, and that start keeps them
-//!   for their tabs. Otherwise the tip says "or when it opens" and the
-//!   menu's header "opening ends them" (`NextStart`), since the menu's
-//!   default item opens the app.
+//! - amber, a triangle: agent sessions are held and the app is not there for
+//!   them. Either its process runs, but every held session it had attached
+//!   has been let go of for `SETTLE` (a holder lets a connection go once the
+//!   app has sent nothing on it for `serve::IDLE_TIMEOUT`; the app pings every
+//!   15 s, so this is an app that has not answered for that long), or its
+//!   process is gone (closed, crashed or ended in Task Manager) and the first
+//!   held session ends more than `RED_WITHIN` from now;
+//! - red, a rounded square with a "!": the app process is gone and the first
+//!   held session ends within `RED_WITHIN` (5 minutes).
+//!
+//! Each held session ends its away time after the app went (a tab's agent
+//! hold waits 30 minutes, manager.ts `AGENT_AWAY_SECS`; `serve.rs`
+//! `counted_away`), less the holder's one-second look and its clock tick.
+//! The time left is that in whole minutes rounded down, never more than the
+//! holders keep, and the tray looks again the moment its whole minutes change,
+//! which is also the moment the light turns red. The tip reads "AI Code
+//! Conductor closed. 5 sessions held, 27 minutes left." and the menu's header
+//! "5 sessions held · 27 min left". The app's next start takes them back (a
+//! start after a crash keeps each live session for its tab, as an update's
+//! does), so nothing here says that opening the app ends them.
+//!
+//! The notice (`notice.rs`) is this process's too: one window when the app
+//! closes with agent sessions held and when it stops answering, with the same
+//! words; its rules are there. A look that comes `SLEPT` or more after it was
+//! due came after the PC slept: the silence count starts again
+//! (`Silence::restart`), so a sleep is never read as an app that stopped
+//! answering. The running mark the app leaves beside the store (`MARK`,
+//! manager.ts `markReason`) says "update" when the app closed for an update
+//! (`Went`): the notice then waits for the new version.
 //!
 //! Once the app process is gone and no agent session is held, the tray ends.
 //! It counts agent sessions only (`store::is_agent`); a plain terminal is
@@ -66,12 +80,12 @@
 //! each attach and let-go, and removes it at its end), when the app process
 //! ends (it waits on its handle), when a starter hands it another app
 //! process, when its menu opens and closes, once the silence can reach
-//! `SETTLE`, and every `CLOSED_LOOK` while red (a holder that crashed leaves
-//! its record), and at no other message: a pointer over the icon reads
-//! nothing. When the store's change notification cannot be had (or stops
-//! working), it reads the store every `CLOSED_LOOK` in every state instead.
-//! The icon and its tip change only when what they show changes (`Look`),
-//! not at each reading. Nothing is animated.
+//! `SETTLE`, and every `CLOSED_LOOK` while the app is gone (a holder that
+//! crashed leaves its record), and at no other message: a pointer over the
+//! icon reads nothing. When the store's change notification cannot be had (or
+//! stops working), it reads the store every `CLOSED_LOOK` in every state
+//! instead. The icon and its tip change only when what they show changes
+//! (`Look`), not at each reading. Nothing is animated.
 //!
 //! Its menu (left click, right click or the keyboard) is Windows' own: a
 //! greyed two-line header, then "Open AI Code Conductor" (the default item;
@@ -125,6 +139,11 @@ pub const END_ALL_ITEM: &str = "End all sessions";
 pub const SETTLE: Duration = Duration::from_secs(15);
 /// How often the tray reads the store while the app is gone.
 pub const CLOSED_LOOK: Duration = Duration::from_secs(5);
+/// The light turns red once the first held session ends within this.
+pub const RED_WITHIN: Duration = Duration::from_secs(5 * 60);
+/// A look that comes this long or more after it was due came after the PC
+/// slept: the longest wait the tray asks for is `SETTLE`.
+pub const SLEPT: Duration = Duration::from_secs(60);
 /// Each icon's frames, in pixels.
 pub const SIZES: [u32; 7] = [16, 20, 24, 32, 40, 48, 64];
 /// The first word of each line the starter prints.
@@ -184,47 +203,53 @@ impl Light {
     }
 }
 
-/// What the app's next start does with the agent sessions held when it
-/// went, by the running mark it left (`MARK`; manager.ts `markReason`).
+/// How the app went, by the running mark it left beside the store (`MARK`;
+/// manager.ts `writeMarker`, `markReason`). The notice reads it
+/// (`notice::Rules`); what is shown in the notification area does not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NextStart {
-    /// It ends each at once (a crash, a quit that could not end them in
-    /// time, or a run that ended while a session an update kept still
-    /// waited for its tab, whose start keeps that one and ends the rest).
-    Ends,
-    /// It keeps them for their tabs: the app closed for an update.
-    Keeps,
+pub enum Went {
+    /// No mark: a normal quit removes it (and asks each held session to
+    /// end), so the notice says nothing.
+    Quit,
+    /// The mark says "update": the app closed for an update, and the new
+    /// version takes the sessions back, so the notice waits for it
+    /// (`notice::UPDATE_QUIET`).
+    Update,
+    /// A mark that does not say "update": a crash, an end in Task Manager,
+    /// or a run that ended while a session an update kept still waited for
+    /// its tab ("kept"); a mark that is there but does not read counts as
+    /// one too, so a notice is never left out for a crash.
+    Crashed,
 }
 
-/// What the next start does, by the mark's bytes (None: no mark). Only a
-/// mark whose `reason` is exactly "update" keeps them; anything else, a mark
-/// that does not read included, is taken as one that ends them, so the tray
-/// never leaves out a warning the start needs.
-pub fn next_start_of(mark: Option<&[u8]>) -> NextStart {
-    let keeps = mark.and_then(|m| crate::json::parse(m).ok()).map_or(false, |v| v.get("reason").and_then(Value::as_str) == Some("update"));
-    if keeps {
-        NextStart::Keeps
-    } else {
-        NextStart::Ends
+/// How the app went, by the mark's bytes (None: no mark).
+pub fn went_of(mark: Option<&[u8]>) -> Went {
+    match mark {
+        None => Went::Quit,
+        Some(bytes) if crate::json::parse(bytes).ok().map_or(false, |v| v.get("reason").and_then(Value::as_str) == Some("update")) => Went::Update,
+        Some(_) => Went::Crashed,
     }
 }
 
-/// What the next start does, by the mark in the folder that holds `store`,
-/// read now (at most `MARK_MAX_BYTES`; a longer one is not the app's).
-pub fn next_start(store: &Path) -> NextStart {
+/// How the app went, by the mark in the folder that holds `store`, read now
+/// (at most `MARK_MAX_BYTES`; a longer one is not the app's). Only a mark
+/// that is not there reads as a quit: one that cannot be opened or read is
+/// a crash's.
+pub fn went(store: &Path) -> Went {
     let path = match store.parent() {
         Some(root) => root.join(MARK),
-        None => return NextStart::Ends,
+        None => return Went::Crashed,
     };
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
-        Err(_) => return next_start_of(None),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return went_of(None),
+        Err(_) => return Went::Crashed,
     };
     let mut bytes = Vec::new();
     if file.take(MARK_MAX_BYTES + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > MARK_MAX_BYTES {
-        return NextStart::Ends;
+        return Went::Crashed;
     }
-    next_start_of(Some(&bytes))
+    went_of(Some(&bytes))
 }
 
 /// The app process the tray was handed, as it last saw it.
@@ -232,8 +257,8 @@ pub fn next_start(store: &Path) -> NextStart {
 pub enum App {
     Running,
     /// Gone this long ago (the tray saw it end, or could not find it), and
-    /// what its next start does with the held agent sessions.
-    Gone { gone_for: Duration, next: NextStart },
+    /// how it went.
+    Gone { gone_for: Duration, went: Went },
 }
 
 /// What a read of the store gives the tray.
@@ -267,9 +292,8 @@ pub enum Shown {
     Running { sessions: usize },
     NotResponding { sessions: usize },
     /// The app is gone; `left` is how long until the first held session
-    /// ends by its clock, None when none has a clock; `next`, what the app's
-    /// next start does with them.
-    Closed { sessions: usize, left: Option<Duration>, next: NextStart },
+    /// ends by its clock, None when none has a clock.
+    Closed { sessions: usize, left: Option<Duration> },
 }
 
 /// What the tray does after a reading.
@@ -288,7 +312,7 @@ pub fn decide(app: Option<App>, reading: Reading, silent_for: Option<Duration>) 
         Some(App::Running) if silent_for.map_or(false, |s| s >= SETTLE) => Decision::Show(Shown::NotResponding { sessions: reading.sessions }),
         Some(App::Running) => Decision::Show(Shown::Running { sessions: reading.sessions }),
         Some(App::Gone { .. }) if reading.sessions == 0 => Decision::End,
-        Some(App::Gone { gone_for, next }) => Decision::Show(Shown::Closed { sessions: reading.sessions, left: reading.away.map(|away| left_after(away, gone_for)), next }),
+        Some(App::Gone { gone_for, .. }) => Decision::Show(Shown::Closed { sessions: reading.sessions, left: reading.away.map(|away| left_after(away, gone_for)) }),
     }
 }
 
@@ -343,6 +367,21 @@ pub fn left_text(left: Duration) -> String {
     }
 }
 
+/// The same, spelled out: "27 minutes", "1 minute", "under a minute".
+pub fn minutes_text(left: Duration) -> String {
+    match left.as_secs() / 60 {
+        0 => "under a minute".to_string(),
+        1 => "1 minute".to_string(),
+        n => format!("{n} minutes"),
+    }
+}
+
+/// Whether a look that was due at `due` and comes at `now` came after the
+/// PC slept: `SLEPT` or more late. No look due, never.
+pub fn slept(due: Option<Instant>, now: Instant) -> bool {
+    due.map_or(false, |due| now.checked_duration_since(due).map_or(false, |late| late >= SLEPT))
+}
+
 fn capitalized(text: String) -> String {
     let mut chars = text.chars();
     match chars.next() {
@@ -357,7 +396,8 @@ impl Shown {
             Shown::Starting => Light::Grey,
             Shown::Running { .. } => Light::Green,
             Shown::NotResponding { .. } => Light::Amber,
-            Shown::Closed { .. } => Light::Red,
+            Shown::Closed { left: Some(left), .. } if *left <= RED_WITHIN => Light::Red,
+            Shown::Closed { .. } => Light::Amber,
         }
     }
 
@@ -368,15 +408,8 @@ impl Shown {
             Shown::Running { sessions } => format!("{PRODUCT}: {} running", sessions_text(sessions)),
             Shown::NotResponding { sessions: 0 } => format!("{PRODUCT} is not responding"),
             Shown::NotResponding { sessions } => format!("{PRODUCT} is not responding. {} still running", sessions_text(sessions)),
-            Shown::Closed { sessions, left: Some(left), next } => {
-                let verb = if sessions == 1 { "ends" } else { "end" };
-                let opening = if next == NextStart::Ends { ", or when it opens" } else { "" };
-                format!("{PRODUCT} closed. {} {verb} in {}{opening}", sessions_text(sessions), left_text(left))
-            }
-            Shown::Closed { sessions, left: None, next } => {
-                let opening = if next == NextStart::Ends { ", until it opens" } else { "" };
-                format!("{PRODUCT} closed. {} still running{opening}", sessions_text(sessions))
-            }
+            Shown::Closed { sessions, left: Some(left) } => format!("{PRODUCT} closed. {} held, {} left.", sessions_text(sessions), minutes_text(left)),
+            Shown::Closed { sessions, left: None } => format!("{PRODUCT} closed. {} held.", sessions_text(sessions)),
         }
     }
 
@@ -392,13 +425,10 @@ impl Shown {
             Shown::Running { sessions } => (format!("{PRODUCT} is running"), Some(capitalized(format!("{} running", sessions_text(sessions))))),
             Shown::NotResponding { sessions: 0 } => (format!("{PRODUCT} is not responding"), Some("No sessions running".to_string())),
             Shown::NotResponding { sessions } => (format!("{PRODUCT} is not responding"), Some(capitalized(format!("{} still running", sessions_text(sessions))))),
-            Shown::Closed { sessions, left, next } => {
+            Shown::Closed { sessions, left } => {
                 let mut second = format!("{} held", sessions_text(sessions));
                 if let Some(left) = left {
                     second.push_str(&format!(" \u{b7} {} left", left_text(left)));
-                }
-                if next == NextStart::Ends {
-                    second.push_str(if sessions == 1 { " \u{b7} opening ends it" } else { " \u{b7} opening ends them" });
                 }
                 (format!("{PRODUCT} closed"), Some(capitalized(second)))
             }
@@ -407,7 +437,7 @@ impl Shown {
 }
 
 /// What the notification area shows: the icon and its tip. The tray changes
-/// them only when this changes, not at each reading: a red reading's time
+/// them only when this changes, not at each reading: a closed reading's time
 /// left differs at every one, its whole minutes do not.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Look {
@@ -470,6 +500,16 @@ impl Silence {
     pub fn reset(&mut self) {
         self.seen.clear();
         self.since = None;
+    }
+
+    /// The PC slept (`slept`): a silence under way counts from `now`, so a
+    /// sleep is never read as an app that stopped answering. The holders let
+    /// the app's connection go after a sleep longer than their idle time, and
+    /// the app connects again once it runs: it has `SETTLE` from now.
+    pub fn restart(&mut self, now: Instant) {
+        if self.since.is_some() {
+            self.since = Some(now);
+        }
     }
 }
 
@@ -710,8 +750,8 @@ pub fn hidden(raw: &[OsString]) -> ExitCode {
 #[cfg(windows)]
 mod sys {
     use super::{
-        confirm_texts, decide, end_held, ico_frames, mutex_name, next_look, next_start, pick, started_words, window_title, App, Decision, Light, Look, NextStart, Reading, Request, Shown, Silence,
-        Start, CLOSED_LOOK, END_ALL_ITEM, EXIT_ANOTHER, EXIT_FAILED, HIDDEN, LINE, OPEN_ITEM, PRODUCT, START_WAIT,
+        confirm_texts, decide, end_held, ico_frames, mutex_name, next_look, pick, slept, started_words, went, window_title, App, Decision, Light, Look, Reading, Request, Shown, Silence, Start,
+        Went, CLOSED_LOOK, END_ALL_ITEM, EXIT_ANOTHER, EXIT_FAILED, HIDDEN, LINE, OPEN_ITEM, PRODUCT, START_WAIT,
     };
     use crate::cmdline::build_command_line;
     use crate::detach::{self, DetachedChild};
@@ -1367,12 +1407,11 @@ mod sys {
     }
 
     /// The app process the tray was handed: its handle while it runs; once
-    /// it has gone, when, and what its next start does with the held agent
-    /// sessions (the mark it left beside the store, read once as it went,
-    /// before a next start writes its own).
+    /// it has gone, when, and how (the mark it left beside the store, read
+    /// once as it went, before a next start writes its own).
     struct AppWatch {
         process: usize,
-        gone: Option<(Instant, NextStart)>,
+        gone: Option<(Instant, Went)>,
     }
 
     impl AppWatch {
@@ -1399,14 +1438,14 @@ mod sys {
                 self.process = 0;
             }
             if self.gone.is_none() {
-                self.gone = Some((Instant::now(), next_start(store)));
+                self.gone = Some((Instant::now(), went(store)));
             }
         }
 
         fn state(&self) -> App {
             match self.gone {
                 None => App::Running,
-                Some((at, next)) => App::Gone { gone_for: at.elapsed(), next },
+                Some((at, went)) => App::Gone { gone_for: at.elapsed(), went },
             }
         }
     }
@@ -1555,9 +1594,15 @@ mod sys {
             }
             if due {
                 due = false;
+                let at = Instant::now();
+                // A look that comes long after it was due came after the PC
+                // slept: a silence under way counts again from now.
+                if slept(look_at, at) {
+                    silence.restart(at);
+                }
                 records = store::held(&start.store).unwrap_or_default();
                 let attached: Vec<(&str, bool)> = records.iter().map(|r| (r.session.as_str(), r.attached)).collect();
-                let silent_for = silence.look(&attached, Instant::now());
+                let silent_for = silence.look(&attached, at);
                 now = match decide(Some(app.state()), Reading::of(&records), silent_for) {
                     Decision::End => break,
                     Decision::Show(now) => now,
@@ -1591,8 +1636,11 @@ mod sys {
                     }
                     Choice::Nothing => {}
                 }
-                // What changed while the menu or the dialog was open.
+                // What changed while the menu or the dialog was open. The
+                // look that was due meanwhile is not late for a sleep: the
+                // menu and the dialog held this loop.
                 due = true;
+                look_at = None;
                 continue;
             }
             let wait = look_at.map(|at| at.saturating_duration_since(Instant::now()));
