@@ -54,7 +54,7 @@ import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, one
 import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentTo, sentWithout } from '../lib/tab-toast-words'
 import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
-import { showsInConfig } from '../../shared/command-shows-in'
+import { configListOf, showsInConfig } from '../../shared/command-shows-in'
 import { homeFolder } from '../utils/homeFolder'
 import { hasSpawned } from '../ptyTracker'
 import { isStartAwaited } from '../stores/tabLinkStore'
@@ -1368,6 +1368,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const menuCmd = menu?.kind === 'command' ? commands.find((c) => c.id === menu.id) : undefined
   const menuSection = menu?.kind === 'section' ? sections.find((s) => s.id === menu.id) : undefined
   const confirmCmd = confirm && (confirm.kind === 'scope' || confirm.kind === 'delete' || confirm.kind === 'broadcast') ? commands.find((c) => c.id === confirm.commandId) : undefined
+  /** How many configs a Selected configs button lists (2.1.3-beta.38), for the
+   *  Delete card: the delete removes the button, and its secret, from each. */
+  const confirmListed = confirmCmd ? configListOf(confirmCmd)?.length : undefined
   const overflowPlan = overflowOpen ? plans.find((p) => p.band === overflowOpen.band) : undefined
 
   return (
@@ -1797,7 +1800,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         <ConfirmCard
           testId="confirm-delete"
           title={`Delete "${confirmCmd.label}"?`}
-          body={confirmCmd.scope === 'global' ? <>This button is <b>Global</b> — it disappears from every config.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from this config.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
+          body={confirmCmd.scope === 'global' ? <>This button is <b>Global</b> — it disappears from every config.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from {confirmListed ? `its ${confirmListed} configs` : 'this config'}.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
           actions={[{ label: 'Delete', danger: true, testId: 'confirm-delete-ok', onClick: () => { deleteCommand(confirm.commandId); setConfirm(null) } }]}
           onCancel={() => setConfirm(null)}
         />
