@@ -106,7 +106,7 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
   // The history menu, open from its trigger (the one menu part).
   const [at, setAt] = useState<HTMLElement | null>(null)
   const open = at !== null
-  const setOpen = useCallback((o: false) => { if (!o) setAt(null) }, [])
+  const closeMenu = useCallback(() => setAt(null), [])
   /** Withdrawn versions stay out of the default list (C1) — the audit trail
    *  keeps them; this reveals them for the session. */
   const [showWithdrawn, setShowWithdrawn] = useState(false)
@@ -144,7 +144,7 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
   const pickArtifact = (a: CanvasArtifact) => {
     // Open the artifact's LATEST version — the freshest of that run.
     onSelectVersion(a.versions[a.versions.length - 1].id)
-    setOpen(false)
+    closeMenu()
   }
 
   const artifactRow = (a: CanvasArtifact, isArchivedGroup: boolean) => {
@@ -211,7 +211,7 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
                 <button
                   type="button"
                   ref={delConfirm.confirmRef}
-                  onClick={delConfirm.guarded(() => { onDelete(a); setConfirmDelete(null); setOpen(false) })}
+                  onClick={delConfirm.guarded(() => { onDelete(a); setConfirmDelete(null); closeMenu() })}
                   className="text-[10.5px] font-semibold focus-ring rounded px-1"
                   style={{ color: 'var(--status-danger)', background: 'color-mix(in srgb, var(--status-danger) 15%, transparent)' }}
                   title="Permanently delete this artifact, its versions and their review notes. This cannot be undone."
@@ -224,7 +224,7 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
                   type="button"
                   onClick={() => setConfirmDelete(a.key)}
                   className="text-[10.5px] focus-ring rounded px-0.5"
-                  style={{ color: 'var(--text-muted)' }}
+                  style={{ color: 'var(--status-danger)' }}
                   title="Delete this artifact, its versions and their review notes — permanent, and it stays gone across restarts and re-renders."
                   data-testid="canvas-history-delete"
                 >
@@ -366,7 +366,7 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
         </button>
       </div>
 
-      {at && <ItemMenu label={`History of ${located.artifact.label}`} items={items} at={at} onClose={() => setAt(null)} testId="canvas-history-popover" />}
+      {at && <ItemMenu label={`History of ${located.artifact.label}`} items={items} at={at} onClose={closeMenu} testId="canvas-history-popover" />}
     </div>
   )
 }

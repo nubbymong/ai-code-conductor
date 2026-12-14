@@ -4594,3 +4594,16 @@ describe('a Terminal only tab on another machine opens in its config\'s remote f
     expect(ISSUE).toMatch(/^[\x20-\x7E]+$/)
   })
 })
+
+// 2.1.3-beta.38 (MENU38): the Services overlay's menus say Copy report (it
+// said Copy diagnostics and Copy details). The Feature Guide, and so Ask
+// Conductor, teaches the word the app shows.
+// Mutation to prove this can fail: the guide's sentence as it was ("The overlay's own menu has Copy diagnostics and Open logs").
+describe('the Services overlay menus are named as they are drawn (MENU38)', () => {
+  it('no section teaches Copy diagnostics or Copy details; the overlay\'s own menu has Copy report and Open logs', () => {
+    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(all).not.toContain('Copy diagnostics')
+    expect(all).not.toContain('Copy details')
+    expect(all).toContain("The overlay's own menu has Copy report and Open logs.")
+  })
+})

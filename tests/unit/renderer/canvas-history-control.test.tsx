@@ -125,6 +125,17 @@ describe('the History picker', () => {
     expect(onDelete).toHaveBeenCalledTimes(1)
   })
 
+  it('Delete… is red before its confirm, as the confirm is (R5: red for an item that deletes), and Archive is not', async () => {
+    await render({ versions: [v('v1', 'plan'), v('v2', 'design')], activeVersionId: 'v1', onArchive: vi.fn(), onDelete: vi.fn() })
+    await act(async () => (document.querySelector('[data-testid="canvas-history-button"]') as HTMLButtonElement).click())
+    const del = document.querySelector('[data-testid="canvas-history-delete"]') as HTMLButtonElement
+    expect(del.textContent).toBe('Delete…')
+    expect(del.style.color).toBe('var(--status-danger)')
+    expect((document.querySelector('[data-testid="canvas-history-archive"]') as HTMLButtonElement).style.color).not.toBe('var(--status-danger)')
+    await act(async () => del.click())
+    expect((document.querySelector('[data-testid="canvas-history-delete-confirm"]') as HTMLButtonElement).style.color).toBe('var(--status-danger)')
+  })
+
   it('a double-click cannot arm and fire in one gesture, and arming moves focus to the confirm (#456)', async () => {
     const onDelete = vi.fn()
     await render({ versions: [v('v1', 'plan'), v('v2', 'design')], activeVersionId: 'v1', onDelete })
