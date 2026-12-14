@@ -378,6 +378,12 @@ describe('ci.yml: the Snap e2e dispatch\'s clipboard paste part', () => {
     const before = c4.slice(c4.indexOf('test.beforeAll('), c4.indexOf('test.afterAll('))
     expect(before.indexOf('placed = held && putHelper()')).toBeLessThan(before.indexOf('await launchClaudePasteApp('))
     expect(before.indexOf('await openClaudePasteTab(')).toBeLessThan(before.indexOf('await holderOf('))
+    // A record alone is no held tab (a holder that refused the launch keeps
+    // one, its child "waiting", while the tab starts the usual way): the app
+    // attached to it, its Claude Code running there, and the holder running.
+    expect(spec).toContain("if (seen?.attached && seen.child === 'running') return seen")
+    expect(before).toContain(".toEqual({ attached: true, child: 'running' })")
+    expect(before).toContain('expect(pidRuns(holder!.holderPid)')
     const after = c4.slice(c4.indexOf('test.afterAll('), c4.indexOf('const sent: string[] = []'))
     expect(after.indexOf('endHolders(')).toBeLessThan(after.indexOf('await closeIsolatedApp(ctx)'))
     expect(after.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(after.indexOf('closed.leftoversEnded = endLeftovers(dataDir)'))

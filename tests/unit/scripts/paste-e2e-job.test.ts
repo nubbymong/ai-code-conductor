@@ -529,11 +529,17 @@ describe('ci.yml: the Paste e2e job reads Claude Code\'s paste in a tab the sess
     const readings = spec.slice(spec.indexOf("test.describe('paste readings:"))
     const before = readings.slice(readings.indexOf('test.beforeAll('), readings.indexOf('test.afterAll('))
     expect(before.indexOf('await openClaudeTab(')).toBeLessThan(before.indexOf('await holderOf('))
+    // A record alone is no held tab (a holder that refused the launch keeps
+    // one, its child "waiting", while the tab starts the usual way): the app
+    // attached to it, its Claude Code running there, and the holder running.
+    expect(spec).toContain("if (seen?.attached && seen.child === 'running') return seen")
+    expect(before).toContain(".toEqual({ attached: true, child: 'running' })")
+    expect(before).toContain('expect(running(held!.holderPid)')
     expect(before).toContain('if (!HELD) await openCodexTab(codexProject)')
     expect(readings).toContain("test.skip(HELD && cli === 'codex',")
     // The rows are the same: one loop for both CLIs, each row asserted as before.
     expect(readings).toContain(`expect(r.placeholderMs, \`\${cli} \${r.how}: "[Image #N]" within the app's wait\`).not.toBeNull()`)
     // And the helper is where the unpackaged app reads it, a SETUP failure if not.
-    expect(spec).toContain("path.join(appPath, 'helper', 'target', 'release', 'aicc-helper')")
+    expect(spec).toContain("path.join(appDir, 'helper', 'target', 'release', 'aicc-helper')")
   })
 })

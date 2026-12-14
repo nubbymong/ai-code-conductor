@@ -117,8 +117,9 @@
  * shared seed saves it off), so Claude Code's tab starts in a holder of this
  * run's store; the job runs it once per system (Linux: the xclip state).
  * Before any row the tab's holder is found in the store (a record whose label
- * is the tab's id, as crash-keepers.spec.ts holdersOf finds one), and the
- * helper where the unpackaged app reads it is a SETUP check. Then Claude
+ * is the tab's id, as crash-keepers.spec.ts holdersOf finds one) with the app
+ * attached to it and its Claude Code running, the holder itself running, and
+ * the helper where the unpackaged app reads it is a SETUP check. Then Claude
  * Code's rows run as they are, every press asserted; Codex is not opened.
  * Each red row keeps its readings: the screen, the hint, and main's [paste]
  * and [clipboard-paste] lines (the second says why the app saw no
@@ -314,28 +315,38 @@ async function launch(name: string): Promise<{ claudeProject: string; codexProje
   save(`${name}-launched`, { platform: process.platform, tools: TOOLS || null, held: HELD, which: toolsHere(), loginShellFinds: (found.stdout ?? '').trim().split('\n') })
   if (HELD) {
     // The unpackaged app reads its session helper beside out/main (app.getAppPath(); install.ts bundledHelperPath); the job puts it there.
-    const appPath = await ctx.app.evaluate(({ app }) => app.getAppPath())
-    expect(fs.existsSync(path.join(appPath, 'helper', 'target', 'release', 'aicc-helper')), `SETUP, not the app: the job did not put the session helper where the app reads it (${appPath})`).toBe(true)
+    const appDir = await ctx.app.evaluate(({ app }) => app.getAppPath())
+    expect(fs.existsSync(path.join(appDir, 'helper', 'target', 'release', 'aicc-helper')), `SETUP, not the app: the job did not put the session helper where the app reads it (${appDir})`).toBe(true)
   }
   return { claudeProject, codexProject }
 }
 
+/** HELD: a holder's record as read (helper/src/store.rs Record). */
+type Holder = { session: string; holderPid: number; attached: boolean; child: string }
+
 /** HELD: the holder of tab `sid`'s session in this run's helper store
  *  (`<data>/helper/store`: a holder's record, labelled with its tab's id, as
  *  manager.ts starts `hold --label <the tab's id>`; crash-keepers.spec.ts
- *  holdersOf), waited for up to `ms`; null when none came. */
-async function holderOf(dataDir: string, sid: string, ms: number): Promise<{ session: string; holderPid: number } | null> {
+ *  holdersOf), waited for up to `ms` until its record says the app is
+ *  attached to it and its program runs (`attached` true and `child`
+ *  "running": serve.rs update_record and mark_running). A record alone is no
+ *  held tab: when the holder refuses the launch, the tab starts the usual way
+ *  (helper-pty.ts), and that holder keeps its record, its child "waiting",
+ *  for up to 120 s. The last record seen for the tab, or null when none came. */
+async function holderOf(dataDir: string, sid: string, ms: number): Promise<Holder | null> {
   const store = path.join(dataDir, 'helper', 'store')
   const end = Date.now() + ms
+  let seen: Holder | null = null
   for (;;) {
     let names: string[] = []
     try { names = fs.readdirSync(store).filter((n) => n.endsWith('.json')) } catch { /* not made yet */ }
     for (const n of names) {
       let r: Record<string, unknown> | null = null
       try { r = JSON.parse(fs.readFileSync(path.join(store, n), 'utf8')) as Record<string, unknown> } catch { r = null }
-      if (r && r.label === sid && typeof r.pid === 'number' && typeof r.session === 'string') return { session: r.session, holderPid: r.pid }
+      if (r && r.label === sid && typeof r.pid === 'number' && typeof r.session === 'string') seen = { session: r.session, holderPid: r.pid, attached: r.attached === true, child: String(r.child) }
     }
-    if (Date.now() > end) return null
+    if (seen?.attached && seen.child === 'running') return seen
+    if (Date.now() > end) return seen
     await sleep(250)
   }
 }
@@ -794,11 +805,14 @@ test.describe('paste readings: the app\'s own route into Claude Code and Codex',
     if (!HELD) await openCodexTab(codexProject)
     await openClaudeTab(claudeProject)
     if (HELD) {
-      // Before any row: the tab's session is in a holder of this run's store.
+      // Before any row: the tab's session is in a holder of this run's store,
+      // the app attached to it and its Claude Code running there.
       const dataDir = ctx!.dataDir
       const held = await holderOf(dataDir, tabs.claude.sid, 60_000)
-      save(`${READINGS}-holder`, { tab: tabs.claude.sid, held, running: held ? running(held.holderPid) : false, ...(held ? {} : { helperLines: helperLines(dataDir) }) })
+      const holding = !!held && held.attached && held.child === 'running'
+      save(`${READINGS}-holder`, { tab: tabs.claude.sid, held, running: held ? running(held.holderPid) : false, ...(holding ? {} : { helperLines: helperLines(dataDir) }) })
       expect(held, `the Claude Code tab ${tabs.claude.sid} is in a holder of this run's store (<data>/helper/store)`).not.toBeNull()
+      expect({ attached: held!.attached, child: held!.child }, `the app is attached to holder ${held!.holderPid} and its Claude Code runs there`).toEqual({ attached: true, child: 'running' })
       expect(running(held!.holderPid), `its holder ${held!.holderPid} runs`).toBe(true)
     }
   })

@@ -2725,28 +2725,44 @@ function storeRecords(dataDir: string): Array<Record<string, unknown>> {
   return out
 }
 
+/** GATE C4 held: a holder's record as read (helper/src/store.rs Record). */
+type Holder = { session: string; holderPid: number; attached: boolean; child: string }
+
 /** GATE C4 held: the holder of tab `sid`'s session in this run's helper
  *  store (a holder's record, labelled with its tab's id, as manager.ts starts
  *  `hold --label <the tab's id>`; crash-keepers.spec.ts holdersOf), waited
- *  for up to `ms`; null when none came. */
-async function holderOf(dataDir: string, sid: string, ms: number): Promise<{ session: string; holderPid: number } | null> {
+ *  for up to `ms` until its record says the app is attached to it and its
+ *  program runs (`attached` true and `child` "running": serve.rs
+ *  update_record and mark_running). A record alone is no held tab: when the
+ *  holder refuses the launch, the tab starts the usual way (helper-pty.ts),
+ *  and that holder keeps its record, its child "waiting", for up to 120 s.
+ *  The last record seen for the tab, or null when none came. */
+async function holderOf(dataDir: string, sid: string, ms: number): Promise<Holder | null> {
   const end = Date.now() + ms
+  let seen: Holder | null = null
   for (;;) {
     const r = storeRecords(dataDir).find((r) => r.label === sid && typeof r.pid === 'number' && typeof r.session === 'string')
-    if (r) return { session: String(r.session), holderPid: Number(r.pid) }
-    if (Date.now() > end) return null
+    if (r) seen = { session: String(r.session), holderPid: Number(r.pid), attached: r.attached === true, child: String(r.child) }
+    if (seen?.attached && seen.child === 'running') return seen
+    if (Date.now() > end) return seen
     await sleep(250)
   }
 }
 
+/** Whether process `pid` runs. */
+const pidRuns = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+
 /** Every holder of this run's store ended with its tree (taskkill /T /F: its
  *  Claude Code and console too), as crash-keepers.spec.ts ends them: a held
- *  session waits 30 minutes for the app on Windows. Answers each pid and
- *  taskkill's exit status. */
-function endHolders(dataDir: string): Array<{ pid: number; status: number | null }> {
-  return storeRecords(dataDir).map((r) => Number(r.pid)).filter((pid) => pid > 0).map((pid) => ({
-    pid, status: spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 30_000, env: minimalEnv() }).status,
-  }))
+ *  session waits 30 minutes for the app on Windows. Answers each pid, whether
+ *  it ran, taskkill's exit status and its own words (its status alone does
+ *  not say which process of the tree it could not end). */
+function endHolders(dataDir: string): Array<{ pid: number; ran: boolean; status: number | null; said: string[] }> {
+  return storeRecords(dataDir).map((r) => Number(r.pid)).filter((pid) => pid > 0).map((pid) => {
+    const ran = pidRuns(pid)
+    const r = spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 30_000, env: minimalEnv(), encoding: 'utf8' })
+    return { pid, ran, status: r.status, said: `${r.stdout ?? ''}\n${r.stderr ?? ''}`.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 8) }
+  })
 }
 
 /** GATE C4 held: what the closed app's run left running from its data folder,
@@ -2769,8 +2785,9 @@ function endLeftovers(dataDir: string): Array<{ pid: number; name: string; statu
 // before, then with Claude Code's tab in a holder of the session helper
 // (agent sessions through it on, past its one-time move), each its own app
 // and group with the same presses, every one asserted. The held group
-// checks the tab is in a holder of this run's store before its presses. The
-// unpackaged app reads its helper beside out/main, which this job fills only
+// checks the tab is in a holder of this run's store before its presses, the
+// app attached to it, its Claude Code running there and the holder running.
+// The unpackaged app reads its helper beside out/main, which this job fills only
 // before the crash keepers check, so the held group puts the build it is
 // handed (SNAP_E2E_HELPER) there itself and, once its holders are ended,
 // its app closed and what that app left running from its data folder ended
@@ -2793,12 +2810,16 @@ for (const held of [false, true] as const) {
       standIn = a.standIn
       await openClaudePasteTab(a.projectDir, held ? 'Gate C4 held Claude' : 'Gate C4 Claude')
       if (held) {
-        // Before any press: the tab's session is in a holder of this run's store.
+        // Before any press: the tab's session is in a holder of this run's
+        // store, the app attached to it, its Claude Code running there, and
+        // the holder itself running.
         const holder = await holderOf(ctx!.dataDir, claudeSid, 30_000)
-        const found = { tab: claudeSid, holder, placed, records: storeRecords(ctx!.dataDir).map((r) => ({ label: r.label, pid: r.pid })) }
+        const found = { tab: claudeSid, holder, running: holder ? pidRuns(holder.holderPid) : false, placed, records: storeRecords(ctx!.dataDir).map((r) => ({ label: r.label, pid: r.pid, attached: r.attached, child: r.child })) }
         readings[`paste_${name}_holder`] = found
         savePaste(`${name}-holder`, found)
         expect(holder, `the Claude Code tab ${claudeSid} is in a holder of this run's store (<data>/helper/store)`).not.toBeNull()
+        expect({ attached: holder!.attached, child: holder!.child }, `the app is attached to holder ${holder!.holderPid} and its Claude Code runs there`).toEqual({ attached: true, child: 'running' })
+        expect(pidRuns(holder!.holderPid), `its holder ${holder!.holderPid} runs`).toBe(true)
       }
     })
     test.afterAll(async () => {
