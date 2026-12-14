@@ -181,7 +181,9 @@ export type BroadcastBlocked = (typeof BROADCAST_BLOCKED)[keyof typeof BROADCAST
 export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
   [BROADCAST_BLOCKED.notAPrompt]: 'Prompt only',
   [BROADCAST_BLOCKED.notGlobal]: SHOWS_IN_WORDS.globalOnly,
-  [BROADCAST_BLOCKED.hasArguments]: 'No arguments',
+  // A state, not a requirement: it sits under Send to all sessions… beside
+  // a live Run with arguments…, where No arguments would read as untrue.
+  [BROADCAST_BLOCKED.hasArguments]: 'Has arguments',
 })
 
 /** A prompt for the agent. An old record with no stored kind is one unless

@@ -39,7 +39,8 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     expect(knowledge).toContain('where it shows (All configs, This config only, or Selected configs)')
     expect(knowledge).toContain('a secret\'s reference in the place of {secret} (never its value)')
     expect(knowledge).toContain('A secret reaches a shell when that shell starts, so a new or changed value says Next shell start: Restart the partner to use it there.')
-    expect(knowledge).toContain('(All configs only, No arguments)')
+    expect(knowledge).not.toContain('(All configs only, No arguments)')
+    expect(knowledge).toContain('(All configs only, Has arguments)')
     expect(knowledge).toContain('A prompt button that shows in This config only or Selected configs, or one with arguments, cannot send to every session')
     expect(knowledge).toContain('On a command or page button Send to all is off and says Prompt only.')
     // Pinned by the beta.36 copy test, kept word for word.

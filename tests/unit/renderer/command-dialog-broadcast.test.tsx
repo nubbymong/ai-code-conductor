@@ -106,7 +106,7 @@ describe('"Send to every open session" in the button dialog (#399)', () => {
     act(() => { byTest('command-arg-confirm')!.click() })
     expect(toggle().disabled).toBe(true)
     expect(toggle().checked).toBe(false)
-    expect(hint()).toBe('No arguments')
+    expect(hint()).toBe('Has arguments')
     expect(hintTitle()).toBe('Only a prompt with no arguments can go to every open session.')
     save()
     expect(onConfirm.mock.calls[0][0].defaultArgs).toEqual(['--verbose'])
