@@ -24,7 +24,9 @@ rule stop reading two short stalls as a hung app.
   held one (same presses, same grades, every one asserted). The held group
   puts the job's helper build beside out/main itself and takes away only
   what it put, so every later check meets the job as before. The gate's
-  timeout 169 to 184 (14.8 minutes for the new group).
+  timeout 169 to 184 (14.8 minutes for the new group); at the beta.38
+  merge it is 185, the sum of this raise and the notes list test's 0.5
+  minutes of checks (`gate` 170 on the aggregate before it).
 - The pins (paste-e2e-job.test.ts, snap-e2e-job.test.ts) were red against
   the base first: 6 and 2 failures.
 - A red in a later check, fixed. In run 49286116892 the held group's data
