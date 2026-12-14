@@ -245,3 +245,83 @@ describe('a display name with a space where the id has a hyphen (Codex 0.172.0, 
     }
   })
 })
+
+// CXF38 (2.1.3-beta.38) step 1.2: the footer that is NOT Codex's, refused by
+// its shape and its place, never by the model's name (which is public, and
+// which anything able to draw the screen can copy). Green before the gate
+// change and kept green after it: each with no list (any model, main's
+// doors' rule for a run on this computer) and with a list (the stricter
+// check a screen another machine drew is read by, once a model is reported).
+describe('CXF38: a footer that is not Codex\'s is still refused, by its shape and its place', () => {
+  const W = `${DOT} ~/work`
+  const NONE = null
+  const STRICT = LISTED
+  const BOTH = [NONE, STRICT] as const
+  const notReady = (screen: ScreenLine[], label: string): void => {
+    for (const models of BOTH) expect(codexComposerState(screen, models), `${label} ${String(models)}`).toBe('not-ready')
+  }
+
+  it("Codex's own hint and warning rows in the footer's place", () => {
+    for (const row of [`  enter select ${DOT} esc back`, `  MCP servers ${DOT} 2 enabled`, `  Git ${DOT} main`, `  \u26a0 1 warning ${DOT} f2 to view`]) notReady(withFooter(row), row)
+  })
+
+  it('no level, or a level off Codex\'s list (in either case)', () => {
+    for (const row of [`  GPT-5.5 ${W}`, `  GPT-5.5 turbo ${W}`, `  GPT-5.5 Xhigh ${W}`, `  GPT-5.5 xhigh2 ${W}`, `  GPT-5.5  xhigh ${W}`]) notReady(withFooter(row), row)
+  })
+
+  it('a footer row that is not the one row under the composer', () => {
+    const at = (k: number): number => SCREEN.findIndex((l) => l.text === RECORDED[k])
+    const composer = at(COMPOSER_ROW)
+    const footer = at(25)
+    // Above the composer, with no footer under it.
+    const above = SCREEN.map((l, k) => (k === composer - 1 ? plain(FOOTER) : k === footer ? plain('') : l))
+    notReady(above, 'above')
+    // In the history, with no footer under the composer.
+    const history = SCREEN.map((l, k) => (k === 15 ? plain(FOOTER) : k === footer ? plain('') : l))
+    notReady(history, 'history')
+    // Two rows down: a row of text between the composer and the footer.
+    const twoDown = SCREEN.map((l, k) => (k === composer + 1 ? plain('  some row') : l))
+    notReady(twoDown, 'two down')
+    // A row after it that is none of Codex's.
+    const after = SCREEN.map((l, k) => (k === footer + 1 ? plain('  echo hello') : l))
+    notReady(after, 'after')
+  })
+
+  it('the footer\'s shape with no composer row above it', () => {
+    const noComposer = SCREEN.map((l, k) => (k + 1 === COMPOSER_ROW ? plain('  just a line') : l))
+    notReady(noComposer, 'no composer')
+  })
+
+  it('a model of three words on no list', () => {
+    notReady(withFooter(`  Big New Model xhigh ${W}`), 'three words')
+  })
+
+  it('a model with a character outside the model charset', () => {
+    const names = ['GPT\u0007x', 'GPT\u001b[0m', 'GPT\u202ex', '/tmp/x', 'C:\\x', '"gpt"', "'gpt'", 'gpt;rm', 'gpt$(x)', 'gpt`x`', 'gpt|x', 'gpt&x', '~/x']
+    for (const name of names) notReady(withFooter(`  ${name} xhigh ${W}`), JSON.stringify(name))
+  })
+
+  it('a perfect footer under a blocking prompt, or with a turn running', () => {
+    const blocking = SCREEN.map((l, k) => (k === 16 ? plain('  Do you trust the contents of this directory?') : l))
+    notReady(blocking, 'blocking')
+    const turn = SCREEN.map((l, k) => (k === COMPOSER_ROW - 2 ? plain('\u2022 Working (3s \u2022 esc to interrupt)') : l))
+    for (const models of BOTH) expect(codexComposerState(turn, models), String(models)).toBe('busy')
+  })
+
+  it('a tab whose run has ended, or one whose title spins, has nothing typed', () => {
+    const ended = harness()
+    ended.deps.currentRun = () => null
+    expect(typeIntoCodexComposer('s1', '/compact', ended.deps).typed).toBe(false)
+    expect(ended.writes).toEqual([])
+    const spinning = harness()
+    spinning.deps.readTitle = () => '\u280b codex-lab'
+    expect(typeIntoCodexComposer('s1', '/compact', spinning.deps).typed).toBe(false)
+    expect(spinning.writes).toEqual([])
+  })
+
+  it('with a list (a screen another machine drew, after its report), a name on no list', () => {
+    for (const row of [`  GPT-6.3-Astra xhigh ${W}`, `  gpt-6.3-astra xhigh ${W}`, `  Q${'x'.repeat(70)} xhigh ${W}`]) {
+      expect(codexComposerState(withFooter(row), STRICT), row).toBe('not-ready')
+    }
+  })
+})
