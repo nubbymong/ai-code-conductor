@@ -359,7 +359,7 @@ const PICK_STAGING_RE = /^pick\.json\.[0-9a-f]{16}\.tmp$/
 export const CODEX_PICK_STALE_MS = CODEX_HOOK_STALE_MS
 
 /**
- * At start (aicc_planning#407): remove the pick folders a run left in the
+ * At start: remove the pick folders a run left in the
  * temp folder when it ended without its sessions' own end (a kill, a crash,
  * a quiet uninstall). Only a folder directly in `tmp` whose name starts with
  * CODEX_PICK_DIR_PREFIX, a real folder (never a link or junction), this
@@ -367,7 +367,7 @@ export const CODEX_PICK_STALE_MS = CODEX_HOOK_STALE_MS
  * empty or holding only the pick file and its staging files: each file
  * removed by name, then the folder, never recursively. Anything else there
  * keeps the folder whole. A session an app update kept running keeps its
- * pick folder (aicc_planning#419: the release stops its watcher with
+ * pick folder (the release stops its watcher with
  * keepPickFolder), and the provider's removeSessionPickFolder removes it
  * once the session is kept no longer.
  * Answers how many were removed. Never throws.
@@ -960,7 +960,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, sandboxChoice: CodexWindowsS
     }
   }
 
-  // aicc_planning#371 (B1F): the app's own `-c` keys run Codex embedded; say
+  // Section B1F: the app's own `-c` keys run Codex embedded; say
   // so with the server's auto-start off, so Codex does not also warn about
   // it on the hint row. Last of the app's flags, before the user's, on every
   // route below (the picker and a held launch keep it as it is).
@@ -1066,7 +1066,7 @@ function buildCodexSpawnCommand(opts: SpawnOptions, sandboxChoice: CodexWindowsS
       // can put a file there first), written by the picker only and read and
       // removed, with its folder, by the watcher; one a run left when it
       // ended without the session's end goes at a start a day later
-      // (sweepStaleCodexPickFolders, aicc_planning#407). The folder's identity is
+      // (sweepStaleCodexPickFolders). The folder's identity is
       // recorded as made (fix round 3): the watcher and the picker use it
       // only while it is still that folder, never one put in its place.
       let pickFile: string | undefined

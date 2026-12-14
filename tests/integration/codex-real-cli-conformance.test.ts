@@ -21,7 +21,7 @@
 //      subcommand's own (its Usage line names it);
 //   3. the model list (`codex debug models --bundled`) through the app's own
 //      reader, read whole (each model with its reasoning levels) and offered
-//      by the Codex picker as read (aicc_planning#362: the picker offers the
+//      by the Codex picker as read (the picker offers the
 //      installed Codex's own list, so no registry row per listed id is asked
 //      for), and equal to the recorded list for the minimum and pinned
 //      versions (its own case, two soft checks);
@@ -43,9 +43,9 @@
 //      pinned by the unit tests
 //      (tests/unit/providers/codex/analysis-features.test.ts). A review's
 //      settings load at every effort level a review may pass too
-//      (CODEX_REVIEW_EFFORTS; nubbymong/aicc_planning#446, ADR-031), each one
+//      (CODEX_REVIEW_EFFORTS; ADR-031), each one
 //      once, on each CLI the job installs (the minimum among them).
-//   7. (2.1.3-beta.31, aicc_planning#538) fact F6: Codex's composer with a
+//   7. (2.1.3-beta.31) fact F6: Codex's composer with a
 //      written message, and the app's own prompt door sending one, its line
 //      breaks kept, against probe P11's model stand-in on a loopback port
 //      (the block at the end of this file says how; the one part of this
@@ -281,7 +281,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
 
   // Its own case, so a red detection never hides it and the prove-red run
   // names it: the picker's list and the recorded list are two soft checks,
-  // both reported in one run. aicc_planning#362: the Codex picker offers the
+  // both reported in one run. The Codex picker offers the
   // list this reader reads, so the check is that the list is read whole (each
   // model with its levels) and offered as read, not that the registry has a
   // row for each listed id: a Codex that adds a model passes here.
@@ -361,7 +361,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
     expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
   }, CASE_MS)
 
-  // nubbymong/aicc_planning#446 (ADR-031): a caller may choose the review's
+  // ADR-031: a caller may choose the review's
   // effort, so each level a review may pass is loaded once, in the review's
   // own settings, on this CLI (the check above loads only the default, medium).
   it("a review's settings load at every effort level a review may pass: `codex features list` with them exits 0", async () => {
@@ -623,7 +623,7 @@ describe.skipIf(LIVE)('the real Codex CLI, no sign-in', () => {
   it.skip('no CLI given (CCC_CODEX_CONFORMANCE_BIN): this suite runs only in the CI codex-conformance job', () => { /* skipped */ })
 })
 
-// ── Fact F6 (2.1.3-beta.31, aicc_planning#538 change 4; plan 3.5) ─────────
+// ── Fact F6 (2.1.3-beta.31, change 4; plan 3.5) ─────────
 // What Codex's composer does with a written message, and whether the app's
 // own prompt door (submitToCodexComposer with `paste`, the path an Announce
 // and every prompt button take) sends one as ONE prompt with its line breaks

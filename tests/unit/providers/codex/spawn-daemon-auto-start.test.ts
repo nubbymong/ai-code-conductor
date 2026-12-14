@@ -1,5 +1,5 @@
 /**
- * aicc_planning#371 (2.1.3-beta.16, B1F): an app-launched Codex shows no
+ * 2.1.3-beta.16, section B1F: an app-launched Codex shows no
  * warning count of the app's making. Each `-c` key the app sets runs Codex
  * without its shared background server (embedded), and from 0.156.0 Codex,
  * while its automatic server start is on (the default from 0.157.0), then also

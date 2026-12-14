@@ -1,5 +1,5 @@
 // The flags of a Codex session's launch line that do not depend on where it
-// runs (2.1.3-beta.25 phase 2, aicc_planning#481): moved here unchanged from
+// runs (2.1.3-beta.25 phase 2): moved here unchanged from
 // spawn.ts, which re-exports them, so the launch on this computer
 // (spawn.ts buildCodexSpawn) and the launch on another machine through the
 // session helper there (remote-launch.ts) give the same entries in the same
@@ -19,7 +19,7 @@ import type { HeldToolRelay } from '../types'
  *  kill-settle time. */
 export const CONDUCTOR_TOOL_TIMEOUT_SEC = '1000.0'
 
-/** aicc_planning#371 (2.1.3-beta.16, B1F): the `-c` entry that turns off
+/** 2.1.3-beta.16, section B1F: the `-c` entry that turns off
  *  Codex's automatic start of its shared background server. Each `-c` key the
  *  app sets already makes Codex run without that server (embedded). From
  *  0.156.0 Codex then also shows "Running without the shared background
@@ -80,7 +80,7 @@ export function codexDaemonAutoStartOffArgs(appFlags: readonly string[], extraAr
  *  asking, on every preset, as a Claude session's two are pre-allowed in every
  *  mode (hooks/per-session-settings.ts CANVAS_TOOL_PERMISSIONS): neither takes
  *  a path or anything that widens what it can touch. `canvas_render` is NOT
- *  one of them (it reads a model-chosen file). 2.1.3-beta.31 (planning #536):
+ *  one of them (it reads a model-chosen file). From 2.1.3-beta.31:
  *  `canvas_inbox` is, as Claude's is: it lists the session's own decisions not
  *  yet with the agent, so the agent can always pull one (Auto refuses a tool
  *  it would have to ask for). */
