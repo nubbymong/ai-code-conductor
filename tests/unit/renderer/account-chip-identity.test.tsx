@@ -152,7 +152,9 @@ describe('the launch picker reads it (P3.6, row 7)', () => {
   beforeEach(() => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
     profilesState.profiles = [{ ...PROFILES[0], isPrimary: true, active: true }, { ...PROFILES[1], active: true }]
-    gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: 'p-a', resolve: () => {} }]
+    // p-b selected and p-a the Most recent shortcut: since 2.1.3-beta.38 the
+    // shortcut shows only while its account is not the selection.
+    gateState.queue = [{ sessionId: 's1', sessionLabel: 'web', currentProfileId: 'p-b', resolve: () => {} }]
     settingsState.settings = { ...settingsState.settings, lastUsedAccountId: 'p-a' }
   })
   afterEach(() => {
@@ -162,16 +164,19 @@ describe('the launch picker reads it (P3.6, row 7)', () => {
     gateState.queue = []
   })
   const css = (key: IdentityColorKey) => { const el = document.createElement('span'); el.style.backgroundColor = resolveIdentityColor(key, 'dark'); return el.style.backgroundColor }
-  const dots = () => Array.from(container.querySelectorAll('span.rounded-full')).map((s) => (s as HTMLElement).style.backgroundColor)
+  /** The account dots (the rows' RowDot; a share pill is rounded too, and inline-flex). */
+  const dots = () => Array.from(container.querySelectorAll('span.rounded-full:not(.inline-flex)')).map((s) => (s as HTMLElement).style.backgroundColor)
 
   it('the last-used and the selected dot take the profile\'s identity colour; without the list, its override', async () => {
     const { default: AccountLaunchGate } = await import('../../../src/renderer/components/AccountLaunchGate')
     useProviderAccountsStore.setState({ snapshot: SNAP, loaded: true })
     act(() => root.render(React.createElement(AccountLaunchGate)))
-    expect(dots()).toEqual([css('indigo'), css('indigo')])
+    // The shortcut (p-a, mirrored: its identity's indigo), then the selection
+    // (p-b, not mirrored: its override, violet).
+    expect(dots()).toEqual([css('indigo'), css('violet')])
     act(() => root.unmount()); root = createRoot(container)
     useProviderAccountsStore.setState({ snapshot: null, loaded: false })
     act(() => root.render(React.createElement(AccountLaunchGate)))
-    expect(dots()).toEqual([css('rose'), css('rose')])
+    expect(dots()).toEqual([css('rose'), css('violet')])
   })
 })

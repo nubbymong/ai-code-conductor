@@ -13,7 +13,7 @@ export type GateChoice = string | undefined | typeof GATE_CANCELLED
 
 export interface PendingAccountGate {
   sessionId: string
-  /** Friendly label shown in the modal ("Choose the account for X"). */
+  /** Friendly label shown in the modal (its subtitle: the session name alone). */
   sessionLabel: string
   /** Pre-selected profile id. Always a real profile id in the multi-account UI. */
   currentProfileId: string | undefined

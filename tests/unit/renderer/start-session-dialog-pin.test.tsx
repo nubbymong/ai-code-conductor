@@ -53,18 +53,35 @@ afterEach(() => {
 
 // --- reading the dialog ---------------------------------------------------------
 
-/** A row drawn as parts, part by part. */
-const parts = (el: Element | null) => (el ? Array.from(el.children).map((c) => squash(c.textContent)).filter(Boolean).join(' | ') : null)
-
-const control = () => byTest('account-launch-select') as HTMLSelectElement
-/** The accounts it offers, in order, with their words (the selected one marked `on`). */
-function offered(): string[] {
-  return Array.from(control().options).map((o) => `${squash(o.textContent)}${o.value === control().value ? ' · on' : ''}`)
+/** A row drawn as parts, part by part: its name (and role), its mark, its
+ *  share and band (or its state word), its hours, then a button's words. */
+const parts = (el: Element | null) => {
+  if (!el) return null
+  const name = squash(el.querySelector('[data-testid="switch-row-name"]')?.textContent)
+  const role = el.querySelector('[data-testid="switch-row-role"]')
+  const pill = el.querySelector('[data-band]')
+  return [
+    name + (role ? ` (${squash(role.textContent)})` : ''),
+    squash(el.querySelector('[data-testid$="-mark"]')?.textContent),
+    pill ? `${squash(pill.textContent)} ${pill.getAttribute('data-band')}` : squash(el.querySelector('[data-testid$="-state"]')?.textContent),
+    squash(el.querySelector('[data-testid$="-reset"]')?.textContent),
+    squash(el.querySelector(':scope > button')?.textContent),
+  ].filter(Boolean).join(' | ')
 }
-const selected = () => control().value
 
-interface Drawn { title: string; under: string; shortcut: string | null; shortcutKind: string | null; shortcutTitle: string | null; state: string | null; label: string; offered: string[]; selected: string; cancel: string; cancelTitle: string | null; launch: string }
-function drawn(): Drawn {
+const control = () => byTest('account-launch-select')!
+/** The accounts it offers, in order, with their words (the selected one
+ *  marked `on`): the Account menu, opened from the account control, a
+ *  group's name in [ ]. */
+async function offered(): Promise<string[]> {
+  await press('account-launch-select')
+  const menu = document.body.querySelector('[role="menu"][aria-label="Account"]')
+  return Array.from(menu?.children ?? []).map((el) => (el.classList.contains('svc-ml') ? `[${squash(el.textContent)}]` : `${parts(el)}${el.getAttribute('aria-checked') === 'true' ? ' · on' : ''}`))
+}
+const selected = () => control().getAttribute('data-account')
+
+interface Drawn { title: string; under: string; shortcut: string | null; shortcutKind: string | null; shortcutTitle: string | null; state: string | null; label: string; control: string | null; offered: string[]; selected: string | null; cancel: string; cancelTitle: string | null; launch: string }
+async function drawn(): Promise<Drawn> {
   const panel = document.body.querySelector('[role="dialog"]')!
   const row = byTest('account-launch-lastused')
   return {
@@ -75,7 +92,8 @@ function drawn(): Drawn {
     shortcutTitle: row?.getAttribute('title') ?? null,
     state: byTest('account-launch-own-notice') ? squash(byTest('account-launch-own-notice')!.textContent) : null,
     label: squash(panel.querySelector('label')?.textContent),
-    offered: offered(),
+    control: parts(control()),
+    offered: await offered(),
     selected: selected(),
     cancel: squash(byTest('account-launch-cancel')?.textContent),
     cancelTitle: byTest('account-launch-cancel')?.getAttribute('title') ?? null,
@@ -85,54 +103,57 @@ function drawn(): Drawn {
 
 const NEW_CANCEL = { cancel: 'Cancel', cancelTitle: "Don't launch; close this session tab" }
 const KEEP_CANCEL = { cancel: "Keep this session's account", cancelTitle: 'Start it on the account it last ran on' }
-const START = { title: 'Start session', under: 'Choose the account for api-server', label: 'Account', launch: 'Launch' }
+const START = { title: 'Start session', under: 'api-server', label: 'Account', launch: 'Launch' }
 const RESUME = { ...START, title: 'Resume session' }
+/** Main selected, and the three accounts: the tab on Home puts it In use. */
+const MAIN_ROW = 'Main (Primary) | 40% green | 50h'
+const OFFERED = ['[Not in use]', 'Work | 10% green | 100h', 'Main (Primary) | 40% green | 50h · on', '[In use]', 'Home | 70% amber | 20h']
 
 const STATES: Array<{ name: string; state: State; drawn: Drawn }> = [
   {
     name: 'a new session with no last account',
     state: { accounts: [MAIN, WORK, HOME] },
-    drawn: { ...START, ...NEW_CANCEL, shortcut: null, shortcutKind: null, shortcutTitle: null, state: null, offered: ['Main · on', 'Work', 'Home'], selected: MAIN.id },
+    drawn: { ...START, ...NEW_CANCEL, shortcut: null, shortcutKind: null, shortcutTitle: null, state: null, control: MAIN_ROW, offered: OFFERED, selected: MAIN.id },
   },
   {
     name: 'a new session with a last account (Home)',
     state: { accounts: [MAIN, WORK, HOME], last: HOME.id },
-    drawn: { ...START, ...NEW_CANCEL, shortcut: 'Home | Most recent | Use →', shortcutKind: 'recent', shortcutTitle: null, state: null, offered: ['Main · on', 'Work', 'Home'], selected: MAIN.id },
+    drawn: { ...START, ...NEW_CANCEL, shortcut: 'Home | Most recent | 70% amber | 20h | Use', shortcutKind: 'recent', shortcutTitle: null, state: null, control: MAIN_ROW, offered: OFFERED, selected: MAIN.id },
   },
   {
     name: 'a resume on its own account (Work)',
     state: { accounts: [MAIN, WORK, HOME], pin: WORK.id, resume: true, last: HOME.id },
-    drawn: { ...RESUME, ...KEEP_CANCEL, shortcut: "Work | This session's account | selected", shortcutKind: 'own', shortcutTitle: null, state: null, offered: ['Main', 'Work (this session) · on', 'Home'], selected: WORK.id },
+    drawn: { ...RESUME, ...KEEP_CANCEL, shortcut: null, shortcutKind: null, shortcutTitle: null, state: null, control: "Work | This session's account | 10% green | 100h", offered: ['[Not in use]', 'Work | 10% green | 100h · on', 'Main (Primary) | 40% green | 50h', '[In use]', 'Home | 70% amber | 20h'], selected: WORK.id },
   },
   {
     name: 'a resume on a removed account',
     state: { accounts: [MAIN, WORK, HOME], pin: GONE, resume: true },
-    drawn: { ...RESUME, cancel: 'Not now', cancelTitle: 'Keep the tab without starting it. Its account is no longer set up here.', shortcut: null, shortcutKind: null, shortcutTitle: null, state: 'The account this session last ran on is no longer set up here. Choose one to start it.', offered: ['Main · on', 'Work', 'Home'], selected: MAIN.id },
+    drawn: { ...RESUME, cancel: 'Not now', cancelTitle: 'Keep the tab without starting it. Its account is no longer set up here.', shortcut: null, shortcutKind: null, shortcutTitle: null, state: 'Account removed', control: MAIN_ROW, offered: OFFERED, selected: MAIN.id },
   },
   {
     name: 'a resume on an inactive account',
     state: { accounts: [MAIN, WORK, PARKED], pin: PARKED.id, resume: true },
-    drawn: { ...RESUME, ...KEEP_CANCEL, shortcut: null, shortcutKind: null, shortcutTitle: null, state: 'The account this session last ran on is inactive. Choose another to start it.', offered: ['Main · on', 'Work'], selected: MAIN.id },
+    drawn: { ...RESUME, ...KEEP_CANCEL, shortcut: null, shortcutKind: null, shortcutTitle: null, state: 'Account inactive', control: MAIN_ROW, offered: ['[Not in use]', 'Work | 10% green | 100h', 'Main (Primary) | 40% green | 50h · on'], selected: MAIN.id },
   },
   {
     name: 'a resume with no account saved (it ran on the primary)',
     state: { accounts: [MAIN, WORK, HOME], resume: true, last: WORK.id },
-    drawn: { ...RESUME, ...KEEP_CANCEL, shortcut: "Main | This session's account | selected", shortcutKind: 'own', shortcutTitle: 'No account was saved with this session, so it ran on your primary account.', state: null, offered: ['Main (this session) · on', 'Work', 'Home'], selected: MAIN.id },
+    drawn: { ...RESUME, ...KEEP_CANCEL, shortcut: null, shortcutKind: null, shortcutTitle: null, state: null, control: "Main (Primary) | This session's account | 40% green | 50h", offered: OFFERED, selected: MAIN.id },
   },
   {
     name: 'a resume with no account saved and no primary',
     state: { accounts: [WORK, HOME], resume: true, last: HOME.id },
-    drawn: { ...RESUME, ...KEEP_CANCEL, shortcut: null, shortcutKind: null, shortcutTitle: null, state: 'No account was saved with this session. Choose one to start it.', offered: ['Work · on', 'Home'], selected: WORK.id },
+    drawn: { ...RESUME, ...KEEP_CANCEL, shortcut: null, shortcutKind: null, shortcutTitle: null, state: 'No saved account', control: 'Work | 10% green | 100h', offered: ['[Not in use]', 'Work | 10% green | 100h · on', '[In use]', 'Home | 70% amber | 20h'], selected: WORK.id },
   },
   {
     name: 'one account without a sign-in (its setup not done)',
     state: { accounts: [MAIN, WORK, FRESH] },
-    drawn: { ...START, ...NEW_CANCEL, shortcut: null, shortcutKind: null, shortcutTitle: null, state: null, offered: ['Main · on', 'Work', 'Fresh (setup incomplete)'], selected: MAIN.id },
+    drawn: { ...START, ...NEW_CANCEL, shortcut: null, shortcutKind: null, shortcutTitle: null, state: null, control: MAIN_ROW, offered: ['[Not in use]', 'Work | 10% green | 100h', 'Main (Primary) | 40% green | 50h · on', 'Fresh | Sign in | -'], selected: MAIN.id },
   },
   {
     name: 'every account inactive (all listed)',
     state: { accounts: [{ ...WORK, active: false }, { ...PARKED }] },
-    drawn: { ...START, ...NEW_CANCEL, shortcut: null, shortcutKind: null, shortcutTitle: null, state: null, offered: ['Work · on', 'Parked'], selected: WORK.id },
+    drawn: { ...START, ...NEW_CANCEL, shortcut: null, shortcutKind: null, shortcutTitle: null, state: null, control: 'Work | - none | -', offered: ['[Not in use]', 'Work | - none | - · on', 'Parked | - none | -'], selected: WORK.id },
   },
 ]
 
@@ -140,7 +161,7 @@ describe('the Start session dialog, as drawn in each state', () => {
   for (const s of STATES) {
     it(s.name, async () => {
       await draw(s.state)
-      expect(drawn()).toEqual(s.drawn)
+      expect(await drawn()).toEqual(s.drawn)
     })
   }
 })
@@ -149,8 +170,8 @@ describe('the Start session dialog, as drawn in each state', () => {
 
 /** Chooses `id` in the dialog's account control. */
 async function choose(id: string): Promise<void> {
-  await act(async () => { const c = control(); c.value = id; c.dispatchEvent(new Event('change', { bubbles: true })) })
-  await settle()
+  await press('account-launch-select')
+  await press(`account-launch-row-${id}`)
 }
 async function key(k: string): Promise<void> {
   await act(async () => { control().dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })) })
