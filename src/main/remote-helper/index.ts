@@ -79,6 +79,8 @@ import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoT
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
 import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-screen'
+import { codexModelNames } from '../../shared/model-registry'
+import { getRegistry } from '../model-registry-service'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
 import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
@@ -1516,12 +1518,20 @@ function notingTyping(signals: RemoteSignalDeps): RemoteSignalDeps {
  * is on, the check is the one a config on Codex's default model already
  * gets: the whole composer, the footer's level and folder, nothing busy and
  * no question of Codex's on screen. Only the model's name is not yet narrowed.
+ *
+ * CXF38: once it is, the names are the tab's own and every name the
+ * registry's Codex models go by (codexModelNames: each row's id and display
+ * name, the installed Codex's list and the kept live lists included), so a
+ * model picked in Codex's own picker since the last report is typed into. A
+ * name on no list is still refused there until Codex reports it.
  */
 function tabModels(sessionId: string, options: RemoteSpawnOptions): CodexFooterModels | null {
   const reported = statusModels.get(sessionId)
   if (reported === undefined) return null
   const own = [options.codexOptions?.model, reported].filter((m): m is string => typeof m === 'string' && STATUS_MODEL_RE.test(m))
-  return codexFooterModels(own, { unlisted: false })
+  let listed: string[] = []
+  try { listed = codexModelNames(getRegistry()) } catch { /* no registry: the tab's own */ }
+  return codexFooterModels([...own, ...listed], { unlisted: false })
 }
 
 /** 2.1.3-beta.25 plan phase 3: the tab's run screen, from its provider's

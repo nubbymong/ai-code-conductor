@@ -37,7 +37,13 @@ import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall } from './fake-ssh'
-import { codexFooterModels } from '../../../src/shared/codex-screen'
+import { readCodexScreen, codexCommandTyped, codexFooterModels, type ScreenLine } from '../../../src/shared/codex-screen'
+import { codexModelNames } from '../../../src/shared/model-registry'
+import { getRegistry } from '../../../src/main/model-registry-service'
+
+/** CXF38: the stricter check's models once a model is reported: the tab's
+ *  own, then every name the registry's Codex models go by. */
+const tabModelsOf = (own: readonly string[]) => codexFooterModels([...own, ...codexModelNames(getRegistry())], { unlisted: false })
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -222,10 +228,36 @@ describe("what the tab's signals tell the typing doors", () => {
     expect(o.remote?.models()).toBeNull()
     holder.attached!.sendJson({ t: 'status', seq: 2, payload: { model: 'gpt-5.4-mini' } })
     await until('the status line', () => lines.length === 2)
-    expect(o.remote?.models()).toEqual(codexFooterModels(['gpt-5.5', 'gpt-5.4-mini'], { unlisted: false }))
+    expect(o.remote?.models()).toEqual(tabModelsOf(['gpt-5.5', 'gpt-5.4-mini']))
     holder.attached!.sendJson({ t: 'status', seq: 3, payload: { model: '/home/dev/.codex/auth.json' } })
     await until('the third status line', () => lines.length === 3)
-    expect(o.remote?.models()).toEqual(codexFooterModels(['gpt-5.5', 'gpt-5.4-mini'], { unlisted: false }))
+    expect(o.remote?.models()).toEqual(tabModelsOf(['gpt-5.5', 'gpt-5.4-mini']))
+    pty!.kill()
+    await until('the holder to end', () => holder.ended)
+  })
+
+  // CXF38 (2.1.3-beta.38) step 1.1: the stricter check, after a report, reads
+  // every name of the registry's Codex models as the tab's own, so a model
+  // picked in Codex's own picker since the last report (here: reported
+  // gpt-6-astra, the footer now on GPT-6.2-Sol, a model the registry lists) is
+  // typed into; a name on no list is still refused until Codex reports it.
+  it('after a report, a footer naming another model the registry lists is typed into; a name on no list is not', async () => {
+    const id = 'codex-typing-picked-since'
+    forgetRemoteHelperTab(id)
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.caps = [...holder.caps, 'status']
+    plugIn(holder, { signals: signals as never })
+    const pty = remoteHelperPty(win, id, { provider: 'codex', ssh: SSH_TAB, codexOptions: { permissionsPreset: 'standard', model: 'gpt-6-astra' } }, 100, 30)
+    await until('the attach', () => holder.attached !== null && holder.attached.ackedCaps.includes('status'))
+    const o = opened.find(([sid]) => sid === id)![1]
+    holder.attached!.sendJson({ t: 'status', seq: 1, payload: { model: 'gpt-6-astra' } })
+    await until('the status line', () => lines.length === 1)
+    const screenOf = (footer: string): ScreenLine[] => [{ text: '\u203a Ask Codex to do anything', typed: '\u203a' }, { text: footer, typed: footer }]
+    const picked = screenOf('  GPT-6.2-Sol xhigh \u00b7 ~/work')
+    expect(readCodexScreen(picked, o.remote!.models()).screen).toBe('ready')
+    const typed: ScreenLine[] = [{ text: '\u203a /compact', typed: '\u203a /compact' }, picked[1]]
+    expect(codexCommandTyped(typed, '/compact', o.remote!.models())).toBe(true)
+    expect(readCodexScreen(screenOf('  Unlisted-Model xhigh \u00b7 ~/work'), o.remote!.models()).screen).toBe('no-prompt')
     pty!.kill()
     await until('the holder to end', () => holder.ended)
   })
@@ -240,7 +272,7 @@ describe("what the tab's signals tell the typing doors", () => {
     await until('the attach', () => holder.attached !== null && holder.attached.ackedCaps.includes('status'))
     holder.attached!.sendJson({ t: 'status', seq: 1, payload: { model: 'gpt-5.4-mini' } })
     await until('the status line', () => lines.length === 1)
-    expect(opened.filter(([sid]) => sid === id)[0][1].remote?.models()).toEqual(codexFooterModels(['gpt-5.5', 'gpt-5.4-mini'], { unlisted: false }))
+    expect(opened.filter(([sid]) => sid === id)[0][1].remote?.models()).toEqual(tabModelsOf(['gpt-5.5', 'gpt-5.4-mini']))
     first!.kill()
     await until('the holder to end', () => holder.ended)
     // The tab is not closed (no forget): its next start is a Restart.
