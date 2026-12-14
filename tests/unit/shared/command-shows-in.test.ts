@@ -104,7 +104,7 @@ describe('the show rule, one table', () => {
 })
 
 describe('the list, as read', () => {
-  it('a non-empty array, strings only, the first 256', () => {
+  it('an array of two or more strings starting at configId, the first 256 read', () => {
     expect(SHOWS_IN_LIST_MAX).toBe(256)
     expect(configListOf({ configId: 'cfgA', configIds: ['cfgA', 7, 'cfgB'] })).toEqual(['cfgA', 'cfgB'])
     expect(configListOf({ configId: 'cfgA', configIds: ['cfgA', ...filler(256), 'cfgB'] })).toHaveLength(256)

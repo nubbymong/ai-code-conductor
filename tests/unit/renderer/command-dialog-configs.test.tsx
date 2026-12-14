@@ -199,6 +199,21 @@ describe('what a save writes', () => {
     expect(onConfirm.mock.calls[0][0]).toMatchObject({ scope: 'config', configId: 'cfg', configIds: ['cfg', 'cfgC'] })
   })
 
+  it('an edit of a button an older build left a stale list on opens on This config only, for its configId', () => {
+    // Dragged by a build that does not know the list into cfg's band: configId
+    // cfg, the list it was given still naming cfgA and cfgC (the show rule
+    // reads configId alone, so the dialog says what the bar shows).
+    const { onConfirm } = render({ initial: { id: 'l1', label: 'E2E', prompt: 'npm run e2e', scope: 'config', configId: 'cfg', configIds: ['cfgA', 'cfgC'], target: 'partner', kind: 'shell' } })
+    click('command-more')
+    expect(byTest('command-scope-config')!.getAttribute('aria-checked')).toBe('true')
+    expect(byTest('command-scope-selected')!.getAttribute('aria-checked')).toBe('false')
+    expect(byTest('command-configs')).toBeNull()
+    submit()
+    const saved = onConfirm.mock.calls[0][0]
+    expect(saved).toMatchObject({ scope: 'config', configId: 'cfg' })
+    expect(saved.configIds).toBeUndefined()
+  })
+
   it('on a tab with no saved config the half is still there, with nothing ticked', () => {
     const { onConfirm } = render({ configId: undefined, capabilities: sessionCapabilities({ provider: 'claude', sessionType: 'local' } as never) })
     fill('E2E', 'npm run e2e')

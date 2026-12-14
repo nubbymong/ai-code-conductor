@@ -658,6 +658,22 @@ describe('Commands card -- Selected configs (2.1.3-beta.38)', () => {
     expect(shows('l1')!.getAttribute('title')).toBe('My project, Deleted config, Box')
   })
 
+  it('a list of one entry (hand-edited) is its one config: that config\'s name, no hover, never "1 configs"', () => {
+    COMMANDS = [{ ...L1, configIds: ['cfg'] }]
+    render()
+    expect(shows('l1')!.textContent).toBe('My project')
+    expect(shows('l1')!.hasAttribute('title')).toBe(false)
+  })
+
+  it('a list an older build left behind (its first entry is not configId) is its configId\'s one config', () => {
+    // Dragged by a build that does not know the list into Box's band: configId
+    // ssh1, the list it was given still naming cfg and ssh1.
+    COMMANDS = [{ ...L1, configId: 'ssh1', configIds: ['cfg', 'ssh1'] }]
+    render()
+    expect(shows('l1')!.textContent).toBe('Box')
+    expect(shows('l1')!.hasAttribute('title')).toBe(false)
+  })
+
   it('Edit hands the dialog the saved configs (id and label, their order) and, for a list button, an All configs button\'s capabilities', () => {
     COMMANDS = [C1, L1]
     render()
