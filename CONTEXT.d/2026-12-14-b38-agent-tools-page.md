@@ -90,6 +90,11 @@ App.tsx renders the page at 1108 (cited 1085). The tips sat at 411-415 and
 707-709 (cited 394-398 and 690-692). The known issues the page name
 reached were at 497 and 499 (cited 487). McpSessionRecord was where cited.
 
+At the beta.38 merge (the aggregate had added the Selected configs tip and
+dropped the held-tab paste known issue): App.tsx still renders the page at
+1108; the tips are at 427-431 and 723-725 of tips-library.ts; the known
+issues at 495 and 497 of app-knowledge.ts.
+
 ### Review round 1 (an independent review of the build), what changed
 
 - The guide's rail pages list said "Conductor MCP shows the built-in tool
@@ -137,6 +142,17 @@ deleted baseline tests with no mapping (`conductor-mcp-canvas-card.test.tsx`,
 `vision-sub-tool.test.ts`). No new predicate on any file. The ledger and the
 manifest are the release owner's; neither was edited here. The review round
 added no matched path and no predicate: the tree's manifest is the build's.
+
+Settled at the beta.38 merge, in one chore(wp1) commit: the four replace
+rows resolved (agent-tools-page.test.tsx, code-review-tools.test.tsx), the
+two retain rows (both in the baseline) delete, the two added rows (made by
+WP2, so not delete) replace and resolved, and claudeTestChanges mappings for
+the two deleted baseline tests; the manifest rewritten (path digest
+f4ce42f5) and the ledger re-skeletoned, nothing dropped. The merge also
+reworded the thisComputerKind comment: Memory passes no system. The three
+files outside the list (MachinesPage.tsx, MemoryPage.tsx, servicesModel.ts)
+were untouched on the aggregate since the base, so only the lane's import,
+table and call lines changed in them.
 
 ADR-009 note: betas skip the adversarial pass (owner rule); recorded for the
 pre-stable round. The paths this touches: (1) a new IPC invoke channel,
