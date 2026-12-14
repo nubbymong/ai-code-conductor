@@ -378,3 +378,218 @@ first (logs kept outside the repo).
   configId" and "a list with no configId" rows. Settings' "1 configs" for a
   hand-edited list of one is gone with the rule (a list of one is its one
   config: its name, no hover); pinned in Settings and in the dialog.
+
+## 2026-12-14 -- The button dialog, PR 3: named secrets on this computer (beta.38)
+
+Issue #792. Branch `feat/b38-button-dialog-secrets`, base `92d695915`. PR 4
+(secrets on machines) is a later run; nothing of it is here.
+
+### What PR 3 does
+
+- **Record.** `secrets?: Array<{ id, name }>` beside `hasSecretArg`, which
+  keeps its meaning: the one unnamed secret, `{secret}`, keyed by the
+  button's id. A named secret's id comes from the app's generator; its name
+  matches `[A-Za-z][A-Za-z0-9_]{0,31}`, once per button, at most 8. Its value
+  is stored under `<id>_cmdsecret`, its token is `{secret:NAME}`, its
+  variable `CCC_CMD_SECRET_<id>`. One reader, `namedSecretsOf`
+  (`src/shared/command-secret.ts`), reads the first 8 entries and skips an
+  entry that is not an object, an id the id rule refuses, the button's own
+  id, a refused name, and a repeated id or name; it carries `{ id, name }`
+  only. A name is not a secret; a value is never in the record.
+- **One table, both tokens.** The scanner takes `{secret}` and
+  `{secret:NAME}` by the same placement rules (a word of its own or with a
+  suffix: quoted whole; inside double quotes: bare; command word, after
+  `; | &` or a line break, single quotes, mixed or unbalanced quotes, any
+  escape: left literal). `substituteSecretTokens` fills each counted token
+  with its own reference by position; `{secret}`-only callers (a terminal
+  config's launch line) are unchanged. `secretPlacementProblem` names the
+  token as written and counts only the tokens a secret will fill.
+- **A press.** `buildCommandLine(prompt, args, resolve)` with
+  `commandSecretResolver(cmd, isWindows)`: `{secret}` to the button's own
+  reference when it holds one, each name to its own secret's; a name with
+  no secret stays as written, and a name never resolves to another
+  secret's reference.
+- **Main.** `collectCommandSecrets` (`src/main/command-secrets.ts`) gives a
+  shell each secret of each button that shows in its config
+  (`commandSecretIds`: its own id when it holds the unnamed one, then each
+  named id), read from the commands file on disk when the shell starts.
+  Values are resolved at run time only.
+- **One helper lists a button's keys** (`commandSecretKeys`, with
+  `droppedSecretKeys` for a save and `commandHoldsSecret`), for each place a
+  key is deleted or copied: the bar's Delete and Settings' Delete take every
+  key (the bar still takes its own key unconditionally, as
+  `commandbar-menus.test.tsx` pins); a config's delete takes every key of
+  each button that goes, each in its own try; a save deletes the keys of
+  the secrets it dropped (one removed, the unnamed one off, all on a kind
+  change), on Save and not before; Duplicate's copy starts with none. The
+  bar and Settings write through one writer, `lib/command-secret-save.ts`.
+- **The dialog's list.** The unnamed secret keeps its row and states and
+  gains a remove control; each named secret is a row (name, value as a
+  password field, Stored once saved, remove), then Add (off at 8 and where
+  a secret cannot arrive; it names the new secret after the first token of
+  the text no secret has yet). States beside each secret: Name needed;
+  Letters, digits, _; Name taken; No token; Next shell start; the shared
+  value refusal. One placement problem covers every token. The switch on,
+  for a text that holds a `{secret:NAME}` and no `{secret}`, starts on that
+  named secret, named after its token; any other text turns the unnamed
+  secret on, as before; off drops every secret. A save writes
+  ids and names (`secrets: undefined` when it drops them, as the store
+  merges) and hands each new value apart, by secret id. Saving drops
+  secret covers every secret of the button.
+- **A failed keychain write** says Secret not saved on a tab's toast, once
+  per save: the bar's own tab, Settings' active tab (none: the console line
+  only, which names the key and never the value).
+- **Two fixes the named token needed.** The old record review and Make
+  secret skipped a word holding `{secret}` by its literal text, so
+  `--token={secret:API}` was flagged and Make secret would have moved the
+  token itself to the keychain: each check now asks `holdsSecretToken`. The
+  chip's lock, the overflow's secret word and the greyed reason "this
+  computer only" read `hasSecretArg` alone, so a button holding only named
+  secrets showed no lock and ran on a far shell that resolves its reference
+  to nothing: each asks `commandHoldsSecret`. `command-bar/layout.ts` is
+  PR 4's by the brief; its one line changed here because without it a
+  named-only button on an SSH tab's partner runs with an empty value.
+
+**DROPPED: a value handed at the press to a shell that is already open.**
+Next shell start stands in its place: a new or changed value reaches a
+shell when that shell starts, as for the unnamed secret.
+
+### Red first and mutants
+
+Each behaviour's test was red before its commit (logs kept outside the
+repo): the token and the table (46 red), the resolver (16), main's collect
+(6), the key helper and its callers (18), the review and Make secret (3),
+the lock and the greyed reason (2), the dialog's list (11), the callers'
+writes (4), the toast (6). Each mutant turned a named test red: a named
+token substituted in a command word (6), inside single quotes (1), just
+outside a quote (1); a name resolved to another secret's reference (3);
+named secrets ignoring the show rule in main (2); Duplicate keeping the
+ids (1); a removed secret's key left behind (4); a value in the record (1);
+a value in a log line (4).
+
+The surface pins (`button-dialog-release-copy.test.ts`, PR 3's case) were
+written after the surfaces; each was then run against the base copy of its
+one surface, the others current, and went red on its own line: the
+changelog ("expected [ …(17) ] to include 'A Command button can hold
+several sec…'"), the Feature Guide (its first sentence, "expected 'AI Code
+Conductor (formerly Claude Co…' to contain …"), the tip ("Cannot read
+properties of undefined (reading 'variants')": no such tip) and the user
+guide ("expected '' to contain '**Add** gives one a name…'").
+
+### E2E
+
+In `command-buttons.spec.ts`, at 1280 with More open after the configs
+shot: the text given `{secret:API}` and no `{secret}`, Secret on (it starts
+on the secret named API, with no unnamed row), a value typed (Next shell
+start, no No token), the line holding
+the reference and never the value, each part of the row inside the dialog,
+shot as `command-dialog-secrets.png`. E18 (`remote-app-machine.spec.ts`) is
+not changed.
+
+### Surfaces
+
+The beta.38 changelog line ("A Command button can hold several secrets,
+each by name: write {secret:NAME} where its value goes.", CHANGELOG.md
+regenerated), the Feature Guide reference, a tip
+(`tip.command-named-secrets`) and the user guide's Named secrets entry, each
+pinned by `button-dialog-release-copy.test.ts`. The guided tour has no step
+on command buttons, the Feature Guide cards draw from the reference, and
+the README's sentence on a button's secret stays true: read, nothing to
+change.
+
+### Defaults taken
+
+As for PR 1 and PR 2: question 1, all four PRs stay in beta.38; question 2,
+no, an All configs button does not send its secret to a machine.
+
+### Owed to MENU38 (PR 3)
+
+No line of `command-bar/menus.tsx` is edited, no right-click menu string
+changes, and no expectation of `commandbar-menus.test.tsx` changes. The
+bar's two confirm cards are this lane's lines (the brief) and are fixed
+here (review round below): nothing of PR 3 is owed. The delete card's
+"Global" word is PR 1's, owed by name above.
+
+At the merge with MENU38's command bar branch, two places conflict, and
+either side taken whole breaks PR 3:
+
+- Duplicate: MENU38 moves the destructuring into its own `onDuplicate`
+  block. Carry `secrets: _n` into it beside `hasSecretArg: _s`, or the copy
+  shares the original's named secret ids (it resolves, and on delete
+  removes, the original's keys). Caught by "Duplicate's copy starts with
+  no secret" (`commandbar-secret-keys.test.tsx`).
+- `command-bar/layout.ts`, the greyed reason: MENU38 adds `why` to the same
+  line. Keep `commandHoldsSecret(cmd)` with MENU38's `{ reason, why }`, or a
+  named-only button runs on a far shell with an empty value. Caught by the
+  named-only case in `command-bar-layout.test.ts`.
+- The delete card's body: MENU38 changes its "Global" word on the line
+  this lane changed to `secretsGoWords`; keep both.
+
+Run both tests after the merge.
+
+### ADR-009 note
+
+PR 3 is SECURITY-SENSITIVE (credential code: button secrets entering a
+shell's environment). For the one round before stable, each secret path:
+
+- `src/shared/command-secret.ts`: the scanner and its one placement table
+  for both tokens; `namedSecretsOf` (the id rule `[A-Za-z0-9]{1,64}` before
+  every use, the name rule, at most 8, the own id refused, repeats
+  skipped); `commandSecretResolver` (each name to its own id's reference,
+  never another's); `commandSecretIds`, `commandSecretKeys`,
+  `droppedSecretKeys`.
+- `src/main/command-secrets.ts`: reads the commands file from disk when a
+  shell starts, applies the show rule, loads `<id>_cmdsecret` for each id
+  the id rule passes, and logs nothing. What the renderer sends with a
+  spawn is not read for secrets.
+- The keychain keys `<id>_cmdsecret`: the credential key pattern is
+  unchanged. Saves and deletes go through the two existing credential
+  channels (`credentials.save`, `credentials.delete`); no read channel
+  exists and none is added; no IPC channel, preload or PTY argv changes.
+  A value reaches a shell only as `CCC_CMD_SECRET_<id>` in its environment
+  at spawn; the typed line holds a reference.
+- What keeps a value out: of logs, main logs nothing and the renderer's
+  warning names the key only (it no longer carries the error's text); of
+  argv, the environment only; of the renderer after save, no read channel,
+  the dialog shows Stored, and a value is handed apart from the record and
+  not kept after the write; of the saved config, the record holds ids and
+  names only (the mutant that put a value in it turned a test red).
+
+### Review round (independent review of PR 3, fixes on top)
+
+The review gave 1 MAJOR, 3 MINORs and 3 NITs; every one is answered here,
+each code fix with its test red first (logs kept outside the repo).
+
+- MAJOR, the scope card: the card that asks before a button moves into All
+  configs said its secret then rides every shell on this computer only
+  when `hasSecretArg` was true, so a button holding named secrets only
+  widened with no word, and that card is the only consent a user sees
+  before a secret's reach widens. It now reads `commandHoldsSecret` and
+  counts: its secret, or its N secrets, then ride every shell here
+  (`secretsRideWords`, `lib/command-secret-save.ts`;
+  `commandbar-secret-keys.test.tsx`: 1 red, then 1 more for the count).
+- MINOR, the bar's Delete card said its secret goes only on `hasSecretArg`,
+  while Settings' card counted every key. Both say it by one helper,
+  `secretsGoWords`, so they cannot drift (3 red: the named-only and the
+  three-secret cards, and the one-helper pin).
+- MINOR, an empty name held Save with no state. It says Name needed, as an
+  empty page watch address says Address needed
+  (`command-dialog-secrets.test.tsx`: 1 red).
+- MINOR, the switch always started the unnamed row, so a named-only text
+  needed Add and a remove, and a missed remove left Save off. Turned on for
+  a text holding a `{secret:NAME}` and no `{secret}`, it starts on that
+  secret; any other text as before (1 red). The e2e step and the tip
+  follow: the tip had told the order that left the unnamed row.
+- NIT, a named secret whose reference the id rule refuses filled its token
+  with an empty reference (the line typed `""`) and kept Save on.
+  Unreachable today; it now stays literal and Save waits (1 red, under a
+  mock that refuses one id's reference: "expected 'fetch --api "" --db …'").
+- NIT, the merge with MENU38: no code here; the two conflicts and the
+  tests that catch a wrong side are listed under Owed to MENU38 (PR 3).
+- NIT, the surface pins never shown red: shown, under Red first and
+  mutants. The pins this round adds were shown red on the copy before it.
+
+ADR-009 note for this round: renderer only, no channel, preload, PTY argv
+or key pattern change. The scope card is the consent before a secret's
+reach widens, and now covers named secrets; the dialog's refused reference
+now fails closed.

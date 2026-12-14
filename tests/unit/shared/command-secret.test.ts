@@ -7,8 +7,13 @@
  */
 import { describe, it, expect } from 'vitest'
 import {
-  COMMAND_SECRET_TOKEN, commandSecretEnvName, commandSecretKey, commandSecretRef, buildCommandLine, secretPlacementProblem,
+  COMMAND_SECRET_TOKEN, commandSecretEnvName, commandSecretKey, commandSecretRef, buildCommandLine as buildWith, secretPlacementProblem,
 } from '../../../src/shared/command-secret'
+
+/** buildCommandLine takes a resolver (2.1.3-beta.38, named secrets); these
+ *  cases speak of the one unnamed secret, so theirs fills {secret} only. */
+const buildCommandLine = (prompt: string, args: readonly string[] | undefined, ref?: string | null): string =>
+  buildWith(prompt, args, ref ? (name) => (name === null ? ref : null) : null)
 
 describe('the env variable name', () => {
   it('is built from the command id', () => {

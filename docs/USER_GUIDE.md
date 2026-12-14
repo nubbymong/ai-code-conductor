@@ -131,6 +131,18 @@ instance of it. You can run many sessions from the same config.
   that reads it, and a new value says *Next shell start*: restart the
   partner to use it. Settings, **Custom Commands** lists each button's kind,
   where it runs and where it shows.
+- **Named secrets.** A **Command** button can hold several secrets, each by
+  name. Under **Secret**, **Add** gives one a name (letters, digits and `_`,
+  starting with a letter) and a value; write `{secret:NAME}` where that
+  value goes in the command or an argument, by the same rules as
+  `{secret}`. Turned on for a command that holds a `{secret:NAME}` and no
+  `{secret}`, **Secret** starts on that secret, by its name. A button holds
+  up to 8, each name once. A name whose token is
+  not in the command says *No token*, and a `{secret:NAME}` with no secret
+  by that name is typed as written. Each value is kept by the keychain,
+  never in the button or the line it types; a secret you remove has its
+  value deleted when you save, and a value the keychain cannot store says
+  *Secret not saved* on the tab's toast.
 - **Selected configs.** With two saved configs or more, **Shows in** offers
   **Selected configs**: a list of your saved configs to tick, the tab's own
   already ticked. The button shows on the bar of each config ticked, its

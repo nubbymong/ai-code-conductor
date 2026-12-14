@@ -16,7 +16,8 @@ import { cardConnOf } from '../sidebar/cardState'
 import { effectiveKind } from '../command-bar/layout'
 import { CommandChip } from '../command-bar/chips'
 import { ConfirmCard } from '../command-bar/menus'
-import { commandSecretKey } from '../../../shared/command-secret'
+import { commandSecretKeys } from '../../../shared/command-secret'
+import { secretsGoWords, writeButtonSecrets } from '../../lib/command-secret-save'
 import { configListOf } from '../../../shared/command-shows-in'
 import { savedSnapEngine, SNAP_ENGINE_DEFAULT_WINDOWS } from '../../../shared/snap-engine'
 import { picturesStateText, type PicturesSummaryAnswer } from '../../../shared/pictures'
@@ -75,6 +76,8 @@ export function CustomCommandsTab() {
 
   // ---- 2. core tools ------------------------------------------------------------
   const sessions = useSessionStore((s) => s.sessions)
+  /** The tab whose toast says a failed secret write (none: the console only). */
+  const activeSessionId = useSessionStore((s) => s.activeSessionId)
   const sessionLabel = (id: string) => sessions.find((s) => s.id === id)?.label ?? 'a closed session'
 
   // ---- 3. snap --------------------------------------------------------------------
@@ -141,8 +144,10 @@ export function CustomCommandsTab() {
   const rows = commands.filter((c) => (!onlyReview || !!c.needsReview?.length) && (!q || c.label.toLowerCase().includes(q) || (c.prompt || '').toLowerCase().includes(q)))
   const reviewCount = commands.filter((c) => c.needsReview?.length).length
 
+  /** Every key the button holds goes with it: its own, held or not, and each
+   *  named secret's (shared/command-secret commandSecretKeys). */
   const deleteCommand = (cmd: CustomCommand) => {
-    void window.electronAPI.credentials.delete(commandSecretKey(cmd.id))
+    for (const key of commandSecretKeys(cmd, { withOwn: true })) void window.electronAPI.credentials.delete(key)
     removeCommand(cmd.id)
     setDeleting(null)
   }
@@ -288,14 +293,13 @@ export function CustomCommandsTab() {
           configs={configRefs}
           capabilities={capsFor(editing)}
           machineConn={configOf(editing) ? cardConnOf(configOf(editing) as never) : undefined}
-          onConfirm={(data, argSecret) => {
-            updateCommand(editing.id, { ...data, needsReview: undefined })
-            const key = commandSecretKey(editing.id)
-            if (data.hasSecretArg && argSecret) {
-              void Promise.resolve(window.electronAPI.credentials.save(key, argSecret))
-                .then((ok) => { if (ok === false) console.warn('[CustomCommands] the secret for', key, 'was NOT stored (keychain unavailable)') })
-                .catch((err: unknown) => console.warn('[CustomCommands] secret save failed:', err))
-            } else if (!data.hasSecretArg) void window.electronAPI.credentials.delete(key)
+          onConfirm={(data, argSecret, namedValues) => {
+            const id = editing.id
+            updateCommand(id, { ...data, needsReview: undefined })
+            // The button's secrets by the one list of its keys
+            // (lib/command-secret-save), as the command bar writes them; a
+            // failed write says Secret not saved on the active tab's toast.
+            writeButtonSecrets(editing, { ...editing, ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, { who: 'CustomCommands', sessionId: activeSessionId })
             setEditing(null)
           }}
           onCancel={() => setEditing(null)}
@@ -305,7 +309,7 @@ export function CustomCommandsTab() {
         <ConfirmCard
           testId="confirm-delete"
           title={`Delete "${deleting.label}"?`}
-          body={deleting.scope === 'global' ? <>This button shows in <b>{SHOWS_IN_WORDS.global}</b> — it disappears from every config.{deleting.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from {(listOf(deleting)?.length ?? 1) > 1 ? `its ${listOf(deleting)?.length} configs` : 'its config'}.{deleting.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
+          body={deleting.scope === 'global' ? <>This button shows in <b>{SHOWS_IN_WORDS.global}</b> — it disappears from every config.{secretsGoWords(deleting)}</> : <>It disappears from {(listOf(deleting)?.length ?? 1) > 1 ? `its ${listOf(deleting)?.length} configs` : 'its config'}.{secretsGoWords(deleting)}</>}
           actions={[{ label: 'Delete', danger: true, testId: 'confirm-delete-ok', onClick: () => deleteCommand(deleting) }]}
           onCancel={() => setDeleting(null)}
         />

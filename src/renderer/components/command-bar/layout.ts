@@ -10,6 +10,7 @@ import type { SessionCapabilities, CommandTarget } from '../../lib/session-capab
 import { placeApplies, placeOf, chipPlaceWord, tabPlaceWord, PLACE_WORDS } from '../../lib/command-place'
 import { isBroadcastButton, oneOffBroadcastBlocker, BROADCAST_WHY } from '../../lib/commandBroadcast'
 import { showsInWord } from '../../lib/shows-in-words'
+import { commandHoldsSecret } from '../../../shared/command-secret'
 
 /** Where a button's text goes. 'agent' = the agent in the main pane; 'main-shell' =
  *  the main pane when it IS a shell; 'partner' = the partner shell; 'page' = the browser. */
@@ -82,8 +83,9 @@ export function inapplicability(cmd: CustomCommand, caps: SessionCapabilities): 
   const place = placeApplies(cmd) ? placeOf(cmd) : undefined
   if (place === null) return { reason: PLACE_WORDS.unknown, why: PLACE_WORDS.unknown }
   // A secret reaches a shell on this computer only: any partner of a tab on
-  // this computer, and this computer's partner of a far tab ('here').
-  if (cmd.hasSecretArg && !caps.canDeliverSecret(target, place)) return { reason: PLACE_WORDS.secretHereOnly, why: sentenceCase(PLACE_WORDS.secretHereOnly) }
+  // this computer, and this computer's partner of a far tab ('here'). Any
+  // secret: the unnamed one or a named one (2.1.3-beta.38).
+  if (commandHoldsSecret(cmd) && !caps.canDeliverSecret(target, place)) return { reason: PLACE_WORDS.secretHereOnly, why: sentenceCase(PLACE_WORDS.secretHereOnly) }
   return null
 }
 

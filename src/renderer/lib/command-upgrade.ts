@@ -16,7 +16,9 @@
  */
 import type { CustomCommand, CommandSection, CommandReviewReason } from '../stores/commandStore'
 import { bandMembers } from './command-bands'
-import { COMMAND_SECRET_TOKEN } from '../../shared/command-secret'
+// A word holding {secret} or {secret:NAME} (2.1.3-beta.38) already keeps
+// its value in the keychain: it is never flagged, and never moved.
+import { COMMAND_SECRET_TOKEN, holdsSecretToken } from '../../shared/command-secret'
 import { SHOWS_IN_WORDS } from './shows-in-words'
 
 export const COMMAND_UPGRADE_VERSION = 1
@@ -129,7 +131,7 @@ function looksLikePathOrUrl(word: string): boolean {
  */
 function looksLikeSecretWordInShellLine(word: string): boolean {
   const w = (word ?? '').trim()
-  if (!w || w.includes(COMMAND_SECRET_TOKEN)) return false
+  if (!w || holdsSecretToken(w)) return false
   // The FLAG test runs FIRST, because a credential-named flag is never a path
   // whatever its VALUE looks like: running the path/URL filter first meant
   // `--token=aB3xY/9kQ2mNp7Rw` (ordinary base64) was discarded as a path and
@@ -148,7 +150,7 @@ function looksLikeSecretWordInShellLine(word: string): boolean {
 /** Does this argument look like it carries a credential in plain text? */
 export function looksLikeSecretArg(arg: string): boolean {
   const a = (arg ?? '').trim()
-  if (!a || a.includes(COMMAND_SECRET_TOKEN)) return false
+  if (!a || holdsSecretToken(a)) return false
   if (FLAG_NAME.test(a)) return true
   // A value on its own: "-Token" may be one chip and the value the next one.
   const value = a.replace(/^[-/]+[\w-]+[=:\s]+/, '')
@@ -187,11 +189,11 @@ const FLAG_SEP_VALUE = /^([-/]+[\w-]+)([=:])(.+)$/
 export function planSecretMove(args: readonly string[]): SecretMove | null {
   const tryAt = (i: number): SecretMove | null => {
     const a = (args[i] ?? '').trim()
-    if (!a || a.includes(COMMAND_SECRET_TOKEN)) return null
+    if (!a || holdsSecretToken(a)) return null
     const next = [...args]
     if (BARE_FLAG.test(a)) {
       const v = args[i + 1]
-      if (v === undefined || BARE_FLAG.test(v.trim()) || v.includes(COMMAND_SECRET_TOKEN)) return null
+      if (v === undefined || BARE_FLAG.test(v.trim()) || holdsSecretToken(v)) return null
       next[i + 1] = COMMAND_SECRET_TOKEN
       return { index: i + 1, value: v, args: next }
     }

@@ -127,6 +127,38 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     for (const text of [knowledge, selected.body, guidePara]) expect(text).not.toContain('—')
   })
 
+  // PR 3: named secrets on this computer.
+  it('named secrets: the changelog line, the Feature Guide, a tip and the user guide', () => {
+    const line = 'A Command button can hold several secrets, each by name: write {secret:NAME} where its value goes.'
+    const entry = changelog.find((e) => e.version === '2.1.3-beta.38')!
+    expect(entry.changes.map((c) => c.description)).toContain(line)
+    expect(source('CHANGELOG.md')).toContain(line)
+    for (const said of [
+      'A Command button can hold several secrets, each by name: under Secret, Add gives one a name (letters, digits and _, starting with a letter) and a value, and {secret:NAME} in its command or arguments is where that value goes, by the same rules as {secret}.',
+      'Turned on for a command that holds a {secret:NAME} and no {secret}, Secret starts on that secret, by its name, and a secret with no name yet says Name needed.',
+      'A button holds up to 8 named secrets, each name once.',
+      'A name whose {secret:NAME} is not in the command says No token, and a {secret:NAME} with no secret by that name is typed as written.',
+      'Each value goes to the keychain, never into the button or the line it types, and a secret you remove has its value deleted when you save.',
+      'When the keychain cannot store a value, the tab\'s toast says Secret not saved.',
+    ]) expect(knowledge, said).toContain(said)
+    const named = tip('tip.command-named-secrets')!.variants.primary
+    expect(named.shortText.length).toBeLessThan(60)
+    expect(named.body).toContain('open **More** and turn on **Secret**: it starts on that secret, by its name')
+    expect(named.body).toContain('**Add** lists one more')
+    expect(named.body).not.toContain('press **Add**')
+    expect(named.body).toContain('`{secret:NAME}`')
+    expect(named.body).toContain('up to 8 named secrets')
+    expect(named.body).toContain('**No token**')
+    expect(named.body).toContain('never in the button or the line it types')
+    const g = source('docs/USER_GUIDE.md')
+    const guidePara = g.slice(g.indexOf('- **Named secrets.**'), g.indexOf('- **Selected configs.**'))
+    expect(guidePara).toContain('**Add** gives one a name (letters, digits and `_`, starting with a letter) and a value')
+    expect(guidePara).toContain('Turned on for a command that holds a `{secret:NAME}` and no `{secret}`, **Secret** starts on that secret, by its name.')
+    expect(guidePara).toContain('up to 8, each name once.')
+    expect(guidePara).toContain('*Secret not saved* on the tab\'s toast')
+    for (const text of [knowledge, named.body, guidePara]) expect(text).not.toContain('—')
+  })
+
   it('the user guide says the same', () => {
     const g = source('docs/USER_GUIDE.md')
     expect(g).not.toContain('(a new button opens on Command)')
