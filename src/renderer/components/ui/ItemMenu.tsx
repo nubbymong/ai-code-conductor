@@ -39,7 +39,8 @@
 //    press on its item, or Right, opens it beside the menu, inside the
 //    window, with the focus on its first item; Left or Escape close it, back
 //    on its item. It is drawn inside the menu, so a press or a scroll in it
-//    is the menu's own; the arrows of each list keep to that list.
+//    is the menu's own; the arrows of each list keep to that list. It is
+//    placed again whenever the menu is.
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { PagePortal } from './PagePortal'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
@@ -209,28 +210,6 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     }
     setPos((q) => (q && q.left === p.left && q.top === p.top && q.maxHeight === p.maxHeight ? q : p))
   }, [])
-  // Placed when it opens, when what it opens from changes and when its entries do.
-  const lastAt = useRef<MenuAt | null>(null)
-  useLayoutEffect(() => {
-    if (lastAt.current !== at) { offset.current = null; lastAt.current = at }
-    place()
-  }, [at, items, place])
-  useEffect(() => {
-    const el = ref.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => place())
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [place])
-  useMenuFollowsAnchor(true, ref, {
-    anchor: () => { const a = latest.current.at; return a instanceof Element ? a : a.from },
-    place,
-    close,
-  })
-
-  // The stops of one list: the menu's own, or the layer's.
-  const stopsIn = (m: HTMLElement | null) => Array.from(m?.querySelectorAll<HTMLElement>(STOPS) ?? []).filter((el) => el.closest('[role="menu"]') === m)
-  const stops = () => stopsIn(ref.current)
   // The layer to the side, open on the item `subOf`, and where it is drawn.
   const [subOf, setSubOf] = useState<string | null>(null)
   const layer = useRef<HTMLDivElement>(null)
@@ -248,6 +227,32 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     })
     setSubPos((q) => (q && q.left === p.left && q.top === p.top && q.maxHeight === p.maxHeight ? q : p))
   }, [])
+  // The menu, then its layer: a resize that leaves the menu where it is can
+  // still leave the layer outside the window. (A menu that moves places its
+  // layer again once it is drawn where it moved to: the effect below.)
+  const placeAll = useCallback(() => { place(); placeSub() }, [place, placeSub])
+  // Placed when it opens, when what it opens from changes and when its entries do.
+  const lastAt = useRef<MenuAt | null>(null)
+  useLayoutEffect(() => {
+    if (lastAt.current !== at) { offset.current = null; lastAt.current = at }
+    place()
+  }, [at, items, place])
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => placeAll())
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [placeAll])
+  useMenuFollowsAnchor(true, ref, {
+    anchor: () => { const a = latest.current.at; return a instanceof Element ? a : a.from },
+    place: placeAll,
+    close,
+  })
+
+  // The stops of one list: the menu's own, or the layer's.
+  const stopsIn = (m: HTMLElement | null) => Array.from(m?.querySelectorAll<HTMLElement>(STOPS) ?? []).filter((el) => el.closest('[role="menu"]') === m)
+  const stops = () => stopsIn(ref.current)
   useLayoutEffect(() => { if (subOf) placeSub(); else setSubPos(null) }, [subOf, pos, items, placeSub])
   // Opened: its first item takes the focus once it is placed and seen.
   useLayoutEffect(() => {

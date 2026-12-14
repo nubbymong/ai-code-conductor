@@ -866,6 +866,23 @@ describe('a layer to the side (an item\'s sub)', () => {
     expect(parseFloat(l.style.top)).toBeGreaterThanOrEqual(8)
   })
 
+  it('a resize that leaves the menu where it is still places the layer again, inside the window', async () => {
+    await show(layered())
+    layOut()
+    await openLayer()
+    const { left, top } = menu()!.style
+    expect(parseFloat(layer()!.style.left)).toBe(parseFloat(left) + 200 + 2)
+    // Narrower: the menu still fits where it is; the layer no longer fits on its right, nor on its left.
+    sizeWindow(450, 800)
+    await fire(window, new Event('resize'))
+    await frame()
+    await settle()
+    expect(menu()!.style.left).toBe(left)
+    expect(menu()!.style.top).toBe(top)
+    expect(parseFloat(layer()!.style.left) + 180).toBeLessThanOrEqual(450 - 8)
+    expect(parseFloat(layer()!.style.left)).toBeGreaterThanOrEqual(8)
+  })
+
   it('in a window shorter than the layer: a cap and its own scroll', async () => {
     sizeWindow(1000, 240)
     await show(layered())
