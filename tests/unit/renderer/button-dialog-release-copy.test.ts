@@ -69,7 +69,10 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     expect(body).toContain('Its dialog asks **Where it runs** only where there is a choice')
     expect(body).toContain('**Session\'s machine** or **This computer**')
     expect(body).toContain('On a terminal-only tab: **This terminal**, or a partner')
-    expect(body).toContain('the row is not drawn, and the line under the field ends in where the button runs')
+    // The line is drawn only when what the button types differs from the
+    // field (arguments joined, a secret's reference), so the tip says when.
+    expect(body).toContain('the row is not drawn; when arguments or a secret change what it types, the line under the field shows it, ending in where the button runs')
+    expect(body).not.toContain('the row is not drawn, and the line under the field ends in where the button runs')
     // The old tip said the dialog always names the place for a Prompt and for
     // a session on this computer; neither draws the row now.
     expect(body).not.toContain('and its dialog says which in **Where it runs**')
