@@ -9,8 +9,28 @@
  * keys written, the keys deleted and the keys main reads at a shell's start
  * are one list. A value goes straight to the keychain and is never kept,
  * logged or put in a record.
+ *
+ * A write the keychain refuses (no keyring on this Linux, a torn credentials
+ * file) or that fails must not pass silently, since the record already says
+ * the button has the secret: it says Secret not saved on the tab's toast,
+ * once per save, and a console line that names the key only.
  */
 import { commandSecretIds, commandSecretKey, droppedSecretKeys, type SecretFields } from '../../shared/command-secret'
+import { usePasteHintStore } from '../stores/pasteHintStore'
+import { TOAST_MS } from './tab-toast-words'
+
+/** The toast's words. */
+export const SECRET_SAVE_WORDS = Object.freeze({ notSaved: 'Secret not saved' })
+/** What raised it: a newer one takes its place. */
+export const SECRET_SAVE_ORIGIN = 'command-secret'
+
+/** Who saved, for a failed write: the console line's tag, and the tab whose
+ *  toast says it (the bar's own tab; Settings' active tab; none: the
+ *  console line only). */
+export interface SecretSaveTell {
+  who: string
+  sessionId: string | null | undefined
+}
 
 /** NEW values typed in the button dialog, by secret id: the button's own id
  *  for its unnamed secret, a named secret's id for that one. Never part of a
@@ -22,18 +42,22 @@ export type SecretValues = Readonly<Record<string, string>>
  * holds (`after`, with its id: the record as the store will hold it), then
  * delete each key of a secret the save dropped (`before`: the record as it
  * was; none for a new button). A write the keychain refuses, or that fails,
- * calls `notSaved` once, with the key only: the record already says the
- * button has the secret.
+ * is said: a console line per key, naming the key only, and the toast once.
  */
 export function writeButtonSecrets(
   before: SecretFields | undefined,
   after: SecretFields,
   values: SecretValues,
-  notSaved: (key: string) => void,
+  tell: SecretSaveTell,
 ): void {
   const held = new Set(commandSecretIds(after))
   let told = false
-  const fail = (key: string) => { if (!told) { told = true; notSaved(key) } }
+  const fail = (key: string) => {
+    console.warn(`[${tell.who}] the secret for`, key, 'was NOT stored (keychain unavailable); the button will type an empty value')
+    if (told || !tell.sessionId) return
+    told = true
+    usePasteHintStore.getState().notify(tell.sessionId, { text: SECRET_SAVE_WORDS.notSaved, tone: 'error', ms: TOAST_MS.paste, origin: SECRET_SAVE_ORIGIN, untilSeen: true })
+  }
   for (const [id, value] of Object.entries(values)) {
     if (!held.has(id) || !value) continue
     const key = commandSecretKey(id)

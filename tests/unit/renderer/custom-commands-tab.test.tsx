@@ -61,7 +61,7 @@ vi.mock('../../../src/renderer/stores/commandStore', () => ({
 
 // --- two live sessions; 's-9' in a hide entry is a session that no longer exists.
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
-  useSessionStore: (sel: any) => sel({ sessions: [{ id: 's-1', label: 'Alpha' }, { id: 's-2', label: 'Beta' }] }),
+  useSessionStore: (sel: any) => sel({ sessions: [{ id: 's-1', label: 'Alpha' }, { id: 's-2', label: 'Beta' }], activeSessionId: 's-2' }),
 }))
 
 // --- a local Claude config and an SSH config (its partner shell is on THIS PC).
@@ -756,5 +756,24 @@ describe('Commands card -- named secrets (2.1.3-beta.38): every key the button h
     click(byTestId('settings-command-edit', rowFor('n1')!))
     act(() => { dialogProps().onConfirm({ label: 'Fetch', prompt: 'look it up', scope: 'global', target: 'claude', kind: 'prompt', hasSecretArg: undefined, secrets: undefined }) })
     expect(deleted()).toEqual(['n1_cmdsecret', 'nk1_cmdsecret', 'nk2_cmdsecret'])
+  })
+})
+
+describe('Commands card -- a failed keychain write (2.1.3-beta.38)', () => {
+  it('says Secret not saved on the active tab\'s toast, and its warning names the key only', async () => {
+    const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      credentials().save.mockImplementation(() => Promise.resolve(false))
+      render()
+      click(byTestId('settings-command-edit', rowFor('c1')!))
+      act(() => { dialogProps().onConfirm({ label: 'Deploy', prompt: 'deploy {secret}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', hasSecretArg: true }, 'made-up-own') })
+      await act(async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)) })
+      expect(usePasteHintStore.getState().hints['s-2']).toBe('Secret not saved')
+      for (const c of warn.mock.calls) expect(c.map(String).join(' ')).not.toContain('made-up-own')
+    } finally {
+      warn.mockRestore()
+      credentials().save.mockReset()
+    }
   })
 })

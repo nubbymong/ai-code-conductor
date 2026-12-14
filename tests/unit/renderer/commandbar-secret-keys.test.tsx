@@ -210,3 +210,21 @@ describe('a Save deletes the keys of the secrets it dropped, on Save and not bef
     expect(credDelete).not.toHaveBeenCalled()
   })
 })
+
+describe('a failed keychain write: Secret not saved on this tab\'s toast', () => {
+  it('the bar\'s save says it on its own tab', async () => {
+    const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      credSave.mockImplementation(() => Promise.resolve(false))
+      const p = await openEdit('aa11')
+      act(() => { p.onConfirm(withoutId(BOTH), undefined, { bb22: 'made-up-api' }) })
+      await settle()
+      expect(usePasteHintStore.getState().hints['s-1']).toBe('Secret not saved')
+      for (const c of warn.mock.calls) expect(c.map(String).join(' ')).not.toContain('made-up-api')
+    } finally {
+      warn.mockRestore()
+      credSave.mockImplementation(() => Promise.resolve(true))
+    }
+  })
+})

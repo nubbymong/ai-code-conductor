@@ -999,19 +999,15 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     runCommand(cmd, e.ctrlKey && rect ? rect : undefined, e.shiftKey)
   }
 
-  // A keychain write that fails (no keyring on this Linux, a torn credentials
-  // file) must not pass silently: the record already says "has a secret".
-  const secretNotSaved = (key: string) => {
-    console.warn('[CommandBar] the secret for', key, 'was NOT stored (keychain unavailable); the button will type an empty value')
-  }
-
   // A button's secrets after a save, by the one list of its keys
   // (lib/command-secret-save): each new value written, each key of a secret
-  // the save dropped deleted, on Save and not before.
+  // the save dropped deleted, on Save and not before. A failed write says
+  // Secret not saved on this tab's toast.
+  const secretTell = { who: 'CommandBar', sessionId }
   const handleAdd = (data: Omit<CustomCommand, 'id'>, argSecret?: string, namedValues?: Readonly<Record<string, string>>) => {
     const id = generateId()
     addCommand({ ...data, id })
-    writeButtonSecrets(undefined, { ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, secretNotSaved)
+    writeButtonSecrets(undefined, { ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, secretTell)
     trackUsage('commands.create-command')
     setShowDialog(null)
   }
@@ -1020,7 +1016,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     if (!editingCommand) return
     const id = editingCommand.id
     updateCommand(id, { ...data, needsReview: undefined })
-    writeButtonSecrets(editingCommand, { ...editingCommand, ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, secretNotSaved)
+    writeButtonSecrets(editingCommand, { ...editingCommand, ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, secretTell)
     setEditingCommand(null)
   }
 

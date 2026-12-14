@@ -78,6 +78,8 @@ export function CustomCommandsTab() {
 
   // ---- 2. core tools ------------------------------------------------------------
   const sessions = useSessionStore((s) => s.sessions)
+  /** The tab whose toast says a failed secret write (none: the console only). */
+  const activeSessionId = useSessionStore((s) => s.activeSessionId)
   const sessionLabel = (id: string) => sessions.find((s) => s.id === id)?.label ?? 'a closed session'
 
   // ---- 3. snap --------------------------------------------------------------------
@@ -310,10 +312,9 @@ export function CustomCommandsTab() {
             const id = editing.id
             updateCommand(id, { ...data, needsReview: undefined })
             // The button's secrets by the one list of its keys
-            // (lib/command-secret-save), as the command bar writes them.
-            writeButtonSecrets(editing, { ...editing, ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, (key) => {
-              console.warn('[CustomCommands] the secret for', key, 'was NOT stored (keychain unavailable)')
-            })
+            // (lib/command-secret-save), as the command bar writes them; a
+            // failed write says Secret not saved on the active tab's toast.
+            writeButtonSecrets(editing, { ...editing, ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, { who: 'CustomCommands', sessionId: activeSessionId })
             setEditing(null)
           }}
           onCancel={() => setEditing(null)}
