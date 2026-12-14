@@ -468,7 +468,7 @@ function withSub(lines: string[], at: string, sub: string[]): string[] {
 /** 16 for Fix, a Global prompt with no arguments. */
 const FIX_LINES = ['[Fix · Prompt · Agent · All configs]', 'Run', 'Run with arguments… · Ctrl+click · off', '(No arguments set)', 'Send to all sessions…', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Pin to bar', '---', 'Show in All configs', 'Move to section', 'Move', '---', 'Delete… · red']
 /** 16 for Explain, a Global prompt with arguments in Tools: it cannot go to every session. */
-const EXPLAIN_LINES = ['[Explain · Prompt · Agent · All configs · Tools · --all]', 'Run', 'Run with arguments… · Ctrl+click', 'Send to all sessions… · off', '(Has arguments)', ...FIX_LINES.slice(5)]
+const EXPLAIN_LINES = ['[Explain · Prompt · Agent · All configs · Tools · --all]', 'Run', 'Run with arguments… · Ctrl+click', 'Send to all sessions… · off', '(No arguments)', ...FIX_LINES.slice(5)]
 /** 17's end, after a tool's own items. */
 const TOOL_TAIL = ['---', 'Hide this tool']
 /** 19 for Tools, a Global section of one button. */

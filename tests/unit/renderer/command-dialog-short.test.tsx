@@ -523,8 +523,10 @@ describe('review fix round: keyboard, a This terminal button, the approved ids, 
 
   it('Send to all\'s refusal is keyed on the reason, every reason has its words', async () => {
     const { BROADCAST_WHY } = await import('../../../src/renderer/components/CommandDialog')
-    const { BROADCAST_BLOCKED } = await import('../../../src/renderer/lib/commandBroadcast')
+    const { BROADCAST_BLOCKED, BROADCAST_WHY: held } = await import('../../../src/renderer/lib/commandBroadcast')
     expect(Object.values(BROADCAST_BLOCKED).map((r) => BROADCAST_WHY[r])).toEqual(['Prompt only', 'All configs only', 'No arguments'])
+    // The right-click menu says them too: one map, held in the lib.
+    expect(BROADCAST_WHY).toBe(held)
   })
 })
 

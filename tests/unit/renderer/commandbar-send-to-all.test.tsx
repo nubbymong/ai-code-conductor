@@ -73,7 +73,7 @@ const { default: CommandBar } = await import('../../../src/renderer/components/C
 const { commandMenu } = await import('../../../src/renderer/components/command-bar/menus')
 const { ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
 const { sendToAllOffer } = await import('../../../src/renderer/components/command-bar/layout')
-const { oneOffBroadcastBlocker, broadcastBlocker } = await import('../../../src/renderer/lib/commandBroadcast')
+const { oneOffBroadcastBlocker, broadcastBlocker, BROADCAST_BLOCKED, BROADCAST_WHY } = await import('../../../src/renderer/lib/commandBroadcast')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 
@@ -195,7 +195,7 @@ describe('the right-click item shows for a send-a-prompt button that is not a br
     await rightClick(cmd.id)
     expect(isDisabled(item())).toBe(true)
     expect(hintOf(item())).toBeNull()
-    expect(why()).toBe('Has arguments')
+    expect(why()).toBe('No arguments')
     expect(item()!.title).toBe(ARGS_REASON)
     await click('menu-send-all')
     expect(chooser()).toBeNull()
@@ -353,7 +353,7 @@ describe('the keyboard reaches it as the rest of the menu (#450)', () => {
     expect(focusedTestId()).toBe('menu-run-args')
     await key(document.activeElement, 'ArrowDown')
     expect(focusedTestId()).toBe('menu-send-all')
-    expect(document.getElementById(item()!.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Has arguments')
+    expect(document.getElementById(item()!.getAttribute('aria-describedby') ?? '')?.textContent).toBe('No arguments')
     await act(async () => { (document.activeElement as HTMLElement).click(); await settle() })
     expect(chooser()).toBeNull()
     expect(byTest('command-menu'), 'the menu stays').not.toBeNull()
@@ -383,7 +383,7 @@ describe('the item in other sessions, read off the menu itself (#450)', () => {
   it.each([
     ['in Ask Conductor', GLOBAL_PROMPT, ASK, 'Not from Ask Conductor', 'Ask Conductor cannot send to other sessions.'],
     ['in a terminal-only tab', GLOBAL_PROMPT, TERMINAL_ONLY, 'No agent', 'Only an agent session can send to other sessions.'],
-    ['for a prompt carrying a secret', { ...GLOBAL_PROMPT, hasSecretArg: true }, OPEN[0], 'Has arguments', ARGS_REASON],
+    ['for a prompt carrying a secret', { ...GLOBAL_PROMPT, hasSecretArg: true }, OPEN[0], 'No arguments', ARGS_REASON],
   ])('refused, saying why in a few words, %s; its sentence is its hover', (_name, cmd, session, short, reason) => {
     const onSendToAll = vi.fn()
     renderMenu(cmd, session, onSendToAll)
@@ -454,7 +454,15 @@ describe('the one-off rule: broadcastBlocker without its Global line (#450)', ()
     const caps = sessionCapabilities(OPEN[0] as never)
     expect(sendToAllOffer(BROADCAST as never, caps)).toBeNull()
     expect(sendToAllOffer({ ...BROADCAST, scope: 'config', configId: 'cfg' } as never, caps)).toEqual({ blockedBy: null, why: null })
-    expect(sendToAllOffer({ ...BROADCAST, defaultArgs: ['--strict'] } as never, caps)).toEqual({ blockedBy: ARGS_REASON, why: 'Has arguments' })
+    expect(sendToAllOffer({ ...BROADCAST, defaultArgs: ['--strict'] } as never, caps)).toEqual({ blockedBy: ARGS_REASON, why: 'No arguments' })
+  })
+
+  it('the menu refuses in the button dialog\'s words: each reason is said once (BROADCAST_WHY, which the dialog reads too)', () => {
+    const caps = sessionCapabilities(OPEN[0] as never)
+    // One button for each reason the one-off rule names (the Global line is the option's alone).
+    expect(sendToAllOffer({ ...GLOBAL_PROMPT, kind: 'prompt', defaultArgs: ['--strict'] } as never, caps)?.why).toBe(BROADCAST_WHY[BROADCAST_BLOCKED.hasArguments])
+    expect(sendToAllOffer({ ...GLOBAL_PROMPT, hasSecretArg: true } as never, caps)?.why).toBe(BROADCAST_WHY[BROADCAST_BLOCKED.hasArguments])
+    expect(BROADCAST_WHY[BROADCAST_BLOCKED.hasArguments]).toBe('No arguments')
   })
 
   it('a hand-edited prompt record aimed at the partner shell gets no item', () => {
