@@ -31,8 +31,16 @@
  * made, and said so, when no browser is listed in time); each resume list
  * the tabs that can start opened (both, but on a Mac only the primary
  * account's: the app refuses the other, and its log line is read), and the
- * CLI stand-in under it, is gone within 10 s of the kill, before the next
- * start; and the teardown's sweep finds no resume list.
+ * CLI stand-in under it, with the route off, is gone within 10 s of the
+ * kill, before the next start; with the route on or nothing saved, the
+ * session helper holds each tab's session, and off Windows a holder keeps
+ * its session, a resume list included, for the helper's own away clock
+ * (store::DEFAULT_AWAY_SECS, 120 s; ADR-048 lengthens it on Windows alone)
+ * once the app is gone, so each one still running 10 s after the kill runs
+ * under a holder of this run's store (its parent chain reaches
+ * `aicc-helper hold --store <data>/helper/store`), and each one's holder is
+ * recorded: a resume list the app itself leaks still fails; and in every
+ * route the teardown's sweep finds no resume list.
  *
  * 2.1.3-beta.38 (RECP3 PR 3, the local default): with nothing saved (the
  * setting absent, as a new install has it), each tab's session is in a
@@ -378,6 +386,44 @@ function resumeLists(dataDir: string, all: Proc[] = liveProcesses()): Proc[] {
   for (let i = 0; i < out.length; i++) for (const c of all) if (c.ppid === out[i].pid && !out.some((o) => o.pid === c.pid)) out.push(c)
   return out
 }
+// RECP3 PR 3 (the local default), off Windows: with the route on or nothing
+// saved, each tab's session (its resume list and the CLI under it) runs in a
+// holder, and a holder keeps its session for the helper's own away clock
+// (helper/src/store.rs DEFAULT_AWAY_SECS, 120 s; manager.ts gives a tab's
+// holder AGENT_AWAY_SECS on Windows alone) once the app is gone: run
+// 49250343793 found both Linux lists, and the Mac's one, with their CLIs,
+// still running 10 s after the kill in those two routes.
+/** The holders' store of this run's data folder: manager.ts STORE in the helper's root, which an e2e start keeps in its data folder (install.ts helperRootDir: `<CCC_E2E_DATA_DIR>/helper`). */
+const storeOf = (dataDir: string) => path.join(dataDir, 'helper', 'store')
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/**
+ * Whether a command line is a holder of this run's store: the session helper
+ * started as `aicc-helper hold --store <this run's store> ...` (manager.ts
+ * starts `hold --store <store> ... --detach`, which starts the holder again
+ * with `hold --store <store>` first: helper/src/main.rs detached).
+ */
+const holdsThisStore = (dataDir: string, args: string): boolean =>
+  new RegExp(`(?:^|/)aicc-helper hold --store ${escapeRe(storeOf(dataDir))}(?: |$)`).test(args)
+/**
+ * The holder of this run's store that `pid` runs under: the first process up
+ * its parent chain, among `all` (live processes), that is one (holdsThisStore).
+ * Answers its pid, or null, and the chain read (each ancestor up to it, or up
+ * to the first one not listed, or init).
+ */
+function holderAbove(dataDir: string, pid: number, all: Proc[]): { holder: number | null; chain: Proc[] } {
+  const byPid = new Map(all.map((p) => [p.pid, p]))
+  const seen = new Set<number>([pid])
+  const chain: Proc[] = []
+  for (let up = byPid.get(pid)?.ppid; up !== undefined && up > 1 && !seen.has(up);) {
+    seen.add(up)
+    const p = byPid.get(up)
+    if (!p) break
+    chain.push(p)
+    if (holdsThisStore(dataDir, p.args)) return { holder: p.pid, chain }
+    up = p.ppid
+  }
+  return { holder: null, chain }
+}
 /**
  * The tabs whose start the app allows. On a Mac only the primary account's
  * tab starts: the app refuses any other Claude account there
@@ -673,17 +719,38 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
           expect.soft(refused, `the app's log says tab ${TAB_B}'s start was refused: ${MAC_REFUSAL}`).toBe(true)
         }
         kill(pidOf(ctx.app))
-        // After SIGKILL, and before the next start, each is gone within 10 s.
+        // After SIGKILL, and before the next start: what is still running 10 s later.
         const ends = Date.now() + 10_000
         let left = listed
+        let all: Proc[] = []
         for (;;) {
-          const live = new Set(processes().filter((p) => !p.stat.startsWith('Z')).map((p) => p.pid))
+          all = liveProcesses()
+          const live = new Set(all.map((p) => p.pid))
           left = listed.filter((p) => live.has(p.pid))
           if (left.length === 0 || Date.now() > ends) break
           await sleep(250)
         }
-        record(`resume-lists-${tag}`, { listed: shownProcesses(ctx.dataDir, listed), leftAfterKill: shownProcesses(ctx.dataDir, left) })
-        expect.soft(shownProcesses(ctx.dataDir, left), 'every resume list, and the CLI under it, ended within 10 s of the kill').toEqual([])
+        // Each one still running, with the holder of this run's store it runs
+        // under (null: none), read from the same look as `left`.
+        const heldBy = left.map((p) => ({ p, ...holderAbove(ctx.dataDir, p.pid, all) }))
+        record(`resume-lists-${tag}`, {
+          listed: shownProcesses(ctx.dataDir, listed),
+          leftAfterKill: shownProcesses(ctx.dataDir, left),
+          holderOfEachLeft: heldBy.map((h) => ({
+            pid: h.p.pid,
+            holder: h.holder,
+            inStore: h.holder !== null && storeRecords(ctx.dataDir).some((r) => r.pid === h.holder),
+            ...(h.holder === null ? { chain: h.chain.map((c) => ({ pid: c.pid, ppid: c.ppid, stat: c.stat, args: c.args.split(ctx.dataDir).join('<data>').slice(0, 200) })) } : {}),
+          })),
+        })
+        if (route === 'off') {
+          // No session helper: each ends with the app (#791).
+          expect.soft(shownProcesses(ctx.dataDir, left), 'every resume list, and the CLI under it, ended within 10 s of the kill').toEqual([])
+        } else {
+          // Off Windows a holder keeps its session 120 s once the app is gone,
+          // by design; one the app ran itself, and left running, still fails.
+          expect.soft(shownProcesses(ctx.dataDir, heldBy.filter((h) => h.holder === null).map((h) => h.p)), 'every resume list, and the CLI under it, still running 10 s after the kill runs under a holder of this run\'s store').toEqual([])
+        }
         current.next = await launchAt(ctx.dataDir, 'next', env)
         const prompt = resumePrompt(current.next.page)
         await expect(prompt).toBeVisible({ timeout: 30_000 })

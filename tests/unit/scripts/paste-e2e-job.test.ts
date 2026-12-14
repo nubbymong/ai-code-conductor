@@ -362,6 +362,63 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(spec).toContain('ms after the wait began')
   })
 
+  // 2.1.3-beta.38 (RECP3 PR 3, the local default), run 49250343793: with the
+  // route on or nothing saved, each tab's session is in a holder, and off
+  // Windows a holder keeps its session, a resume list and its CLI included,
+  // for the helper's own away clock (store::DEFAULT_AWAY_SECS, 120 s) once the
+  // app is gone, by design: both Linux lists and the Mac's one still ran 10 s
+  // after the kill, each in its holder, and the route off passed. The 10 s
+  // check holds for the route off alone; with it on or nothing saved, each one
+  // still running must run under a holder of this run's store (its parent
+  // chain), so a list the app itself leaks still fails; each one's holder is
+  // recorded; and the sweep's check stays in all three routes.
+  it('holds the resume lists to the 10 s kill check with the route off alone, and otherwise to a holder of this run\'s store', () => {
+    const spec = read(CRASH_SPEC)
+    const unix = spec.slice(spec.indexOf("test.describe('A crash offers each tab resumed (macOS, Linux)'"))
+    const TEN_S = "'every resume list, and the CLI under it, ended within 10 s of the kill'"
+    // The 10 s check is made once, in the route-off branch.
+    expect(spec.split(TEN_S)).toHaveLength(2)
+    const off = unix.indexOf("if (route === 'off') {")
+    const other = unix.indexOf('} else {', off)
+    expect(off, 'the kill check branches on the route').toBeGreaterThan(-1)
+    expect(other).toBeGreaterThan(off)
+    const offBranch = unix.slice(off, other)
+    expect(offBranch).toContain(`expect.soft(shownProcesses(ctx.dataDir, left), ${TEN_S}).toEqual([])`)
+    // The other routes: each one still running runs under a holder of this run's store.
+    const otherBranch = unix.slice(other, unix.indexOf('\n        }\n', other))
+    expect(otherBranch).toContain('expect.soft(shownProcesses(ctx.dataDir, heldBy.filter((h) => h.holder === null).map((h) => h.p)),')
+    expect(otherBranch).toContain("runs under a holder of this run\\'s store').toEqual([])")
+    // Each one's holder is read from the same look as the leftovers, and recorded.
+    expect(unix).toContain('all = liveProcesses()\n          const live = new Set(all.map((p) => p.pid))\n          left = listed.filter((p) => live.has(p.pid))')
+    expect(unix).toContain('const heldBy = left.map((p) => ({ p, ...holderAbove(ctx.dataDir, p.pid, all) }))')
+    expect(unix.indexOf('const heldBy = ')).toBeLessThan(unix.indexOf("if (route === 'off') {"))
+    expect(unix).toMatch(/record\(`resume-lists-\$\{tag\}`, \{\n\s+listed: [^\n]+\n\s+leftAfterKill: [^\n]+\n\s+holderOfEachLeft: heldBy\.map\(\(h\) => \(\{\n\s+pid: h\.p\.pid,\n\s+holder: h\.holder,/)
+    // The holder: up the parent chain, to `aicc-helper hold --store <this run's store>`.
+    const above = spec.slice(spec.indexOf('function holderAbove('), spec.indexOf('\n}\n', spec.indexOf('function holderAbove(')))
+    expect(above).toContain('if (holdsThisStore(dataDir, p.args)) return { holder: p.pid, chain }')
+    expect(above).toContain('up = p.ppid')
+    expect(spec).toContain("const storeOf = (dataDir: string) => path.join(dataDir, 'helper', 'store')")
+    expect(spec).toContain('new RegExp(`(?:^|/)aicc-helper hold --store ${escapeRe(storeOf(dataDir))}(?: |$)`).test(args)')
+    // ... which is where the app keeps its store and how it starts a holder.
+    expect(read('src/main/session-helper/install.ts')).toContain("if (root) return join(root, 'helper')")
+    const manager = read('src/main/session-helper/manager.ts')
+    expect(manager).toContain("const STORE = 'store'")
+    expect(manager).toContain("this.deps.exec(exe, ['hold', '--store', this.store, '--session', sid,")
+    expect(read('helper/src/main.rs')).toMatch(/let mut again: Vec<String> = vec!\[\n\s+"hold"\.to_string\(\),\n\s+"--store"\.to_string\(\),\n\s+store_dir\.to_string_lossy\(\)\.into_owned\(\),/)
+    // The premise: off Windows a tab's holder keeps the helper's own clock.
+    expect(manager).toContain("const away = ctx.run !== true && this.os === 'windows' ? AGENT_AWAY_SECS : undefined")
+    expect(read('helper/src/store.rs')).toContain('pub const DEFAULT_AWAY_SECS: u64 = 120;')
+    // The sweep's check, in the finally block, for every route.
+    const fin = unix.slice(unix.lastIndexOf('} finally {'))
+    expect(fin).toContain("if (dataDir) expect.soft(shownProcesses(dataDir, swept.filter((p) => p.args.includes(resumePicker(dataDir)))), 'the sweep found no resume list left running').toEqual([])")
+    expect(fin).not.toContain('route ===')
+    // And the header says so.
+    const header = spec.slice(0, spec.indexOf('*/')).replace(/\n \* ?/g, ' ')
+    expect(header).toContain('with the route off, is gone within 10 s of the kill')
+    expect(header).toContain('store::DEFAULT_AWAY_SECS, 120 s')
+    expect(header).toContain("runs under a holder of this run's store")
+  })
+
   // 2.1.3-beta.38 (RECP3 PR 3): agent sessions go through the session helper
   // by default, so the check's route-on and nothing-saved tests need the
   // helper the job builds, where the unpackaged app reads it.
