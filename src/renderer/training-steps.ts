@@ -407,6 +407,7 @@ export const trainingSteps: TrainingStep[] = [
     howToTrigger: [
       { label: 'Open', value: 'Click the spanner (Agent tools) in the sidebar nav' },
       { label: 'Open', value: 'Sidebar → Agent tools' },
+      { label: 'Browser', value: 'Title bar → Services → MCP server menu → Start browser or Stop browser' },
     ],
     proTip:
       'Ask your agent "open the dev server in the browser and click around to verify the layout" -- it\'ll drive vision tools to do exactly that and report back.',
