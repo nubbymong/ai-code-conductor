@@ -876,7 +876,7 @@ const PINS: Pin[] = [
     })),
   },
   {
-    n: 5, menu: 'Running group header', hand: true,
+    n: 5, menu: 'Running group header',
     states: [{
       state: 'a group with sessions',
       open: async () => {
@@ -885,7 +885,7 @@ const PINS: Pin[] = [
         return menuAround(itemByText(/^close/i))
       },
       read: menuLines,
-      lines: ['Rename', 'Close', '---', 'Compact view'],
+      lines: ['Rename\u2026', 'Close all \u00b7 red'],
     }],
   },
   {

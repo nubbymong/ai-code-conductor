@@ -336,9 +336,9 @@ describe('the headers\' menus, and Ungrouped plain (review finding 6)', () => {
   const menuItems = () => [...document.querySelectorAll('[data-testid="head-menu"] [role^="menuitem"]')].map((b) => b.textContent)
   const groupHead = () => m.container.querySelector('[data-testid="group-header-name"]')!.closest('.grp-head') as HTMLElement
 
-  it('a Running group: Rename, Close, Compact view; Rename opens its name for typing', () => {
+  it('a Running group: Rename…, Close all; Rename… opens its name for typing', () => {
     rightClick(groupHead())
-    expect(menuItems()).toEqual(['Rename', 'Close', 'Compact view'])
+    expect(menuItems()).toEqual(['Rename\u2026', 'Close all'])
     expect(document.querySelector('[data-testid="sidebar-menu"]')).toBeNull()
     act(() => { (document.querySelector('[data-testid="head-menu-rename"]') as HTMLElement).click() })
     const field = m.container.querySelector('.grp-head input.grp-edit') as HTMLInputElement
@@ -352,7 +352,7 @@ describe('the headers\' menus, and Ungrouped plain (review finding 6)', () => {
     expect(useConfigStore.getState().groups[0].name).toBe('Platform')
   })
 
-  it('a Running group\'s Close closes the sessions of that group only', () => {
+  it('a Running group\'s Close all closes the sessions of that group only', () => {
     rightClick(groupHead())
     act(() => { (document.querySelector('[data-testid="head-menu-close"]') as HTMLElement).click() })
     expect(useSessionStore.getState().sessions.map((s) => s.id)).toEqual(['s2'])

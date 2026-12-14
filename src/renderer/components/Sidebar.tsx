@@ -70,10 +70,9 @@ import { closeSessionBatch } from '../utils/closeSessionBatch'
 import { saveConfigPassword } from '../utils/passwordSaved'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
-import HeadMenu from './sidebar/HeadMenu'
 import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
-import { sidebarMenu } from './sidebar/sidebarMenus'
+import { runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -404,10 +403,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     : null
   // A Running group's header menu (mockup v8, headMenu): Rename, Close, and
   // Compact view. "Ungrouped" has none, and the sidebar's own menu answers.
-  const [runningGroupMenu, setRunningGroupMenu] = useState<{ x: number; y: number; groupId: string; name: string; sessionIds: string[] } | null>(null)
+  const [runningGroupMenu, setRunningGroupMenu] = useState<{ at: MenuAt; groupId: string; name: string; sessionIds: string[] } | null>(null)
   const openRunningGroupMenu = (e: React.MouseEvent, group: ConfigGroup, groupSessions: Session[]) => {
     e.preventDefault()
-    setRunningGroupMenu({ x: e.clientX, y: e.clientY, groupId: group.id, name: group.name, sessionIds: groupSessions.map((x) => x.id) })
+    setRunningGroupMenu({ at: { x: e.clientX, y: e.clientY, from: e.currentTarget }, groupId: group.id, name: group.name, sessionIds: groupSessions.map((x) => x.id) })
   }
   const runningListRef = useRef<HTMLDivElement | null>(null)
   // The entry the search went to: lit for a moment, as v8's [data-found].
@@ -2194,15 +2193,15 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       {/* Session context menu */}
       {sideMenuEl}
       {runningGroupMenu && (
-        <HeadMenu
-          x={runningGroupMenu.x}
-          y={runningGroupMenu.y}
+        <ItemMenu
           label="Group"
-          items={[
-            { label: 'Rename', testId: 'head-menu-rename', onPress: () => handleStartRename(runningGroupMenu.groupId, runningGroupMenu.name) },
-            { label: 'Close', testId: 'head-menu-close', onPress: () => closeSessionBatch(runningGroupMenu.sessionIds) },
-          ]}
+          items={runningHeadMenu({
+            onRename: () => handleStartRename(runningGroupMenu.groupId, runningGroupMenu.name),
+            onCloseAll: () => closeSessionBatch(runningGroupMenu.sessionIds),
+          })}
+          at={runningGroupMenu.at}
           onClose={() => setRunningGroupMenu(null)}
+          testId="head-menu"
         />
       )}
       {sessionContextMenu && (() => {

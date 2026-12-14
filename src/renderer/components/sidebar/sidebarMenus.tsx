@@ -3,7 +3,7 @@
 // one menu part (ui/ItemMenu.tsx) with them while the menu is open, and the
 // menu pins (tests/unit/renderer/menu-pins.test.tsx) read them by their
 // number in the lane's inventory.
-import { MENU_WORDS } from '../ui/menuWords'
+import { asks, MENU_WORDS } from '../ui/menuWords'
 import type { MenuEntry, MenuItem } from '../ui/ItemMenu'
 
 /** Compact view, the sidebar's one setting of its own, ticked while it is
@@ -23,4 +23,12 @@ export const quickStartMenu = (v: { startable: number; picking: boolean; onStart
     id: 'start-all', label: 'Start all', run: v.onStartAll, testId: 'quick-start-menu-start-all',
     why: !v.onStartAll || v.startable === 0 ? 'Nothing to start' : v.picking ? 'Rows ticked' : null,
   },
+]
+
+/** 5 A Running group's heading: Rename… (its name opens for typing) and
+ *  Close all (the group's sessions). "Ungrouped" has none: the sidebar's own
+ *  answers there. */
+export const runningHeadMenu = (v: { onRename: () => void; onCloseAll: () => void }): MenuEntry[] => [
+  { id: 'rename', label: asks(MENU_WORDS.rename), run: v.onRename, testId: 'head-menu-rename' },
+  { id: 'close', label: 'Close all', red: true, run: v.onCloseAll, testId: 'head-menu-close' },
 ]
