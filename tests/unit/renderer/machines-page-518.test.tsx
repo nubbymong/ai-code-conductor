@@ -375,7 +375,7 @@ describe('section 3.4, main\'s texts and the words drawn in their place', () => 
   })
 })
 
-describe('the rows of This computer\'s Running list (planning #518)', () => {
+describe('the rows of This computer\'s Running list', () => {
   it('Go to tab brings forward the tab main names and the app holds', async () => {
     const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
     useSessionStore.setState({ sessions: [{ id: 'tab-9', label: 'watcher', sessionType: 'local', workingDirectory: '', status: 'idle', createdAt: 1 } as never], activeSessionId: null })

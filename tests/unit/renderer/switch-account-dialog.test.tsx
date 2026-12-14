@@ -677,7 +677,7 @@ describe('the menu has no machine name on a row', () => {
   })
 })
 
-describe('no sentence (planning #565)', () => {
+describe('no sentence', () => {
   const data = () => [...SEED.profiles.list.map((p) => p.name), 'Build', 'This computer', 'Rocky']
 
   it('the menu, the dialog and the question say no sentence, on this computer and on another machine', async () => {

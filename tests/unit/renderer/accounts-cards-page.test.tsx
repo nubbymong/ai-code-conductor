@@ -713,7 +713,7 @@ describe('change 8: Add account and the view editor, without sentences', () => {
   })
 })
 
-describe('no sentence on the page or in the bar (planning #565)', () => {
+describe('no sentence on the page or in the bar', () => {
   it('the check finds a sentence: more than four words, or a full stop; a reason line and the data are not words', () => {
     const div = document.createElement('div')
     div.innerHTML = '<p data-testid="a">The app cannot detect the day</p><p data-testid="b">Inactive: not read.</p><p data-testid="c" data-reason="">EBUSY: resource busy or locked, try again later.</p><p data-testid="d">Live · 22 min ago</p><p data-testid="e">Sign in on Build box</p><p data-testid="f">Open...</p>'

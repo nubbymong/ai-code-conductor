@@ -244,7 +244,7 @@ afterEach(() => {
   container.remove()
 })
 
-describe('S34: a start that left the saved extra CLI arguments out says so in the tab\'s toast (aicc_planning #544 part 2; lane L19 recheck MINOR 2)', () => {
+describe('S34: a start that left the saved extra CLI arguments out says so in the tab\'s toast (lane L19 recheck MINOR 2)', () => {
   it('a Claude Code tab on this computer: main\'s note, the lead and the rule\'s own reason, in the tab\'s toast and not in the terminal\'s buffer', async () => {
     const note = leftOutNote('--verbose --model=x')
     expect(note).toMatch(/^The saved extra CLI arguments were left out at start: /)

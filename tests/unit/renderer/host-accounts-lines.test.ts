@@ -416,7 +416,7 @@ describe('each provider\'s own words for its sign-in on a machine', () => {
   })
 })
 
-describe('a sign-in tab for a machine with no saved config (2.1.3-beta.32, plan D41, planning #551)', () => {
+describe('a sign-in tab for a machine with no saved config (2.1.3-beta.32, plan D41)', () => {
   it('takes user@host:port apart, and refuses what is not one', () => {
     expect(targetParts('dev@build-box.lan:2222')).toEqual({ user: 'dev', host: 'build-box.lan', port: 2222 })
     expect(targetParts('dev@[fe80::1]:22')).toEqual({ user: 'dev', host: '[fe80::1]', port: 22 })

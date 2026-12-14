@@ -138,7 +138,7 @@ const MAX_ALIGNED: RecordedRows = {
  *  narrowing the aligner now places. */
 const alignedAfter = (rec: RecordedCcResize): RecordedRows => (rec.name === 'g-ccmain-max' ? MAX_ALIGNED : rec.after)
 
-describe('M1\'s recorded Claude Code tab on the published beta.14 (aicc_planning#404, #414)', () => {
+describe('M1\'s recorded Claude Code tab on the published beta.14', () => {
   for (const rec of RECORDED_CC_RESIZES) {
     const sizes = [rec.before.size, ...rec.events.flatMap((e) => ('resize' in e ? [e.resize] : []))].join(' to ')
     const through = rec.name === 'g-ccmain-max' ? 'through the aligner the banner once' : 'through the aligner the same'
@@ -193,7 +193,7 @@ describe('M1\'s recorded Claude Code tab on the published beta.14 (aicc_planning
   }, 20_000)
 })
 
-describe('the published beta.14\'s Claude Code tab grown from 103x27 to 140x28 (A1\'s VM line, aicc_planning#404)', () => {
+describe('the published beta.14\'s Claude Code tab grown from 103x27 to 140x28 (A1\'s VM line)', () => {
   const grow = controlPaint(paintOf('g-ccmain-grow'))
   const max = controlPaint(paintOf('g-ccmain-max'))
   const growEvents = [{ resize: '140x28' }, { write: grow, chars: grow.length }]
@@ -239,7 +239,7 @@ describe('the published beta.14\'s Claude Code tab grown from 103x27 to 140x28 (
     expect([b.cursorX, b.cursorY]).toEqual(today.cursor)
   }, 20_000)
 
-  it('maximised again (140x28 to 103x27): the shell\'s lines are still above the banner, each once, and the banner shows once (B3\'s VM line on beta.16 read its top rows twice, aicc_planning#414)', async () => {
+  it('maximised again (140x28 to 103x27): the shell\'s lines are still above the banner, each once, and the banner shows once (B3\'s VM line on beta.16 read its top rows twice)', async () => {
     const shell = await shellLines()
     const term = await replay(PUBLISHED_CONTROL.before, [...growEvents, ...maxEvents], true)
     const all = lines(term)
@@ -339,7 +339,7 @@ async function paintedAlone(paint: string): Promise<string[]> {
 /** Every row of the terminal and where its top and cursor are. */
 const stateOf = (term: Terminal) => ({ ...held(term), rows: lines(term).map((l) => l.text) })
 
-describe('a narrowing\'s paint whose top lines xterm holds just above its screen (aicc_planning#414)', () => {
+describe('a narrowing\'s paint whose top lines xterm holds just above its screen', () => {
   for (const shell of [12, 1]) {
     it(`${shell === 12 ? 'more scrollback than rows below the cursor' : 'less scrollback than rows below the cursor'} (${shell} shell line(s)): the header lines are brought down, each line once, the screen the console's`, async () => {
       const term = await narrowedTerminal({ shell })
@@ -383,7 +383,7 @@ describe('a narrowing\'s paint whose top lines xterm holds just above its screen
     expect(screenOf(term)[7]).toBe('after')
   })
 
-  it('the console\'s own re-wrap first (each 30-column rule run on into the row below, no line break: 7 lines over the 10 rows), then the program\'s paint: placed by the rows its lines take, each line once, the screen the program\'s (aicc_planning#414, C5b)', async () => {
+  it('the console\'s own re-wrap first (each 30-column rule run on into the row below, no line break: 7 lines over the 10 rows), then the program\'s paint: placed by the rows its lines take, each line once, the screen the program\'s (C5b)', async () => {
     const term = await narrowedTerminal()
     const rewrap = consoleRewrap()
     expect(rewrap.split('\r\n')).toHaveLength(7)
@@ -427,7 +427,7 @@ function consoleRewrap(): string {
   return '\x1b[?25l\x1b[H' + body.map((l) => `${l}\x1b[K`).join('\r\n') + '\x1b[5;18H\x1b[?25h'
 }
 
-describe('a narrowing whose console paints its own re-wrap first, lines longer than a row (C5\'s VM line on the published beta.16, aicc_planning#414)', () => {
+describe('a narrowing whose console paints its own re-wrap first, lines longer than a row (C5\'s VM line on the published beta.16)', () => {
   const { grown, grownPaint } = RECORDED_TWO_PAINTS
   const first: RecordedCcResize = RECORDED_TWO_PAINTS.first
   const BANNER = ' ▐▛███▛█   Claude Code v2.1.330'
@@ -523,7 +523,7 @@ describe('a paint that is not a narrowing\'s of this screen is written as it cam
   })
 })
 
-describe('the cells a line of the console\'s paint takes, as xterm writes it (aicc_planning#414, C5b)', () => {
+describe('the cells a line of the console\'s paint takes, as xterm writes it (C5b)', () => {
   /** The cells xterm gives each code point in `codes`: written after an `a`
    *  on a row of its own, it is where the `|` after it lands (the row's last
    *  one), less one. */

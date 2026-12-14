@@ -621,7 +621,7 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
     expect(container.textContent).not.toContain('Restart session to apply')
   })
 
-  it('both hints go with a session that started again on its own, its view alone mounted again (the recheck of aicc_planning#473: the same createdAt, a new sessionGeneration)', () => {
+  it('both hints go with a session that started again on its own, its view alone mounted again (the recheck: the same createdAt, a new sessionGeneration)', () => {
     const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
     const pick = (option: string, value: string) => {
       const sel = Array.from(container.querySelectorAll('select')).find((s) => Array.from(s.options).some((o) => o.value === option)) as HTMLSelectElement

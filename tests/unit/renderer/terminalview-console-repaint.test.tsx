@@ -251,7 +251,7 @@ afterEach(() => {
   container.remove()
 })
 
-describe('TerminalView puts output through the console repaint aligner on Windows only (aicc_planning#394)', () => {
+describe('TerminalView puts output through the console repaint aligner on Windows only', () => {
   it('Windows, a plain terminal: the aligner gets the terminal, each size sent to the PTY, and the output, which is not written past it', async () => {
     ;(window as any).electronPlatform = 'win32'
     await mountShell()

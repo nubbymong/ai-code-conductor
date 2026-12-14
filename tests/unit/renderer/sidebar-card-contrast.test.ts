@@ -150,7 +150,7 @@ const BOTH: Theme[] = ['dark', 'light']
 const TEXT = 4.5
 const MARK = 3
 
-describe('the session card clears its contrast minimums, on and off, in both themes (planning #567)', () => {
+describe('the session card clears its contrast minimums, on and off, in both themes', () => {
   const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
   const offSurface = (t: Theme): Rgb => solid(t, decl(t, '--off-surface'), panel(t))
   const raised = (t: Theme): Rgb => hex(decl(t, '--surface-raised'))
@@ -260,7 +260,7 @@ describe('the session card clears its contrast minimums, on and off, in both the
   })
 })
 
-describe('the tab headers clear theirs too (planning #567, mockup v7\'s tab layer)', () => {
+describe('the tab headers clear theirs too (mockup v7\'s tab layer)', () => {
   const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
   const surface = (t: Theme, token: string): Rgb => solid(t, decl(t, token), panel(t))
   const tab = (sel: string, prop: string): number => Number(ruleValue(sel, prop))
@@ -361,7 +361,7 @@ describe('the tab headers clear theirs too (planning #567, mockup v7\'s tab laye
   })
 })
 
-describe('the title-bar caps clear theirs (planning #567, mockup v7\'s title bar)', () => {
+describe('the title-bar caps clear theirs (mockup v7\'s title bar)', () => {
   // A cap has a base of its own, the panel, so whatever is under it is not
   // under its parts (the title bar is the panel itself since 2.1.3-beta.33).
   const base = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
@@ -421,7 +421,7 @@ describe('the title-bar caps clear theirs (planning #567, mockup v7\'s title bar
   })
 })
 
-describe('the sidebar\'s top controls clear theirs (planning #567, mockup v7\'s top)', () => {
+describe('the sidebar\'s top controls clear theirs (mockup v7\'s top)', () => {
   const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
   const on = (t: Theme, token: string): Rgb => solid(t, decl(t, token), panel(t))
 
@@ -517,7 +517,7 @@ describe('a saved entry\'s row clears theirs (mockup v8, .q2-row)', () => {
   })
 })
 
-describe('the shared harness pill clears 3:1 on every surface a page draws it on (planning #567)', () => {
+describe('the shared harness pill clears 3:1 on every surface a page draws it on', () => {
   const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
   it('each logo, in its full colour, on the flat dark pill over a card, a raised surface and the panel', () => {
     const rows: string[] = []
@@ -534,7 +534,7 @@ describe('the shared harness pill clears 3:1 on every surface a page draws it on
   })
 })
 
-describe('a closed heading\'s flags clear 4.5:1 (planning #567, review finding 6)', () => {
+describe('a closed heading\'s flags clear 4.5:1 (review finding 6)', () => {
   const panel = (t: Theme): Rgb => hex(decl(t, '--surface-panel'))
   it('the amber count that needs you, and an alert\'s count in red or lime, on their own fills over the panel', () => {
     const rows: string[] = []

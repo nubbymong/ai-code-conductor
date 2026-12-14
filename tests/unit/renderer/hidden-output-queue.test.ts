@@ -33,7 +33,7 @@ function harness(visible = false) {
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] }) })
 afterEach(() => { vi.useRealTimers() })
 
-describe('hiddenOutputQueue (aicc_planning#303)', () => {
+describe('hiddenOutputQueue', () => {
   it('flushes a hidden terminal once a second (terminalview-hidden-output.test.tsx uses the same figure)', () => {
     expect(HIDDEN_OUTPUT_FLUSH_MS).toBe(1000)
   })
@@ -139,7 +139,7 @@ describe('hiddenOutputQueue (aicc_planning#303)', () => {
   })
 })
 
-describe('a read of a hidden terminal screen (aicc_planning#303)', () => {
+describe('a read of a hidden terminal screen', () => {
   it('writes what is queued and says so: the screen read now does not show it yet', () => {
     const h = harness(false)
     h.q.push('a'); h.q.push('b')

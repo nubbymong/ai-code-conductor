@@ -85,7 +85,7 @@ describe('shouldPredetermineRestoredAccount (#446)', () => {
     expect(shouldPredetermineRestoredAccount('ask', {})).toBe(false)
     expect(shouldPredetermineRestoredAccount('ask', { afterUpdate: false })).toBe(false)
   })
-  it("aicc_planning#515: the restore after an update with Save sessions predetermines whatever the setting, 'ask' included", () => {
+  it("the restore after an update with Save sessions predetermines whatever the setting, 'ask' included", () => {
     for (const v of ['ask', 'auto-last', undefined, null, 'anything']) {
       expect(shouldPredetermineRestoredAccount(v, { afterUpdate: true }), String(v)).toBe(true)
     }

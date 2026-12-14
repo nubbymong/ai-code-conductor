@@ -235,7 +235,7 @@ describe('Settings > Check for Updates (#142)', () => {
  * send the user to Install now and Installer not found, so a change of
  * channel starts the field over.
  */
-describe('Settings > Check for Updates after a change of update channel (aicc_planning#461)', () => {
+describe('Settings > Check for Updates after a change of update channel', () => {
   let cleanup: (() => void) | null = null
   beforeEach(() => {
     cleanup = null
@@ -308,7 +308,7 @@ describe('Settings > Check for Updates after a change of update channel (aicc_pl
  * Install now can be pressed again. Since #461 a re-check that cannot reach
  * GitHub ends at Installer not found, so this is the path to trying again.
  */
-describe('Settings > Check for Updates after an update that does not go ahead (aicc_planning#461)', () => {
+describe('Settings > Check for Updates after an update that does not go ahead', () => {
   let cleanup: (() => void) | null = null
   beforeEach(() => {
     cleanup = null

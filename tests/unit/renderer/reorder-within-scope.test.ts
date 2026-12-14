@@ -235,7 +235,7 @@ describe('reorderWithinScope: property', () => {
   })
 })
 
-describe('nextDropMark (the drop line, planning #542)', () => {
+describe('nextDropMark (the drop line)', () => {
   it('puts the line on the row and side a drop would land on', () => {
     expect(nextDropMark(null, 'a', 'before')).toEqual({ id: 'a', place: 'before' })
     expect(nextDropMark({ id: 'a', place: 'before' }, 'a', 'after')).toEqual({ id: 'a', place: 'after' })

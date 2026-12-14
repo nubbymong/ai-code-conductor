@@ -241,7 +241,7 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
   // on the test VM), the gap to its count and a two-digit count, in the
   // track's content box (its border and padding sit outside the container, as
   // the Accounts page v1 draws the track).
-  it('the icon gives way below the width the switch needs, by the stylesheet\'s own rule (#315, planning #567)', () => {
+  it('the icon gives way below the width the switch needs, by the stylesheet\'s own rule (#315)', () => {
     const fs = require('node:fs') as typeof import('node:fs')
     const path = require('node:path') as typeof import('node:path')
     const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
@@ -382,7 +382,7 @@ describe('Sidebar width (#461)', () => {
 // 'QUICK START' HEADER labels"); and every group and section header's name at
 // 10px on 16px (Accounts+Machines v3 a3: "reduce the group header fgont size
 // to be the sane as quick start").
-describe('the sidebar top, as mockup v7 draws it (planning #567)', () => {
+describe('the sidebar top, as mockup v7 draws it', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
   afterEach(() => { act(() => root.unmount()); container.remove() })
@@ -464,7 +464,7 @@ describe('the sidebar top, as mockup v7 draws it (planning #567)', () => {
   })
 })
 
-describe('group and section header names: 10px on 16px, as Quick Start\'s (planning #567)', () => {
+describe('group and section header names: 10px on 16px, as Quick Start\'s', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container) })
   afterEach(() => { act(() => root.unmount()); container.remove() })

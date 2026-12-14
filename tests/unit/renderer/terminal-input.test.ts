@@ -327,7 +327,7 @@ describe('isInputBorderRow (a border of the box drawn around an input)', () => {
   })
 })
 
-describe('isClickOnInputArea (aicc_planning#497: where a blind right-click paste may land)', () => {
+describe('isClickOnInputArea (where a blind right-click paste may land)', () => {
   // Claude Code's screen as it reads in the buffer: a rule above and below its
   // prompt (no side borders), a draft wrapped onto a second row, its footer two
   // columns in under the box, and an earlier full-width rule further up.

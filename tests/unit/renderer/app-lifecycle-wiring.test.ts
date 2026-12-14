@@ -138,7 +138,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(noDiscard(noTabApi.update.installAndRestart)).toBe(true)
   })
 
-  it('aicc_planning#515: Save sessions on the UPDATE dialog, and only there, writes the set marked as saved for an update by this version, with the autosave cancelled first', async () => {
+  it('Save sessions on the UPDATE dialog, and only there, writes the set marked as saved for an update by this version, with the autosave cancelled first', async () => {
     const go = async (closeDialog: 'update' | 'close', pendingRestore: unknown = null) => {
       const order: string[] = []
       const api = {
@@ -168,7 +168,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(quit.written).toEqual({ sessions: [{ id: 'a' }] })
   })
 
-  it('aicc_planning#515 (fix round 4): with the resume prompt still unanswered, Save sessions on the update dialog writes the set with no mark, the autosave still cancelled, so the newer version asks about it as before', async () => {
+  it('fix round 4: with the resume prompt still unanswered, Save sessions on the update dialog writes the set with no mark, the autosave still cancelled, so the newer version asks about it as before', async () => {
     // The set written then keeps the tabs the prompt offers (buildSessionState,
     // P3.5): A, B and C were never answered, and the dialog counted only D.
     const handler = (pendingRestore: unknown) => {
@@ -477,7 +477,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     expect(order).toEqual(['live:null', 'resumeSaved:a,b,c:true'])
   })
 
-  it('aicc_planning#515: at the resume prompt\'s turn, a set saved for an update is restored with nothing asked (RestoreAfterUpdate, afterUpdate true); any other set shows the prompt', () => {
+  it('at the resume prompt\'s turn, a set saved for an update is restored with nothing asked (RestoreAfterUpdate, afterUpdate true); any other set shows the prompt', () => {
     // 2.1.3-beta.38: after a crash the live tabs are restored the same way
     // (resumeLive), and the prompt offers the rest.
     const at = APP.indexOf("{bootGate === 'resume' && pendingRestore && (")
@@ -555,7 +555,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
 // update dialog was cancelled or an install failed. App now tells Settings
 // whether an update is under way, and lets go of the Updating state when an
 // update fails, so a later plain close no longer reads Updating...
-describe('App tells Settings when an update is under way, and lets go of it when the update fails (aicc_planning#461)', () => {
+describe('App tells Settings when an update is under way, and lets go of it when the update fails', () => {
   const quiet = { log: () => {}, error: () => {} }
 
   it('updateBusy is true while the update dialog shows or an update runs, and reaches the Settings field', () => {

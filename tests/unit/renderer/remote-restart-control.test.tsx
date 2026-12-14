@@ -132,7 +132,7 @@ async function restartFromWarning(): Promise<void> {
   await settle()
 }
 
-describe('the one Restart of a tab on another machine (planning #498, 2.1.3-beta.34)', () => {
+describe('the one Restart of a tab on another machine (2.1.3-beta.34)', () => {
   it('a press opens the warning (title, idle, the machine) and restarts nothing', () => {
     renderWith(makeSession())
     expect(control().textContent).toBe('Restart')

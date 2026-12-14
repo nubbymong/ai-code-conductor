@@ -268,7 +268,7 @@ describe('a prompt button is typed by main (#333)', () => {
   it.each([
     [1, 'Sent without 1 character'],
     [3, 'Sent without 3 characters'],
-  ])('plan D24: sent without %s character(s) the session could not take: the note says how many, as a state (planning #553)', async (leftOut, words) => {
+  ])('plan D24: sent without %s character(s) the session could not take: the note says how many, as a state', async (leftOut, words) => {
     SUBMIT_ANSWER = { outcome: 'sent', leftOut }
     COMMANDS = [PROMPT]
     await press()

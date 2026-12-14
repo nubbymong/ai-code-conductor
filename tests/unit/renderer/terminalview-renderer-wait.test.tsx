@@ -239,7 +239,7 @@ afterEach(() => {
   container.remove()
 })
 
-describe('the first fit waits for the pane\'s renderer (aicc_planning#374, P1.1)', () => {
+describe('the first fit waits for the pane\'s renderer (P1.1)', () => {
   it('a fit frame that runs before the WebGL effect spawns nothing; the next frame, with WebGL loaded, spawns at WebGL\'s 103 columns', async () => {
     mount()
     await buildAndFitBeforeEffects()

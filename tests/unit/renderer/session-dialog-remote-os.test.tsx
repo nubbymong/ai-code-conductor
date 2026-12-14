@@ -53,7 +53,7 @@ function setValue(el: HTMLInputElement, value: string) {
   })
 }
 
-describe('SessionDialog: the folder rule reads the machine the form names (planning #543)', () => {
+describe('SessionDialog: the folder rule reads the machine the form names', () => {
   let container: HTMLDivElement; let root: Root
   beforeEach(() => {
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)

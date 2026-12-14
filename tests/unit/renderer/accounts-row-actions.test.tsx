@@ -691,7 +691,7 @@ describe("the bar's add for a Claude Code account, and the throwaway mark", () =
 // Review F3 (lane L7 fix round): what the actions say themselves is a state
 // and a few words from the words file, never a sentence; a reason the system
 // gave is drawn as data. Through the real actions, on the real page.
-describe('a failed save, add and delete: the real actions, drawn with no sentence (planning #565)', () => {
+describe('a failed save, add and delete: the real actions, drawn with no sentence', () => {
   const bar = () => document.body.querySelector<HTMLElement>('[data-testid="accounts-bar"]')!
   const q = (testId: string) => document.body.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
   const press = async (testId: string) => { await act(async () => { q(testId)!.dispatchEvent(new MouseEvent('click', { bubbles: true })) }); await act(async () => { await Promise.resolve(); await Promise.resolve() }) }
