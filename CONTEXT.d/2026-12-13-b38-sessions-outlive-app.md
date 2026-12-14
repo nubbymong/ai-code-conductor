@@ -667,8 +667,23 @@ effort selection and harness configs get one consistent look (Codex asks
 its reasoning level as a second question after the model, and the effort
 does not show on its tab), is not in this PR. It is open for the owner.
 
-**Changelog lines for the cut** (no entry on this branch; fold all three
-into the aggregate's beta.38 entry; name both agent kinds in the real line):
+**Open points (PR 3).**
+1. The image paste known issue now reaches everyone with the default on: an
+   owner step below, decided at the cut.
+2. Hang's false positive, a beta.38 follow-up. The tray calls the app's
+   window hung once an unbroken run of misses spans HUNG_AFTER (5 s), and a
+   miss is one ask not answered within ANSWER_WAIT (1 s), so two window
+   stalls of about 1 s each, 5 s apart, read as hung (Freeze detection,
+   above). The follow-up: the tray calls a window hung only when Windows
+   itself does (SendMessageTimeoutW under SMTO_ABORTIFHUNG returning at
+   once, not after its wait), or after misses spanning at least 10 s. It is
+   Rust in helper/src/tray.rs, so it is built and tested in CI's Helper
+   jobs; it was not changed at the merge into the aggregate (no Rust
+   toolchain on the merging PC).
+
+**Changelog lines for the cut** (folded into the aggregate's 2.1.3-beta.38
+entry at the merge, one line each, naming Claude Code and Codex; the text
+there is the shipped one, these were the lane's drafts):
 - PR 1: "On Windows, after a crash, or when the app is ended in Task
   Manager, each assistant tab the session helper holds on this computer
   comes back running at the next start, on its own account, with nothing
@@ -695,16 +710,18 @@ into the aggregate's beta.38 entry; name both agent kinds in the real line):
 **Owner steps:**
 - [ ] Read the stall mockup (`.ccc-canvas/stall-notice/index.html`): the
   approved notice with the new words, Close only.
-- [ ] Merge PR 3 into the beta.38 aggregate once its latest dispatched CI run
-  is green (Helper, Snap e2e, Paste e2e readings, Windows tests, installer);
-  the run of the review fix round below is named in the return, not here.
+- [x] Merge PR 3 into the beta.38 aggregate once its latest dispatched CI run
+  is green (Helper, Snap e2e, Paste e2e readings, Windows tests, installer):
+  merged on the review fix round's tip, 3a037afb1, whose run 49244159714
+  was green (40 jobs).
 - [ ] On the released beta: update from beta.37 with the agent route off
   (the old default) and see it on after the update; turn it off and see it
   stay off after the next update.
 - [ ] On the released beta: see the first notice once (Windows 11, focus
   assist off), and not again at the next start.
-- [ ] Fold the three changelog lines above into the beta.38 entry at the
-  cut, and run the user-facing surface sweep.
+- [x] Fold the three changelog lines above into the beta.38 entry (done at
+  the merge into the aggregate).
+- [ ] At the cut, run the user-facing surface sweep.
 - [ ] Read the image paste known issue (app-knowledge.ts, "Image paste: in a
   Claude Code tab the session helper holds ... on by default"): with the
   default on, a pasted picture that fails to show as [Image #1] in a held
