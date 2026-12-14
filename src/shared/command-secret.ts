@@ -172,6 +172,16 @@ export function secretRefCore(envName: string, isWindows: boolean): string {
   return isWindows ? `\${env:${envName}}` : `\${${envName}}`
 }
 
+/** The ids of the secrets a button holds, each one that can be a variable
+ *  name: its own, for the unnamed secret, when hasSecretArg is exactly true,
+ *  then each named secret's (namedSecretsOf). Each id's value is stored
+ *  under commandSecretKey(id) and rides the environment as
+ *  CCC_CMD_SECRET_<id>. */
+export function commandSecretIds(cmd: SecretFields): string[] {
+  const own = cmd.hasSecretArg === true && typeof cmd.id === 'string' && commandSecretEnvName(cmd.id) ? [cmd.id] : []
+  return [...own, ...namedSecretsOf(cmd).map((s) => s.id)]
+}
+
 /** What a press types for a button's secrets: for `{secret}` the reference
  *  of its unnamed secret, when it holds one, and for each `{secret:NAME}`
  *  the reference of its secret of that name; any other token stays as
