@@ -23,7 +23,11 @@ import { currentTrainingVersion } from '../../../src/renderer/training-steps'
 import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
-import { appLogTail, appProcesses, pressOrRead, READING_LIMIT_MS, type StallCalls, type StallReadings } from './launch-stall'
+import {
+  appLogTail, appProcesses, bounded, countFrames, FRAME_WINDOW_MS, installPageWatch, KEY_SLACK_MS, LaunchStallError, LONG_TASK_WINDOW_MS,
+  pressOrRead, PROBE_KEY, PROBE_KEY_CODE, readMainState, readPageState, READING_LIMIT_MS, sendDevtoolsKey, sendNativeKey, settleStall,
+  SETTLE_LIMIT_MS, type Reading, type StallCalls, type StallReadings,
+} from './launch-stall'
 
 const APP_PATH = path.resolve(__dirname, '../../../out/main/index.js')
 const REPO_ROOT = path.resolve(__dirname, '../../..')
@@ -110,6 +114,10 @@ export interface LaunchProbe {
    *  after the shell gave no answer in 10 s: launch-stall.ts), `ready`; or
    *  `<step> threw`. With Date.now() and the instance's data dir. */
   step?: (name: string, at: number, dataDir: string) => void
+  /** Each Escape press that answered (or threw) in time: which (`Escape 1 of
+   *  3`) and its outcome with its time (2.1.3-beta.38, lane SD38: a healthy
+   *  start's baseline, for the stress spec). */
+  press?: (press: string, reading: Reading<unknown>) => void
   /** A chunk the main process printed on stdout or stderr after
    *  electron.launch returned (before that, Playwright's call log holds it). */
   output?: (stream: 'stdout' | 'stderr', text: string) => void
@@ -218,17 +226,47 @@ function stallCalls(app: ElectronApplication, page: Page, dataDir: string, reach
   const clean = (s: string): string => scrubEvidence(s, scrub)
   return {
     press: () => page.keyboard.press('Escape'),
-    // Not a bare 1: when both answer and the press still does not, the windows' state and the page's visibility are what is left to name a
-    // candidate (a window hidden or minimized, a page that is not visible). A window not focused is no candidate on its own (on a runner it may
-    // be the state of every healthy start; no baseline is recorded) and the page's focus is not read: Playwright emulates it, so it reads true
-    // whatever the window's.
-    main: () => app.evaluate(({ BrowserWindow }) => ({ windows: BrowserWindow.getAllWindows().map((w) => ({ visible: w.isVisible(), minimized: w.isMinimized(), focused: w.isFocused() })) })),
-    renderer: () => page.evaluate(() => ({ visibility: document.visibilityState })),
+    // Not a bare 1 (2.1.3-beta.38, lane SD38: the readings that decide each hypothesis). Main (readMainState): each window's state and
+    // bounds, whether its page is loading or crashed, its web contents and its disable-features switch; no keys, as Playwright's never pass
+    // main's before-input-event. The page: its visibility, document.hasFocus(), the keys its window listeners saw since the press, its long
+    // tasks of the last 10 s. Then its frames for a second. A window not focused is no candidate on its own: every e2e window is shown
+    // inactive and off every display (src/main/index.ts, E2E_HEADLESS).
+    main: () => app.evaluate(readMainState),
+    // The page's read (also each key probe's, from its send), and the two key probes that follow the readings (keyProbeCalls).
+    ...keyProbeCalls(app, page),
+    frames: () => page.evaluate(countFrames, FRAME_WINDOW_MS),
     processes: () => appProcesses(app.process().pid, READING_LIMIT_MS, clean),
     appLog: () => appLogTail(path.join(dataDir, 'debug', 'app.log'), clean),
     keep: (readings) => keepStallReadings(dataDir, readings),
     scrub: clean,
     step: reach,
+  }
+}
+
+/** The page's read and the stall's two key probes (launch-stall.ts, SD38 round 2): PROBE_KEY through main's webContents.sendInputEvent on the
+ *  page's own window (the native input path, which no DevTools session carries), and through a fresh DevTools session of the page (not
+ *  Playwright's own, whose press is the one held). Each lets go of the handle or session it opened without waiting on it: a hung release
+ *  must not hold the stall's readings. Exported for the stress spec, which runs the same probes on a healthy start: the baseline a stall's
+ *  probes are read against. */
+export function keyProbeCalls(app: ElectronApplication, page: Page): Pick<StallCalls, 'renderer' | 'nativeKey' | 'devtoolsKey'> {
+  return {
+    renderer: (pressedAt) => page.evaluate(readPageState, { pressedAt, windowMs: LONG_TASK_WINDOW_MS, slackMs: KEY_SLACK_MS }),
+    nativeKey: async () => {
+      const win = await app.browserWindow(page)
+      try {
+        return await win.evaluate(sendNativeKey, PROBE_KEY)
+      } finally {
+        void win.dispose().catch(() => {})
+      }
+    },
+    devtoolsKey: async () => {
+      const session = await page.context().newCDPSession(page)
+      try {
+        return await sendDevtoolsKey((method, params) => session.send(method, params), PROBE_KEY, PROBE_KEY_CODE)
+      } finally {
+        void session.detach().catch(() => {})
+      }
+    },
   }
 }
 
@@ -245,6 +283,10 @@ export async function launchIsolatedApp(opts?: {
   env?: (dataDir: string) => Record<string, string | undefined>
   /** Diagnostics only (LaunchProbe): nothing in it changes a start that finishes. */
   probe?: LaunchProbe
+  /** Arguments for Electron before the app's path (Electron reads a `-r`
+   *  module only there): an experiment's arm (2.1.3-beta.38, lane SD38, the
+   *  Escape stall stress spec). None by default. */
+  electronArgs?: string[]
 }): Promise<IsolatedApp> {
   sweepStaleTempDirs()
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-'))
@@ -263,7 +305,7 @@ export async function launchIsolatedApp(opts?: {
   try {
     reach('launch')
     app = await electron.launch({
-      args: [APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
+      args: [...(opts?.electronArgs ?? []), APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`],
       // P3.16 (M7): a home of its own inside dataDir, so a session's files under
       // the home never land in the runner's real one (isolated-env.ts). Written
       // in the call itself, where tests/unit/e2e-isolated-env.test.ts reads it.
@@ -281,6 +323,12 @@ export async function launchIsolatedApp(opts?: {
     reach('window')
     await page.waitForLoadState('domcontentloaded')
     reach('loaded')
+    // Diagnostics only (2.1.3-beta.38, lane SD38; launch-stall.ts): from load,
+    // the page keeps the keys its window sees, its visibility changes and its
+    // long tasks, so a press that is not answered says whether its key ever
+    // reached the page. Bounded, its outcome dropped: a start that finishes
+    // is the same.
+    await bounded(() => page.evaluate(installPageWatch), READING_LIMIT_MS)
     // Deterministic readiness: the sidebar's Saved TAB (which carries the
     // data-tour="new-config" tour anchor since the two-mode panel) renders once
     // the shell has hydrated and setup is complete (env hook → isSetupComplete).
@@ -295,11 +343,14 @@ export async function launchIsolatedApp(opts?: {
     // key press with no limit of its own, and one that never answered held a
     // start for its test's whole limit with nothing kept (CI run 49049037190).
     // A press that answers, or fails, is as before; one that does not answer
-    // is read (main, the renderer, the app's processes, its log) and thrown
-    // as a LaunchStallError naming the step.
+    // is read (main, the renderer, the app's processes, its log), probed
+    // (a no-op key through main's native path, then a fresh DevTools
+    // session) and thrown as a LaunchStallError naming the step.
     const calls = stallCalls(app, page, dataDir, reach)
     for (let i = 0; i < 3; i++) {
-      await pressOrRead(calls, `Escape ${i + 1} of 3`)
+      const label = `Escape ${i + 1} of 3`
+      const pressed = await pressOrRead(calls, label)
+      probe?.press?.(label, pressed)
       await page.waitForTimeout(150)
     }
     reach('ready')
@@ -321,6 +372,10 @@ export async function launchIsolatedApp(opts?: {
       }
       if (timer) clearTimeout(timer)
       await closeIsolatedApp({ app, dataDir }).catch(() => {})
+      // SD38: a press that was never answered rejects at the close (or
+      // answered late, during the caller's read): keep when, beside the
+      // readings, bounded. The error itself was built before any of this.
+      if (err instanceof LaunchStallError) await settleStall(err, (r) => keepStallReadings(dataDir, r), SETTLE_LIMIT_MS)
     }
     throw err
   }

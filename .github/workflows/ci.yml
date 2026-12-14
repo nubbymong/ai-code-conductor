@@ -118,6 +118,13 @@ on:
         type: boolean
         required: false
         default: false
+      # 2.1.3-beta.38, lane SD38: the Escape stall stress experiment (the
+      # escape-stall-stress job). Off unless a dispatch sets it.
+      escape_stall_stress:
+        description: 'Run the Escape stall stress experiment (escape-stall-stress, lane SD38) on windows-2025 and windows-11-arm, each on a quiet and a busy desktop: the built app started again and again with launchIsolatedApp, its Escape presses counted in two interleaved arms (as-is, and Chromium native window occlusion off for that start), with the stall readings of each; the counts are printed in each job summary and uploaded'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -2383,6 +2390,103 @@ jobs:
           path: |
             ${{ runner.temp }}/snap-e2e
             test-results
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The Escape stall stress experiment (2.1.3-beta.38, lane SD38). On Windows
+  # runners a start at times stops at launchIsolatedApp's first Escape press
+  # (step `escape unanswered`, tests/e2e/helpers/launch-stall.ts) while main
+  # and the renderer both answer. tests/e2e/escape-stall-stress.spec.ts starts
+  # the built app again and again on one runner, its presses made by
+  # launchIsolatedApp itself, in two interleaved arms: as-is, and Chromium's
+  # native window occlusion (the CalculateNativeWinOcclusion feature) off for
+  # that start only, the candidate fix for hypothesis H1. Each runner runs it
+  # on a quiet desktop and on a busy one (a program that shows, hides and
+  # moves a window and a tray icon every 50 ms). The counts per arm are the
+  # result, printed in the job summary, with every start's readings uploaded
+  # as escape-stall-stress-<os>-<desktop>: a stall is no red job. The job is
+  # red only when the experiment did not run as designed (the spec's own
+  # checks: an arm with no start that answered, an arm whose switch did not
+  # reach main, a busy desktop whose program never ran) or Playwright retried
+  # it. The timeout: about 6 minutes of install and build, then twice
+  # ESCAPE_STRESS_STARTS starts of 30 s at most on average (the spec's own
+  # limit): 80 minutes for 60 starts per arm.
+  #
+  # It runs ONLY on a dispatch that names it (`escape_stall_stress`), never on
+  # a pull request or a push: not one of the checks a PR waits for, not in
+  # release.yml and not read by scripts/release-gate.mjs. It only reads: no
+  # secret, read-only permissions, the actions pinned by commit. Uploaded: the
+  # spec's results and summary, and the launch-stall-*.json files of its
+  # Playwright output folder by name (Playwright's page snapshots stay out).
+  # tests/unit/scripts/escape-stall-stress-job.test.ts evaluates its condition.
+  escape-stall-stress:
+    if: github.event_name == 'workflow_dispatch' && inputs.escape_stall_stress == true
+    name: Escape stall stress (${{ matrix.os }}, ${{ matrix.desktop }} desktop)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+        desktop: [quiet, busy]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      # As the Windows test jobs install (no native rebuild on Windows: the
+      # prebuilt native modules load under Electron as they are).
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Electron binary
+        run: node node_modules/electron/install.js
+
+      - name: Build the app
+        run: npm run build
+
+      - name: Run the Escape stall stress spec
+        shell: bash
+        env:
+          ESCAPE_STALL_STRESS: '1'
+          ESCAPE_STRESS_STARTS: '60'
+          ESCAPE_STRESS_DESKTOP: ${{ matrix.desktop }}
+          ESCAPE_STRESS_OUT: ${{ runner.temp }}/escape-stress
+          ESCAPE_STRESS_RESULTS: ${{ runner.temp }}/escape-stress/results
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/escape-stress/playwright-report.json
+        run: npx playwright test tests/e2e/escape-stall-stress.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$ESCAPE_STRESS_RESULTS"
+
+      - name: Fail a stress run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/escape-stress/playwright-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Sum up the counts in the job summary
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          SUMMARY_FILE: ${{ runner.temp }}/escape-stress/summary.md
+        run: |
+          if [ -f "$SUMMARY_FILE" ]; then cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"; else echo "The stress spec wrote no summary." >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload the counts and the readings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: escape-stall-stress-${{ matrix.os }}-${{ matrix.desktop }}
+          path: |
+            ${{ runner.temp }}/escape-stress/stress-results.json
+            ${{ runner.temp }}/escape-stress/summary.md
+            ${{ runner.temp }}/escape-stress/results/**/launch-stall-*.json
           if-no-files-found: warn
           retention-days: 30
 
