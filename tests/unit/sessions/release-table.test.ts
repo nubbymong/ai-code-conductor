@@ -229,6 +229,19 @@ describe('walkCleanup: the cleanup block alone (the session\'s end walks it agai
   })
 })
 
+describe('held and fixed (S2.9): every row is the one or the other, never both', () => {
+  // The same is pinned for tsc in release-table.ts (NO_ROW_BOTH_HELD_AND_FIXED and its three sisters), which tests/ is
+  // not under; this reads the table's data, so a row written both ways fails here as well.
+  it('no row is both held and fixed; a fixed row says why in a sentence; a held row is held: true and nothing else', () => {
+    const both = RELEASE_ROWS.filter((r) => 'held' in r && 'fixed' in r).map((r) => r.row)
+    expect(both, 'rows marked held and fixed').toEqual([])
+    for (const r of RELEASE_ROWS) {
+      if ('held' in r) expect(r.held, `${r.row}: held is true or absent`).toBe(true)
+      if ('fixed' in r) expect(String(r.fixed).length, `${r.row}: fixed says why`).toBeGreaterThan(20)
+    }
+  })
+})
+
 describe('Scope (S2.9: it holds nothing of its own; add and release went with no caller)', () => {
   it('has take and held only: a feature says what a tab holds with hold (release-table.ts), never through a scope', () => {
     expect(Object.keys(createScope()).sort()).toEqual(['held', 'take'])

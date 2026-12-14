@@ -259,7 +259,11 @@ export const RELEASE_ROWS = [
    *  tab told the start ended), then the end of its run with `close`. */
   { row: 'closeRun', block: 'tab-close' },
   /** The tab's browser pane's view, closed with the tab even when the window did not ask (its pane closes it on its
-   *  own unmount too). Held: webview-manager.ts says so when it opens a view for a tab the directory knows as open. */
+   *  own unmount too). Held: webview-manager.ts says so when it opens a view for a tab the directory knows as open.
+   *  Every kill that is not a Restart's walks this row, because the pty:kill handler takes it as the tab's close:
+   *  the sandbox setup toast's Stop (renderer/hooks/useSandboxNotice.ts) sends one while its tab stays, so a browser
+   *  pane showing on that tab loses its view until the pane navigates or mounts again (its next navigate finds no view
+   *  and opens one). Known, and left to a follow-up: that Stop's own kill reason, or the pane opening its view again. */
   { row: 'browserView', block: 'tab-close', held: true },
   /** The tab's account, let go of, and the tab marked closed (no account is written until a spawn opens it again).
    *  The record goes once its session has ended and nothing of it is ending. */
@@ -301,6 +305,18 @@ export interface KeyClaims { claim(key: RunKey, release: () => void): void }
 
 /** The tab-close rows: each a call by the tab's id. */
 export type TabCloseCalls = { readonly [R in RowsOf<'tab-close'>]: (sessionId: string) => void }
+
+// S2.9: what the doc above promises, pinned for tsc (tests/ is not type-checked, so a test cannot pin it). Each is
+// `true` while it holds and `never` (a compile error) when a change breaks it:
+const NO_ROW_BOTH_HELD_AND_FIXED: Extract<Held, { readonly fixed: string }> extends never ? true : never = true
+const NO_FIXED_ROW_IS_HELD: Extract<HeldRow, Exclude<Row, Held>['row']> extends never ? true : never = true
+const NO_CALLS_RECORD_NAMES_A_HELD_ROW:
+  Extract<keyof CleanupCalls | keyof RunEndCalls<never> | keyof ProcessGoneCalls<never> | keyof SessionEndCalls<never> |
+    keyof TabCloseCalls, HeldRow> extends never ? true : never = true
+const HOLD_TAKES_THE_HELD_ROWS_ALONE:
+  [HeldRow] extends [never] ? never : string extends HeldRow ? never :
+    [Parameters<typeof hold>[1]] extends [HeldRow] ? ([HeldRow] extends [Parameters<typeof hold>[1]] ? true : never) : never = true
+void [NO_ROW_BOTH_HELD_AND_FIXED, NO_FIXED_ROW_IS_HELD, NO_CALLS_RECORD_NAMES_A_HELD_ROW, HOLD_TAKES_THE_HELD_ROWS_ALONE]
 
 /** The rows of these blocks, in the table's order. */
 function rowsOf(...blocks: Block[]): Row[] { return RELEASE_ROWS.filter((r) => blocks.includes(r.block)) }
