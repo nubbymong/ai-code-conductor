@@ -29,8 +29,10 @@ Branch `feat/b38-start-session-accounts`, base `9302e403c`.
   Switch account v3 draws it; a press selects, closes and gives the focus
   back. Escape in the open menu closes the menu only. The group names are
   the part's own (menuLabel: muted, weight 600), not v3's GroupHead (text
-  colour), so the menu matches every menu on the part; the session menu's
-  Switch account fold (MENU38 PR 2) settles both together.
+  colour), so the menu matches every menu on the part. MENU38 PR 2, merged
+  after it, keeps v3's GroupHead blocks (their counts and hours) in the
+  session menu's Switch account layer, so the two account menus' group
+  names still differ (owed, below).
 - The shortcut (Most recent for a new session, This session's account for a
   resume) shows only while its account is not the selection, with Use; while
   it is, the control carries its mark. A resume whose own account cannot be
@@ -63,7 +65,8 @@ At the merge the one menu part took one optional field: an item's
 (`ui/MenuTick.tsx`); with none it is the accent, so every other menu is
 unchanged. `startMenu` gives each row v3's mix of its colour
 (`rowTickColour` in `switch-account/SwitchRows.tsx`, which RowTick now
-uses too). Pinned by menu-pins row 41 (the ticked row names the account
+uses too, and, since the MENU38 PR 2 merge, the session menu's Switch
+account layer). Pinned by menu-pins row 41 (the ticked row names the account
 whose v3 tick its tick's colour is), `menu-tick.test.tsx` and
 `item-menu.test.tsx`, each red first.
 
@@ -145,3 +148,6 @@ Paths touched of the ADR-009 kinds: the renderer account choice (account-profile
 - Open point 1: Test matrix.os runs only at the aggregate PR's ci-run (a
   dispatch cannot give the label), so it has not run on this dialog's
   change yet; owed to that PR.
+- The group names of the two account menus: the Start session menu's are
+  the part's labels, the session menu's Switch account layer's are v3's
+  GroupHead blocks; one of the two is to settle both.
