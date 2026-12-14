@@ -274,7 +274,8 @@ export async function openWebview(
     })
     views.set(sessionId, { view, url, attachedTo: parent })
     // S2.9: the tab's close lets go of the view at the release table's browserView row, even when the window did not
-    // ask; only for a tab the directory knows as open (any other id's view is its own pane's to close).
+    // ask; only for a tab the directory knows as open (an id it has no record of, or a tab already closed, is not
+    // held: nothing would walk it, and its pane closes the view as it unmounts).
     if (isOpenTab(sessionId)) hold(sessionId, 'browserView', closeWebview)
     logInfo(`[webview] opened ${sessionId} -> ${url}`)
     return true
