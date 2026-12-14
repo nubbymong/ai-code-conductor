@@ -74,14 +74,14 @@ is the second step of a right-click item", true of the delete card only).
 Lines are the merged tree's:
 
 - To MENU38's command bar PR, the bar's two cards. The delete card ("This
-  button is Global", `CommandBar.tsx:1791`) opens only from the menu's Delete
-  (`CommandBar.tsx:1546`), so it changes in the same commit as that item;
-  pinned by `commandbar-menus.test.tsx:296`. The section-band card ("Move ...
-  to Session?", `CommandBar.tsx:1819`) opens from the menu's Move > To the
-  Session band (`CommandBar.tsx:1613`) AND, with no menu word involved, when a
-  section label is dragged into the other band (`CommandBar.tsx:1096`); pinned
-  by `commandbar-menus.test.tsx:525` and `commandbar-drag.test.tsx:489` and
-  `:508`. It changes with the Move item, for both ways in.
+  button is Global", `CommandBar.tsx:1803`) opens only from the menu's Delete
+  (`CommandBar.tsx:1558`), so it changes in the same commit as that item;
+  pinned by `commandbar-menus.test.tsx:295`. The section-band card ("Move ...
+  to Session?", `CommandBar.tsx:1831`) opens from the menu's Move > To the
+  Session band (`CommandBar.tsx:1625`) AND, with no menu word involved, when a
+  section label is dragged into the other band (`CommandBar.tsx:1100`); pinned
+  by `commandbar-menus.test.tsx:524` and `commandbar-drag.test.tsx:488` and
+  `:507`. It changes with the Move item, for both ways in.
 - the right-click menus' scope words;
 - the Feature Guide's shortcuts section, its Announce sentence ("the Global
   buttons", pinned by `beta31-release-copy.test.ts`) and
@@ -148,13 +148,13 @@ The recheck gave 1 MINOR and 1 NIT, both settled on the aggregate:
 - MINOR, the owed cards' routing: assigned by name above. The notes list's
   words are done at the merge (6 of `notes-tool.test.tsx` red first, then
   29 green); the bar's two cards are MENU38's.
-- NIT, `tip.command-target` (`tips-library.ts:268`): the line under the field
+- NIT, `tip.command-target` (`tips-library.ts:284`): the line under the field
   is drawn only when what the button types differs from the field
-  (`CommandDialog.tsx:548`, `lineShown`), so a plain Prompt or a plain This
+  (`CommandDialog.tsx:608`, `lineShown`), so a plain Prompt or a plain This
   config only Command has none. The clause now reads "the row is not drawn;
   when arguments or a secret change what it types, the line under the field
   shows it, ending in where the button runs", pinned by
-  `button-dialog-release-copy.test.ts:74` (red first, then green).
+  `button-dialog-release-copy.test.ts:75` (red first, then green).
 
 ### Merge check on the aggregate (settled at the Codex parity merge)
 
@@ -279,7 +279,7 @@ This PR changes no right-click menu string and no expectation of
 - The bar's delete card: the config branch says "It disappears from its N
   configs." for a list button since the review round (below), so nothing
   is owed for it but the All configs branch ("This button is Global",
-  `CommandBar.tsx:1800`), which waits for MENU38 with the rest of the
+  `CommandBar.tsx:1803`), which waits for MENU38 with the rest of the
   menu words. MENU38's command bar PR merges its words into the same body
   line: keep the list branch, `confirmListed`, beside them.
 
