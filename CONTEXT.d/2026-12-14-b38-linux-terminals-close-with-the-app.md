@@ -1,0 +1,234 @@
+## 2026-12-14 -- Linux: a terminal closes with the app (beta.38, LFD38, #791)
+
+### The defect
+
+On Linux, after the app crashed or was killed, a session it had open could
+keep running, unseen, beside the one the user resumed. node-pty 1.2.0-beta.15
+opens each terminal with forkpty. Its child marks every descriptor from 3
+close-on-exec before it starts the program, but node-pty's own copy of the
+master, in the app, was only made non-blocking (src/unix/pty.cc, the
+parent's `default:` case of PtyFork's non-Apple path). libuv on Linux closes
+nothing a child was not given, so every child the app started while a
+terminal was open held that master as long as it ran. With a master still
+open the terminal gets no hang-up when the app dies, and its CLI runs on.
+macOS is not affected (libuv starts every child there with
+POSIX_SPAWN_CLOEXEC_DEFAULT). Windows is not affected (its long-lived
+children go through the session helper, and node-pty compiles no unix
+source there). The crash recovery lane recorded it as an open point
+("Linux: a resume list that outlives a killed app") with its mechanism
+inferred, not measured.
+
+### The measurement (red before the fix)
+
+Run 49206284391 (ci.yml, `paste_e2e=readings`), head 0fe6dc41c (the tests,
+no fix). Paste e2e (ubuntu-latest): failure, step "Run the crash resume
+check", both route states, all three new checks red. Paste e2e
+(macos-latest): success. The readings (crash-keepers-readings.json, and one
+`[crash-keepers]` log line each):
+
+- `vision-masters-linux-route-off {"browser":6408,"fds":126,"ptmx":2}` and
+  `vision-masters-linux-route-on {"browser":7484,"fds":180,"ptmx":2}`: the
+  vision browser on this run's port held 2 terminal masters. Its pid is above
+  both resume lists' (6387, 6398; route on 7462, 7474): it started after both
+  tabs' terminals, so it held both.
+- `resume-lists-linux-route-off`: listed both pickers (`node
+  <data>/resources/scripts/resume-picker.js --settings
+  <data>/home/.claude/settings-crash-keepers-a.json ...`, and `-b`) and the
+  CLI stand-in under each (`sleep 3600`, pids 6395, 6407); `leftAfterKill`:
+  all four, 10 s after SIGKILL. Route on the same (7462, 7474, 7470, 7482).
+- `teardown-linux-route-off`: the sweep found a resume list again (pid 6919,
+  tab A's, from the NEXT start, beside a new vision browser, pid 7043). So
+  the next start does not always reuse the first run's browser, as the crash
+  lane read it: here it started its own, after its own tab A, and that one
+  held tab A's master. The mechanism is the same either way.
+- macOS, the same run: `resume-lists-darwin-route-off` listed one picker and
+  its stand-in, `leftAfterKill: []`; the teardown found no resume list. (On
+  macOS only tab A's resume list was open within the 15 s wait, both route
+  states; the wait then lists what is there.)
+
+### The fix
+
+`scripts/node-pty-close-on-exec.mjs` (no dependency) puts one line into
+node-pty's `src/unix/pty.cc` before it is built: in the parent's case of
+PtyFork's non-Apple path, right after the non-blocking check, node-pty's own
+`SetCloseOnExec(master)`, inside `#if defined(__linux__)`, failing as that
+check fails. It knows node-pty 1.2.0-beta.15 only (package.json pins it
+exactly); another version, or the anchor found zero or two times, stops it
+with one line and writes nothing; run twice it changes nothing; it reads no
+argument and writes one file under node_modules/node-pty. No file under
+src/main changes and no child is started differently.
+
+It runs in every place that builds node-pty from source, with the same
+command (`node scripts/node-pty-close-on-exec.mjs`): the postinstall off
+Windows, before its rebuild (never on Windows); one line above the rebuild
+inside each of the eight run blocks below (every CI and release install is
+`npm ci --ignore-scripts`, so a postinstall-only change would be missing
+from all of them); `package:mac` and `package:linux`, before
+electron-builder. The guard in `tests/unit/scripts/node-pty-close-on-exec.test.ts`
+holds each place to it, and holds every macOS or Linux electron-builder step
+in a workflow (it rebuilds node-pty again) to come after a step of its job
+that ran it. ADR-051 says why native, why at the source, and when it goes.
+
+### The proof (green after the fix)
+
+Run 49207503671 (`paste_e2e=readings`, `windows_tests=true`, `helper=true`,
+`remote_helper_e2e=true`), head faeba5dbd (the fix):
+
+- Paste e2e (ubuntu-latest): success. `vision-masters-linux-route-off
+  {"browser":6232,"fds":105,"ptmx":0}`, `vision-masters-linux-route-on
+  {"browser":7219,"fds":75,"ptmx":0}` (each browser again started after both
+  resume lists); `resume-lists-linux-route-off` and `-on`: two pickers and
+  two stand-ins listed, `leftAfterKill: []`; both teardowns: no resume list.
+  Step "Rebuild native modules": `node-pty-close-on-exec: node-pty
+  1.2.0-beta.15: src/unix/pty.cc now marks the terminal's master
+  close-on-exec on Linux`.
+- Paste e2e (macos-latest): success (the unchanged control).
+- Every other job it ran: success (the CLI conformance legs on three systems,
+  the Helper jobs on three systems and arm64 Linux, the six remote helper e2e
+  legs, the Windows build and native tests on both Windows runners, and Test
+  parts 2 to 4 on both), except Test part 1 of 4 on windows-2025 and
+  windows-11-arm: `tests/unit/meta/host-quarantine-headers.test.ts` flagged
+  the new native case (`pty-master-not-inherited.native.test.ts (processes)`)
+  for lacking the host quarantine header. Fixed in e1b8b499c (the header;
+  nothing else), proven by run 49210247647 (`windows_tests=true`), head
+  0cb4a905d: success, 17 of 17 jobs; Test part 1 of 4 on both Windows
+  runners `Test Files 577 passed | 2 skipped (579)`,
+  `Tests 11088 passed | 4 expected fail | 20 skipped (11112)`, with
+  `host-quarantine-headers.test.ts (12 tests)` passed.
+
+The ptmx count in the vision browser: 2 before (both route states), 0 after
+(both route states).
+
+### The matrix: the eight run blocks that build node-pty
+
+Ran green with the line, in run 49207503671 (each log has the script's
+"now marks" line, then "rebuild done"):
+
+1. ci.yml paste-e2e "Rebuild native modules": ubuntu-latest and
+   macos-latest.
+2. ci.yml codex-conformance "Rebuild native modules": the pinned and the
+   minimum legs on ubuntu-latest and macos-latest (Windows skips the step).
+3. ci.yml remote-helper-e2e, the linux-x64 entry's build step.
+4. ci.yml remote-helper-e2e-macos, the macos-arm64 entry's build step.
+
+Not run by this lane:
+
+5. ci.yml test "Rebuild native modules" (macOS and Linux): no dispatch input
+   runs the test job; it first runs on the aggregate's pull request into
+   beta, with the native case below.
+6. ci.yml probe-p19 "Rebuild node-pty": not dispatched (out of scope).
+7. and 8. release.yml build-macos and build-linux "Rebuild native modules":
+   first run at the beta.38 release build. The guard holds their text; the
+   release build itself was not run (never by a lane).
+
+Never "all builds proven": four of eight blocks ran.
+
+### The tests, red and green
+
+- `tests/unit/scripts/node-pty-close-on-exec.test.ts` (the text change in
+  memory on node-pty's own source, and the guard): red at 0fe6dc41c, 10 of
+  11 (the script missing; no build path ran it; the guard saw exactly the
+  eight blocks and three packaging steps); green at faeba5dbd (local, and in
+  run 49207503671's Windows unit parts).
+- `tests/unit/native/pty-master-not-inherited.native.test.ts` (the real
+  binary under Electron-as-Node: the master closed in a plain child, a
+  control descriptor handed over on purpose open): written at 0fe6dc41c. No
+  dispatch runs its job, so this lane never saw it red in CI; its first run
+  is the aggregate's pull request into beta (macOS and Linux). The control is
+  what shows it can see an inherited descriptor. Its missing host quarantine
+  header turned `tests/unit/meta/host-quarantine-headers.test.ts` red at
+  0fe6dc41c (seen in run 49207503671; the local runner skips that guard
+  file), green at e1b8b499c (run 49210247647).
+- `tests/e2e/crash-keepers.spec.ts`, the macOS and Linux test, both route
+  states, three soft checks recorded before any fails the test: red at
+  0fe6dc41c on Linux (run 49206284391), green on macOS; green on both at
+  faeba5dbd (run 49207503671). No timeout of the job or of a test was raised.
+- `tests/unit/scripts/paste-e2e-job.test.ts` pins the spec's sweep text: red
+  at 0fe6dc41c (local), green at 9d595d91b.
+- Following the fix at faeba5dbd: the postinstall's tests (a refused change
+  fails the install, nothing rebuilt), `tests/unit/main/bundled-conpty.test.ts`
+  (it pins the postinstall's call list on macOS and Linux; not in the brief's
+  list, changed for that reason), and the pins in ci-cadence, paste-e2e-job
+  and remote-helper-e2e-job.
+
+### Owner question, default taken
+
+"This is the repo's first change to a dependency's own source ...": not
+answered while the owner was away ("Don't block work on questions which can
+be answered later."). The default was built: the one-line patch to
+node-pty's Linux source, put in by a small script before every source build,
+with a test that fails any build path compiling node-pty without it, and an
+ADR (051) that says when it is deleted. The other reading (change no
+dependency; start each long-running child with the terminals covered) was
+not built.
+
+### Simplification
+
+Of the designs that met the brief, the one with the fewest parts: one line
+at the source of every terminal. Dropped: patch-package (a new dependency
+whose hook CI never runs); a launcher that closes descriptors at each
+detached start (`/bin/sh` cannot close above 9, six call sites, a child of a
+child still inherits); covering each master through the child's stdio list
+(the same gaps); moving the terminals into a process of their own (not
+small).
+
+### User-facing surfaces
+
+The changelog: one fix line in the 2.1.3-beta.38 entry, CHANGELOG.md
+regenerated (192eb1faf); it carries no issue number because an entry's lines
+carry no "#" (the release copy tests). Feature Guide, Ask Conductor's
+knowledge, tips, tour and README: nothing (no screen, no setting, no word
+changes; a leftover process going away is not discoverable and has no
+workaround to list).
+
+### What moved since the brief's read commits
+
+The brief's file:line came from a79fa2ebb and c549d40ba. At the base
+961627098: node-pty's pty.cc, postinstall-native.mjs, package.json and
+crash-keepers.spec.ts lines matched exactly; the workflows had moved: the
+ci.yml blocks' rebuild lines were at :339, :1578, :1764, :2577, :4118 and
+:5007, release.yml's at :1222 and :1460, the native unit step at ci.yml :362, the
+crash resume check step at ci.yml :2727, and the workflow tests' pins at
+ci-cadence.test.ts :458, paste-e2e-job.test.ts :141 and
+remote-helper-e2e-job.test.ts :2669 and :3474. While the lane ran, the beta.38 aggregate
+moved to 466cde1d6 (S2.10 merged with ADR-050, 23 commits); none of its
+files is one this lane touches, and this ADR moved from 050 to 051.
+
+### Open points
+
+- The same line belongs upstream in node-pty. Not offered by this lane (it
+  opens nothing outside the repo).
+- The packaged app's binary rests on the release build's rebuild blocks
+  (whose electron-builder step rebuilds again from the same changed source)
+  and on the guard, not on a run of the packaged app.
+- `npm run rebuild` (`electron-rebuild`) does not run the script itself. On
+  macOS and Linux the postinstall has already put the line in; only an
+  install that skipped scripts and then ran `npm run rebuild` would build
+  without it.
+- Local guard run: `tests/unit/main/installer-branding-guard.test.ts` fails
+  on this machine because the shared install holds app-builder-lib 26.15.3
+  while the lockfile pins 26.18.0 (unchanged by this lane); CI's fresh
+  install is not affected.
+
+### ADR-009 note (for the pre-stable round)
+
+Betas defer the adversarial pass (owner, 2026-11-15); no pass was run.
+Touched:
+
+1. The native terminal layer: one flag on the app's own copy of each
+   terminal's master, set in node-pty's Linux fork path. A runtime
+   dependency's source is changed at build time (not a version bump); by the
+   fail-closed rule it counts as sensitive.
+2. Build steps of ci.yml and release.yml: one line in eight existing run
+   blocks, two of them in the release build. Read-only, no secret, no new
+   action, no permission change; the script reads node-pty's package.json and
+   pty.cc and writes that one file under node_modules/node-pty. Also
+   package.json's `package:mac` and `package:linux`, and the postinstall.
+
+Not touched: PTY argv and PTY spawn options (no argument, environment or
+option of any spawn changes; no file under src/main changes), IPC and
+preload, the Conductor MCP server, credential or keychain code, the updater's
+verification path, webPreferences. SSH status line blast radius: none of its
+files. For the pre-stable round: a build path that compiles node-pty without
+the line; a child that still reaches a master; the script made to write
+elsewhere.
