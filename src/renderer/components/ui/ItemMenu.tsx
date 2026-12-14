@@ -43,7 +43,9 @@
 //    on its item, as do the arrows that move the focus off its item in the
 //    menu. It is drawn inside the menu, so a press or a scroll in it is the
 //    menu's own; the arrows of each list keep to that list. It is placed
-//    again whenever the menu is.
+//    again whenever the menu is. An item marked `open` has its layer open
+//    when the menu opens, the focus on its first item (the Model menu's More
+//    versions, while the model the tab runs is in it).
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { PagePortal } from './PagePortal'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
@@ -95,6 +97,9 @@ export interface MenuItem {
   /** Its own layer, to the side (Switch account's accounts): a press or
    *  Right opens it; Left or Escape close it. */
   sub?: readonly MenuEntry[]
+  /** Its layer is open when the menu opens, the focus on its first item (the
+   *  chosen one is in it: the Model menu's More versions). */
+  open?: boolean
   /** Its hover. */
   hover?: string
   testId?: string
@@ -220,11 +225,12 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     }
     setPos((q) => (q && q.left === p.left && q.top === p.top && q.maxHeight === p.maxHeight ? q : p))
   }, [])
-  // The layer to the side, open on the item `subOf`, and where it is drawn.
-  const [subOf, setSubOf] = useState<string | null>(null)
+  // The layer to the side, open on the item `subOf`, and where it is drawn:
+  // at first, the layer of the item marked `open`, which takes the focus.
+  const [subOf, setSubOf] = useState<string | null>(() => items.find((e): e is MenuItem => isMenuItem(e) && !!e.sub && e.open === true)?.id ?? null)
   const layer = useRef<HTMLDivElement>(null)
   const [subPos, setSubPos] = useState<MenuPlacement | null>(null)
-  const subFocus = useRef(false)
+  const subFocus = useRef(subOf !== null)
   const placeSub = useCallback(() => {
     const el = layer.current
     const menuEl = ref.current
@@ -264,22 +270,24 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
   const stopsIn = (m: HTMLElement | null) => Array.from(m?.querySelectorAll<HTMLElement>(STOPS) ?? []).filter((el) => el.closest('[role="menu"]') === m)
   const stops = () => stopsIn(ref.current)
   useLayoutEffect(() => { if (subOf) placeSub(); else setSubPos(null) }, [subOf, pos, items, placeSub])
-  // Opened: its first item takes the focus once it is placed and seen.
+  // Opened: its first item takes the focus once it is placed and seen (the
+  // menu too: a layer open at first is placed before its menu is).
   useLayoutEffect(() => {
-    if (!subPos || !subFocus.current) return
+    if (!subPos || !pos || !subFocus.current) return
     subFocus.current = false
     stopsIn(layer.current)[0]?.focus({ preventScroll: true })
-  }, [subPos])
+  }, [subPos, pos])
   const openSub = (id: string) => { subFocus.current = true; if (subOf === id) stopsIn(layer.current)[0]?.focus({ preventScroll: true }); else setSubOf(id) }
   const closeSub = () => {
     ref.current?.querySelector<HTMLElement>('[data-sub-open]')?.focus({ preventScroll: true })
     setSubOf(null)
   }
 
-  // The first item takes the focus once the placed, visible menu is drawn (a hidden one cannot take it).
+  // The first item takes the focus once the placed, visible menu is drawn (a
+  // hidden one cannot take it), unless a layer open at first has taken it.
   const placed = pos !== null
   useLayoutEffect(() => {
-    if (!placed) return
+    if (!placed || layer.current?.contains(document.activeElement)) return
     const first = stops()[0]
     if (first) first.focus({ preventScroll: true })
     else ref.current?.focus({ preventScroll: true })

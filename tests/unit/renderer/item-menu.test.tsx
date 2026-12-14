@@ -773,6 +773,34 @@ describe('a layer to the side (an item\'s sub)', () => {
     expect(layer()).toBeNull()
   })
 
+  // 2.1.3-beta.38 (lane PICKM38): the Model menu's More versions is open
+  // when the menu opens while the model the tab runs is in it.
+  it('an item marked open has its layer open when the menu opens, the focus on its first item; Left shuts it, back on its item; a press opens it again', async () => {
+    const entries = layered()
+    ;(entries[1] as any).open = true
+    await show(entries)
+    await openByTrigger()
+    await settle()
+    expect(layer()).not.toBeNull()
+    expect($('pick')!.getAttribute('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe($('x'))
+    await onKey('ArrowLeft')
+    expect(layer()).toBeNull()
+    expect(document.activeElement).toBe($('pick'))
+    expect(menu()).not.toBeNull()
+    await act(async () => { $('pick')!.click() })
+    await settle()
+    expect(layer()).not.toBeNull()
+    expect(document.activeElement).toBe($('x'))
+    // Without the mark it opens shut, the focus on the menu's first item.
+    await act(async () => { $('trigger')!.click() })
+    await settle()
+    await show(layered())
+    await openByTrigger()
+    expect(layer()).toBeNull()
+    expect(document.activeElement).toBe(item('Alpha'))
+  })
+
   it('a press in the layer runs its item once and closes the whole menu, the focus back on the trigger; a refused one runs nothing; one with nothing to run does nothing and stays', async () => {
     const y = run('y')
     const entries = layered()
