@@ -223,6 +223,17 @@ describe('Selected configs (2.1.3-beta.38): the bar reads the one show rule', ()
   // dialog writes it: configId its first, configIds the list.
   const LISTED = { id: 'l1', label: 'Listed one', prompt: 'npm run e2e', scope: 'config' as const, configId: 'cfgA', configIds: ['cfgA', 'cfg'], target: 'partner' as const, kind: 'shell' as const, webView: { enabled: true, url: 'http://localhost:4173' } }
 
+  it('its chip sits in the config band of each config it lists, and of no other', () => {
+    COMMANDS = [...ALL, LISTED]
+    render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    expect(chipNamed('Listed one', byTestId('command-band-config')!)).toBeDefined()
+    expect(chipNamed('Listed one', byTestId('command-band-global')!)).toBeUndefined()
+    act(() => { root.unmount() }); container.remove()
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    render({ configId: 'other', partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    expect(chipNamed('Listed one')).toBeUndefined()
+  })
+
   it('the bar\'s own list (the page watches it probes) holds a Selected configs button on each config it lists, and on no other', async () => {
     const { probeWebviewUrls } = await import('../../../src/renderer/stores/webviewStore')
     COMMANDS = [...ALL, LISTED]
