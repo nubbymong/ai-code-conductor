@@ -776,9 +776,6 @@ async function clickTab(window: any, text: string): Promise<void> {
   await window.waitForTimeout(500)
 }
 
-/** The Conductor MCP page's browser: started at boot (headless), so wait
- *  for its status to read Connected; if it reads Stopped, press the page's
- *  own "Start browser" once. Returns the status the shot shows. */
 async function dismissModals(window: any): Promise<void> {
   // First pass: Escape covers the dialogs that wire one in.
   for (let i = 0; i < 4; i++) { await window.keyboard.press('Escape'); await window.waitForTimeout(400) }
