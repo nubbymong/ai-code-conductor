@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { useCommandStore, CustomCommand, CommandSection } from '../stores/commandStore'
 import { bandMembers, type CommandBand } from '../lib/command-bands'
 import { useSessionStore, type Session } from '../stores/sessionStore'
+import { useConfigStore } from '../stores/configStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { sshMappedProfileId } from '../utils/sessionLaunch'
 import { useCommandBarStore, type CoreToolId, type CommandBarOverflow, type HiddenCoreTools } from '../stores/commandBarStore'
@@ -1184,6 +1185,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const { folded } = useBandFolding(rowRef, foldBands, overflowMode, !!dragId, compact)
 
   const configName = useMemo(() => session?.label, [session])
+  // The saved configs, in their order, for the dialog's Selected configs.
+  const savedConfigs = useConfigStore((s) => s.configs)
+  const configRefs = useMemo(() => savedConfigs.map((c) => ({ id: c.id, label: c.label })), [savedConfigs])
 
   // ---- render helpers -----------------------------------------------------------
   const renderBand = (plan: BandPlan) => {
@@ -1482,6 +1486,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           onCancel={() => setShowDialog(null)}
           configId={configId}
           configName={configName}
+          configs={configRefs}
           capabilities={caps}
           machineConn={session ? cardConnOf(session) : undefined}
           presetScope={showDialog.scope}
@@ -1495,6 +1500,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           initial={editingCommand}
           configId={configId}
           configName={configName}
+          configs={configRefs}
           capabilities={caps}
           machineConn={session ? cardConnOf(session) : undefined}
         />

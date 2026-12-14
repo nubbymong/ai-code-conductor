@@ -14,7 +14,8 @@
  *             this computer: This computer (none drawn), the session's
  *             machine folded unless All configs
  *   More      closed at open: Icon, Colour, Section, Shows in (All configs /
- *             This config only, 2.1.3-beta.38), Arguments, Secret (on every
+ *             This config only / Selected configs, 2.1.3-beta.38, the
+ *             switch on the line under its name), Arguments, Secret (on every
  *             kind, 2.1.3-beta.38: Command only; this computer only), Send
  *             to all (on every kind: Prompt only; All configs only), Page
  *             watch. More opens by itself the first time a Command holds
@@ -530,7 +531,7 @@ describe('review fix round: keyboard, a This terminal button, the approved ids, 
 describe('Shows in says All configs and This config only, from one module (2.1.3-beta.38)', () => {
   it('the words module holds the words once; the stored values, band keys and test ids do not change', async () => {
     const { SHOWS_IN_WORDS } = await import('../../../src/renderer/lib/shows-in-words')
-    expect(SHOWS_IN_WORDS).toEqual({ global: 'All configs', config: 'This config only', globalOnly: 'All configs only' })
+    expect(SHOWS_IN_WORDS).toEqual({ global: 'All configs', config: 'This config only', selected: 'Selected configs', globalOnly: 'All configs only' })
     expect(Object.isFrozen(SHOWS_IN_WORDS)).toBe(true)
   })
 
@@ -557,11 +558,11 @@ describe('Shows in says All configs and This config only, from one module (2.1.3
     expect(text).not.toMatch(/'(Global|Session) only'/)
   })
 
-  it('the switch grows to fit its words: no fixed width, and a half never wraps', () => {
+  it('the switch grows to fit its words: no fixed width, three equal halves, and a half never wraps', () => {
     const css = readFileSync(resolve(__dirname, '../../..', 'src/renderer/styles.css'), 'utf8')
     const rule = (sel: string) => css.match(new RegExp(`^${sel.replace(/[.>*]/g, (c) => `\\${c}`)} \\{([^}]*)\\}`, 'm'))?.[1] ?? ''
     expect(rule('.cb-sw2')).not.toMatch(/(^|;)\s*width:/)
-    expect(rule('.cb-sw2')).toMatch(/grid-template-columns: 1fr 1fr/)
+    expect(rule('.cb-sw2')).toMatch(/grid-template-columns: repeat\(3, 1fr\)/)
     expect(rule('.cb-sw2 > button')).toMatch(/white-space: nowrap/)
   })
 })
@@ -572,7 +573,7 @@ describe('no sentence in the dialog (the no-fluff rule)', () => {
   const REFUSALS = ['command-secret-problem', 'command-secret-placement-problem', 'command-page-error']
   /** A user's own text (a label, a section name, an argument, the line the
    *  button types) is theirs. */
-  const USER_TEXT = ['.cb-arg', 'option', '[data-testid="command-chip-label"]', '[data-testid="command-preview-line"]']
+  const USER_TEXT = ['.cb-arg', 'option', '[data-testid="command-chip-label"]', '[data-testid="command-preview-line"]', '.cb-cfg-n']
   function longTextNodes(): string[] {
     const out: string[] = []
     const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
@@ -634,6 +635,13 @@ describe('no sentence in the dialog (the no-fluff rule)', () => {
       click('command-kind-prompt')
       click('command-more')
     }],
+    ['Selected configs, More open, nothing ticked: Pick a config, the list of configs', () => {
+      render({ capabilities: near, configs: [{ id: 'cfgA', label: 'The long config name of a site' }, { id: 'cfg', label: 'App Dev' }] })
+      fill('E2E', 'npm run e2e'); click('command-more'); click('command-scope-selected')
+      act(() => { q<HTMLInputElement>('[data-testid="command-config"][data-config-id="cfg"] input')!.click() })
+      expect(byTest('command-configs-none')).not.toBeNull()
+    }],
+    ['Selected configs off: fewer than two saved configs', () => { render({ capabilities: near, configs: [{ id: 'cfg', label: 'App Dev' }] }); click('command-more') }],
     ['a watch address refused', () => {
       render({ capabilities: near }); fill('Dev', 'npm run dev')
       act(() => { byTest<HTMLInputElement>('command-watch-toggle')!.click() })

@@ -71,7 +71,9 @@ vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => 'test-id' }
 vi.mock('../../../src/renderer/components/ScreenshotButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
+// The dialog draws nothing here; the props the bar hands it are kept.
+const dialogProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }))
+vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: (p: Record<string, unknown>) => { dialogProps.last = p; return null } }))
 vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
 
 ;(globalThis as any).window = (globalThis as any).window ?? {}
@@ -232,6 +234,15 @@ describe('Selected configs (2.1.3-beta.38): the bar reads the one show rule', ()
     container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
     render({ configId: 'other', partnerEnabled: true, partnerSessionId: 's-1-partner' })
     expect(chipNamed('Listed one')).toBeUndefined()
+  })
+
+  it('hands the button dialog the saved configs, in their order, each its id and label, for Selected configs', async () => {
+    const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
+    useConfigStore.setState({ configs: [{ id: 'cfgA', label: 'Alpha site', workingDirectory: '/a' }, { id: 'cfg', label: 'App Dev', workingDirectory: '/b' }] as never })
+    dialogProps.last = null
+    render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    act(() => { byTestId('command-add-button')!.click() })
+    expect(dialogProps.last?.configs).toEqual([{ id: 'cfgA', label: 'Alpha site' }, { id: 'cfg', label: 'App Dev' }])
   })
 
   it('the bar\'s own list (the page watches it probes) holds a Selected configs button on each config it lists, and on no other', async () => {

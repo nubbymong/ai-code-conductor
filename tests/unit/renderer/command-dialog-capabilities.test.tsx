@@ -281,7 +281,7 @@ describe('f. Shows in -- the band, in the words of shows-in-words (All configs, 
     pick('prompt')
     expect(byTest<HTMLButtonElement>('command-scope-global')!.disabled).toBe(false)
     expect(byTest<HTMLButtonElement>('command-scope-config')!.disabled).toBe(false)
-    expect(byTest('command-field-scope')!.textContent).toBe('Shows inAll configsThis config only')
+    expect(byTest('command-field-scope')!.textContent).toBe('Shows inAll configsThis config onlySelected configs')
   })
 
   it('without a config This config only is off, names why on a rest of the pointer, and the button saves as All configs', () => {
