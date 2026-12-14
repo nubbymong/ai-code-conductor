@@ -394,7 +394,8 @@ is short, the sections scroll under the overlay's head.
   **Restarts** (its relaunches that worked) in Advanced. Its menu has **Start
   browser** and **Stop browser** for Vision's browser: Start ends the one the
   app started, if it still runs, and starts it again; Stop ends it for this
-  run. The event log lists its starts with their port, a start that failed
+  run. One that failed says Not started or Not stopped, and the reason shows
+  when you point at that note. The event log lists its starts with their port, a start that failed
   and why, Relaunch and a stop, and, under This computer, the session
   helper's own: starting, ready, failed or not installed with the reason, and
   off.
