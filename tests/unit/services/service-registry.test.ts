@@ -233,6 +233,52 @@ describe('service registry: the MCP server row comes from the server\'s own stat
     const r = mcp()
     expect([r?.id, r?.state, r?.port]).toEqual(['mcp', 'listening', 19333])
   })
+
+  // 2.1.3-beta.38: Up from the keeper's last start, while it runs; Restarts
+  // the relaunches that worked, which the keeper counts.
+  it('Up is the last start\'s time while it runs, and none while it is not; Restarts is the keeper\'s count', () => {
+    const up = mcpServerRow({ running: true, port: 19333, startedAt: 4_000, restarts: 2 })
+    expect([up.startedAt, up.restartCount]).toEqual([4_000, 2])
+    for (const m of [{ running: false, port: 0, startedAt: 4_000, restarts: 2 }, { running: true, port: 0, startedAt: 4_000, restarts: 2 }, { running: false, port: 0, startedAt: 4_000, restarts: 2, relaunching: true }]) {
+      const r = mcpServerRow(m)
+      expect([r.startedAt, r.restartCount], JSON.stringify(m)).toEqual([null, 2])
+    }
+  })
+})
+
+// 2.1.3-beta.38: the MCP server row and the Session helper row answered an
+// empty log; each now carries its owner's own (the keeper's, the helper
+// manager's), merged into the one tail with the supervised rows' lines.
+describe('service registry: the MCP server and Session helper rows carry their owners\' logs', () => {
+  const mcpLine: ServiceLogEntry = { ts: 30, serviceId: 'mcp', level: 'info', code: 'started', message: 'started on port 19333' }
+  const helperLine: ServiceLogEntry = { ts: 20, serviceId: 'helper', level: 'info', code: 'helper-state', message: 'ready' }
+  const hooksLine: ServiceLogEntry = { ts: 10, serviceId: 'hooks', level: 'info', code: 'bound', message: 'bound :19334 pid=1' }
+
+  it('each line arrives in the one tail, oldest first, beside the supervised rows\' lines', () => {
+    const s = createServiceRegistry(sources({
+      hooks: () => supervised(row('hooks', 'Hooks gateway', 'utility-process'), [hooksLine]),
+      mcp: () => ({ running: true, port: 19333, log: [mcpLine] }),
+      helper: () => ({ state: 'ready', held: 0, lastError: null, log: [helperLine] }),
+    })).snapshot()
+    expect(s.log).toEqual([hooksLine, helperLine, mcpLine])
+  })
+
+  it('an owner with no log yet adds no line', () => {
+    const s = createServiceRegistry(sources({ mcp: () => ({ running: true, port: 19333 }), helper: () => ({ state: 'off', held: 0, lastError: null }) })).snapshot()
+    expect(s.log).toEqual([])
+  })
+
+  it('a source that throws reads crashed with its reason, and the other row\'s log still arrives', () => {
+    const boom = (): never => { throw new Error('boom') }
+    const mcpDown = createServiceRegistry(sources({ mcp: boom, helper: () => ({ state: 'ready', held: 0, lastError: null, log: [helperLine] }), now: () => 99 })).snapshot()
+    expect(mcpDown.services.find((x) => x.id === 'mcp')).toMatchObject({ state: 'crashed', lastError: { message: 'row could not be read: boom', ts: 99 } })
+    expect(mcpDown.services.map((x) => x.id)).toEqual(ROW_ORDER)
+    expect(mcpDown.log).toEqual([helperLine])
+    const helperDown = createServiceRegistry(sources({ mcp: () => ({ running: true, port: 19333, log: [mcpLine] }), helper: boom, now: () => 99 })).snapshot()
+    expect(helperDown.services.find((x) => x.id === 'helper')).toMatchObject({ state: 'crashed', lastError: { message: 'row could not be read: boom', ts: 99 } })
+    expect(helperDown.services.map((x) => x.id)).toEqual(ROW_ORDER)
+    expect(helperDown.log).toEqual([mcpLine])
+  })
 })
 
 // One source that throws must not take the snapshot down with it: the pill,

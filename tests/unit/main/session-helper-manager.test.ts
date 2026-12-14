@@ -1420,6 +1420,74 @@ describe('which terminals, and the hold step', () => {
   })
 })
 
+// 2.1.3-beta.38 (Agent tools and Services events): the Session helper row
+// answered an empty log. The manager now says each change of the state the
+// row is read from, once: starting, ready, failed or not installed with the
+// reason, off. The terminals it holds stay a figure, never a line.
+describe('the Services row\'s log: one line each time its state changes', () => {
+  const said = (m: SessionHelperManager) => m.serviceState().log!.map((e) => [e.serviceId, e.level, e.code, e.message])
+  const line = (message: string, level = 'info') => ['helper', level, 'helper-state', message]
+
+  it('starting, then ready; a read that changes nothing adds none; switched off: off; on again: ready', async () => {
+    const m = makeManager()
+    // A helper that stays off says nothing.
+    expect(said(m)).toEqual([])
+    expect(said(m)).toEqual([])
+    await started(m)
+    for (let i = 0; i < 3; i++) m.serviceState()
+    expect(said(m)).toEqual([line('starting'), line('ready')])
+    m.stopRouting()
+    m.serviceState()
+    expect(said(m)).toEqual([line('starting'), line('ready'), line('off')])
+    await m.start({ atStartup: false })
+    await until(() => m.serviceState().state === 'ready', 'ready again')
+    expect(said(m)).toEqual([line('starting'), line('ready'), line('off'), line('ready')])
+    // Each line is stamped with the manager's clock.
+    expect(m.serviceState().log!.every((e) => typeof e.ts === 'number' && e.ts > 0)).toBe(true)
+  })
+
+  it('a failed self-test: one failed line with its reason, and ready once a test passes', async () => {
+    helper.selfTestOk = false
+    const m = makeManager()
+    await m.start({ atStartup: true })
+    await until(() => m.serviceState().state === 'failed', 'the failed self-test')
+    m.serviceState()
+    const failed = m.serviceState().log!.filter((e) => e.message.startsWith('failed'))
+    expect(failed).toHaveLength(1)
+    expect(failed[0]).toMatchObject({ serviceId: 'helper', level: 'error', code: 'helper-state', message: `failed: ${m.serviceState().lastError!.message}` })
+    expect(failed[0].message).toContain('local-transport')
+    helper.selfTestOk = true
+    expect(await m.runSelfTest()).toMatchObject({ ok: true })
+    expect(said(m).at(-1)).toEqual(line('ready'))
+  })
+
+  it('no helper in the installation: one not installed line with its reason', async () => {
+    rmSync(bundled)
+    const m = makeManager()
+    await m.start({ atStartup: true })
+    await until(() => m.serviceState().state === 'not-installed', 'not installed')
+    const last = m.serviceState().log!.at(-1)!
+    expect([last.level, last.code]).toEqual(['error', 'helper-state'])
+    expect(last.message).toBe(`not installed: ${m.serviceState().lastError!.message}`)
+    expect(said(m).filter((l) => String(l[3]).startsWith('not installed'))).toHaveLength(1)
+  })
+
+  it('the terminals it holds stay a figure: one held, switched off while held, then let go of, says only off at the end', async () => {
+    const m = await started(makeManager())
+    setSessionHelper(m)
+    spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef5a' }, SHELL, [], opts())
+    const sid = heldSessionId('abcdef0123456789abcdef5a')
+    await until(() => !!helper.holders.get(sid)?.attached, 'attached')
+    expect(m.serviceState().held).toBe(1)
+    m.stopRouting()
+    expect(m.serviceState()).toMatchObject({ state: 'ready', held: 1 })
+    expect(said(m)).toEqual([line('starting'), line('ready')])
+    expect(await m.endSession(sid)).toEqual({ ok: true })
+    await until(() => m.serviceState().state === 'off', 'off once nothing is held')
+    expect(said(m)).toEqual([line('starting'), line('ready'), line('off')])
+  })
+})
+
 describe('switched off, or not set up, while it holds terminals', () => {
   it('switched off while it holds a terminal: the page lists it, End still works, and the Services row reads off only after', async () => {
     const m = await started(makeManager())
