@@ -626,9 +626,17 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     // (ADR-018: "config delete sweeps its buttons' secrets") -- otherwise they
     // linger as rows "a deleted config" with ciphertext nothing can ever use.
     // A Selected configs button only loses it from its list (2.1.3-beta.38):
-    // it stays in its other configs, and so does its secret.
+    // it stays in its other configs, and so does its secret. The buttons are
+    // already gone from the store when their secrets are deleted, so one
+    // delete that fails must not skip the rest: nothing is left that could
+    // delete a skipped secret later.
     for (const cmd of useCommandStore.getState().forgetConfig(configId)) {
-      if (cmd.hasSecretArg) await window.electronAPI.credentials.delete(commandSecretKey(cmd.id))
+      if (!cmd.hasSecretArg) continue
+      try {
+        await window.electronAPI.credentials.delete(commandSecretKey(cmd.id))
+      } catch (err) {
+        console.warn('[Sidebar] a deleted config\'s button secret was not removed:', cmd.id, err)
+      }
     }
   }
 
