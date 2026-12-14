@@ -33,6 +33,8 @@
 //  - a store keyed by a tab's id under another name (session-registry.ts by `id`, ssh-line-buffer.ts by a key built
 //    from it), or through a variable that holds the store, or a class field reached other than through `this`;
 //  - a store made inside a function, assigned in a constructor, or kept inside another object or array;
+//  - a class's private field (`#x`), and, in a file with two top-level classes, a field of the second named as one of
+//    the first's (the counter maps `this.<field>` per file, so the two are one name to it; neither is in src/main);
 //  - a store keyed by a run, a process, a lease, a conversation, a canvas or anything else that is not a tab's id;
 //  - the failed start's own unwind in pty-manager.ts spawnPtyResolved (its catch), and any teardown a feature's own
 //    door makes in its own file (the remote helper module's forgetRemoteHelperTab, the session helper's own ends);
