@@ -634,6 +634,54 @@ describe('Commands card -- Delete asks first and says what All configs costs', (
   })
 })
 
+describe('Commands card -- Selected configs (2.1.3-beta.38)', () => {
+  // A button listed in two configs: one on this computer, one over SSH.
+  const L1 = { id: 'l1', label: 'E2E', prompt: 'npm run e2e', scope: 'config' as const, configId: 'cfg', configIds: ['cfg', 'ssh1'], target: 'partner' as const, kind: 'shell' as const }
+  const shows = (id: string) => byTestId('settings-command-shows-in', rowFor(id)!)
+
+  it('a list button says N configs, its configs named in its hover, and its place as an All configs button\'s', () => {
+    COMMANDS = [G1, C1, L1]
+    render()
+    expect(byTestId('settings-command-words', rowFor('l1')!)?.textContent).toBe("Command · Session's machine · 2 configs")
+    expect(shows('l1')!.textContent).toBe('2 configs')
+    expect(shows('l1')!.getAttribute('title')).toBe('My project, Box')
+    // The other rows' words do not move; only a list has a hover.
+    expect(byTestId('settings-command-words', rowFor('c1')!)?.textContent).toBe('Command · This computer · My project · Release')
+    expect(shows('c1')!.hasAttribute('title')).toBe(false)
+    expect(shows('g1')!.hasAttribute('title')).toBe(false)
+  })
+
+  it('a listed config that is gone is named Deleted config in the hover', () => {
+    COMMANDS = [{ ...L1, configIds: ['cfg', 'gone', 'ssh1'] }]
+    render()
+    expect(shows('l1')!.textContent).toBe('3 configs')
+    expect(shows('l1')!.getAttribute('title')).toBe('My project, Deleted config, Box')
+  })
+
+  it('Edit hands the dialog the saved configs (id and label, their order) and, for a list button, an All configs button\'s capabilities', () => {
+    COMMANDS = [C1, L1]
+    render()
+    click(byTestId('settings-command-edit', rowFor('c1')!))
+    expect(dialogProps().configs).toEqual([{ id: 'cfg', label: 'My project' }, { id: 'ssh1', label: 'Box' }])
+    act(() => { dialogProps().onCancel() })
+    click(byTestId('settings-command-edit', rowFor('l1')!))
+    const dlg = must('dialog-mock')
+    expect(dlg.getAttribute('data-initial')).toBe('l1')
+    expect(dlg.getAttribute('data-remote')).toBe('')
+    expect(dialogProps().configs).toEqual([{ id: 'cfg', label: 'My project' }, { id: 'ssh1', label: 'Box' }])
+    expect(dialogProps().machineConn).toBeUndefined()
+  })
+
+  it('Delete on a list button says it disappears from its N configs', () => {
+    COMMANDS = [L1]
+    render()
+    click(byTestId('settings-command-delete', rowFor('l1')!))
+    const card = must('confirm-delete')
+    expect(card.textContent).toContain('It disappears from its 2 configs.')
+    expect(card.textContent).not.toContain('every config')
+  })
+})
+
 describe('SettingsPage registration (source-level smoke check)', () => {
   // Importing the real SettingsPage drags the whole app into a unit test, so
   // this reads the SOURCE instead: the tab id is in SETTINGS_TAB_IDS, its label
