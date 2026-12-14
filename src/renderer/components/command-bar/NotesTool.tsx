@@ -70,6 +70,14 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
 
   const here = notes.filter((n) => !n.configId || n.configId === configId)
   const others = notes.filter((n) => !!n.configId && n.configId !== configId)
+  // 2.1.3-beta.38: where a note shows is said ONCE per group, over its rows
+  // (All configs, then This config only, each in list order), as the fold
+  // groups the other configs' notes: a tag on every row left the label a few
+  // characters in the 330 px popover.
+  const groups = [
+    { scope: 'global' as const, words: SHOWS_IN_WORDS.global, notes: here.filter((n) => !n.configId) },
+    { scope: 'config' as const, words: SHOWS_IN_WORDS.config, notes: here.filter((n) => !!n.configId) },
+  ].filter((g) => g.notes.length > 0)
 
   const openAt = (el: HTMLElement | null) => {
     const r = el?.getBoundingClientRect() ?? new DOMRect(0, 0, 0, 0)
@@ -123,8 +131,7 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
       data-other={other ? 'true' : undefined}
     >
       <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ background: n.color }} aria-hidden />
-      <span className="truncate">{n.label}</span>
-      <span className="text-[9.5px] font-semibold uppercase tracking-[.08em] shrink-0" style={{ color: 'var(--text-muted)' }} data-testid="notes-row-scope">{n.configId ? SHOWS_IN_WORDS.config : SHOWS_IN_WORDS.global}</span>
+      <span className="truncate" data-testid="notes-row-label">{n.label}</span>
       <span className="ml-auto text-[10.5px] shrink-0" style={{ color: 'var(--text-muted)' }}>{addedAgo(n.createdAt)}</span>
       <button type="button" className="text-[10.5px] hover:underline shrink-0" style={{ color: 'var(--text-secondary)' }} onClick={() => { setOpen(null); setEditing(n) }} data-testid="notes-edit">Edit</button>
       <button type="button" className="text-[10.5px] hover:underline shrink-0" style={{ color: 'var(--status-danger)' }} onClick={() => { setOpen(null); setDeleting(n) }} data-testid="notes-delete">Delete</button>
@@ -175,7 +182,12 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
             </div>
             <div className="max-h-[300px] overflow-y-auto">
               {here.length === 0 && <div className="px-1.5 py-2" style={{ color: 'var(--text-muted)' }} data-testid="notes-empty">No notes here yet{configId ? ` — notes for ${SHOWS_IN_WORDS.global} and for this config show here.` : '.'}</div>}
-              {here.map((n) => row(n, false))}
+              {groups.map((g) => (
+                <div key={g.scope} data-testid="notes-group" data-scope={g.scope}>
+                  <div className="px-1.5 pt-1 pb-0.5 text-[10.5px] font-medium" style={{ color: 'var(--text-muted)' }} data-testid="notes-group-label">{g.words}</div>
+                  {g.notes.map((n) => row(n, false))}
+                </div>
+              ))}
               {others.length > 0 && (
                 <button type="button" className="w-full text-left px-1.5 py-1 text-[10.5px] hover:underline" style={{ color: 'var(--text-muted)' }} onClick={() => setShowOthers((v) => !v)} aria-expanded={showOthers} data-testid="notes-others-toggle">
                   {showOthers ? '▾' : '▸'} {others.length} more in other config{others.length === 1 ? '' : 's'}

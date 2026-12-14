@@ -29,6 +29,9 @@
  *   corner marks a tab on this computer can show (all sessions on Review,
  *   secret on Test) each measured inside its square and against its symbol;
  *   Compact view off again, every box as it was.
+ * - notes-list-1280.png (2.1.3-beta.38): the bar's notes list with one note
+ *   of a 14-character label, drawn whole under its group's words (All
+ *   configs), said once over the group's rows, with no tag on the row.
  *
  * The far tab's half (a button that runs on This computer ending in its mark,
  * its hover the place) is shot by the app machine check on its Linux leg
@@ -365,5 +368,48 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
     await tool().screenshot({ path: path.join(OUT, 'partner-tool-in-view-this-computer.png') })
     await head.locator('[data-testid="partner-back"]').click()
     await expect(page().locator(`[data-terminal-session="${TAB}"][data-terminal-active]`)).toHaveCount(1, { timeout: 10_000 })
+  })
+
+  // 2.1.3-beta.38 (the button dialog merge check, MINOR): the notes list says
+  // where its notes show ONCE per group, over its rows, not as a tag on each
+  // row, which left a label about 4 characters in the 330 px popover. A
+  // 14-character label reads whole under its group's words, measured as
+  // Shows in's halves are. The note is written into the notes index (the
+  // list reads only the index, no content) and taken out again after.
+  test('the notes list: a 14-character note label drawn whole under its All configs group, no tag on the row', async () => {
+    const NOTE_LABEL = 'Release checks'
+    expect(NOTE_LABEL).toHaveLength(14)
+    const index = path.join(ctx!.dataDir, 'resources', 'secret_notes', 'index.json')
+    fs.mkdirSync(path.dirname(index), { recursive: true })
+    fs.writeFileSync(index, JSON.stringify([{ id: 'cbe2enote', label: NOTE_LABEL, color: '#89B4FA', createdAt: Date.now() }], null, 2))
+    try {
+      await size(1280, 720)
+      await page().locator('[data-testid="notes-tool"]').click()
+      const pop = page().locator('[data-testid="notes-popover"]')
+      await expect(pop).toBeVisible({ timeout: 10_000 })
+      await expect(pop.locator('[data-testid="notes-row"][data-note-id="cbe2enote"]')).toHaveCount(1, { timeout: 10_000 })
+      const drawn = await pop.locator('[data-testid="notes-group"]').evaluateAll((els) => els.map((g) => {
+        const words = g.querySelector('[data-testid="notes-group-label"]') as HTMLElement | null
+        const name = g.querySelector('[data-testid="notes-row-label"]') as HTMLElement | null
+        return {
+          scope: g.getAttribute('data-scope'),
+          group: words?.textContent ?? null, groupScroll: words?.scrollWidth ?? -1, groupClient: words?.clientWidth ?? -1,
+          label: name?.textContent ?? null, scroll: name?.scrollWidth ?? -1, client: name?.clientWidth ?? -1,
+        }
+      }))
+      record('notes-list-groups', drawn)
+      expect(drawn).toHaveLength(1)
+      expect(drawn[0]).toMatchObject({ scope: 'global', group: 'All configs', label: NOTE_LABEL })
+      expect(drawn[0].client, 'the note label is laid out').toBeGreaterThan(0)
+      expect(drawn[0].scroll, 'the note label reads whole').toBeLessThanOrEqual(drawn[0].client)
+      expect(drawn[0].groupScroll, 'the group words read whole').toBeLessThanOrEqual(drawn[0].groupClient)
+      await expect(pop.locator('[data-testid="notes-row-scope"]')).toHaveCount(0)
+      await rest()
+      await pop.screenshot({ path: path.join(OUT, 'notes-list-1280.png') })
+      await page().keyboard.press('Escape')
+      await expect(pop).toHaveCount(0)
+    } finally {
+      fs.rmSync(index, { force: true })
+    }
   })
 })

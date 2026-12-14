@@ -6,8 +6,8 @@
  * do not change; the words do, and they are written here once: All configs
  * and This config only. The button dialog's Shows in and its refusals,
  * Settings > Custom Commands, the bar's cards, the note dialog and the notes
- * list (its row tag, its empty line and its row delete card) read them from
- * here. The command bar's right-click menus still say Global and Session
+ * list (its group labels, its empty line and its row delete card) read them
+ * from here. The command bar's right-click menus still say Global and Session
  * until they take their words from here too.
  */
 export const SHOWS_IN_WORDS = Object.freeze({
