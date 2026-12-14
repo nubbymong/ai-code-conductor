@@ -330,7 +330,7 @@ describe('the switches', () => {
       useSettingsStore.setState((st) => ({ settings: { ...st.settings, ...u } }) as never)
       return Promise.resolve()
     })
-    useSettingsStore.getState().hydrate({ conductorTools: { vision: true, codexReview: true, claudeReview: true, hostTransfer: false, canvas: true } } as never)
+    useSettingsStore.getState().hydrate({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, hostTransfer: false } } as never)
     useSettingsStore.setState({ updateSettings: applying } as never)
     expect((useSettingsStore.getState().settings.conductorTools as Record<string, boolean>).hostTransfer).toBe(false)
     await render()
