@@ -75,6 +75,16 @@ const RELAUNCH_SAY = { ok: 'Relaunching', failed: 'Not relaunched' } as const
 /** What the MCP server row's Start browser and Stop browser say after the press. */
 const BROWSER_SAY = { start: { ok: 'Started', failed: 'Not started' }, stop: { ok: 'Stopped', failed: 'Not stopped' } } as const
 
+/** A rejected press's reason as main gave it, without the wrapper a rejected
+ *  `invoke` puts in front (the same strip as githubStore's refusalText). */
+function rejectionReason(err: unknown): string | undefined {
+  if (!(err instanceof Error) || !err.message) return undefined
+  return err.message
+    .replace(/^Error invoking remote method '[^']*':\s*/i, '')
+    .replace(/^(Uncaught )?Error:\s*/i, '')
+    .trim() || undefined
+}
+
 interface MenuState { key: string; label: string; items: MenuEntry[]; at: MenuAt }
 
 export default function ConductorServicesPanel({ open = true, onClose, onOpenMachine, returnFocusTo }: {
@@ -436,7 +446,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     const run: Promise<boolean> = which === 'start' ? store.launchBrowser() : store.stopBrowser().then(() => true)
     void run
       .then((ok) => (ok ? say(words.ok, true) : say(words.failed, false, useConductorMcpStore.getState().error ?? undefined)))
-      .catch((err: unknown) => say(words.failed, false, err instanceof Error && err.message ? err.message : undefined))
+      .catch((err: unknown) => say(words.failed, false, rejectionReason(err)))
   }
 
   // Check now, Start and Reconnect: This computer's self-test (it brings a
