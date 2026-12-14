@@ -4,8 +4,8 @@ import { useSessionStore } from '../stores/sessionStore'
 import { usePasteHintStore, type TabNotice } from '../stores/pasteHintStore'
 import { tabRunStamp } from './TabToast'
 import { TOAST_WORDS } from '../lib/tab-toast-words'
-import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
-import { ItemMenu, type MenuEntry } from './ui/ItemMenu'
+import { ItemMenu, type MenuAt, type MenuEntry } from './ui/ItemMenu'
+import { asks, MENU_WORDS } from './ui/menuWords'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
@@ -279,6 +279,15 @@ export function overTabsMenu(shown: readonly TabInfo[], open: (tab: TabInfo) => 
   }))
 }
 
+/** A session tab's own menu (10), on its right-click: Rename… (the tab's
+ *  name, in place) and Close session. */
+export function tabMenu({ onRename, onClose }: { onRename: () => void; onClose: () => void }): MenuEntry[] {
+  return [
+    { id: 'rename', label: asks(MENU_WORDS.rename), run: onRename, testId: 'tab-menu-rename' },
+    { id: 'close', label: MENU_WORDS.closeSession, red: true, run: onClose, testId: 'tab-menu-close' },
+  ]
+}
+
 /**
  * Inline rename editor rendered in place of the tab label while the session is
  * being renamed. Seeds with the current display name, selects-all on mount,
@@ -377,8 +386,8 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   // Each tab's link while its session is not live (lane V1: its lamp's ring).
   const links = useTabLinkStore((s) => s.links)
 
-  // Right-click context menu (screen-positioned, one at a time).
-  const [menu, setMenu] = React.useState<{ id: string; x: number; y: number } | null>(null)
+  // A tab's own menu, on the one menu part, at the pointer (one at a time).
+  const [menu, setMenu] = React.useState<{ id: string; at: MenuAt } | null>(null)
   // planning #567 (mockup v7 .over): the tabs out of sight, the ends of the
   // strip with more behind them, and the list of them, open or not.
   const rowRef = React.useRef<HTMLDivElement>(null)
@@ -388,7 +397,6 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   // The More tabs menu, on the one menu part (which steps the native panes
   // aside for itself), from its button.
   const [overAt, setOverAt] = React.useState<HTMLElement | null>(null)
-  useMenuOccludesNativePanes(menu !== null)
 
   // Inject styles on first render
   React.useEffect(() => {
@@ -430,23 +438,6 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
 
   // Nothing left out of sight: the list has nothing to say.
   React.useEffect(() => { if (hiddenKeys.length === 0) setOverAt(null) }, [hiddenKeys.length])
-
-  // Dismiss the context menu on any outside interaction / Esc.
-  React.useEffect(() => {
-    if (!menu) return
-    const close = () => setMenu(null)
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null) }
-    window.addEventListener('mousedown', close)
-    window.addEventListener('resize', close)
-    window.addEventListener('blur', close)
-    window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('mousedown', close)
-      window.removeEventListener('resize', close)
-      window.removeEventListener('blur', close)
-      window.removeEventListener('keydown', onKey)
-    }
-  }, [menu])
 
   if (sessions.length === 0 && openPageTabs.length === 0) return null
 
@@ -541,7 +532,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
                 onContextMenu={(e) => {
                   e.preventDefault()
                   onActivateSession(session.id)
-                  setMenu({ id: session.id, x: e.clientX, y: e.clientY })
+                  setMenu({ id: session.id, at: { x: e.clientX, y: e.clientY, from: e.currentTarget } })
                 }}
                 aria-label={name}
                 aria-current={isActive ? 'true' : undefined}
@@ -670,38 +661,14 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
         />
       )}
 
-      {/* Right-click context menu. Fixed-positioned at the cursor; dismissed via
-          the window listeners above (mousedown/Esc/resize/blur). */}
       {menu && (
-        <div
-          className="fixed z-50 min-w-[140px] rounded-md py-1 shadow-xl text-xs"
-          style={{
-            left: menu.x,
-            top: menu.y,
-            background: 'var(--surface-raised)',
-            border: '1px solid var(--border-subtle)',
-          }}
-          // Keep clicks inside the menu from hitting the window mousedown-to-close.
-          onMouseDown={(e) => e.stopPropagation()}
-          role="menu"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className="w-full text-left px-3 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-overlay)]"
-            onClick={() => { const id = menu.id; setMenu(null); beginRename(id) }}
-          >
-            Rename&hellip;
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="w-full text-left px-3 py-1.5 text-[var(--text-primary)] hover:bg-[var(--surface-overlay)] hover:text-[var(--status-danger)]"
-            onClick={() => { const id = menu.id; setMenu(null); closeSession(id) }}
-          >
-            Close
-          </button>
-        </div>
+        <ItemMenu
+          label="Tab"
+          items={tabMenu({ onRename: () => beginRename(menu.id), onClose: () => closeSession(menu.id) })}
+          at={menu.at}
+          onClose={() => setMenu(null)}
+          testId="tab-menu"
+        />
       )}
     </div>
   )

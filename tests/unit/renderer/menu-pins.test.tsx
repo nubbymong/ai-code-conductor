@@ -946,7 +946,7 @@ const PINS: Pin[] = [
     }],
   },
   {
-    n: 10, menu: 'Tab', hand: true,
+    n: 10, menu: 'Tab',
     states: [{
       state: 'a session tab',
       open: async () => {
@@ -956,7 +956,7 @@ const PINS: Pin[] = [
         return menuAround(itemByText(/^rename/i))
       },
       read: menuLines,
-      lines: ['Rename\u2026', 'Close'],
+      lines: ['Rename\u2026', 'Close session \u00b7 red'],
     }],
   },
   {
