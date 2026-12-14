@@ -8,6 +8,7 @@ import { isBroadcastButton, BROADCAST_PILL_LABEL } from '../../lib/commandBroadc
 import { chipShowsHere, PLACE_WORDS } from '../../lib/command-place'
 import { CardGlyph } from '../sidebar/Badges'
 import type { CommandBand } from '../../lib/command-bands'
+import { commandHoldsSecret } from '../../../shared/command-secret'
 
 /** The neutral chip every Core tool and user button shares (D1, D4). */
 export const CHIP_CLASS = 'flex items-center gap-1.5 px-2 h-7 text-xs rounded-md border whitespace-nowrap shrink-0 transition-colors duration-150 focus-ring'
@@ -290,7 +291,7 @@ function ChipMarks({ cmd }: { cmd: CustomCommand }) {
   return (
     <>
       {isBroadcastButton(cmd) && <BroadcastPill />}
-      {cmd.hasSecretArg && <Mark d={Paths.lock} size={9} style={{ color: 'var(--color-yellow)' }} />}
+      {commandHoldsSecret(cmd) && <Mark d={Paths.lock} size={9} style={{ color: 'var(--color-yellow)' }} />}
       {cmd.webView?.enabled && <Mark d={Paths.browser} size={9} style={{ color: 'var(--color-blue)' }} />}
       {hasArgs && (
         <svg width="7" height="7" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.3" className="shrink-0 opacity-50" style={{ color: 'var(--text-muted)' }} aria-hidden data-testid="command-args-mark">
@@ -324,7 +325,7 @@ function CornerMarks({ cmd, here, hereUxId }: { cmd: CustomCommand; here: boolea
           <Mark d={Paths.broadcast} size={8} />
         </span>
       )}
-      {cmd.hasSecretArg && (
+      {commandHoldsSecret(cmd) && (
         <span aria-hidden className="absolute top-px right-px flex" style={{ color: 'var(--color-yellow)' }} data-corner="top-right" data-testid="command-corner-secret">
           <Mark d={Paths.lock} size={8} />
         </span>

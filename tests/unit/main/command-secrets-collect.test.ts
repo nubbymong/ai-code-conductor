@@ -10,6 +10,8 @@ const vault: Record<string, string> = {
   'bbb222_cmdsecret': 'tok-b',
   'ccc333_cmdsecret': 'tok-c',
   'ddd444_cmdsecret': 'tok-d',
+  'nnn001_cmdsecret': 'tok-n1',
+  'nnn002_cmdsecret': 'tok-n2',
 }
 const load = (k: string) => vault[k] ?? null
 
@@ -124,5 +126,54 @@ describe('collectCommandSecrets: Selected configs (2.1.3-beta.38), by the one sh
     // configId is the first entry; `cfg9` is the 257th, then the 256th.
     expect(collectCommandSecrets([listed({ configIds: ['cfg1', ...filler.slice(1), 'cfg9'] })], 'cfg9', load)).toEqual({})
     expect(collectCommandSecrets([listed({ configIds: ['cfg1', ...filler.slice(2), 'cfg9'] })], 'cfg9', load)).toEqual({ aaa111: 'tok-a' })
+  })
+})
+
+describe('collectCommandSecrets: named secrets (2.1.3-beta.38)', () => {
+  const named = (over: Record<string, unknown> = {}) => ({
+    id: 'aaa111', hasSecretArg: true, scope: 'global',
+    secrets: [{ id: 'nnn001', name: 'API' }, { id: 'nnn002', name: 'DB' }], ...over,
+  })
+
+  it('loads each named secret of a visible button beside its unnamed one, each under its own id', () => {
+    expect(collectCommandSecrets([named()], 'cfg1', load)).toEqual({ aaa111: 'tok-a', nnn001: 'tok-n1', nnn002: 'tok-n2' })
+  })
+
+  it('a button with named secrets only gives those: hasSecretArg keeps its meaning', () => {
+    const spy = vi.fn(load)
+    expect(collectCommandSecrets([named({ hasSecretArg: undefined })], 'cfg1', spy)).toEqual({ nnn001: 'tok-n1', nnn002: 'tok-n2' })
+    expect(spy.mock.calls.map((c) => c[0])).toEqual(['nnn001_cmdsecret', 'nnn002_cmdsecret'])
+  })
+
+  it('a button that does not show in the spawn\'s config gives none of its named secrets', () => {
+    const spy = vi.fn(load)
+    expect(collectCommandSecrets([named({ scope: 'config', configId: 'cfg-other' })], 'cfg1', spy)).toEqual({})
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('a named secret whose id could not be a variable name is never looked up', () => {
+    const spy = vi.fn(load)
+    const out = collectCommandSecrets([named({ hasSecretArg: undefined, secrets: [{ id: 'a b', name: 'API' }, { id: '$(id)', name: 'DB' }, { id: 'nnn001', name: 'OK' }] })], 'cfg1', spy)
+    expect(out).toEqual({ nnn001: 'tok-n1' })
+    expect(spy.mock.calls.map((c) => c[0])).toEqual(['nnn001_cmdsecret'])
+  })
+
+  it('reads named secrets by the one reader: a bad name, a name taken, past the first 8, none of them', () => {
+    const spy = vi.fn(load)
+    const nine = [{ id: 'x1', name: 'n-1' }, { id: 'nnn001', name: 'API' }, { id: 'nnn002', name: 'API' },
+      ...Array.from({ length: 5 }, (_, i) => ({ id: `f${i}`, name: `F${i}` })), { id: 'ddd444', name: 'LATE' }]
+    collectCommandSecrets([named({ hasSecretArg: undefined, secrets: nine })], 'cfg1', spy)
+    expect(spy.mock.calls.map((c) => c[0])).toEqual(['nnn001_cmdsecret', 'f0_cmdsecret', 'f1_cmdsecret', 'f2_cmdsecret', 'f3_cmdsecret', 'f4_cmdsecret'])
+  })
+
+  it('omits a named secret whose value is missing, and keeps the rest', () => {
+    expect(collectCommandSecrets([named({ hasSecretArg: undefined, secrets: [{ id: 'zzz999', name: 'GONE' }, { id: 'nnn002', name: 'DB' }] })], 'cfg1', load))
+      .toEqual({ nnn002: 'tok-n2' })
+  })
+
+  it('a button whose own id is unsafe gives none, its named secrets included', () => {
+    const spy = vi.fn(load)
+    expect(collectCommandSecrets([named({ id: 'a b' })], 'cfg1', spy)).toEqual({})
+    expect(spy).not.toHaveBeenCalled()
   })
 })

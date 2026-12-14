@@ -61,7 +61,7 @@ vi.mock('../../../src/renderer/stores/commandStore', () => ({
 
 // --- two live sessions; 's-9' in a hide entry is a session that no longer exists.
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
-  useSessionStore: (sel: any) => sel({ sessions: [{ id: 's-1', label: 'Alpha' }, { id: 's-2', label: 'Beta' }] }),
+  useSessionStore: (sel: any) => sel({ sessions: [{ id: 's-1', label: 'Alpha' }, { id: 's-2', label: 'Beta' }], activeSessionId: 's-2' }),
 }))
 
 // --- a local Claude config and an SSH config (its partner shell is on THIS PC).
@@ -706,5 +706,67 @@ describe('SettingsPage registration (source-level smoke check)', () => {
     expect(src).toMatch(/\{\s*id:\s*'commands',\s*label:\s*'Custom Commands'\s*\}/)
     expect(src).toContain('<CustomCommandsTab />')
     expect(src).toMatch(/activeTab === 'commands' && <CustomCommandsTab \/>/)
+  })
+})
+
+describe('Commands card -- named secrets (2.1.3-beta.38): every key the button holds', () => {
+  // A Command button with its unnamed secret and two named ones; made-up ids.
+  const N1 = { id: 'n1', label: 'Fetch', prompt: 'fetch --api {secret:API} {secret}', scope: 'global' as const, target: 'partner' as const, kind: 'shell' as const, hasSecretArg: true, secrets: [{ id: 'nk1', name: 'API' }, { id: 'nk2', name: 'DB' }] }
+  const deleted = () => credentials().delete.mock.calls.map((c) => c[0])
+
+  it('Delete removes the button\'s own key and each named secret\'s, and the card says its secrets go', () => {
+    COMMANDS = [G1, N1]
+    render()
+    click(byTestId('settings-command-delete', rowFor('n1')!))
+    expect(must('confirm-delete').textContent).toContain('Its 3 secrets are removed from the keychain.')
+    click(must('confirm-delete-ok', must('confirm-delete')))
+    expect(deleted()).toEqual(['n1_cmdsecret', 'nk1_cmdsecret', 'nk2_cmdsecret'])
+  })
+
+  it('a button with one named secret and no other says its secret goes', () => {
+    COMMANDS = [{ ...N1, hasSecretArg: undefined, secrets: [{ id: 'nk1', name: 'API' }] }]
+    render()
+    click(byTestId('settings-command-delete', rowFor('n1')!))
+    expect(must('confirm-delete').textContent).toContain('Its secret is removed from the keychain.')
+  })
+
+  it('an Edit writes each new named value under its secret\'s key, and only for a secret the record holds', () => {
+    COMMANDS = [N1]
+    render()
+    click(byTestId('settings-command-edit', rowFor('n1')!))
+    act(() => { dialogProps().onConfirm({ label: 'Fetch', prompt: 'fetch --api {secret:API} {secret}', scope: 'global', target: 'partner', kind: 'shell', hasSecretArg: true, secrets: N1.secrets }, undefined, { nk2: 'made-up-db', zz9: 'made-up-stray' }) })
+    expect(credentials().save.mock.calls).toEqual([['nk2_cmdsecret', 'made-up-db']])
+    expect(JSON.stringify(updateCommand.mock.calls)).not.toContain('made-up')
+  })
+
+  it('an Edit that drops a named secret deletes its key on Save; one that drops them all deletes every key', () => {
+    COMMANDS = [N1]
+    render()
+    click(byTestId('settings-command-edit', rowFor('n1')!))
+    act(() => { dialogProps().onConfirm({ label: 'Fetch', prompt: 'fetch {secret}', scope: 'global', target: 'partner', kind: 'shell', hasSecretArg: true, secrets: [{ id: 'nk2', name: 'DB' }] }) })
+    expect(deleted()).toEqual(['nk1_cmdsecret'])
+    credentials().delete.mockClear()
+    click(byTestId('settings-command-edit', rowFor('n1')!))
+    act(() => { dialogProps().onConfirm({ label: 'Fetch', prompt: 'look it up', scope: 'global', target: 'claude', kind: 'prompt', hasSecretArg: undefined, secrets: undefined }) })
+    expect(deleted()).toEqual(['n1_cmdsecret', 'nk1_cmdsecret', 'nk2_cmdsecret'])
+  })
+})
+
+describe('Commands card -- a failed keychain write (2.1.3-beta.38)', () => {
+  it('says Secret not saved on the active tab\'s toast, and its warning names the key only', async () => {
+    const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      credentials().save.mockImplementation(() => Promise.resolve(false))
+      render()
+      click(byTestId('settings-command-edit', rowFor('c1')!))
+      act(() => { dialogProps().onConfirm({ label: 'Deploy', prompt: 'deploy {secret}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', hasSecretArg: true }, 'made-up-own') })
+      await act(async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)) })
+      expect(usePasteHintStore.getState().hints['s-2']).toBe('Secret not saved')
+      for (const c of warn.mock.calls) expect(c.map(String).join(' ')).not.toContain('made-up-own')
+    } finally {
+      warn.mockRestore()
+      credentials().save.mockReset()
+    }
   })
 })

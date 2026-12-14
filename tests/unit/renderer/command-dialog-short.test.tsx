@@ -572,10 +572,10 @@ describe('Shows in says All configs and This config only, from one module (2.1.3
 describe('no sentence in the dialog (the no-fluff rule)', () => {
   /** The refusals the shared rules write, in one line each: the only text
    *  allowed past three words. */
-  const REFUSALS = ['command-secret-problem', 'command-secret-placement-problem', 'command-page-error']
+  const REFUSALS = ['command-secret-problem', 'command-secret-named-problem', 'command-secret-placement-problem', 'command-page-error']
   /** A user's own text (a label, a section name, an argument, the line the
    *  button types) is theirs. */
-  const USER_TEXT = ['.cb-arg', 'option', '[data-testid="command-chip-label"]', '[data-testid="command-preview-line"]', '.cb-cfg-n']
+  const USER_TEXT = ['.cb-arg', 'textarea', 'option', '[data-testid="command-chip-label"]', '[data-testid="command-preview-line"]', '.cb-cfg-n']
   function longTextNodes(): string[] {
     const out: string[] = []
     const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
@@ -626,6 +626,40 @@ describe('no sentence in the dialog (the no-fluff rule)', () => {
       render({ capabilities: near }); fill('Deploy', 'deploy {secret}')
       act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
       act(() => { type(byTest<HTMLInputElement>('command-secret-value')!, 'not-a-real-value') })
+    }],
+    ['an edit holding named secrets, More open: a refused name, a name taken, No token, a new value, Add', () => {
+      render({ capabilities: near, initial: { id: 'n', label: 'N', prompt: 'fetch {secret:API} {secret:DB} {secret:KEY}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', secrets: [{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'DB' }, { id: 'dd44', name: 'KEY' }] } })
+      click('command-more')
+      const named = Array.from(container.querySelectorAll<HTMLElement>('[data-testid="command-secret-row"]'))
+      const nameOf = (r: HTMLElement) => r.querySelector<HTMLInputElement>('[data-testid="command-secret-name"]')!
+      act(() => { type(nameOf(named[0]), '9lives') })
+      act(() => { type(nameOf(named[1]), 'KEY') })
+      act(() => { type(named[2].querySelector<HTMLInputElement>('[data-testid="command-secret-named-value"]')!, 'not-a-real-value') })
+      act(() => { byTest('command-secret-add')!.click() })
+      expect(byTest('command-secret-name-problem')).not.toBeNull()
+      expect(byTest('command-secret-named-next')).not.toBeNull()
+    }],
+    ['an edit holding named secrets, switched to All configs: the secrets\' reach beside Shows in', () => {
+      render({ capabilities: near, initial: { id: 'n', label: 'N', prompt: 'fetch {secret:API} {secret:DB}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', secrets: [{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'DB' }] } })
+      click('command-more')
+      click('command-scope-global')
+      expect(byTest('command-scope-secret')!.textContent).toBe('Secrets: every shell')
+    }],
+    ['an edit holding a secret, more configs ticked: the count of configs it newly reaches', () => {
+      render({ capabilities: near, configs: [{ id: 'cfg', label: 'App Dev' }, { id: 'cfgA', label: 'The long config name of a site' }], initial: { id: 'u', label: 'U', prompt: 'deploy {secret}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', hasSecretArg: true } })
+      click('command-more')
+      click('command-scope-selected')
+      act(() => { q<HTMLInputElement>('[data-testid="command-config"][data-config-id="cfgA"] input')!.click() })
+      expect(byTest('command-scope-secret')!.textContent).toBe('Secret: +1 config')
+    }],
+    ['a {secret} that no secret fills: No secret', () => {
+      render({ capabilities: near }); fill('Deploy', 'deploy {secret}')
+      expect(byTest('command-secret-unfilled')!.textContent).toBe('No secret')
+    }],
+    ['a named secret whose token is not in the text: No token', () => {
+      render({ capabilities: near, initial: { id: 'n', label: 'N', prompt: 'fetch', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', secrets: [{ id: 'bb22', name: 'API' }] } })
+      click('command-more')
+      expect(byTest('command-secret-named-token-missing')).not.toBeNull()
     }],
     ['a page, with the new section field open', () => {
       render({ capabilities: near }); click('command-kind-page'); click('command-more')

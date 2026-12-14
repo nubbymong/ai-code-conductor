@@ -172,6 +172,19 @@ describe('pty:spawn and command secrets', () => {
     expect(spawnPty.mock.calls[0][2].commandSecrets).toEqual({ aaa111: 'tok-a' })
   })
 
+  it('gives a SHELL spawn each named secret of a visible button, read from the file on disk, beside its unnamed one (2.1.3-beta.38)', async () => {
+    commandsOnDisk = [
+      { id: 'aaa111', hasSecretArg: true, scope: 'global', secrets: [{ id: 'nnn001', name: 'API' }] },
+      { id: 'bbb222', scope: 'config', configId: 'other', secrets: [{ id: 'nnn002', name: 'DB' }] },
+    ]
+    vault['aaa111_cmdsecret'] = 'tok-a'
+    vault['nnn001_cmdsecret'] = 'tok-n1'
+    vault['nnn002_cmdsecret'] = 'tok-n2'
+    await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, configId: 'cfg1', commandSecrets: { nnn002: 'renderer-lie' } })
+    expect(spawnPty.mock.calls[0][2].commandSecrets).toEqual({ aaa111: 'tok-a', nnn001: 'tok-n1' })
+    expect(credentialReads).not.toContain('nnn002_cmdsecret')
+  })
+
   it('gives a CLAUDE spawn none, even with secrets on disk', async () => {
     commandsOnDisk = [{ id: 'aaa111', hasSecretArg: true, scope: 'global' }]
     vault['aaa111_cmdsecret'] = 'tok-a'

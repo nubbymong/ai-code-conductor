@@ -39,6 +39,10 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     expect(knowledge).toContain('where it shows (All configs, This config only, or Selected configs)')
     expect(knowledge).toContain('a secret\'s reference in the place of {secret} (never its value)')
     expect(knowledge).toContain('A secret reaches a shell when that shell starts, so a new or changed value says Next shell start: Restart the partner to use it there.')
+    // The beta.38 merge gate: a {secret} no secret fills, and a dialog save that widens where a secret rides.
+    expect(knowledge).toContain('A {secret} that no secret fills says No secret, and is typed as written until Add fills it.')
+    expect(knowledge).toContain('says Secret: every shell beside Shows in (point at it: its secret then rides every shell you open on this computer)')
+    expect(knowledge).toContain('says how many more its secret reaches, such as Secret: +1 config.')
     expect(knowledge).not.toContain('(All configs only, No arguments)')
     expect(knowledge).toContain('(All configs only, Has arguments)')
     expect(knowledge).toContain('A prompt button that shows in This config only or Selected configs, or one with arguments, cannot send to every session')
@@ -125,6 +129,38 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     const guidePara = g.slice(g.indexOf('- **Selected configs.**'), g.indexOf('- **Sudo in a post-connect command'))
     expect(guidePara.length).toBeGreaterThan(100)
     for (const text of [knowledge, selected.body, guidePara]) expect(text).not.toContain('—')
+  })
+
+  // PR 3: named secrets on this computer.
+  it('named secrets: the changelog line, the Feature Guide, a tip and the user guide', () => {
+    const line = 'A Command button can hold several secrets, each by name: write {secret:NAME} where its value goes.'
+    const entry = changelog.find((e) => e.version === '2.1.3-beta.38')!
+    expect(entry.changes.map((c) => c.description)).toContain(line)
+    expect(source('CHANGELOG.md')).toContain(line)
+    for (const said of [
+      'A Command button can hold several secrets, each by name: under Secret, Add gives one a name (letters, digits and _, starting with a letter) and a value, and {secret:NAME} in its command or arguments is where that value goes, by the same rules as {secret}.',
+      'Turned on for a command that holds a {secret:NAME} and no {secret}, Secret starts on that secret, by its name, and a secret with no name yet says Name needed.',
+      'A button holds up to 8 named secrets, each name once.',
+      'A name whose {secret:NAME} is not in the command says No token, and a {secret:NAME} with no secret by that name is typed as written.',
+      'Each value goes to the keychain, never into the button or the line it types, and a secret you remove has its value deleted when you save.',
+      'When the keychain cannot store a value, the tab\'s toast says Secret not saved.',
+    ]) expect(knowledge, said).toContain(said)
+    const named = tip('tip.command-named-secrets')!.variants.primary
+    expect(named.shortText.length).toBeLessThan(60)
+    expect(named.body).toContain('open **More** and turn on **Secret**: it starts on that secret, by its name')
+    expect(named.body).toContain('**Add** lists one more')
+    expect(named.body).not.toContain('press **Add**')
+    expect(named.body).toContain('`{secret:NAME}`')
+    expect(named.body).toContain('up to 8 named secrets')
+    expect(named.body).toContain('**No token**')
+    expect(named.body).toContain('never in the button or the line it types')
+    const g = source('docs/USER_GUIDE.md')
+    const guidePara = g.slice(g.indexOf('- **Named secrets.**'), g.indexOf('- **Selected configs.**'))
+    expect(guidePara).toContain('**Add** gives one a name (letters, digits and `_`, starting with a letter) and a value')
+    expect(guidePara).toContain('Turned on for a command that holds a `{secret:NAME}` and no `{secret}`, **Secret** starts on that secret, by its name.')
+    expect(guidePara).toContain('up to 8, each name once.')
+    expect(guidePara).toContain('*Secret not saved* on the tab\'s toast')
+    for (const text of [knowledge, named.body, guidePara]) expect(text).not.toContain('—')
   })
 
   it('the user guide says the same', () => {

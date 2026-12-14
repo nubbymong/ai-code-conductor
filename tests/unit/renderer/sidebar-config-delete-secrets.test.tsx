@@ -101,6 +101,8 @@ describe('Sidebar: deleting a config sweeps the secrets of the buttons that go w
       cmd('ccc333', { hasSecretArg: undefined }),
       cmd('ddd444', { configIds: ['cfgA', 'cfgB'] }),
       cmd('eee555', { scope: 'global', configId: undefined }),
+      // Named secrets (2.1.3-beta.38): each its own key, swept with the button.
+      cmd('fff666', { hasSecretArg: undefined, secrets: [{ id: 'nnn001', name: 'API' }, { id: 'nnn002', name: 'DB' }] }),
     ])
   })
   afterEach(() => { process.off('unhandledRejection', onUnhandled); act(() => root.unmount()); container.remove() })
@@ -123,6 +125,7 @@ describe('Sidebar: deleting a config sweeps the secrets of the buttons that go w
     expect(credDelete.mock.calls.map((c) => c[0])).toEqual([
       'cfgA', 'cfgA_sudo', 'cfgA_argsecret',
       commandSecretKey('aaa111'), commandSecretKey('bbb222'),
+      commandSecretKey('nnn001'), commandSecretKey('nnn002'),
     ])
     // The Selected configs button lists cfgB too: it stays, with its secret.
     expect(useCommandStore.getState().commands.map((c) => c.id)).toEqual(['ddd444', 'eee555'])
@@ -130,9 +133,11 @@ describe('Sidebar: deleting a config sweeps the secrets of the buttons that go w
   })
 
   it('a delete that fails does not skip the secrets after it, and throws out of nothing', async () => {
-    credDelete.mockImplementation((key: string) => key === commandSecretKey('aaa111') ? Promise.reject(new Error('keychain refused')) : Promise.resolve(true))
+    credDelete.mockImplementation((key: string) => key === commandSecretKey('aaa111') || key === commandSecretKey('nnn001') ? Promise.reject(new Error('keychain refused')) : Promise.resolve(true))
     await deleteConfigA()
     expect(credDelete.mock.calls.map((c) => c[0])).toContain(commandSecretKey('bbb222'))
+    // One named secret's failed delete does not skip the button's next one.
+    expect(credDelete.mock.calls.map((c) => c[0])).toContain(commandSecretKey('nnn002'))
     expect(unhandled).toEqual([])
   })
 })

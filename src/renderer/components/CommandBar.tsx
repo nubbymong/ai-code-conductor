@@ -18,7 +18,8 @@ import LogsButton from './LogsButton'
 import WebviewButton from './WebviewButton'
 import { useWebviewStore, pollUrlForContent, probeWebviewUrls } from '../stores/webviewStore'
 import { generateId } from '../utils/id'
-import { buildCommandLine, commandSecretRef, commandSecretKey } from '../../shared/command-secret'
+import { buildCommandLine, commandSecretResolver, commandSecretKeys } from '../../shared/command-secret'
+import { secretsGoWords, secretsRideWords, sectionSecretsRideWords, writeButtonSecrets } from '../lib/command-secret-save'
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
@@ -372,9 +373,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // ONE rule, shared with the dialog's preview (shared/command-secret). A
     // secret argument is typed as a reference to the env var main set when the
     // shell started -- never as the value, which would land in shell history.
+    // Each named secret is typed by its own reference (2.1.3-beta.38).
     const isWin = (window as unknown as { electronPlatform?: string }).electronPlatform === 'win32'
-    const ref = cmd.hasSecretArg ? commandSecretRef(cmd.id, isWin) : undefined
-    return buildCommandLine(cmd.prompt, args || cmd.defaultArgs, ref)
+    return buildCommandLine(cmd.prompt, args || cmd.defaultArgs, commandSecretResolver(cmd, isWin))
   }
 
   const startActivation = useWebviewStore((s) => s.startActivation)
@@ -996,33 +997,32 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     runCommand(cmd, e.ctrlKey && rect ? rect : undefined, e.shiftKey)
   }
 
-  // A keychain write that fails (no keyring on this Linux, a torn credentials
-  // file) must not pass silently: the record already says "has a secret".
-  const saveSecret = (key: string, value: string) => {
-    void Promise.resolve(window.electronAPI.credentials.save(key, value))
-      .then((ok) => { if (ok === false) console.warn('[CommandBar] the secret for', key, 'was NOT stored (keychain unavailable); the button will type an empty value') })
-      .catch((err: unknown) => console.warn('[CommandBar] secret save failed:', err))
-  }
-
-  const handleAdd = (data: Omit<CustomCommand, 'id'>, argSecret?: string) => {
+  // A button's secrets after a save, by the one list of its keys
+  // (lib/command-secret-save): each new value written, each key of a secret
+  // the save dropped deleted, on Save and not before. A failed write says
+  // Secret not saved on this tab's toast.
+  const secretTell = { who: 'CommandBar', sessionId }
+  const handleAdd = (data: Omit<CustomCommand, 'id'>, argSecret?: string, namedValues?: Readonly<Record<string, string>>) => {
     const id = generateId()
     addCommand({ ...data, id })
-    if (data.hasSecretArg && argSecret) saveSecret(commandSecretKey(id), argSecret)
+    writeButtonSecrets(undefined, { ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, secretTell)
     trackUsage('commands.create-command')
     setShowDialog(null)
   }
 
-  const handleEdit = (data: Omit<CustomCommand, 'id'>, argSecret?: string) => {
+  const handleEdit = (data: Omit<CustomCommand, 'id'>, argSecret?: string, namedValues?: Readonly<Record<string, string>>) => {
     if (!editingCommand) return
-    updateCommand(editingCommand.id, { ...data, needsReview: undefined })
-    const key = commandSecretKey(editingCommand.id)
-    if (data.hasSecretArg && argSecret) saveSecret(key, argSecret)
-    else if (!data.hasSecretArg) void window.electronAPI.credentials.delete(key)
+    const id = editingCommand.id
+    updateCommand(id, { ...data, needsReview: undefined })
+    writeButtonSecrets(editingCommand, { ...editingCommand, ...data, id }, { ...namedValues, ...(argSecret ? { [id]: argSecret } : {}) }, secretTell)
     setEditingCommand(null)
   }
 
+  /** Every key the button holds goes with it: its own, held or not, and each
+   *  named secret's (shared/command-secret commandSecretKeys). */
   const deleteCommand = (id: string) => {
-    void window.electronAPI.credentials.delete(commandSecretKey(id))
+    const cmd = commands.find((c) => c.id === id)
+    for (const key of commandSecretKeys(cmd ?? { id }, { withOwn: true })) void window.electronAPI.credentials.delete(key)
     removeCommand(id)
   }
 
@@ -1532,7 +1532,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             onSendToAll: () => { if (canBroadcastOnce(menuCmd)) askBroadcast(menuCmd, true) },
             onEdit: () => setEditingCommand(menuCmd),
             onDuplicate: () => {
-              const { id: _id, order: _o, pinned: _p, needsReview: _r, hasSecretArg: _s, lastCustomArgs: _l, ...rest } = menuCmd
+              const { id: _id, order: _o, pinned: _p, needsReview: _r, hasSecretArg: _s, secrets: _n, lastCustomArgs: _l, ...rest } = menuCmd
               addCommand({ ...rest, id: generateId(), label: `${menuCmd.label} copy` })
             },
             onIcon: (key) => updateCommand(menuCmd.id, { icon: key }),
@@ -1785,7 +1785,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           testId="confirm-scope"
           title={confirm.band === 'global' ? `Show "${confirmCmd.label}" in every config?` : `Keep "${confirmCmd.label}" only in this config?`}
           body={confirm.band === 'global'
-            ? <>It shows in <b>{SHOWS_IN_WORDS.global}</b>: it appears in every config, and editing or deleting it reaches all of them.{confirmCmd.hasSecretArg ? <> Its secret then rides the environment of every shell you open on this computer, not only this config's.</> : null}</>
+            ? <>It shows in <b>{SHOWS_IN_WORDS.global}</b>: it appears in every config, and editing or deleting it reaches all of them.{secretsRideWords(confirmCmd)}</>
             : <>It shows in <b>{SHOWS_IN_WORDS.config}</b>: it leaves your other {configCount && configCount > 1 ? `${configCount - 1} config${configCount - 1 === 1 ? '' : 's'}` : 'configs'} and shows only here{configName ? ` (${configName})` : ''}.{confirmCmd.broadcast ? ' It also stops sending to every open session.' : null}</>}
           actions={[{ label: confirm.band === 'global' ? `Show in ${SHOWS_IN_WORDS.global}` : 'Keep it here only', primary: true, testId: 'confirm-scope-ok', onClick: () => {
             store.moveCommand(confirm.commandId, confirm.beforeId, confirm.band, configId)
@@ -1819,7 +1819,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         <ConfirmCard
           testId="confirm-delete"
           title={`Delete "${confirmCmd.label}"?`}
-          body={confirmCmd.scope === 'global' ? <>It shows in <b>{SHOWS_IN_WORDS.global}</b>: it disappears from every config.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from {confirmListed ? `its ${confirmListed} configs` : 'this config'}.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
+          body={confirmCmd.scope === 'global' ? <>It shows in <b>{SHOWS_IN_WORDS.global}</b>: it disappears from every config.{secretsGoWords(confirmCmd)}</> : <>It disappears from {confirmListed ? `its ${confirmListed} configs` : 'this config'}.{secretsGoWords(confirmCmd)}</>}
           actions={[{ label: 'Delete', danger: true, testId: 'confirm-delete-ok', onClick: () => { deleteCommand(confirm.commandId); setConfirm(null) } }]}
           onCancel={() => setConfirm(null)}
         />
@@ -1848,7 +1848,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           <ConfirmCard
             testId="confirm-section-band"
             title={`Move "${sec.name}" and its ${members.length} button${members.length === 1 ? '' : 's'} to ${confirm.band === 'global' ? SHOWS_IN_WORDS.global : SHOWS_IN_WORDS.config}?`}
-            body={confirm.band === 'global' ? <>They will show in every config.</> : <>They will show only in this config{configName ? ` (${configName})` : ''}.{members.some((m) => m.broadcast) ? ' Any that send to every open session stop doing so.' : null}</>}
+            body={confirm.band === 'global' ? <>They will show in every config.{sectionSecretsRideWords(members)}</> : <>They will show only in this config{configName ? ` (${configName})` : ''}.{members.some((m) => m.broadcast) ? ' Any that send to every open session stop doing so.' : null}</>}
             actions={[{ label: 'Move', primary: true, testId: 'confirm-section-band-ok', onClick: () => {
               updateSection(sec.id, { scope: confirm.band === 'global' ? 'global' : 'config', configId: confirm.band === 'global' ? undefined : configId })
               for (const m of members) store.moveCommand(m.id, null, confirm.band, configId)

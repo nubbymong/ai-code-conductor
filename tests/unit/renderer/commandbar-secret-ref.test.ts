@@ -15,6 +15,10 @@ const COMMANDS = [
     defaultArgs: ['-Env prod', '-Token {secret}'], hasSecretArg: true },
   { id: 'def456', label: 'Plain', prompt: './plain.ps1', scope: 'global' as const, target: 'partner' as const,
     defaultArgs: ['-Token {secret}'] },
+  // Named secrets (2.1.3-beta.38): each {secret:NAME} by its own reference;
+  // a name the button holds no secret for is typed as written.
+  { id: 'ghi789', label: 'Named', prompt: './named.ps1 -Api {secret:API}', scope: 'global' as const, target: 'partner' as const, kind: 'shell' as const,
+    defaultArgs: ['-Db {secret:DB}', '-Typo {secret:APY}'], secrets: [{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'DB' }] },
 ]
 
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
@@ -86,5 +90,13 @@ describe('what a secret-bearing button types', () => {
     // was meant -- and it tells the user the command was not set up.
     click('Plain')
     expect(ptyWrite.mock.calls[0][1]).toBe('./plain.ps1 -Token {secret}\r')
+  })
+})
+
+describe('what a button with named secrets types (2.1.3-beta.38)', () => {
+  it('each {secret:NAME} as the reference of its own secret, a name it holds none for as written', () => {
+    click('Named')
+    expect(ptyWrite).toHaveBeenCalledTimes(1)
+    expect(ptyWrite.mock.calls[0][1]).toBe('./named.ps1 -Api "${env:CCC_CMD_SECRET_bb22}" -Db "${env:CCC_CMD_SECRET_cc33}" -Typo {secret:APY}\r')
   })
 })

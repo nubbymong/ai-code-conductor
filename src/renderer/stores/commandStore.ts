@@ -3,6 +3,7 @@ import { saveConfigNow, saveConfigDebounced } from '../utils/config-saver'
 import { afterConfigDelete, bandOf, bandMembers, type CommandBand } from '../lib/command-bands'
 import type { GuiExePolicy } from '../../shared/gui-exe'
 import type { CommandPlace } from '../lib/command-place'
+import type { NamedSecret } from '../../shared/command-secret'
 import { configsShownIn, showsInConfig } from '../../shared/command-shows-in'
 
 /**
@@ -61,6 +62,14 @@ export interface CustomCommand {
    *  reference to the env var main sets when a SHELL starts. The value is never
    *  in this record and never in the command line. See shared/command-secret. */
   hasSecretArg?: boolean
+  /** Named secrets (2.1.3-beta.38): each its id (the app's own; its value is
+   *  in the OS keychain under commandSecretKey(id), its variable is
+   *  CCC_CMD_SECRET_<id>) and its name, written `{secret:NAME}` where its
+   *  value goes. At most 8, each name unique in the button. A name is not a
+   *  secret; a value is never here. `hasSecretArg` keeps its meaning: the
+   *  one unnamed secret, `{secret}`, under the button's own id. Read through
+   *  shared/command-secret namedSecretsOf, which trusts none of it. */
+  secrets?: NamedSecret[]
   lastCustomArgs?: string[] // Last custom arguments used (remembered)
   // "Watch for a page": when enabled, the command write triggers a 30 s
   // URL poll against `webView.url`. First successful response tints the

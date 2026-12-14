@@ -138,6 +138,19 @@
  *      whose window is not an overlay page: no longer wait helps), late (the
  *      overlay was up in the look), unseen (main says its pages were ready,
  *      the test did not see them), other, or lost (no line from main at all).
+ *      The two page pictures follow helpers/menu-reference.ts, after run
+ *      49382108133 (windows-2025, d8695663c): x20-whole-1's two did not
+ *      differ while its Snap picture showed the bar (each came from the frame
+ *      before its change), and control-whole-2's open one caught Rectangle's
+ *      hover fade far enough in that the control's copy read seen false. The
+ *      open one is taken with the pointer moved off the menu and the menu's
+ *      transitions ended, so no hover sits in it; each waits 2 animation
+ *      frames scaled by the part's slowing as the overlay's waits are
+ *      (referenceFrames); the open one is taken again until two in a row
+ *      agree and the closed one again until it differs from the open one, at
+ *      most 5 times each. A box whose open pictures never agree, or whose
+ *      closed picture never differs, fails as that, ahead of the box reads,
+ *      never as the menu in a Snap; each box's tries are in the D12 log line.
  *      Every box's two pictures differ on at least
  *      MENU_MIN_PIXELS pixels, or the box was not read. One test, so a red
  *      press still leaves every reading; it runs last, so a red one skips
@@ -400,6 +413,7 @@ import { isolatedHomeDir } from './helpers/isolated-env'
 import { launchPathAppLog, launchPathMainLines, localEvidenceScrub, scrubEvidence, showsPowerShellPrompt, type EvidenceScrub } from './helpers/launch-evidence'
 import { claudePromptBox, claudeScreenAtRest } from './helpers/claude-ready'
 import { RED_WAIT_READ_MS, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, redWaitLookOnMs, scaledWaitMs, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
+import { REFERENCE_FRAMES, REFERENCE_TRIES, pictureUntil, referenceFrames } from './helpers/menu-reference'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  onboarding-provider-select.spec.ts's stand-in answers). */
@@ -1004,8 +1018,12 @@ type MenuAnswer = 'rectangle' | 'whole'
 /** One D12 press as read. `app`: the box shows the app, its nearer page
  *  picture closer than half the mean gap between the two (run 45348436201's
  *  boxes showed a console window instead: nearer mean 42 to 44 a channel,
- *  gap 18 to 23). `seen`: the menu is in the picture. */
-type MenuRead = { label: string; rate: number; copy: boolean; answer: MenuAnswer; box: Box; differing: number; nearerOpen: number; meanToOpen: number; meanToClosed: number; meanGap: number; app: boolean; seen: boolean }
+ *  gap 18 to 23). `seen`: the menu is in the picture. `frames`: the
+ *  animation frames each page picture waited (referenceFrames); `openTries`:
+ *  the open pictures taken, `settled` whether two in a row agreed; `tries`:
+ *  the closed pictures taken, `repainted` whether one differed from the open
+ *  one (menu-reference.ts: at most REFERENCE_TRIES each). */
+type MenuRead = { label: string; rate: number; copy: boolean; answer: MenuAnswer; box: Box; frames: number; openTries: number; settled: boolean; tries: number; repainted: boolean; differing: number; nearerOpen: number; meanToOpen: number; meanToClosed: number; meanGap: number; app: boolean; seen: boolean }
 
 /** The Snap menu's box on the screen and in the page, in DIP, its edges
  *  rounded outwards to whole DIP. The menu is the parent of its Rectangle
@@ -1032,8 +1050,67 @@ async function menuBox(): Promise<{ screen: Box; inPage: Box }> {
 const pagePicture = async (box: Box): Promise<string> =>
   (await ctx!.app.browserWindow(ctx!.page)).evaluate(async (w, b) => (await w.webContents.capturePage(b)).toPNG().toString('base64'), box)
 
-/** Two frames on the page: what it changed before them is drawn. */
-const twoFrames = () => ctx!.page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+/** `count` animation frames on the page (at least one): what it changed
+ *  before them is drawn. */
+const animationFrames = (count: number) => ctx!.page.evaluate((n) => new Promise<void>((r) => {
+  let left = Math.max(1, n)
+  const step = () => { left -= 1; if (left <= 0) r(); else requestAnimationFrame(step) }
+  requestAnimationFrame(step)
+}), count)
+
+/** How many pixels of two page pictures of one box (PNG, base64) differ by
+ *  MENU_PIXEL_GAP or more, summed over red, green and blue: read as
+ *  readMenuBox reads a box, the second brought to the first's size. */
+const picturesDiffering = (a: string, b: string) => ctx!.app.evaluate(({ nativeImage }, x) => {
+  const first = nativeImage.createFromBuffer(Buffer.from(x.a, 'base64'))
+  const size = first.getSize()
+  const other = nativeImage.createFromBuffer(Buffer.from(x.b, 'base64'))
+  const s = other.getSize()
+  const p = first.toBitmap()
+  const q = (s.width === size.width && s.height === size.height ? other : other.resize({ width: size.width, height: size.height, quality: 'best' })).toBitmap()
+  const n = Math.min(p.length, q.length)
+  let differing = 0
+  for (let i = 0; i + 3 < n; i += 4) {
+    if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) >= x.gap) differing++
+  }
+  return differing
+}, { a, b, gap: MENU_PIXEL_GAP })
+
+/** The pointer off the Snap menu, to a point of the page 200 DIP above it
+ *  (the terminal's empty rows), and the menu's own transitions ended or
+ *  given up after 1 s (its items' hover fades over 220 ms, styles.css
+ *  .svc-mi), so a page picture of it holds no hover (run 49382108133:
+ *  control-whole-2's open picture caught the fade further in than the
+ *  other boxes, and the control's copy, never hovered, read seen false).
+ *  The menu stays open: it closes on a press, not on the pointer. */
+async function pointerOffMenu(): Promise<void> {
+  const page = ctx!.page
+  const at = await page.evaluate(() => {
+    const menu = Array.from(document.querySelectorAll('button'))
+      .find((b) => (b.textContent ?? '').trim() === 'Rectangle' && !b.closest('[data-snap-menu-copy]'))?.parentElement
+    if (!menu) return null
+    const b = menu.getBoundingClientRect()
+    return { x: Math.round(b.left + b.width / 2), y: Math.max(8, Math.round(b.top - 200)) }
+  })
+  expect(at, 'the Snap menu is open').not.toBeNull()
+  await page.mouse.move(at!.x, at!.y)
+  // Two frames first, so a transition the move (or the menu's focus) starts is running; then until none runs.
+  await page.evaluate(async (boundMs) => {
+    const until = performance.now() + boundMs
+    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+    await frame()
+    await frame()
+    for (;;) {
+      const menu = Array.from(document.querySelectorAll('button'))
+        .find((b) => (b.textContent ?? '').trim() === 'Rectangle' && !b.closest('[data-snap-menu-copy]'))?.parentElement
+      const running = menu ? menu.getAnimations({ subtree: true }) : []
+      const left = until - performance.now()
+      if (running.length === 0 || left <= 0) return
+      await Promise.race([Promise.all(running.map((a) => a.finished.catch(() => undefined))), new Promise<void>((r) => setTimeout(r, left))])
+    }
+  }, 1000)
+  await expect(page.getByRole('menuitem', { name: 'Rectangle' }), 'the menu stays open with the pointer off it').toHaveCount(1, { timeout: CANCEL_MS })
+}
 
 /** The control: a copy of the open menu laid over it, left on screen until
  *  dropMenuCopy takes it away once the overlay is up, so it is there when the
@@ -1171,30 +1248,45 @@ const readMenuBox = (file: string, crop: Box | null, open: string, closed: strin
   }
 }, { file, crop, open, closed, gap: MENU_PIXEL_GAP })
 
-/** One D12 press: the menu's box and the page's two pictures of it (open with
- *  Rectangle under the pointer, as at the click; then closed again), the
- *  press (the page slowed to `rate` from just before the Rectangle click until
- *  the overlay is up; with `copy`, the control's copy of the menu), the
- *  answer (Rectangle drawn over the box, or Whole screen), and the saved
- *  picture's box read. Its three pictures go to $SNAP_E2E_OUT/menu. `waitMs`
- *  is the press's two overlay waits while the page is slowed (its part's
- *  scaled wait; OVERLAY_MS for the control); a red one is recorded under
- *  `label` in readings.menuOverlayWaitFailure. */
-async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: number, copy: boolean, cpu: (rate: number) => Promise<void>, waitMs: number): Promise<MenuRead> {
+/** One D12 press: the menu's box and the page's two pictures of it (open,
+ *  with the pointer off the menu and no hover in it; then closed again: see
+ *  helpers/menu-reference.ts), the press (the page slowed to `rate` from just
+ *  before the Rectangle click until the overlay is up; with `copy`, the
+ *  control's copy of the menu), the answer (Rectangle drawn over the box, or
+ *  Whole screen), and the saved picture's box read. Its three pictures go to
+ *  $SNAP_E2E_OUT/menu. `waitMs` is the press's two overlay waits while the
+ *  page is slowed (its part's scaled wait; OVERLAY_MS for the control); a red
+ *  one is recorded under `label` in readings.menuOverlayWaitFailure.
+ *  `frames` is what each page picture waits (its part's referenceFrames;
+ *  REFERENCE_FRAMES for the control). The open picture is taken again until
+ *  two in a row agree, the closed one again until it differs from the open
+ *  one, each at most REFERENCE_TRIES times, and the tries are in the read. */
+async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: number, copy: boolean, cpu: (rate: number) => Promise<void>, waitMs: number, frames: number): Promise<MenuRead> {
   const page = ctx!.page
   const rectangleItem = () => page.getByRole('menuitem', { name: 'Rectangle' })
   const before = jpegs()
   await expect(snapButton()).toBeEnabled({ timeout: CANCEL_MS })
   await snapButton().click()
   const menu = await menuBox()
-  await rectangleItem().hover()
-  await twoFrames()
-  const open = await pagePicture(menu.inPage)
+  // No hover in the open picture: its fade is caught at a different point each time (run 49382108133, control-whole-2).
+  await pointerOffMenu()
+  // A picture can come from the frame before the change it is taken for (run 49382108133, x20-whole-1): two in a row agree.
+  const openTake = await pictureUntil(
+    () => pagePicture(menu.inPage),
+    async (picture, previous) => previous !== undefined && (await picturesDiffering(picture, previous)) < MENU_MIN_PIXELS,
+    () => animationFrames(frames),
+  )
+  const open = openTake.picture
   // A press on the Snap button closes its menu (the one menu part takes a press outside it).
   await snapButton().click()
   await expect(rectangleItem()).toHaveCount(0, { timeout: CANCEL_MS })
-  await twoFrames()
-  const closed = await pagePicture(menu.inPage)
+  // Only a picture drawn after the close: taken again until it differs from the open one.
+  const closedTake = await pictureUntil(
+    () => pagePicture(menu.inPage),
+    async (picture) => (await picturesDiffering(open, picture)) >= MENU_MIN_PIXELS,
+    () => animationFrames(frames),
+  )
+  const closed = closedTake.picture
   let pressed: Awaited<ReturnType<typeof pressNew>> | undefined
   try {
     pressed = await pressNew({
@@ -1257,7 +1349,9 @@ async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: num
   fs.writeFileSync(path.join(dir, `${label}-closed.png`), Buffer.from(closed, 'base64'))
   const tenth = (v: number) => Math.round(v * 10) / 10
   return {
-    label, rate, copy, answer: answerWith, box: menu.screen, differing: r.differing, nearerOpen: r.nearerOpen,
+    label, rate, copy, answer: answerWith, box: menu.screen, frames,
+    openTries: openTake.tries, settled: openTake.met, tries: closedTake.tries, repainted: closedTake.met,
+    differing: r.differing, nearerOpen: r.nearerOpen,
     meanToOpen: tenth(r.meanToOpen), meanToClosed: tenth(r.meanToClosed), meanGap: tenth(r.meanGap),
     app: Math.min(r.meanToOpen, r.meanToClosed) * 2 <= r.meanGap,
     seen: r.differing >= MENU_MIN_PIXELS && r.nearerOpen * 2 > r.differing,
@@ -1654,15 +1748,17 @@ test.describe('Snap on Windows', () => {
       for (const { rate: target, copy } of MENU_PARTS) {
         let rate: number = target
         let waitMs = OVERLAY_MS
+        let frames = REFERENCE_FRAMES
         if (target !== 1) {
           const slowed = await readSlowing(target, cpu.set, OVERLAY_MS)
           slowing.push(slowed)
           rate = slowed.rate
           waitMs = slowed.waitMs
+          frames = referenceFrames(slowed.factor)
         }
         for (let run = 1; run <= RUNS; run++) {
           for (const answerWith of ['rectangle', 'whole'] as const) {
-            reads.push(await pressReadingMenu(`${copy ? 'control' : `x${target}`}-${answerWith}-${run}`, answerWith, rate, copy, cpu.set, waitMs))
+            reads.push(await pressReadingMenu(`${copy ? 'control' : `x${target}`}-${answerWith}-${run}`, answerWith, rate, copy, cpu.set, waitMs, frames))
           }
         }
       }
@@ -1675,6 +1771,9 @@ test.describe('Snap on Windows', () => {
       console.log(`[snap-e2e] D12 ${JSON.stringify({ via: cpu.via, slowing, reads, overlayWaitFailure: readings.menuOverlayWaitFailure })}`)
     }
     expect(slowing.filter((s) => !s.reached).map(unreachedLine), 'the page slowed to at least 0.8 of each target, within 3 times the target').toEqual([])
+    // A page picture that never settled or never repainted says so, ahead of the box reads it would spoil.
+    expect(reads.filter((r) => !r.settled).map((r) => r.label), `every box's open page picture settled: two in a row agree within ${REFERENCE_TRIES} tries`).toEqual([])
+    expect(reads.filter((r) => !r.repainted).map((r) => r.label), `every box's closed page picture repainted: it differs from the open one within ${REFERENCE_TRIES} tries (a page picture that never repainted, not the menu in a Snap)`).toEqual([])
     expect(reads.filter((r) => r.differing < MENU_MIN_PIXELS).map((r) => r.label), 'every box read: its two page pictures differ').toEqual([])
     expect(reads.filter((r) => !r.app).map((r) => r.label), 'every box shows the app, not another window').toEqual([])
     expect(reads.filter((r) => r.copy && !r.seen).map((r) => r.label), 'the control: the copy of the menu is seen').toEqual([])
