@@ -3024,8 +3024,10 @@ function seedDirect(dir: string, folder: string, held: boolean): void {
   const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
   fs.writeFileSync(settingsFile, JSON.stringify({
     ...settings,
-    // Held by the session helper or not (session-helper/app-wiring.ts AGENT_SESSIONS_SETTING).
+    // Held by the session helper or not (session-helper/app-wiring.ts AGENT_SESSIONS_SETTING);
+    // an off past the one-time move to the 2.1.3-beta.38 default (AGENT_DEFAULT_ON_GUARD) stays off.
     agentSessionsThroughHelper: held,
+    agentHelperDefaultOnMigrated: true,
     // The switch off, as a new install has it.
     startClaudeInPowerShell: false,
     // The DOM renderer, so the terminal's rows can be read.

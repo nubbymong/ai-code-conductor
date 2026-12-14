@@ -91,6 +91,10 @@ test.beforeAll(async () => {
       // (bootGates.ts), and this spec never ends the notes run.
       updateChannel: 'stable',
       updateChannelChosen: true,
+      // Agent sessions through the session helper off, past the one-time move
+      // to the 2.1.3-beta.38 default, as seedCleanConfig saves it.
+      agentSessionsThroughHelper: false,
+      agentHelperDefaultOnMigrated: true,
     }),
   )
   fs.writeFileSync(
