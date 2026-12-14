@@ -181,7 +181,7 @@ describe('the MCP server keeper: its log, its restarts and its start time (2.1.3
     r.at(6_000)
     r.settle().ok()
     await started
-    expect(lines(r)).toEqual([[6_000, 'mcp', 'info', 'started', 'started on port 43917']])
+    expect(lines(r)).toEqual([[6_000, 'mcp', 'info', 'started', 'on port 43917']])
     expect(r.keeper.state()).toMatchObject({ startedAt: 6_000, restarts: 0 })
     const row = mcpServerRow(r.keeper.state())
     expect([row.startedAt, row.restartCount]).toEqual([6_000, 0])
@@ -216,10 +216,10 @@ describe('the MCP server keeper: its log, its restarts and its start time (2.1.3
     expect(r.keeper.relaunch()).toEqual({ ok: false, reason: 'running' })
     expect(lines(r)).toEqual([
       [5_000, 'mcp', 'error', 'start-failed', 'Port 43917 is in use'],
-      [7_000, 'mcp', 'info', 'relaunch', 'Relaunch asked'],
+      [7_000, 'mcp', 'info', 'relaunch', 'asked'],
       [7_000, 'mcp', 'error', 'start-failed', 'Port 43917 is in use'],
-      [8_000, 'mcp', 'info', 'relaunch', 'Relaunch asked'],
-      [9_000, 'mcp', 'info', 'relaunched', 'relaunched on port 43917'],
+      [8_000, 'mcp', 'info', 'relaunch', 'asked'],
+      [9_000, 'mcp', 'info', 'relaunched', 'on port 43917'],
     ])
     expect(r.keeper.state()).toMatchObject({ restarts: 1, startedAt: 9_000 })
     const row = mcpServerRow(r.keeper.state())
@@ -231,14 +231,44 @@ describe('the MCP server keeper: its log, its restarts and its start time (2.1.3
     const started = r.keeper.start()
     r.settle().ok()
     await started
+    // The server stops at 10 s; nothing tells the keeper, which sees it at the
+    // next read (12 s), so the line carries the read's time, not the stop's.
+    r.at(10_000)
     r.setUp(false)
     r.at(12_000)
     r.keeper.state()
     r.keeper.state()
-    expect(lines(r).slice(1)).toEqual([[12_000, 'mcp', 'warn', 'stopped', 'stopped']])
+    expect(lines(r).slice(1)).toEqual([[12_000, 'mcp', 'warn', 'stopped', 'on port 43917']])
     const row = mcpServerRow(r.keeper.state())
     expect([row.state, row.startedAt, row.restartCount]).toEqual(['stopped', null, 0])
     expect(lines(r)).toHaveLength(2)
+  })
+
+  // The panel draws a line as its code, then its message ("started on port
+  // 19333"): a message that opens with its own code reads the word twice.
+  it('no line says its code twice: each message adds only what the code does not', async () => {
+    const r = timed()
+    const first = r.keeper.start()
+    r.settle().ok()
+    await first
+    r.setUp(false)
+    r.keeper.state()
+    expect(r.keeper.relaunch()).toEqual({ ok: true })
+    r.settle().fail(inUse(43917))
+    await flush()
+    expect(r.keeper.relaunch()).toEqual({ ok: true })
+    r.settle().ok()
+    await flush()
+    const drawn = r.keeper.state().log!.map((e) => `${e.code} ${e.message}`)
+    expect(drawn).toEqual([
+      'started on port 43917',
+      'stopped on port 43917',
+      'relaunch asked',
+      'start-failed Port 43917 is in use',
+      'relaunch asked',
+      'relaunched on port 43917',
+    ])
+    for (const e of r.keeper.state().log!) expect(e.message.toLowerCase().startsWith(e.code), `${e.code} ${e.message}`).toBe(false)
   })
 
   it('keeps the newest lines under the supervised rows\' cap', async () => {

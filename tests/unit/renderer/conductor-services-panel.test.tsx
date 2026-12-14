@@ -579,8 +579,8 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items and its lo
       services: [hooksUp(), mcpUp()],
       log: [
         { ts: 1, serviceId: 'hooks', level: 'info', code: 'bound', message: 'bound :19334 pid=1' },
-        { ts: 2, serviceId: 'mcp', level: 'info', code: 'started', message: 'started on port 19333' },
-        { ts: 3, serviceId: 'mcp', level: 'warn', code: 'stopped', message: 'stopped' },
+        { ts: 2, serviceId: 'mcp', level: 'info', code: 'started', message: 'on port 19333' },
+        { ts: 3, serviceId: 'mcp', level: 'warn', code: 'stopped', message: 'on port 19333' },
       ],
     })
     const r = await renderPanel({ onClose: () => {} })
@@ -588,8 +588,8 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items and its lo
     await click(named(await menuOf(r.container, row(r.container, 'mcp')), 'Show log'))
     const evs = Array.from(r.container.querySelectorAll('[data-testid="services-log"] .svc-ev'))
     expect(evs.map((e) => [e.getAttribute('data-item'), e.querySelector('.svc-ev-m')?.textContent])).toEqual([
-      ['svc:mcp', 'stopped stopped'],
-      ['svc:mcp', 'started started on port 19333'],
+      ['svc:mcp', 'stopped on port 19333'],
+      ['svc:mcp', 'started on port 19333'],
     ])
     expect(r.container.querySelector('[data-log-scope]')?.textContent).toBe('MCP server')
     await click(r.container.querySelector('[data-testid="services-view-simple"]') as HTMLElement)

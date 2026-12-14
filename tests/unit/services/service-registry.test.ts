@@ -250,7 +250,7 @@ describe('service registry: the MCP server row comes from the server\'s own stat
 // empty log; each now carries its owner's own (the keeper's, the helper
 // manager's), merged into the one tail with the supervised rows' lines.
 describe('service registry: the MCP server and Session helper rows carry their owners\' logs', () => {
-  const mcpLine: ServiceLogEntry = { ts: 30, serviceId: 'mcp', level: 'info', code: 'started', message: 'started on port 19333' }
+  const mcpLine: ServiceLogEntry = { ts: 30, serviceId: 'mcp', level: 'info', code: 'started', message: 'on port 19333' }
   const helperLine: ServiceLogEntry = { ts: 20, serviceId: 'helper', level: 'info', code: 'helper-state', message: 'ready' }
   const hooksLine: ServiceLogEntry = { ts: 10, serviceId: 'hooks', level: 'info', code: 'bound', message: 'bound :19334 pid=1' }
 

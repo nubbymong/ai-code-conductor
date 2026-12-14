@@ -374,7 +374,7 @@ describe('Advanced: every item open, and the second column', () => {
           ...DIAG.log,
           { ts: NOW - 20_000, serviceId: 'helper', level: 'info', code: 'helper-state', message: 'starting' },
           { ts: NOW - 10_000, serviceId: 'helper', level: 'info', code: 'helper-state', message: 'ready' },
-          { ts: NOW - 5_000, serviceId: 'mcp', level: 'info', code: 'started', message: 'started on port 19333' },
+          { ts: NOW - 5_000, serviceId: 'mcp', level: 'info', code: 'started', message: 'on port 19333' },
         ],
       },
     })

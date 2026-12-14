@@ -304,6 +304,8 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     // keeper: its start at launch is listed under its item, with its port.
     const mcpStart = panel().locator('[data-testid="services-log"] .svc-ev[data-item="svc:mcp"]').filter({ hasText: /started on port \d+/ })
     await expect(mcpStart).toHaveCount(1, { timeout: 15_000 })
+    // The line reads "started on port N": its code and its message, the word once.
+    await expect(mcpStart.locator('.svc-ev-m')).toHaveText(/^started on port \d+$/)
     record('mcp-start-line', await mcpStart.locator('.svc-ev-m').textContent())
     const head = panel().locator('[data-testid="svc-app-expand"]')
     await expect(head).toHaveAttribute('aria-expanded', 'false')
