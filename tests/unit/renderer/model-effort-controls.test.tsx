@@ -131,3 +131,22 @@ describe("today's Claude Code Model pill (step 1 pins, on the lane's base)", () 
     expect(sessionState.updateSession).not.toHaveBeenCalled()
   })
 })
+
+// Step 2, the fault this lane removes: the Effort tick is component state
+// (lastEffort) on a strip that is one instance for every tab, so a level
+// picked on one tab is ticked on the next. Red on the lane's base (it.fails
+// holds that it fails there); the controls read the tick from the tab's own
+// record, and the case then holds as written.
+describe("the Effort tick is the tab's own", () => {
+  it.fails('a level picked on one tab is not ticked on another tab', () => {
+    sessionState.sessions = [claude(), claude({ id: 's2' })]
+    render('s1')
+    press('high')
+    act(() => { vi.advanceTimersByTime(5_000) })
+    render('s2')
+    act(() => { button('Model')!.click() })
+    const high = menu()?.querySelector('[data-value="high"]')
+    expect(high, 'the High row').toBeTruthy()
+    expect(high!.getAttribute('aria-checked')).not.toBe('true')
+  })
+})
