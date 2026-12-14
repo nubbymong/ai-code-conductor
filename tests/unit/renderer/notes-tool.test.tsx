@@ -154,6 +154,10 @@ describe('1. the lock with a grey count of the notes visible here', () => {
     expect(byTest('notes-count')).toBeNull()
     expect(byTest('notes-tool')!.style.opacity).toBe('0.6')
     expect(byTest('notes-tool')!.getAttribute('title')).toContain('none here — add one')
+    // 2.1.3-beta.38: the empty list says where its notes come from in the
+    // button dialog's Shows in words (shows-in-words), not Global.
+    await openPopover()
+    expect(byTest('notes-empty')!.textContent).toBe('No notes here yet — notes for All configs and for this config show here.')
   })
 })
 
@@ -170,9 +174,9 @@ describe('2. click opens the popover with the visible notes as rows', () => {
     const rows = qa('[data-testid="notes-row"]')
     expect(rows.map((r) => r.getAttribute('data-note-id'))).toEqual(['g1', 'c1', 'g2'])
     const expected: Record<string, { label: string; color: string; scope: string; added: string }> = {
-      g1: { label: 'API keys', color: '#F9E2AF', scope: 'Global', added: 'added 2d ago' },
-      c1: { label: 'Deploy runbook', color: '#89B4FA', scope: 'Session', added: 'added 4h ago' },
-      g2: { label: 'Old VPN details', color: '#A6ADC8', scope: 'Global', added: 'added 1mo ago' },
+      g1: { label: 'API keys', color: '#F9E2AF', scope: 'All configs', added: 'added 2d ago' },
+      c1: { label: 'Deploy runbook', color: '#89B4FA', scope: 'This config only', added: 'added 4h ago' },
+      g2: { label: 'Old VPN details', color: '#A6ADC8', scope: 'All configs', added: 'added 1mo ago' },
     }
     for (const row of rows) {
       const e = expected[row.getAttribute('data-note-id')!]
@@ -185,6 +189,9 @@ describe('2. click opens the popover with the visible notes as rows', () => {
       expect(row.querySelector('[data-testid="notes-delete"]')!.textContent).toBe('Delete')
       expect(row.getAttribute('data-other')).toBeNull()
     }
+    // 2.1.3-beta.38: the list's scope words are the note dialog's own (All
+    // configs / This config only); no Global or Session is left in it.
+    expect(byTest('notes-popover')!.textContent).not.toMatch(/Global|Session/)
   })
 
   it('folds the other config\'s note under one line until that line is clicked', async () => {
@@ -200,7 +207,7 @@ describe('2. click opens the popover with the visible notes as rows', () => {
     const other = rowFor('o1')!
     expect(other).not.toBeNull()
     expect(other.getAttribute('data-other')).toBe('true')
-    expect(other.querySelector('[data-testid="notes-row-scope"]')!.textContent).toBe('Session')
+    expect(other.querySelector('[data-testid="notes-row-scope"]')!.textContent).toBe('This config only')
     expect(qa('[data-testid="notes-row"]')).toHaveLength(4)
     // the fold does not change the count -- those notes are not "here"
     expect(byTest('notes-popover-title')!.textContent).toBe('Notes · 3 here')
@@ -373,7 +380,7 @@ describe('7. Delete asks first, names the scope, and re-reads the list', () => {
     const card = byTest('confirm-note-delete')!
     expect(card).not.toBeNull()
     expect(card.textContent).toContain('Delete the note "API keys"?')
-    expect(card.textContent).toContain('This note is Global — it disappears from every config.')
+    expect(card.textContent).toContain('This note shows in All configs — it disappears from every config.')
     expect(card.textContent).toContain('This cannot be undone.')
     await click(confirmCancel())
     expect(byTest('confirm-note-delete')).toBeNull()
@@ -382,7 +389,7 @@ describe('7. Delete asks first, names the scope, and re-reads the list', () => {
 
     await openPopover()
     await click(rowDelete('c1'))
-    expect(byTest('confirm-note-delete')!.textContent).toContain('This note is Session — it disappears from this config only.')
+    expect(byTest('confirm-note-delete')!.textContent).toContain('This note shows in This config only — it disappears from this config only.')
     const listCallsBefore = notesApi.list.mock.calls.length
     await click(byTest('confirm-note-delete-ok'))
     expect(notesApi.delete).toHaveBeenCalledTimes(1)
@@ -427,9 +434,9 @@ describe('8. "Where it shows" on an existing note', () => {
     const [id, label, content, color, cfg] = lastSave()
     expect([id, label, content, color]).toEqual(['c1', 'Deploy runbook', 'deploy steps', '#89B4FA'])
     expect(cfg).toBeUndefined()
-    // it is now Global in the list
+    // it now shows in All configs in the list
     await openPopover()
-    expect(rowFor('c1')!.querySelector('[data-testid="notes-row-scope"]')!.textContent).toBe('Global')
+    expect(rowFor('c1')!.querySelector('[data-testid="notes-row-scope"]')!.textContent).toBe('All configs')
   })
 
   it('a Global note opens with Global checked; flipped to Session, it saves with this config', async () => {
@@ -440,9 +447,9 @@ describe('8. "Where it shows" on an existing note', () => {
     await click(byTest('note-scope-config'))
     await click(byTest('note-save'))
     expect(lastSave()[4]).toBe('cfg')
-    // it left the Ask Conductor view: only g2 is Global now
+    // it left the Ask Conductor view: only g2 shows in All configs now
     await openPopover()
-    expect(rowFor('g1')!.querySelector('[data-testid="notes-row-scope"]')!.textContent).toBe('Session')
+    expect(rowFor('g1')!.querySelector('[data-testid="notes-row-scope"]')!.textContent).toBe('This config only')
   })
 })
 

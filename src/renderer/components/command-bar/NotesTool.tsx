@@ -5,6 +5,7 @@ import { CHIP_CLASS, CHIP_STYLE } from './chips'
 import { trackUsage } from '../../stores/tipsStore'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
+import { SHOWS_IN_WORDS } from '../../lib/shows-in-words'
 
 export interface NotesToolHandle {
   /** Open the note dialog for a NEW note (the Add ▾ menu, the Core menu). */
@@ -36,12 +37,14 @@ export function addedAgo(createdAt: number, now = Date.now()): string {
 
 /**
  * The encrypted notes as ONE Core tool (ADR-018 D10): a lock with a quiet
- * count of the notes visible to this session (Global + this config). Click
+ * count of the notes visible to this session (All configs + this config). Click
  * opens the list -- label, colour, scope, when it was added; Edit and Delete
  * per row; Add note; notes from other configs folded under one line. A note
  * opens the NoteDialog, which is the only place content is decrypted. Same
  * store, same IPC (`notes.list` is names-only), same encryption as the header
- * chips it replaces.
+ * chips it replaces. The list's scope words (its row tag, its empty line and
+ * its row delete card) are the note dialog's own, from shows-in-words
+ * (2.1.3-beta.38): All configs and This config only.
  */
 const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ configId, configName }, ref) {
   const [notes, setNotes] = useState<NoteEntry[]>([])
@@ -121,7 +124,7 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
     >
       <span className="inline-block w-2.5 h-2.5 rounded-full shrink-0" style={{ background: n.color }} aria-hidden />
       <span className="truncate">{n.label}</span>
-      <span className="text-[9.5px] font-semibold uppercase tracking-[.08em] shrink-0" style={{ color: 'var(--text-muted)' }} data-testid="notes-row-scope">{n.configId ? 'Session' : 'Global'}</span>
+      <span className="text-[9.5px] font-semibold uppercase tracking-[.08em] shrink-0" style={{ color: 'var(--text-muted)' }} data-testid="notes-row-scope">{n.configId ? SHOWS_IN_WORDS.config : SHOWS_IN_WORDS.global}</span>
       <span className="ml-auto text-[10.5px] shrink-0" style={{ color: 'var(--text-muted)' }}>{addedAgo(n.createdAt)}</span>
       <button type="button" className="text-[10.5px] hover:underline shrink-0" style={{ color: 'var(--text-secondary)' }} onClick={() => { setOpen(null); setEditing(n) }} data-testid="notes-edit">Edit</button>
       <button type="button" className="text-[10.5px] hover:underline shrink-0" style={{ color: 'var(--status-danger)' }} onClick={() => { setOpen(null); setDeleting(n) }} data-testid="notes-delete">Delete</button>
@@ -171,7 +174,7 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
               <span className="ml-auto font-medium normal-case tracking-normal">encrypted at rest</span>
             </div>
             <div className="max-h-[300px] overflow-y-auto">
-              {here.length === 0 && <div className="px-1.5 py-2" style={{ color: 'var(--text-muted)' }} data-testid="notes-empty">No notes here yet{configId ? ' — Global notes and this config\'s show here.' : '.'}</div>}
+              {here.length === 0 && <div className="px-1.5 py-2" style={{ color: 'var(--text-muted)' }} data-testid="notes-empty">No notes here yet{configId ? ` — notes for ${SHOWS_IN_WORDS.global} and for this config show here.` : '.'}</div>}
               {here.map((n) => row(n, false))}
               {others.length > 0 && (
                 <button type="button" className="w-full text-left px-1.5 py-1 text-[10.5px] hover:underline" style={{ color: 'var(--text-muted)' }} onClick={() => setShowOthers((v) => !v)} aria-expanded={showOthers} data-testid="notes-others-toggle">
@@ -209,7 +212,7 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
           title={`Delete the note "${deleting.label}"?`}
           body={<>
             <p>The encrypted content is destroyed. This cannot be undone.</p>
-            <p className="mt-1">{deleting.configId ? <><b>This note is Session</b> — it disappears from this config only.</> : <><b>This note is Global</b> — it disappears from every config.</>}</p>
+            <p className="mt-1">{deleting.configId ? <><b>This note shows in {SHOWS_IN_WORDS.config}</b> — it disappears from this config only.</> : <><b>This note shows in {SHOWS_IN_WORDS.global}</b> — it disappears from every config.</>}</p>
           </>}
           actions={[{ label: 'Delete note', danger: true, testId: 'confirm-note-delete-ok', onClick: () => { void remove(deleting.id) } }]}
           onCancel={() => setDeleting(null)}
