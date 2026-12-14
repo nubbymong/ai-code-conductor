@@ -139,7 +139,8 @@ const remount = async (props: Record<string, unknown> = {}) => {
   await render(props)
 }
 
-const byTestId = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+// A menu is the one menu part, drawn on the page itself (a portal): looked up on the whole document.
+const byTestId = (id: string, within: ParentNode = document) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const allByTestId = (id: string, within: ParentNode = container) => Array.from(within.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`))
 const chipById = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="command-chip"][data-command-id="${id}"]`)
 const click = (el: Element | null | undefined) => { expect(el).not.toBeNull(); act(() => { (el as HTMLElement).click() }) }

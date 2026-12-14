@@ -88,7 +88,8 @@ const render = (props: Record<string, unknown> = {}) => {
     root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1', configId: 'cfg', ...props } as never))
   })
 }
-const byTestId = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+// A menu is the one menu part, drawn on the page itself (a portal): looked up on the whole document.
+const byTestId = (id: string, within: ParentNode = document) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const allByTestId = (id: string, within: ParentNode = container) => Array.from(within.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`))
 const chipIds = (within: ParentNode = container) => allByTestId('command-chip', within).map((b) => b.dataset.commandId)
 const click = (el: Element | null | undefined) => { expect(el, 'element to click').toBeTruthy(); act(() => { (el as HTMLElement).click() }) }
@@ -500,7 +501,7 @@ describe('running a row from the popover (D5, D8)', () => {
     expect(byTestId('command-overflow')).toBeNull()
   })
 
-  it('a greyed row\'s own menu cannot run it either: Run and Run with arguments are disabled with the reason, and nothing is typed (D5)', () => {
+  it('a greyed row\'s own menu cannot run it either: Run and Run with arguments are refused, saying why (its sentence their hover), and nothing is typed (D5)', () => {
     // ADR-009 pass on #386: the popover refused the click, but the row's
     // right-click menu still offered Run. Fixture: a legacy Global secret
     // button (no kind, aimed at the main pane) on an AGENT session -- inapplicable.
@@ -512,10 +513,11 @@ describe('running a row from the popover (D5, D8)', () => {
     expect(row.dataset.inapplicable).toBe('true')
     rightClick(row)
     const menu = byTestId('command-menu')!
-    const isDisabled = (el: HTMLElement | null) => !!el && (el as HTMLButtonElement).disabled && el.getAttribute('aria-disabled') === 'true'
-    expect(isDisabled(byTestId('menu-run', menu)), 'Run disabled').toBe(true)
-    expect(isDisabled(byTestId('menu-run-args', menu)), 'Run with arguments disabled').toBe(true)
-    expect(menu.textContent).toContain('This shell line was made for a terminal-only session; here the main pane is an agent')
+    const isDisabled = (el: HTMLElement | null) => !!el && el.getAttribute('aria-disabled') === 'true'
+    expect(isDisabled(byTestId('menu-run', menu)), 'Run refused').toBe(true)
+    expect(isDisabled(byTestId('menu-run-args', menu)), 'Run with arguments refused').toBe(true)
+    expect(byTestId('menu-run-args-why', menu)?.textContent).toBe('Terminal only')
+    expect(byTestId('menu-run', menu)!.title).toBe('This shell line was made for a terminal-only session; here the main pane is an agent')
     // Even if something reaches the handler, nothing is typed.
     act(() => { byTestId('menu-run', menu)!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     expect(ptyWrite).not.toHaveBeenCalled()
@@ -549,7 +551,7 @@ describe('running a row from the popover (D5, D8)', () => {
     expect(byTestId('command-overflow')).toBeNull()
     const menu = byTestId('command-menu')
     expect(menu).not.toBeNull()
-    expect(byTestId('menu-title', menu!)!.textContent).toBe('Global 5')
+    expect(menu!.querySelector('.svc-ml > span')!.textContent).toBe('Global 5')
     expect(ptyWrite).not.toHaveBeenCalled()
   })
 

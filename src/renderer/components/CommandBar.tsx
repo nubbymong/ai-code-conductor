@@ -35,7 +35,8 @@ import { AnnounceBox } from './command-bar/AnnounceBox'
 import BandOverflow from './command-bar/BandOverflow'
 import ArgsPopover from './command-bar/ArgsPopover'
 import SectionNameInput from './command-bar/SectionNameInput'
-import { UserButtonMenu, CoreToolMenu, SectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard, PartnerMenu, PlaceMark } from './command-bar/menus'
+import { ItemMenu, type MenuAt } from './ui/ItemMenu'
+import { commandMenu, CoreToolMenu, SectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard, PartnerMenu, PlaceMark } from './command-bar/menus'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { tabMachine, type WhereTab } from '../utils/tabWhere'
@@ -209,13 +210,11 @@ interface Props {
   configCount?: number
 }
 
-type MenuState =
-  | { kind: 'command'; x: number; y: number; id: string; el?: HTMLElement | null }
-  | { kind: 'core'; x: number; y: number; tool: CoreToolId; el?: HTMLElement | null }
-  | { kind: 'section'; x: number; y: number; id: string; el?: HTMLElement | null }
-  | { kind: 'bar'; x: number; y: number; el?: HTMLElement | null }
-  | { kind: 'band'; x: number; y: number; band: CommandBand; el?: HTMLElement | null }
-  | { kind: 'add'; x: number; y: number; el?: HTMLElement | null }
+/** An open menu: what it is (MenuSeed), the point it opened at and what it
+ *  opened on (`el`: a right-click's element, or the trigger a key or a press
+ *  opened it from), and where the one menu part opens it (`at`: from a
+ *  right-click, at the pointer on its element; else under the trigger). */
+type MenuState = MenuSeed & { x: number; y: number; el?: HTMLElement | null; at: MenuAt }
 
 /** What opens a menu: everything but its position. (A plain Omit over the union would collapse it.) */
 type MenuSeed =
@@ -1030,11 +1029,12 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const openMenu = (e: React.MouseEvent, m: MenuSeed) => {
     e.preventDefault()
     e.stopPropagation()
-    setMenu({ ...m, x: e.clientX, y: e.clientY, el: e.currentTarget as HTMLElement } as MenuState)
+    const el = e.currentTarget as HTMLElement
+    setMenu({ ...m, x: e.clientX, y: e.clientY, el, at: { x: e.clientX, y: e.clientY, from: el } })
   }
   const openMenuAt = (el: HTMLElement, m: MenuSeed) => {
     const r = el.getBoundingClientRect()
-    setMenu({ ...m, x: r.left, y: r.bottom + 2, el } as MenuState)
+    setMenu({ ...m, x: r.left, y: r.bottom + 2, el, at: el })
   }
 
   // ---- drag -----------------------------------------------------------------
@@ -1507,52 +1507,54 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       )}
 
       {menu?.kind === 'command' && menuCmd && (
-        <UserButtonMenu
-          x={menu.x} y={menu.y} cmd={menuCmd} caps={caps}
-          sections={plans.find((p) => p.band === bandOfCmd(menuCmd))?.sections ?? []}
-          // The band's OWN sections, as the chip's tooltip reads them (D4: the
-          // header is the tooltip) -- an orphan sectionId names nothing in either.
-          sectionName={plans.find((p) => p.band === bandOfCmd(menuCmd))?.sections.find((s) => s.id === menuCmd.sectionId)?.name}
-          hasConfig={!!configId}
-          cannotRunReason={inapplicability(menuCmd, caps)?.reason ?? null}
-          returnFocusTo={menu.el}
+        <ItemMenu
+          label={menuCmd.label}
+          at={menu.at}
           onClose={() => setMenu(null)}
-          onRun={() => { setMenu(null); if (!inapplicability(menuCmd, caps)) runCommand(menuCmd) }}
-          onRunWithArgs={() => { const el = menu.el; setMenu(null); runCommand(menuCmd, el?.getBoundingClientRect() ?? new DOMRect(menu.x, menu.y, 1, 1)) }}
-          // #450: a one-off to all sessions, through the broadcast chooser;
-          // the button's own option is not changed. No prompt path, no item.
-          onSendToAll={typeof window.electronAPI?.pty?.submitPrompt === 'function'
-            ? () => { setMenu(null); if (canBroadcastOnce(menuCmd)) askBroadcast(menuCmd, true) }
-            : undefined}
-          onEdit={() => { setMenu(null); setEditingCommand(menuCmd) }}
-          onDuplicate={() => {
-            setMenu(null)
-            const { id: _id, order: _o, pinned: _p, needsReview: _r, hasSecretArg: _s, lastCustomArgs: _l, ...rest } = menuCmd
-            addCommand({ ...rest, id: generateId(), label: `${menuCmd.label} copy` })
-          }}
-          onIcon={(key) => updateCommand(menuCmd.id, { icon: key })}
-          onColor={(hex) => updateCommand(menuCmd.id, { color: hex })}
-          onTogglePin={() => { setMenu(null); store.togglePinned(menuCmd.id) }}
-          onShowIn={(band) => { setMenu(null); if (band !== bandOfCmd(menuCmd)) setConfirm({ kind: 'scope', commandId: menuCmd.id, band, beforeId: null }) }}
-          onMoveToSection={(sectionId) => { setMenu(null); store.setCommandSection(menuCmd.id, sectionId) }}
-          onMove={(dir) => {
-            setMenu(null)
-            const plan = plans.find((p) => p.band === bandOfCmd(menuCmd))
-            if (!plan) return
-            const ordered = bandMembers(commands, plan.band, configId).filter((c) => !c.pinned || menuCmd.pinned)
-            const idx = ordered.findIndex((c) => c.id === menuCmd.id)
-            // Already there: nothing to write (the keyboard path returns early too).
-            if ((dir === 'left' || dir === 'start') && idx <= 0) return
-            if ((dir === 'right' || dir === 'end') && idx === ordered.length - 1) return
-            let beforeId: string | null = null
-            if (dir === 'left') beforeId = ordered[idx - 1]?.id ?? ordered[0]?.id ?? null
-            else if (dir === 'right') beforeId = ordered[idx + 2]?.id ?? null
-            else if (dir === 'start') beforeId = ordered[0]?.id ?? null
-            else beforeId = null
-            if (beforeId === menuCmd.id) return
-            store.moveCommand(menuCmd.id, beforeId, plan.band, configId)
-          }}
-          onDelete={() => { setMenu(null); setConfirm({ kind: 'delete', commandId: menuCmd.id }) }}
+          testId="command-menu"
+          items={commandMenu({
+            cmd: menuCmd, caps,
+            // The band's OWN sections, as the chip's tooltip reads them (D4: the
+            // header is the tooltip) -- an orphan sectionId names nothing in either.
+            sections: plans.find((p) => p.band === bandOfCmd(menuCmd))?.sections ?? [],
+            sectionName: plans.find((p) => p.band === bandOfCmd(menuCmd))?.sections.find((s) => s.id === menuCmd.sectionId)?.name,
+            hasConfig: !!configId,
+            cannotRun: inapplicability(menuCmd, caps),
+            // #450: a one-off to all sessions, through the broadcast chooser;
+            // the button's own option is not changed. No prompt path, no item.
+            canSend: typeof window.electronAPI?.pty?.submitPrompt === 'function',
+          }, {
+            onRun: () => { if (!inapplicability(menuCmd, caps)) runCommand(menuCmd) },
+            onRunWithArgs: () => { runCommand(menuCmd, menu.el?.getBoundingClientRect() ?? new DOMRect(menu.x, menu.y, 1, 1)) },
+            onSendToAll: () => { if (canBroadcastOnce(menuCmd)) askBroadcast(menuCmd, true) },
+            onEdit: () => setEditingCommand(menuCmd),
+            onDuplicate: () => {
+              const { id: _id, order: _o, pinned: _p, needsReview: _r, hasSecretArg: _s, lastCustomArgs: _l, ...rest } = menuCmd
+              addCommand({ ...rest, id: generateId(), label: `${menuCmd.label} copy` })
+            },
+            onIcon: (key) => updateCommand(menuCmd.id, { icon: key }),
+            onColor: (hex) => updateCommand(menuCmd.id, { color: hex }),
+            onTogglePin: () => store.togglePinned(menuCmd.id),
+            onShowIn: (band) => { if (band !== bandOfCmd(menuCmd)) setConfirm({ kind: 'scope', commandId: menuCmd.id, band, beforeId: null }) },
+            onMoveToSection: (sectionId) => store.setCommandSection(menuCmd.id, sectionId),
+            onMove: (dir) => {
+              const plan = plans.find((p) => p.band === bandOfCmd(menuCmd))
+              if (!plan) return
+              const ordered = bandMembers(commands, plan.band, configId).filter((c) => !c.pinned || menuCmd.pinned)
+              const idx = ordered.findIndex((c) => c.id === menuCmd.id)
+              // Already there: nothing to write (the keyboard path returns early too).
+              if ((dir === 'left' || dir === 'start') && idx <= 0) return
+              if ((dir === 'right' || dir === 'end') && idx === ordered.length - 1) return
+              let beforeId: string | null = null
+              if (dir === 'left') beforeId = ordered[idx - 1]?.id ?? ordered[0]?.id ?? null
+              else if (dir === 'right') beforeId = ordered[idx + 2]?.id ?? null
+              else if (dir === 'start') beforeId = ordered[0]?.id ?? null
+              else beforeId = null
+              if (beforeId === menuCmd.id) return
+              store.moveCommand(menuCmd.id, beforeId, plan.band, configId)
+            },
+            onDelete: () => setConfirm({ kind: 'delete', commandId: menuCmd.id }),
+          })}
         />
       )}
       {partnerMenu && partnerMenuOffered && (
@@ -1751,7 +1753,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           caps={caps}
           anchor={overflowOpen.anchor}
           onRun={(cmd, e) => runCommand(cmd, e.ctrlKey ? overflowOpen.anchor : undefined, e.shiftKey)}
-          onContextMenu={(cmd, e) => { setOverflowOpen(null); setMenu({ kind: 'command', id: cmd.id, x: e.clientX, y: e.clientY }) }}
+          onContextMenu={(cmd, e) => { setOverflowOpen(null); setMenu({ kind: 'command', id: cmd.id, x: e.clientX, y: e.clientY, at: { x: e.clientX, y: e.clientY, from: rowRef.current ?? document.body } }) }}
           onManage={() => openSettingsTab('commands')}
           onClose={() => setOverflowOpen(null)}
         />

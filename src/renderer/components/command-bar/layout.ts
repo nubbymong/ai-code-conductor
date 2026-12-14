@@ -8,7 +8,8 @@ import type { CustomCommand, CommandSection } from '../../stores/commandStore'
 import { bandMembers, type CommandBand } from '../../lib/command-bands'
 import type { SessionCapabilities, CommandTarget } from '../../lib/session-capabilities'
 import { placeApplies, placeOf, chipPlaceWord, tabPlaceWord, PLACE_WORDS } from '../../lib/command-place'
-import { isBroadcastButton, oneOffBroadcastBlocker } from '../../lib/commandBroadcast'
+import { isBroadcastButton, oneOffBroadcastBlocker, BROADCAST_BLOCKED, type BroadcastBlocked } from '../../lib/commandBroadcast'
+import { SHOWS_IN_WORDS, showsInWord } from '../../lib/shows-in-words'
 
 /** Where a button's text goes. 'agent' = the agent in the main pane; 'main-shell' =
  *  the main pane when it IS a shell; 'partner' = the partner shell; 'page' = the browser. */
@@ -55,8 +56,13 @@ export function isShellCluster(kind: ClusterKind): kind is ShellClusterKind {
   return kind === 'main-shell' || kind === 'partner'
 }
 
+const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
 export interface Inapplicable {
+  /** The sentence (a hover, a greyed row's line in "N more"). */
   reason: string
+  /** The same, as a menu refuses its item: a few words (2.1.3-beta.38). */
+  why: string
 }
 
 /**
@@ -68,23 +74,33 @@ export function inapplicability(cmd: CustomCommand, caps: SessionCapabilities): 
   const kind = effectiveKind(cmd, caps)
   if (kind === 'page') return null
   const target: CommandTarget = cmd.target === 'partner' ? 'partner' : 'claude'
-  if (kind === 'prompt' && !caps.agent) return { reason: 'No agent in this session to read a prompt' }
-  if (kind === 'shell' && target === 'claude' && !caps.mainPaneIsShell) return { reason: 'This shell line was made for a terminal-only session; here the main pane is an agent' }
+  if (kind === 'prompt' && !caps.agent) return { reason: 'No agent in this session to read a prompt', why: 'No agent' }
+  if (kind === 'shell' && target === 'claude' && !caps.mainPaneIsShell) return { reason: 'This shell line was made for a terminal-only session; here the main pane is an agent', why: 'Terminal only' }
   // Command buttons v1 (ADR-040, PR 2): a place this build does not know (a
   // named machine, later) fails closed: the button is not run, and sits
   // greyed here with its reason.
   const place = placeApplies(cmd) ? placeOf(cmd) : undefined
-  if (place === null) return { reason: PLACE_WORDS.unknown }
+  if (place === null) return { reason: PLACE_WORDS.unknown, why: PLACE_WORDS.unknown }
   // A secret reaches a shell on this computer only: any partner of a tab on
   // this computer, and this computer's partner of a far tab ('here').
-  if (cmd.hasSecretArg && !caps.canDeliverSecret(target, place)) return { reason: PLACE_WORDS.secretHereOnly }
+  if (cmd.hasSecretArg && !caps.canDeliverSecret(target, place)) return { reason: PLACE_WORDS.secretHereOnly, why: sentenceCase(PLACE_WORDS.secretHereOnly) }
   return null
 }
+
+/** Send to all sessions… refused, in a few words, by the reason the broadcast
+ *  rule names (its sentence is the item's hover). Keyed on the reason. */
+const SEND_TO_ALL_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
+  [BROADCAST_BLOCKED.notAPrompt]: 'Prompt only',
+  [BROADCAST_BLOCKED.notGlobal]: SHOWS_IN_WORDS.globalOnly,
+  [BROADCAST_BLOCKED.hasArguments]: 'Has arguments',
+})
 
 /** aicc_planning#450: what the right-click menu's "Send to all sessions…" offers. */
 export interface SendToAllOffer {
   /** Why it cannot be chosen in this session, or null when it can. */
   blockedBy: string | null
+  /** The same in a few words, as the menu refuses the item (2.1.3-beta.38). */
+  why: string | null
 }
 
 /**
@@ -103,9 +119,10 @@ export interface SendToAllOffer {
  */
 export function sendToAllOffer(cmd: CustomCommand, caps: SessionCapabilities): SendToAllOffer | null {
   if (effectiveKind(cmd, caps) !== 'prompt' || cmd.target === 'partner' || isBroadcastButton(cmd)) return null
-  if (caps.isAsk) return { blockedBy: 'Ask Conductor cannot send to other sessions.' }
-  if (!caps.agent) return { blockedBy: 'Only an agent session can send to other sessions.' }
-  return { blockedBy: oneOffBroadcastBlocker(cmd) }
+  if (caps.isAsk) return { blockedBy: 'Ask Conductor cannot send to other sessions.', why: 'Not from Ask Conductor' }
+  if (!caps.agent) return { blockedBy: 'Only an agent session can send to other sessions.', why: 'No agent' }
+  const blockedBy = oneOffBroadcastBlocker(cmd)
+  return { blockedBy, why: blockedBy ? SEND_TO_ALL_WHY[blockedBy] : null }
 }
 
 export interface SectionGroup {
@@ -218,7 +235,7 @@ export function chipTitle(cmd: CustomCommand, caps: SessionCapabilities, section
   const kind = effectiveKind(cmd, caps)
   const kindWord = kind === 'page' ? 'Page' : kind === 'shell' ? 'Command' : 'Prompt'
   const where = kind === 'page' ? (cmd.pageUrl ?? '') : tabPlaceWord(cmd, caps, kind)
-  const parts = [`${cmd.label} — ${kindWord}`, where, cmd.scope === 'global' ? 'Global' : 'Session']
+  const parts = [`${cmd.label} — ${kindWord}`, where, showsInWord(cmd)]
   // A broadcast press goes to every open session, or the ones picked.
   if (isBroadcastButton(cmd)) parts.push('Send to all')
   if (sectionName) parts.push(sectionName)

@@ -5,11 +5,13 @@ import type { CoreToolId } from '../../stores/commandBarStore'
 import type { SessionCapabilities } from '../../lib/session-capabilities'
 import { COMMAND_SWATCHES, swatchesFor, DEFAULT_COMMAND_COLOR } from '../../lib/command-swatches'
 import { COMMAND_ICON_KEYS, CommandIcon } from '../command-icons'
-import { chipTitle, sendToAllOffer } from './layout'
+import { chipTitle, sendToAllOffer, type Inapplicable } from './layout'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { ON_BRAND } from '../ui/Dialog'
 import { CardConnMark, type CardConn } from '../sidebar/Badges'
 import { MenuTick } from '../ui/MenuTick'
+import { menuBlock, menuLabel, menuRule, type MenuEntry, type MenuItem as PartItem } from '../ui/ItemMenu'
+import { SHOWS_IN_WORDS, showsInWord } from '../../lib/shows-in-words'
 
 /* ------------------------------------------------------------------------ */
 /* Shared menu chrome                                                        */
@@ -158,28 +160,27 @@ export function MenuFoot({ children, testId }: { children: React.ReactNode; test
 }
 
 const I = {
-  play: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><polygon points="6 3 20 12 6 21 6 3" /></svg>,
-  args: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h10M4 18h7" /></svg>,
   edit: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>,
-  copy: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>,
-  pin: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 17v5M5 8l7-5 7 5v9H5z" /></svg>,
   trash: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" /></svg>,
   plus: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>,
   lines: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>,
   gear: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></svg>,
   eyeoff: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>,
   arrows: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 7h12M4 7l2-2M4 7l2 2M16 17H4M20 17l-2-2M20 17l-2 2" /></svg>,
-  globe: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>,
   lock: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>,
   warn: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>,
-  /** The broadcast pill's mark (chips.tsx Paths.broadcast). */
-  broadcast: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14" /></svg>,
 }
 export const MenuIcons = I
 
 /* ------------------------------------------------------------------------ */
 /* Icon + colour quick picker (shared with the dialog)                        */
 /* ------------------------------------------------------------------------ */
+
+// It is drawn in the command menu's layer (the one menu part) as well as in
+// the dialog. The part resets a button (border 0, font inherit) above any
+// utility class, so the picker's borders and its small type are inline, and
+// it looks the same in both.
+const PICK_STYLE: React.CSSProperties = { background: 'var(--surface-base)', border: '1px solid var(--border-subtle)' }
 
 export function IconColourPicker({ icon, color, label, onIcon, onColor, compact, showColours = true }: {
   icon?: string; color: string; label: string
@@ -196,8 +197,8 @@ export function IconColourPicker({ icon, color, label, onIcon, onColor, compact,
         <button
           type="button"
           onClick={() => onIcon(undefined)}
-          className={`w-7 h-7 rounded-md border grid place-items-center focus-ring ${!icon ? 'ring-2 ring-[var(--brand)]' : ''}`}
-          style={{ background: 'var(--surface-base)', borderColor: 'var(--border-subtle)' }}
+          className={`w-7 h-7 rounded-md grid place-items-center focus-ring ${!icon ? 'ring-2 ring-[var(--brand)]' : ''}`}
+          style={PICK_STYLE}
           title="No icon — the first letter of the label"
           aria-label="Monogram (no icon)"
           aria-pressed={!icon}
@@ -210,8 +211,8 @@ export function IconColourPicker({ icon, color, label, onIcon, onColor, compact,
             key={k}
             type="button"
             onClick={() => onIcon(k)}
-            className={`w-7 h-7 rounded-md border grid place-items-center focus-ring ${icon === k ? 'ring-2 ring-[var(--brand)]' : ''}`}
-            style={{ background: 'var(--surface-base)', borderColor: 'var(--border-subtle)' }}
+            className={`w-7 h-7 rounded-md grid place-items-center focus-ring ${icon === k ? 'ring-2 ring-[var(--brand)]' : ''}`}
+            style={PICK_STYLE}
             title={k}
             aria-label={`Icon ${k}`}
             aria-pressed={icon === k}
@@ -221,7 +222,7 @@ export function IconColourPicker({ icon, color, label, onIcon, onColor, compact,
           </button>
         ))}
         {!expanded && (
-          <button type="button" onClick={() => setExpanded(true)} className="h-7 px-2 rounded-md border text-[10px] font-semibold focus-ring" style={{ background: 'var(--surface-base)', borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+          <button type="button" onClick={() => setExpanded(true)} className="h-7 px-2 rounded-md focus-ring" style={{ ...PICK_STYLE, color: 'var(--text-muted)', fontSize: 10, fontWeight: 600 }}>
             +{COMMAND_ICON_KEYS.length - keys.length} more…
           </button>
         )}
@@ -234,8 +235,8 @@ export function IconColourPicker({ icon, color, label, onIcon, onColor, compact,
             onClick={() => onColor(c)}
             aria-label={`Colour ${c}`}
             aria-pressed={c.toUpperCase() === color.toUpperCase()}
-            className={`w-4 h-4 rounded-full border-2 transition-all ${c.toUpperCase() === color.toUpperCase() ? 'scale-110' : 'border-transparent'}`}
-            style={{ backgroundColor: c, borderColor: c.toUpperCase() === color.toUpperCase() ? '#fff' : 'transparent' }}
+            className={`w-4 h-4 rounded-full transition-all ${c.toUpperCase() === color.toUpperCase() ? 'scale-110' : ''}`}
+            style={{ backgroundColor: c, border: `2px solid ${c.toUpperCase() === color.toUpperCase() ? '#fff' : 'transparent'}` }}
           />
         ))}
       </div>}
@@ -247,87 +248,100 @@ export function IconColourPicker({ icon, color, label, onIcon, onColor, compact,
 /* The menus, one per surface                                                */
 /* ------------------------------------------------------------------------ */
 
-export interface UserButtonMenuProps {
-  x: number; y: number; cmd: CustomCommand; caps: SessionCapabilities; sections: CommandSection[]
-  sectionName?: string; hasConfig: boolean
-  onClose: () => void
-  onRun: () => void; onRunWithArgs: () => void; onEdit: () => void; onDuplicate: () => void
+/** What a command button's menu (16) shows, from plain values. */
+export interface CommandMenuView {
+  cmd: CustomCommand
+  caps: SessionCapabilities
+  /** Its band's own sections, in their order. */
+  sections: readonly CommandSection[]
+  /** The name of its section in its band (the chip's hover names it too). */
+  sectionName?: string
+  /** The tab has a saved config: This config only is there to move it to. */
+  hasConfig: boolean
+  /** Why it cannot run in THIS session (D5), or null: Run is refused too. */
+  cannotRun: Inapplicable | null
+  /** #450: the bar has a way to send a prompt (the preload's),
+   *  so Send to all sessions… is offered where sendToAllOffer offers it. */
+  canSend: boolean
+}
+export interface CommandMenuActions {
+  onRun: () => void; onRunWithArgs: () => void; onSendToAll: () => void
+  onEdit: () => void; onDuplicate: () => void
   onIcon: (key: string | undefined) => void; onColor: (hex: string) => void
   onTogglePin: () => void
   onShowIn: (band: CommandBand) => void
   onMoveToSection: (sectionId: string | undefined) => void
   onMove: (dir: 'left' | 'right' | 'start' | 'end') => void
   onDelete: () => void
-  returnFocusTo?: HTMLElement | null
-  /** Why the button cannot run in THIS session (D5) -- Run is then disabled here too. */
-  cannotRunReason?: string | null
-  /** aicc_planning#450: "Send to all sessions…", a one-off broadcast of this
-   *  button's prompt through the broadcast chooser. The item shows where
-   *  sendToAllOffer offers it, disabled with its reason where it cannot be
-   *  chosen; absent, with no item, when the bar has no way to send (no prompt
-   *  path in the preload). */
-  onSendToAll?: () => void
 }
 
-export function UserButtonMenu(p: UserButtonMenuProps) {
-  const { cmd } = p
+/**
+ * A command button's menu (16), on the one menu part: its name with its facts
+ * as data (the chip's hover, D4), then what it does, then the button itself.
+ * Show in, Move to section and Move are layers to the side, each ticking
+ * where the button is now; Icon and colour's layer is the picker. A refused
+ * item says its state in a few words; its sentence is its hover.
+ */
+export function commandMenu(v: CommandMenuView, a: CommandMenuActions): MenuEntry[] {
+  const { cmd } = v
   const isPage = cmd.kind === 'page'
   const hasArgs = !isPage && !!(cmd.defaultArgs?.length || cmd.lastCustomArgs?.length)
   const isGlobal = cmd.scope === 'global'
-  const runDisabled = !!p.cannotRunReason
-  const sendToAll = p.onSendToAll ? sendToAllOffer(cmd, p.caps) : null
-  return (
-    <Menu x={p.x} y={p.y} onClose={p.onClose} ariaLabel={`${cmd.label} menu`} returnFocusTo={p.returnFocusTo} testId="command-menu">
-      {/* The header IS the tooltip (D4): title + " — " + sub. Slice the label
-          off by length -- a label with its own em-dash must not leak into the sub. */}
-      <MenuHeader title={cmd.label} sub={chipTitle(cmd, p.caps, p.sectionName).slice(cmd.label.length + 3)} />
-      {cmd.needsReview?.length ? (
-        <MenuItem onClick={p.onEdit} icon={I.warn} testId="menu-review">Review this button…<span className="ml-1" style={{ color: 'var(--status-warning)' }}>({cmd.needsReview.length})</span></MenuItem>
-      ) : null}
-      <MenuItem onClick={p.onRun} icon={I.play} disabled={runDisabled} hint={runDisabled ? "can't run here" : undefined} testId="menu-run">{isPage ? 'Open' : 'Run'}</MenuItem>
-      {!isPage && <MenuItem onClick={p.onRunWithArgs} icon={I.args} hint={runDisabled ? "can't run here" : 'Ctrl+click'} disabled={!hasArgs || runDisabled} testId="menu-run-args">Run with arguments…</MenuItem>}
-      {runDisabled && <MenuFoot>{p.cannotRunReason}</MenuFoot>}
-      {sendToAll && <MenuItem onClick={p.onSendToAll} icon={I.broadcast} disabled={!!sendToAll.blockedBy} hint={sendToAll.blockedBy ? "can't send" : undefined} testId="menu-send-all">Send to all sessions…</MenuItem>}
-      {sendToAll?.blockedBy && <MenuFoot testId="menu-send-all-why">{sendToAll.blockedBy}</MenuFoot>}
-      <MenuRule />
-      <MenuItem onClick={p.onEdit} icon={I.edit} testId="menu-edit">Edit…</MenuItem>
-      <MenuItem onClick={p.onDuplicate} icon={I.copy} testId="menu-duplicate">Duplicate</MenuItem>
-      <MenuItem icon={I.gear} testId="menu-icon-colour" submenu={
-        <IconColourPicker icon={cmd.icon} color={cmd.color || DEFAULT_COMMAND_COLOR} label={cmd.label} onIcon={p.onIcon} onColor={p.onColor} compact />
-      }>Icon and colour</MenuItem>
-      <MenuItem onClick={p.onTogglePin} icon={I.pin} testId="menu-pin">{cmd.pinned ? 'Unpin from bar' : 'Pin to bar'}</MenuItem>
-      <MenuRule />
-      <MenuItem icon={I.globe} testId="menu-show-in" hint={isGlobal ? 'Global' : 'Session'} submenu={
-        <>
-          <MenuItem onClick={() => p.onShowIn('global')} disabled={isGlobal} testId="menu-show-global">{isGlobal ? '● ' : '○ '}Global — every config</MenuItem>
-          <MenuItem onClick={() => p.onShowIn('config')} disabled={!isGlobal || !p.hasConfig} testId="menu-show-session">{!isGlobal ? '● ' : '○ '}Session — this config only</MenuItem>
-          {!p.hasConfig && <MenuFoot>This session has no saved config.</MenuFoot>}
-        </>
-      }>Show in</MenuItem>
-      <MenuItem icon={I.lines} testId="menu-move-section" submenu={
-        <>
-          <MenuItem onClick={() => p.onMoveToSection(undefined)} disabled={!cmd.sectionId} testId="menu-section-none">No section</MenuItem>
-          {p.sections.map((s) => (
-            <MenuItem key={s.id} onClick={() => p.onMoveToSection(s.id)} disabled={cmd.sectionId === s.id} testId={`menu-section-${s.id}`}>
-              <span style={{ color: s.color || undefined }}>{s.name}</span>{cmd.sectionId === s.id ? ' · current' : ''}
-            </MenuItem>
-          ))}
-          {p.sections.length === 0 && <MenuFoot>No sections in this band yet — Add ▾ → Add section.</MenuFoot>}
-        </>
-      }>Move to section</MenuItem>
-      <MenuItem icon={I.arrows} testId="menu-move" submenu={
-        <>
-          <MenuItem onClick={() => p.onMove('left')} hint="Alt+←" testId="menu-move-left">Left</MenuItem>
-          <MenuItem onClick={() => p.onMove('right')} hint="Alt+→" testId="menu-move-right">Right</MenuItem>
-          <MenuItem onClick={() => p.onMove('start')} testId="menu-move-start">To the start of the band</MenuItem>
-          <MenuItem onClick={() => p.onMove('end')} testId="menu-move-end">To the end of the band</MenuItem>
-          <MenuFoot>Alt+Shift+←/→ moves it to the other band</MenuFoot>
-        </>
-      }>Move</MenuItem>
-      <MenuRule />
-      <MenuItem onClick={p.onDelete} icon={I.trash} danger hint={isGlobal ? 'from every config' : undefined} testId="menu-delete">Delete…</MenuItem>
-    </Menu>
-  )
+  const cannot = v.cannotRun
+  const sendToAll = v.canSend ? sendToAllOffer(cmd, v.caps) : null
+  const showsIn = showsInWord(cmd)
+  // The header is the chip's hover (D4): its name, then each fact. Sliced off
+  // by length, so a name with its own long dash does not leak into the facts.
+  const facts = chipTitle(cmd, v.caps, v.sectionName).slice(cmd.label.length + 3)
+  return [
+    menuLabel('head', cmd.label, facts),
+    ...(cmd.needsReview?.length ? [{ id: 'review', label: 'Review this button…', end: `(${cmd.needsReview.length})`, run: a.onEdit, testId: 'menu-review' }] : []),
+    { id: 'run', label: isPage ? 'Open' : 'Run', run: a.onRun, why: cannot?.why, hover: cannot?.reason, testId: 'menu-run' },
+    ...(isPage ? [] : [{
+      id: 'run-args', label: 'Run with arguments…', keys: 'Ctrl+click', run: a.onRunWithArgs,
+      why: cannot?.why ?? (hasArgs ? null : 'No arguments set'), hover: cannot?.reason, testId: 'menu-run-args',
+    }]),
+    ...(sendToAll ? [{ id: 'send-all', label: 'Send to all sessions…', run: a.onSendToAll, why: sendToAll.why, hover: sendToAll.blockedBy ?? undefined, testId: 'menu-send-all' }] : []),
+    menuRule('r1'),
+    { id: 'edit', label: 'Edit…', run: a.onEdit, testId: 'menu-edit' },
+    { id: 'duplicate', label: 'Duplicate', run: a.onDuplicate, testId: 'menu-duplicate' },
+    {
+      id: 'icon', label: 'Icon and colour', testId: 'menu-icon-colour',
+      sub: [menuBlock('picker', () => <IconColourPicker icon={cmd.icon} color={cmd.color || DEFAULT_COMMAND_COLOR} label={cmd.label} onIcon={a.onIcon} onColor={a.onColor} compact />)],
+    },
+    { id: 'pin', label: cmd.pinned ? 'Unpin from bar' : 'Pin to bar', run: a.onTogglePin, testId: 'menu-pin' },
+    menuRule('r2'),
+    {
+      id: 'show-in', label: 'Show in', end: showsIn, testId: 'menu-show-in',
+      sub: [
+        { id: 'global', label: SHOWS_IN_WORDS.global, tick: isGlobal, run: isGlobal ? undefined : () => a.onShowIn('global'), testId: 'menu-show-global' },
+        // Where it shows now, ticked: a list's Selected configs, else This config only.
+        { id: 'config', label: isGlobal ? SHOWS_IN_WORDS.config : showsIn, tick: !isGlobal, run: isGlobal && v.hasConfig ? () => a.onShowIn('config') : undefined, why: isGlobal && !v.hasConfig ? 'No saved config' : null, testId: 'menu-show-session' },
+      ],
+    },
+    {
+      id: 'section', label: 'Move to section', testId: 'menu-move-section',
+      sub: [
+        { id: 'none', label: 'No section', tick: !cmd.sectionId, run: cmd.sectionId ? () => a.onMoveToSection(undefined) : undefined, testId: 'menu-section-none' },
+        // A section's name is the user's: drawn as it is (R1 is for words).
+        ...v.sections.map((s): PartItem => ({
+          id: `s-${s.id}`, label: s.name, content: <span className="svc-mi-l">{s.name}</span>,
+          tick: cmd.sectionId === s.id, run: cmd.sectionId === s.id ? undefined : () => a.onMoveToSection(s.id), testId: `menu-section-${s.id}`,
+        })),
+      ],
+    },
+    {
+      id: 'move', label: 'Move', testId: 'menu-move',
+      sub: [
+        { id: 'left', label: 'Left', keys: 'Alt+←', run: () => a.onMove('left'), testId: 'menu-move-left' },
+        { id: 'right', label: 'Right', keys: 'Alt+→', run: () => a.onMove('right'), testId: 'menu-move-right' },
+        { id: 'start', label: 'To start', run: () => a.onMove('start'), testId: 'menu-move-start' },
+        { id: 'end', label: 'To end', run: () => a.onMove('end'), testId: 'menu-move-end' },
+      ],
+    },
+    menuRule('r3'),
+    { id: 'delete', label: 'Delete…', red: true, run: a.onDelete, testId: 'menu-delete' },
+  ]
 }
 
 export function CoreToolMenu(p: {

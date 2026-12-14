@@ -534,9 +534,9 @@ function withSub(lines: string[], at: string, sub: string[]): string[] {
   return [...lines.slice(0, i + 1), ...sub.map((l) => `> ${l}`), ...lines.slice(i + 1)]
 }
 /** 16 for Fix, a Global prompt with no arguments. */
-const FIX_LINES = ['[Fix · Prompt · Agent · Global]', 'Run', 'Run with arguments… · Ctrl+click · off', 'Send to all sessions…', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Pin to bar', '---', 'Show in Global', 'Move to section', 'Move', '---', 'Delete… from every config · red']
+const FIX_LINES = ['[Fix · Prompt · Agent · All configs]', 'Run', 'Run with arguments… · Ctrl+click · off', '(No arguments set)', 'Send to all sessions…', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Pin to bar', '---', 'Show in All configs', 'Move to section', 'Move', '---', 'Delete… · red']
 /** 16 for Explain, a Global prompt with arguments in Tools: it cannot go to every session. */
-const EXPLAIN_LINES = ['[Explain · Prompt · Agent · Global · Tools · --all]', 'Run', 'Run with arguments… · Ctrl+click', "Send to all sessions… can't send · off", '(Only a prompt with no arguments can go to every open session.)', ...FIX_LINES.slice(4)]
+const EXPLAIN_LINES = ['[Explain · Prompt · Agent · All configs · Tools · --all]', 'Run', 'Run with arguments… · Ctrl+click', 'Send to all sessions… · off', '(Has arguments)', ...FIX_LINES.slice(5)]
 /** 17's end, after a tool's own items. */
 const TOOL_TAIL = ['---', 'Hide this tool', '---', '(Hidden tools come back from Settings → Custom Commands)']
 /** 19 for Tools, a Global section of one button. */
@@ -1142,14 +1142,14 @@ const PINS: Pin[] = [
   },
   // --- PR 3: the command bar's menus (16-22) and Snap's (23) ---
   {
-    n: 16, menu: 'Command button', setup: barStores, hand: true,
+    n: 16, menu: 'Command button', setup: barStores,
     states: [
       { state: 'a Global prompt with no arguments', open: async () => { await commandBar(); return commandMenu('g1') }, read: menuLines, lines: FIX_LINES },
       {
         state: 'a pinned Session command with arguments, in a section',
         open: async () => { await commandBar({ commands: [BAR_PROMPT, { ...BAR_SHELL, pinned: true, defaultArgs: ['--watch'], sectionId: 'sc' }] }); return commandMenu('c1') },
         read: menuLines,
-        lines: ['[Build · Command · This computer · Session · Deploy · --watch]', 'Run', 'Run with arguments… · Ctrl+click', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Unpin from bar', '---', 'Show in Session', 'Move to section', 'Move', '---', 'Delete… · red'],
+        lines: ['[Build · Command · This computer · This config only · Deploy · --watch]', 'Run', 'Run with arguments… · Ctrl+click', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Unpin from bar', '---', 'Show in This config only', 'Move to section', 'Move', '---', 'Delete… · red'],
       },
       {
         state: 'tagged for review',
@@ -1167,7 +1167,7 @@ const PINS: Pin[] = [
         state: 'a page',
         open: async () => { await commandBar({ commands: [BAR_PAGE] }); return commandMenu('p1') },
         read: menuLines,
-        lines: ['[Docs · Page · https://example.com/docs · Global]', 'Open', ...FIX_LINES.slice(4)],
+        lines: ['[Docs · Page · https://example.com/docs · All configs]', 'Open', ...FIX_LINES.slice(5)],
       },
       {
         state: 'it cannot run here: a prompt on a tab with no agent (from its band\'s "N more")',
@@ -1178,35 +1178,36 @@ const PINS: Pin[] = [
           return byTest('command-menu')
         },
         read: menuLines,
-        lines: [FIX_LINES[0], "Run can't run here · off", "Run with arguments… can't run here · off", '(No agent in this session to read a prompt)', "Send to all sessions… can't send · off", '(Only an agent session can send to other sessions.)', ...FIX_LINES.slice(4)],
+        // One state for the three refused items, said once under the last.
+        lines: [FIX_LINES[0], 'Run · off', 'Run with arguments… · Ctrl+click · off', 'Send to all sessions… · off', '(No agent)', ...FIX_LINES.slice(5)],
       },
       { state: 'Icon and colour open', open: async () => { await commandBar(); return commandMenu('g1', 'menu-icon-colour') }, read: menuLines, lines: withSub(FIX_LINES, 'Icon and colour', ['{F+29 more…}']) },
-      { state: 'Show in open, a Global button', open: async () => { await commandBar(); return commandMenu('g1', 'menu-show-in') }, read: menuLines, lines: withSub(FIX_LINES, 'Show in Global', ['● Global — every config · off', '○ Session — this config only']) },
+      { state: 'Show in open, a Global button', open: async () => { await commandBar(); return commandMenu('g1', 'menu-show-in') }, read: menuLines, lines: withSub(FIX_LINES, 'Show in All configs', ['All configs · on', 'This config only']) },
       {
         state: 'Show in open, a Session button',
         open: async () => { await commandBar(); return commandMenu('c1', 'menu-show-in') },
         read: menuLines,
-        lines: ['[Build · Command · This computer · Session]', 'Run', 'Run with arguments… · Ctrl+click · off', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Pin to bar', '---', 'Show in Session', '> ○ Global — every config', '> ● Session — this config only · off', 'Move to section', 'Move', '---', 'Delete… · red'],
+        lines: ['[Build · Command · This computer · This config only]', 'Run', 'Run with arguments… · Ctrl+click · off', '(No arguments set)', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Pin to bar', '---', 'Show in This config only', '> All configs', '> This config only · on', 'Move to section', 'Move', '---', 'Delete… · red'],
       },
       {
         state: 'Show in open, a tab with no saved config',
         open: async () => { await commandBar({ noConfig: true }); return commandMenu('g1', 'menu-show-in') },
         read: menuLines,
-        lines: withSub(FIX_LINES, 'Show in Global', ['● Global — every config · off', '○ Session — this config only · off', '(This session has no saved config.)']),
+        lines: withSub(FIX_LINES, 'Show in All configs', ['All configs · on', 'This config only · off', '(No saved config)']),
       },
-      { state: 'Move to section open, the button in no section', open: async () => { await commandBar(); return commandMenu('g1', 'menu-move-section') }, read: menuLines, lines: withSub(FIX_LINES, 'Move to section', ['No section · off', 'Tools']) },
-      { state: 'Move to section open, the button in Tools', open: async () => { await commandBar(); return commandMenu('g2', 'menu-move-section') }, read: menuLines, lines: withSub(EXPLAIN_LINES, 'Move to section', ['No section', 'Tools · current · off']) },
+      { state: 'Move to section open, the button in no section', open: async () => { await commandBar(); return commandMenu('g1', 'menu-move-section') }, read: menuLines, lines: withSub(FIX_LINES, 'Move to section', ['No section · on', 'Tools']) },
+      { state: 'Move to section open, the button in Tools', open: async () => { await commandBar(); return commandMenu('g2', 'menu-move-section') }, read: menuLines, lines: withSub(EXPLAIN_LINES, 'Move to section', ['No section', 'Tools · on']) },
       {
         state: 'Move to section open, no section in its band',
         open: async () => { await commandBar({ sections: [BAR_SECTIONS[1]] }); return commandMenu('g1', 'menu-move-section') },
         read: menuLines,
-        lines: withSub(FIX_LINES, 'Move to section', ['No section · off', '(No sections in this band yet — Add ▾ → Add section.)']),
+        lines: withSub(FIX_LINES, 'Move to section', ['No section · on']),
       },
       {
         state: 'Move open',
         open: async () => { await commandBar(); return commandMenu('g1', 'menu-move') },
         read: menuLines,
-        lines: withSub(FIX_LINES, 'Move', ['Left · Alt+←', 'Right · Alt+→', 'To the start of the band', 'To the end of the band', '(Alt+Shift+←/→ moves it to the other band)']),
+        lines: withSub(FIX_LINES, 'Move', ['Left · Alt+←', 'Right · Alt+→', 'To start', 'To end']),
       },
     ],
   },

@@ -70,7 +70,8 @@ const submitPrompt = vi.fn(async (_args: { sessionId: string; text: string }) =>
 ;(globalThis as any).window.electronAPI = { ...(globalThis as any).window.electronAPI, pty: { write: ptyWrite, submitPrompt } }
 
 const { default: CommandBar } = await import('../../../src/renderer/components/CommandBar')
-const { UserButtonMenu } = await import('../../../src/renderer/components/command-bar/menus')
+const { commandMenu } = await import('../../../src/renderer/components/command-bar/menus')
+const { ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
 const { sendToAllOffer } = await import('../../../src/renderer/components/command-bar/layout')
 const { oneOffBroadcastBlocker, broadcastBlocker } = await import('../../../src/renderer/lib/commandBroadcast')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
@@ -121,7 +122,8 @@ const render = (props: Record<string, unknown> = {}) => {
   act(() => { root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1', partnerSessionId: 's-1-partner', configId: 'cfg', ...props } as never)) })
 }
 const settle = () => new Promise((r) => setTimeout(r, 0))
-const byTest = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+// A menu is the one menu part, drawn on the page itself (a portal): looked up on the whole document.
+const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const chip = (id: string) => container.querySelector<HTMLElement>(`[data-testid="command-chip"][data-command-id="${id}"]`)!
 const rightClick = async (id: string) => {
   await act(async () => { chip(id).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 20 })); await settle() })
@@ -132,11 +134,13 @@ const key = async (el: Element | null, k: string, init: KeyboardEventInit = {}) 
   await act(async () => { el!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })); await settle() })
 }
 const item = () => byTest('menu-send-all')
+/** Why it is refused, in a few words: the line under it. */
 const why = () => byTest('menu-send-all-why')?.textContent ?? null
-/** The item's own words and its right-edge hint, read apart. */
-const labelOf = (el: HTMLElement | null) => el?.querySelector<HTMLElement>('span.flex-1')?.textContent ?? null
-const hintOf = (el: HTMLElement | null) => el?.querySelector<HTMLElement>('span.font-mono')?.textContent ?? null
-const isDisabled = (el: HTMLElement | null) => !!el && (el as HTMLButtonElement).disabled && el.getAttribute('aria-disabled') === 'true'
+/** The item's own words and what sits at its end, read apart. */
+const labelOf = (el: HTMLElement | null) => el?.querySelector<HTMLElement>('.svc-mi-l')?.textContent ?? null
+const hintOf = (el: HTMLElement | null) => el?.querySelector<HTMLElement>('.svc-mi-end')?.textContent ?? null
+/** Refused: aria-disabled (the part never sets disabled; a press does nothing). */
+const isDisabled = (el: HTMLElement | null) => !!el && el.getAttribute('aria-disabled') === 'true'
 const chooser = () => byTest('broadcast-chooser')
 const sentTo = () => submitPrompt.mock.calls.map((c) => c[0])
 const note = () => usePasteHintStore.getState().hints['s-1']
@@ -185,13 +189,14 @@ describe('the right-click item shows for a send-a-prompt button that is not a br
     ['a prompt with arguments', { ...GLOBAL_PROMPT, defaultArgs: ['--verbose'] }],
     ['a prompt with remembered Ctrl+click arguments', { ...GLOBAL_PROMPT, lastCustomArgs: ['--fast'] }],
     ['a Session prompt with arguments', { ...SESSION_PROMPT, defaultArgs: ['--short'] }],
-  ])('shown disabled, with its reason under it, for %s; choosing it opens nothing', async (_name, cmd) => {
+  ])('refused, saying why under it (its sentence its hover), for %s; choosing it opens nothing', async (_name, cmd) => {
     COMMANDS = [cmd]
     render()
     await rightClick(cmd.id)
     expect(isDisabled(item())).toBe(true)
-    expect(hintOf(item())).toBe("can't send")
-    expect(why()).toBe(ARGS_REASON)
+    expect(hintOf(item())).toBeNull()
+    expect(why()).toBe('Has arguments')
+    expect(item()!.title).toBe(ARGS_REASON)
     await click('menu-send-all')
     expect(chooser()).toBeNull()
     expect(submitPrompt).not.toHaveBeenCalled()
@@ -320,7 +325,7 @@ describe('the keyboard reaches it as the rest of the menu (#450)', () => {
   it.each([
     ['Shift+F10', 'F10', { shiftKey: true }],
     ['the ContextMenu key', 'ContextMenu', {}],
-  ])('%s opens the menu on Run, ArrowDown moves to the item (Run with arguments is off), and choosing it opens the chooser', async (_name, k, init) => {
+  ])('%s opens the menu on Run, ArrowDown reaches Run with arguments (refused: no arguments set) and then the item, and choosing it opens the chooser', async (_name, k, init) => {
     COMMANDS = [GLOBAL_PROMPT]
     render()
     chip('p1').focus()
@@ -328,21 +333,30 @@ describe('the keyboard reaches it as the rest of the menu (#450)', () => {
     expect(byTest('command-menu')).not.toBeNull()
     expect(focusedTestId()).toBe('menu-run')
     await key(document.activeElement, 'ArrowDown')
+    expect(focusedTestId()).toBe('menu-run-args')
+    expect(isDisabled(document.activeElement as HTMLElement)).toBe(true)
+    await key(document.activeElement, 'ArrowDown')
     expect(focusedTestId()).toBe('menu-send-all')
     await act(async () => { (document.activeElement as HTMLElement).click(); await settle() })
     expect(chooser()).not.toBeNull()
     expect(submitPrompt).not.toHaveBeenCalled()
   })
 
-  it('a disabled item is skipped by the arrow keys, as every disabled item is', async () => {
+  it('a refused item is reached by the arrow keys, as every item on the one menu is, and it says why; pressing it does nothing', async () => {
     COMMANDS = [{ ...GLOBAL_PROMPT, lastCustomArgs: ['--fast'] }]
     render()
     chip('p1').focus()
     await key(chip('p1'), 'F10', { shiftKey: true })
     expect(focusedTestId()).toBe('menu-run')
     await key(document.activeElement, 'ArrowDown')
-    // Run with arguments is live (remembered arguments); the next is Edit, past the disabled item.
+    // Run with arguments is live (remembered arguments); the next is the refused item.
     expect(focusedTestId()).toBe('menu-run-args')
+    await key(document.activeElement, 'ArrowDown')
+    expect(focusedTestId()).toBe('menu-send-all')
+    expect(document.getElementById(item()!.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Has arguments')
+    await act(async () => { (document.activeElement as HTMLElement).click(); await settle() })
+    expect(chooser()).toBeNull()
+    expect(byTest('command-menu'), 'the menu stays').not.toBeNull()
     await key(document.activeElement, 'ArrowDown')
     expect(focusedTestId()).toBe('menu-edit')
   })
@@ -352,28 +366,32 @@ describe('the item in other sessions, read off the menu itself (#450)', () => {
   const noop = () => {}
   /** `onSendToAll` null: the bar gives no way to send, so the menu gets none. */
   const renderMenu = (cmd: Record<string, unknown>, session: Record<string, unknown>, onSendToAll: (() => void) | null = vi.fn()) => {
+    const items = commandMenu(
+      { cmd: cmd as never, caps: sessionCapabilities(session as never), sections: [], hasConfig: true, cannotRun: null, canSend: onSendToAll !== null },
+      {
+        onRun: noop, onRunWithArgs: noop, onEdit: noop, onDuplicate: noop, onIcon: noop, onColor: noop,
+        onTogglePin: noop, onShowIn: noop, onMoveToSection: noop, onMove: noop, onDelete: noop, onSendToAll: onSendToAll ?? noop,
+      },
+    )
     act(() => {
-      root.render(React.createElement(UserButtonMenu, {
-        x: 0, y: 0, cmd: cmd as never, caps: sessionCapabilities(session as never), sections: [], hasConfig: true,
-        onClose: noop, onRun: noop, onRunWithArgs: noop, onEdit: noop, onDuplicate: noop, onIcon: noop, onColor: noop,
-        onTogglePin: noop, onShowIn: noop, onMoveToSection: noop, onMove: noop, onDelete: noop, onSendToAll: onSendToAll ?? undefined,
-      }))
+      root.render(React.createElement(ItemMenu, { label: String(cmd.label), at: { x: 0, y: 0, from: container }, onClose: noop, items, testId: 'command-menu' }))
     })
   }
   const ASK = OPEN[4]
   const TERMINAL_ONLY = { ...OPEN[3], configId: 'cfg' }
 
   it.each([
-    ['in Ask Conductor', GLOBAL_PROMPT, ASK, 'Ask Conductor cannot send to other sessions.'],
-    ['in a terminal-only tab', GLOBAL_PROMPT, TERMINAL_ONLY, 'Only an agent session can send to other sessions.'],
-    ['for a prompt carrying a secret', { ...GLOBAL_PROMPT, hasSecretArg: true }, OPEN[0], ARGS_REASON],
-  ])('shown disabled with its reason %s', (_name, cmd, session, reason) => {
+    ['in Ask Conductor', GLOBAL_PROMPT, ASK, 'Not from Ask Conductor', 'Ask Conductor cannot send to other sessions.'],
+    ['in a terminal-only tab', GLOBAL_PROMPT, TERMINAL_ONLY, 'No agent', 'Only an agent session can send to other sessions.'],
+    ['for a prompt carrying a secret', { ...GLOBAL_PROMPT, hasSecretArg: true }, OPEN[0], 'Has arguments', ARGS_REASON],
+  ])('refused, saying why in a few words, %s; its sentence is its hover', (_name, cmd, session, short, reason) => {
     const onSendToAll = vi.fn()
     renderMenu(cmd, session, onSendToAll)
     expect(labelOf(item())).toBe(ITEM_LABEL)
     expect(isDisabled(item())).toBe(true)
-    expect(hintOf(item())).toBe("can't send")
-    expect(why()).toBe(reason)
+    expect(hintOf(item())).toBeNull()
+    expect(why()).toBe(short)
+    expect(item()!.title).toBe(reason)
     act(() => { item()!.click() })
     expect(onSendToAll).not.toHaveBeenCalled()
   })
@@ -435,8 +453,8 @@ describe('the one-off rule: broadcastBlocker without its Global line (#450)', ()
   it('the menu offers it on no broadcast button, and on a record with the option that is not a simple Global prompt (it presses as a single button)', () => {
     const caps = sessionCapabilities(OPEN[0] as never)
     expect(sendToAllOffer(BROADCAST as never, caps)).toBeNull()
-    expect(sendToAllOffer({ ...BROADCAST, scope: 'config', configId: 'cfg' } as never, caps)).toEqual({ blockedBy: null })
-    expect(sendToAllOffer({ ...BROADCAST, defaultArgs: ['--strict'] } as never, caps)).toEqual({ blockedBy: ARGS_REASON })
+    expect(sendToAllOffer({ ...BROADCAST, scope: 'config', configId: 'cfg' } as never, caps)).toEqual({ blockedBy: null, why: null })
+    expect(sendToAllOffer({ ...BROADCAST, defaultArgs: ['--strict'] } as never, caps)).toEqual({ blockedBy: ARGS_REASON, why: 'Has arguments' })
   })
 
   it('a hand-edited prompt record aimed at the partner shell gets no item', () => {
