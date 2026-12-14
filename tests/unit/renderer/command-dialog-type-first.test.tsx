@@ -326,7 +326,7 @@ describe('the preview draws the button as the row will', () => {
 })
 
 describe('the line a button types is shown again, under its field (2.1.3-beta.38)', () => {
-  const farCaps = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', sshConfig: { host: '192.0.2.9' } } as never, 'pi5')
+  const farCaps = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', sshConfig: { host: 'build.example.test' } } as never, 'build-box')
   const line = () => byTest('command-preview-line')
   const lineText = () => byTest('command-preview-line-text')!.textContent
   const lineAt = () => byTest('command-preview-line-at')!.textContent
@@ -382,7 +382,7 @@ describe('the line a button types is shown again, under its field (2.1.3-beta.38
   it('the place word follows Where it runs: the machine by its name, This computer, This terminal', () => {
     render({ capabilities: farCaps, configId: 'cfg' })
     text('uptime'); addArg('-p')
-    expect(lineAt()).toBe('pi5')
+    expect(lineAt()).toBe('build-box')
     act(() => { byTest('command-where-here')!.click() })
     expect(lineAt()).toBe('This computer')
     act(() => { root.unmount() }); root = createRoot(container)
