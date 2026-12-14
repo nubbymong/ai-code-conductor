@@ -537,9 +537,15 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   for (const s of liveNamed) nameUses.set(s.name, (nameUses.get(s.name) ?? 0) + 1)
   const nameProblemOf = (name: string): string | null =>
     name === '' ? SECRET_WORDS.nameNeeded : !SECRET_NAME_PATTERN.test(name) ? SECRET_WORDS.nameRefused : (nameUses.get(name) ?? 0) > 1 ? SECRET_WORDS.nameTaken : null
-  /** Each named secret a press resolves: a good name, used once. */
+  /** Each named secret a press resolves: a good name, used once, with a
+   *  reference the id rule allows. One with none is left out, so its token
+   *  stays as written and Save waits: an empty reference would type nothing. */
   const namedRefs = new Map<string, string>()
-  for (const s of liveNamed) if (SECRET_NAME_PATTERN.test(s.name) && nameUses.get(s.name) === 1) namedRefs.set(s.name, commandSecretRef(s.id, isWin) ?? '')
+  for (const s of liveNamed) {
+    if (!SECRET_NAME_PATTERN.test(s.name) || nameUses.get(s.name) !== 1) continue
+    const ref = commandSecretRef(s.id, isWin)
+    if (ref) namedRefs.set(s.name, ref)
+  }
   // Where a token SITS matters as much as what the value is (#371): one
   // rule for every token a secret will fill, the unnamed one and each name.
   const counts: SecretTokenFilter = (name) => (name === null ? secretOn : namedRefs.has(name))

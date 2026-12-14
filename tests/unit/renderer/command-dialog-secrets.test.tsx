@@ -24,6 +24,13 @@ vi.mock('../../../src/renderer/stores/commandStore', () => ({
 /** The app's generator, as plain hex ids in turn. */
 const ids = vi.hoisted(() => ({ n: 0 }))
 vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => `ad${(ids.n += 1).toString(16).padStart(2, '0')}` }))
+/** Secret ids whose reference the shared rule is made to refuse (empty:
+ *  the real rule throughout), for the one case that reads a refused one. */
+const refless = vi.hoisted(() => new Set<string>())
+vi.mock('../../../src/shared/command-secret', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/shared/command-secret')>()
+  return { ...real, commandSecretRef: (id: string, isWindows: boolean) => (refless.has(id) ? null : real.commandSecretRef(id, isWindows)) }
+})
 
 const { default: CommandDialog } = await import('../../../src/renderer/components/CommandDialog')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
@@ -299,6 +306,17 @@ describe('the Secret row is a list: each secret its name, its value and a remove
   it('a token with no secret by its name stays as written in the line', () => {
     render({ initial: { ...NAMED, prompt: 'fetch --api {secret:API} --x {secret:APY}', secrets: [{ id: 'bb22', name: 'API' }] } })
     expect(byTest('command-preview-line-text')!.textContent).toBe('fetch --api "${CCC_CMD_SECRET_bb22}" --x {secret:APY}')
+  })
+
+  it('a named secret whose reference cannot be made stays as written and holds Save: an empty reference would type nothing', () => {
+    refless.add('bb22')
+    try {
+      render({ initial: NAMED })
+      expect(byTest('command-preview-line-text')!.textContent).toBe('fetch --api {secret:API} --db "${CCC_CMD_SECRET_cc33}"')
+      expect(submitEnabled()).toBe(false)
+    } finally {
+      refless.clear()
+    }
   })
 
   it('where a secret cannot arrive, Add is off; a stored one stays listed until removed', () => {
