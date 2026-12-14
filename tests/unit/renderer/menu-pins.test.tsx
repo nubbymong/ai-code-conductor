@@ -12,9 +12,10 @@
 //
 // PR 1 pins the 20 menus it moves (Services, Sentinel, Accounts, Machines, the
 // canvas menus and the notices); PR 2 the sidebar's (1 to 9), a tab's (10),
-// the terminal's (13) and the Model pill's (15); the rest join with the PRs
-// that move them. 41, the Start session dialog's Account menu, joins with the
-// dialog's move off its native dropdown (lane PICKA38).
+// the terminal's (13) and the Model pill's (15); PR 3 the command bar's (16
+// to 22) and Snap's (23). 41, the Start session dialog's Account menu, joined
+// with the dialog's move off its native dropdown (lane PICKA38). Every menu
+// is pinned, and every one is the one part's.
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -179,7 +180,7 @@ const partLines = (menu: Element, block: (el: Element) => string = (el) => `{${s
 const itemsAndRules = (menu: Element, label: (el: Element) => string = firstText) =>
   Array.from(menu.querySelectorAll('[role="menuitem"], [role="separator"]')).map((el) => (el.getAttribute('role') === 'separator' ? '---' : itemLine(el, label(el))))
 
-// --- PR 2's reading: one reader for a menu drawn by hand and for the part -----
+// --- PR 2's reading, and PR 3's: one reader for every menu ----------------
 
 /** An item's line, PR 2's: its words, its keys, then off, on and red. */
 const fullLine = (words: string, f: { keys?: string; off?: boolean; on?: boolean; red?: boolean }) =>
@@ -187,60 +188,13 @@ const fullLine = (words: string, f: { keys?: string; off?: boolean; on?: boolean
 /** An account row of Switch account: its name, its share, its hours. */
 const accountRow = (el: Element) => ['switch-row-name', 'week', 'reset'].map((t) => squash(el.querySelector(`[data-testid$="${t}"]`)?.textContent)).join(' ')
 
-/** An item of a menu drawn by hand: its words (a Model pill row's hint in
- *  brackets after them), the key or digit drawn at its end. */
-function handItem(b: HTMLButtonElement): string {
-  const spans = Array.from(b.children).filter((c) => c.tagName === 'SPAN')
-  const text = squash(Array.from(b.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' '))
-  const col = b.querySelector(':scope > div.flex-col')
-  let words = squash(b.textContent)
-  let keys = ''
-  if (b.querySelector('[data-testid="switch-row-name"]')) words = accountRow(b)
-  else if (col) {
-    const hint = squash(col.children[1]?.textContent)
-    words = squash(col.children[0]?.textContent) + (hint ? ` (${hint})` : '')
-    keys = squash(Array.from(b.querySelectorAll(':scope > span > span')).find((s) => /^\d$/.test(squash(s.textContent)))?.textContent)
-  } else if (text) { words = text; keys = squash(spans.map((s) => s.textContent).join(' ')) }
-  else if (spans.length >= 2) { words = squash(spans[0].textContent); keys = squash(spans[1].textContent) }
-  return fullLine(words, {
-    keys,
-    // The Model pill greys a level the model does not take, and sets nothing else.
-    off: b.disabled || b.getAttribute('aria-disabled') === 'true' || b.style.color === 'var(--text-muted)',
-    on: b.getAttribute('aria-checked') === 'true' || !!col?.parentElement?.textContent?.includes(String.fromCodePoint(0x2713)),
-    red: b.style.color.includes('status-danger'),
-  })
-}
-/** A menu drawn by hand, child by child: a line on top of a box as ---; a
- *  group's name (small capitals, a list's head, a picker's section) as [..];
- *  a line that is not an item as (..); a field as {its placeholder | its
- *  buttons}; an item as handItem reads it; the rows of a list it holds
- *  open (Switch account) after "> ". */
-function handLines(menu: Element): string[] {
-  const out: string[] = []
-  const walk = (el: Element, pre: string) => {
-    for (const c of Array.from(el.children) as HTMLElement[]) {
-      if (c.tagName.toLowerCase() === 'svg') continue
-      if (c.tagName === 'BUTTON') { out.push(pre + handItem(c as HTMLButtonElement)); continue }
-      if (c.getAttribute('role') === 'separator' || /(^|\s)border-t(\s|$)/.test(c.className) || c.style.borderTop) out.push(pre + '---')
-      const field = c.querySelector(':scope > input')
-      if (field) { out.push(pre + `{${field.getAttribute('placeholder')} | ${Array.from(c.querySelectorAll('button')).map((b) => squash(b.textContent)).join(' | ')}}`); continue }
-      if (!c.querySelector('button, input')) {
-        const t = squash(Array.from(c.childNodes).map((n) => n.textContent).join(' '))
-        const head = /uppercase/.test(c.className) || /-head$/.test(c.dataset.testid ?? '') || !!c.querySelector(':scope > span.font-medium')
-        if (t) out.push(pre + (head ? `[${t}]` : `(${t})`))
-        continue
-      }
-      walk(c, c.dataset.testid === 'session-ctx-switch-list' ? '> ' : pre)
-    }
-  }
-  walk(menu, '')
-  return out
-}
-/** A menu the one part draws, child by child, in the same words as handLines;
- *  a layer it holds open (a submenu) after "> ". */
 /** An element's text with each element in it standing apart (a word, then a
  *  mark drawn as its own element). */
 const spaced = (n: Node): string => (n.nodeType === 3 ? n.textContent ?? '' : Array.from(n.childNodes).map((c) => (c.nodeType === 3 ? c.textContent : ` ${spaced(c)} `)).join(''))
+/** A menu the one part draws, child by child: a group's name in [ ], with
+ *  its data after a dot; a rule as ---; a block as {..}; a why as (..); an
+ *  item by its words, its end, its keys, then off, on and red; a layer it
+ *  holds open (a submenu) after "> ". */
 function partMenuLines(menu: Element, pre = ''): string[] {
   const out: string[] = []
   for (const el of Array.from(menu.children) as HTMLElement[]) {
@@ -267,39 +221,8 @@ function partMenuLines(menu: Element, pre = ''): string[] {
   }
   return out
 }
-/** A command bar menu drawn by hand (command-bar/menus.tsx's Menu), child by
- *  child, in partMenuLines' words: its header as a group's name with its data
- *  ([title · sub]); an item by its words, then a hint that is not a key and
- *  the place mark as its data, then a key hint (Ctrl+click); a rule as ---; a
- *  line that is not an item as (..); an open submenu's lines after "> " (one
- *  that holds no item, a picker, as {its text}). */
-function barHandLines(menu: Element, pre = ''): string[] {
-  const out: string[] = []
-  for (const c of Array.from(menu.children) as HTMLElement[]) {
-    const title = c.querySelector(':scope > [data-testid="menu-title"]')
-    if (title) {
-      const sub = squash(c.querySelector(':scope > [data-testid="menu-sub"]')?.textContent)
-      out.push(pre + `[${squash(title.textContent)}${sub ? ` · ${sub}` : ''}]`)
-      continue
-    }
-    if (c.classList.contains('h-px')) { out.push(pre + '---'); continue }
-    const b = c.querySelector<HTMLButtonElement>(':scope > button')
-    if (!b) { const t = squash(c.textContent); if (t) out.push(pre + `(${t})`); continue }
-    const hint = squash(b.querySelector('span.font-mono')?.textContent)
-    const keys = /^(Ctrl|Alt|Shift|Cmd)\+/.test(hint) ? hint : ''
-    const end = [keys ? '' : hint, squash(b.querySelector('.cb-mi-mark')?.textContent)].filter(Boolean).join(' ')
-    const label = b.querySelector('span.flex-1')
-    // A part of the words drawn as its own element (a count, a section's name) stands apart from them.
-    const words = squash(Array.from(label?.childNodes ?? []).map((n) => (n.nodeType === 3 ? n.textContent : ` ${n.textContent} `)).join(''))
-    out.push(pre + fullLine(end ? `${words} ${end}` : words, { keys, off: b.getAttribute('aria-disabled') === 'true', on: b.getAttribute('aria-checked') === 'true', red: b.style.color.includes('status-danger') }))
-    const sub = c.querySelector(':scope > [role="menu"]')
-    if (sub) out.push(...(sub.querySelector('[role^="menuitem"]') ? barHandLines(sub, '> ') : [`> {${squash(sub.textContent)}}`]))
-  }
-  return out
-}
-/** PR 2's reader, and PR 3's: a menu drawn by hand (today: the command bar's
- *  by its Menu, Snap's by none) or by the one part. */
-const menuLines = (menu: Element) => (menu.hasAttribute('data-item-menu') ? partMenuLines(menu) : menu.getAttribute('role') === 'menu' ? barHandLines(menu) : handLines(menu))
+/** Every menu's reader: every menu is the one part's. */
+const menuLines = (menu: Element) => partMenuLines(menu)
 
 // --- the words' rules, on every menu the one part draws ----------------------
 
@@ -407,9 +330,8 @@ const tabSession = (id: string, over: Partial<Session> = {}): Session =>
 
 // --- PR 2's fixtures ----------------------------------------------------------
 
-/** The menu an item is in: the part's, or one drawn by hand (its role, its
- *  fixed box, or the box it opens over). */
-const menuAround = (el: Element | null | undefined): Element | null => el?.closest('[data-item-menu], [role="menu"], .fixed:not(.inset-0), .absolute') ?? null
+/** The menu an item is in: the part's. */
+const menuAround = (el: Element | null | undefined): Element | null => el?.closest('[data-item-menu]') ?? null
 /** An item found by its words, in any case: for a menu with no test id. */
 const itemByText = (re: RegExp): HTMLElement | null => Array.from(document.querySelectorAll<HTMLElement>('button')).find((b) => re.test(squash(b.textContent))) ?? null
 const sideCfg = (id: string, over: Record<string, unknown> = {}) =>
@@ -592,8 +514,6 @@ interface Pin {
   menu: string
   /** A fake the surface needs while the pin runs; returns its undo. */
   setup?: () => () => void
-  /** Drawn by hand today: the commit that moves it onto the part takes this away. */
-  hand?: true
   states: Array<{ state: string; open: () => Promise<Element | null>; read: (menu: Element) => string[]; lines: string[] }>
 }
 
@@ -1385,10 +1305,9 @@ describe('the menu pins', () => {
           const menu = await s.open()
           expect(menu, `${pin.n} ${pin.menu} (${s.state}): no menu opened`).not.toBeNull()
           expect(s.read(menu!)).toEqual(s.lines)
-          // Every pinned menu is the one part's, and keeps its rules; one still
-          // drawn by hand is pinned as it is, until the commit that moves it.
-          expect(menu!.hasAttribute('data-item-menu'), `${pin.n} ${pin.menu}: drawn by the one menu part`).toBe(!pin.hand)
-          if (!pin.hand) expect(brokenRules(menu!)).toEqual([])
+          // Every pinned menu is the one part's, and keeps its rules.
+          expect(menu!.hasAttribute('data-item-menu'), `${pin.n} ${pin.menu}: drawn by the one menu part`).toBe(true)
+          expect(brokenRules(menu!)).toEqual([])
         })
       }
     })
