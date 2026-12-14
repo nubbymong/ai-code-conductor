@@ -3811,7 +3811,7 @@ jobs:
       # machine" case of restart-program.test.ts), the renderer's menu and
       # one-click offer (unit tested, remote-restart-control.test.tsx), and
       # a Windows machine (a Mac host: the macOS job's macos-arm64 entry).
-      - name: "Run the restart check on the machine (planning #498, real Claude Code 2.1.332)"
+      - name: "Run the restart check on the machine (real Claude Code 2.1.332)"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3848,7 +3848,7 @@ jobs:
       # test timeouts. What it cannot reach: the macOS and Windows host legs
       # (their jobs do not run it yet), the windows-x64 app machine's local
       # PowerShell launch and the linux-x64 usual SSH path (no row here).
-      - name: "Run the extra arguments check on the machine (planning #544, real Claude Code 2.1.332)"
+      - name: "Run the extra arguments check on the machine (real Claude Code 2.1.332)"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3924,7 +3924,7 @@ jobs:
       # and a bridge, each given its sign-in per ssh, whatever the tab), and
       # the device and paste checks run those tabs over the key sshd; what
       # differs per tab kind is above the ssh, not in its sign-in.
-      - name: "Provision a password sshd beside it (planning #487)"
+      - name: "Provision a password sshd beside it"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -3971,7 +3971,7 @@ jobs:
           printf 'Host aicc-passphrase\n  HostName 127.0.0.1\n  Port 2222\n  IdentityFile %s\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$D/passphrase-key" >> ~/.ssh/config
           chmod 600 ~/.ssh/config
 
-      - name: "Run the password sign-in check on the machine (planning #487)"
+      - name: "Run the password sign-in check on the machine"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -4015,7 +4015,7 @@ jobs:
       # command calls no sudo by name, which keeps the usual SSH path (its
       # route is unit tested). A wrong saved password and a second sudo are
       # asked in the terminal, where the check types the password.
-      - name: "Provision a sudo that asks for a password, and a container (planning #488)"
+      - name: "Provision a sudo that asks for a password, and a container"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -4037,7 +4037,7 @@ jobs:
           for i in $(seq 1 40); do docker exec aicc-e2e-box test -e /aicc-e2e-mark && break; sleep 0.5; done
           docker exec aicc-e2e-box test -e /aicc-e2e-mark || { echo "::error::the container did not start"; exit 1; }
 
-      - name: "Run the sudo and container check on the machine (planning #488)"
+      - name: "Run the sudo and container check on the machine"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -4083,7 +4083,7 @@ jobs:
       # restore of such a tab after a quit (the renderer's; unit tested), a
       # link that drops on the network with no end on either computer, and
       # a macOS or Windows machine (no logind).
-      - name: "Provision a logind that ends a login's processes at its end, and an sshd whose logins are logind sessions (planning #489)"
+      - name: "Provision a logind that ends a login's processes at its end, and an sshd whose logins are logind sessions"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -4122,7 +4122,7 @@ jobs:
           echo "a login's cgroup there: $cg"
           case "$cg" in */session-*.scope) ;; *) echo "::error::a login on the logind sshd is not a logind session"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1;; esac
 
-      - name: "Run the logind check on the machine (planning #489)"
+      - name: "Run the logind check on the machine"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -4175,7 +4175,7 @@ jobs:
       # a host quarantine one (it starts real processes), run here on CI only,
       # and on a POSIX system it registers the sh block alone, so the verdict
       # counts no skipped row. After the session folder's rows, on every entry.
-      - name: Run the journals script's real-shell rows on this runner's sh (aicc_planning#570)
+      - name: Run the journals script's real-shell rows on this runner's sh
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -4328,7 +4328,7 @@ jobs:
             row 'sudo and container check' vitest-sudo.json
             row 'logind check' vitest-logind.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
-            row 'journals script real-shell rows (sh, aicc_planning#570)' vitest-journals-real-shell.json
+            row 'journals script real-shell rows (sh)' vitest-journals-real-shell.json
             if [ "$LEG" = linux-x64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the linux-x64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -4953,7 +4953,7 @@ jobs:
       # ended, restarted on its machine keeping its conversation, against
       # P11's model stand-in with a made-up key (no keychain). After the
       # folder check (never beside it: both use the account's ~/.aicc).
-      - name: "Run the restart check on the machine (planning #498, real Claude Code 2.1.332)"
+      - name: "Run the restart check on the machine (real Claude Code 2.1.332)"
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
         env:
@@ -4992,7 +4992,7 @@ jobs:
       # aicc_planning#570 (beta.33 lane V5's review round), as on the Linux
       # job: the `journals` script on this Mac's real /bin/sh, with the BSD
       # find, cat, ln and wc. After the session folder's rows, on every entry.
-      - name: Run the journals script's real-shell rows on this runner's sh (aicc_planning#570)
+      - name: Run the journals script's real-shell rows on this runner's sh
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -5238,7 +5238,7 @@ jobs:
       # so it must load neither: a later import of either would fail it with an
       # ABI error that reads as a product bug. The pin test walks the live
       # file's imports and fails first.
-      - name: "Run the password sign-in check on the machine (planning #487)"
+      - name: "Run the password sign-in check on the machine"
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
         env:
@@ -5287,7 +5287,7 @@ jobs:
             row 'device check' vitest.json
             row 'folder check' vitest-folder.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
-            row 'journals script real-shell rows (sh, aicc_planning#570)' vitest-journals-real-shell.json
+            row 'journals script real-shell rows (sh)' vitest-journals-real-shell.json
             if [ "$LEG" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry (the macos-arm64 entry only, which installs Claude Code 2.1.332)'; fi
             if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
