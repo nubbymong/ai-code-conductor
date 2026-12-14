@@ -315,6 +315,13 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     // The wait ends when each of those tabs has its list; there is no fallback that accepts fewer.
     expect(spec).not.toMatch(/until\('two resume lists/)
     expect(spec).not.toContain('.catch(() => resumeLists(')
+    // And the CLI it waits for is the stand-in itself, not any process under
+    // the picker: the picker runs git (and, on a Mac, the developer tools'
+    // license check) first, and run 49215905405 on macOS ended the wait on
+    // those, listed no stand-in, and so held none to the kill check.
+    expect(spec).toContain("const STAND_IN_SLEEP = 'sleep 3600'")
+    expect(spec).toContain('`exec ${STAND_IN_SLEEP}`')
+    expect(spec).toContain('c.ppid === picker.pid && c.args === STAND_IN_SLEEP')
     // The refusal the spec looks for is the app's own text (src/main/account-profiles.ts).
     const phrase = /const MAC_REFUSAL = '([^']+)'/.exec(spec)?.[1]
     expect(phrase, 'the spec names the refusal it looks for').toBeTruthy()
