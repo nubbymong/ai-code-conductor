@@ -159,6 +159,12 @@ Fixed at the merge, each red first:
   Codex group shows its credits after its meters, and once an account has
   reported with no window and none of the group still owes a first report,
   its credits, or "Limits: not reported" once, never a waiting meter or dot.
+  The bar (MultiAccountStatusline.tsx liveIdentityUsage, the footer rule
+  `accountReport`) is a second reader of the report mark and the credits:
+  it reads them only for the account-attributed provider and only for a
+  tab of this computer (`sessionProviderAccount` skips an ssh tab), so its
+  reach is inside the strip's; the pre-stable round lists it beside the
+  strip.
 - The revive's list. What a new run starts without is one list,
   `NEW_RUN_CLEARED` (sessionStore.ts), read by the restart's newRunFields
   and the Ask revive. The revive now also clears codexFooter,
@@ -176,7 +182,9 @@ and its meters at 689-766, 4 lines below where the build cited them (the
 review round's report mark); usage.ts's `toUsageReading` check is at 976
 (the merge's fold of the tail); the header's Codex group (543),
 UsageCell's credits-only read (456) and body (465) and
-app-server-client.ts's verdict (221) are where cited. In the other
+app-server-client.ts's verdict (221) are where cited. The bar's pending
+placeholder the gaps cite at :736-743 (MultiAccountStatusline.tsx) is now
+at 802-816, after the reported branch at 791-801. In the other
 fragments this merge moved telemetry.ts by 6 lines and remote-status.ts by
 2 (the harness contract), the known issues the Agent tools page names by 2
 (app-knowledge.ts) and the beta.36 security line by 1 (changelog.ts).
