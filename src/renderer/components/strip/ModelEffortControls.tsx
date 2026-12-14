@@ -20,26 +20,13 @@ import { useRegistryStore } from '../../stores/registryStore'
 import { useSessionStore, type Session, type SessionModelControl } from '../../stores/sessionStore'
 import { useSettingsStore, DEFAULT_STATUS_LINE } from '../../stores/settingsStore'
 import { DEFAULT_CHOICE, type LevelChoice, type ModelApply, type ModelChoice, type ModelReading, type ModelSend, type ModelSent } from '../../../shared/providers/model-control'
-import { STRIP_CONTROL_PILL_CLASS, STRIP_PILL_NOTE_CLASS, STRIP_PILL_NOTE_WRAP_CLASS } from '../session-strip-layout'
+import { STRIP_CONTROL_PILL_CLASS } from '../session-strip-layout'
+import { PILL_STYLE, PillNote, RESTART_TO_APPLY } from './stripParts'
 
 /** The fold of the Model menu that holds the older versions. */
 export const MORE_VERSIONS = 'More versions'
 /** The Effort control's hover on a model that runs no level. */
 export const NOT_ON_THIS_MODEL = 'Not on this model'
-/** The note after a choice saved for the next start (the Permissions pill's too). */
-export const RESTART_TO_APPLY = 'Restart session to apply'
-
-const PILL_STYLE: React.CSSProperties = { background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }
-
-/** A pill's note, after it: cut to an ellipsis as the strip tightens, its
- *  words in its title. */
-export function PillNote({ text, testId }: { text: string; testId?: string }) {
-  return (
-    <span className={STRIP_PILL_NOTE_WRAP_CLASS}>
-      <span className={STRIP_PILL_NOTE_CLASS} style={{ color: 'var(--text-muted)' }} role="status" title={text} data-testid={testId}>{text}</span>
-    </span>
-  )
-}
 
 /** One row of either menu: ticked when it is the one `ticked` names. */
 function row(prefix: string, id: string, label: string, ticked: boolean, pick: (id: string) => void, end?: string): MenuItem {

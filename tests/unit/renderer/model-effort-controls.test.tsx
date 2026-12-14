@@ -191,10 +191,12 @@ describe("the Effort tick is the tab's own", () => {
 //
 // A descriptor made here (two models, one older; two levels; lines of its
 // own; a spy as its door), registered through the registry's own door under
-// the default id: both controls, both menus, the tick and the send work with
-// no edit to the shared component. The names are this test's own.
+// the default id, and once more under the other id: both controls, both
+// menus, the tick and the send work with no edit to the shared component, and
+// nothing in it is keyed to the default harness. The names are this test's own.
 
-const { ModelEffortControls, modelMenu, effortMenu, MORE_VERSIONS, RESTART_TO_APPLY, NOT_ON_THIS_MODEL } = await import('../../../src/renderer/components/strip/ModelEffortControls')
+const { ModelEffortControls, modelMenu, effortMenu, MORE_VERSIONS, NOT_ON_THIS_MODEL } = await import('../../../src/renderer/components/strip/ModelEffortControls')
+const { RESTART_TO_APPLY } = await import('../../../src/renderer/components/strip/stripParts')
 const { registerRendererProvider, _resetRendererProviderRegistryForTest } = await import('../../../src/renderer/providers/core')
 const { DEFAULT_PROVIDER_ID, PROVIDER_IDS } = await import('../../../src/shared/providers/ids')
 const { DEFAULT_CHOICE, NOT_OFFERED } = await import('../../../src/shared/providers/model-control')
@@ -204,9 +206,9 @@ type Sent = import('../../../src/shared/providers/model-control').ModelSent
 interface FakeState { model: string | null; level: string | null; byDefault?: boolean; picker?: boolean; levels?: Array<{ id: string; label: string }>; answer?: Sent | Promise<Sent> }
 const door = vi.fn()
 let fake: FakeState = { model: 'kite-2', level: 'calm' }
-function fakeDescriptor(): any {
+function fakeDescriptor(id: string = DEFAULT_PROVIDER_ID): any {
   return {
-    id: DEFAULT_PROVIDER_ID, displayName: 'Kite', shortName: 'Kite', maturity: 'beta', accentToken: '--kite',
+    id, displayName: 'Kite', shortName: 'Kite', maturity: 'beta', accentToken: '--kite',
     copy: { enableQuestion: '', enabledSubtitle: '', cliMissing: '', cliMissingHint: '', notSignedIn: '', signedInHint: '' },
     setupSteps: [{ id: 'detect', kind: 'detect', title: 'Find it' }], authMethods: [], actions: () => [],
     modelControl: {
@@ -247,6 +249,23 @@ describe('a fake third harness on the shared controls (test C)', () => {
     }
     expect(control('strip-model').getAttribute('aria-label')).toBe('Model')
     expect(control('strip-effort').getAttribute('aria-label')).toBe('Effort')
+  })
+
+  it('the same under the other id: a descriptor of the harness that is not the default draws and types the same, so no branch is keyed to the default id', () => {
+    _resetRendererProviderRegistryForTest()
+    const other = PROVIDER_IDS.find((id) => id !== DEFAULT_PROVIDER_ID)!
+    expect(other, 'a second harness id exists').toBeTruthy()
+    registerRendererProvider(fakeDescriptor(other))
+    mount({ provider: other })
+    expect(control('strip-model').textContent).toBe('Kite 2')
+    expect(control('strip-effort').textContent).toBe('Calm')
+    act(() => { control('strip-model').click() })
+    const m = document.querySelector('[data-testid="model-menu"]')!
+    expect(itemsIn(m)).toEqual(['Kite 2 on', `${MORE_VERSIONS} fold`])
+    act(() => { (m.querySelector('[data-value="kite-2"]') as HTMLElement).click() })
+    act(() => { control('strip-effort').click() })
+    act(() => { (document.querySelector('[data-testid="effort-menu"] [data-value="gale"]') as HTMLElement).click() })
+    expect(door.mock.calls).toEqual([['k1', { kind: 'line', line: ':fly kite-2' }], ['k1', { kind: 'line', line: ':wind gale' }]])
   })
 
   it('with no reading the controls say Model and Effort, and still open', () => {
@@ -408,7 +427,7 @@ describe('the two menus are pure functions of the rows, the levels and the readi
 
 describe('the shared control and the member\'s types name no harness and no model (test C, the scan)', () => {
   const ROOT = resolve(__dirname, '..', '..', '..')
-  const FILES = ['src/renderer/components/strip/ModelEffortControls.tsx', 'src/shared/providers/model-control.ts']
+  const FILES = ['src/renderer/components/strip/ModelEffortControls.tsx', 'src/renderer/components/strip/stripParts.tsx', 'src/shared/providers/model-control.ts']
   const registry = registryJson as unknown as { models: Array<{ id: string; aliases?: string[] }>; dropdown: Array<{ value: string }> }
   const modelIds = [...new Set([...registry.models.flatMap((m) => [m.id, ...(m.aliases ?? [])]), ...registry.dropdown.map((d) => d.value)])]
 

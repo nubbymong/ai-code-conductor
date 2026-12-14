@@ -16,7 +16,14 @@ import type { ModelRegistry } from '../../../shared/model-registry'
  *  dependency boundaries), so the record and its patch are left open here:
  *  each harness writes its member over the session's record
  *  (`SessionModelControl`, stores/sessionStore.ts), and the strip, which hands
- *  it that record, reads it back so. */
+ *  it that record, reads it back so.
+ *
+ *  The contract of that one cast (strip/ModelEffortControls.tsx): a harness's
+ *  member is always written as `SessionModelControl` and registered here as
+ *  it is, and the strip is its only reader. The compiler cannot check the
+ *  cast, so a member written over another record shape would pass it and fail
+ *  at its first read: the strip's tests mount each harness's real member
+ *  (Claude Code's and Codex's) and a made-up third, which would. */
 export type RendererModelControl = ModelControl<ModelRegistry, never, unknown>
 
 /** One row of a tab's live screen, as the app's one screen reader reports it

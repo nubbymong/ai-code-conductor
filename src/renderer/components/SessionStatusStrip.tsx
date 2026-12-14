@@ -20,7 +20,8 @@ import { sessionProviderAccount } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
 import { TabToast } from './TabToast'
-import { ModelEffortControls, PillNote, RESTART_TO_APPLY } from './strip/ModelEffortControls'
+import { ModelEffortControls } from './strip/ModelEffortControls'
+import { PILL_STYLE, PillNote, RESTART_TO_APPLY } from './strip/stripParts'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers'
 import AiUsageChip from './github/AiUsageChip'
 import { RestartControl } from './RestartControl'
@@ -89,8 +90,6 @@ export const CODEX_NOTE_MS = 6000
 // STRIP_PILL_NOTE_*), its words kept in the pill's title. (Its Model pill and
 // its native model select went in 2.1.3-beta.38 for the Model and Effort
 // controls every harness has: strip/ModelEffortControls.tsx.)
-
-const PILL_STYLE: React.CSSProperties = { background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }
 
 /** P3.8 (L2; round 2, PM1): 'plan' is Claude's Plan mode launch option
  *  (read-only, then Codex's own /plan in its first ready prompt). */
