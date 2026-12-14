@@ -86,9 +86,56 @@ export function commandSecretEnvName(commandId: string): string | null {
 }
 
 /** The keychain key the value is stored under. Same namespace as the terminal
- *  config secrets (`<configId>_argsecret`), different suffix. */
+ *  config secrets (`<configId>_argsecret`), different suffix. A named secret's
+ *  value is stored the same way, under its own id. */
 export function commandSecretKey(commandId: string): string {
   return `${commandId}_cmdsecret`
+}
+
+/** The most named secrets a button holds (2.1.3-beta.38). */
+export const NAMED_SECRETS_MAX = 8
+
+/** A named secret as a button's record holds it: its id, from the app's own
+ *  generator (its variable is CCC_CMD_SECRET_<id> and its value is stored
+ *  under <id>_cmdsecret, as the unnamed secret's is under the button's id),
+ *  and its name, written in its token. Never its value. */
+export interface NamedSecret {
+  id: string
+  name: string
+}
+
+/** The fields of a button's record the secret rules read, of a record of
+ *  any shape (in main, the commands file as read from disk). */
+export interface SecretFields {
+  id?: unknown
+  hasSecretArg?: unknown
+  secrets?: unknown
+}
+
+/**
+ * A button's named secrets, as read: of the first NAMED_SECRETS_MAX entries
+ * of its list, each one with an id that can be a variable name (SAFE_ID,
+ * checked here before any use) and is not the button's own (that is the
+ * unnamed secret's), a name by SECRET_NAME_PATTERN, and neither taken by an
+ * entry before it. Only the id and the name are carried. Nothing else of the
+ * record is trusted: the renderer and main read a button's secrets through
+ * this one function.
+ */
+export function namedSecretsOf(cmd: SecretFields | null | undefined): NamedSecret[] {
+  if (!cmd || typeof cmd !== 'object' || !Array.isArray(cmd.secrets)) return []
+  const list: unknown[] = cmd.secrets
+  const out: NamedSecret[] = []
+  const n = Math.min(list.length, NAMED_SECRETS_MAX)
+  for (let i = 0; i < n; i++) {
+    const entry = list[i]
+    if (!entry || typeof entry !== 'object') continue
+    const { id, name } = entry as { id?: unknown; name?: unknown }
+    if (typeof id !== 'string' || !commandSecretEnvName(id) || id === cmd.id) continue
+    if (typeof name !== 'string' || !SECRET_NAME_PATTERN.test(name)) continue
+    if (out.some((s) => s.id === id || s.name === name)) continue
+    out.push({ id, name })
+  }
+  return out
 }
 
 /** Shell-appropriate reference to the variable. Quoted on POSIX so a value with
@@ -123,6 +170,23 @@ export function commandSecretRef(commandId: string, isWindows: boolean): string 
  */
 export function secretRefCore(envName: string, isWindows: boolean): string {
   return isWindows ? `\${env:${envName}}` : `\${${envName}}`
+}
+
+/** What a press types for a button's secrets: for `{secret}` the reference
+ *  of its unnamed secret, when it holds one, and for each `{secret:NAME}`
+ *  the reference of its secret of that name; any other token stays as
+ *  written. Null when the button holds no secret, so nothing is filled. A
+ *  reference, never a value: main put the value in the shell's environment
+ *  when the shell started. */
+export function commandSecretResolver(cmd: SecretFields, isWindows: boolean): SecretResolver | null {
+  const own = cmd.hasSecretArg === true && typeof cmd.id === 'string' ? commandSecretRef(cmd.id, isWindows) : null
+  const named = new Map<string, string>()
+  for (const s of namedSecretsOf(cmd)) {
+    const ref = commandSecretRef(s.id, isWindows)
+    if (ref) named.set(s.name, ref)
+  }
+  if (!own && named.size === 0) return null
+  return (name) => (name === null ? own : named.get(name) ?? null)
 }
 
 type QuoteState = 'none' | 'single' | 'double'
@@ -453,14 +517,17 @@ export function secretValueProblem(value: string, isWindows: boolean): string | 
 
 /**
  * THE rule for what a command button types: `prompt + ' ' + args.join(' ')`,
- * with `{secret}` replaced by the reference when one is given.
+ * with each secret token replaced by its reference when the resolver knows it
+ * (commandSecretResolver: the unnamed `{secret}` and each `{secret:NAME}`,
+ * by the one placement table).
  *
  * One function, used by the command bar (what is typed) AND by the dialog's
  * preview (what is shown), so the two cannot disagree. Nothing is quoted for
  * the user — an argument containing a space arrives as two, and the dialog says
  * so. Without a reference the token is left alone: a command with no stored
  * secret types `{secret}` literally, which is visible and harmless, rather than
- * silently typing nothing.
+ * silently typing nothing. So does a `{secret:NAME}` the button holds no
+ * secret of that name for.
  *
  * THE FIRST FIELD IS SUBSTITUTED TOO (#371). It used to be arguments only, on
  * the reasoning that "the secret is an ARGUMENT" — but a secret can only exist
@@ -469,10 +536,10 @@ export function secretValueProblem(value: string, isWindows: boolean): string | 
  * field is not a prompt: it is labelled "Command to run" and is typed into the
  * terminal exactly as written. So a user writing `curl -H "Bearer {secret}"`
  * there — the natural place to write a whole invocation — got the literal token
- * typed into their shell. `secretRef` is non-null only for a shell button that
+ * typed into their shell. The resolver is non-null only for a shell button that
  * has a stored secret, so nothing a Claude prompt types can be touched by this.
  */
-export function buildCommandLine(prompt: string, args: readonly string[] | undefined, secretRef?: string | null): string {
+export function buildCommandLine(prompt: string, args: readonly string[] | undefined, resolve?: SecretResolver | null): string {
   // Emptiness is decided on what the user WROTE, before substitution: a command
   // is empty because nothing was typed, never because a token collapsed.
   const p0 = (prompt ?? '').trim()
@@ -484,5 +551,5 @@ export function buildCommandLine(prompt: string, args: readonly string[] | undef
   // could not see a separator at the field boundary (a trailing `;` in the
   // prompt with the secret as the first chip), which would have leaked.
   const joined0 = args && args.length > 0 ? `${p0} ${args.join(' ')}` : p0
-  return (secretRef ? substituteSecretToken(joined0, secretRef, { isCommandLine: true }) : joined0).trim()
+  return (resolve ? substituteSecretTokens(joined0, resolve, { isCommandLine: true }) : joined0).trim()
 }

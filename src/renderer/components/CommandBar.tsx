@@ -18,7 +18,7 @@ import LogsButton from './LogsButton'
 import WebviewButton from './WebviewButton'
 import { useWebviewStore, pollUrlForContent, probeWebviewUrls } from '../stores/webviewStore'
 import { generateId } from '../utils/id'
-import { buildCommandLine, commandSecretRef, commandSecretKey } from '../../shared/command-secret'
+import { buildCommandLine, commandSecretResolver, commandSecretKey } from '../../shared/command-secret'
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
@@ -374,9 +374,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // ONE rule, shared with the dialog's preview (shared/command-secret). A
     // secret argument is typed as a reference to the env var main set when the
     // shell started -- never as the value, which would land in shell history.
+    // Each named secret is typed by its own reference (2.1.3-beta.38).
     const isWin = (window as unknown as { electronPlatform?: string }).electronPlatform === 'win32'
-    const ref = cmd.hasSecretArg ? commandSecretRef(cmd.id, isWin) : undefined
-    return buildCommandLine(cmd.prompt, args || cmd.defaultArgs, ref)
+    return buildCommandLine(cmd.prompt, args || cmd.defaultArgs, commandSecretResolver(cmd, isWin))
   }
 
   const startActivation = useWebviewStore((s) => s.startActivation)

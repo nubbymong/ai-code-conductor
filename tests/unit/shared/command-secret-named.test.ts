@@ -13,6 +13,7 @@ import { describe, it, expect } from 'vitest'
 import {
   COMMAND_SECRET_TOKEN, SECRET_NAME_PATTERN, namedSecretToken, secretTokensIn, holdsSecretToken,
   substituteSecretToken, substituteSecretTokens, secretPlacementProblem,
+  NAMED_SECRETS_MAX, namedSecretsOf, commandSecretResolver, buildCommandLine,
 } from '../../../src/shared/command-secret'
 
 const REF_OWN = '${env:CCC_CMD_SECRET_aa11}'
@@ -127,5 +128,86 @@ describe('the token and its name', () => {
     expect(holdsSecretToken('npm test')).toBe(false)
     expect(holdsSecretToken('npm test --t={secret:API}')).toBe(true)
     expect(holdsSecretToken('npm test {secret}')).toBe(true)
+  })
+})
+
+describe('a button\'s named secrets, as read from a record of any shape', () => {
+  const ok = { id: 'aa11', hasSecretArg: true, secrets: [{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'DB' }] }
+
+  it('reads each well-formed entry, its id and name only, in order', () => {
+    expect(namedSecretsOf(ok)).toEqual([{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'DB' }])
+    // Nothing else of an entry is carried: a value someone wrote there is not read.
+    expect(namedSecretsOf({ secrets: [{ id: 'bb22', name: 'API', value: 'not-a-real-value' }] })).toEqual([{ id: 'bb22', name: 'API' }])
+  })
+
+  it('an id that could not be a variable name is never read', () => {
+    for (const id of ['', 'a-b', 'a b', '$(id)', 'x'.repeat(65), 7, null, undefined]) {
+      expect(namedSecretsOf({ secrets: [{ id, name: 'API' }] }), String(id)).toEqual([])
+    }
+  })
+
+  it('a name that is not one is never read', () => {
+    for (const name of ['', '1a', 'a-b', 'A'.repeat(33), 7, null]) {
+      expect(namedSecretsOf({ secrets: [{ id: 'bb22', name }] }), String(name)).toEqual([])
+    }
+  })
+
+  it('a name or an id taken already is not read again: the first wins', () => {
+    expect(namedSecretsOf({ secrets: [{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'API' }, { id: 'bb22', name: 'DB' }] }))
+      .toEqual([{ id: 'bb22', name: 'API' }])
+  })
+
+  it('an entry whose id is the button\'s own would share the unnamed secret: not read', () => {
+    expect(namedSecretsOf({ id: 'aa11', secrets: [{ id: 'aa11', name: 'API' }] })).toEqual([])
+  })
+
+  it('only the first 8 entries are read', () => {
+    const nine = Array.from({ length: 9 }, (_, i) => ({ id: `id${i}`, name: `N${i}` }))
+    expect(NAMED_SECRETS_MAX).toBe(8)
+    expect(namedSecretsOf({ secrets: nine }).map((s) => s.name)).toEqual(['N0', 'N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7'])
+  })
+
+  it('anything that is not a list of entries is none', () => {
+    for (const secrets of [undefined, null, 'API', 7, { 0: { id: 'bb22', name: 'API' }, length: 1 }, [null, 'x', 7]]) {
+      expect(namedSecretsOf({ secrets } as never), JSON.stringify(secrets)).toEqual([])
+    }
+    expect(namedSecretsOf(undefined)).toEqual([])
+    expect(namedSecretsOf(null)).toEqual([])
+  })
+})
+
+describe('buildCommandLine takes a resolver: what a press types for each secret', () => {
+  const both = { id: 'aa11', hasSecretArg: true, secrets: [{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'DB' }] }
+
+  it('the unnamed and each named token, each by its own reference', () => {
+    expect(buildCommandLine('deploy', ['--own {secret}', '--api {secret:API}', '--db={secret:DB}'], commandSecretResolver(both, true)))
+      .toBe('deploy --own "${env:CCC_CMD_SECRET_aa11}" --api "${env:CCC_CMD_SECRET_bb22}" "--db=${env:CCC_CMD_SECRET_cc33}"')
+    expect(buildCommandLine('curl -H "X-Api: {secret:API}"', [], commandSecretResolver(both, false)))
+      .toBe('curl -H "X-Api: ${CCC_CMD_SECRET_bb22}"')
+  })
+
+  it('a name never resolves to another secret\'s reference', () => {
+    const r = commandSecretResolver(both, true)!
+    expect(r('API')).toBe('${env:CCC_CMD_SECRET_bb22}')
+    expect(r('DB')).toBe('${env:CCC_CMD_SECRET_cc33}')
+    expect(r(null)).toBe('${env:CCC_CMD_SECRET_aa11}')
+    expect(r('OTHER')).toBeNull()
+  })
+
+  it('{secret} is filled only when the button holds its unnamed secret', () => {
+    const namedOnly = { id: 'aa11', secrets: [{ id: 'bb22', name: 'API' }] }
+    expect(buildCommandLine('x', ['{secret}', '{secret:API}'], commandSecretResolver(namedOnly, true)))
+      .toBe('x {secret} "${env:CCC_CMD_SECRET_bb22}"')
+  })
+
+  it('a button with no secret has no resolver, and every token is typed as written', () => {
+    expect(commandSecretResolver({ id: 'aa11' }, true)).toBeNull()
+    expect(commandSecretResolver({ id: 'aa11', hasSecretArg: 'yes', secrets: [] }, true)).toBeNull()
+    expect(buildCommandLine('x', ['{secret}', '{secret:API}'], commandSecretResolver({ id: 'aa11' }, true))).toBe('x {secret} {secret:API}')
+  })
+
+  it('a reference is all a press can type: no resolver answer is anything but a reference', () => {
+    const r = commandSecretResolver(both, true)!
+    for (const name of [null, 'API', 'DB']) expect(r(name)).toMatch(/^\$\{env:CCC_CMD_SECRET_[A-Za-z0-9]+\}$/)
   })
 })

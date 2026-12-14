@@ -3,7 +3,7 @@ import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclus
 import { useCommandBarStore } from '../stores/commandBarStore'
 import { CustomCommand, CommandSection, CommandReviewReason, useCommandStore } from '../stores/commandStore'
 import { generateId } from '../utils/id'
-import { buildCommandLine, commandSecretEnvName, commandSecretRef, COMMAND_SECRET_TOKEN, secretRefCore, secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
+import { buildCommandLine, commandSecretEnvName, commandSecretRef, COMMAND_SECRET_TOKEN, secretRefCore, secretValueProblem, secretPlacementProblem, type SecretResolver } from '../../shared/command-secret'
 import { normaliseBrowserInput } from '../../shared/browser-url'
 import { sessionCapabilities, type SessionCapabilities, type CommandTarget } from '../lib/session-capabilities'
 import { swatchesFor, COMMAND_SWATCHES, DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
@@ -117,8 +117,8 @@ export function targetFor(kind: CommandKind, caps: SessionCapabilities, shellWhe
  * uses (`prompt + ' ' + args.join(' ')`). Exported so a caller that shows it
  * and the bar cannot drift.
  */
-export function previewLine(prompt: string, args: readonly string[], secretRef?: string | null): string {
-  return buildCommandLine(prompt, args, secretRef)
+export function previewLine(prompt: string, args: readonly string[], resolve?: SecretResolver | null): string {
+  return buildCommandLine(prompt, args, resolve)
 }
 
 /** The reference a press types for this button's secret, as the dialog's
@@ -604,7 +604,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   // in where it runs.
   const typedLine = kind === 'page'
     ? (pageNormalised?.ok ? pageNormalised.url : '')
-    : previewLine(prompt, defaultArgs, secretOn ? shownSecretRef(initial?.id, isWin) : undefined)
+    : previewLine(prompt, defaultArgs, secretOn ? (name) => (name === null ? shownSecretRef(initial?.id, isWin) : null) : undefined)
   const lineShown = typedLine && typedLine !== (kind === 'page' ? pageUrl : prompt).trim() ? typedLine : null
   // The word follows the row ticked: This terminal for a terminal-only tab's
   // own terminal, on a far tab too (tabPlaceWord says the machine there, as a
