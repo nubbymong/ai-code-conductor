@@ -187,7 +187,7 @@ describe('Quick Start header (mockup v8 .q2-head)', () => {
     expect(head.querySelector('.grp-acts')!.compareDocumentPosition(clear) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('right-click on the header: Start all, then Compact view (v8 headMenu); it is drawn on the page, and is shut while nothing can start', () => {
+  it('right-click on the header: Start all (Compact view is the sidebar\'s own menu\'s); it is drawn on the page, and is refused while nothing can start', () => {
     const startAll = vi.fn()
     const props = { configs: [pin('a'), pin('b')], running: new Map([['b', 1]]), onLaunch: noop, onContextMenu: noop, onStartAll: startAll }
     act(() => root.render(React.createElement(QuickStartPanel as any, props)))
@@ -197,7 +197,7 @@ describe('Quick Start header (mockup v8 .q2-head)', () => {
     expect(ev.defaultPrevented).toBe(true)
     const menu = document.querySelector('[data-testid="head-menu"]') as HTMLElement
     expect(menu.parentElement).toBe(document.body)
-    expect([...menu.querySelectorAll('[role^="menuitem"]')].map((b) => b.textContent)).toEqual(['Start all', 'Compact view'])
+    expect([...menu.querySelectorAll('[role^="menuitem"]')].map((b) => b.textContent)).toEqual(['Start all'])
     act(() => { (document.querySelector('[data-testid="quick-start-menu-start-all"]') as HTMLElement).click() })
     expect(startAll.mock.calls[0][0].map((c: any) => c.id)).toEqual(['a'])
     expect(document.querySelector('[data-testid="head-menu"]')).toBeNull()
@@ -206,6 +206,7 @@ describe('Quick Start header (mockup v8 .q2-head)', () => {
     act(() => { container.querySelector('.q2-head')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) })
     const item = document.querySelector('[data-testid="quick-start-menu-start-all"]') as HTMLElement
     expect(item.getAttribute('aria-disabled')).toBe('true')
+    expect(document.querySelector('[data-testid="quick-start-menu-start-all-why"]')?.textContent).toBe('Nothing to start')
     startAll.mockClear()
     act(() => { item.click() })
     expect(startAll).not.toHaveBeenCalled()

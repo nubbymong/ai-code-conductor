@@ -80,11 +80,12 @@ export const Row = () => <button type="button">Dismiss</button>
 // --- the pins -------------------------------------------------------------------
 
 /** The menus moved onto the part so far (PR 1, then PR 2), by their number in the lane's inventory. */
-const MOVED = [6, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+const MOVED = [4, 6, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
 const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> = {
   'src/renderer/components/Sidebar.tsx': { mounts: 1, menus: [6], what: "the sidebar's own (its empty space, icon rail and top strip)" },
+  'src/renderer/components/sidebar/QuickStartPanel.tsx': { mounts: 1, menus: [4], what: "the Quick Start heading's" },
   'src/renderer/components/TabBar.tsx': { mounts: 1, menus: [11], what: 'More tabs' },
   'src/renderer/components/TabToast.tsx': { mounts: 1, menus: [12], what: "a tab notice's More menu" },
   'src/renderer/components/SessionHeader.tsx': { mounts: 1, menus: [14], what: "the tab header's conversation caret" },

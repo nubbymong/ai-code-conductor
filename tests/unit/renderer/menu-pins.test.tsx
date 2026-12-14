@@ -861,7 +861,7 @@ const PINS: Pin[] = [
     })),
   },
   {
-    n: 4, menu: 'Quick Start header', hand: true,
+    n: 4, menu: 'Quick Start header',
     states: (['a pin to start', 'every pin running', 'rows ticked'] as const).map((state) => ({
       state,
       open: async () => {
@@ -872,7 +872,7 @@ const PINS: Pin[] = [
         return menuAround(byTest('quick-start-menu-start-all'))
       },
       read: menuLines,
-      lines: [state === 'a pin to start' ? 'Start all' : 'Start all \u00b7 off', '---', 'Compact view'],
+      lines: state === 'a pin to start' ? ['Start all'] : ['Start all \u00b7 off', state === 'rows ticked' ? '(Rows ticked)' : '(Nothing to start)'],
     })),
   },
   {

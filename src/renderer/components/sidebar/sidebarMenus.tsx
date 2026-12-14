@@ -14,3 +14,13 @@ export const compactViewItem = (compact: boolean, flip: () => void): MenuItem =>
 
 /** 6 The sidebar's own menu: its empty space, its icon rail and its top strip. */
 export const sidebarMenu = (compact: boolean, flip: () => void): MenuEntry[] => [compactViewItem(compact, flip)]
+
+/** 4 The Quick Start heading's: Start all, the action its heading has under
+ *  the pointer. Refused while no pin can start, and while rows are ticked
+ *  (the one Start for those is the Select button's). */
+export const quickStartMenu = (v: { startable: number; picking: boolean; onStartAll?: () => void }): MenuEntry[] => [
+  {
+    id: 'start-all', label: 'Start all', run: v.onStartAll, testId: 'quick-start-menu-start-all',
+    why: !v.onStartAll || v.startable === 0 ? 'Nothing to start' : v.picking ? 'Rows ticked' : null,
+  },
+]
