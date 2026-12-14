@@ -579,7 +579,7 @@ describe('menus, popovers and backdrops register over the native panes', () => {
       'src/renderer/components/RestartControl.tsx#RestartWarning',
       'src/renderer/components/GuidedTour.tsx#GuidedTour',
       'src/renderer/components/command-bar/menus.tsx#Menu',
-      'src/renderer/components/TerminalContextMenu.tsx#TerminalContextMenu',
+      'src/renderer/components/command-bar/ArgsPopover.tsx#ArgsPopover',
     ]) expect(keys.has(k), k).toBe(true)
   })
 

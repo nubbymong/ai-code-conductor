@@ -385,7 +385,9 @@ describe('a hand-written key listener of a layer in a hidden tab hears nothing (
     expect(onAnswer).toHaveBeenCalledWith(['s1', 's2'])
   })
 
-  it('the terminal\'s right-click menu left open in a session the user switched away from: Escape in the terminal in front reaches it, and the menu stays', () => {
+  // 2.1.3-beta.38 (lane MENU38): the terminal's menu is the one menu part,
+  // which closes when its tab leaves the screen, as every menu of it does.
+  it('the terminal\'s right-click menu, open in a session the user switches away from, closes; Escape in the terminal in front reaches the terminal', () => {
     const onClose = vi.fn()
     const terminalKey = vi.fn()
     const at = (shown: boolean) => (
@@ -396,15 +398,14 @@ describe('a hand-written key listener of a layer in a hidden tab hears nothing (
         <TerminalStandIn onKey={terminalKey} />
       </>
     )
+    mount(at(true))
+    expect(onClose).not.toHaveBeenCalled()
     mount(at(false))
+    expect(onClose).toHaveBeenCalledTimes(1)
     const e = pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
     expect(terminalKey).toHaveBeenCalledTimes(1)
     expect(e.defaultPrevented).toBe(false)
-    expect(onClose).not.toHaveBeenCalled()
-    mount(at(true))
-    pressEscapeOn(container.querySelector('[data-testid="terminal"]')!)
     expect(onClose).toHaveBeenCalledTimes(1)
-    expect(terminalKey).toHaveBeenCalledTimes(1)
   })
 
   const sessionAreaDialogs: Array<[string, (onCancel: () => void) => React.ReactNode]> = [

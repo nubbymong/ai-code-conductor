@@ -960,7 +960,7 @@ const PINS: Pin[] = [
     }],
   },
   {
-    n: 13, menu: 'Terminal', hand: true,
+    n: 13, menu: 'Terminal',
     states: (['text selected, a link under the pointer', 'nothing selected'] as const).map((state) => ({
       state,
       open: async () => {
@@ -970,7 +970,7 @@ const PINS: Pin[] = [
       },
       read: menuLines,
       lines: state === 'nothing selected'
-        ? ['Copy \u00b7 Ctrl+Shift+C \u00b7 off', 'Copy one line \u00b7 off', 'Copy as shown \u00b7 off', '(Nothing selected Shift+drag)', 'Paste \u00b7 Ctrl+V', '---', 'Repaint terminal \u00b7 Ctrl+Alt+R']
+        ? ['Copy \u00b7 Ctrl+Shift+C \u00b7 off', 'Copy one line \u00b7 off', 'Copy as shown \u00b7 off', '(Nothing selected: Shift+drag)', 'Paste \u00b7 Ctrl+V', '---', 'Repaint terminal \u00b7 Ctrl+Alt+R']
         : ['Copy link address', 'Copy \u00b7 Ctrl+Shift+C', 'Copy one line', 'Copy as shown', 'Paste \u00b7 Ctrl+V', '---', 'Repaint terminal \u00b7 Ctrl+Alt+R'],
     })),
   },

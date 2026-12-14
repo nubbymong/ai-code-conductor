@@ -337,7 +337,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   )
   // Explicit right-click menu (Copy/Paste). Opened by the contextmenu handler
   // whenever a blind copy-or-paste decision would be unsafe; null = closed.
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; hasSelection: boolean; linkUri?: string } | null>(null)
+  // `from`: the terminal it opened on (the menu follows it, ui/ItemMenu.tsx).
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; from: Element; hasSelection: boolean; linkUri?: string } | null>(null)
   // Close the menu the instant this tab is deactivated. Every TerminalView stays
   // mounted (App renders inactive ones display:none), and the menu arms a
   // document-level capture Escape listener — a menu left open in a hidden session
@@ -2379,7 +2380,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // with Shift held the menu opens with both.
         const linkUri = linkHoverRef.current?.current() ?? null
         if (linkUri && action !== 'copy') {
-          setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection(), linkUri })
+          setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!term.getSelection(), linkUri })
           return
         }
         if (action === 'copy') {
@@ -2409,14 +2410,14 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           if (trackingNow || blindPasteNeedsMenu(text, bracketedPaste)) {
             // Ambiguous now, or multi-line into a non-bracketed prompt (which
             // submits line-by-line) — require the explicit menu click.
-            setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection() })
+            setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!term.getSelection() })
             return
           }
           term.paste(text)
           return
         }
         // action === 'menu'
-        setCtxMenu({ x: e.clientX, y: e.clientY, hasSelection: !!term.getSelection() })
+        setCtxMenu({ x: e.clientX, y: e.clientY, from: container, hasSelection: !!term.getSelection() })
       }
       container.addEventListener('contextmenu', handleContextMenu, true)
 
@@ -2651,6 +2652,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         <TerminalContextMenu
           x={ctxMenu.x}
           y={ctxMenu.y}
+          from={ctxMenu.from}
           hasSelection={ctxMenu.hasSelection}
           linkUri={ctxMenu.linkUri}
           onCopyLink={ctxMenuCopyLink}
