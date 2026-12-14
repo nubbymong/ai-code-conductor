@@ -120,7 +120,11 @@ describe('Sentinel Codex model coverage against the installed CLI (row 39, P3.9)
     const f = codexModelCoverageFindings(reg, CODEX_EXPECTED_MODEL_SET, NOW, live('0.155.1', ['-bad']))
     expect(f.map((x) => x.id)).toEqual(CODEX_IDS.map((id) => `models:codex-retired:${id}`))
     expect(f[0].title).toBe('GPT-6.3-Astra is still selectable but Codex 0.155.1 no longer lists it')
-    expect(f[0].evidence).toContain('the model list read from the installed Codex 0.155.1 itself')
+    // CXF38: the evidence names its source as it is: the list the installed
+    // Codex carries in its own binary (codex debug models --bundled), not a
+    // list read from the account.
+    expect(f[0].evidence).toContain('the model list bundled in the installed Codex 0.155.1 (its own catalogue, read with debug models --bundled)')
+    expect(f[0].evidence).not.toContain('read from the installed')
   })
 
   it('a live read has just answered first-hand: a stale shipped list is not said', () => {

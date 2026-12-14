@@ -371,7 +371,7 @@ function runCodexModelCoverageCheck(live: CodexLiveModelList | null): void {
     // from the installed CLI, which the picker then offers, else the list
     // shipped with this build).
     const list = live && typeof live.version === 'string' && Array.isArray(live.models) && live.models.length > 0 ? live : null
-    const reference: ExpectedModelSet = list ? { source: `the installed Codex ${list.version}`, models: list.models.map((m) => ({ id: m.id, label: m.label })) } : CODEX_EXPECTED_MODEL_SET
+    const reference: ExpectedModelSet = list ? { source: `the list bundled in the installed Codex ${list.version}`, models: list.models.map((m) => ({ id: m.id, label: m.label })) } : CODEX_EXPECTED_MODEL_SET
     state.setHarness('codex', modelFigures(evaluateCodexModelCoverage(list ? withInstalledCodexModels(registry, list) : registry, reference)))
     // O8: the check completed, so the Codex model findings it no longer
     // stands behind are closed (never on the failure path below).

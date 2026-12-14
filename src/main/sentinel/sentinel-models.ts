@@ -219,7 +219,7 @@ export function codexModelCoverageFindings(
   // An empty live list is no list: the snapshot answers instead (fail closed).
   const liveList = usableCodexLiveList(live)
   const reference: ExpectedModelSet | null | undefined = liveList
-    ? { source: `the installed Codex ${liveList.version}`, models: liveList.models.map((m) => ({ id: m.id, label: m.label })) }
+    ? { source: `the list bundled in the installed Codex ${liveList.version}`, models: liveList.models.map((m) => ({ id: m.id, label: m.label })) }
     : expected
   const result = evaluateCodexModelCoverage(pickerRegistry(registry, liveList), reference)
   const duplicated = new Set(result.duplicates ?? [])
@@ -242,7 +242,7 @@ export function codexModelCoverageFindings(
   }
   const versions = Array.isArray(expected?.cliVersions) && expected!.cliVersions.length ? `Codex ${versionList(expected!.cliVersions)}, ` : ''
   const shipped = liveList
-    ? `the model list read from the installed Codex ${liveList.version} itself`
+    ? `the model list bundled in the installed Codex ${liveList.version} (its own catalogue, read with debug models --bundled)`
     : `the Codex model list shipped with this build (${versions}${expected?.fetchedAt ?? 'undated'})`
   // P3.8 round 2 (GS): an id the registry lists more than once covers
   // nothing (the pickers would disagree about it); said as such.
