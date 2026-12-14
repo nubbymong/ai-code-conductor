@@ -7,6 +7,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useMagicButtonStore } from '../../stores/magicButtonStore'
 import { sessionCapabilities, type SessionCapabilities } from '../../lib/session-capabilities'
 import { storedPlaceWord } from '../../lib/command-place'
+import { SHOWS_IN_WORDS } from '../../lib/shows-in-words'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { tabMachine, type WhereTab } from '../../utils/tabWhere'
 import type { HostMachineRef } from '../../utils/hostAccounts'
@@ -258,7 +259,7 @@ export function CustomCommandsTab() {
               // where it shows; no sentence.
               const kindWord = kind === 'page' ? 'Page' : kind === 'shell' ? 'Command' : 'Prompt'
               const placeWord = storedPlaceWord(cmd, kind, caps)
-              const showsIn = cmd.scope === 'global' ? 'Global' : (configById.get(cmd.configId ?? '')?.label ?? 'Deleted config')
+              const showsIn = cmd.scope === 'global' ? SHOWS_IN_WORDS.global : (configById.get(cmd.configId ?? '')?.label ?? 'Deleted config')
               const section = sections.find((s) => s.id === cmd.sectionId)?.name
               return (
                 <div key={cmd.id} className="flex items-center gap-3 px-2 py-1.5 rounded-lg hover:bg-surface0/30 transition-colors" data-testid="settings-command-row" data-command-id={cmd.id}>
@@ -299,7 +300,7 @@ export function CustomCommandsTab() {
         <ConfirmCard
           testId="confirm-delete"
           title={`Delete "${deleting.label}"?`}
-          body={deleting.scope === 'global' ? <>This button is <b>Global</b> — it disappears from every config.{deleting.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from its config.{deleting.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
+          body={deleting.scope === 'global' ? <>This button shows in <b>{SHOWS_IN_WORDS.global}</b> — it disappears from every config.{deleting.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from its config.{deleting.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
           actions={[{ label: 'Delete', danger: true, testId: 'confirm-delete-ok', onClick: () => deleteCommand(deleting) }]}
           onCancel={() => setDeleting(null)}
         />

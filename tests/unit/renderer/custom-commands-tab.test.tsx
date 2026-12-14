@@ -449,12 +449,12 @@ describe('Commands card -- a plain searchable list', () => {
       expect(chip!.getAttribute('data-command-id')).toBe(id)
     }
     const words = (id: string) => byTestId('settings-command-words', rowFor(id)!)?.textContent
-    // g1: a Global prompt to the agent; no harness named (2.1.3-beta.31).
-    expect(words('g1')).toBe('Prompt · Agent · Global')
+    // g1: an All configs prompt to the agent; no harness named (2.1.3-beta.31).
+    expect(words('g1')).toBe('Prompt · Agent · All configs')
     // c1: a Session command in the partner on this computer, in a section.
     expect(words('c1')).toBe('Command · This computer · My project · Release')
     // p1: a page button has no place.
-    expect(words('p1')).toBe('Page · Global')
+    expect(words('p1')).toBe('Page · All configs')
     // s1: on an SSH config the partner runs on its machine, named as
     // the sidebar names it.
     expect(words('s1')).toBe('Command · box · Box')
@@ -595,15 +595,16 @@ describe('Commands card -- Edit re-uses CommandDialog with the command\'s own co
   })
 })
 
-describe('Commands card -- Delete asks first and says what Global costs', () => {
-  it('Delete on a Global command asks, naming Global and every config; Cancel does nothing', () => {
+describe('Commands card -- Delete asks first and says what All configs costs', () => {
+  it('Delete on an All configs command asks, naming All configs and every config; Cancel does nothing', () => {
     render()
     expect(byTestId('confirm-delete')).toBeNull()
     click(byTestId('settings-command-delete', rowFor('g1')!))
     const card = must('confirm-delete')
     expect(card.querySelector('h3')?.textContent).toBe('Delete "Fix lint"?')
-    expect(card.textContent).toContain('Global')
+    expect(card.textContent).toContain('This button shows in All configs')
     expect(card.textContent).toContain('every config')
+    expect(card.textContent).not.toContain('Global')
     click(cancelButton(card))
     expect(byTestId('confirm-delete')).toBeNull()
     expect(removeCommand).not.toHaveBeenCalled()

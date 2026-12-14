@@ -1557,10 +1557,12 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
     await atShotSizes(page, async (w) => {
       await atRest(page, '[data-testid="command-bar"]:visible')
       if (OUT) await page.locator('[data-testid="command-row"]').screenshot({ path: path.join(OUT, `command-row-far-${w}.png`) })
-      // New button on this tab (its config saved: Session), on Command: the machine by its name ending in its connection
-      // mark, chosen, then This computer ending in this computer's mark; More closed.
+      // New button on this tab (its config saved, so Shows in is This config only), Command pressed (a new button opens on the kind
+      // picked last, Prompt the first time): the machine by its name ending in its connection mark, chosen, then This computer
+      // ending in this computer's mark; More closed.
       await page.locator('[data-testid="command-add-button"]').click()
       await expect(dialog).toBeVisible({ timeout: 10_000 })
+      await page.locator('[data-testid="command-kind-shell"]').click()
       await expect(page.locator('[data-testid="command-kind-shell"]')).toHaveAttribute('aria-checked', 'true')
       await page.locator('[data-testid="command-label"]').fill('Deploy')
       await page.locator('[data-testid="command-text"]').fill('make deploy')
@@ -1576,7 +1578,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       note(`E18-dialog-far-${w}`, { box, where: await page.locator('[data-testid="command-field-runs"]').innerText() })
       expect(box.width).toBe(440)
       if (OUT) await dialog.screenshot({ path: path.join(OUT, `command-dialog-far-${w}.png`) })
-      // More open, Shows in Global: the machine's row notes it is the session's machine; with the machine chosen, Secret is
+      // More open, Shows in All configs: the machine's row notes it is the session's machine; with the machine chosen, Secret is
       // off and unavailable, this computer only.
       await page.locator('[data-testid="command-more"]').click()
       await page.locator('[data-testid="command-scope-global"]').click()

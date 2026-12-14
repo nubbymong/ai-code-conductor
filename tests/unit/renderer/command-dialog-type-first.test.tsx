@@ -8,10 +8,15 @@
  * fitted one of them, and no way to see the button before saving it.
  *
  * Command buttons v1 (approved 2026-12-11; ADR-040, PR 2): one switch,
- * Prompt / Command / Page, opening on Command; the field named by the kind;
- * the preview is the chip itself in the dialog's head; the rest in More.
+ * Prompt / Command / Page; the field named by the kind; the preview is the
+ * chip itself in the dialog's head; the rest in More. 2.1.3-beta.38: a new
+ * button opens on the kind picked last (kept in command-bar-ui.json as
+ * lastButtonKind), Prompt the first time; most cases below speak of a user
+ * whose last pick was Command, and the first describe of the kind itself.
  */
 import React from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
@@ -32,6 +37,10 @@ vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => 'test-id' }
 const { default: CommandDialog, previewLine, kindOf, targetFor } =
   await import('../../../src/renderer/components/CommandDialog')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
+const { useCommandBarStore, coerceCommandBarUi } = await import('../../../src/renderer/stores/commandBarStore')
+/** The kind picked last in a new button's switch, as the bar's preferences hold it (none: never picked). */
+const pickedLast = (kind?: 'prompt' | 'shell' | 'page') => useCommandBarStore.setState({ state: coerceCommandBarUi(kind ? { lastButtonKind: kind } : {}) })
+const remembered = () => useCommandBarStore.getState().state.lastButtonKind
 // The two sessions these tests speak of: a local Claude session, and a
 // terminal-only one whose main pane is itself a shell (ADR-018 D2).
 const claudeCaps = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
@@ -44,6 +53,7 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
+  pickedLast('shell')
 })
 afterEach(() => {
   act(() => { root.unmount() })
@@ -75,8 +85,85 @@ const addArg = (value: string) => {
   act(() => { byTest<HTMLInputElement>('command-arg-input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
 }
 
-describe('the dialog asks what the button does FIRST (Command buttons v1: one switch, opening on Command)', () => {
-  it('one switch of three; a new button opens on Command, with its fields, and cannot submit empty', () => {
+const pick = (kind: 'prompt' | 'shell' | 'page') => act(() => { byTest(`command-kind-${kind}`)!.click() })
+const checkedKind = () => q('[data-testid="command-field-kind"] [aria-checked="true"]')?.getAttribute('data-kind')
+
+describe('a new button opens on the kind picked last, Prompt the first time (2.1.3-beta.38)', () => {
+  it('never picked: it opens on Prompt, aimed at the agent, with the prompt\'s icon and colour; opening saves nothing', () => {
+    pickedLast()
+    const { onConfirm } = render({ capabilities: claudeCaps, configId: 'cfg' })
+    expect(checkedKind()).toBe('prompt')
+    expect(byTest('command-text-name')!.textContent).toBe('Prompt')
+    expect(remembered()).toBeUndefined()
+    act(() => { type(labelInput(), 'Fix'); type(byTest<HTMLTextAreaElement>('command-text')!, 'fix the lint') })
+    act(() => { byTest('command-submit')!.click() })
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ kind: 'prompt', target: 'claude', icon: 'chat', color: '#89B4FA' })
+    expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
+    expect(remembered()).toBeUndefined()
+  })
+
+  it('it opens on the kind picked last, with that kind\'s icon and colour', () => {
+    for (const [kind, icon, color] of [['shell', 'play', '#A6E3A1'], ['page', 'globe', '#94E2D5'], ['prompt', 'chat', '#89B4FA']] as const) {
+      pickedLast(kind)
+      const { onConfirm } = render({ capabilities: claudeCaps, configId: 'cfg' })
+      expect(checkedKind(), kind).toBe(kind)
+      act(() => { type(labelInput(), 'B') })
+      if (kind === 'page') act(() => { type(byTest<HTMLInputElement>('command-page-url')!, 'https://example.com') })
+      else act(() => { type(byTest<HTMLTextAreaElement>('command-text')!, 'x') })
+      act(() => { byTest('command-submit')!.click() })
+      expect(onConfirm.mock.calls[0][0], kind).toMatchObject({ kind, icon, color })
+      act(() => { root.unmount() }); root = createRoot(container)
+    }
+  })
+
+  it('a pick in a new button\'s switch is kept at the pick, a cancelled dialog too, and the next new button opens on it', () => {
+    pickedLast()
+    const first = render({ capabilities: claudeCaps, configId: 'cfg' })
+    pick('page')
+    expect(remembered()).toBe('page')
+    pick('shell')
+    expect(remembered()).toBe('shell')
+    act(() => { byTest('command-cancel')!.click() })
+    expect(first.onConfirm).not.toHaveBeenCalled()
+    act(() => { root.unmount() }); root = createRoot(container)
+    render({ capabilities: claudeCaps, configId: 'cfg' })
+    expect(checkedKind()).toBe('shell')
+  })
+
+  it('a pick with the arrow keys is kept too', () => {
+    pickedLast()
+    render({ capabilities: claudeCaps, configId: 'cfg' })
+    act(() => { byTest('command-field-kind')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })) })
+    expect(checkedKind()).toBe('shell')
+    expect(remembered()).toBe('shell')
+  })
+
+  it('an edit opens on its own kind, and a pick inside an edit is not kept', () => {
+    pickedLast('page')
+    render({ capabilities: claudeCaps, configId: 'cfg', initial: { id: 'e', label: 'E', prompt: 'npm test', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell' } })
+    expect(checkedKind()).toBe('shell')
+    pick('prompt')
+    expect(checkedKind()).toBe('prompt')
+    expect(remembered()).toBe('page')
+  })
+
+  it('a tab with no agent: a remembered (or first) Prompt opens on Command, and that is not kept', () => {
+    for (const last of [undefined, 'prompt'] as const) {
+      pickedLast(last)
+      render({ capabilities: shellCaps })
+      expect(checkedKind(), String(last)).toBe('shell')
+      expect(byTest<HTMLButtonElement>('command-kind-prompt')!.disabled).toBe(true)
+      expect(remembered(), String(last)).toBe(last)
+      act(() => { root.unmount() }); root = createRoot(container)
+    }
+    pickedLast('page')
+    render({ capabilities: shellCaps })
+    expect(checkedKind()).toBe('page')
+  })
+})
+
+describe('the dialog asks what the button does FIRST (Command buttons v1: one switch)', () => {
+  it('one switch of three; a new button opens on the kind picked last (Command here), with its fields, and cannot submit empty', () => {
     render({})
     const kinds = Array.from(byTest('command-field-kind')!.querySelectorAll('[role="radio"]'))
     expect(kinds.map((k) => k.textContent)).toEqual(['Prompt', 'Command', 'Page'])
@@ -168,12 +255,16 @@ describe('a terminal-only session has no agent to prompt', () => {
   })
 
   it('on an agent session there is no This terminal row: the main pane reads prompts', () => {
-    // A Session button on a tab on this computer: This computer, the
-    // session's machine folded (it is this computer too).
+    // A This config only button on a tab on this computer: its one place is
+    // This computer, so Where it runs is not drawn; All configs adds the
+    // session's machine, and still no This terminal.
     render({ capabilities: claudeCaps, configId: 'cfg' })
+    expect(byTest('command-field-runs')).toBeNull()
+    act(() => { byTest('command-more')!.click() })
+    act(() => { byTest('command-scope-global')!.click() })
     expect(byTest('command-where-terminal')).toBeNull()
-    expect(byTest('command-where-here')!.getAttribute('aria-checked')).toBe('true')
-    expect(byTest('command-where-session')!.hasAttribute('data-folded')).toBe(true)
+    expect(byTest('command-where-here')).not.toBeNull()
+    expect(byTest('command-where-session')!.hasAttribute('data-folded')).toBe(false)
   })
 
   it('a Global button on a tab on this computer offers the session\'s machine, and opens on it (place absent)', () => {
@@ -234,6 +325,97 @@ describe('the preview draws the button as the row will', () => {
   })
 })
 
+describe('the line a button types is shown again, under its field (2.1.3-beta.38)', () => {
+  const farCaps = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', sshConfig: { host: 'build.example.test' } } as never, 'build-box')
+  const line = () => byTest('command-preview-line')
+  const lineText = () => byTest('command-preview-line-text')!.textContent
+  const lineAt = () => byTest('command-preview-line-at')!.textContent
+  const text = (v: string) => act(() => { type(byTest<HTMLTextAreaElement>('command-text')!, v) })
+  afterEach(() => { delete (window as any).electronPlatform })
+
+  it('not drawn while the line is the field as written; drawn once arguments join it, ending in where it runs, whole in its hover', () => {
+    render({ capabilities: claudeCaps, configId: 'cfg' })
+    text('npm test')
+    expect(line()).toBeNull()
+    text('  npm test  ')
+    expect(line()).toBeNull()
+    addArg('--watch')
+    expect(lineText()).toBe('npm test --watch')
+    expect(lineAt()).toBe('This computer')
+    expect(line()!.getAttribute('title')).toBe('npm test --watch')
+    expect(line()!.classList.contains('cb-line')).toBe(true)
+  })
+
+  it('a secret: the REFERENCE in its token\'s place, never the value; a new button has no id yet, so <id> stands in its name', () => {
+    render({ capabilities: claudeCaps, configId: 'cfg' })
+    text('deploy --token {secret}')
+    expect(line()).toBeNull()
+    act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
+    expect(lineText()).toBe('deploy --token "${CCC_CMD_SECRET_<id>}"')
+    act(() => { type(byTest<HTMLInputElement>('command-secret-value')!, 'not-a-real-value') })
+    expect(lineText()).toBe('deploy --token "${CCC_CMD_SECRET_<id>}"')
+    expect(line()!.getAttribute('title')).not.toContain('not-a-real-value')
+    expect(container.textContent).not.toContain('not-a-real-value')
+  })
+
+  it('an edit names its own variable; on Windows the reference is PowerShell\'s', () => {
+    ;(window as any).electronPlatform = 'win32'
+    render({ capabilities: claudeCaps, configId: 'cfg', initial: { id: 'abc123', label: 'Deploy', prompt: 'deploy', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', hasSecretArg: true, defaultArgs: ['-Token {secret}'] } })
+    expect(lineText()).toBe('deploy -Token "${env:CCC_CMD_SECRET_abc123}"')
+  })
+
+  it('a prompt joins its arguments and ends in Agent; a page shows its address as opened, in the Browser pane', () => {
+    render({ capabilities: claudeCaps, configId: 'cfg' })
+    pick('prompt')
+    text('review')
+    addArg('--fast')
+    expect(lineText()).toBe('review --fast')
+    expect(lineAt()).toBe('Agent')
+    pick('page')
+    act(() => { type(byTest<HTMLInputElement>('command-page-url')!, 'localhost:5173') })
+    expect(lineText()).toBe('http://localhost:5173/')
+    expect(lineAt()).toBe('Browser pane')
+    act(() => { type(byTest<HTMLInputElement>('command-page-url')!, 'https://example.com/') })
+    expect(line()).toBeNull()
+  })
+
+  it('the place word follows Where it runs: the machine by its name, This computer, This terminal', () => {
+    render({ capabilities: farCaps, configId: 'cfg' })
+    text('uptime'); addArg('-p')
+    expect(lineAt()).toBe('build-box')
+    act(() => { byTest('command-where-here')!.click() })
+    expect(lineAt()).toBe('This computer')
+    act(() => { root.unmount() }); root = createRoot(container)
+    render({ capabilities: shellCaps })
+    text('ls'); addArg('-la')
+    expect(lineAt()).toBe('This terminal')
+  })
+
+  it('a terminal-only tab on another machine: This terminal ends in This terminal, the machine\'s partner row in the machine\'s name, so the line tells the two rows apart', () => {
+    const farTerm = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', shellOnly: true, sshConfig: { host: 'build.example.test' } } as never, 'build-box')
+    render({ capabilities: farTerm, configId: 'cfg' })
+    text('ls'); addArg('-la')
+    expect(byTest('command-where-terminal')).not.toBeNull()
+    expect(lineAt()).toBe('This terminal')
+    act(() => { byTest('command-where-session')!.click() })
+    expect(lineAt()).toBe('build-box')
+    act(() => { byTest('command-where-here')!.click() })
+    expect(lineAt()).toBe('This computer')
+    act(() => { byTest('command-where-terminal')!.click() })
+    expect(lineAt()).toBe('This terminal')
+  })
+
+  it('one line, cut with an ellipsis; the place word is never cut', () => {
+    const css = readFileSync(resolve(__dirname, '../../..', 'src/renderer/styles.css'), 'utf8')
+    const rule = (sel: string) => css.match(new RegExp(`^\\${sel} \\{([^}]*)\\}`, 'm'))?.[1] ?? ''
+    expect(rule('.cb-line-t')).toMatch(/white-space: nowrap/)
+    expect(rule('.cb-line-t')).toMatch(/text-overflow: ellipsis/)
+    expect(rule('.cb-line-t')).toMatch(/overflow: hidden/)
+    expect(rule('.cb-line-at')).toMatch(/flex: none/)
+    expect(rule('.cb-line')).toMatch(/JetBrains Mono/)
+  })
+})
+
 describe('the pure rules the preview and the bar share', () => {
   it('previewLine is exactly the bar\'s concatenation -- spaces, no quoting', () => {
     expect(previewLine('npm test', [])).toBe('npm test')
@@ -269,12 +451,13 @@ describe('a secret argument (shell kind only)', () => {
     act(() => { type(labelInput(), 'Deploy'); type(byTest<HTMLTextAreaElement>('command-text')!, './deploy.ps1') })
   }
 
-  it('is offered for a shell command and NOT for a prompt', () => {
+  it('is offered for a shell command; a prompt shows it off, Command only', () => {
     render({})
     act(() => { byTest('command-kind-prompt')!.click() })
-    expect(byTest('command-secret-toggle')).toBeNull()
+    expect(byTest<HTMLInputElement>('command-secret-toggle')!.disabled).toBe(true)
+    expect(byTest('command-secret-unavailable')!.textContent).toBe('Command only')
     act(() => { byTest('command-kind-shell')!.click() })
-    expect(byTest('command-secret-toggle')).not.toBeNull()
+    expect(byTest<HTMLInputElement>('command-secret-toggle')!.disabled).toBe(false)
   })
 
   it('switched on with no value, the button cannot be created', () => {

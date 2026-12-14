@@ -309,6 +309,9 @@ describe('6. Add note from the popover', () => {
     expect(byTest('note-scope-config')!.getAttribute('aria-checked')).toBe('true')
     expect(byTest('note-scope-global')!.getAttribute('aria-checked')).toBe('false')
     expect(byTest<HTMLButtonElement>('note-scope-config')!.disabled).toBe(false)
+    // 2.1.3-beta.38: the pair says what the button dialog's Shows in says.
+    expect(byTest('note-scope-global')!.textContent).toBe('All configs')
+    expect(byTest('note-scope-config')!.textContent).toBe('This config only')
     expect(dlg.textContent).toContain('(Work)')
     // no Delete… on a new note; cannot create without a label
     expect(byTest('note-delete')).toBeNull()
@@ -347,7 +350,8 @@ describe('6. Add note from the popover', () => {
     expect(session.disabled).toBe(true)
     expect(session.getAttribute('aria-disabled')).toBe('true')
     expect(session.getAttribute('title')).toContain('no saved config')
-    expect(byTest('note-dialog')!.textContent).toContain('so the note is Global')
+    expect(byTest('note-dialog')!.textContent).toContain('so the note shows in All configs')
+    expect(byTest('note-dialog')!.textContent).not.toMatch(/Global|Session/)
     // clicking the disabled chip changes nothing
     await click(session)
     expect(byTest('note-scope-global')!.getAttribute('aria-checked')).toBe('true')
@@ -399,7 +403,7 @@ describe('7. Delete asks first, names the scope, and re-reads the list', () => {
     const card = byTest('confirm-note-delete')!
     expect(card).not.toBeNull()
     expect(card.textContent).toContain('Delete the note "Old VPN details"?')
-    expect(card.textContent).toContain('This note is Global')
+    expect(card.textContent).toContain('This note shows in All configs')
     // the dialog is still there behind the confirm
     expect(byTest('note-dialog')).not.toBeNull()
     await click(byTest('confirm-note-delete-ok'))

@@ -1,0 +1,87 @@
+// 2.1.3-beta.38 release copy for the button dialog (the remembered kind, Shows
+// in in the words All configs and This config only, Where it runs only when
+// there is a choice, the line a button types, and the states that stand for
+// the old paragraphs). The changelog guard checks only that CHANGELOG.md is in
+// sync; this pins what each surface says about the dialog now, so a later
+// sweep cannot put back "a new button opens on Command" or "Global or
+// Session" for a button's Shows in.
+// No word of the second assistant is in this file, for the WP1 gate (the
+// legacy-assistant manifest lists every file that names it).
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { changelog } from '../../../src/renderer/changelog'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+
+const ROOT = resolve(__dirname, '../../..')
+const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
+const source = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'utf8'))
+const knowledge = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
+const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)
+
+describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
+  it('the beta.38 entry has the one line, and CHANGELOG.md carries it', () => {
+    const line = 'New button opens on the kind you picked last, Prompt the first time. Shows in reads All configs or This config only, Where it runs shows only when there is a choice, and the line a button types is shown again.'
+    const entry = changelog.find((e) => e.version === '2.1.3-beta.38')!
+    expect(entry.changes.map((c) => c.description)).toContain(line)
+    expect(source('CHANGELOG.md')).toContain(line)
+  })
+
+  it('the Feature Guide: the kind picked last, the line, Where it runs only with a choice, the new Shows in words, and a secret at the next shell start', () => {
+    expect(knowledge).not.toContain('a new button opens on Command')
+    expect(knowledge).not.toContain('where it shows (Global or Session)')
+    expect(knowledge).not.toContain('(Global only, No arguments)')
+    expect(knowledge).not.toContain('A Session prompt button')
+    expect(knowledge).not.toContain('Moving such a button to Session')
+    expect(knowledge).toContain('a new button opens on the kind you picked last, Prompt the first time, or Command on a tab with no agent')
+    expect(knowledge).toContain('Then Where it runs, shown only when there is a choice')
+    expect(knowledge).toContain('where it shows (All configs or This config only)')
+    expect(knowledge).toContain('a secret\'s reference in the place of {secret} (never its value)')
+    expect(knowledge).toContain('A secret reaches a shell when that shell starts, so a new or changed value says Next shell start: Restart the partner to use it there.')
+    expect(knowledge).toContain('(All configs only, No arguments)')
+    expect(knowledge).toContain('On a command or page button Send to all is off and says Prompt only.')
+    // Pinned by the beta.36 copy test, kept word for word.
+    expect(knowledge).toContain('Turn on Send to all, under More in its edit dialog')
+    expect(knowledge).not.toContain('—')
+  })
+
+  it('a tip says a Command button can hold a secret, under More, and the tips that name the choice use the new words', () => {
+    const secret = tip('tip.command-secret')!.variants.primary
+    expect(secret.shortText.length).toBeLessThan(60)
+    expect(secret.body).toContain('open **More**, turn on **Secret**')
+    expect(secret.body).toContain('**Next shell start**')
+    expect(secret.body).toContain('never the value')
+    const shift = tip('tip.command-broadcast-shift-click')!.variants.primary
+    expect(shift.shortText).toBe('Shift+click an All configs prompt for many sessions')
+    expect(shift.shortText.length).toBeLessThan(60)
+    expect(shift.body).toContain('a prompt button that shows in **All configs**')
+    expect(shift.body).toContain('turn on **Send to all**, under **More**')
+    const oneRow = tip('tip.command-bar-one-row')!.variants.primary
+    expect(oneRow.body).toContain('then your commands for All configs, then the ones for This config only')
+    const announce = tip('tip.announce')!.variants.primary
+    expect(announce.body).toContain('at the start of the buttons for All configs')
+    for (const t of [secret, shift, oneRow, announce]) expect(t.body).not.toMatch(/\bGlobal (prompt|commands|buttons)\b/)
+  })
+
+  it('the tip on where a Command runs says Where it runs is drawn only where there is a choice, and where there is none the line says it', () => {
+    const body = tip('tip.command-target')!.variants.primary.body
+    expect(body).toContain('Its dialog asks **Where it runs** only where there is a choice')
+    expect(body).toContain('**Session\'s machine** or **This computer**')
+    expect(body).toContain('On a terminal-only tab: **This terminal**, or a partner')
+    expect(body).toContain('the row is not drawn, and the line under the field ends in where the button runs')
+    // The old tip said the dialog always names the place for a Prompt and for
+    // a session on this computer; neither draws the row now.
+    expect(body).not.toContain('and its dialog says which in **Where it runs**')
+    expect(body).not.toContain('On a session on this computer: **This computer**, its one partner')
+  })
+
+  it('the user guide says the same', () => {
+    const g = source('docs/USER_GUIDE.md')
+    expect(g).not.toContain('(a new button opens on Command)')
+    expect(g).not.toContain('**Shows in** (Global or Session)')
+    expect(g).toContain('a new button opens on the kind you picked last, **Prompt** the first time')
+    expect(g).toContain('**Shows in** (**All configs** or **This config only**)')
+    expect(g).toContain('*Next shell start*')
+  })
+})

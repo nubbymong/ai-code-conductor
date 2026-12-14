@@ -54,6 +54,9 @@ vi.mock('../../../src/renderer/lib/askConductor', () => ({ launchAskConductor: a
 const { default: CommandDialog } = await import('../../../src/renderer/components/CommandDialog')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
 const { describeReviewReason } = await import('../../../src/renderer/lib/command-upgrade')
+const { useCommandBarStore, coerceCommandBarUi } = await import('../../../src/renderer/stores/commandBarStore')
+/** The kind picked last in a new button's switch (2.1.3-beta.38: a new button opens on it; none: Prompt). */
+const pickedLast = (kind?: 'prompt' | 'shell' | 'page') => useCommandBarStore.setState({ state: coerceCommandBarUi(kind ? { lastButtonKind: kind } : {}) })
 
 // The sessions these tests speak of. Every one is built by the real
 // `sessionCapabilities`, so a test here also pins what THAT derives.
@@ -82,6 +85,8 @@ beforeEach(() => {
   store.addSection.mockImplementation((s: Section) => { store.sections = [...store.sections, s] })
   store.clearReview.mockReset()
   ask.launchAskConductor.mockClear()
+  // These cases speak of a user whose last pick in a new button was Command.
+  pickedLast('shell')
 })
 afterEach(() => {
   act(() => { root.unmount() })
@@ -130,22 +135,23 @@ const rowWords = (id: string) => {
 }
 
 describe('a. the agent is "the agent", never a harness (#539)', () => {
-  it('Prompt, then Agent as its one place, the same on any agent session, and names no harness', () => {
-    render({ capabilities: codex, configId: 'cfg' })
+  it('Prompt, then Agent as its one place (so Where it runs is not drawn), the same on any agent session, and names no harness', () => {
+    const { onConfirm } = render({ capabilities: codex, configId: 'cfg' })
     expect(byTest('command-kind-prompt')!.textContent).toBe('Prompt')
     expect(container.textContent).not.toMatch(/claude|codex/i)
     pick('prompt')
-    expect(rowNames()).toEqual(['Agent'])
-    expect(checkedRow()).toBe('agent')
+    expect(byTest('command-field-runs')).toBeNull()
     expect(container.textContent).not.toMatch(/claude|codex/i)
+    fill('Fix', 'fix it'); submit()
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ kind: 'prompt', target: 'claude' })
   })
 })
 
 describe('b. a session on another machine names it, and offers this computer', () => {
-  it('a prompt runs on the agent; its place is not a choice', () => {
+  it('a prompt runs on the agent; its place is not a choice, so Where it runs is not drawn', () => {
     render({ capabilities: sshClaude, configId: 'cfg' })
     pick('prompt')
-    expect(rowNames()).toEqual(['Agent'])
+    expect(byTest('command-field-runs')).toBeNull()
   })
 
   // The partner shell of an SSH session runs on the host. Command
@@ -227,11 +233,12 @@ describe('c. a secret is offered only where its value can arrive: a shell on thi
     expect(byTest('command-secret-unavailable')).toBeNull()
   })
 
-  it('never for a prompt -- a reference typed into an agent is just text', () => {
+  it('never for a prompt -- a reference typed into an agent is just text: the row is there, off, Command only', () => {
     render({ capabilities: local, configId: 'cfg' })
     pick('prompt')
-    expect(byTest('command-secret-toggle')).toBeNull()
-    expect(byTest('command-secret-unavailable')).toBeNull()
+    expect(secretToggle().disabled).toBe(true)
+    expect(secretToggle().checked).toBe(false)
+    expect(byTest('command-secret-unavailable')!.textContent).toBe('Command only')
   })
 })
 
@@ -255,27 +262,29 @@ describe('d. a legacy SSH main-shell button that already carries a secret', () =
 })
 
 describe('e. a page button opens the browser pane', () => {
-  it('no Where it runs, and More holds only what files it', () => {
+  it('no Where it runs, and More holds what files it, with Secret and Send to all off', () => {
     render({ capabilities: local, configId: 'cfg' })
     pick('page')
     expect(byTest('command-field-runs')).toBeNull()
-    for (const id of ['command-field-args', 'command-field-secret', 'command-field-broadcast', 'command-field-watch']) expect(byTest(id), id).toBeNull()
+    for (const id of ['command-field-args', 'command-field-watch']) expect(byTest(id), id).toBeNull()
     for (const id of ['command-field-icon', 'command-field-colour', 'command-field-section', 'command-field-scope']) expect(byTest(id), id).not.toBeNull()
+    expect(secretToggle().disabled).toBe(true)
+    expect(byTest<HTMLInputElement>('command-broadcast-toggle')!.disabled).toBe(true)
     act(() => { type(byTest<HTMLInputElement>('command-page-url')!, 'https://docs.example.com') })
     expect(within('command-preview', '[data-testid="command-page-glyph"]')).not.toBeNull()
   })
 })
 
-describe('f. Shows in -- the band, in the bar\'s own words', () => {
+describe('f. Shows in -- the band, in the words of shows-in-words (All configs, This config only)', () => {
   it('with a config both are enabled', () => {
     render({ capabilities: local, configId: 'cfg' })
     pick('prompt')
     expect(byTest<HTMLButtonElement>('command-scope-global')!.disabled).toBe(false)
     expect(byTest<HTMLButtonElement>('command-scope-config')!.disabled).toBe(false)
-    expect(byTest('command-field-scope')!.textContent).toBe('Shows inGlobalSession')
+    expect(byTest('command-field-scope')!.textContent).toBe('Shows inAll configsThis config only')
   })
 
-  it('without a config Session is off, names why on a rest of the pointer, and the button saves as Global', () => {
+  it('without a config This config only is off, names why on a rest of the pointer, and the button saves as All configs', () => {
     const { onConfirm } = render({ capabilities: localNoConfig })
     pick('prompt')
     expect(byTest<HTMLButtonElement>('command-scope-config')!.disabled).toBe(true)
@@ -287,7 +296,7 @@ describe('f. Shows in -- the band, in the bar\'s own words', () => {
     expect(onConfirm.mock.calls[0][0].configId).toBeUndefined()
   })
 
-  it('presetScope global starts on Global even with a config; presetScope config starts on Session', () => {
+  it('presetScope global starts on All configs even with a config; presetScope config starts on This config only', () => {
     render({ capabilities: local, configId: 'cfg', presetScope: 'global' })
     pick('prompt')
     expect(byTest('command-scope-global')!.getAttribute('aria-checked')).toBe('true')
@@ -469,7 +478,8 @@ describe('j. the preview draws the REAL chip, and nothing else', () => {
     expect(byTest('command-preview')!.textContent).toBe('Button')
     expect(byTest('command-preview-band')).toBeNull()
     expect(byTest('command-preview-section')).toBeNull()
-    expect(byTest('command-preview-line')).toBeNull()
+    // The line a button types is drawn under its field, never in the head.
+    expect(within('command-preview', '[data-testid="command-preview-line"]')).toBeNull()
   })
 
   it('draws NO cluster mark beside the chip, for any kind, nor a machine badge', () => {
@@ -536,13 +546,13 @@ describe('l. the upgrade review line (D13)', () => {
     expect(JSON.stringify(record)).not.toContain(TOKEN)
   })
 
-  it('a Global prompt inert on shell configs offers Session only, which flips the scope', () => {
+  it('an All configs prompt inert on shell configs offers This config only, which flips the scope', () => {
     render({
       capabilities: local, configId: 'cfg',
       initial: { id: 'p1', label: 'Fix', prompt: 'fix lint', scope: 'global', target: 'claude', kind: 'prompt', needsReview: ['prompt-inert-on-shell-configs'] },
     })
     const reason = byTest('command-review-reason-prompt-inert-on-shell-configs')!
-    expect(reason.textContent).toBe('Greyed on terminalsSession only')
+    expect(reason.textContent).toBe('Greyed on terminalsThis config only')
     expect(reason.getAttribute('title')).toBe(describeReviewReason('prompt-inert-on-shell-configs'))
     expect(byTest('command-scope-global')!.getAttribute('aria-checked')).toBe('true')
     click('command-review-fix-session')

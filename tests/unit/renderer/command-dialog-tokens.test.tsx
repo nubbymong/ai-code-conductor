@@ -36,6 +36,9 @@ vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => 'test-id' }
 
 const { default: CommandDialog } = await import('../../../src/renderer/components/CommandDialog')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
+const { useCommandBarStore, coerceCommandBarUi } = await import('../../../src/renderer/stores/commandBarStore')
+/** The kind picked last in a new button's switch (2.1.3-beta.38: a new button opens on it; none: Prompt). */
+const pickedLast = (kind?: 'prompt' | 'shell' | 'page') => useCommandBarStore.setState({ state: coerceCommandBarUi(kind ? { lastButtonKind: kind } : {}) })
 const local = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
 
 let container: HTMLDivElement
@@ -45,6 +48,7 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
+  pickedLast()
 })
 afterEach(() => {
   act(() => { root.unmount() })
@@ -108,17 +112,17 @@ describe('the dialog shell', () => {
 /** The .cb-* rules styles.css adds for the row's mark and the dialog. */
 const CB_RULES = (() => {
   const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
-  return css.split(/\r?\n/).filter((l) => /^\s*\.cb-(here|dlg|preview|form|field|lab|input|text|kind|seg|more|exp|fold|tray|mrow|inset|why|err|sw|pick|select|dots|dot|arg|review)\b/.test(l))
+  return css.split(/\r?\n/).filter((l) => /^\s*\.cb-(here|dlg|preview|form|field|lab|input|text|kind|seg|more|exp|fold|tray|mrow|inset|why|err|sw|pick|select|dots|dot|arg|review|line|holds|key|sw2)\b/.test(l))
 })()
 
 describe('the kind switch, the rows and the fields take their colours from tokens', () => {
   it('the kind switch follows the chosen kind', () => {
     render({ capabilities: local, configId: 'cfg' })
-    expect(byTest('command-field-kind')!.getAttribute('data-kind')).toBe('shell')
-    pick('prompt')
     expect(byTest('command-field-kind')!.getAttribute('data-kind')).toBe('prompt')
-    expect(byTest('command-kind-prompt')!.getAttribute('aria-checked')).toBe('true')
-    expect(byTest('command-kind-shell')!.getAttribute('aria-checked')).toBe('false')
+    pick('shell')
+    expect(byTest('command-field-kind')!.getAttribute('data-kind')).toBe('shell')
+    expect(byTest('command-kind-shell')!.getAttribute('aria-checked')).toBe('true')
+    expect(byTest('command-kind-prompt')!.getAttribute('aria-checked')).toBe('false')
   })
 
   it('Shows in is one two-way switch that follows the band', () => {
@@ -130,6 +134,12 @@ describe('the kind switch, the rows and the fields take their colours from token
 
   it('the rules are there, and no rule names a raw hex colour: surfaces, lines and text are tokens', () => {
     expect(CB_RULES.length).toBeGreaterThan(30)
+    // The 2.1.3-beta.38 rules (the typed line, the More line's names, the keys
+    // and the three-way switch, whose class is .cb-sw2) are held too: the
+    // prefix list once missed them, so a raw colour in one would have passed.
+    for (const sel of ['.cb-line ', '.cb-line-t ', '.cb-line-at ', '.cb-holds ', '.cb-key ', '.cb-sw2 ', '.cb-sw2::before ', '.cb-sw2 > button ']) {
+      expect(CB_RULES.some((l) => l.startsWith(sel)), sel).toBe(true)
+    }
     const hex = CB_RULES.filter((l) => /#[0-9a-f]{3,8}\b/i.test(l))
     expect(hex).toEqual([])
     // Review fix round: no raw rgb()/rgba()/hsl() either (the More tray's

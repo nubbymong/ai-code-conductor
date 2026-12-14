@@ -1,19 +1,21 @@
 import React, { useId, useState } from 'react'
 import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { useCommandBarStore } from '../stores/commandBarStore'
 import { CustomCommand, CommandSection, CommandReviewReason, useCommandStore } from '../stores/commandStore'
 import { generateId } from '../utils/id'
-import { buildCommandLine, COMMAND_SECRET_TOKEN, secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
+import { buildCommandLine, commandSecretEnvName, commandSecretRef, COMMAND_SECRET_TOKEN, secretRefCore, secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
 import { normaliseBrowserInput } from '../../shared/browser-url'
 import { sessionCapabilities, type SessionCapabilities, type CommandTarget } from '../lib/session-capabilities'
 import { swatchesFor, COMMAND_SWATCHES, DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
 import { describeReviewReason, planSecretMove, REVIEW_WORDS } from '../lib/command-upgrade'
-import { machineWord, placeOf, tabIsFar, PLACE_WORDS, type CommandPlace } from '../lib/command-place'
+import { machineWord, placeOf, tabIsFar, tabPlaceWord, PLACE_WORDS, type CommandPlace } from '../lib/command-place'
 import { CommandChip } from './command-bar/chips'
 import { effectiveKind } from './command-bar/layout'
 import { IconColourPicker, PlaceMark } from './command-bar/menus'
 import { CommandIcon } from './command-icons'
 import { NdButton, NdChoices, NdFooter, NdTitle, type NdChoice } from './ui/NoticeDialogParts'
 import { broadcastBlocker, BROADCAST_BLOCKED, BROADCAST_OPTION_LABEL, type BroadcastBlocked } from '../lib/commandBroadcast'
+import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 import type { CardConn } from './sidebar/Badges'
 
 /**
@@ -51,7 +53,7 @@ interface Props {
   /** A NEW command opened from a band / section: start in that scope and section. */
   presetScope?: 'global' | 'config'
   presetSectionId?: string
-  /** The config's name, for the Session half's hover. */
+  /** The config's name, for the This config only half's hover. */
   configName?: string
   /** How the session reaches its machine (the sidebar's connection mark,
    *  sidebar/cardState cardConnOf), drawn on the machine's row. */
@@ -65,6 +67,14 @@ type ShellWhere = 'main' | 'partner'
 export function kindOf(cmd: Pick<CustomCommand, 'target' | 'kind' | 'scope' | 'hasSecretArg'> | undefined, caps: SessionCapabilities): CommandKind {
   if (!cmd) return 'prompt'
   return effectiveKind({ kind: cmd.kind, target: cmd.target, scope: cmd.scope ?? 'global', hasSecretArg: cmd.hasSecretArg }, caps)
+}
+
+/** The kind a NEW button opens on (2.1.3-beta.38): the one picked last in a
+ *  new button's switch, Prompt the first time. On a tab with no agent a
+ *  Prompt cannot be made, so it opens on Command, and that is not kept. */
+export function firstKind(remembered: CommandKind | undefined, caps: Pick<SessionCapabilities, 'agent'>): CommandKind {
+  const kind = remembered ?? 'prompt'
+  return kind === 'prompt' && !caps.agent ? 'shell' : kind
 }
 
 /** The target a (kind, where) pair resolves to. A page button runs in the
@@ -83,6 +93,20 @@ export function targetFor(kind: CommandKind, caps: SessionCapabilities, shellWhe
 export function previewLine(prompt: string, args: readonly string[], secretRef?: string | null): string {
   return buildCommandLine(prompt, args, secretRef)
 }
+
+/** The reference a press types for this button's secret, as the dialog's
+ *  line shows it (2.1.3-beta.38): the button's own variable, or, for a new
+ *  button that has no id yet, the same name with <id> in its place. A
+ *  reference, never a value. */
+export function shownSecretRef(id: string | undefined, isWin: boolean): string {
+  const own = id ? commandSecretRef(id, isWin) : null
+  if (own) return own
+  const name = commandSecretEnvName('0') ?? ''
+  return secretRefCore(`${name.slice(0, -1)}<id>`, isWin)
+}
+
+/** Where a page button opens: the place word its line ends in. */
+const BROWSER_PANE = 'Browser pane'
 
 /** A row of Where it runs: the agent (a prompt), a terminal-only tab's own
  *  terminal, the session's machine's partner, or this computer's. */
@@ -132,6 +156,19 @@ export function checkedWhere(kind: CommandKind, where: WhereKey | null, caps: Se
   return where === 'agent' ? 'session' : where
 }
 
+/** Whether Where it runs is drawn (2.1.3-beta.38): only when there is a
+ *  choice, that is when more than one row shows (a folded row does not
+ *  count), or when a Command has no row chosen (a place this build does not
+ *  know: Save waits for a pick, so the rows must be there). So never for a
+ *  Prompt (its one row is Agent) or a Page (none), nor for a This config
+ *  only Command on an agent tab on this computer (its one row is This
+ *  computer). What is stored does not change. */
+export function whereIsDrawn(kind: CommandKind, rows: readonly WhereRow[], checked: WhereKey | null): boolean {
+  if (kind === 'page') return false
+  if (kind === 'shell' && checked === null) return true
+  return rows.filter((r) => !r.folded).length > 1
+}
+
 /** What a choice stores (Command buttons v1): a prompt, kind prompt and
  *  target claude; a terminal-only tab's own terminal, kind shell and target
  *  claude; a partner, kind shell, target partner, and its place: absent for
@@ -162,11 +199,42 @@ const swatchName = (hex: string): string => {
 
 /** The short words of a refusal the dialog itself makes. */
 const WATCH_WHY = { none: 'Address needed', bad: 'Not an address', scheme: 'http(s) only' } as const
+/** The Secret row's states (2.1.3-beta.38): why it is off on a Prompt or a
+ *  Page, when a new value arrives, and the shell that expands the reference
+ *  (PowerShell 5.1 on Windows, the sh family elsewhere: shared/command-secret). */
+export const SECRET_WORDS = Object.freeze({
+  commandOnly: 'Command only',
+  nextShell: 'Next shell start',
+  shellWin: 'PowerShell',
+  shellElsewhere: 'bash, zsh',
+})
+/** The states that stand where the old dialog's paragraphs were
+ *  (2.1.3-beta.38): arguments are joined with single spaces and never
+ *  quoted, a Ctrl+click changes them for one run, and a Shift+click on a
+ *  Send to all button asks where too. */
+export const MORE_WORDS = Object.freeze({
+  notQuoted: 'Not quoted',
+  ctrlClick: 'Ctrl+click',
+  forOneRun: 'For one run',
+  shiftClick: 'Shift+click',
+})
+
+/** What More holds beyond the defaults, in row order, for the More line
+ *  while More is closed: names only, never a value. */
+export function moreHolds(held: { section: boolean; args: boolean; secret: boolean; sendToAll: boolean; pageWatch: boolean }): string[] {
+  const names: string[] = []
+  if (held.section) names.push('Section')
+  if (held.args) names.push('Arguments')
+  if (held.secret) names.push('Secret')
+  if (held.sendToAll) names.push('Send to all')
+  if (held.pageWatch) names.push('Page watch')
+  return names
+}
 /** Send to all's refusal in words, by the reason broadcastBlocker names (its
  *  sentence is the hover). Keyed on the reason, never on its wording. */
 export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
   [BROADCAST_BLOCKED.notAPrompt]: 'Prompt only',
-  [BROADCAST_BLOCKED.notGlobal]: 'Global only',
+  [BROADCAST_BLOCKED.notGlobal]: SHOWS_IN_WORDS.globalOnly,
   [BROADCAST_BLOCKED.hasArguments]: 'No arguments',
 })
 
@@ -218,9 +286,12 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const titleId = `${ids}-title`
   const moreId = `${ids}-more`
 
-  // A new button opens on Command (on a tab with no agent too); an edit on
+  // A new button opens on the kind picked last (Prompt the first time; on a
+  // tab with no agent, Command), kept in the bar's preferences; an edit on
   // the stored (or inferred) kind.
-  const [kind, setKind] = useState<CommandKind>(() => (initial ? kindOf(initial, caps) : 'shell'))
+  const rememberedKind = useCommandBarStore((s) => s.state.lastButtonKind)
+  const rememberKind = useCommandBarStore((s) => s.setLastButtonKind)
+  const [kind, setKind] = useState<CommandKind>(() => (initial ? kindOf(initial, caps) : firstKind(rememberedKind, caps)))
   /** A stored line for a terminal-only tab's own shell (kind shell, target
    *  the main pane). Edited from Settings or an agent tab it keeps that row,
    *  This terminal, so a save does not move it to a partner (question 4). */
@@ -230,7 +301,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   // Where a command runs. An edit reads its place; a place this build does
   // not know is no row (null) until one is picked.
   const initialWhere = (): WhereKey | null => {
-    if (!initial) return shellDefault
+    if (!initial) return kind === 'prompt' ? 'agent' : shellDefault
     const k = kindOf(initial, caps)
     if (k === 'prompt') return 'agent'
     if (k !== 'shell' || initial.target !== 'partner') return shellDefault
@@ -295,7 +366,11 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const secretPlace: CommandPlace = where === 'here' ? 'here' : 'session'
 
   const pickKind = (next: CommandKind) => {
-    if (next === kind || (next === 'prompt' && !caps.agent)) return
+    if (next === 'prompt' && !caps.agent) return
+    // A pick in a NEW button's switch is the last choice, kept at the pick (a
+    // cancelled dialog too); a pick inside an edit is not.
+    if (!isEdit) rememberKind(next)
+    if (next === kind) return
     setKind(next)
     if (!faceTouched && !isEdit) { setIcon(KIND_FACE[next].icon); setColor(KIND_FACE[next].colour) }
     if (next === 'prompt') setWhere('agent')
@@ -371,7 +446,22 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     : null
   const typedSecret = secretValue.trim().length > 0
   const secretReady = !secretOn || ((storedSecret || typedSecret) && !secretProblem && !placementProblem)
-  const tokenMissing = secretOn && ![prompt, ...defaultArgs].some((t) => t.includes(COMMAND_SECRET_TOKEN))
+  const holdsToken = [prompt, ...defaultArgs].some((t) => t.includes(COMMAND_SECRET_TOKEN))
+  const tokenMissing = secretOn && !holdsToken
+  // More opens by itself the first time a Command's text or an argument
+  // comes to hold {secret}, so the Secret row it needs is in view. Once: a
+  // More closed after that stays closed, and an edit that already holds it
+  // opens with More closed.
+  const commandHoldsToken = kind === 'shell' && holdsToken
+  const heldToken = React.useRef(commandHoldsToken)
+  const openedForToken = React.useRef(false)
+  React.useEffect(() => {
+    if (commandHoldsToken && !heldToken.current && !openedForToken.current) {
+      openedForToken.current = true
+      setMoreOpen(true)
+    }
+    heldToken.current = commandHoldsToken
+  }, [commandHoldsToken])
   // "Send to every open session", for a simple Global prompt only. Its
   // remembered Ctrl+click arguments are forgotten on a save with it on.
   const broadcastWhyNot = broadcastBlocker({ kind, target, scope, defaultArgs, hasSecretArg: secretOn || undefined })
@@ -448,6 +538,35 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     broadcast: broadcastOn || undefined,
   }
 
+  // The line the button types, by the bar's own rule (previewLine), drawn
+  // only where it is not the field as written: arguments joined, a secret's
+  // reference in its token's place, a page's address as it opens. It ends
+  // in where it runs.
+  const typedLine = kind === 'page'
+    ? (pageNormalised?.ok ? pageNormalised.url : '')
+    : previewLine(prompt, defaultArgs, secretOn ? shownSecretRef(initial?.id, isWin) : undefined)
+  const lineShown = typedLine && typedLine !== (kind === 'page' ? pageUrl : prompt).trim() ? typedLine : null
+  // The word follows the row ticked: This terminal for a terminal-only tab's
+  // own terminal, on a far tab too (tabPlaceWord says the machine there, as a
+  // chip's hover does, which is also the machine's partner row's word).
+  const lineAt = kind === 'page'
+    ? BROWSER_PANE
+    : kind === 'shell' && where === null
+      ? PLACE_WORDS.unknown
+      : kind === 'shell' && where === 'terminal'
+        ? PLACE_WORDS.thisTerminal
+        : tabPlaceWord(draft, caps, kind)
+
+  // The More line names what More holds beyond the defaults while it is
+  // closed, so nothing set is hidden behind it.
+  const held = moreHolds({
+    section: !!sectionId,
+    args: kind !== 'page' && defaultArgs.length > 0,
+    secret: secretOn,
+    sendToAll: broadcastOn,
+    pageWatch: kind !== 'page' && webViewEnabled,
+  })
+
   // ---- the upgrade review line (D13) ----------------------------------------
   const pendingReasons = (initial?.needsReview ?? []).filter((r) => !fixedReasons.includes(r))
   const showReview = isEdit && !reviewDismissed && pendingReasons.length > 0
@@ -514,7 +633,9 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   }))
 
   const typing = kind !== 'page'
-  const secretWhy = kind === 'shell' && !secretAllowed ? PLACE_WORDS.secretHereOnly : null
+  // Secret is drawn for every kind (2.1.3-beta.38): off on a Prompt and a
+  // Page, which type nothing a shell expands.
+  const secretWhy = kind !== 'shell' ? SECRET_WORDS.commandOnly : !secretAllowed ? PLACE_WORDS.secretHereOnly : null
   const swatches = swatchesFor(initial?.color)
 
   return (
@@ -554,7 +675,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                       <button type="button" onClick={makeArgSecret} className="cb-pick" title={defaultArgs[secretMove.index]} data-testid="command-review-fix-secret">Make secret</button>
                     )}
                     {r === 'prompt-inert-on-shell-configs' && configId && scope === 'global' && (
-                      <button type="button" onClick={() => { changeScope('config'); markFixed('prompt-inert-on-shell-configs') }} className="cb-pick" data-testid="command-review-fix-session">Session only</button>
+                      <button type="button" onClick={() => { changeScope('config'); markFixed('prompt-inert-on-shell-configs') }} className="cb-pick" data-testid="command-review-fix-session">{SHOWS_IN_WORDS.config}</button>
                     )}
                   </span>
                 ))}
@@ -642,7 +763,14 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
               </label>
             )}
 
-            {typing && (
+            {lineShown && (
+              <p className="cb-line" title={lineShown} data-testid="command-preview-line" data-ux-id="cb-dialog-line">
+                <span className="cb-line-t" data-testid="command-preview-line-text">{lineShown}</span>
+                <span className="cb-line-at" data-testid="command-preview-line-at">{lineAt}</span>
+              </p>
+            )}
+
+            {whereIsDrawn(kind, rows, checked) && (
               <div className="cb-field" data-testid="command-field-runs" data-ux-id="cb-where">
                 <span className="cb-lab">Where it runs</span>
                 <NdChoices<WhereKey> label="Where it runs" choices={choices} value={(checked ?? '') as WhereKey} onPick={pickWhere} testId="command-runs-in" />
@@ -652,6 +780,11 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
             <button type="button" className="cb-more-line focus-ring" aria-expanded={moreOpen} aria-controls={moreId} onClick={() => setMoreOpen((o) => !o)} data-testid="command-more" data-ux-id="cb-dialog-more">
               <span className="cb-lab">More</span>
               <span className="cb-exp" aria-hidden="true"><svg viewBox="0 0 12 12" focusable="false"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg></span>
+              {!moreOpen && held.length > 0 && (
+                <span className="cb-holds" data-testid="command-more-holds" data-ux-id="cb-dialog-more-holds">
+                  {held.map((name) => <span key={name}>{name}</span>)}
+                </span>
+              )}
             </button>
             <div className="cb-fold" id={moreId} data-open={moreOpen ? '' : undefined} data-testid="command-more-fold">
               <div>
@@ -740,8 +873,8 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
 
                   <MoreRow name="Shows in" uxId="cb-more-shows-in" testId="command-field-scope">
                     <span className="cb-sw2" role="radiogroup" aria-label="Shows in" data-v={scope === 'global' ? 'global' : 'session'} data-testid="command-scope">
-                      <button type="button" role="radio" aria-checked={scope === 'global'} onClick={() => changeScope('global')} data-testid="command-scope-global" data-ux-id="cb-more-shows-in-global">Global</button>
-                      <button type="button" role="radio" aria-checked={scope === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => changeScope('config')} title={configId ? configName : 'No saved config'} data-testid="command-scope-config" data-ux-id="cb-more-shows-in-session">Session</button>
+                      <button type="button" role="radio" aria-checked={scope === 'global'} onClick={() => changeScope('global')} data-testid="command-scope-global" data-ux-id="cb-more-shows-in-global">{SHOWS_IN_WORDS.global}</button>
+                      <button type="button" role="radio" aria-checked={scope === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => changeScope('config')} title={configId ? configName : 'No saved config'} data-testid="command-scope-config" data-ux-id="cb-more-shows-in-session">{SHOWS_IN_WORDS.config}</button>
                     </span>
                   </MoreRow>
 
@@ -767,6 +900,8 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                         </div>
                       ) : undefined}
                     >
+                      {defaultArgs.some((a) => /\s/.test(a)) && <span className="cb-why" data-testid="command-args-not-quoted" data-ux-id="cb-more-arguments-not-quoted">{MORE_WORDS.notQuoted}</span>}
+                      {defaultArgs.length > 0 && <kbd className="cb-key" title={MORE_WORDS.forOneRun} data-testid="command-args-key" data-ux-id="cb-more-arguments-key">{MORE_WORDS.ctrlClick}</kbd>}
                       {defaultArgs.map((arg, idx) => (
                         <span key={`${idx}-${arg}`} className="cb-arg">
                           {arg}
@@ -782,42 +917,41 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                     </MoreRow>
                   )}
 
-                  {kind === 'shell' && (
-                    <MoreRow
-                      name="Secret"
-                      uxId="cb-more-secret"
-                      testId="command-field-secret"
-                      disabled={!secretAllowed && !secretOn}
-                      after={secretOn ? (
-                        <div className="cb-mrow cb-mrow--in cb-mrow--stack">
-                          <input
-                            type="password"
-                            value={secretValue}
-                            onChange={(e) => setSecretValue(e.target.value)}
-                            className="cb-input cb-input--mono"
-                            placeholder={storedSecret ? 'Stored' : `Value of ${COMMAND_SECRET_TOKEN}`}
-                            autoComplete="off"
-                            aria-label="Secret value"
-                            aria-invalid={!!secretProblem}
-                            data-testid="command-secret-value"
-                          />
-                          {secretProblem && <span className="cb-err" role="alert" data-testid="command-secret-problem">{secretProblem}</span>}
-                          {placementProblem && <span className="cb-err" role="alert" data-testid="command-secret-placement-problem">{placementProblem}</span>}
-                          {!placementProblem && tokenMissing && <span className="cb-why" data-testid="command-secret-token-missing">No {COMMAND_SECRET_TOKEN} token</span>}
-                        </div>
-                      ) : undefined}
-                    >
-                      {secretWhy && <span className="cb-why" data-testid="command-secret-unavailable" data-ux-id="cb-more-secret-why">{secretWhy}</span>}
-                      <Switch label="Secret" checked={secretOn} disabled={!secretAllowed && !secretOn} onChange={setHasSecret} testId="command-secret-toggle" uxId="cb-more-secret-switch" />
-                    </MoreRow>
-                  )}
+                  <MoreRow
+                    name="Secret"
+                    uxId="cb-more-secret"
+                    testId="command-field-secret"
+                    disabled={!secretAllowed && !secretOn}
+                    after={secretOn ? (
+                      <div className="cb-mrow cb-mrow--in cb-mrow--stack">
+                        <input
+                          type="password"
+                          value={secretValue}
+                          onChange={(e) => setSecretValue(e.target.value)}
+                          className="cb-input cb-input--mono"
+                          placeholder={storedSecret ? 'Stored' : `Value of ${COMMAND_SECRET_TOKEN}`}
+                          autoComplete="off"
+                          aria-label="Secret value"
+                          aria-invalid={!!secretProblem}
+                          data-testid="command-secret-value"
+                        />
+                        {secretProblem && <span className="cb-err" role="alert" data-testid="command-secret-problem">{secretProblem}</span>}
+                        {placementProblem && <span className="cb-err" role="alert" data-testid="command-secret-placement-problem">{placementProblem}</span>}
+                        {!placementProblem && tokenMissing && <span className="cb-why" data-testid="command-secret-token-missing">No {COMMAND_SECRET_TOKEN} token</span>}
+                      </div>
+                    ) : undefined}
+                  >
+                    {secretWhy && <span className="cb-why" data-testid="command-secret-unavailable" data-ux-id="cb-more-secret-why">{secretWhy}</span>}
+                    {secretOn && typedSecret && !secretProblem && <span className="cb-why" data-testid="command-secret-next" data-ux-id="cb-more-secret-next">{SECRET_WORDS.nextShell}</span>}
+                    {secretOn && <span className="cb-why" data-testid="command-secret-shell" data-ux-id="cb-more-secret-shell">{isWin ? SECRET_WORDS.shellWin : SECRET_WORDS.shellElsewhere}</span>}
+                    <Switch label="Secret" checked={secretOn} disabled={!secretAllowed && !secretOn} onChange={setHasSecret} testId="command-secret-toggle" uxId="cb-more-secret-switch" />
+                  </MoreRow>
 
-                  {kind === 'prompt' && (
-                    <MoreRow name="Send to all" uxId="cb-more-send-to-all" testId="command-field-broadcast" disabled={broadcastWhyNot !== null}>
-                      {broadcastWhyNot && <span className="cb-why" title={broadcastWhyNot} data-testid="command-broadcast-hint" data-ux-id="cb-more-send-to-all-why">{BROADCAST_WHY[broadcastWhyNot]}</span>}
-                      <Switch label={BROADCAST_OPTION_LABEL} checked={broadcastOn} disabled={broadcastWhyNot !== null} onChange={setBroadcast} testId="command-broadcast-toggle" uxId="cb-more-send-to-all-switch" />
-                    </MoreRow>
-                  )}
+                  <MoreRow name="Send to all" uxId="cb-more-send-to-all" testId="command-field-broadcast" disabled={broadcastWhyNot !== null}>
+                    {broadcastWhyNot && <span className="cb-why" title={broadcastWhyNot} data-testid="command-broadcast-hint" data-ux-id="cb-more-send-to-all-why">{BROADCAST_WHY[broadcastWhyNot]}</span>}
+                    {broadcastOn && <kbd className="cb-key" data-testid="command-broadcast-key" data-ux-id="cb-more-send-to-all-key">{MORE_WORDS.shiftClick}</kbd>}
+                    <Switch label={BROADCAST_OPTION_LABEL} checked={broadcastOn} disabled={broadcastWhyNot !== null} onChange={setBroadcast} testId="command-broadcast-toggle" uxId="cb-more-send-to-all-switch" />
+                  </MoreRow>
 
                   {typing && (
                     <MoreRow

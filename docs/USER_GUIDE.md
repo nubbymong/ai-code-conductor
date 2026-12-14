@@ -115,12 +115,21 @@ instance of it. You can run many sessions from the same config.
   computer every button runs in its one partner.
 - **The button dialog.** **New button** (or **Edit button**) with the button
   drawn beside it; one switch, **Prompt**, **Command** or **Page** (a new
-  button opens on Command); the label and the prompt, command or page;
-  **Where it runs** (a prompt runs in the **Agent**; a terminal-only tab
-  offers **This terminal** first). **More** holds its icon, colour, section,
-  **Shows in** (Global or Session), arguments, secret, **Send to all** (a
-  Global prompt with no arguments) and **Page watch**. Settings, **Custom
-  Commands** lists each button's kind, where it runs and where it shows.
+  button opens on the kind you picked last, **Prompt** the first time, or
+  **Command** on a tab with no agent; a pick while editing is not kept); the
+  label and the prompt, command or page, and under it the line the button
+  types when that differs from what you wrote (arguments joined, a secret's
+  reference, never its value, or a page's address as it opens), ending in
+  where it runs; **Where it runs**, shown only when there is a choice (a
+  prompt runs in the **Agent**; a terminal-only tab offers **This terminal**
+  first). **More** holds its icon, colour, section, **Shows in** (**All
+  configs** or **This config only**), arguments, secret, **Send to all** (a
+  prompt in All configs with no arguments) and **Page watch**; closed, its
+  line names what it holds beyond the defaults. **Secret** is for a
+  Command (on a Prompt or a Page it says *Command only*), names the shell
+  that reads it, and a new value says *Next shell start*: restart the
+  partner to use it. Settings, **Custom Commands** lists each button's kind,
+  where it runs and where it shows.
 - **Sudo in a post-connect command on another machine.** Through the
   session helper, a `sudo` in an *After connecting, run* command (and the
   container engine's own sudo, *The container engine needs sudo* in Runtime)

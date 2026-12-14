@@ -62,6 +62,7 @@ import {
   type MissCause, type ToastTone,
 } from './tab-toast-words'
 import { PROVIDER_NAMES } from '../provider-names'
+import { SHOWS_IN_WORDS } from './shows-in-words'
 
 /** The option's name in the button's edit dialog. */
 export const BROADCAST_OPTION_LABEL = 'Send to every open session'
@@ -164,7 +165,7 @@ export function liveBroadcastPick(sessions: readonly BroadcastSession[], picked:
 export type BroadcastFields = Pick<CustomCommand, 'scope' | 'kind' | 'target' | 'defaultArgs' | 'lastCustomArgs' | 'hasSecretArg'>
 
 const NOT_A_PROMPT = 'Only a prompt can go to every open session.'
-const NOT_GLOBAL = 'Only a Global button can go to every open session.'
+const NOT_GLOBAL = `Only a button that shows in ${SHOWS_IN_WORDS.global} can go to every open session.`
 const HAS_ARGUMENTS = 'Only a prompt with no arguments can go to every open session.'
 
 /** The reasons broadcastBlocker gives, by name, so a caller that says one
