@@ -75,8 +75,8 @@ vi.mock('../../../src/renderer/stores/commandStore', () => ({
 vi.mock('../../../src/renderer/stores/commandBarStore', () => ({
   useCommandBarStore: (sel: any) =>
     sel({
-      state: { collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: { everywhere: [], bySession: {} } },
-      toggleSection: vi.fn(), setOverflow: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn(),
+      state: { collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: { everywhere: [], bySession: {} } },
+      toggleSection: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn(),
     }),
 }))
 

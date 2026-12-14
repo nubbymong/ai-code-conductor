@@ -94,7 +94,7 @@ describe('useCommandBarStore: Compact', () => {
     expect(state.compact).toBe(true)
     expect(saveConfigNow).toHaveBeenCalledTimes(1)
     expect(lastWrite()).toEqual({ ...state })
-    expect(lastWrite()).toMatchObject({ compact: true, overflow: 'wrap2', collapsedSectionIds: ['a'], upgradeReviewVersion: 1 })
+    expect(lastWrite()).toMatchObject({ compact: true, collapsedSectionIds: ['a'], upgradeReviewVersion: 1 })
   })
 
   it('is kept across a reload of the state: what was written loads as on', () => {
@@ -108,8 +108,8 @@ describe('useCommandBarStore: Compact', () => {
 
   it('the bar\'s other writes keep it', () => {
     useCommandBarStore.getState().setCompact(true)
-    useCommandBarStore.getState().setOverflow('wrap2')
-    expect(lastWrite()).toMatchObject({ compact: true, overflow: 'wrap2' })
+    useCommandBarStore.getState().setLastButtonKind('shell')
+    expect(lastWrite()).toMatchObject({ compact: true, lastButtonKind: 'shell' })
     useCommandBarStore.getState().toggleSection('s-1')
     expect(vi.mocked(saveConfigDebounced).mock.calls.at(-1)?.[1]).toMatchObject({ compact: true, collapsedSectionIds: ['s-1'] })
   })
@@ -124,6 +124,40 @@ describe('useCommandBarStore: Compact', () => {
     expect(lastWrite()).toEqual(coerceCommandBarUi({}))
     useCommandBarStore.getState().hydrate(JSON.parse(JSON.stringify(lastWrite())))
     expect(useCommandBarStore.getState().state.compact).toBeUndefined()
+  })
+})
+
+// 2.1.3-beta.38 (MENU38, PR 3): the bar is one row. The choice of one row or
+// two rows (in Settings and in the bar's own menu) is gone. A file saved with
+// two rows loads with everything else it holds; the choice is not kept, so
+// that bar shows as one row with the rest in its band's "N more", and the
+// next write leaves the old choice out of the file.
+describe('useCommandBarStore: one row, no row choice', () => {
+  const lastWrite = () => vi.mocked(saveConfigNow).mock.calls.at(-1)?.[1] as Record<string, unknown> | undefined
+
+  beforeEach(() => {
+    useCommandBarStore.setState({ state: coerceCommandBarUi({}), isLoaded: false })
+    vi.mocked(saveConfigNow).mockClear()
+  })
+
+  it('a file saved with two rows loads with everything else in it, and keeps no row choice', () => {
+    const saved = { compact: true, collapsedSectionIds: ['a'], barCollapsed: true, upgradeReviewVersion: 1, hiddenCoreTools: { everywhere: ['logs'], bySession: { 's-1': ['snap'] } }, lastButtonKind: 'page' }
+    useCommandBarStore.getState().hydrate({ ...saved, overflow: 'wrap2' })
+    expect(useCommandBarStore.getState().isLoaded).toBe(true)
+    expect('overflow' in useCommandBarStore.getState().state).toBe(false)
+    expect(useCommandBarStore.getState().state).toEqual(saved)
+    expect('overflow' in coerceCommandBarUi({ overflow: 'fold' })).toBe(false)
+  })
+
+  it('the next write leaves the old choice out of the file', () => {
+    useCommandBarStore.getState().hydrate({ overflow: 'wrap2', collapsedSectionIds: ['a'] })
+    useCommandBarStore.getState().setCompact(true)
+    expect(lastWrite()).toEqual({ ...coerceCommandBarUi({}), collapsedSectionIds: ['a'], compact: true })
+    expect('overflow' in lastWrite()!).toBe(false)
+  })
+
+  it('there is no row choice to set', () => {
+    expect('setOverflow' in useCommandBarStore.getState()).toBe(false)
   })
 })
 
@@ -156,7 +190,7 @@ describe('useCommandBarStore: the last button kind', () => {
     expect(state.lastButtonKind).toBe('shell')
     expect(saveConfigNow).toHaveBeenCalledTimes(1)
     expect(lastWrite()).toEqual({ ...state })
-    expect(lastWrite()).toMatchObject({ lastButtonKind: 'shell', compact: true, overflow: 'wrap2', collapsedSectionIds: ['a'], upgradeReviewVersion: 1 })
+    expect(lastWrite()).toMatchObject({ lastButtonKind: 'shell', compact: true, collapsedSectionIds: ['a'], upgradeReviewVersion: 1 })
   })
 
   it('the same kind again writes nothing; another kind replaces it', () => {

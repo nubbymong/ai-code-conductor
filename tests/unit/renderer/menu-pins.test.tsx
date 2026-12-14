@@ -541,8 +541,8 @@ const EXPLAIN_LINES = ['[Explain · Prompt · Agent · Global · Tools · --all]
 const TOOL_TAIL = ['---', 'Hide this tool', '---', '(Hidden tools come back from Settings → Custom Commands)']
 /** 19 for Tools, a Global section of one button. */
 const TOOLS_LINES = ['[Tools · section · Global · 1 button]', 'Rename…', 'Colour', '---', 'Collapse to a chip', 'Move', '---', 'Add command to this section…', '---', 'Delete section keeps its 1 · red']
-/** 20, one row chosen, Compact view off, nothing hidden. */
-const BAR_LINES = ['Add command…', 'Add section…', '---', '● One row — fold the rest', '○ Two rows, then fold', 'Compact view', 'Show hidden tools none · off', '---', 'Manage commands…', 'Hide the command bar', '(comes back from Settings → Custom Commands)']
+/** 20, Compact view off, nothing hidden. */
+const BAR_LINES = ['Add command…', 'Add section…', '---', 'Compact view', 'Show hidden tools none · off', '---', 'Manage commands…', 'Hide the command bar', '(comes back from Settings → Custom Commands)']
 /** The command menu (16) of chip `id`, opened by a right-click; `sub`, a submenu then pressed open. */
 async function commandMenu(id: string, sub?: string): Promise<Element | null> {
   await rightClick(chipOf(id))
@@ -1285,10 +1285,10 @@ const PINS: Pin[] = [
     states: [
       { state: 'nothing hidden', open: async () => { await commandBar(); await rightClick(byTest('command-bar')); return byTest('bar-menu') }, read: menuLines, lines: BAR_LINES },
       {
-        state: 'two rows chosen, Compact view on',
+        state: 'a bar saved with two rows (that choice is gone), Compact view on',
         open: async () => { await commandBar({ bar: { overflow: 'wrap2', compact: true } }); await rightClick(byTest('command-bar')); return byTest('bar-menu') },
         read: menuLines,
-        lines: BAR_LINES.map((l) => ({ '● One row — fold the rest': '○ One row — fold the rest', '○ Two rows, then fold': '● Two rows, then fold', 'Compact view': 'Compact view · on' } as Record<string, string>)[l] ?? l),
+        lines: BAR_LINES.map((l) => (l === 'Compact view' ? 'Compact view · on' : l)),
       },
       {
         state: 'a tool hidden, Show hidden tools open',
@@ -1300,7 +1300,7 @@ const PINS: Pin[] = [
         state: 'the Ask Conductor bar',
         open: async () => { await commandBar({ session: { kind: 'ask' } }); await rightClick(byTest('command-bar')); return byTest('bar-menu') },
         read: menuLines,
-        lines: BAR_LINES.filter((l) => !['Add command…', 'Add section…', 'Compact view'].includes(l)).slice(1),
+        lines: BAR_LINES.slice(BAR_LINES.indexOf('Show hidden tools none · off')),
       },
     ],
   },

@@ -8,9 +8,9 @@
  * reason -- nothing is deleted, rewritten, or hidden silently.
  * D8: one row by default; what does not fit folds into the pill -- Global
  * gives way FIRST (from its end, even when its own chips fit), Session last,
- * pinned never, and the hook keeps room for the pill itself; `wrap2` lets the
- * row take a second line first and folds only what lands on a third. The
- * popover groups by section, grows a filter once there is enough to filter,
+ * pinned never, and the hook keeps room for the pill itself. The row is one
+ * line, always (2.1.3-beta.38: the "Two rows, then fold" choice is gone; a bar
+ * saved with it draws as one row, the rest in its "N more"). The popover groups by section, grows a filter once there is enough to filter,
  * runs a row on click or Enter (never a greyed one), right-click opens the
  * button's own menu, and "Manage all…" opens Settings → Custom Commands.
  */
@@ -31,7 +31,7 @@ let BAR_STATE: Record<string, unknown> = {}
 
 const localClaude = () => [{ id: 's-1', label: 'Box', workingDirectory: '/', color: '#89b4fa', sessionType: 'local', provider: 'claude', model: 'sonnet', configId: 'cfg', shellOnly: false }]
 const terminalOnly = () => [{ ...localClaude()[0], shellOnly: true }]
-const freshBarState = () => ({ collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: { everywhere: [], bySession: {} } })
+const freshBarState = () => ({ collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: { everywhere: [], bySession: {} } })
 
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
   useSessionStore: (sel: any) => sel({ sessions: SESSIONS, activeSessionId: 's-1', updateSession: vi.fn() }),
@@ -47,7 +47,7 @@ vi.mock('../../../src/renderer/stores/commandStore', () => {
   return { useCommandStore: Object.assign(() => state(), { getState: state }) }
 })
 
-const barFns = { toggleSection: vi.fn(), setOverflow: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn() }
+const barFns = { toggleSection: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn() }
 vi.mock('../../../src/renderer/stores/commandBarStore', () => ({
   useCommandBarStore: (sel: any) => sel({ state: BAR_STATE, ...barFns }),
 }))
@@ -119,10 +119,9 @@ const groupHeaders = (dlg: HTMLElement) => allByTestId('command-overflow-group',
  * "nothing to fold". This stub gives the row a width and sits the chips
  * left-to-right in DOM order, `step` px apart -- so when a chip folds (leaves
  * the DOM) the ones after it slide left, exactly as a flex row would.
- * `lineTop(i)` puts the i-th chip on a line (for `wrap2`); default: one line.
  */
-interface LayoutOpts { rowWidth?: number; step?: number; chipWidth?: number; chipHeight?: number; lineTop?: (i: number) => number }
-const installLayout = ({ rowWidth = 600, step = 120, chipWidth = 110, chipHeight = 22, lineTop = () => 0 }: LayoutOpts = {}) => {
+interface LayoutOpts { rowWidth?: number; step?: number; chipWidth?: number; chipHeight?: number }
+const installLayout = ({ rowWidth = 600, step = 120, chipWidth = 110, chipHeight = 22 }: LayoutOpts = {}) => {
   const zero = { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) }
   layoutSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     const testid = this.getAttribute('data-testid')
@@ -132,7 +131,7 @@ const installLayout = ({ rowWidth = 600, step = 120, chipWidth = 110, chipHeight
       const i = row ? Array.from(row.querySelectorAll('[data-testid="command-chip"]')).indexOf(this) : -1
       if (i === -1) return zero as DOMRect
       const left = i * step
-      const top = lineTop(i)
+      const top = 0
       return { ...zero, left, x: left, right: left + chipWidth, width: chipWidth, top, y: top, bottom: top + chipHeight, height: chipHeight } as DOMRect
     }
     return zero as DOMRect
@@ -305,23 +304,19 @@ describe('"Manage all…" and the overflow mode', () => {
     expect(byTestId('command-overflow')).toBeNull()
   })
 
-  it('the row is "fold" by default (one line, overflow hidden) and "wrap2" when the store says so (a second line may wrap)', () => {
+  it('the row is one line, overflow hidden, never wrapping; a bar saved with two rows (overflow wrap2) draws the same one row', () => {
     COMMANDS = [{ id: 'ok', label: 'Plain', prompt: 'hello', scope: 'global' }]
-    render()
-    let row = byTestId('command-row')!
-    expect(row.dataset.overflow).toBe('fold')
-    expect(row.classList.contains('overflow-hidden')).toBe(true)
-    expect(row.classList.contains('flex-wrap')).toBe(false)
-    expect(byTestId('command-band-global')!.classList.contains('flex-wrap')).toBe(false)
-    act(() => { root.unmount() })
-    root = createRoot(container)
-    BAR_STATE = { ...freshBarState(), overflow: 'wrap2' }
-    render()
-    row = byTestId('command-row')!
-    expect(row.dataset.overflow).toBe('wrap2')
-    expect(row.classList.contains('flex-wrap')).toBe(true)
-    expect(row.classList.contains('overflow-hidden')).toBe(false)
-    expect(byTestId('command-band-global')!.classList.contains('flex-wrap')).toBe(true)
+    for (const [bar, saved] of [['a bar of today', freshBarState()], ['a bar saved with two rows', { ...freshBarState(), overflow: 'wrap2' }]] as const) {
+      act(() => { root.unmount() })
+      root = createRoot(container)
+      BAR_STATE = saved
+      render()
+      const row = byTestId('command-row')!
+      expect(row.classList.contains('overflow-hidden'), bar).toBe(true)
+      expect(row.classList.contains('flex-wrap'), bar).toBe(false)
+      expect(row.hasAttribute('data-overflow'), `${bar}: no row mode to name`).toBe(false)
+      expect(byTestId('command-band-global')!.classList.contains('flex-wrap'), bar).toBe(false)
+    }
   })
 })
 
@@ -434,51 +429,26 @@ describe('folding: what does not fit leaves the row for the pill (D8)', () => {
   })
 })
 
-describe('wrap2: the row may take a second line; only a third line folds (D8)', () => {
-  // Five chips per line. The hook counts a chip as "on the third line" once its
-  // top sits at least 2 × (chip height + 6) + 6 = 62 px below the row's top
-  // (22 px chips), so line three is placed at 64 px here; line two at 32 px
-  // stays well inside the allowance.
-  const THREE_LINES = (i: number) => (i < 5 ? 0 : i < 10 ? 32 : 64)
+describe('a bar saved with two rows (2.1.3-beta.38: the choice is gone) is one row, and keeps every button', () => {
   beforeEach(() => { BAR_STATE = { ...freshBarState(), overflow: 'wrap2' } })
 
-  it('twelve chips: what lands on the third line folds into the pill and the first two lines stay', () => {
-    installLayout({ lineTop: THREE_LINES })
+  it('six chips on a 600 px row: the same four stay as on any bar, and the other two are in "N more", not lost', () => {
+    installLayout()
+    COMMANDS = globals(6)
+    render()
+    const global = byTestId('command-band-global')!
+    expect(chipIds(global)).toEqual(['g1', 'g2', 'g3', 'g4'])
+    expect(byTestId('command-more-global', global)!.textContent).toContain('2 more')
+    expect(overflowIds(openOverflow('global'))).toEqual(['g5', 'g6'])
+  })
+
+  it('twelve chips that two rows held: one row, the eight that do not fit in "N more"', () => {
+    installLayout()
     COMMANDS = globals(12)
     render()
     const global = byTestId('command-band-global')!
-    // g11 and g12 are on line three. g10 leaves with them: the hook keeps
-    // 72 px of room on line two for the pill that now appears there.
-    expect(chipIds(global)).toEqual(['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8', 'g9'])
-    const pill = byTestId('command-more-global', global)
-    expect(pill).not.toBeNull()
-    expect(pill!.textContent).toContain('3 more')
-    expect(overflowIds(openOverflow('global'))).toEqual(['g10', 'g11', 'g12'])
-  })
-
-  it('eight chips on two lines: nothing folds and there is no pill', () => {
-    installLayout({ lineTop: THREE_LINES })
-    COMMANDS = globals(8)
-    render()
-    expect(chipIds(byTestId('command-band-global')!)).toEqual(['g1', 'g2', 'g3', 'g4', 'g5', 'g6', 'g7', 'g8'])
-    expect(byTestId('command-more-global')).toBeNull()
-  })
-
-  it('a pinned chip on the third line never folds; the loose chips around it do', () => {
-    installLayout({ lineTop: THREE_LINES })
-    SECTIONS = [{ id: 'late', name: 'Late', scope: 'global' }]
-    // Eleven loose chips, then the pinned one in a section (drawn last): g11
-    // and 'pin' both start on line three.
-    COMMANDS = [...globals(11), { id: 'pin', label: 'Pinned', prompt: 'pinned', scope: 'global', order: 12, pinned: true, sectionId: 'late' }]
-    render()
-    const ids = chipIds(byTestId('command-band-global')!)
-    expect(ids).toContain('pin')
-    expect(ids).not.toContain('g11')
-    expect(ids.slice(0, 5)).toEqual(['g1', 'g2', 'g3', 'g4', 'g5'])
-    const folded = overflowIds(openOverflow('global'))
-    expect(folded).not.toContain('pin')
-    expect(folded).toContain('g11')
-    expect(folded.every((id) => id!.startsWith('g'))).toBe(true)
+    expect(chipIds(global)).toEqual(['g1', 'g2', 'g3', 'g4'])
+    expect(overflowIds(openOverflow('global'))).toEqual(['g5', 'g6', 'g7', 'g8', 'g9', 'g10', 'g11', 'g12'])
   })
 })
 

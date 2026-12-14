@@ -48,11 +48,11 @@ let COMMANDS: Array<Record<string, unknown>> = ALL_COMMANDS
 let SECTIONS: Array<Record<string, unknown>> = ALL_SECTIONS
 
 let BAR_STATE: Record<string, unknown> = {
-  collapsedSectionIds: [], barCollapsed: false, overflow: 'fold',
+  collapsedSectionIds: [], barCollapsed: false,
   hiddenCoreTools: { everywhere: [], bySession: {} },
 }
 const barFns = {
-  toggleSection: vi.fn(), setOverflow: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn(),
+  toggleSection: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn(),
 }
 
 // Every store function the bar can call is a vi.fn() so a test can assert calls.
@@ -159,7 +159,7 @@ beforeEach(() => {
   SESSIONS = [BASE_SESSION]
   COMMANDS = ALL_COMMANDS
   SECTIONS = ALL_SECTIONS
-  BAR_STATE = { collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: { everywhere: [], bySession: {} } }
+  BAR_STATE = { collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: { everywhere: [], bySession: {} } }
   for (const fn of [...Object.values(storeFns), ...Object.values(barFns)]) fn.mockClear()
   container = document.createElement('div')
   document.body.appendChild(container)

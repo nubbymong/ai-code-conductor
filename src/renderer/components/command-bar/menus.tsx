@@ -1,7 +1,7 @@
 import React from 'react'
 import { useMenuOccludesNativePanes, useOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import type { CustomCommand, CommandSection, CommandBand } from '../../stores/commandStore'
-import type { CoreToolId, CommandBarOverflow } from '../../stores/commandBarStore'
+import type { CoreToolId } from '../../stores/commandBarStore'
 import type { SessionCapabilities } from '../../lib/session-capabilities'
 import { COMMAND_SWATCHES, swatchesFor, DEFAULT_COMMAND_COLOR } from '../../lib/command-swatches'
 import { COMMAND_ICON_KEYS, CommandIcon } from '../command-icons'
@@ -439,10 +439,10 @@ export function SectionMenu(p: {
 }
 
 export function BarMenu(p: {
-  x: number; y: number; overflow: CommandBarOverflow; hiddenTools: Array<{ tool: CoreToolId; label: string }>
+  x: number; y: number; hiddenTools: Array<{ tool: CoreToolId; label: string }>
   /** Absent on the slim Ask bar (#465): it renders no bands, so a command
    *  added from here would be created and never appear — a dead end. */
-  onAddCommand?: () => void; onAddSection?: () => void; onOverflow: (v: CommandBarOverflow) => void
+  onAddCommand?: () => void; onAddSection?: () => void
   /** Compact (2.1.3-beta.37): each button its symbol in a square. Absent on
    *  the slim Ask bar, which draws no command buttons. */
   compact?: boolean; onCompact?: (on: boolean) => void
@@ -454,8 +454,6 @@ export function BarMenu(p: {
       {p.onAddCommand && <MenuItem onClick={p.onAddCommand} icon={I.plus} testId="bar-add-command">Add command…</MenuItem>}
       {p.onAddSection && <MenuItem onClick={p.onAddSection} icon={I.lines} testId="bar-add-section">Add section…</MenuItem>}
       {(p.onAddCommand || p.onAddSection) && <MenuRule />}
-      <MenuItem onClick={() => p.onOverflow('fold')} testId="bar-overflow-fold">{p.overflow === 'fold' ? '● ' : '○ '}One row — fold the rest</MenuItem>
-      <MenuItem onClick={() => p.onOverflow('wrap2')} testId="bar-overflow-wrap2">{p.overflow === 'wrap2' ? '● ' : '○ '}Two rows, then fold</MenuItem>
       {p.onCompact && <MenuItem onClick={() => p.onCompact?.(!p.compact)} checked={!!p.compact} testId="bar-compact">Compact view</MenuItem>}
       <MenuItem icon={I.eyeoff} testId="bar-show-hidden" disabled={p.hiddenTools.length === 0} hint={p.hiddenTools.length ? String(p.hiddenTools.length) : 'none'} submenu={
         p.hiddenTools.length ? <>{p.hiddenTools.map((t) => <MenuItem key={t.tool} onClick={() => p.onShowTool(t.tool)} testId={`bar-show-${t.tool}`}>Show {t.label}</MenuItem>)}</> : undefined

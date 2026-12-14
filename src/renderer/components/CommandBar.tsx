@@ -5,7 +5,7 @@ import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useConfigStore } from '../stores/configStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { sshMappedProfileId } from '../utils/sessionLaunch'
-import { useCommandBarStore, type CoreToolId, type CommandBarOverflow, type HiddenCoreTools } from '../stores/commandBarStore'
+import { useCommandBarStore, type CoreToolId, type HiddenCoreTools } from '../stores/commandBarStore'
 import { useExcalidrawStore } from '../stores/excalidrawStore'
 import { useLogsStore } from '../stores/useLogsStore'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -284,7 +284,6 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   // Bar-wide UI state (shared by the Claude and Partner bars; persisted).
   const barState = useCommandBarStore((s) => s.state)
   const toggleSectionCollapse = useCommandBarStore((s) => s.toggleSection)
-  const setOverflow = useCommandBarStore((s) => s.setOverflow)
   const setCompact = useCommandBarStore((s) => s.setCompact)
   const hideCoreTool = useCommandBarStore((s) => s.hideCoreTool)
   const showCoreTool = useCommandBarStore((s) => s.showCoreTool)
@@ -300,7 +299,6 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
   const typeOnly = useSettingsStore((s) => s.settings.commandPromptButtons) === 'type'
   const collapsedSectionIds: string[] = Array.isArray(barState?.collapsedSectionIds) ? barState.collapsedSectionIds : []
   const barCollapsed = !!barState?.barCollapsed
-  const overflowMode: CommandBarOverflow = barState?.overflow === 'wrap2' ? 'wrap2' : 'fold'
   // 2.1.3-beta.37 (lane CBC): Compact, each button its symbol in a square
   // the size of Announce. Off is the bar as it was.
   const compact = barState?.compact === true
@@ -1182,7 +1180,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     // needs no room reserved for it.
     hasPill: p.inapplicable.length > 0,
   })), [plans, collapsedSectionIds])
-  const { folded } = useBandFolding(rowRef, foldBands, overflowMode, !!dragId, compact)
+  const { folded } = useBandFolding(rowRef, foldBands, !!dragId, compact)
 
   const configName = useMemo(() => session?.label, [session])
   // The saved configs, in their order, for the dialog's Selected configs.
@@ -1213,7 +1211,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         <div
           role="toolbar"
           aria-label={`${plan.label} commands`}
-          className={`flex items-center gap-1 shrink-0 rounded ${overflowMode === 'wrap2' ? 'flex-wrap' : ''}`}
+          className="flex items-center gap-1 shrink-0 rounded"
           data-band={band}
           data-testid={`command-band-${band}`}
           onContextMenu={(e) => openMenu(e, { kind: 'band', band })}
@@ -1380,10 +1378,9 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           that pushed the status line up. */}
       <div
         ref={rowRef}
-        className={`flex items-center gap-1.5 px-2.5 py-[9px] border-t ${overflowMode === 'wrap2' ? 'flex-wrap gap-y-1.5' : 'overflow-hidden'}`}
+        className="flex items-center gap-1.5 px-2.5 py-[9px] border-t overflow-hidden"
         style={{ background: 'var(--surface-chrome)', borderColor: 'var(--border-subtle)' }}
         data-testid="command-row"
-        data-overflow={overflowMode}
         data-compact={compact ? '' : undefined}
       >
         {/* Add — far left, prominent (owner). Click adds a command; the caret
@@ -1631,11 +1628,10 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
       )}
       {menu?.kind === 'bar' && (
         <BarMenu
-          x={menu.x} y={menu.y} overflow={overflowMode}
+          x={menu.x} y={menu.y}
           hiddenTools={Array.from(hiddenHere).map((t) => ({ tool: t, label: TOOL_LABEL[t] }))}
           onAddCommand={caps.isAsk ? undefined : () => { setMenu(null); setShowDialog({ scope: configId ? 'config' : 'global' }) }}
           onAddSection={caps.isAsk ? undefined : () => { setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }); setMenu(null) }}
-          onOverflow={(v) => { setMenu(null); setOverflow?.(v) }}
           compact={compact}
           onCompact={caps.isAsk ? undefined : (on) => { setMenu(null); setCompact?.(on) }}
           onShowTool={(tool) => { setMenu(null); showCoreTool?.(tool, hidden.everywhere?.includes(tool) ? 'everywhere' : 'session', webviewKey) }}

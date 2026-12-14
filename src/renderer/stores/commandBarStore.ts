@@ -15,9 +15,6 @@ import { saveConfigDebounced, saveConfigNow } from '../utils/config-saver'
 export const CORE_TOOL_IDS = ['snap', 'canvas', 'logs', 'browser', 'artifacts', 'partner', 'notes'] as const
 export type CoreToolId = typeof CORE_TOOL_IDS[number]
 
-/** One row and fold the rest (default), or wrap to at most a second row then fold. */
-export type CommandBarOverflow = 'fold' | 'wrap2'
-
 /** What a command button does, as its dialog's switch names it (Prompt,
  *  Command, Page): the kind a NEW button opens on. */
 export const BUTTON_KINDS = ['prompt', 'shell', 'page'] as const
@@ -37,7 +34,9 @@ export interface CommandBarUiState {
   // Whole-bar collapse -- when true the CommandBar renders nothing but is
   // restorable from Settings ("Show the command bar"). Shared and persisted.
   barCollapsed: boolean
-  overflow: CommandBarOverflow
+  // 2.1.3-beta.38: the bar is one row. A file saved with "Two rows, then
+  // fold" (overflow: 'wrap2') loads with all it holds, and that bar shows as
+  // one row with the rest in each band's "N more"; the old field is not kept.
   hiddenCoreTools: HiddenCoreTools
   /** The one-time upgrade review of existing commands ran for this version
    *  (0 = never). See lib/command-upgrade. */
@@ -69,7 +68,6 @@ interface CommandBarStore {
   toggleSection: (sectionId: string) => void
   toggleBar: () => void
   setBarCollapsed: (value: boolean) => void
-  setOverflow: (value: CommandBarOverflow) => void
   /** Compact on or off, written at once. */
   setCompact: (value: boolean) => void
   /** The kind picked in a new button's switch, written at once. */
@@ -87,7 +85,6 @@ interface CommandBarStore {
 const DEFAULTS: CommandBarUiState = {
   collapsedSectionIds: [],
   barCollapsed: false,
-  overflow: 'fold',
   hiddenCoreTools: { everywhere: [], bySession: {} },
   upgradeReviewVersion: 0,
 }
@@ -112,7 +109,6 @@ export function coerceCommandBarUi(next: Record<string, unknown> | Partial<Comma
   return {
     collapsedSectionIds: Array.isArray(n.collapsedSectionIds) ? (n.collapsedSectionIds as unknown[]).filter((s): s is string => typeof s === 'string') : [],
     barCollapsed: typeof n.barCollapsed === 'boolean' ? n.barCollapsed : false,
-    overflow: n.overflow === 'wrap2' ? 'wrap2' : 'fold',
     hiddenCoreTools: { everywhere: toolList(hidden.everywhere), bySession },
     upgradeReviewVersion: typeof n.upgradeReviewVersion === 'number' && Number.isFinite(n.upgradeReviewVersion) ? n.upgradeReviewVersion : 0,
     ...(n.compact === true ? { compact: true as const } : {}),
@@ -157,14 +153,6 @@ export const useCommandBarStore = create<CommandBarStore>((set, get) => ({
       if (s.state.barCollapsed === value) return s
       const nextState = { ...s.state, barCollapsed: value }
       saveConfigDebounced('commandBarUi', nextState)
-      return { state: nextState }
-    }),
-
-  setOverflow: (value) =>
-    set((s) => {
-      if (s.state.overflow === value) return s
-      const nextState = { ...s.state, overflow: value }
-      saveConfigNow('commandBarUi', nextState)
       return { state: nextState }
     }),
 

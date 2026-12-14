@@ -51,8 +51,8 @@ vi.mock('../../../src/renderer/stores/commandStore', () => ({
 // (a NEW hiddenCoreTools object, as the real store does -- the bar memoises
 // on identity) so a re-render shows the tool gone and the bar menu lists it.
 const BAR = {
-  state: { collapsedSectionIds: [] as string[], barCollapsed: false, overflow: 'fold' as 'fold' | 'wrap2', hiddenCoreTools: emptyHidden() },
-  toggleSection: vi.fn(), setOverflow: vi.fn(), setBarCollapsed: vi.fn(),
+  state: { collapsedSectionIds: [] as string[], barCollapsed: false, hiddenCoreTools: emptyHidden() },
+  toggleSection: vi.fn(), setBarCollapsed: vi.fn(),
   hideCoreTool: vi.fn((tool: Tool, where: 'session' | 'everywhere', sid: string) => {
     const h = BAR.state.hiddenCoreTools
     const hiddenCoreTools: Hidden = where === 'everywhere'
@@ -133,7 +133,7 @@ const hideCalls = () => BAR.hideCoreTool.mock.calls
 beforeEach(() => {
   SESSIONS = [{ id: 's-1', label: 't', workingDirectory: '/', color: '#89b4fa', sessionType: 'local', provider: 'claude', model: 'sonnet', configId: 'cfg' }]
   COMMANDS = []
-  BAR.state = { collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: emptyHidden() }
+  BAR.state = { collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: emptyHidden() }
   BAR.hideCoreTool.mockClear()
   BAR.showCoreTool.mockClear()
   EXCAL.bySessionId = {}
@@ -374,7 +374,7 @@ describe('Part A -- hiding a Core tool from the bar', () => {
 
 describe('Part B -- the real commandBarStore rules the bar leans on', () => {
   const store = realBar.useCommandBarStore
-  const fresh = () => ({ collapsedSectionIds: [], barCollapsed: false, overflow: 'fold' as const, hiddenCoreTools: emptyHidden(), upgradeReviewVersion: 0 })
+  const fresh = () => ({ collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: emptyHidden(), upgradeReviewVersion: 0 })
 
   beforeEach(() => {
     store.setState({ state: fresh(), isLoaded: false })

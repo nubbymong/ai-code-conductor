@@ -42,7 +42,7 @@ const LOOSE_TRIO: Rec[] = [G1, { ...G2, sectionId: undefined }, G3]
 const SG = { id: 'sg', name: 'Tools', scope: 'global', color: '#A6E3A1' }
 const SC = { id: 'sc', name: 'Build', scope: 'config', configId: 'cfg' }
 const LOCAL_CLAUDE = { id: 's-1', label: 't', workingDirectory: '/', color: '#89b4fa', sessionType: 'local', provider: 'claude', model: 'sonnet', configId: 'cfg' }
-const freshBarState = (): Rec => ({ collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: { everywhere: [], bySession: {} } })
+const freshBarState = (): Rec => ({ collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: { everywhere: [], bySession: {} } })
 
 // Every store function the bar can call, as one stable vi.fn each so a test can
 // assert the exact call.
@@ -51,7 +51,7 @@ const store = {
   moveCommand: vi.fn(), setCommandSection: vi.fn(), togglePinned: vi.fn(), clearReview: vi.fn(),
   addSection: vi.fn(), updateSection: vi.fn(), removeSection: vi.fn(), reorderSections: vi.fn(),
 }
-const bar = { toggleSection: vi.fn(), setOverflow: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn() }
+const bar = { toggleSection: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn() }
 
 vi.mock('../../../src/renderer/stores/sessionStore', () => {
   const state = () => ({ sessions: SESSIONS, activeSessionId: 's-1', updateSession: vi.fn() })
@@ -532,19 +532,19 @@ describe('right-click a section label: the section menu', () => {
 })
 
 describe('right-click the bar background: the bar menu', () => {
-  it('offers add command/section, the overflow mode (current marked ●), hidden tools (none → disabled), Manage and Hide', async () => {
+  it('offers add command/section, hidden tools (none → disabled), Manage and Hide; no choice of one row or two (2.1.3-beta.38)', async () => {
     await mount()
     rightClick(mustGet('command-bar'))
     expect(menus()).toHaveLength(1)
     expect(mustGet('bar-menu')).not.toBeNull()
     expect(byTestId('bar-add-command')).not.toBeNull()
     expect(byTestId('bar-add-section')).not.toBeNull()
-    expect(byTestId('bar-overflow-fold')?.textContent?.startsWith('●')).toBe(true)
-    expect(byTestId('bar-overflow-wrap2')?.textContent?.startsWith('○')).toBe(true)
+    expect(byTestId('bar-overflow-fold')).toBeNull()
+    expect(byTestId('bar-overflow-wrap2')).toBeNull()
+    expect(mustGet('bar-menu').textContent).not.toMatch(/one row|two rows/i)
     expect(isDisabled(byTestId('bar-show-hidden'))).toBe(true)
     expect(hintOf(byTestId('bar-show-hidden'))).toBe('none')
-    click(byTestId('bar-overflow-wrap2'))
-    expect(bar.setOverflow).toHaveBeenCalledWith('wrap2')
+    key(mustGet('bar-menu'), 'Escape')
     expect(menus()).toHaveLength(0)
 
     const settings = settingsOpens()

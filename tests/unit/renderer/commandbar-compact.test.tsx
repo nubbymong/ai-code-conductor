@@ -32,7 +32,7 @@ const LOCAL = { id: 's-1', label: 'Box', workingDirectory: '/', color: '#89b4fa'
 const OTHER = { ...LOCAL, id: 's-2', label: 'Other', configId: 'cfg-2' }
 const FAR = { ...LOCAL, sessionType: 'ssh', sshConfig: { host: 'build-box', port: 22, username: 'u', remotePath: '/' } }
 const ASK = { id: 's-1', label: 'Ask Conductor', kind: 'ask', workingDirectory: '/help', color: '#89b4fa', sessionType: 'local', provider: 'claude', model: 'sonnet' }
-const freshBarState = (over: Record<string, unknown> = {}) => ({ collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: { everywhere: [], bySession: {} }, ...over })
+const freshBarState = (over: Record<string, unknown> = {}) => ({ collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: { everywhere: [], bySession: {} }, ...over })
 
 vi.mock('../../../src/renderer/stores/sessionStore', () => {
   const state = () => ({ sessions: SESSIONS, activeSessionId: 's-1', updateSession: vi.fn() })
@@ -49,7 +49,7 @@ vi.mock('../../../src/renderer/stores/commandStore', () => {
   return { useCommandStore: Object.assign((sel?: any) => (sel ? sel(state()) : state()), { getState: state }) }
 })
 
-const barFns = { toggleSection: vi.fn(), setOverflow: vi.fn(), setCompact: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn() }
+const barFns = { toggleSection: vi.fn(), setCompact: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn() }
 vi.mock('../../../src/renderer/stores/commandBarStore', () => ({
   useCommandBarStore: (sel: any) => sel({ state: BAR_STATE, ...barFns, announceDraft: '', setAnnounceDraft: vi.fn() }),
 }))
@@ -168,7 +168,7 @@ afterEach(() => {
 })
 
 describe('the switch: Compact, in the bar\'s own menu', () => {
-  it('sits with the bar\'s view options, after the two overflow modes; unticked while off; a press turns it on and closes the menu', () => {
+  it('sits after Add section and before Show hidden tools (the row choice that came before it is gone); unticked while off; a press turns it on and closes the menu', () => {
     COMMANDS = globals(2)
     render()
     rightClick(byTestId('command-bar'))
@@ -179,7 +179,9 @@ describe('the switch: Compact, in the bar\'s own menu', () => {
     expect(item!.getAttribute('aria-checked')).toBe('false')
     expect(byTestId('menu-tick', item!)!.style.opacity, 'its tick is drawn and unseen').toBe('0')
     const order = Array.from(menu.querySelectorAll<HTMLElement>('[data-testid]')).map((e) => e.dataset.testid)
-    expect(order.indexOf('bar-overflow-wrap2')).toBeLessThan(order.indexOf('bar-compact'))
+    expect(order).not.toContain('bar-overflow-fold')
+    expect(order).not.toContain('bar-overflow-wrap2')
+    expect(order.indexOf('bar-add-section')).toBeLessThan(order.indexOf('bar-compact'))
     expect(order.indexOf('bar-compact')).toBeLessThan(order.indexOf('bar-show-hidden'))
     click(item)
     expect(barFns.setCompact).toHaveBeenCalledWith(true)

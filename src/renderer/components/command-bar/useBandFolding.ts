@@ -5,8 +5,7 @@ import React from 'react'
  *
  * How: the bar renders every chip once with nothing folded; this hook measures
  * the row (in a layout effect, before paint) and folds chips until the row
- * fits. With `wrap2` the row may take a second line first, and folding starts
- * only when a third line appears. Re-measure only on container resize, when
+ * fits on its one line. Re-measure only on container resize, when
  * the chip set changes, and when the chips' look does (Compact, 2.1.3-beta.37:
  * a square is narrower than a chip with its name, so the folds a wider look
  * needed must go) -- never on hover/focus/drag-over -- because every
@@ -39,7 +38,6 @@ export interface FoldResult {
 
 const PILL_WIDTH = 72       // "N more" pill incl. gap, reserved the first time a band folds
 const CHIP_GAP = 4          // the row's gap-1
-const LINE_TOLERANCE = 3    // px: chip tops closer than this are the same line
 const MAX_PASSES = 8        // layout passes per chip set before we accept the result
 
 /**
@@ -71,29 +69,14 @@ export function foldForWidth(
   return next
 }
 
-/**
- * The distinct line tops the chips sit on, in order (tops within LINE_TOLERANCE
- * px count as one line). Pure: wrap2's "is there a third line?" is a question
- * about measured positions, not about an assumed line pitch.
- */
-export function lineTops(tops: readonly number[]): number[] {
-  const sorted = [...tops].sort((a, b) => a - b)
-  const lines: number[] = []
-  for (const t of sorted) {
-    if (lines.length === 0 || t - lines[lines.length - 1] > LINE_TOLERANCE) lines.push(t)
-  }
-  return lines
-}
-
 export function useBandFolding(
   rowRef: React.RefObject<HTMLDivElement | null>,
   bands: FoldBand[],
-  mode: 'fold' | 'wrap2',
   frozen: boolean,
   /** The bar's Compact view: every chip a square. */
   compact = false,
 ): FoldResult {
-  const signature = bands.map((b) => `${b.key}:${b.ids.join(',')}|${[...b.pinned].join(',')}|${b.hasPill ? 1 : 0}`).join(';') + `#${mode}${compact ? '#compact' : ''}`
+  const signature = bands.map((b) => `${b.key}:${b.ids.join(',')}|${[...b.pinned].join(',')}|${b.hasPill ? 1 : 0}`).join(';') + (compact ? '#compact' : '')
   const [folded, setFolded] = React.useState<Record<string, Set<string>>>({})
   const [settled, setSettled] = React.useState(false)
   const lastSig = React.useRef('')
@@ -102,7 +85,7 @@ export function useBandFolding(
   // A width change that arrived while frozen; applied on the first unfrozen render.
   const pendingReset = React.useRef(false)
 
-  // A new chip set, mode or look: unfold everything and measure again -- but not
+  // A new chip set or look: unfold everything and measure again -- but not
   // while a chip is in the air (D7: the bar keeps its shape during a drag).
   if (!frozen && (lastSig.current !== signature || pendingReset.current)) {
     lastSig.current = signature
@@ -128,23 +111,11 @@ export function useBandFolding(
     const widths = (id: string) => rectOf.get(id)?.width ?? 0
     const alreadyFolded = (key: string) => !!bands.find((b) => b.key === key)?.hasPill || (folded[key]?.size ?? 0) > 0
 
-    let needed = 0
-    if (mode === 'fold') {
-      // Single line: everything must end before the row's right edge.
-      const limit = rowRect.right - row.clientLeft - 6
-      let lastRight = 0
-      for (const r of rectOf.values()) lastRight = Math.max(lastRight, r.right)
-      needed = lastRight - limit
-    } else {
-      // wrap2: two lines allowed. Anything on the third line or later must go,
-      // and the room it takes is the width of those chips. Lines are read off
-      // the measured chip tops, not an assumed pitch.
-      const lines = lineTops(Array.from(rectOf.values()).map((r) => r.top))
-      if (lines.length > 2) {
-        const thirdTop = lines[2] - LINE_TOLERANCE
-        for (const r of rectOf.values()) if (r.top >= thirdTop) needed += r.width + CHIP_GAP
-      }
-    }
+    // One line: everything must end before the row's right edge.
+    const limit = rowRect.right - row.clientLeft - 6
+    let lastRight = 0
+    for (const r of rectOf.values()) lastRight = Math.max(lastRight, r.right)
+    const needed = lastRight - limit
     if (needed <= 0) { if (!settled) setSettled(true); return }
 
     const next = foldForWidth(onRow, needed, widths, alreadyFolded)
@@ -164,7 +135,7 @@ export function useBandFolding(
         return merged
       })
     } else if (!settled) setSettled(true)
-  }, [bands, folded, mode, rowRef, settled])
+  }, [bands, folded, rowRef, settled])
 
   React.useLayoutEffect(() => {
     if (frozen) return
