@@ -10,7 +10,8 @@ import {
   canonicaliseEmail,
 } from '../../shared/account-chip-color'
 import { resolveIdentityColor, type IdentityColorKey } from '../../shared/identity-colors'
-import { RateLimitBar, RateLimitBarPending, RateLimitBarNoReading } from './terminal/RateLimitBar'
+import { RateLimitBar, RateLimitBarPending, RateLimitBarNoReading, RateLimitNotReported } from './terminal/RateLimitBar'
+import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import type { AccountProfile } from '../../shared/account-types'
 import type { UsageBucket } from '../../shared/usage-types'
 import type { AccountsSnapshot, AccountView, IdentityView, ProviderId } from '../../shared/providers'
@@ -78,12 +79,17 @@ const MIDDOT = String.fromCharCode(0xb7)
  *     email (aliases and colour overrides), and no provider mark.
  *   - `words`: when nothing will ever report, its group says so in one word
  *     (D3) instead of a placeholder.
+ *   - `accountReport`: its sessions carry the account's own report
+ *     (`allowanceReported`, `allowanceCredits`; CXF38 part 2, 2.1.3-beta.38):
+ *     once it has come, a window it left out is not coming, and the
+ *     account's credits are shown, by the strip's rule. Another provider's
+ *     session never has them read.
  */
-interface FooterProviderRules { byEmail: boolean; plainAlone: boolean; words: boolean }
+interface FooterProviderRules { byEmail: boolean; plainAlone: boolean; words: boolean; accountReport: boolean }
 /** Claude Code: attributed by the email its status line reports. */
-const EMAIL_ATTRIBUTED: FooterProviderRules = { byEmail: true, plainAlone: true, words: false }
+const EMAIL_ATTRIBUTED: FooterProviderRules = { byEmail: true, plainAlone: true, words: false, accountReport: false }
 /** Codex: attributed by the registry account its session runs under. */
-const ACCOUNT_ATTRIBUTED: FooterProviderRules = { byEmail: false, plainAlone: false, words: true }
+const ACCOUNT_ATTRIBUTED: FooterProviderRules = { byEmail: false, plainAlone: false, words: true, accountReport: true }
 const FOOTER_PROVIDER: Readonly<Record<ProviderId, FooterProviderRules>> = { claude: EMAIL_ATTRIBUTED, codex: ACCOUNT_ATTRIBUTED }
 const PROVIDER_ORDER = Object.keys(FOOTER_PROVIDER) as ProviderId[]
 const DEFAULT_PROVIDER: ProviderId = PROVIDER_ORDER[0]
@@ -110,6 +116,15 @@ export interface LiveUsageGroup {
   buckets: UsageBucket[]
   /** D3: nothing will ever report for it. */
   word?: UsageGroupWord
+  /** With no bucket and no word: the account's report came with no window
+   *  and no other account of the group still owes one (FooterProviderRules
+   *  `accountReport`), so nothing is waited for: its credits, or "Limits:
+   *  not reported" once (ADR-042: never a zero bar or a waiting meter). */
+  reported?: true
+  /** The account's credits as the strip says them ("1,250", "Unlimited"):
+   *  the account behind the group's worst bucket, or with no bucket the
+   *  first by id that has a figure. Shown after the meters. */
+  credits?: string
   /** The account email its sessions report (the providers attributed by it). */
   email?: string
   /** How its account signs in ("ChatGPT sign-in", "API key"), for the
@@ -158,8 +173,20 @@ export function preferBucket(prev: UsageBucket, next: UsageBucket, now: number):
   return next.percent > prev.percent
 }
 
-/** One provider account's sessions in an identity's group. */
-interface GroupAccount { id: string; method?: string; perToken: boolean; sessions: number; unavailable: number }
+/** One provider account's sessions in an identity's group. `reported`: a
+ *  session of it carries the account's report; `credits`: its credits as the
+ *  strip says them (FooterProviderRules `accountReport`). */
+interface GroupAccount { id: string; method?: string; perToken: boolean; sessions: number; unavailable: number; reported: boolean; credits?: string }
+
+/** The account's credits as the strip says them (SessionStatusStrip's
+ *  creditsShown): the count from the Accounts page's own words, ADR-023 (a
+ *  count, never money). Null with none to show, or a value that is not the
+ *  three fields of the right types (checked again at the point of use). */
+function creditsShown(v: unknown): string | null {
+  const c = allowanceCreditsOf(v)
+  const text = c ? codexCreditsText(c) : null
+  return text === null ? null : creditsCount(text)
+}
 /** A group's bucket for one label, and the account whose session reported it. */
 interface Picked { bucket: UsageBucket; from: string }
 
@@ -310,11 +337,16 @@ export function liveIdentityUsage(
     if (!ga) {
       const provider = providerView(snapshot, providerId) ?? { providerId, displayName: PROVIDER_NAMES[providerId] }
       const method = !how.byEmail && account && !account.external ? signInMethodLabel(account, provider) : null
-      ga = { id: accountKey, ...(method ? { method } : {}), perToken: account?.authMethod === 'apiKey', sessions: 0, unavailable: 0 }
+      ga = { id: accountKey, ...(method ? { method } : {}), perToken: account?.authMethod === 'apiKey', sessions: 0, unavailable: 0, reported: false }
       g.accounts.set(accountKey, ga)
     }
     ga.sessions++
     if (s.usageUnavailable === 'no-reading') ga.unavailable++
+    if (how.accountReport) {
+      if (s.allowanceReported === true) ga.reported = true
+      const credits = creditsShown(s.allowanceCredits)
+      if (credits !== null && ga.credits === undefined) ga.credits = credits
+    }
     for (const b of sessionUsageBuckets(s)) {
       const prev = g.labels.get(b.label)
       // Order-free: of two equal readings, the lower account id's.
@@ -337,6 +369,14 @@ export function liveIdentityUsage(
       if (FOOTER_PROVIDER[providerId].words && group.buckets.length === 0) {
         const word = groupWord(accounts)
         if (word) group.word = word
+      }
+      if (FOOTER_PROVIDER[providerId].accountReport) {
+        const source = picked.length > 0 ? accounts.find((a) => a.id === groupSource(picked, accounts, now)) : accounts.find((a) => a.credits !== undefined)
+        if (source?.credits !== undefined) group.credits = source.credits
+        // A window left out is not coming once an account has reported and
+        // none still owes its first report (per token and given up owe none).
+        const owing = accounts.some((a) => !a.reported && !a.perToken && a.unavailable < a.sessions)
+        if (group.buckets.length === 0 && !group.word && !owing && accounts.some((a) => a.reported)) group.reported = true
       }
       groups.push(group)
     }
@@ -629,6 +669,12 @@ function tooltip(
       lines.push(`${providerNameOf(g.providerId, snapshot)}${sub ? ` ${MIDDOT} ${sub}` : ''}`)
       if (g.word) { lines.push(USAGE_WORD_TIP[g.word]); continue }
     }
+    // CXF38 part 2: the account's report came with no window: its credits,
+    // or that no window was reported; nothing is waited for.
+    if (g.buckets.length === 0 && g.reported) {
+      lines.push(g.credits !== undefined ? `credits: ${g.credits}` : notReportedTitle(providerNameOf(g.providerId, snapshot)))
+      continue
+    }
     // Usage track MP6 (as drawn): a pill still waiting for its first reading
     // says so, a plain one too. planning #533 (L5.5): in the meter's own words,
     // which claim no wait for the status line (usage-dots.tsx PendingDot).
@@ -644,8 +690,23 @@ function tooltip(
       if (b.resetsAt) parts.push(`resets ${a.plain ? b.resetsAt : formatResetTime(b.resetsAt)}`)
       if (parts.length > 1) lines.push(parts.join(` ${DASH} `))
     }
+    if (g.buckets.length > 0 && g.credits !== undefined) lines.push(`credits: ${g.credits}`)
   }
   return lines.join('\n')
+}
+
+/** What a group whose account's report came with no window says, in its
+ *  title and its tooltip (the strip's words). */
+function notReportedTitle(providerName: string): string {
+  return `${providerName} reported no 5-hour or weekly window for this account`
+}
+
+/** The account's credits after a group's meters, as the strip draws them:
+ *  muted and tabular, with no sentence. */
+function CreditsText({ credits }: { credits: string }) {
+  return (
+    <span className="tabular-nums whitespace-nowrap" style={{ color: 'var(--text-muted)' }} data-testid="multi-account-credits">credits: {credits}</span>
+  )
 }
 
 /** The labels hidden from a provider's group (the shared reader of the
@@ -718,6 +779,7 @@ function groupContent(
   const hidden = hiddenFor(g.providerId, opts.hidden)
   const compact = !opts.full
   const dots = opts.minimal && !opts.full
+  const credits = g.credits === undefined ? null : <CreditsText credits={g.credits} />
   if (g.buckets.length === 0) {
     if (g.word) {
       return (
@@ -725,6 +787,17 @@ function groupContent(
           {g.word}
         </span>
       )
+    }
+    // CXF38 part 2 (2.1.3-beta.38), the strip's rule: the account's report
+    // came with no window, so a window left out is not coming. Its credits,
+    // or "Limits: not reported" once; never a waiting meter or dot, never a
+    // zero bar (ADR-042). Hidden like the placeholder it stands for: when
+    // both windows are hidden, or the status line is off.
+    if (g.reported) {
+      if (credits) return credits
+      if (!opts.showPending || (hidden.includes('5h') && hidden.includes('Weekly'))) return null
+      const title = notReportedTitle(PROVIDER_NAMES[g.providerId])
+      return dots ? <NoReadingDot title={title} label="no 5-hour or weekly window reported" /> : <RateLimitNotReported label="Limits" title={title} />
     }
     // The account is live but its status line has not reported yet. An
     // account with no meters at all reads as an account with no usage, which
@@ -779,11 +852,14 @@ function groupContent(
       </>
     )
   }
-  return shown.map((b) =>
+  const meters = shown.map((b) =>
     past(b)
       ? <RateLimitBarNoReading key={b.key} label={b.label} resetsAt={b.resetsAt} compact={compact} />
       : <RateLimitBar key={b.key} label={b.label} pct={b.percent} resets={b.resetsAt || undefined} compact={compact} />,
   )
+  // The credits after the meters, where the strip has them (in dots mode
+  // they are in the pill's tooltip: the dots carry no text).
+  return credits ? <>{meters}{credits}</> : meters
 }
 
 /** Whether a group is led by its provider's mark: in a linked identity's pill
@@ -1110,7 +1186,9 @@ export default function MultiAccountStatusline() {
   // pending placeholder and a window past its reset all change it without
   // changing the set of identities. The hook re-measures when this changes.
   const pastSignature = identities.map((i) => i.groups.map((g) => g.buckets.filter((b) => bucketPastReset(b, now)).length).join('.')).join(',')
-  const contentSignature = `${hidden.join(',')}|${minimal ? 'dots' : 'meters'}|${statusLineEnabled ? 'p' : '-'}|${pastSignature}`
+  // The credits and a report with no window change it too (CXF38 part 2).
+  const reportSignature = identities.map((i) => i.groups.map((g) => `${g.reported ? 'r' : ''}${g.credits ?? ''}`).join('.')).join(',')
+  const contentSignature = `${hidden.join(',')}|${minimal ? 'dots' : 'meters'}|${statusLineEnabled ? 'p' : '-'}|${pastSignature}|${reportSignature}`
   const { layout, rootRef, pillRef } = useMeasuredFooterRows(identities, contentSignature)
   const { rows, overflow } = layout
 
