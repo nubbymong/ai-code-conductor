@@ -28,13 +28,18 @@ export function useRowColour(): (row: Pick<SwitchRow, 'colourKey'>) => string {
   return (row) => (row.colourKey ? resolveIdentityColor(row.colourKey, theme) : NO_COLOUR)
 }
 
+/** The colour of the tick on an account of colour `colour`: its own, mixed
+ *  toward white. RowTick draws it, and the Start session dialog's Account
+ *  menu gives it to the one menu part's tick. */
+export const rowTickColour = (colour: string): string => `color-mix(in srgb, ${colour} 78%, white)`
+
 /** The tick on the account the tab runs on (hidden on every other row, so
  *  the names line up). */
 export function RowTick({ on, colour }: { on: boolean; colour: string }) {
   return (
     <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden
       className="shrink-0 transition-opacity duration-150 motion-reduce:transition-none"
-      style={{ opacity: on ? 1 : 0, color: `color-mix(in srgb, ${colour} 78%, white)` }} data-tick={on ? 'on' : 'off'}>
+      style={{ opacity: on ? 1 : 0, color: rowTickColour(colour) }} data-tick={on ? 'on' : 'off'}>
       <path d="M2.5 6.2l2.3 2.3 4.7-5" />
     </svg>
   )

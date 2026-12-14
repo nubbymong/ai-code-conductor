@@ -18,7 +18,7 @@ import { SIGN_IN, SIGNING_IN } from '../accounts/words'
 import { PROFILES_PROVIDER } from '../accounts/ledger'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import { switchGroups, switchRows, type SwitchGroupId, type SwitchRow } from './model'
-import { GROUP_WORDS, ResetHours, RowDot, RowName, SharePill } from './SwitchRows'
+import { GROUP_WORDS, ResetHours, RowDot, RowName, rowTickColour, SharePill } from './SwitchRows'
 
 /** One account of the dialog: what its Switch account row draws. */
 export type StartRow = Pick<SwitchRow, 'key' | 'id' | 'name' | 'role' | 'colourKey' | 'used' | 'approx' | 'band' | 'usedTitle' | 'hours' | 'hoursTitle' | 'inUse'> & {
@@ -89,18 +89,23 @@ export function StartRowParts({ row, colour, mark, testId }: { row: StartRow; co
 }
 
 /** The Account menu (menu 41): each group's name, then its rows; the
- *  selection ticked. A press picks the account, and nothing else: it signs
+ *  selection ticked, its tick in the account's colour as Switch account v3
+ *  draws it (RowTick). A press picks the account, and nothing else: it signs
  *  nothing in, switches no tab and starts nothing. */
 export function startMenu(groups: readonly StartGroup[], selected: string, act: { pick: (id: string) => void; colourOf: (row: StartRow) => string }): MenuEntry[] {
   return groups.flatMap((g): MenuEntry[] => [
     menuLabel(`group-${g.id}`, GROUP_WORDS[g.id], undefined, `account-launch-group-${g.id}`),
-    ...g.rows.map((r): MenuEntry => ({
-      id: r.key,
-      label: r.name,
-      tick: r.id === selected,
-      run: () => act.pick(r.id),
-      testId: `account-launch-row-${r.id}`,
-      content: <StartRowParts row={r} colour={act.colourOf(r)} testId={`account-launch-row-${r.id}`} />,
-    })),
+    ...g.rows.map((r): MenuEntry => {
+      const colour = act.colourOf(r)
+      return {
+        id: r.key,
+        label: r.name,
+        tick: r.id === selected,
+        tickColour: rowTickColour(colour),
+        run: () => act.pick(r.id),
+        testId: `account-launch-row-${r.id}`,
+        content: <StartRowParts row={r} colour={colour} testId={`account-launch-row-${r.id}`} />,
+      }
+    }),
   ])
 }

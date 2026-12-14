@@ -66,6 +66,9 @@ export interface MenuItem {
    *  while an item of it can be ticked. Set (true or false) on each item of
    *  the set. */
   tick?: boolean
+  /** Its tick's own colour (an account's, in the Start session dialog's
+   *  Account menu); the accent when absent. */
+  tickColour?: string
   /** Its hover. */
   hover?: string
   testId?: string
@@ -355,7 +358,7 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
                 {...attrs}
                 onClick={() => press(e)}
               >
-                {ticks && <MenuTick on={!!e.tick} className="svc-mi-tick" />}
+                {ticks && <MenuTick on={!!e.tick} colour={e.tickColour} className="svc-mi-tick" />}
                 {e.content ?? <span className="svc-mi-l">{e.label}</span>}
                 {e.end != null && <span className="svc-mi-end">{e.end}</span>}
               </button>

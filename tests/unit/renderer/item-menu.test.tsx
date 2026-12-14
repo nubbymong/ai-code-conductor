@@ -159,6 +159,12 @@ describe('what it draws', () => {
     expect(document.activeElement).toBe(item('Show more'))
   })
 
+  it('an item of the set may give its tick a colour of its own (an account\'s); an item that gives none keeps the accent', async () => {
+    await show([{ id: 'a', label: 'Alpha', tick: true, tickColour: 'rgb(1, 2, 3)', run: run('a') }, { id: 'b', label: 'Bravo', tick: false, run: run('b') }])
+    await openByTrigger()
+    expect(Array.from(document.querySelectorAll<SVGElement>('[data-testid="menu-tick"]')).map((t) => t.style.color)).toEqual(['rgb(1, 2, 3)', 'var(--accent)'])
+  })
+
   it('a menu with nothing to tick has no gutter', async () => {
     await show(three())
     await openByTrigger()

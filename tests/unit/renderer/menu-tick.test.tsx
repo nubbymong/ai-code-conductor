@@ -51,6 +51,22 @@ describe('MenuTick', () => {
     const tick = draw(React.createElement(MenuTick, { on: true, className: 'ml-3 shrink-0' }))
     expect(tick.getAttribute('class')).toBe('ml-3 shrink-0')
   })
+
+  // 2.1.3-beta.38 (lane PICKA38): the Start session dialog's Account menu
+  // ticks its selection in the account's own colour, as Switch account v3's
+  // RowTick does; every other menu leaves the colour out and keeps the accent.
+  it('takes a colour of its own, the mixed colour v3 gives an account; with none it is the accent', () => {
+    // As the page reads a colour back (jsdom writes the hex as rgb, and the mix's other share).
+    const asRead = (c: string) => { const el = document.createElement('span'); el.style.color = c; return el.style.color }
+    const mixed = 'color-mix(in srgb, #cba6f7 78%, white)'
+    expect(asRead(mixed)).toContain('color-mix(')
+    const own = draw(React.createElement(MenuTick, { on: true, colour: mixed } as never))
+    expect(own.style.color).toBe(asRead(mixed))
+    act(() => { root!.render(React.createElement(MenuTick, { on: true, colour: 'rgb(1, 2, 3)' } as never)) })
+    expect((container!.querySelector('svg') as unknown as SVGElement).style.color).toBe('rgb(1, 2, 3)')
+    act(() => { root!.render(React.createElement(MenuTick, { on: true })) })
+    expect((container!.querySelector('svg') as unknown as SVGElement).style.color).toBe('var(--accent)')
+  })
 })
 
 describe('one drawing of the tick', () => {

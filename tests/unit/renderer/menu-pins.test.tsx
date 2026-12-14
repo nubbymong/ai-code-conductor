@@ -50,6 +50,8 @@ const { useTipsStore } = await import('../../../src/renderer/stores/tipsStore')
 const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
 const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { forgetSwitchListReads } = await import('../../../src/renderer/components/switch-account/useSwitchList')
+const { RowTick } = await import('../../../src/renderer/components/switch-account/SwitchRows')
+const { resolveIdentityColor } = await import('../../../src/shared/identity-colors')
 const { createInitialHealth } = await import('../../../src/shared/service-health')
 import type { AccountsPageActions, AccountsPageData } from '../../../src/renderer/components/accounts/model'
 import type { AccountMachines } from '../../../src/renderer/components/accounts/machineRows'
@@ -612,17 +614,19 @@ const PINS: Pin[] = [
   },
   {
     // An account's row: its name (and role), its weekly share and band (or
-    // its state word where the share is), its hours to reset.
+    // its state word where the share is), its hours to reset; the ticked row
+    // then names the account whose colour its tick is in, as Switch account
+    // v3's own tick (RowTick) draws it (accent: the part's default).
     n: 41, menu: 'Start session account', setup: () => () => Start.unseed(),
     states: ([
-      ['three accounts, none in use', { accounts: [Start.MAIN, Start.WORK, Start.HOME], others: [] }, ['[Not in use]', 'Work | 10% green | 100h', 'Main (Primary) | 40% green | 50h · on', 'Home | 70% amber | 20h']],
-      ['one in use', { accounts: [Start.MAIN, Start.WORK, Start.HOME] }, ['[Not in use]', 'Work | 10% green | 100h', 'Main (Primary) | 40% green | 50h · on', '[In use]', 'Home | 70% amber | 20h']],
-      ['the selection in the second group', { accounts: [Start.MAIN, Start.WORK, Start.HOME], pin: Start.HOME.id }, ['[Not in use]', 'Work | 10% green | 100h', 'Main (Primary) | 40% green | 50h', '[In use]', 'Home | 70% amber | 20h · on']],
-      ['one with no reading', { accounts: [Start.MAIN, { ...Start.WORK, week: undefined }] }, ['[Not in use]', 'Main (Primary) | 40% green | 50h · on', 'Work | - none | -']],
+      ['three accounts, none in use', { accounts: [Start.MAIN, Start.WORK, Start.HOME], others: [] }, ['[Not in use]', 'Work | 10% green | 100h', 'Main (Primary) | 40% green | 50h · on · mauve', 'Home | 70% amber | 20h']],
+      ['one in use', { accounts: [Start.MAIN, Start.WORK, Start.HOME] }, ['[Not in use]', 'Work | 10% green | 100h', 'Main (Primary) | 40% green | 50h · on · mauve', '[In use]', 'Home | 70% amber | 20h']],
+      ['the selection in the second group', { accounts: [Start.MAIN, Start.WORK, Start.HOME], pin: Start.HOME.id }, ['[Not in use]', 'Work | 10% green | 100h', 'Main (Primary) | 40% green | 50h', '[In use]', 'Home | 70% amber | 20h · on · rose']],
+      ['one with no reading', { accounts: [Start.MAIN, { ...Start.WORK, week: undefined }] }, ['[Not in use]', 'Main (Primary) | 40% green | 50h · on · mauve', 'Work | - none | -']],
       // Not signed in here, its last known week still orders it and gives its hours.
-      ['one not signed in', { accounts: [Start.MAIN, { ...Start.WORK, signedIn: false }] }, ['[Not in use]', 'Work | Sign in | 100h', 'Main (Primary) | 40% green | 50h · on']],
-      ['one with its setup not done', { accounts: [Start.MAIN, Start.FRESH] }, ['[Not in use]', 'Main (Primary) | 40% green | 50h · on', 'Fresh | Sign in | -']],
-      ['every account inactive', { accounts: [{ ...Start.WORK, active: false }, Start.PARKED] }, ['[Not in use]', 'Work | - none | - · on', 'Parked | - none | -']],
+      ['one not signed in', { accounts: [Start.MAIN, { ...Start.WORK, signedIn: false }] }, ['[Not in use]', 'Work | Sign in | 100h', 'Main (Primary) | 40% green | 50h · on · mauve']],
+      ['one with its setup not done', { accounts: [Start.MAIN, Start.FRESH] }, ['[Not in use]', 'Main (Primary) | 40% green | 50h · on · mauve', 'Fresh | Sign in | -']],
+      ['every account inactive', { accounts: [{ ...Start.WORK, active: false }, Start.PARKED] }, ['[Not in use]', 'Work | - none | - · on · lavender', 'Parked | - none | -']],
     ] as Array<[string, import('./start-session-harness').State, string[]]>).map(([state, seat, lines]) => ({
       state,
       open: async () => {
@@ -639,16 +643,36 @@ const PINS: Pin[] = [
         if (el.classList.contains('svc-ml')) return `[${squash(el.firstElementChild?.textContent)}]`
         const role = el.querySelector('[data-testid="switch-row-role"]')
         const pill = el.querySelector('[data-band]')
-        return itemLine(el, [
+        const line = itemLine(el, [
           squash(el.querySelector('[data-testid="switch-row-name"]')?.textContent) + (role ? ` (${squash(role.textContent)})` : ''),
           pill ? `${squash(pill.textContent)} ${pill.getAttribute('data-band')}` : squash(el.querySelector('[data-testid$="-state"]')?.textContent),
           squash(el.querySelector('[data-testid$="-reset"]')?.textContent),
         ].join(' | '))
+        return el.getAttribute('aria-checked') === 'true' ? `${line} · ${startTickColour(el)}` : line
       }),
       lines,
     })),
   },
 ]
+
+// 41's tick: the colour key of the test account whose Switch account v3 tick
+// (RowTick, drawn here on its own) is the colour of this row's tick; accent
+// for the part's default; else the colour as it reads.
+const START_KEYS = [Start.MAIN, Start.WORK, Start.HOME, Start.FRESH, Start.PARKED].map((s) => s.colourKey)
+function v3TickColour(key: (typeof START_KEYS)[number]): string {
+  const at = document.createElement('div')
+  const r = createRoot(at)
+  act(() => { r.render(<RowTick on colour={resolveIdentityColor(key, 'dark')} />) })
+  const colour = (at.querySelector('svg') as unknown as SVGElement).style.color
+  act(() => { r.unmount() })
+  if (!colour) throw new Error(`RowTick drew no colour for ${key}`)
+  return colour
+}
+function startTickColour(row: Element): string {
+  const colour = row.querySelector<SVGElement>('[data-testid="menu-tick"]')?.style.color ?? ''
+  if (colour === 'var(--accent)') return 'accent'
+  return START_KEYS.find((k) => v3TickColour(k) === colour) ?? (colour || 'no colour')
+}
 
 describe('the menu pins', () => {
   it('PR 1 pins its 20 menus and 41 joins them, each once', () => {
