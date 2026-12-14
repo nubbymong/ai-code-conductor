@@ -823,16 +823,11 @@ export async function codexRunEnded(sessionId: string, timeoutMs: number): Promi
 // spawn. Fail-open: a null/missing entry => unchanged existing resume behaviour.
 // S2.7, second part: the target is the Claude Code tab slot's (providers/claude/session-part.ts), through the launch
 // bindings' doors, at the same three moments: kept after the spawn's own kill, read and let go of by the launch that
-// follows (takeLastResumeTarget: one lookup that returns the target and lets go of it; the spawn under way still holds
+// follows (resumeTargetTaken: one lookup that returns the target and lets go of it; the spawn under way still holds
 // the tab's record, so the record is not settled), let go of at every later kill (the cleanup's resumeTarget row) and
-// by a start that asks for a new conversation (dropLastResumeTarget: lets go of it and settles the record).
-function getLastResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined {
-  return resumeTargetOf(sessionId)
-}
-
-function takeLastResumeTarget(sessionId: string): { uuid: string; cwd: string } | undefined { return resumeTargetTaken(sessionId) }
-function dropLastResumeTarget(sessionId: string): void { resumeTargetDropped(sessionId) }
-onFreshStart(dropLastResumeTarget) // a new conversation lets go of the captured target, even when its start is refused
+// by a start that asks for a new conversation (resumeTargetDropped: lets go of it and settles the record). Read with
+// resumeTargetOf. S2.10: the doors are called by their own names (the three pass-throughs here went).
+onFreshStart(resumeTargetDropped) // a new conversation lets go of the captured target, even when its start is refused
 
 // SSH tmux enhancement (item 4): the connection target for each live SSH
 // session, captured at spawn so endSshRemote can open a SEPARATE ssh exec to
@@ -1709,7 +1704,7 @@ const describePathForLog = (p: string): string => stripSpoofableText(p, 300)
 function managedLaunchGateDirs(sessionId: string, resolvedCwd: string, options: SpawnPtyOptions | undefined): string[] {
   const dirs = [resolvedCwd]
   if (options?.shellOnly || options?.ssh || (options?.provider ?? 'claude') !== 'claude') return dirs
-  const target = resumeUnlessFresh(options, options?.resume ?? getLastResumeTarget(sessionId)) // planning #533: a new conversation gates no target folder
+  const target = resumeUnlessFresh(options, options?.resume ?? resumeTargetOf(sessionId)) // planning #533: a new conversation gates no target folder
   if (!target?.cwd) return dirs
   if (!options?.resume && !getTranscriptBinder()) return dirs
   const resumeCwd = expandResumeTargetCwd(target.cwd, os.homedir())
@@ -2002,7 +1997,7 @@ function deferSpawnUntil<T>(
   // on every Restart and every account switch (adversarial re-attack, MAJOR).
   // The target the first pass captured -- and gated -- is carried here and
   // re-entered as the persisted target, which wins by the branch's own rule.
-  const carriedResume = getLastResumeTarget(sessionId)
+  const carriedResume = resumeTargetOf(sessionId)
   setPendingStart(sessionId, {
     cancel: () => { cancelled = true; clearPendingStart(sessionId); release() },
     // Carried over from the wait this spawn superseded (see spawnPty).
@@ -5956,7 +5951,7 @@ function spawnPtyResolved(
       // Precedence: the app-relaunch persisted target, else the self-captured one (consumed
       // unconditionally, never for a later spawn of this id); a new conversation (#533) resumes neither.
       const persistedTarget = options?.resume
-      const selfCapturedTarget = takeLastResumeTarget(sessionId)
+      const selfCapturedTarget = resumeTargetTaken(sessionId)
       const effectiveTarget = resumableTarget(sessionId, resumeUnlessFresh(options, persistedTarget ?? selfCapturedTarget)) // aicc_planning#235: never a conversation another live tab is on
       // FIX 3: `discoveryOn` (binder present == logging on) gates ONLY the
       // self-captured path — that path's target ORIGINATES from the binder, so
@@ -6624,7 +6619,7 @@ const CLEANUP_ROWS: CleanupCalls = {
   nonce: (id) => { sshNonceBySession.delete(id) },
   entryNonce: (id) => { sshEntryNonceBySession.delete(id) },
   statusFile: (id) => cleanupStatusFile(id),
-  resumeTarget: (id) => dropLastResumeTarget(id),
+  resumeTarget: (id) => resumeTargetDropped(id),
   telemetry: (id) => unbindLaunchTelemetry(id),
   sshFlow: (id) => { const flow = sshFlows.get(id); if (!flow) return; try { flow.destroy() } catch { /* noop */ } sshFlows.delete(id) },
   registrations: (id) => unbindLaunchRegistrations(id),
