@@ -66,6 +66,9 @@ export interface MenuItem {
    *  while an item of it can be ticked. Set (true or false) on each item of
    *  the set. */
   tick?: boolean
+  /** A switch, on or off now (Compact view): ticked as `tick` is, and a
+   *  press flips it. */
+  check?: boolean
   /** Its hover. */
   hover?: string
   testId?: string
@@ -303,7 +306,7 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
   }
   const whyId = (i: number) => `${uid}-why-${i}`
   // The tick's gutter: only while an item of the menu can be ticked.
-  const ticks = items.some((e) => isMenuItem(e) && e.tick !== undefined)
+  const ticks = items.some((e) => isMenuItem(e) && (e.tick !== undefined || e.check !== undefined))
 
   const stopHere = (e: React.SyntheticEvent) => e.stopPropagation()
   return (
@@ -338,12 +341,13 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
           const off = !!e.why
           const last = off ? runEnd(i) : i
           const attrs = Object.fromEntries(Object.entries(e.attrs ?? {}).map(([k, v]) => [`data-${k}`, v]))
+          const ticked = e.check ?? e.tick
           return (
             <React.Fragment key={e.id}>
               <button
                 type="button"
-                role={e.tick !== undefined ? 'menuitemradio' : 'menuitem'}
-                aria-checked={e.tick !== undefined ? e.tick : undefined}
+                role={e.check !== undefined ? 'menuitemcheckbox' : e.tick !== undefined ? 'menuitemradio' : 'menuitem'}
+                aria-checked={ticked}
                 tabIndex={-1}
                 className="svc-mi"
                 aria-disabled={off ? 'true' : undefined}
@@ -355,7 +359,7 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
                 {...attrs}
                 onClick={() => press(e)}
               >
-                {ticks && <MenuTick on={!!e.tick} className="svc-mi-tick" />}
+                {ticks && <MenuTick on={!!ticked} className="svc-mi-tick" />}
                 {e.content ?? <span className="svc-mi-l">{e.label}</span>}
                 {e.end != null && <span className="svc-mi-end">{e.end}</span>}
               </button>

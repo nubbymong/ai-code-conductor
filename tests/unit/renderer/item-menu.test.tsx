@@ -159,6 +159,20 @@ describe('what it draws', () => {
     expect(document.activeElement).toBe(item('Show more'))
   })
 
+  it('a switch is a checkbox item, checked while on, ticked in the same gutter; a press flips it and closes the menu', async () => {
+    const flip = run('compact')
+    await show([{ id: 'compact', label: 'Compact view', check: true, run: flip }, { id: 'other', label: 'Other', run: run('other') }])
+    await openByTrigger()
+    const box = document.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!
+    expect(box.getAttribute('aria-checked')).toBe('true')
+    expect(document.querySelectorAll('[role="menuitemradio"]')).toHaveLength(0)
+    expect(menu()!.hasAttribute('data-ticks')).toBe(true)
+    expect(Array.from(document.querySelectorAll<SVGElement>('[data-testid="menu-tick"]')).map((t) => t.style.opacity)).toEqual(['1', '0'])
+    await act(async () => { box.click() })
+    expect(flip).toHaveBeenCalledTimes(1)
+    expect(menu()).toBeNull()
+  })
+
   it('a menu with nothing to tick has no gutter', async () => {
     await show(three())
     await openByTrigger()

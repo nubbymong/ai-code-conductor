@@ -889,7 +889,7 @@ const PINS: Pin[] = [
     }],
   },
   {
-    n: 6, menu: "The sidebar's own", hand: true,
+    n: 6, menu: "The sidebar's own",
     states: (['off', 'on'] as const).map((state) => ({
       state: `Compact view ${state}`,
       open: async () => {

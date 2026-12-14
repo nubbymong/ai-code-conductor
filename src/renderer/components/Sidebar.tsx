@@ -71,7 +71,9 @@ import { saveConfigPassword } from '../utils/passwordSaved'
 import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
 import HeadMenu from './sidebar/HeadMenu'
-import { DENSITY_SWAP_MS, SidebarCompactMenu, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
+import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
+import { ItemMenu, type MenuAt } from './ui/ItemMenu'
+import { sidebarMenu } from './sidebar/sidebarMenus'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -385,21 +387,20 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const savedListRef = useRef<HTMLDivElement | null>(null)
   // 2.1.3-beta.33 lane SB (mockup v8): the compact view, one persisted
   // setting; the panel fades, changes scale, fades back.
-  const [sidebarCompact] = useSidebarCompact()
+  const [sidebarCompact, flipCompact] = useSidebarCompact()
   const { density, swapping } = useDensitySwap(sidebarCompact)
-  // The right-click menu of the sidebar's empty space and its icon rail:
-  // Compact view alone (a row, a card and a group keep their own menu, and
-  // Compact view is its last item).
-  const [sideMenu, setSideMenu] = useState<{ x: number; y: number } | null>(null)
+  // The right-click menu of the sidebar's empty space and its icon rail
+  // (6): Compact view alone (a row, a card and a group keep their own menu).
+  const [sideMenu, setSideMenu] = useState<MenuAt | null>(null)
   const onSideContextMenu = (e: React.MouseEvent) => {
     if (e.defaultPrevented) return
     const t = e.target as HTMLElement
     if (t.closest?.('input, textarea, [contenteditable="true"]')) return
     e.preventDefault()
-    setSideMenu({ x: e.clientX, y: e.clientY })
+    setSideMenu({ x: e.clientX, y: e.clientY, from: e.currentTarget })
   }
   const sideMenuEl = sideMenu
-    ? <SidebarCompactMenu x={sideMenu.x} y={sideMenu.y} onClose={() => setSideMenu(null)} />
+    ? <ItemMenu label="Sidebar" items={sidebarMenu(sidebarCompact, flipCompact)} at={sideMenu} onClose={() => setSideMenu(null)} testId="sidebar-menu" />
     : null
   // A Running group's header menu (mockup v8, headMenu): Rename, Close, and
   // Compact view. "Ungrouped" has none, and the sidebar's own menu answers.

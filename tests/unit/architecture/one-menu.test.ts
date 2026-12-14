@@ -79,11 +79,12 @@ export const Row = () => <button type="button">Dismiss</button>
 
 // --- the pins -------------------------------------------------------------------
 
-/** The menus moved onto the part so far (PR 1), by their number in the lane's inventory. */
-const MOVED = [11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+/** The menus moved onto the part so far (PR 1, then PR 2), by their number in the lane's inventory. */
+const MOVED = [6, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
 const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> = {
+  'src/renderer/components/Sidebar.tsx': { mounts: 1, menus: [6], what: "the sidebar's own (its empty space, icon rail and top strip)" },
   'src/renderer/components/TabBar.tsx': { mounts: 1, menus: [11], what: 'More tabs' },
   'src/renderer/components/TabToast.tsx': { mounts: 1, menus: [12], what: "a tab notice's More menu" },
   'src/renderer/components/SessionHeader.tsx': { mounts: 1, menus: [14], what: "the tab header's conversation caret" },
@@ -150,7 +151,7 @@ const OWED: Record<string, { roles: number; popups: number; what: string }> = {
   'src/renderer/components/TabBar.tsx': { roles: 3, popups: 0, what: "a tab's right-click menu" },
   'src/renderer/components/CommandBar.tsx': { roles: 0, popups: 2, what: "the command bar's menu triggers" },
   'src/renderer/components/command-bar/menus.tsx': { roles: 3, popups: 1, what: "the command bar's menu and its submenus" },
-  'src/renderer/components/sidebar/CompactView.tsx': { roles: 2, popups: 0, what: "the sidebar's Compact view" },
+  'src/renderer/components/sidebar/CompactView.tsx': { roles: 1, popups: 0, what: "Compact view as the last item of a sidebar row's menu" },
   'src/renderer/components/sidebar/DockRowMenu.tsx': { roles: 2, popups: 0, what: "the sidebar dock's row menu" },
   'src/renderer/components/sidebar/HeadMenu.tsx': { roles: 2, popups: 0, what: "the sidebar head's menu" },
   'src/renderer/components/sidebar/SessionContextMenu.tsx': { roles: 13, popups: 0, what: "a sidebar session's right-click menu" },

@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useSettingsStore } from '../../stores/settingsStore'
-import { useClickOutside } from '../../hooks/useClickOutside'
-import { useMenuOccludesNativePanes } from '../../stores/paneOcclusionStore'
 import { MenuTick } from '../ui/MenuTick'
 
 /**
@@ -81,32 +79,5 @@ export function CompactViewItem({ onDone, separated }: { onDone: () => void; sep
         <MenuTick on={compact} />
       </button>
     </>
-  )
-}
-
-const MENU_W = 160
-const MENU_H = 40
-
-/** The right-click menu of the sidebar's empty space, its icon rail and its
- *  foot cards: Compact view alone (v8 .menu[data-menu-side]). */
-export function SidebarCompactMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  // A click outside or Escape closes it (the hook asks whether its surface is on screen).
-  useClickOutside(ref, onClose, onClose)
-  // Native panes (browser, artifacts) paint above HTML: step them aside while this menu is open.
-  useMenuOccludesNativePanes()
-  const left = Math.max(4, Math.min(x, window.innerWidth - MENU_W - 4))
-  const top = Math.max(4, Math.min(y, window.innerHeight - MENU_H - 4))
-  return (
-    <div
-      ref={ref}
-      role="menu"
-      aria-label="Sidebar"
-      data-testid="sidebar-menu"
-      className="fixed z-50 rounded-lg shadow-xl py-1"
-      style={{ left, top, minWidth: MENU_W, background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
-    >
-      <CompactViewItem onDone={onClose} />
-    </div>
   )
 }
