@@ -609,17 +609,17 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     <span className="block text-[10px] text-[var(--text-muted)]">Preview, off by default. A Terminal only tab and the partner terminal of a session on this computer start inside the session helper. On Windows they keep running if the app crashes, and come back with their tabs if you open it again within two minutes and resume your sessions. On Windows they also keep running through an app update when you choose Save sessions, if the new version opens within two minutes. Claude Code and Codex sessions have their own switch below, and SSH sessions are not affected. Quitting normally ends them. Applies to terminals opened after the change. The Machines page shows the helper and what it holds.</span>
                   </span>
                 </label>
-                {/* 2.1.3-beta.7 (plan section A3): agent sessions through the session helper, a preview. */}
+                {/* 2.1.3-beta.7 (plan section A3): agent sessions through the session helper; on by default from 2.1.3-beta.38 (absent reads on, as main reads it). */}
                 <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2" data-testid="setting-agent-sessions-helper">
                   <input
                     type="checkbox"
-                    checked={settings.agentSessionsThroughHelper === true}
+                    checked={settings.agentSessionsThroughHelper !== false}
                     onChange={(e) => save({ agentSessionsThroughHelper: e.target.checked })}
                     className="mt-0.5 rounded border-surface1"
                   />
                   <span>
                     Claude Code and Codex sessions through the session helper
-                    <span className="block text-[10px] text-[var(--text-muted)]">Preview, off by default. A Claude Code or Codex session on this computer starts inside the session helper, launched exactly as before. It does not survive a crash yet: when you open the app again, the session is ended and its tab resumes the conversation as before. Quitting normally ends it. On Windows it keeps running through an app update when you choose Save sessions, if the new version opens within two minutes. The new version reopens your tabs by itself once you close the pages it opens with (such as the release notes), and each tab shows the same session again, however long those pages stay open. On Windows, ending a session also ends every program it started, even one it opened in a window of its own. SSH sessions are not affected. Applies to sessions started after the change. The Machines page lists them. Insights' Claude Code report runs this way too.</span>
+                    <span className="block text-[10px] text-[var(--text-muted)]">On by default. On Windows: kept 30 minutes after a crash or an update. Quitting ends them.</span>
                   </span>
                 </label>
                 {/* 2.1.3-beta.38 (the remote cutover, ADR-046): the remote sessions switch that stood here is gone; every remote tab runs through the session helper. */}

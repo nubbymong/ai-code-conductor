@@ -69,10 +69,12 @@ function routing(): HelperRouting {
 }
 
 /**
- * True only when the settings file reads, or is not there, with both settings
- * off: the start-up clean-up of old copies asks this, not routing(), which
- * reads a file that is there and cannot be read (or does not parse) as both
- * off. Such a file removes nothing. The file is never moved aside here.
+ * True only when the settings file reads with both settings off: the
+ * start-up clean-up of old copies asks this, not routing(). A file that is
+ * there and cannot be read (or does not parse) removes nothing. From
+ * 2.1.3-beta.38 a file that is not there reads the agent sessions' default
+ * (on), so a new install starts the helper and no clean-up begins. The file
+ * is never moved aside here.
  */
 function settingsReadAsBothOff(): boolean {
   try {
