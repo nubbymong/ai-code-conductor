@@ -544,7 +544,7 @@ const EXPLAIN_LINES = ['[Explain · Prompt · Agent · All configs · Tools · -
 /** 17's end, after a tool's own items. */
 const TOOL_TAIL = ['---', 'Hide this tool']
 /** 19 for Tools, a Global section of one button. */
-const TOOLS_LINES = ['[Tools · section · Global · 1 button]', 'Rename…', 'Colour', '---', 'Collapse to a chip', 'Move', '---', 'Add command to this section…', '---', 'Delete section keeps its 1 · red']
+const TOOLS_LINES = ['[Tools · All configs · 1 button]', 'Rename…', 'Colour', '---', 'Collapse', 'Move', '---', 'Add command…', '---', 'Delete section keeps its 1 · red']
 /** 20, Compact view off, nothing hidden. */
 const BAR_LINES = ['Add command…', 'Add section…', '---', 'Compact view', 'Show hidden tools none · off', '---', 'Manage commands…', 'Hide the command bar', '(comes back from Settings → Custom Commands)']
 /** The command menu (16) of chip `id`, opened by a right-click; `sub`, a submenu then pressed open. */
@@ -1270,19 +1270,19 @@ const PINS: Pin[] = [
     })),
   },
   {
-    n: 19, menu: 'Section label', setup: barStores, hand: true,
+    n: 19, menu: 'Section label', setup: barStores,
     states: [
       { state: 'a Global section', open: async () => { await commandBar(); await rightClick(sectionLabel('sg')); return byTest('section-menu') }, read: menuLines, lines: TOOLS_LINES },
-      { state: 'collapsed', open: async () => { await commandBar({ bar: { collapsedSectionIds: ['sg'] } }); await rightClick(byTest('command-section-collapsed')); return byTest('section-menu') }, read: menuLines, lines: TOOLS_LINES.map((l) => (l === 'Collapse to a chip' ? 'Expand' : l)) },
+      { state: 'collapsed', open: async () => { await commandBar({ bar: { collapsedSectionIds: ['sg'] } }); await rightClick(byTest('command-section-collapsed')); return byTest('section-menu') }, read: menuLines, lines: TOOLS_LINES.map((l) => (l === 'Collapse' ? 'Expand' : l)) },
       { state: 'Colour open', open: async () => { await commandBar(); await rightClick(sectionLabel('sg')); await press(byTest('menu-section-colour')); return byTest('section-menu') }, read: menuLines, lines: withSub(TOOLS_LINES, 'Colour', ['{}']) },
-      { state: 'Move open, a Global section', open: async () => { await commandBar(); await rightClick(sectionLabel('sg')); await press(byTest('menu-section-move')); return byTest('section-menu') }, read: menuLines, lines: withSub(TOOLS_LINES, 'Move', ['To the Global band… · off', 'To the Session band…']) },
+      { state: 'Move open, a Global section', open: async () => { await commandBar(); await rightClick(sectionLabel('sg')); await press(byTest('menu-section-move')); return byTest('section-menu') }, read: menuLines, lines: withSub(TOOLS_LINES, 'Move', ['To All configs… · off', '(Already here)', 'To This config only…']) },
       {
         state: 'Move open, a Session section',
         open: async () => { await commandBar({ commands: [BAR_PROMPT, { ...BAR_SHELL, sectionId: 'sc' }] }); await rightClick(sectionLabel('sc')); await press(byTest('menu-section-move')); return byTest('section-menu') },
         read: menuLines,
-        lines: withSub(['[Deploy · section · Session · 1 button]', ...TOOLS_LINES.slice(1)], 'Move', ['To the Global band…', 'To the Session band… · off']),
+        lines: withSub(['[Deploy · This config only · 1 button]', ...TOOLS_LINES.slice(1)], 'Move', ['To All configs…', 'To This config only… · off', '(Already here)']),
       },
-      { state: 'Move open, a tab with no saved config', open: async () => { await commandBar({ noConfig: true }); await rightClick(sectionLabel('sg')); await press(byTest('menu-section-move')); return byTest('section-menu') }, read: menuLines, lines: withSub(TOOLS_LINES, 'Move', ['To the Global band… · off', 'To the Session band… · off']) },
+      { state: 'Move open, a tab with no saved config', open: async () => { await commandBar({ noConfig: true }); await rightClick(sectionLabel('sg')); await press(byTest('menu-section-move')); return byTest('section-menu') }, read: menuLines, lines: withSub(TOOLS_LINES, 'Move', ['To All configs… · off', '(Already here)', 'To This config only… · off', '(No saved config)']) },
     ],
   },
   {

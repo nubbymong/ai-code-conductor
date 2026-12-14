@@ -13,6 +13,7 @@ import { MenuTick } from '../ui/MenuTick'
 import { menuBlock, menuLabel, menuRule, type MenuEntry, type MenuItem as PartItem } from '../ui/ItemMenu'
 import { SHOWS_IN_WORDS, showsInWord } from '../../lib/shows-in-words'
 import { PLACE_WORDS } from '../../lib/command-place'
+import { MENU_WORDS, asks } from '../ui/menuWords'
 
 /* ------------------------------------------------------------------------ */
 /* Shared menu chrome                                                        */
@@ -148,13 +149,10 @@ export function MenuFoot({ children, testId }: { children: React.ReactNode; test
 }
 
 const I = {
-  edit: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>,
-  trash: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" /></svg>,
   plus: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>,
   lines: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>,
   gear: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></svg>,
   eyeoff: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></svg>,
-  arrows: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M8 7h12M4 7l2-2M4 7l2 2M16 17H4M20 17l-2-2M20 17l-2 2" /></svg>,
   lock: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>,
   warn: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>,
 }
@@ -449,39 +447,60 @@ export function PlaceMark({ conn }: { conn: CardConn }) {
   )
 }
 
-export function SectionMenu(p: {
-  x: number; y: number; section: CommandSection; count: number; collapsed: boolean; hasConfig: boolean
+/** A section's colours: Default, then the swatches; the current one ringed.
+ *  Inline styles: the part resets a button above any utility class. */
+function SectionSwatches({ color, onColor }: { color?: string | null; onColor: (hex: string | undefined) => void }) {
+  const dot: React.CSSProperties = { width: 16, height: 16, borderRadius: 9999, padding: 0 }
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, maxWidth: 200, padding: '6px 8px' }} data-testid="section-swatches">
+      <button type="button" onClick={() => onColor(undefined)} style={{ ...dot, background: 'var(--text-muted)', border: '1px solid var(--border-subtle)' }} title="Default" aria-label="Default colour" />
+      {COMMAND_SWATCHES.map((c) => (
+        <button key={c} type="button" onClick={() => onColor(c)} style={{ ...dot, backgroundColor: c, border: `2px solid ${c === color ? '#fff' : 'transparent'}`, transform: c === color ? 'scale(1.1)' : undefined }} aria-label={`Colour ${c}`} />
+      ))}
+    </div>
+  )
+}
+
+export interface SectionMenuView {
+  section: CommandSection
+  /** Its buttons: it keeps them when it goes. */
+  count: number
+  collapsed: boolean
+  /** The tab has a saved config: This config only is there to move it to. */
+  hasConfig: boolean
+}
+export interface SectionMenuActions {
   onRename: () => void; onColor: (hex: string | undefined) => void; onCollapse: () => void
   onMoveBand: (band: CommandBand) => void; onAddCommand: () => void; onDelete: () => void
-  onClose: () => void; returnFocusTo?: HTMLElement | null
-}) {
-  const s = p.section
-  return (
-    <Menu x={p.x} y={p.y} onClose={p.onClose} ariaLabel={`${s.name} section menu`} returnFocusTo={p.returnFocusTo} testId="section-menu">
-      <MenuHeader title={s.name} sub={`section · ${s.scope === 'global' ? 'Global' : 'Session'} · ${p.count} button${p.count === 1 ? '' : 's'}`} />
-      <MenuItem onClick={p.onRename} icon={I.edit} testId="menu-section-rename">Rename…</MenuItem>
-      <MenuItem icon={I.gear} testId="menu-section-colour" submenu={
-        <div className="px-2 py-1.5 flex flex-wrap gap-1.5 max-w-[200px]">
-          <button type="button" onClick={() => p.onColor(undefined)} className="w-4 h-4 rounded-full border" style={{ background: 'var(--text-muted)', borderColor: 'var(--border-subtle)' }} title="Default" aria-label="Default colour" />
-          {COMMAND_SWATCHES.map((c) => (
-            <button key={c} type="button" onClick={() => p.onColor(c)} className={`w-4 h-4 rounded-full border-2 ${c === s.color ? 'scale-110' : 'border-transparent'}`} style={{ backgroundColor: c, borderColor: c === s.color ? '#fff' : 'transparent' }} aria-label={`Colour ${c}`} />
-          ))}
-        </div>
-      }>Colour</MenuItem>
-      <MenuRule />
-      <MenuItem onClick={p.onCollapse} testId="menu-section-collapse">{p.collapsed ? 'Expand' : 'Collapse to a chip'}</MenuItem>
-      <MenuItem icon={I.arrows} testId="menu-section-move" submenu={
-        <>
-          <MenuItem onClick={() => p.onMoveBand('global')} disabled={s.scope === 'global'} testId="menu-section-to-global">To the Global band…</MenuItem>
-          <MenuItem onClick={() => p.onMoveBand('config')} disabled={s.scope === 'config' || !p.hasConfig} testId="menu-section-to-session">To the Session band…</MenuItem>
-        </>
-      }>Move</MenuItem>
-      <MenuRule />
-      <MenuItem onClick={p.onAddCommand} icon={I.plus} testId="menu-section-add">Add command to this section…</MenuItem>
-      <MenuRule />
-      <MenuItem onClick={p.onDelete} icon={I.trash} danger hint={`keeps its ${p.count}`} testId="menu-section-delete">Delete section</MenuItem>
-    </Menu>
-  )
+}
+
+/**
+ * A section label's menu (19), on the one menu part: its name with where it
+ * shows and its count as data; Rename…, Colour (the swatches in a layer to
+ * the side); Collapse or Expand; Move to the other band (a layer; each asks
+ * first); Add command…; Delete section, red, keeping its buttons.
+ */
+export function sectionMenu(v: SectionMenuView, a: SectionMenuActions): MenuEntry[] {
+  const { section: s, count } = v
+  const isGlobal = s.scope === 'global'
+  return [
+    menuLabel('head', s.name, `${isGlobal ? SHOWS_IN_WORDS.global : SHOWS_IN_WORDS.config} · ${count} button${count === 1 ? '' : 's'}`),
+    { id: 'rename', label: asks(MENU_WORDS.rename), run: a.onRename, testId: 'menu-section-rename' },
+    { id: 'colour', label: 'Colour', testId: 'menu-section-colour', sub: [menuBlock('swatches', () => <SectionSwatches color={s.color} onColor={a.onColor} />)] },
+    menuRule('r1'),
+    { id: 'collapse', label: v.collapsed ? 'Expand' : 'Collapse', run: a.onCollapse, testId: 'menu-section-collapse' },
+    {
+      id: 'move', label: 'Move', testId: 'menu-section-move',
+      sub: [
+        { id: 'to-global', label: asks(`To ${SHOWS_IN_WORDS.global}`), run: () => a.onMoveBand('global'), why: isGlobal ? 'Already here' : null, testId: 'menu-section-to-global' },
+        { id: 'to-config', label: asks(`To ${SHOWS_IN_WORDS.config}`), run: () => a.onMoveBand('config'), why: !isGlobal ? 'Already here' : v.hasConfig ? null : 'No saved config', testId: 'menu-section-to-session' },
+      ],
+    },
+    menuRule('r2'),
+    { id: 'add', label: 'Add command…', run: a.onAddCommand, testId: 'menu-section-add' },
+    menuRule('r3'),
+    { id: 'delete', label: 'Delete section', red: true, end: `keeps its ${count}`, run: a.onDelete, testId: 'menu-section-delete' },
+  ]
 }
 
 export function BarMenu(p: {

@@ -458,7 +458,7 @@ describe('button menu keyboard', () => {
 })
 
 describe('a session with no saved config', () => {
-  it('Show in ▸ This config only and a section\'s Move ▸ To the Session band are refused, saying why', async () => {
+  it('Show in ▸ This config only and a section\'s Move ▸ To This config only… are refused, saying why', async () => {
     SESSIONS = [{ ...LOCAL_CLAUDE, configId: undefined }]
     await mount({ configId: undefined })
     rightClick(chip('g1'))
@@ -472,23 +472,28 @@ describe('a session with no saved config', () => {
     rightClick(sectionLabel('sg'))
     click(byTestId('menu-section-move'))
     expect(isDisabled(byTestId('menu-section-to-global'))).toBe(true)
+    expect(whyOf(byTestId('menu-section-to-global'))).toBe('Already here')
     expect(isDisabled(byTestId('menu-section-to-session'))).toBe(true)
+    expect(whyOf(byTestId('menu-section-to-session'))).toBe('No saved config')
+    click(byTestId('menu-section-to-session'))
+    expect(byTestId('confirm-section-band'), 'a refused item asks nothing').toBeNull()
   })
 })
 
 describe('right-click a section label: the section menu', () => {
-  it('offers Rename, Colour, Collapse to a chip, Move, Add command to this section, Delete (keeps its N); collapse and delete call the store', async () => {
+  it('offers Rename, Colour, Collapse, Move, Add command, Delete section (red, keeps its N); collapse and delete call the store', async () => {
     await mount()
     rightClick(sectionLabel('sg'))
     expect(menus()).toHaveLength(1)
     const menu = mustGet('section-menu')
-    expect(headerOf(menu)).toEqual({ title: 'Tools', sub: 'section · Global · 1 button' })
+    expect(headerOf(menu)).toEqual({ title: 'Tools', sub: 'All configs · 1 button' })
     expect(byTestId('menu-section-rename')?.textContent).toBe('Rename…')
     expect(byTestId('menu-section-colour')?.textContent).toContain('Colour')
-    expect(byTestId('menu-section-collapse')?.textContent).toBe('Collapse to a chip')
+    expect(byTestId('menu-section-collapse')?.textContent).toBe('Collapse')
     expect(byTestId('menu-section-move')).not.toBeNull()
-    expect(byTestId('menu-section-add')?.textContent).toBe('Add command to this section…')
+    expect(byTestId('menu-section-add')?.textContent).toBe('Add command…')
     expect(hintOf(byTestId('menu-section-delete'))).toBe('keeps its 1')
+    expect(byTestId('menu-section-delete')?.hasAttribute('data-red')).toBe(true)
     click(byTestId('menu-section-collapse'))
     expect(bar.toggleSection).toHaveBeenCalledWith('sg')
     expect(menus()).toHaveLength(0)
@@ -546,11 +551,14 @@ describe('right-click a section label: the section menu', () => {
     expect(byTestId('menu-section-collapse')?.textContent).toBe('Expand')
   })
 
-  it('Move ▸: a Global section cannot go to Global; To the Session band asks, naming the section and its count, then re-scopes it and moves every member', async () => {
+  it('Move ▸: a section in All configs is already there; To This config only… asks, naming the section and its count, then re-scopes it and moves every member', async () => {
     await mount()
     rightClick(sectionLabel('sg'))
     click(byTestId('menu-section-move'))
+    expect(byTestId('menu-section-to-global')?.textContent).toBe('To All configs…')
     expect(isDisabled(byTestId('menu-section-to-global'))).toBe(true)
+    expect(whyOf(byTestId('menu-section-to-global'))).toBe('Already here')
+    expect(byTestId('menu-section-to-session')?.textContent).toBe('To This config only…')
     expect(isDisabled(byTestId('menu-section-to-session'))).toBe(false)
     click(byTestId('menu-section-to-session'))
     const card = mustGet('confirm-section-band')

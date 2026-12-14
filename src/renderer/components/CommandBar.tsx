@@ -36,7 +36,7 @@ import BandOverflow from './command-bar/BandOverflow'
 import ArgsPopover from './command-bar/ArgsPopover'
 import SectionNameInput from './command-bar/SectionNameInput'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
-import { commandMenu, coreToolMenu, SectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard, partnerMenu, PlaceMark } from './command-bar/menus'
+import { commandMenu, coreToolMenu, sectionMenu, BarMenu, BandMenu, AddMenu, ConfirmCard, partnerMenu, PlaceMark } from './command-bar/menus'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { tabMachine, type WhereTab } from '../utils/tabWhere'
@@ -1605,19 +1605,27 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         />
       )}
       {menu?.kind === 'section' && menuSection && (
-        <SectionMenu
-          x={menu.x} y={menu.y} section={menuSection}
-          count={commands.filter((c) => c.sectionId === menuSection.id).length}
-          collapsed={collapsedSectionIds.includes(menuSection.id)}
-          hasConfig={!!configId}
-          onRename={() => { setSectionInput({ x: menu.x, y: menu.y, editSection: menuSection, band: menuSection.scope === 'global' ? 'global' : 'config' }); setMenu(null) }}
-          onColor={(hex) => updateSection(menuSection.id, { color: hex })}
-          onCollapse={() => { setMenu(null); toggleSectionCollapse?.(menuSection.id) }}
-          onMoveBand={(band) => { setMenu(null); setConfirm({ kind: 'section-band', sectionId: menuSection.id, band }) }}
-          onAddCommand={() => { setMenu(null); setShowDialog({ scope: menuSection.scope === 'global' ? 'global' : 'config', sectionId: menuSection.id }) }}
-          onDelete={() => { setMenu(null); removeSection(menuSection.id) }}
+        <ItemMenu
+          label={`${menuSection.name} section menu`}
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="section-menu"
+          items={sectionMenu(
+            {
+              section: menuSection,
+              count: commands.filter((c) => c.sectionId === menuSection.id).length,
+              collapsed: collapsedSectionIds.includes(menuSection.id),
+              hasConfig: !!configId,
+            },
+            {
+              onRename: () => setSectionInput({ x: menu.x, y: menu.y, editSection: menuSection, band: menuSection.scope === 'global' ? 'global' : 'config' }),
+              onColor: (hex) => updateSection(menuSection.id, { color: hex }),
+              onCollapse: () => toggleSectionCollapse?.(menuSection.id),
+              onMoveBand: (band) => setConfirm({ kind: 'section-band', sectionId: menuSection.id, band }),
+              onAddCommand: () => setShowDialog({ scope: menuSection.scope === 'global' ? 'global' : 'config', sectionId: menuSection.id }),
+              onDelete: () => removeSection(menuSection.id),
+            },
+          )}
         />
       )}
       {menu?.kind === 'bar' && (
