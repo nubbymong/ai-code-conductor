@@ -25,6 +25,24 @@ export const MENU_WORDS = {
   /** The status strip's Model menu and its Effort menu: the harness chooses
    *  at the next start. */
   default: 'Default',
+  /** Ask first (R2), `asks(...)`: the command bar's bar, band, Add and
+   *  section menus. */
+  addCommand: 'Add command',
+  addSection: 'Add section',
+  /** Ask first (R2): a core tool's menu (Notes) and the Add menu. */
+  addNote: 'Add note',
+  /** Ask first (R2): the command bar's bar, band and Add menus. */
+  manageCommands: 'Manage commands',
+  /** Ask first (R2), `asks(...)`: a config row's menu and a command button's. */
+  edit: 'Edit',
+  /** A config row's menu and a command button's. */
+  duplicate: 'Duplicate',
+  /** A session row's menu and a core tool's (Artifacts). */
+  openArtifacts: 'Open artifacts',
+  /** A config row's and a saved group's menu, and a command button's. */
+  moveToSection: 'Move to section',
+  /** A command button's menu and a section label's: a fold of where it goes. */
+  move: 'Move',
 } as const
 
 /** The reasons an item is refused that more than one menu gives (1 to 4

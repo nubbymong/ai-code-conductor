@@ -26,7 +26,7 @@ import CommandDialog from '../CommandDialog'
 /**
  * Settings → Custom Commands (ADR-018 D11), kept deliberately SMALL -- owner:
  * "useful, not Nth-degree optionality". Four cards and nothing else:
- *   1. Command bar  -- one row / two rows then fold; show the command bar
+ *   1. Command bar  -- show the command bar (it is one row; the rest folds)
  *   2. Core tools   -- where hidden tools come back (Logs notes the privacy toggle)
  *   3. Snap         -- the pictures an earlier build kept, while there are
  *                      some: their count and size, and Clear (2.1.3-beta.32,
@@ -65,10 +65,8 @@ const GENERIC_CAPS = sessionCapabilities({ provider: 'claude', sessionType: 'loc
 export function CustomCommandsTab() {
   // ---- 1. command bar ---------------------------------------------------------
   const barState = useCommandBarStore((s) => s.state)
-  const setOverflow = useCommandBarStore((s) => s.setOverflow)
   const setBarCollapsed = useCommandBarStore((s) => s.setBarCollapsed)
   const showCoreTool = useCommandBarStore((s) => s.showCoreTool)
-  const overflow = barState.overflow
   const hidden = barState.hiddenCoreTools
   const loggingEnabled = useSettingsStore((s) => s.settings.loggingEnabled)
   // #333: what a prompt button does, in every session (main reads it at each press).
@@ -151,16 +149,8 @@ export function CustomCommandsTab() {
 
   return (
     <div className="space-y-4" data-testid="custom-commands-tab">
-      <Card title="Command bar" sub="How the row behaves. Two rows take about two terminal lines." testId="settings-command-bar">
-        <div className="space-y-2" role="radiogroup" aria-label="Overflow">
-          {([['fold', 'One row — buttons that don\'t fit fold into "N more"'], ['wrap2', 'Two rows, then fold']] as const).map(([value, label]) => (
-            <label key={value} className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface0/30 transition-colors cursor-pointer">
-              <input type="radio" name="command-bar-overflow" checked={overflow === value} onChange={() => setOverflow(value)} className="accent-blue" data-testid={`settings-overflow-${value}`} />
-              <span className="text-sm text-text leading-tight">{label}</span>
-            </label>
-          ))}
-        </div>
-        <div className="flex items-center gap-3 px-3 py-2 mt-1 rounded-lg hover:bg-surface0/30 transition-colors">
+      <Card title="Command bar" testId="settings-command-bar">
+        <div className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-surface0/30 transition-colors">
           <Toggle on={!barState.barCollapsed} onClick={() => setBarCollapsed(!barState.barCollapsed)} label="Show the command bar" />
           <div className="min-w-0">
             <div className="text-sm text-text leading-tight">Show the command bar</div>

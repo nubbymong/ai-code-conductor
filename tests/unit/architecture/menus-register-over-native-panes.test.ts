@@ -116,8 +116,6 @@ const HOOKS = new Set(['useOccludesNativePanes', 'useMenuOccludesNativePanes'])
 const ALLOWED: Record<string, string> = {
   'src/renderer/components/command-bar/chips.tsx#ReservedLabel':
     'an invisible measuring span parked off-screen (left: -9999) to read a label width; nothing is ever drawn there',
-  'src/renderer/components/command-bar/menus.tsx#MenuItem':
-    "a menu item's submenu, drawn only inside the open Menu that holds it; that Menu registers for as long as it is open",
   'src/renderer/components/DebugPanel.tsx#DebugPanel':
     'not mounted anywhere in the app: nothing imports it',
   'src/renderer/onboarding/OnboardingHarness.tsx#BackToSetup':
@@ -134,7 +132,6 @@ const ALLOWED: Record<string, string> = {
  * which layers those are and why the state is the right one. Keyed like ALLOWED.
  */
 const PINNED: Record<string, number> = {
-  'src/renderer/components/ScreenshotButton.tsx#ScreenshotButton': 1, // the Snap dropdown, only while showDropdown
   'src/renderer/components/ConductorServicesPanel.tsx#ConductorServicesPanel': 1, // the services popover, only while `open`
   'src/renderer/components/sentinel/SentinelPanel.tsx#SentinelPanel': 1, // the Sentinel overlay beside it (2.1.3-beta.36), only while `open`
   'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': 1, // the account overflow, only while `open`
@@ -578,7 +575,7 @@ describe('menus, popovers and backdrops register over the native panes', () => {
       'src/renderer/components/ui/ItemMenu.tsx#ItemMenu',
       'src/renderer/components/RestartControl.tsx#RestartWarning',
       'src/renderer/components/GuidedTour.tsx#GuidedTour',
-      'src/renderer/components/command-bar/menus.tsx#Menu',
+      'src/renderer/components/command-bar/menus.tsx#ConfirmCard',
       'src/renderer/components/command-bar/ArgsPopover.tsx#ArgsPopover',
     ]) expect(keys.has(k), k).toBe(true)
   })

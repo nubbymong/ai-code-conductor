@@ -1329,14 +1329,17 @@ These two are fixed: Settings does not change them.
 | Jump to session 1–9 | `Ctrl+1`…`Ctrl+9` |
 | Move the focused session card or saved config, or the group whose header has the focus, up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |
 
-In a right-click or **...** menu (the sidebar's, a tab's own, Services,
+Every right-click and **...** menu is one menu, always inside the window:
+the sidebar's, a tab's own, the terminal's, the status bar's **Model** and
+**Effort**, Services,
 Sentinel, Accounts, Machines, the Agent Canvas's History and review queue, a
-tab's notice, **More tabs**, the conversation caret, the launch notice and the
-tip card), the arrow keys walk
-every item, including one that cannot be used now (it says why on a line
-under it); **Home** and **End** jump; **Enter** or **Space** presses;
-**Escape** or **Tab** closes the menu and gives the keys back to what opened
-it. On a row with a right-click menu, the menu key or **Shift+F10** opens it.
+tab's notice, **More tabs**, the conversation caret, the launch notice, the
+tip card, the command bar's (a button's, a tool's, **Partner**'s, a
+section's, a band's, the bar's own and **Add**'s) and **Snap**'s. In one,
+the arrow keys walk every item, including one that cannot be used now (it
+says why on a line under it); **Home** and **End** jump; **Enter** or
+**Space** presses; **Escape** or **Tab** closes the menu and gives the keys
+back to what opened it. On a row with a right-click menu, the menu key or **Shift+F10** opens it.
 An item with **›** at its end opens its own menu beside it (Switch account's
 accounts): **Right** opens it, **Left** or **Escape** goes back.
 An item that asks something before it acts ends in **…**; **End**,

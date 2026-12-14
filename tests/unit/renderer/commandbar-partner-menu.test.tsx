@@ -101,7 +101,8 @@ function render(props: { inView?: 'session' | 'here' | null; open?: Array<'sessi
   })
 }
 const tool = () => container.querySelector('[data-testid="partner-toggle"]') as HTMLButtonElement
-const menu = () => container.querySelector('[data-testid="partner-menu"]') as HTMLElement | null
+// The one menu part draws on the page itself (a portal).
+const menu = () => document.querySelector('[data-testid="partner-menu"]') as HTMLElement | null
 const items = () => Array.from(menu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
 const settle = async () => { await act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve() }) }
 const key = (el: Element, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) })
@@ -139,7 +140,20 @@ describe('the Partner tool on a far tab, no partner in view', () => {
     // Each place wears the card's mark: the connection's, and this computer's.
     expect(items()[0].querySelector('[data-testid^="place-mark-"]')!.getAttribute('data-testid')).toBe('place-mark-ssh')
     expect(items()[1].querySelector('[data-testid="place-mark-local"]')).not.toBeNull()
-    expect(menu()!.style.minWidth).toBe('220px')
+    expect(menu()!.hasAttribute('data-item-menu'), 'the one menu part').toBe(true)
+  })
+
+  it('opens up from the tool at the window\'s foot, as it did (Command buttons v1), and Escape gives the focus back to the tool', () => {
+    render()
+    const h = window.innerHeight
+    tool().getBoundingClientRect = () => ({ left: 100, right: 180, top: h - 34, bottom: h - 6, width: 80, height: 28, x: 100, y: h - 34, toJSON: () => ({}) }) as DOMRect
+    act(() => { tool().focus() })
+    act(() => { tool().click() })
+    expect(parseFloat(menu()!.style.top), 'above the tool').toBeLessThan(h - 34)
+    key(items()[0], 'Escape')
+    expect(menu()).toBeNull()
+    expect(document.activeElement).toBe(tool())
+    expect(tool().getAttribute('aria-expanded')).toBe('false')
   })
 
   // One part for the card and the menu (sidebar/Badges.tsx CardConnMark), so a
@@ -169,6 +183,13 @@ describe('the Partner tool on a far tab, no partner in view', () => {
     act(() => { tool().click() })
     expect(items()[0].textContent).not.toContain('open')
     expect(items()[1].textContent).toContain('open')
+  })
+
+  it('the menu and its two rows keep the approved mockup\'s names', () => {
+    render()
+    act(() => { tool().click() })
+    expect(menu()?.getAttribute('data-ux-id')).toBe('cb-partner-menu')
+    expect(items().map((i) => i.getAttribute('data-ux-id'))).toEqual(['cb-partner-remote', 'cb-partner-local'])
   })
 
   it('picking a place shows it, and the menu closes', () => {
@@ -220,13 +241,14 @@ describe('the Partner tool with a partner in view', () => {
 
 describe('the Partner tool\'s right-click menu, in the row\'s own words', () => {
   const rightClick = () => act(() => { container.querySelector('[data-testid="core-tool-partner"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 20 })) })
-  const coreMenu = () => container.querySelector('[data-testid="core-tool-menu"]') as HTMLElement | null
+  // The one menu part draws on the page itself (a portal).
+  const coreMenu = () => document.querySelector('[data-testid="core-tool-menu"]') as HTMLElement | null
   const coreItems = () => Array.from(coreMenu()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
 
   it('a far tab lists its two places, the machine by its own name then This computer, and picking one shows it', () => {
     render()
     rightClick()
-    expect(coreMenu()!.textContent).toContain('Partner terminal')
+    expect(coreMenu()!.querySelector(':scope > .svc-ml')!.textContent).toBe('Partner')
     expect(coreMenu()!.textContent).not.toMatch(/partner shell|main terminal/i)
     expect(coreItems().slice(0, 2).map((i) => [i.dataset.testid, i.textContent])).toEqual([
       ['menu-partner-machine', 'box'],

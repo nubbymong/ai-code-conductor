@@ -42,7 +42,7 @@ const LOOSE_TRIO: Rec[] = [G1, { ...G2, sectionId: undefined }, G3]
 const SG = { id: 'sg', name: 'Tools', scope: 'global', color: '#A6E3A1' }
 const SC = { id: 'sc', name: 'Build', scope: 'config', configId: 'cfg' }
 const LOCAL_CLAUDE = { id: 's-1', label: 't', workingDirectory: '/', color: '#89b4fa', sessionType: 'local', provider: 'claude', model: 'sonnet', configId: 'cfg' }
-const freshBarState = (): Rec => ({ collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: { everywhere: [], bySession: {} } })
+const freshBarState = (): Rec => ({ collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: { everywhere: [], bySession: {} } })
 
 // Every store function the bar can call, as one stable vi.fn each so a test can
 // assert the exact call.
@@ -51,7 +51,7 @@ const store = {
   moveCommand: vi.fn(), setCommandSection: vi.fn(), togglePinned: vi.fn(), clearReview: vi.fn(),
   addSection: vi.fn(), updateSection: vi.fn(), removeSection: vi.fn(), reorderSections: vi.fn(),
 }
-const bar = { toggleSection: vi.fn(), setOverflow: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn() }
+const bar = { toggleSection: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn() }
 
 vi.mock('../../../src/renderer/stores/sessionStore', () => {
   const state = () => ({ sessions: SESSIONS, activeSessionId: 's-1', updateSession: vi.fn() })
@@ -127,16 +127,18 @@ const remount = async (props: Rec = {}) => {
 /** Drain a microtask-deferred update (a `notes.list` round-trip) inside act. */
 const flush = () => act(async () => { await Promise.resolve() })
 
-const byTestId = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-const mustGet = (id: string, within: ParentNode = container): HTMLElement => {
+// The one menu part draws on the page itself (a portal), not inside the bar:
+// test ids are looked up on the whole document.
+const byTestId = (id: string, within: ParentNode = document) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+const mustGet = (id: string, within: ParentNode = document): HTMLElement => {
   const el = byTestId(id, within)
   if (!el) throw new Error(`expected [data-testid="${id}"] on the page`)
   return el
 }
 const chip = (id: string) => container.querySelector<HTMLElement>(`[data-testid="command-chip"][data-command-id="${id}"]`)
 const sectionLabel = (id: string) => container.querySelector<HTMLElement>(`[data-testid="command-section-label"][data-section-id="${id}"]`)
-const menus = () => Array.from(container.querySelectorAll<HTMLElement>('[data-testid$="-menu"]'))
-const menuItemsOf = (menu: HTMLElement) => Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+const menus = () => Array.from(document.querySelectorAll<HTMLElement>('[data-testid$="-menu"]'))
+const menuItemsOf = (menu: HTMLElement) => Array.from(menu.querySelectorAll<HTMLElement>('[role^="menuitem"]'))
 const rightClick = (el: HTMLElement | null) => {
   if (!el) throw new Error('nothing to right-click')
   act(() => { el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 20 })) })
@@ -158,11 +160,21 @@ const typeInto = (input: HTMLElement | null, value: string) => {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
-const isDisabled = (el: HTMLElement | null) => !!el && (el as HTMLButtonElement).disabled && el.getAttribute('aria-disabled') === 'true'
-/** A Menu's header: its title line and its sub line, by their own test ids. */
-const headerOf = (menu: HTMLElement) => ({ title: byTestId('menu-title', menu)?.textContent ?? '', sub: byTestId('menu-sub', menu)?.textContent ?? '' })
-/** The right-edge hint of a menu item (the mono span), so a count is read exactly. */
-const hintOf = (item: HTMLElement | null) => item?.querySelector<HTMLElement>('span.font-mono')?.textContent ?? null
+/** Refused: the one way, aria-disabled (the part never sets disabled). */
+const isDisabled = (el: HTMLElement | null) => !!el && el.getAttribute('aria-disabled') === 'true'
+/** A menu's head: its name and its data (the part's label), or a hand-drawn
+ *  menu's title line and sub line. */
+const headerOf = (menu: HTMLElement) => {
+  const label = menu.querySelector<HTMLElement>(':scope > .svc-ml')
+  if (label) return { title: label.firstElementChild?.textContent ?? '', sub: label.querySelector('.svc-ml-d')?.textContent ?? '' }
+  return { title: byTestId('menu-title', menu)?.textContent ?? '', sub: byTestId('menu-sub', menu)?.textContent ?? '' }
+}
+/** What sits at an item's end (the part's data), or a hand-drawn item's hint (the mono span), so a count is read exactly. */
+const hintOf = (item: HTMLElement | null) => item?.querySelector<HTMLElement>('.svc-mi-end, span.font-mono')?.textContent ?? null
+/** An item's keys, at its end. */
+const keysOf = (item: HTMLElement | null) => item?.querySelector<HTMLElement>('.svc-mi-keys')?.textContent ?? null
+/** Why a refused item is refused: the line under it (the last of a run says it). */
+const whyOf = (item: HTMLElement | null) => (item ? document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent ?? null : null)
 const settingsOpens = () => {
   const opened: string[] = []
   const onOpen = (e: Event) => { opened.push((e as CustomEvent<{ tab: string }>).detail.tab) }
@@ -196,14 +208,16 @@ describe('right-click a chip: the button menu', () => {
     // The bar's own right-click handler sits underneath: it must NOT also fire.
     expect(byTestId('bar-menu')).toBeNull()
     // Since 2.1.3-beta.31 a prompt goes to the agent, no harness named. Command buttons v1: a word for each fact, no sentence.
-    expect(headerOf(open[0])).toEqual({ title: 'Prompt one', sub: 'Prompt · Agent · Global' })
+    expect(headerOf(open[0])).toEqual({ title: 'Prompt one', sub: 'Prompt · Agent · All configs' })
     for (const id of ['menu-run', 'menu-run-args', 'menu-edit', 'menu-duplicate', 'menu-icon-colour', 'menu-pin', 'menu-show-in', 'menu-move-section', 'menu-move', 'menu-delete']) {
       expect(byTestId(id), id).not.toBeNull()
     }
     expect(byTestId('menu-review')).toBeNull()
     expect(isDisabled(byTestId('menu-run-args'))).toBe(true)            // no args to run with
+    expect(whyOf(byTestId('menu-run-args'))).toBe('No arguments set')
+    expect(keysOf(byTestId('menu-run-args'))).toBe('Ctrl+click')
     expect(byTestId('menu-pin')?.textContent).toBe('Pin to bar')
-    expect(hintOf(byTestId('menu-delete'))).toBe('from every config')    // a Global chip
+    expect(hintOf(byTestId('menu-delete'))).toBeNull()                  // no "from every config" beside it (2.1.3-beta.38)
   })
 
   it('the menu header is the chip\'s label and a sub-line (D4), for a loose chip and a sectioned chip with args alike; the chip on a tab on this computer has no hover (Command buttons v1)', async () => {
@@ -225,7 +239,7 @@ describe('right-click a chip: the button menu', () => {
     rightClick(chip('c1'))
     const menu = mustGet('command-menu')
     expect(headerOf(menu).title).toBe('Shell one')
-    expect(headerOf(menu).sub).toBe('Command · This computer · Session · --watch')
+    expect(headerOf(menu).sub).toBe('Command · This computer · This config only · --watch')
     expect(headerOf(menu).sub).not.toMatch(/^Shell one/)
     expect(isDisabled(byTestId('menu-run-args'))).toBe(false)
     expect(byTestId('menu-pin')?.textContent).toBe('Unpin from bar')
@@ -286,13 +300,14 @@ describe('button menu actions', () => {
     expect(menus()).toHaveLength(0)
   })
 
-  it('Delete asks first -- the card says Global for a Global chip -- and OK removes the command AND its keychain secret', async () => {
+  it('Delete asks first -- the card says All configs for a button that shows in all configs (the words the dialog and Settings use) -- and OK removes the command AND its keychain secret', async () => {
     await mount()
     rightClick(chip('g1'))
     click(byTestId('menu-delete'))
     const card = mustGet('confirm-delete')
     expect(byTestId('confirm-delete-title', card)?.textContent).toBe('Delete "Prompt one"?')
-    expect(byTestId('confirm-delete-body', card)?.textContent).toContain('Global')
+    expect(byTestId('confirm-delete-body', card)?.textContent).toBe('It shows in All configs: it disappears from every config.')
+    expect(card.textContent).not.toMatch(/Global|Session/)
     expect(store.removeCommand).not.toHaveBeenCalled()
     click(byTestId('confirm-delete-ok'))
     expect(store.removeCommand).toHaveBeenCalledWith('g1')
@@ -302,13 +317,22 @@ describe('button menu actions', () => {
 })
 
 describe('button menu submenus', () => {
-  it('Show in: a Global chip can only go to Session, and picking it asks before narrowing the scope', async () => {
+  it('Show in: a button in All configs is ticked there (a press on it does nothing) and can go to This config only, which asks before narrowing', async () => {
     await mount()
     rightClick(chip('g1'))
+    expect(hintOf(byTestId('menu-show-in'))).toBe('All configs')
     click(byTestId('menu-show-in'))
-    expect(isDisabled(byTestId('menu-show-global'))).toBe(true)
+    const here = mustGet('menu-show-global')
+    expect(here.textContent).toBe('All configs')
+    expect(here.getAttribute('aria-checked')).toBe('true')
+    expect(isDisabled(here)).toBe(false)
+    click(here)
+    expect(menus(), 'where it shows already: nothing runs, the menu stays').toHaveLength(1)
+    expect(byTestId('confirm-scope')).toBeNull()
+    expect(byTestId('menu-show-session')?.textContent).toBe('This config only')
+    expect(byTestId('menu-show-session')?.getAttribute('aria-checked')).toBe('false')
     expect(isDisabled(byTestId('menu-show-session'))).toBe(false)
-    expect(mustGet('command-menu').textContent).not.toContain('This session has no saved config.')
+    expect(mustGet('command-menu').textContent).not.toContain('No saved config')
     click(byTestId('menu-show-session'))
     const card = mustGet('confirm-scope')
     expect(byTestId('confirm-scope-title', card)?.textContent).toBe('Keep "Prompt one" only in this config?')
@@ -318,11 +342,15 @@ describe('button menu submenus', () => {
     expect(byTestId('confirm-scope')).toBeNull()
   })
 
-  it('Move to section lists only THIS band\'s sections; picking one files the chip there; the current one is marked and disabled', async () => {
+  it('Move to section lists only THIS band\'s sections; picking one files the chip there; the current one is ticked, and a press on it does nothing', async () => {
     await mount()
     rightClick(chip('g1'))
     click(byTestId('menu-move-section'))
-    expect(isDisabled(byTestId('menu-section-none'))).toBe(true)   // g1 is unsectioned
+    expect(byTestId('menu-section-none')?.getAttribute('aria-checked')).toBe('true')   // g1 is unsectioned
+    expect(isDisabled(byTestId('menu-section-none'))).toBe(false)
+    click(byTestId('menu-section-none'))
+    expect(store.setCommandSection).not.toHaveBeenCalled()
+    expect(menus()).toHaveLength(1)
     expect(byTestId('menu-section-sg')).not.toBeNull()
     expect(byTestId('menu-section-sc')).toBeNull()                  // a Session-band section never shows for a Global chip
     click(byTestId('menu-section-sg'))
@@ -331,9 +359,14 @@ describe('button menu submenus', () => {
     // g2 already lives in Tools: "No section" is the live choice, Tools is current.
     rightClick(chip('g2'))
     click(byTestId('menu-move-section'))
-    expect(isDisabled(byTestId('menu-section-none'))).toBe(false)
-    expect(isDisabled(byTestId('menu-section-sg'))).toBe(true)
-    expect(byTestId('menu-section-sg')?.textContent).toContain('current')
+    expect(byTestId('menu-section-none')?.getAttribute('aria-checked')).toBe('false')
+    expect(byTestId('menu-section-sg')?.getAttribute('aria-checked')).toBe('true')
+    expect(byTestId('menu-section-sg')?.textContent).toBe('Tools')
+    // A press on the current section files nothing again, and the menu stays.
+    expect(byTestId('menu-section-sg')?.hasAttribute('data-inert')).toBe(true)
+    click(byTestId('menu-section-sg'))
+    expect(store.setCommandSection).toHaveBeenCalledTimes(1)
+    expect(menus()).toHaveLength(1)
     click(byTestId('menu-section-none'))
     expect(store.setCommandSection).toHaveBeenCalledWith('g2', undefined)
   })
@@ -417,6 +450,8 @@ describe('button menu keyboard', () => {
   it('opens with the first item focused, ArrowDown moves to the next, Escape closes and returns focus to the chip', async () => {
     await mount()
     const g2 = chip('g2')!
+    // A right press focuses the chip first, as a browser's mousedown does.
+    act(() => { g2.focus() })
     rightClick(g2)
     expect((document.activeElement as HTMLElement | null)?.dataset.testid).toBe('menu-run')
     key(document.activeElement, 'ArrowDown')
@@ -428,34 +463,42 @@ describe('button menu keyboard', () => {
 })
 
 describe('a session with no saved config', () => {
-  it('Show in ▸ Session and a section\'s Move ▸ To the Session band are disabled, with the foot saying why', async () => {
+  it('Show in ▸ This config only and a section\'s Move ▸ To This config only… are refused, saying why', async () => {
     SESSIONS = [{ ...LOCAL_CLAUDE, configId: undefined }]
     await mount({ configId: undefined })
     rightClick(chip('g1'))
     click(byTestId('menu-show-in'))
     expect(isDisabled(byTestId('menu-show-session'))).toBe(true)
-    expect(mustGet('command-menu').textContent).toContain('This session has no saved config.')
+    expect(whyOf(byTestId('menu-show-session'))).toBe('No saved config')
+    // Escape closes the layer, then the menu.
     key(document.activeElement, 'Escape')
+    key(document.activeElement, 'Escape')
+    expect(menus()).toHaveLength(0)
     rightClick(sectionLabel('sg'))
     click(byTestId('menu-section-move'))
     expect(isDisabled(byTestId('menu-section-to-global'))).toBe(true)
+    expect(whyOf(byTestId('menu-section-to-global'))).toBe('Already here')
     expect(isDisabled(byTestId('menu-section-to-session'))).toBe(true)
+    expect(whyOf(byTestId('menu-section-to-session'))).toBe('No saved config')
+    click(byTestId('menu-section-to-session'))
+    expect(byTestId('confirm-section-band'), 'a refused item asks nothing').toBeNull()
   })
 })
 
 describe('right-click a section label: the section menu', () => {
-  it('offers Rename, Colour, Collapse to a chip, Move, Add command to this section, Delete (keeps its N); collapse and delete call the store', async () => {
+  it('offers Rename, Colour, Collapse, Move, Add command, Delete section (red, keeps its N); collapse and delete call the store', async () => {
     await mount()
     rightClick(sectionLabel('sg'))
     expect(menus()).toHaveLength(1)
     const menu = mustGet('section-menu')
-    expect(headerOf(menu)).toEqual({ title: 'Tools', sub: 'section · Global · 1 button' })
+    expect(headerOf(menu)).toEqual({ title: 'Tools', sub: 'All configs · 1 button' })
     expect(byTestId('menu-section-rename')?.textContent).toBe('Rename…')
     expect(byTestId('menu-section-colour')?.textContent).toContain('Colour')
-    expect(byTestId('menu-section-collapse')?.textContent).toBe('Collapse to a chip')
+    expect(byTestId('menu-section-collapse')?.textContent).toBe('Collapse')
     expect(byTestId('menu-section-move')).not.toBeNull()
-    expect(byTestId('menu-section-add')?.textContent).toBe('Add command to this section…')
+    expect(byTestId('menu-section-add')?.textContent).toBe('Add command…')
     expect(hintOf(byTestId('menu-section-delete'))).toBe('keeps its 1')
+    expect(byTestId('menu-section-delete')?.hasAttribute('data-red')).toBe(true)
     click(byTestId('menu-section-collapse'))
     expect(bar.toggleSection).toHaveBeenCalledWith('sg')
     expect(menus()).toHaveLength(0)
@@ -513,15 +556,18 @@ describe('right-click a section label: the section menu', () => {
     expect(byTestId('menu-section-collapse')?.textContent).toBe('Expand')
   })
 
-  it('Move ▸: a Global section cannot go to Global; To the Session band asks, naming the section and its count, then re-scopes it and moves every member', async () => {
+  it('Move ▸: a section in All configs is already there; To This config only… asks, naming the section and its count, then re-scopes it and moves every member', async () => {
     await mount()
     rightClick(sectionLabel('sg'))
     click(byTestId('menu-section-move'))
+    expect(byTestId('menu-section-to-global')?.textContent).toBe('To All configs…')
     expect(isDisabled(byTestId('menu-section-to-global'))).toBe(true)
+    expect(whyOf(byTestId('menu-section-to-global'))).toBe('Already here')
+    expect(byTestId('menu-section-to-session')?.textContent).toBe('To This config only…')
     expect(isDisabled(byTestId('menu-section-to-session'))).toBe(false)
     click(byTestId('menu-section-to-session'))
     const card = mustGet('confirm-section-band')
-    expect(byTestId('confirm-section-band-title', card)?.textContent).toBe('Move "Tools" and its 1 button to Session?')
+    expect(byTestId('confirm-section-band-title', card)?.textContent).toBe('Move "Tools" and its 1 button to This config only?')
     expect(store.updateSection).not.toHaveBeenCalled()
     click(byTestId('confirm-section-band-ok'))
     expect(store.updateSection).toHaveBeenCalledWith('sg', { scope: 'config', configId: 'cfg' })
@@ -532,19 +578,22 @@ describe('right-click a section label: the section menu', () => {
 })
 
 describe('right-click the bar background: the bar menu', () => {
-  it('offers add command/section, the overflow mode (current marked ●), hidden tools (none → disabled), Manage and Hide', async () => {
+  it('offers add command/section, hidden tools (none: refused, None hidden), Manage and Hide command bar; no choice of one row or two, no foot sentence (2.1.3-beta.38)', async () => {
     await mount()
     rightClick(mustGet('command-bar'))
     expect(menus()).toHaveLength(1)
     expect(mustGet('bar-menu')).not.toBeNull()
     expect(byTestId('bar-add-command')).not.toBeNull()
     expect(byTestId('bar-add-section')).not.toBeNull()
-    expect(byTestId('bar-overflow-fold')?.textContent?.startsWith('●')).toBe(true)
-    expect(byTestId('bar-overflow-wrap2')?.textContent?.startsWith('○')).toBe(true)
+    expect(byTestId('bar-overflow-fold')).toBeNull()
+    expect(byTestId('bar-overflow-wrap2')).toBeNull()
+    expect(mustGet('bar-menu').textContent).not.toMatch(/one row|two rows/i)
     expect(isDisabled(byTestId('bar-show-hidden'))).toBe(true)
-    expect(hintOf(byTestId('bar-show-hidden'))).toBe('none')
-    click(byTestId('bar-overflow-wrap2'))
-    expect(bar.setOverflow).toHaveBeenCalledWith('wrap2')
+    expect(hintOf(byTestId('bar-show-hidden'))).toBeNull()
+    expect(whyOf(byTestId('bar-show-hidden'))).toBe('None hidden')
+    expect(byTestId('bar-hide')?.textContent).toBe('Hide command bar')
+    expect(mustGet('bar-menu').textContent).not.toContain('comes back from')
+    key(mustGet('bar-menu'), 'Escape')
     expect(menus()).toHaveLength(0)
 
     const settings = settingsOpens()
@@ -605,16 +654,17 @@ describe('right-click the bar background: the bar menu', () => {
 })
 
 describe('right-click a band: the band menu', () => {
-  it('is headed by the band it was opened on and offers add command / add section here', async () => {
+  it('is headed by where the band shows (the dialog\'s words, the config\'s name as data, no phrase) and offers Add command… / Add section…', async () => {
     await mount()
     rightClick(mustGet('command-band-global'))
     expect(menus()).toHaveLength(1)
-    expect(headerOf(mustGet('band-menu')).title).toBe('Global')
-    expect(byTestId('band-add-section')).not.toBeNull()
+    expect(headerOf(mustGet('band-menu'))).toEqual({ title: 'All configs', sub: '' })
+    expect(byTestId('band-add-command')?.textContent).toBe('Add command…')
+    expect(byTestId('band-add-section')?.textContent).toBe('Add section…')
     click(byTestId('band-add-command'))
     expect(byTestId('dialog-mock')?.getAttribute('data-scope')).toBe('global')
     rightClick(mustGet('command-band-config'))
-    expect(headerOf(mustGet('band-menu')).title).toBe('Session')
+    expect(headerOf(mustGet('band-menu')).title).toBe('This config only')
     click(byTestId('band-add-command'))
     expect(byTestId('dialog-mock')?.getAttribute('data-scope')).toBe('config')
   })
@@ -627,7 +677,7 @@ describe('right-click a band: the band menu', () => {
     for (const l of labels) expect(l, l).not.toMatch(/^(Rename|Move|Delete)/)
   })
 
-  it('Add section here… on the Global band creates a GLOBAL section (D9: a section belongs to the band it was created in)', async () => {
+  it('Add section… on the Global band creates a GLOBAL section (D9: a section belongs to the band it was created in)', async () => {
     await mount()
     rightClick(mustGet('command-band-global'))
     click(byTestId('band-add-section'))
@@ -641,7 +691,7 @@ describe('right-click a band: the band menu', () => {
     expect(byTestId('section-name-input')).toBeNull()
   })
 
-  it('Add section here… on the Session band creates a section of THIS config, carrying the colour picked in the box', async () => {
+  it('Add section… on the Session band creates a section of THIS config, carrying the colour picked in the box', async () => {
     await mount()
     rightClick(mustGet('command-band-config'))
     click(byTestId('band-add-section'))
@@ -694,6 +744,19 @@ describe('the Add caret: the add menu', () => {
     expect(byTestId('add-review')?.textContent).toBe('Review 2 commands…')
   })
 
+  it('the caret says it opens a menu and whether it is open (aria-expanded), as the Partner and Snap triggers do', async () => {
+    await mount()
+    const caret = mustGet('command-add-caret')
+    expect(caret.getAttribute('aria-haspopup')).toBe('menu')
+    expect(caret.getAttribute('aria-expanded')).toBe('false')
+    click(caret)
+    expect(menus()).toHaveLength(1)
+    expect(mustGet('command-add-caret').getAttribute('aria-expanded')).toBe('true')
+    click(byTestId('add-manage'))
+    expect(menus()).toHaveLength(0)
+    expect(mustGet('command-add-caret').getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('Add section… from the caret creates it in the Session band while a config is active', async () => {
     await mount()
     click(mustGet('command-add-caret'))
@@ -706,17 +769,17 @@ describe('the Add caret: the add menu', () => {
 })
 
 describe('right-click a Core tool: the core tool menu', () => {
-  it('Logs: Hide this tool ▸ In this session / Everywhere, and the foot says where hidden tools come back', async () => {
+  it('Logs: its name alone heads it (no phrase under it); Hide this tool ▸ In this session / Everywhere; no foot sentence', async () => {
     await mount()
     rightClick(mustGet('core-tool-logs'))
     expect(menus()).toHaveLength(1)
     const menu = mustGet('core-tool-menu')
-    expect(headerOf(menu).title).toBe('Logs')
+    expect(headerOf(menu)).toEqual({ title: 'Logs', sub: '' })
     click(byTestId('menu-hide-tool'))
     expect(byTestId('menu-hide-session')?.textContent).toBe('In this session')
     expect(byTestId('menu-hide-everywhere')?.textContent).toBe('Everywhere')
-    expect(menu.textContent).toContain('Hidden tools come back from Settings → Custom Commands')
-    // Core order is not user-sortable yet: the Move item appears only when wired.
+    expect(menu.textContent).not.toContain('Hidden tools come back')
+    // The Move fold was never wired: it is gone.
     expect(byTestId('menu-move-tool')).toBeNull()
   })
 
@@ -729,7 +792,7 @@ describe('right-click a Core tool: the core tool menu', () => {
     const first = menuItemsOf(menu)[0]
     expect(first?.dataset.testid).toBe('menu-partner-toggle')
     expect(first?.textContent).toBe('Partner terminal')
-    expect(headerOf(menu).sub).toBe('Partner terminal')
+    expect(headerOf(menu).sub).toBe('')
     click(first)
     expect(toggle).toHaveBeenCalledTimes(1)
     expect(menus()).toHaveLength(0)
@@ -793,9 +856,10 @@ describe('right-click a Core tool: the core tool menu', () => {
     try {
       rightClick(mustGet('core-tool-canvas'))
       expect(byTestId('menu-canvas-dismiss-all')).toBeNull()
-      expect(byTestId('menu-canvas-show-queue')?.textContent).toBe("Show what's waiting (3)")
+      expect(byTestId('menu-canvas-show-queue')?.querySelector('.svc-mi-l')?.textContent).toBe('Show waiting')
+      expect(hintOf(byTestId('menu-canvas-show-queue'))).toBe('3')
 
-      // "Show what's waiting" reaches the button's popover by event.
+      // "Show waiting" reaches the button's popover by event.
       const heard: unknown[] = []
       const onShow = (e: Event) => heard.push((e as CustomEvent).detail)
       window.addEventListener('ccc:canvasShowQueue', onShow)
@@ -826,33 +890,55 @@ describe('dismissal: a backdrop mousedown closes, a click never does (house rule
     if (!el) throw new Error('nothing to mousedown')
     act(() => { el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })) })
   }
+  /** The rest of a press that closed a menu, as a window sends it: its
+   *  release (button `button`), then the wait the part takes before the
+   *  press is over and the page hears presses again. */
+  const release = async (el: Element, button = 0) => {
+    act(() => { el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button })) })
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+  }
 
-  it('a chip menu: click on the backdrop keeps it; mousedown inside keeps it; mousedown on the backdrop closes it', async () => {
+  it('a chip menu (the one menu part, no backdrop): a click alone keeps it (Ctrl+C in a terminal fires clicks); a mousedown inside keeps it; a mousedown away closes it and reaches nothing under it', async () => {
     await mount()
     rightClick(chip('g1'))
     const menu = mustGet('command-menu')
-    const backdrop = mustGet('command-bar-menu-backdrop')
-    expect(backdrop.onclick, 'no click handler on the backdrop').toBeNull()
-    click(backdrop)
-    expect(menus(), 'still open after a click on the backdrop').toHaveLength(1)
+    expect(byTestId('command-bar-menu-backdrop')).toBeNull()
+    click(mustGet('command-bar'))
+    expect(menus(), 'still open after a click with no press').toHaveLength(1)
     mousedown(menuItemsOf(menu)[0])
     expect(menus(), 'still open after a mousedown inside').toHaveLength(1)
-    mousedown(backdrop)
+    const under = vi.fn()
+    const bar = mustGet('command-bar')
+    bar.addEventListener('mousedown', under)
+    mousedown(bar)
+    bar.removeEventListener('mousedown', under)
     expect(menus()).toHaveLength(0)
+    expect(under, 'the press that closed it reached nothing under it').not.toHaveBeenCalled()
+    await release(bar)
   })
 
-  it('a chip menu: right-click away is an INERT dismiss -- button-2 mousedown keeps it, the contextmenu closes it and opens nothing else (the terminal would paste)', async () => {
+  it('a chip menu: a right press away closes it, and its context menu reaches nothing: the bar menu does not open, nothing is typed (the terminal would paste)', async () => {
     await mount()
     rightClick(chip('g1'))
     expect(menus()).toHaveLength(1)
-    const backdrop = mustGet('command-bar-menu-backdrop')
-    act(() => { backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 2 })) })
-    expect(menus(), 'still open after a button-2 mousedown').toHaveLength(1)
+    const bar = mustGet('command-bar')
+    act(() => { bar.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 2 })) })
+    expect(menus(), 'closed by the right press').toHaveLength(0)
     const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })
-    act(() => { backdrop.dispatchEvent(ev) })
+    act(() => { bar.dispatchEvent(ev) })
     expect(ev.defaultPrevented, 'the contextmenu is swallowed').toBe(true)
-    expect(menus(), 'closed, and the bar menu did NOT open on top').toHaveLength(0)
+    expect(menus(), 'the bar menu did NOT open on top').toHaveLength(0)
     expect(ptyWrite).not.toHaveBeenCalled()
+    await release(bar, 2)
+  })
+
+  it('a chip menu: a context menu away with no press (the menu key) is an inert dismiss too', async () => {
+    await mount()
+    rightClick(chip('g1'))
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })
+    act(() => { mustGet('command-bar').dispatchEvent(ev) })
+    expect(ev.defaultPrevented).toBe(true)
+    expect(menus(), 'closed, and nothing opened on top').toHaveLength(0)
   })
 
   it('the arguments popover: typed input survives a click on the backdrop; a mousedown on it closes', async () => {
@@ -890,23 +976,28 @@ describe('dismissal: a backdrop mousedown closes, a click never does (house rule
     expect(menus(), 'no menu opened on top').toHaveLength(0)
   })
 
-  it('macOS: Ctrl + left mousedown on a menu backdrop is the context-menu gesture, so it keeps the menu (the contextmenu that follows closes it)', async () => {
+  it('macOS: Ctrl + left press away is the context-menu gesture: it closes the menu, and the context menu that follows reaches nothing', async () => {
     const w = window as unknown as { electronPlatform?: string }
     const before = w.electronPlatform
     w.electronPlatform = 'darwin'
     try {
       await mount()
       rightClick(chip('g1'))
-      const backdrop = mustGet('command-bar-menu-backdrop')
-      act(() => { backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ctrlKey: true })) })
-      expect(menus(), 'still open after Ctrl+mousedown on macOS').toHaveLength(1)
-      act(() => { backdrop.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })) })
-      expect(menus()).toHaveLength(0)
+      const bar = mustGet('command-bar')
+      act(() => { bar.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ctrlKey: true })) })
+      expect(menus(), 'closed by the press').toHaveLength(0)
+      const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true })
+      act(() => { bar.dispatchEvent(ev) })
+      expect(ev.defaultPrevented, 'its context menu is swallowed').toBe(true)
+      expect(menus(), 'the bar menu did NOT open').toHaveLength(0)
+      await release(bar)
       // and on Windows the same Ctrl+mousedown is a plain dismiss
       w.electronPlatform = 'win32'
       rightClick(chip('g1'))
-      act(() => { mustGet('command-bar-menu-backdrop').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ctrlKey: true })) })
+      expect(menus()).toHaveLength(1)
+      act(() => { mustGet('command-bar').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ctrlKey: true })) })
       expect(menus(), 'Windows: Ctrl+mousedown dismisses').toHaveLength(0)
+      await release(mustGet('command-bar'))
     } finally { w.electronPlatform = before }
   })
 

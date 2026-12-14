@@ -228,7 +228,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Right-click a prompt button to send it to all sessions',
         title: 'Send One Press to All Sessions',
-        body: 'Right-click a **prompt button** that is not set to send to every session and choose **Send to all sessions**: the app asks where to send that one press, **All** or **Choose sessions**, as a Shift+click does. It works for a Global prompt button or one that belongs to a single config, and the button itself does not change.\n\nOnly a prompt with no arguments can go, and only from a Claude Code or Codex session. Where it cannot send, the item is greyed out, with the reason under it. Each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
+        body: 'Right-click a **prompt button** that is not set to send to every session and choose **Send to all sessions**: the app asks where to send that one press, **All** or **Choose sessions**, as a Shift+click does. It works for a prompt button that shows in All configs or in This config only, and the button itself does not change.\n\nOnly a prompt with no arguments can go, and only from a Claude Code or Codex session. Where it cannot send, the item is greyed out, with the reason under it. Each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
         focusHint: 'Command bar -- right-click a prompt button',
       },
     },
@@ -261,12 +261,12 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Group command buttons into named sections',
         title: 'Command Sections',
-        body: 'Once you have more than 4-5 command buttons they start to get cluttered. Organize them into **named sections** inside the one-row bar:\n\n• **Right-click** the command bar and choose **Add section…** (or use the **Add ▾** menu)\n• **Right-click a command** and use **Move to section** to assign it\n• **Right-click a section** to rename it, recolour it, **collapse it to a chip**, move it between the Global and Session bands, or delete it\n\nSections live per band -- your **global** commands and this config\'s own commands each keep their own.\n\nExamples: "Testing", "Deploy", "DB Ops", "Claude prompts".',
+        body: 'Once you have more than 4-5 command buttons they start to get cluttered. Organize them into **named sections** inside the one-row bar:\n\n• **Right-click** the command bar and choose **Add section…** (or use the **Add ▾** menu)\n• **Right-click a command** and use **Move to section** to assign it\n• **Right-click a section** to rename it, recolour it, **Collapse** it, **Move** it to All configs or This config only, or delete it\n\nSections live per band -- your commands for **All configs** and those for **This config only** each keep their own.\n\nExamples: "Testing", "Deploy", "DB Ops", "Claude prompts".',
       },
       postUse: {
         shortText: 'Collapse sections to keep the one-row bar short',
         title: 'Section Power Tips',
-        body: 'You\'re using sections -- here are some extras:\n\n• **Right-click a section** to rename it or change its **colour** -- great for visual grouping\n• **Collapse to a chip** (same menu) keeps a whole section out of the row -- the fastest way to stop the one-row bar overflowing\n• **Right-click a command** > **Move to section** to quickly reassign it\n• Anything that will not fit the row folds into its band\'s **"N more" pill** -- collapsed or not, nothing is lost',
+        body: 'You\'re using sections -- here are some extras:\n\n• **Right-click a section** to rename it or change its **colour** -- great for visual grouping\n• **Collapse** (same menu) folds a whole section into one chip -- the fastest way to stop the one-row bar overflowing\n• **Right-click a command** > **Move to section** to quickly reassign it\n• Anything that will not fit the row folds into its band\'s **"N more" pill** -- collapsed or not, nothing is lost',
       },
     },
   },
@@ -1589,7 +1589,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The command bar is one row now -- right-click it',
         title: 'The One-Row Command Bar',
-        body: 'The command bar is **one row by default**: core tools on the left as icons, then your commands for All configs, then the ones for This config only -- and anything that does not fit folds into a **"N more" pill** at the end of its band instead of wrapping. (Settings can give it a second row before folding.)\n\nThe bar is worth a right-click. **Right-click empty bar** for Add command… and Add section…; **right-click a command** to edit or move it (its dialog says where it runs); **right-click a core tool** to hide it from the row.\n\nHidden core tools come back under **Settings > Custom Commands**, which also has the switch for the whole row. And **Ctrl+click** any command that takes arguments still opens the one-run arguments editor.',
+        body: 'The command bar is **one row**: core tools on the left as icons, then your commands for All configs, then the ones for This config only -- and anything that does not fit folds into a **"N more" pill** at the end of its band instead of wrapping.\n\nThe bar is worth a right-click. **Right-click empty bar** for Add command… and Add section…; **right-click a command** to edit or move it (its dialog says where it runs); **right-click a core tool** to hide it from the row.\n\nHidden core tools come back from the bar\'s own right-click menu, **Show hidden tools**, and under **Settings > Custom Commands**, which also has **Show the command bar**. And **Ctrl+click** any command that takes arguments still opens the one-run arguments editor.',
         focusHint: 'The command bar above the terminal -- try a right-click',
       },
     },

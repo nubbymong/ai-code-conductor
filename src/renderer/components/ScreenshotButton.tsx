@@ -1,9 +1,10 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef } from 'react'
 import WindowPickerModal from './WindowPickerModal'
 import { ReservedLabel } from './command-bar/chips'
 import { reportSnapPaste } from '../utils/imagePaste'
 import { usePasteHintStore } from '../stores/pasteHintStore'
-import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
+import { ItemMenu, type MenuEntry } from './ui/ItemMenu'
+import { asks } from './ui/menuWords'
 import { SNAP_NO_DESKTOP_TEXT, isSnapNotCaptured } from '../../shared/snap-engine'
 import { isSnapPasteAnswer, SNAP_RECTANGLE_SENTENCE, SNAP_WINDOW_SENTENCE, type SnapItem } from '../../shared/clipboard-paste'
 
@@ -57,38 +58,28 @@ function afterTwoFrames(): Promise<void> {
   })
 }
 
+/** Snap's menu (23), on the one menu part: Rectangle, then Window… (it
+ *  asks which window first). */
+function snapMenu(onRectangle: () => void, onWindow: () => void): MenuEntry[] {
+  return [
+    { id: 'rectangle', label: 'Rectangle', run: onRectangle, testId: 'snap-rectangle' },
+    { id: 'window', label: asks('Window'), run: onWindow, testId: 'snap-window' },
+  ]
+}
+
 export default function ScreenshotButton({ sessionId }: Props) {
-  const [showDropdown, setShowDropdown] = useState(false)
-  useMenuOccludesNativePanes(showDropdown)
-  const [dropdownPos, setDropdownPos] = useState<{ left: number; bottom: number } | null>(null)
+  /** The Snap button while its menu is open (the menu opens from it). A
+   *  press outside the menu, the button's own too, closes it: the one menu
+   *  part takes that press. */
+  const [menuAt, setMenuAt] = useState<HTMLElement | null>(null)
   const [showWindowPicker, setShowWindowPicker] = useState(false)
   const [capturing, setCapturing] = useState(false)
-  const dropdownRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
 
-  // Close dropdown on outside click
-  useEffect(() => {
-    if (!showDropdown) return
-    const handleClick = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node) &&
-          buttonRef.current && !buttonRef.current.contains(e.target as Node)) {
-        setShowDropdown(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
-  }, [showDropdown])
+  const toggleDropdown = () => setMenuAt((open) => (open ? null : buttonRef.current))
 
-  const toggleDropdown = () => {
-    if (!showDropdown && buttonRef.current) {
-      const rect = buttonRef.current.getBoundingClientRect()
-      setDropdownPos({ left: rect.left, bottom: window.innerHeight - rect.top + 4 })
-    }
-    setShowDropdown(!showDropdown)
-  }
-
+  // The menu is closed (by the part) before this runs.
   const handleRectangle = async () => {
-    setShowDropdown(false)
     setCapturing(true)
     try {
       // The new Snap pictures the screen as soon as it is asked: the menu's
@@ -130,6 +121,8 @@ export default function ScreenshotButton({ sessionId }: Props) {
           disabled={capturing}
           className="flex items-center gap-1.5 px-2 h-7 text-xs rounded bg-surface0/60 border border-surface1/80 hover:bg-surface1 text-overlay1 hover:text-text transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
           title="Take a screenshot and send it to the agent"
+          aria-haspopup="menu"
+          aria-expanded={menuAt !== null}
           data-testid="snap-button"
         >
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -141,32 +134,14 @@ export default function ScreenshotButton({ sessionId }: Props) {
           <ReservedLabel current={capturing ? '...' : 'Snap'} />
         </button>
 
-        {showDropdown && dropdownPos && (
-          <div
-            ref={dropdownRef}
-            className="fixed rounded shadow-lg py-1 min-w-[160px] z-50"
-            style={{ left: dropdownPos.left, bottom: dropdownPos.bottom, background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
-          >
-            <button
-              onClick={handleRectangle}
-              className="w-full text-left px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--surface-overlay)] flex items-center gap-2"
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="text-[var(--text-muted)] shrink-0">
-                <rect x="2" y="2" width="12" height="12" rx="1" strokeDasharray="3 2" />
-              </svg>
-              Rectangle
-            </button>
-            <button
-              onClick={() => { setShowDropdown(false); setShowWindowPicker(true) }}
-              className="w-full text-left px-3 py-1.5 text-xs text-[var(--text-primary)] hover:bg-[var(--surface-overlay)] flex items-center gap-2"
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" className="text-[var(--text-muted)] shrink-0">
-                <rect x="1" y="3" width="14" height="10" rx="1.5" />
-                <line x1="1" y1="6" x2="15" y2="6" />
-              </svg>
-              Window
-            </button>
-          </div>
+        {menuAt && (
+          <ItemMenu
+            label="Snap"
+            at={menuAt}
+            onClose={() => setMenuAt(null)}
+            testId="snap-menu"
+            items={snapMenu(() => { void handleRectangle() }, () => setShowWindowPicker(true))}
+          />
         )}
       </div>
 

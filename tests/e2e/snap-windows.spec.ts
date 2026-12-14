@@ -775,7 +775,7 @@ async function pressNew(opts: { menuOpen?: () => Promise<void>; overlayUp?: () =
   await snapButton().click()
   if (opts.menuOpen) await opts.menuOpen()
   const started = performance.now()
-  await page.getByRole('button', { name: 'Rectangle' }).click()
+  await page.getByRole('menuitem', { name: 'Rectangle' }).click()
   let stage: 'pages' | 'pictures' = 'pages'
   let pages: Page[] = []
   try {
@@ -918,7 +918,7 @@ async function pressAndCancelPrevious(whileOpen?: () => Promise<void>): Promise<
   await expect(snapButton()).toBeEnabled({ timeout: CANCEL_MS })
   await snapButton().click()
   const started = performance.now()
-  await page.getByRole('button', { name: 'Rectangle' }).click()
+  await page.getByRole('menuitem', { name: 'Rectangle' }).click()
   await expect.poll(overlayShown, { timeout: OVERLAY_MS, intervals: [50] }).toBe(true)
   const ms = Math.round(performance.now() - started)
   const failed = whileOpen ? await whileOpen().then(() => null, (err: unknown) => ({ err })) : null
@@ -1182,7 +1182,7 @@ const readMenuBox = (file: string, crop: Box | null, open: string, closed: strin
  *  `label` in readings.menuOverlayWaitFailure. */
 async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: number, copy: boolean, cpu: (rate: number) => Promise<void>, waitMs: number): Promise<MenuRead> {
   const page = ctx!.page
-  const rectangleItem = () => page.getByRole('button', { name: 'Rectangle' })
+  const rectangleItem = () => page.getByRole('menuitem', { name: 'Rectangle' })
   const before = jpegs()
   await expect(snapButton()).toBeEnabled({ timeout: CANCEL_MS })
   await snapButton().click()
@@ -1190,7 +1190,7 @@ async function pressReadingMenu(label: string, answerWith: MenuAnswer, rate: num
   await rectangleItem().hover()
   await twoFrames()
   const open = await pagePicture(menu.inPage)
-  // The Snap button closes its own menu (ScreenshotButton toggleDropdown).
+  // A press on the Snap button closes its menu (the one menu part takes a press outside it).
   await snapButton().click()
   await expect(rectangleItem()).toHaveCount(0, { timeout: CANCEL_MS })
   await twoFrames()

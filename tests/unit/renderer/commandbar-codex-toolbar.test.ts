@@ -237,15 +237,15 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
   it.each([
     ['a Claude Code session', mkClaude],
     ['a Codex session', mkCodex],
-  ])('aicc_planning#539: Snap\'s menu line names no harness in %s: "a screenshot, sent to the agent" (red on b522f332f)', (_name, mk) => {
+  ])('#539: Snap\'s menu names no harness in %s: its name, its own item, Hide this tool (the phrase under its name is gone, 2.1.3-beta.38)', (_name, mk) => {
     mockSessions = [mk()]
     mockActiveSessionId = 's-1'
     bar()
     const snap = container.querySelector<HTMLElement>('[data-testid="core-tool-snap"]')!
     act(() => { snap.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })) })
     const menu = document.body.querySelector<HTMLElement>('[data-testid="core-tool-menu"]')!
-    expect(menu.querySelector('[data-testid="menu-title"]')!.textContent).toBe('Snap')
-    expect(menu.querySelector('[data-testid="menu-sub"]')!.textContent).toBe('a screenshot, sent to the agent')
+    expect(menu.querySelector(':scope > .svc-ml')!.textContent).toBe('Snap')
+    expect(menu.textContent).toBe('SnapScreenshot settings…Hide this tool')
   })
 
   it('the 1024 px guard: a Codex session and a Claude Code session with the same twelve Global buttons show the same buttons', () => {

@@ -12,12 +12,13 @@
 //
 // PR 1 pins the 20 menus it moves (Services, Sentinel, Accounts, Machines, the
 // canvas menus and the notices); PR 2 the sidebar's (1 to 9), a tab's (10),
-// the terminal's (13) and the Model pill's (15); the rest join with the PRs
-// that move them. 41, the Start session dialog's Account menu, joins with the
-// dialog's move off its native dropdown (lane PICKA38). The Model and Effort
-// controls (lane PICKM38) make 15 the Model menu and add 42, the Effort menu,
-// pinned here on Claude Code; the other harness's states are pinned beside
-// its strip controls.
+// the terminal's (13) and the Model pill's (15); PR 3 the command bar's (16
+// to 22) and Snap's (23). 41, the Start session dialog's Account menu, joined
+// with the dialog's move off its native dropdown (lane PICKA38). The Model and
+// Effort controls (lane PICKM38) make 15 the Model menu and add 42, the Effort
+// menu, pinned here on Claude Code; the other harness's states are pinned
+// beside its strip controls. Every menu is pinned, and every one is the one
+// part's.
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -60,6 +61,8 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useSentinelStore } = await import('../../../src/renderer/stores/sentinelStore')
 const { useCanvasTotalsStore } = await import('../../../src/renderer/stores/canvasTotalsStore')
+const { useExcalidrawStore } = await import('../../../src/renderer/stores/excalidrawStore')
+const { useWebviewStore } = await import('../../../src/renderer/stores/webviewStore')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { useTipsStore } = await import('../../../src/renderer/stores/tipsStore')
 const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
@@ -97,6 +100,14 @@ const { switchAccountItems } = await import('../../../src/renderer/utils/switchA
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { chatgptSignIn } = await import('./accounts-snapshot-harness')
 import type { ModelRegistry } from '../../../src/shared/model-registry'
+
+// PR 3's surfaces: the command bar's menus (16-22) and Snap's (23).
+const { default: CommandBar } = await import('../../../src/renderer/components/CommandBar')
+const { default: ScreenshotButton } = await import('../../../src/renderer/components/ScreenshotButton')
+const { useCommandStore } = await import('../../../src/renderer/stores/commandStore')
+const { useCommandBarStore, coerceCommandBarUi } = await import('../../../src/renderer/stores/commandBarStore')
+/** The setup's window.electronAPI (tests/unit/setup.ts), kept before a test takes it away: the bar's tools read it. */
+const SETUP_API = (window as any).electronAPI
 
 // --- mounting -------------------------------------------------------------
 
@@ -174,7 +185,7 @@ const partLines = (menu: Element, block: (el: Element) => string = (el) => `{${s
 const itemsAndRules = (menu: Element, label: (el: Element) => string = firstText) =>
   Array.from(menu.querySelectorAll('[role="menuitem"], [role="separator"]')).map((el) => (el.getAttribute('role') === 'separator' ? '---' : itemLine(el, label(el))))
 
-// --- PR 2's reading: one reader for a menu drawn by hand and for the part -----
+// --- PR 2's reading, and PR 3's: one reader for every menu ----------------
 
 /** An item's line, PR 2's: its words, its keys, then off, on and red. */
 const fullLine = (words: string, f: { keys?: string; off?: boolean; on?: boolean; red?: boolean }) =>
@@ -182,57 +193,13 @@ const fullLine = (words: string, f: { keys?: string; off?: boolean; on?: boolean
 /** An account row of Switch account: its name, its share, its hours. */
 const accountRow = (el: Element) => ['switch-row-name', 'week', 'reset'].map((t) => squash(el.querySelector(`[data-testid$="${t}"]`)?.textContent)).join(' ')
 
-/** An item of a menu drawn by hand: its words (a Model pill row's hint in
- *  brackets after them), the key or digit drawn at its end. */
-function handItem(b: HTMLButtonElement): string {
-  const spans = Array.from(b.children).filter((c) => c.tagName === 'SPAN')
-  const text = squash(Array.from(b.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' '))
-  const col = b.querySelector(':scope > div.flex-col')
-  let words = squash(b.textContent)
-  let keys = ''
-  if (b.querySelector('[data-testid="switch-row-name"]')) words = accountRow(b)
-  else if (col) {
-    const hint = squash(col.children[1]?.textContent)
-    words = squash(col.children[0]?.textContent) + (hint ? ` (${hint})` : '')
-    keys = squash(Array.from(b.querySelectorAll(':scope > span > span')).find((s) => /^\d$/.test(squash(s.textContent)))?.textContent)
-  } else if (text) { words = text; keys = squash(spans.map((s) => s.textContent).join(' ')) }
-  else if (spans.length >= 2) { words = squash(spans[0].textContent); keys = squash(spans[1].textContent) }
-  return fullLine(words, {
-    keys,
-    // The Model pill greys a level the model does not take, and sets nothing else.
-    off: b.disabled || b.getAttribute('aria-disabled') === 'true' || b.style.color === 'var(--text-muted)',
-    on: b.getAttribute('aria-checked') === 'true' || !!col?.parentElement?.textContent?.includes(String.fromCodePoint(0x2713)),
-    red: b.style.color.includes('status-danger'),
-  })
-}
-/** A menu drawn by hand, child by child: a line on top of a box as ---; a
- *  group's name (small capitals, a list's head, a picker's section) as [..];
- *  a line that is not an item as (..); a field as {its placeholder | its
- *  buttons}; an item as handItem reads it; the rows of a list it holds
- *  open (Switch account) after "> ". */
-function handLines(menu: Element): string[] {
-  const out: string[] = []
-  const walk = (el: Element, pre: string) => {
-    for (const c of Array.from(el.children) as HTMLElement[]) {
-      if (c.tagName.toLowerCase() === 'svg') continue
-      if (c.tagName === 'BUTTON') { out.push(pre + handItem(c as HTMLButtonElement)); continue }
-      if (c.getAttribute('role') === 'separator' || /(^|\s)border-t(\s|$)/.test(c.className) || c.style.borderTop) out.push(pre + '---')
-      const field = c.querySelector(':scope > input')
-      if (field) { out.push(pre + `{${field.getAttribute('placeholder')} | ${Array.from(c.querySelectorAll('button')).map((b) => squash(b.textContent)).join(' | ')}}`); continue }
-      if (!c.querySelector('button, input')) {
-        const t = squash(Array.from(c.childNodes).map((n) => n.textContent).join(' '))
-        const head = /uppercase/.test(c.className) || /-head$/.test(c.dataset.testid ?? '') || !!c.querySelector(':scope > span.font-medium')
-        if (t) out.push(pre + (head ? `[${t}]` : `(${t})`))
-        continue
-      }
-      walk(c, c.dataset.testid === 'session-ctx-switch-list' ? '> ' : pre)
-    }
-  }
-  walk(menu, '')
-  return out
-}
-/** A menu the one part draws, child by child, in the same words as handLines;
- *  a layer it holds open (a submenu) after "> ". */
+/** An element's text with each element in it standing apart (a word, then a
+ *  mark drawn as its own element). */
+const spaced = (n: Node): string => (n.nodeType === 3 ? n.textContent ?? '' : Array.from(n.childNodes).map((c) => (c.nodeType === 3 ? c.textContent : ` ${spaced(c)} `)).join(''))
+/** A menu the one part draws, child by child: a group's name in [ ], with
+ *  its data after a dot; a rule as ---; a block as {..}; a why as (..); an
+ *  item by its words, its end, its keys, then off, on and red; a layer it
+ *  holds open (a submenu) after "> ". */
 function partMenuLines(menu: Element, pre = ''): string[] {
   const out: string[] = []
   for (const el of Array.from(menu.children) as HTMLElement[]) {
@@ -249,7 +216,8 @@ function partMenuLines(menu: Element, pre = ''): string[] {
       // A row's second line (a model's Latest Opus) as (..) after its label.
       const sub = squash(el.querySelector('.svc-mi-2 > .svc-mi-sub')?.textContent)
       const words = el.querySelector('[data-testid="switch-row-name"]') ? accountRow(el) : squash(el.querySelector('.svc-mi-l')?.textContent) + (sub ? ` (${sub})` : '')
-      const end = squash(el.querySelector('.svc-mi-end')?.textContent)
+      const endEl = el.querySelector('.svc-mi-end')
+      const end = endEl ? squash(spaced(endEl)) : ''
       out.push(pre + fullLine(end ? `${words} ${end}` : words, {
         keys: squash(el.querySelector('.svc-mi-keys')?.textContent),
         off: el.getAttribute('aria-disabled') === 'true', on: el.getAttribute('aria-checked') === 'true', red: el.hasAttribute('data-red'),
@@ -258,8 +226,8 @@ function partMenuLines(menu: Element, pre = ''): string[] {
   }
   return out
 }
-/** PR 2's reader: a menu drawn by hand (today) or by the one part. */
-const menuLines = (menu: Element) => (menu.hasAttribute('data-item-menu') ? partMenuLines(menu) : handLines(menu))
+/** Every menu's reader: every menu is the one part's. */
+const menuLines = (menu: Element) => partMenuLines(menu)
 
 // --- the words' rules, on every menu the one part draws ----------------------
 
@@ -367,9 +335,8 @@ const tabSession = (id: string, over: Partial<Session> = {}): Session =>
 
 // --- PR 2's fixtures ----------------------------------------------------------
 
-/** The menu an item is in: the part's, or one drawn by hand (its role, its
- *  fixed box, or the box it opens over). */
-const menuAround = (el: Element | null | undefined): Element | null => el?.closest('[data-item-menu], [role="menu"], .fixed:not(.inset-0), .absolute') ?? null
+/** The menu an item is in: the part's. */
+const menuAround = (el: Element | null | undefined): Element | null => el?.closest('[data-item-menu]') ?? null
 /** An item found by its words, in any case: for a menu with no test id. */
 const itemByText = (re: RegExp): HTMLElement | null => Array.from(document.querySelectorAll<HTMLElement>('button')).find((b) => re.test(squash(b.textContent))) ?? null
 const sideCfg = (id: string, over: Record<string, unknown> = {}) =>
@@ -449,6 +416,75 @@ const pillTab = (model: string, modelName: string, effortLevel?: string) => ({ i
 const claudeModelItems = (tab: never) => modelMenu(claudeModelControl.models(PILL_REGISTRY, tab), claudeModelControl.current(PILL_REGISTRY, tab), () => {})
 const claudeEffortItems = (tab: never) => effortMenu(claudeModelControl.levels(PILL_REGISTRY, tab), claudeModelControl.current(PILL_REGISTRY, tab), () => {})
 
+// --- PR 3's fixtures: the command bar, with the app's own stores ---------------
+
+/** A Global prompt with no arguments; a Global prompt with arguments, in the
+ *  Global section Tools; a Session command for the partner shell. */
+const BAR_PROMPT = { id: 'g1', label: 'Fix', prompt: 'fix it', scope: 'global', kind: 'prompt' }
+const BAR_ARGS = { id: 'g2', label: 'Explain', prompt: 'explain', scope: 'global', kind: 'prompt', defaultArgs: ['--all'], sectionId: 'sg' }
+const BAR_SHELL = { id: 'c1', label: 'Build', prompt: 'npm run build', scope: 'config', configId: 'cfg', kind: 'shell', target: 'partner' }
+const BAR_PAGE = { id: 'p1', label: 'Docs', scope: 'global', kind: 'page', pageUrl: 'https://example.com/docs' }
+const BAR_SECTIONS = [{ id: 'sg', name: 'Tools', scope: 'global', color: '#A6E3A1' }, { id: 'sc', name: 'Deploy', scope: 'config', configId: 'cfg' }]
+/** A session on another machine (its partner has two places). */
+const FAR = { sessionType: 'ssh', sshConfig: { host: 'box', port: 22, username: 'u', remotePath: '/srv/app' } }
+/** The command bar of tab s-1 (config cfg, unless `noConfig`), its stores set as given. */
+async function commandBar(s: { commands?: unknown[]; sections?: unknown[]; bar?: Record<string, unknown>; session?: Record<string, unknown>; props?: Record<string, unknown>; noConfig?: boolean } = {}): Promise<void> {
+  ;(window as any).electronAPI = {
+    ...SETUP_API,
+    pty: { write: vi.fn(), submitPrompt: vi.fn(async () => ({ outcome: 'sent' })) },
+    credentials: { save: vi.fn(async () => true), delete: vi.fn(async () => true) },
+    notes: { list: vi.fn(async () => []), load: vi.fn(async () => ''), save: vi.fn(async () => true), delete: vi.fn(async () => true) },
+    ssh: { onFlowState: vi.fn(() => () => {}), getState: vi.fn(async () => ({ state: 'connected' })) },
+  }
+  const configId = s.noConfig ? undefined : 'cfg'
+  useCommandStore.setState({ commands: s.commands ?? [BAR_PROMPT, BAR_ARGS, BAR_SHELL], sections: s.sections ?? BAR_SECTIONS } as never)
+  useCommandBarStore.setState({ state: coerceCommandBarUi(s.bar ?? {}) } as never)
+  useSessionStore.setState({ sessions: [tabSession('s-1', { label: 'web-app', provider: 'claude', model: 'sonnet', configId, ...s.session } as Partial<Session>)], activeSessionId: 's-1' } as never)
+  await draw(<CommandBar sessionId="s-1" parentSessionId="s-1" configId={configId} partnerEnabled partnerSessionId="s-1-partner" onTogglePartner={() => {}} {...(s.props ?? {})} />)
+}
+/** The bar's stores as they were, after its pins. */
+function barStores(): () => void {
+  const commands = useCommandStore.getState()
+  const bar = useCommandBarStore.getState().state
+  const profiles = useAccountProfilesStore.getState().profiles
+  const settings = useSettingsStore.getState().settings
+  const canvasPanes = useExcalidrawStore.getState().bySessionId
+  const browserPanes = useWebviewStore.getState().bySessionId
+  return () => {
+    useExcalidrawStore.setState({ bySessionId: canvasPanes } as never)
+    useWebviewStore.setState({ bySessionId: browserPanes } as never)
+    useCommandStore.setState({ commands: commands.commands, sections: commands.sections } as never)
+    useCommandBarStore.setState({ state: bar } as never)
+    useAccountProfilesStore.setState({ profiles } as never)
+    useSettingsStore.setState({ settings } as never)
+    useCanvasTotalsStore.setState({ bySessionId: {} } as never)
+  }
+}
+const chipOf = (id: string) => one(`[data-testid="command-chip"][data-command-id="${id}"]`)
+const sectionLabel = (id: string) => one(`[data-testid="command-section-label"][data-section-id="${id}"]`)
+/** `lines` with `sub`'s lines, each after "> ", after the line `at`: a submenu open under it. */
+function withSub(lines: string[], at: string, sub: string[]): string[] {
+  const i = lines.indexOf(at)
+  if (i < 0) throw new Error(`withSub: no line "${at}"`)
+  return [...lines.slice(0, i + 1), ...sub.map((l) => `> ${l}`), ...lines.slice(i + 1)]
+}
+/** 16 for Fix, a Global prompt with no arguments. */
+const FIX_LINES = ['[Fix · Prompt · Agent · All configs]', 'Run', 'Run with arguments… · Ctrl+click · off', '(No arguments set)', 'Send to all sessions…', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Pin to bar', '---', 'Show in All configs', 'Move to section', 'Move', '---', 'Delete… · red']
+/** 16 for Explain, a Global prompt with arguments in Tools: it cannot go to every session. */
+const EXPLAIN_LINES = ['[Explain · Prompt · Agent · All configs · Tools · --all]', 'Run', 'Run with arguments… · Ctrl+click', 'Send to all sessions… · off', '(No arguments)', ...FIX_LINES.slice(5)]
+/** 17's end, after a tool's own items. */
+const TOOL_TAIL = ['---', 'Hide this tool']
+/** 19 for Tools, a Global section of one button. */
+const TOOLS_LINES = ['[Tools · All configs · 1 button]', 'Rename…', 'Colour', '---', 'Collapse', 'Move', '---', 'Add command…', '---', 'Delete section keeps its 1 · red']
+/** 20, Compact view off, nothing hidden. */
+const BAR_LINES = ['Add command…', 'Add section…', '---', 'Compact view', 'Show hidden tools · off', '(None hidden)', '---', 'Manage commands…', 'Hide command bar']
+/** The command menu (16) of chip `id`, opened by a right-click; `sub`, a submenu then pressed open. */
+async function commandMenu(id: string, sub?: string): Promise<Element | null> {
+  await rightClick(chipOf(id))
+  if (sub) await press(byTest(sub))
+  return byTest('command-menu')
+}
+
 // --- the pins -------------------------------------------------------------------
 
 /** jsdom lays nothing out: the tab strip as tab-overflow.test.tsx lays it
@@ -487,8 +523,6 @@ interface Pin {
   menu: string
   /** A fake the surface needs while the pin runs; returns its undo. */
   setup?: () => () => void
-  /** Drawn by hand today: the commit that moves it onto the part takes this away. */
-  hand?: true
   states: Array<{ state: string; open: () => Promise<Element | null>; read: (menu: Element) => string[]; lines: string[] }>
 }
 
@@ -1050,6 +1084,213 @@ const PINS: Pin[] = [
         lines: ['Low', 'Medium', 'High', 'Max'] },
     ],
   },
+  // --- PR 3: the command bar's menus (16-22) and Snap's (23) ---
+  {
+    n: 16, menu: 'Command button', setup: barStores,
+    states: [
+      { state: 'a Global prompt with no arguments', open: async () => { await commandBar(); return commandMenu('g1') }, read: menuLines, lines: FIX_LINES },
+      {
+        state: 'a pinned Session command with arguments, in a section',
+        open: async () => { await commandBar({ commands: [BAR_PROMPT, { ...BAR_SHELL, pinned: true, defaultArgs: ['--watch'], sectionId: 'sc' }] }); return commandMenu('c1') },
+        read: menuLines,
+        lines: ['[Build · Command · This computer · This config only · Deploy · --watch]', 'Run', 'Run with arguments… · Ctrl+click', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Unpin from bar', '---', 'Show in This config only', 'Move to section', 'Move', '---', 'Delete… · red'],
+      },
+      {
+        state: 'tagged for review',
+        open: async () => { await commandBar({ commands: [{ ...BAR_PROMPT, needsReview: ['secret-like-arg', 'section-dissolved'] }] }); return commandMenu('g1') },
+        read: menuLines,
+        lines: [FIX_LINES[0], 'Review this button… (2)', ...FIX_LINES.slice(1)],
+      },
+      {
+        state: 'a Global prompt with arguments: it cannot go to every session',
+        open: async () => { await commandBar(); return commandMenu('g2') },
+        read: menuLines,
+        lines: EXPLAIN_LINES,
+      },
+      {
+        state: 'a page',
+        open: async () => { await commandBar({ commands: [BAR_PAGE] }); return commandMenu('p1') },
+        read: menuLines,
+        lines: ['[Docs · Page · https://example.com/docs · All configs]', 'Open', ...FIX_LINES.slice(5)],
+      },
+      {
+        state: 'it cannot run here: a prompt on a tab with no agent (from its band\'s "N more")',
+        open: async () => {
+          await commandBar({ session: { shellOnly: true } })
+          await press(byTest('command-more-global'))
+          await rightClick(one('[data-testid="command-overflow-item"][data-command-id="g1"]'))
+          return byTest('command-menu')
+        },
+        read: menuLines,
+        // One state for the three refused items, said once under the last.
+        lines: [FIX_LINES[0], 'Run · off', 'Run with arguments… · Ctrl+click · off', 'Send to all sessions… · off', '(No agent)', ...FIX_LINES.slice(5)],
+      },
+      { state: 'Icon and colour open', open: async () => { await commandBar(); return commandMenu('g1', 'menu-icon-colour') }, read: menuLines, lines: withSub(FIX_LINES, 'Icon and colour', ['{F+29 more…}']) },
+      { state: 'Show in open, a Global button', open: async () => { await commandBar(); return commandMenu('g1', 'menu-show-in') }, read: menuLines, lines: withSub(FIX_LINES, 'Show in All configs', ['All configs · on', 'This config only']) },
+      {
+        state: 'Show in open, a Session button',
+        open: async () => { await commandBar(); return commandMenu('c1', 'menu-show-in') },
+        read: menuLines,
+        lines: ['[Build · Command · This computer · This config only]', 'Run', 'Run with arguments… · Ctrl+click · off', '(No arguments set)', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Pin to bar', '---', 'Show in This config only', '> All configs', '> This config only · on', 'Move to section', 'Move', '---', 'Delete… · red'],
+      },
+      {
+        state: 'Show in open, a tab with no saved config',
+        open: async () => { await commandBar({ noConfig: true }); return commandMenu('g1', 'menu-show-in') },
+        read: menuLines,
+        lines: withSub(FIX_LINES, 'Show in All configs', ['All configs · on', 'This config only · off', '(No saved config)']),
+      },
+      { state: 'Move to section open, the button in no section', open: async () => { await commandBar(); return commandMenu('g1', 'menu-move-section') }, read: menuLines, lines: withSub(FIX_LINES, 'Move to section', ['No section · on', 'Tools']) },
+      { state: 'Move to section open, the button in Tools', open: async () => { await commandBar(); return commandMenu('g2', 'menu-move-section') }, read: menuLines, lines: withSub(EXPLAIN_LINES, 'Move to section', ['No section', 'Tools · on']) },
+      {
+        state: 'Move to section open, no section in its band',
+        open: async () => { await commandBar({ sections: [BAR_SECTIONS[1]] }); return commandMenu('g1', 'menu-move-section') },
+        read: menuLines,
+        lines: withSub(FIX_LINES, 'Move to section', ['No section · on']),
+      },
+      {
+        state: 'Move open',
+        open: async () => { await commandBar(); return commandMenu('g1', 'menu-move') },
+        read: menuLines,
+        lines: withSub(FIX_LINES, 'Move', ['Left · Alt+←', 'Right · Alt+→', 'To start', 'To end']),
+      },
+    ],
+  },
+  {
+    n: 17, menu: 'Core tool', setup: barStores,
+    states: [
+      { state: 'Logs', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Logs]', ...TOOL_TAIL.slice(1)] },
+      { state: 'Logs, Hide this tool open', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Logs]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session', 'Everywhere']) },
+      // R2: a press that opens the confirm card asks first, so its two places end in the ellipsis: the Partner tool, and Canvas or Browser while their pane is open.
+      { state: 'Partner, Hide this tool open', open: async () => { await commandBar(); await rightClick(byTest('core-tool-partner')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Partner]', 'Partner terminal', ...TOOL_TAIL], 'Hide this tool', ['In this session…', 'Everywhere…']) },
+      { state: 'Canvas pane open, Hide this tool open', open: async () => { useExcalidrawStore.getState().setOpen('s-1', true); await commandBar(); await rightClick(byTest('core-tool-canvas')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Canvas]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session…', 'Everywhere…']) },
+      { state: 'Browser pane open, Hide this tool open', open: async () => { useWebviewStore.getState().setOpen('s-1', true); await commandBar(); await rightClick(byTest('core-tool-browser')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Browser]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session…', 'Everywhere…']) },
+      { state: 'Partner, on a tab here', open: async () => { await commandBar(); await rightClick(byTest('core-tool-partner')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Partner]', 'Partner terminal', ...TOOL_TAIL] },
+      { state: 'Partner, in view', open: async () => { await commandBar({ props: { isPartnerActive: true } }); await rightClick(byTest('core-tool-partner')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Partner]', 'Back to Claude', ...TOOL_TAIL] },
+      {
+        state: 'Partner, on a tab on another machine',
+        open: async () => { await commandBar({ session: FAR, props: { partnerInView: null, openPartners: [], onShowPartner: () => {} } }); await rightClick(byTest('core-tool-partner')); return byTest('core-tool-menu') },
+        read: menuLines,
+        lines: ['[Partner]', 'box', 'This computer', ...TOOL_TAIL],
+      },
+      { state: 'Snap', open: async () => { await commandBar(); await rightClick(byTest('core-tool-snap')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Snap]', 'Screenshot settings…', ...TOOL_TAIL] },
+      { state: 'Notes', open: async () => { await commandBar(); await rightClick(byTest('core-tool-notes')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Notes]', 'Add note…', 'Open notes', ...TOOL_TAIL] },
+      { state: 'Canvas, nothing waiting', open: async () => { await commandBar(); await rightClick(byTest('core-tool-canvas')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Canvas]', ...TOOL_TAIL.slice(1)] },
+      {
+        state: 'Canvas, three reviews waiting',
+        open: async () => {
+          useCanvasTotalsStore.setState({ bySessionId: { 's-1': { loaded: true, canvases: 1, openReviews: 0, withOpenReviews: 0, unknown: 0, onActive: 0, queue: 3, queueOnActive: 1, queueRows: [] } } } as never)
+          await commandBar()
+          await rightClick(byTest('core-tool-canvas'))
+          return byTest('core-tool-menu')
+        },
+        read: menuLines,
+        lines: ['[Canvas]', 'Show waiting 3', ...TOOL_TAIL],
+      },
+      ...(['window', 'pane'] as const).map((target) => ({
+        state: `Artifacts, ${target === 'window' ? 'a separate window' : "the session's browser pane"} chosen`,
+        open: async () => {
+          useAccountProfilesStore.setState({ profiles: [{ id: 'p-main', label: 'Main', isPrimary: true }] } as never)
+          useSettingsStore.setState((st: any) => ({ settings: { ...st.settings, artifactsOpenTarget: target } }) as never)
+          await commandBar()
+          await rightClick(byTest('core-tool-artifacts'))
+          return byTest('core-tool-menu')
+        },
+        read: menuLines,
+        lines: ['[Artifacts]', 'Open artifacts', '[Open in]', `Separate window${target === 'window' ? ' · on' : ''}`, `Browser pane${target === 'pane' ? ' · on' : ''}`, ...TOOL_TAIL],
+      })),
+    ],
+  },
+  {
+    n: 18, menu: 'Partner', setup: barStores,
+    states: ([[], ['session'], ['session', 'here']] as const).map((open) => ({
+      state: open.length === 0 ? 'no partner open' : open.length === 1 ? "the machine's partner open" : 'both partners open',
+      open: async () => {
+        await commandBar({ session: FAR, props: { partnerInView: null, openPartners: open, onShowPartner: () => {} } })
+        await press(byTest('partner-toggle'))
+        return byTest('partner-menu')
+      },
+      read: menuLines,
+      lines: [open.length ? 'box open SSH' : 'box SSH', open.length === 2 ? 'This computer open' : 'This computer'],
+    })),
+  },
+  {
+    n: 19, menu: 'Section label', setup: barStores,
+    states: [
+      { state: 'a Global section', open: async () => { await commandBar(); await rightClick(sectionLabel('sg')); return byTest('section-menu') }, read: menuLines, lines: TOOLS_LINES },
+      { state: 'collapsed', open: async () => { await commandBar({ bar: { collapsedSectionIds: ['sg'] } }); await rightClick(byTest('command-section-collapsed')); return byTest('section-menu') }, read: menuLines, lines: TOOLS_LINES.map((l) => (l === 'Collapse' ? 'Expand' : l)) },
+      { state: 'Colour open', open: async () => { await commandBar(); await rightClick(sectionLabel('sg')); await press(byTest('menu-section-colour')); return byTest('section-menu') }, read: menuLines, lines: withSub(TOOLS_LINES, 'Colour', ['{}']) },
+      { state: 'Move open, a Global section', open: async () => { await commandBar(); await rightClick(sectionLabel('sg')); await press(byTest('menu-section-move')); return byTest('section-menu') }, read: menuLines, lines: withSub(TOOLS_LINES, 'Move', ['To All configs… · off', '(Already here)', 'To This config only…']) },
+      {
+        state: 'Move open, a Session section',
+        open: async () => { await commandBar({ commands: [BAR_PROMPT, { ...BAR_SHELL, sectionId: 'sc' }] }); await rightClick(sectionLabel('sc')); await press(byTest('menu-section-move')); return byTest('section-menu') },
+        read: menuLines,
+        lines: withSub(['[Deploy · This config only · 1 button]', ...TOOLS_LINES.slice(1)], 'Move', ['To All configs…', 'To This config only… · off', '(Already here)']),
+      },
+      { state: 'Move open, a tab with no saved config', open: async () => { await commandBar({ noConfig: true }); await rightClick(sectionLabel('sg')); await press(byTest('menu-section-move')); return byTest('section-menu') }, read: menuLines, lines: withSub(TOOLS_LINES, 'Move', ['To All configs… · off', '(Already here)', 'To This config only… · off', '(No saved config)']) },
+    ],
+  },
+  {
+    n: 20, menu: 'Bar', setup: barStores,
+    states: [
+      { state: 'nothing hidden', open: async () => { await commandBar(); await rightClick(byTest('command-bar')); return byTest('bar-menu') }, read: menuLines, lines: BAR_LINES },
+      {
+        state: 'a bar saved with two rows (that choice is gone), Compact view on',
+        open: async () => { await commandBar({ bar: { overflow: 'wrap2', compact: true } }); await rightClick(byTest('command-bar')); return byTest('bar-menu') },
+        read: menuLines,
+        lines: BAR_LINES.map((l) => (l === 'Compact view' ? 'Compact view · on' : l)),
+      },
+      {
+        state: 'a tool hidden, Show hidden tools open',
+        open: async () => { await commandBar({ bar: { hiddenCoreTools: { everywhere: ['logs'], bySession: {} } } }); await rightClick(byTest('command-bar')); await press(byTest('bar-show-hidden')); return byTest('bar-menu') },
+        read: menuLines,
+        lines: withSub(BAR_LINES.filter((l) => l !== '(None hidden)').map((l) => (l === 'Show hidden tools · off' ? 'Show hidden tools 1' : l)), 'Show hidden tools 1', ['Show Logs']),
+      },
+      {
+        state: 'the Ask Conductor bar',
+        open: async () => { await commandBar({ session: { kind: 'ask' } }); await rightClick(byTest('command-bar')); return byTest('bar-menu') },
+        read: menuLines,
+        lines: BAR_LINES.slice(BAR_LINES.indexOf('Show hidden tools · off')),
+      },
+    ],
+  },
+  {
+    n: 21, menu: 'Band', setup: barStores,
+    states: (['global', 'config'] as const).map((band) => ({
+      state: band === 'global' ? 'the Global band' : 'the Session band',
+      open: async () => { await commandBar(); await rightClick(byTest(`command-band-${band}`)); return byTest('band-menu') },
+      read: menuLines,
+      lines: [band === 'global' ? '[All configs]' : '[This config only · web-app]', 'Add command…', 'Add section…', '---', 'Manage commands…'],
+    })),
+  },
+  {
+    n: 22, menu: 'Add', setup: barStores,
+    states: [
+      { state: 'nothing to review', open: async () => { await commandBar(); await press(byTest('command-add-caret')); return byTest('add-menu') }, read: menuLines, lines: ['Add command…', 'Add section…', 'Add note…', '---', 'Manage commands…'] },
+      {
+        state: 'two commands to review, Notes hidden',
+        open: async () => {
+          await commandBar({ commands: [{ ...BAR_PROMPT, needsReview: ['a'] }, { ...BAR_SHELL, needsReview: ['b'] }], bar: { hiddenCoreTools: { everywhere: ['notes'], bySession: {} } } })
+          await press(byTest('command-add-caret'))
+          return byTest('add-menu')
+        },
+        read: menuLines,
+        lines: ['Add command…', 'Add section…', '---', 'Review 2 commands…', '---', 'Manage commands…'],
+      },
+    ],
+  },
+  {
+    n: 23, menu: 'Snap',
+    states: [{
+      state: 'the Snap button',
+      open: async () => {
+        await draw(<ScreenshotButton sessionId="s-1" />)
+        await press(byTest('snap-button'))
+        return byTest('snap-menu')
+      },
+      read: menuLines,
+      lines: ['Rectangle', 'Window…'],
+    }],
+  },
 ]
 
 // 41's tick: the colour key of the test account whose Switch account v3 tick
@@ -1072,10 +1313,10 @@ function startTickColour(row: Element): string {
 }
 
 describe('the menu pins', () => {
-  it('PR 1 and PR 2 pin their 32 menus and 41 and 42 join them, each once', () => {
+  it('every menu of the inventory, 1 to 40, 41 (the Start session dialog\'s Account menu) and 42 (the status strip\'s Effort menu) is pinned, each once', () => {
     const ns = PINS.map((p) => p.n)
     expect(new Set(ns).size).toBe(ns.length)
-    expect(ns.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42])
+    expect(ns.sort((a, b) => a - b)).toEqual(Array.from({ length: 42 }, (_, i) => i + 1))
   })
 
   for (const pin of PINS) {
@@ -1088,10 +1329,9 @@ describe('the menu pins', () => {
           const menu = await s.open()
           expect(menu, `${pin.n} ${pin.menu} (${s.state}): no menu opened`).not.toBeNull()
           expect(s.read(menu!)).toEqual(s.lines)
-          // Every pinned menu is the one part's, and keeps its rules; one still
-          // drawn by hand is pinned as it is, until the commit that moves it.
-          expect(menu!.hasAttribute('data-item-menu'), `${pin.n} ${pin.menu}: drawn by the one menu part`).toBe(!pin.hand)
-          if (!pin.hand) expect(brokenRules(menu!)).toEqual([])
+          // Every pinned menu is the one part's, and keeps its rules.
+          expect(menu!.hasAttribute('data-item-menu'), `${pin.n} ${pin.menu}: drawn by the one menu part`).toBe(true)
+          expect(brokenRules(menu!)).toEqual([])
         })
       }
     })

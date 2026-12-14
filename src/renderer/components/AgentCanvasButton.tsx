@@ -41,7 +41,7 @@ export default function AgentCanvasButton({ sessionId }: Props) {
   const boxRef = React.useRef<HTMLDivElement>(null)
   const countRef = React.useRef<HTMLSpanElement>(null)
 
-  // The command bar's right-click menu offers "Show what's waiting"; the
+  // A core tool's right-click menu offers "Show waiting"; the
   // popover state lives here, so the menu reaches it by event (the
   // app:openSettings pattern — no ref surgery across the bar).
   React.useEffect(() => {

@@ -26,7 +26,7 @@ const SEL3 = { id: 's3', label: 'Shared three', prompt: 'npm test', scope: 'conf
 const SEL2 = { id: 's2', label: 'Shared two', prompt: 'npm run build', scope: 'config', configId: 'cfg', configIds: ['cfg', 'cfgB'], target: 'partner' }
 const ONE = { id: 'c1', label: 'Only here', prompt: 'npm run lint', scope: 'config', configId: 'cfg', target: 'partner' }
 const LOCAL_CLAUDE = { id: 's-1', label: 't', workingDirectory: '/', color: '#89b4fa', sessionType: 'local', provider: 'claude', model: 'sonnet', configId: 'cfg' }
-const BAR_STATE: Rec = { collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: { everywhere: [], bySession: {} } }
+const BAR_STATE: Rec = { collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: { everywhere: [], bySession: {} } }
 
 const store = {
   addCommand: vi.fn(), updateCommand: vi.fn(), removeCommand: vi.fn(), reorderCommands: vi.fn(),
@@ -45,7 +45,7 @@ vi.mock('../../../src/renderer/stores/commandStore', () => {
   return { useCommandStore }
 })
 vi.mock('../../../src/renderer/stores/commandBarStore', () => ({
-  useCommandBarStore: (sel: any) => sel({ state: BAR_STATE, toggleSection: vi.fn(), setOverflow: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn() }),
+  useCommandBarStore: (sel: any) => sel({ state: BAR_STATE, toggleSection: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn() }),
 }))
 const webviewState = { startActivation: vi.fn(() => 0), markAvailable: vi.fn(), markFailed: vi.fn(), navigate: vi.fn(), setOpen: vi.fn(), bySessionId: {} }
 vi.mock('../../../src/renderer/stores/webviewStore', () => ({
@@ -83,7 +83,8 @@ let root: Root
 const mount = async () => {
   await act(async () => { root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1', configId: 'cfg', partnerEnabled: true, partnerSessionId: 's-1-partner', onTogglePartner: () => {} } as never)) })
 }
-const byTestId = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+// A menu is the one menu part, drawn on the page itself (a portal): looked up on the whole document.
+const byTestId = (id: string, within: ParentNode = document) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const chip = (id: string) => container.querySelector<HTMLElement>(`[data-testid="command-chip"][data-command-id="${id}"]`)
 const rightClick = (el: HTMLElement | null) => {
   if (!el) throw new Error('nothing to right-click')

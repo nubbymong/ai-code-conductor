@@ -154,7 +154,7 @@ export function sessionMenu(v: SessionMenuView): MenuEntry[] {
     out.push(menuRule('account'))
     if (openArtifacts) {
       out.push({
-        id: 'artifacts', label: 'Open artifacts', run: openArtifacts, testId: 'session-ctx-artifacts',
+        id: 'artifacts', label: MENU_WORDS.openArtifacts, run: openArtifacts, testId: 'session-ctx-artifacts',
         why: v.hasWebSession ? null : 'Not signed in',
         hover: v.hasWebSession ? 'Open this account’s artifacts on claude.ai' : 'Sign in to claude.ai first',
       })

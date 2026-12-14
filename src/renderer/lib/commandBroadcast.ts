@@ -174,6 +174,16 @@ const HAS_ARGUMENTS = 'Only a prompt with no arguments can go to every open sess
 export const BROADCAST_BLOCKED = Object.freeze({ notAPrompt: NOT_A_PROMPT, notGlobal: NOT_GLOBAL, hasArguments: HAS_ARGUMENTS } as const)
 export type BroadcastBlocked = (typeof BROADCAST_BLOCKED)[keyof typeof BROADCAST_BLOCKED]
 
+/** Send to all's refusal in words, by the reason broadcastBlocker names (its
+ *  sentence is the hover): the button dialog's hint and the right-click menu's
+ *  refused item say it in these words, once. Keyed on the reason, never on its
+ *  wording. */
+export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
+  [BROADCAST_BLOCKED.notAPrompt]: 'Prompt only',
+  [BROADCAST_BLOCKED.notGlobal]: SHOWS_IN_WORDS.globalOnly,
+  [BROADCAST_BLOCKED.hasArguments]: 'No arguments',
+})
+
 /** A prompt for the agent. An old record with no stored kind is one unless
  *  it aims at the partner shell or carries a secret, as layout.ts's
  *  effectiveKind reads it on a Global button, or on any button in an agent

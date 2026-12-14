@@ -48,11 +48,11 @@ let COMMANDS: Array<Record<string, unknown>> = ALL_COMMANDS
 let SECTIONS: Array<Record<string, unknown>> = ALL_SECTIONS
 
 let BAR_STATE: Record<string, unknown> = {
-  collapsedSectionIds: [], barCollapsed: false, overflow: 'fold',
+  collapsedSectionIds: [], barCollapsed: false,
   hiddenCoreTools: { everywhere: [], bySession: {} },
 }
 const barFns = {
-  toggleSection: vi.fn(), setOverflow: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn(),
+  toggleSection: vi.fn(), hideCoreTool: vi.fn(), showCoreTool: vi.fn(), setBarCollapsed: vi.fn(),
 }
 
 // Every store function the bar can call is a vi.fn() so a test can assert calls.
@@ -139,7 +139,8 @@ const remount = async (props: Record<string, unknown> = {}) => {
   await render(props)
 }
 
-const byTestId = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+// A menu is the one menu part, drawn on the page itself (a portal): looked up on the whole document.
+const byTestId = (id: string, within: ParentNode = document) => within.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const allByTestId = (id: string, within: ParentNode = container) => Array.from(within.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`))
 const chipById = (id: string, within: ParentNode = container) => within.querySelector<HTMLElement>(`[data-testid="command-chip"][data-command-id="${id}"]`)
 const click = (el: Element | null | undefined) => { expect(el).not.toBeNull(); act(() => { (el as HTMLElement).click() }) }
@@ -159,7 +160,7 @@ beforeEach(() => {
   SESSIONS = [BASE_SESSION]
   COMMANDS = ALL_COMMANDS
   SECTIONS = ALL_SECTIONS
-  BAR_STATE = { collapsedSectionIds: [], barCollapsed: false, overflow: 'fold', hiddenCoreTools: { everywhere: [], bySession: {} } }
+  BAR_STATE = { collapsedSectionIds: [], barCollapsed: false, hiddenCoreTools: { everywhere: [], bySession: {} } }
   for (const fn of [...Object.values(storeFns), ...Object.values(barFns)]) fn.mockClear()
   container = document.createElement('div')
   document.body.appendChild(container)

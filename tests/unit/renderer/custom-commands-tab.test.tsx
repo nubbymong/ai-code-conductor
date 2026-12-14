@@ -212,21 +212,14 @@ describe('the page is the four cards the owner kept, and nothing the owner cut',
 })
 
 describe('Command bar card -- writes the shared commandBarStore', () => {
-  it('"One row" is the default; "Two rows, then fold" sets overflow wrap2 in the store and the radio follows it', () => {
+  it('offers no row choice (2.1.3-beta.38): the bar is one row, so the card has no radio and no line about rows', () => {
     render()
-    const fold = must('settings-overflow-fold') as HTMLInputElement
-    const wrap2 = must('settings-overflow-wrap2') as HTMLInputElement
-    expect(fold.checked).toBe(true)
-    expect(wrap2.checked).toBe(false)
-    expect(useCommandBarStore.getState().state.overflow).toBe('fold')
-    click(wrap2)
-    expect(useCommandBarStore.getState().state.overflow).toBe('wrap2')
-    expect((byTestId('settings-overflow-wrap2') as HTMLInputElement).checked).toBe(true)
-    expect((byTestId('settings-overflow-fold') as HTMLInputElement).checked).toBe(false)
-    // And back, so the radio is not a one-way switch.
-    click(byTestId('settings-overflow-fold'))
-    expect(useCommandBarStore.getState().state.overflow).toBe('fold')
-    expect((byTestId('settings-overflow-fold') as HTMLInputElement).checked).toBe(true)
+    const card = must('settings-command-bar')
+    expect(byTestId('settings-overflow-fold')).toBeNull()
+    expect(byTestId('settings-overflow-wrap2')).toBeNull()
+    expect(card.querySelector('[role="radiogroup"], input[type="radio"]')).toBeNull()
+    expect(card.querySelector('h3 + p'), 'the card\'s hint line under its title').toBeNull()
+    expect(card.textContent).not.toMatch(/one row|two rows/i)
   })
 
   it('"Show the command bar" is on while barCollapsed is false; clicking it collapses the bar, and again restores it', () => {

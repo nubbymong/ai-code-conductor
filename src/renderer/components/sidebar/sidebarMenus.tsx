@@ -118,7 +118,7 @@ export interface SectionMove {
   onStopNaming: () => void
 }
 const sectionMove = (v: SectionMove): MenuEntry[] => moveTo({
-  id: 'section', label: 'Move to section', remove: 'Remove from section', make: 'New section', field: 'Section name',
+  id: 'section', label: MENU_WORDS.moveToSection, remove: 'Remove from section', make: 'New section', field: 'Section name',
   places: v.sections, current: v.sectionId, naming: v.naming,
   onMove: v.onMoveToSection, onName: v.onNameSection, onMake: v.onCreateSection, onStopNaming: v.onStopNaming,
 })
@@ -164,9 +164,9 @@ export const configMenu = (v: Omit<SectionMove, 'naming'> & {
   ...(v.quick && !v.running && !v.startWhy ? [{ id: 'select', label: 'Select', run: v.onSelect, testId: 'ctx-select' }] : []),
   menuRule('acts'),
   { id: 'pin', label: pinMenuLabel(v.pinned), run: v.onPin, testId: 'ctx-pin' },
-  { id: 'edit', label: asks('Edit'), hover: v.running ? 'Edits apply to sessions launched from now on' : undefined, run: v.onEdit, testId: 'ctx-edit' },
+  { id: 'edit', label: asks(MENU_WORDS.edit), hover: v.running ? 'Edits apply to sessions launched from now on' : undefined, run: v.onEdit, testId: 'ctx-edit' },
   ...(v.quick ? [] : [
-    { id: 'duplicate', label: 'Duplicate', run: v.onDuplicate, testId: 'ctx-duplicate' },
+    { id: 'duplicate', label: MENU_WORDS.duplicate, run: v.onDuplicate, testId: 'ctx-duplicate' },
     { id: 'delete', label: 'Delete', red: true, why: v.running ? 'Running' : null, hover: v.running ? DELETE_WHILE_RUNNING_REASON : undefined, run: v.onDelete, testId: 'ctx-delete' },
   ]),
   menuRule('places'),

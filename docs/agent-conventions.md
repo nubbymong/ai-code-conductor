@@ -79,9 +79,9 @@ npm run test:e2e     # Playwright
   where its part is mounted. A label two menus share is written once, in
   `menuWords.ts`: the scan
   (`tests/unit/architecture/one-menu.test.ts`) fails it, pins every
-  `onContextMenu` and every mount of the part, and keeps an OWED list of the
-  menus not moved yet, which may only shrink. The pins of what each menu says
-  are in `tests/unit/renderer/menu-pins.test.tsx`.
+  `onContextMenu` and every mount of the part, and holds that every menu of
+  the inventory (1 to 42) is on the part: nothing is owed. The pins of what
+  each menu says are in `tests/unit/renderer/menu-pins.test.tsx`.
   An item can carry one layer to the side (`sub`: Switch account's accounts):
   a press or Right opens it beside the menu, inside the window
   (`placeMenuSide`), Left or Escape closes it; the part has that one level
@@ -91,7 +91,13 @@ npm run test:e2e     # Playwright
   row (the watchdog checks), and `runFrom` hands an item its own element when
   what it opens points at it (Start another). The sidebar's menus are pure
   functions in `sidebar/sidebarMenus.tsx`, a session row's in
-  `sidebar/SessionContextMenu.tsx`, a tab's in `TabBar.tsx`.
+  `sidebar/SessionContextMenu.tsx`, a tab's in `TabBar.tsx`, the command
+  bar's in `command-bar/menus.tsx` (a button's, a tool's, Partner's, a
+  section's, the bar's own, a band's, Add's) and Snap's in
+  `ScreenshotButton.tsx`. Where a button or a section shows is said in
+  `lib/shows-in-words.ts`'s words (All configs, This config only), never
+  re-derived; a layer that picks one of several places ticks the current one
+  and leaves it with nothing to run.
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
   must be a no-op when packaged. New long-lived ports must be split dev/prod (see
   `resolveHooksPort` / `resolveConductorMcpPort` / `resolveCdpPort`). See ADR-001.

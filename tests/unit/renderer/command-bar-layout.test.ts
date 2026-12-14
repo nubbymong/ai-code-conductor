@@ -125,24 +125,26 @@ describe('applicability -- computed, never stored', () => {
 })
 
 describe('chip title = menu header, one string', () => {
-  it('says kind, where it runs, scope, section and args, a word each', () => {
+  it('says kind, where it runs, where it shows (the dialog\'s words, 2.1.3-beta.38), section and args, a word each', () => {
     const t = chipTitle(cmd({ id: 'Deploy', label: 'Deploy', target: 'partner', defaultArgs: ['-Env prod'] }), ssh, 'Deploy')
-    expect(t).toBe('Deploy — Command · box · Global · Deploy · -Env prod')
-    expect(chipTitle(cmd({ id: 'Here', label: 'Here', target: 'partner', place: 'here' }), ssh)).toBe('Here — Command · This computer · Global')
-    expect(chipTitle(cmd({ id: 'Loc', label: 'Loc', target: 'partner', scope: 'config', configId: 'cfg' }), local)).toBe('Loc — Command · This computer · Session')
+    expect(t).toBe('Deploy — Command · box · All configs · Deploy · -Env prod')
+    expect(chipTitle(cmd({ id: 'Here', label: 'Here', target: 'partner', place: 'here' }), ssh)).toBe('Here — Command · This computer · All configs')
+    expect(chipTitle(cmd({ id: 'Loc', label: 'Loc', target: 'partner', scope: 'config', configId: 'cfg' }), local)).toBe('Loc — Command · This computer · This config only')
+    // A button that shows in two or more configs picked from the saved ones.
+    expect(chipTitle(cmd({ id: 'Sel', label: 'Sel', target: 'partner', scope: 'config', configId: 'cfg', configIds: ['cfg', 'cfg-2'] }), local)).toBe('Sel — Command · This computer · Selected configs')
   })
   it('a prompt goes to the Agent, the same words for every harness; a page names its url (2.1.3-beta.31)', () => {
     const fix = cmd({ id: 'Fix', label: 'Fix' })
-    expect(chipTitle(fix, local)).toBe('Fix — Prompt · Agent · Global')
+    expect(chipTitle(fix, local)).toBe('Fix — Prompt · Agent · All configs')
     expect(chipTitle(fix, codex)).toBe(chipTitle(fix, local))
     expect(chipTitle(fix, ssh)).toBe(chipTitle(fix, local))
     for (const caps of [local, codex, ssh]) expect(chipTitle(fix, caps)).not.toMatch(/claude|codex/i)
-    expect(chipTitle(cmd({ id: 'D', label: 'Docs', kind: 'page', pageUrl: 'https://d/' }), local)).toBe('Docs — Page · https://d/ · Global')
+    expect(chipTitle(cmd({ id: 'D', label: 'Docs', kind: 'page', pageUrl: 'https://d/' }), local)).toBe('Docs — Page · https://d/ · All configs')
   })
   it('a broadcast button says Send to all; the same record without the option does not', () => {
     const base = { id: 'Review', label: 'Review all', kind: 'prompt', target: 'claude' } as const
     const on = chipTitle(cmd({ ...base, broadcast: true }), local)
-    expect(on).toBe('Review all — Prompt · Agent · Global · Send to all')
+    expect(on).toBe('Review all — Prompt · Agent · All configs · Send to all')
     expect(chipTitle(cmd({ ...base }), local)).not.toContain('Send to all')
     // The option on a record that is not a simple prompt does nothing, so the title says nothing.
     expect(chipTitle(cmd({ ...base, broadcast: true, defaultArgs: ['--strict'] }), local)).not.toContain('Send to all')

@@ -101,7 +101,7 @@ describe('mutant 4: a secret reaches a shell on this computer only', () => {
   })
 
   it('a secret button set to the session\'s machine is greyed on a far tab with "this computer only"', () => {
-    expect(inapplicability(cmd({ hasSecretArg: true }), far)).toEqual({ reason: 'this computer only' })
+    expect(inapplicability(cmd({ hasSecretArg: true }), far)).toEqual({ reason: 'this computer only', why: 'This computer only' })
     expect(inapplicability(cmd({ hasSecretArg: true, place: 'here' }), far)).toBeNull()
     expect(inapplicability(cmd({ hasSecretArg: true }), near)).toBeNull()
   })
@@ -111,7 +111,7 @@ describe('mutant 6: an unknown place fails closed on the row', () => {
   it('not run: greyed in its band\'s "N more" with its reason', () => {
     const odd = cmd({ id: 'odd', label: 'Odd', place: 'mars' as never })
     for (const caps of [far, near]) {
-      expect(inapplicability(odd, caps)).toEqual({ reason: PLACE_WORDS.unknown })
+      expect(inapplicability(odd, caps)).toEqual({ reason: PLACE_WORDS.unknown, why: 'Unknown place' })
       const [global] = planBar([odd], [], caps, 'cfg-1')
       expect(global.chips.map((c) => c.id)).toEqual([])
       expect(global.inapplicable).toEqual([{ cmd: odd, reason: 'Unknown place' }])
@@ -161,8 +161,8 @@ describe('the words', () => {
     expect(tabPlaceWord(cmd({ place: 'mars' as never }), near, 'shell')).toBe('Unknown place')
     expect(tabPlaceWord(cmd({ target: 'claude' }), near, 'shell')).toBe('This terminal')
     expect(tabPlaceWord(cmd({ kind: 'page', target: undefined }), far, 'page')).toBeUndefined()
-    expect(chipTitle(cmd({ label: 'Test', place: 'here' }), far)).toBe('Test — Command · This computer · Global')
-    expect(chipTitle(cmd({ label: 'Test' }), far)).toBe('Test — Command · build-box · Global')
+    expect(chipTitle(cmd({ label: 'Test', place: 'here' }), far)).toBe('Test — Command · This computer · All configs')
+    expect(chipTitle(cmd({ label: 'Test' }), far)).toBe('Test — Command · build-box · All configs')
   })
 
   it('a stored place, for the settings list', () => {

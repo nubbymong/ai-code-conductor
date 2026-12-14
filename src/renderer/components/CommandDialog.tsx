@@ -14,7 +14,7 @@ import { effectiveKind } from './command-bar/layout'
 import { IconColourPicker, PlaceMark } from './command-bar/menus'
 import { CommandIcon } from './command-icons'
 import { NdButton, NdChoices, NdFooter, NdTitle, type NdChoice } from './ui/NoticeDialogParts'
-import { broadcastBlocker, BROADCAST_BLOCKED, BROADCAST_OPTION_LABEL, type BroadcastBlocked } from '../lib/commandBroadcast'
+import { broadcastBlocker, BROADCAST_WHY, BROADCAST_OPTION_LABEL } from '../lib/commandBroadcast'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 import { configListOf } from '../../shared/command-shows-in'
 import type { CardConn } from './sidebar/Badges'
@@ -264,13 +264,9 @@ export function moreHolds(held: { section: boolean; args: boolean; secret: boole
   if (held.pageWatch) names.push('Page watch')
   return names
 }
-/** Send to all's refusal in words, by the reason broadcastBlocker names (its
- *  sentence is the hover). Keyed on the reason, never on its wording. */
-export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
-  [BROADCAST_BLOCKED.notAPrompt]: 'Prompt only',
-  [BROADCAST_BLOCKED.notGlobal]: SHOWS_IN_WORDS.globalOnly,
-  [BROADCAST_BLOCKED.hasArguments]: 'No arguments',
-})
+/** Send to all's refusal in words: lib/commandBroadcast.ts holds them once
+ *  (the right-click menu says the same). */
+export { BROADCAST_WHY }
 
 const noop = () => {}
 
