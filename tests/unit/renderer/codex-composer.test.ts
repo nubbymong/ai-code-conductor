@@ -25,7 +25,7 @@ import {
   type CodexComposerDeps,
 } from '../../../src/renderer/lib/codexComposer'
 import * as S from './codex-composer-screens'
-import { codexFooterModels, type CodexFooterModels } from '../../../src/shared/codex-screen'
+import { codexFooterModels, codexModelLine, CODEX_REASONING_LEVEL_RE, CODEX_MODEL_LINE_MIN_VERSION, type CodexFooterModels } from '../../../src/shared/codex-screen'
 
 /** CXF38: the stricter check's models: only these names pass. */
 const strict = (names: readonly string[]): CodexFooterModels => codexFooterModels(names, { unlisted: false })
@@ -623,5 +623,79 @@ describe('the runs past their start-up are bounded', () => {
     expect(h.deps.startupDone!.size).toBe(0)
     expect(onGiveUp).not.toHaveBeenCalled()
     expect(h.writes).toEqual([])
+  })
+})
+
+// 2.1.3-beta.38 (lane PICKM38, test E): the /model line the strip's Model and
+// Effort menus type into a live Codex 0.164.0 or later. Every part is held to
+// its charset and to what the menu drew; only the "=" form is written.
+describe('the /model line a Model or Effort pick types (test E)', () => {
+  const offered = { slugs: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-5.5'], levels: ['low', 'medium', 'high', 'xhigh'] }
+
+  it('a model pick: the model alone, or with the record\'s level when the picked model runs it', () => {
+    expect(codexModelLine('gpt-6.2-sol', null, offered)).toBe('/model gpt-6.2-sol')
+    expect(codexModelLine('gpt-6.2-sol', 'high', offered)).toBe('/model gpt-6.2-sol --reasoning=high')
+    expect(codexModelLine('gpt-6.2-sol', 'ultra', offered), 'a level the model does not run is left off').toBe('/model gpt-6.2-sol')
+    expect(codexModelLine('gpt-6.2-sol', 'High', offered), 'a level outside the rule is left off').toBe('/model gpt-6.2-sol')
+  })
+
+  it('a level pick: "/model --reasoning=<level>", only for a level the running model runs', () => {
+    expect(codexModelLine(null, 'xhigh', offered)).toBe('/model --reasoning=xhigh')
+    expect(codexModelLine(null, 'ultra', offered)).toBeNull()
+    expect(codexModelLine(null, null, offered)).toBeNull()
+    expect(codexModelLine(null, '', offered)).toBeNull()
+  })
+
+  it('a slug that is not a row drawn, or not a model id, builds no line', () => {
+    expect(codexModelLine('gpt-9', null, offered)).toBeNull()
+    for (const bad of ['', '-gpt', 'gpt 6', 'gpt;rm', 'gpt\n', 'a'.repeat(65), '--reasoning=high']) {
+      expect(codexModelLine(bad, null, { ...offered, slugs: [...offered.slugs, bad] }), JSON.stringify(bad)).toBeNull()
+    }
+  })
+
+  it('a level outside the rule never reaches the line, even when the model lists it', () => {
+    for (const bad of ['', 'High', '1low', 'low high', 'low=high', 'low"', "low'", 'low\n', '-low', 'a'.repeat(33), 'l\u00f6w']) {
+      const lists = { ...offered, levels: [...offered.levels, bad] }
+      expect(codexModelLine(null, bad, lists), JSON.stringify(bad)).toBeNull()
+      expect(codexModelLine('gpt-5.5', bad, lists), JSON.stringify(bad)).toBe('/model gpt-5.5')
+    }
+    expect(CODEX_REASONING_LEVEL_RE.test('x_high-2')).toBe(true)
+    expect(CODEX_REASONING_LEVEL_RE.test('a'.repeat(32))).toBe(true)
+  })
+
+  it('only the "=" form: no line holds "--reasoning " or a second "--"', () => {
+    for (const slug of [...offered.slugs, null]) {
+      for (const level of [...offered.levels, null]) {
+        const line = codexModelLine(slug, level, offered)
+        if (line === null) continue
+        expect(line).not.toMatch(/--reasoning\s/)
+        expect(line.split('--').length).toBeLessThanOrEqual(2)
+        expect(line).toMatch(/^\/model( [A-Za-z0-9][A-Za-z0-9._:\/-]*)?( --reasoning=[a-z][a-z0-9_-]{0,31})?$/)
+      }
+    }
+  })
+
+  it('fuzz: 200 random slugs and levels, each listed as offered: every line built is one the rule allows, and none holds a space, a quote or a control character inside a part', () => {
+    let seed = 0x5eed
+    const rand = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 0x100000000 }
+    const ALPHABET = 'abcXYZ019._:/-= \'"\n\t;$`|&\u00e9\u0000'
+    const word = () => Array.from({ length: 1 + Math.floor(rand() * 12) }, () => ALPHABET[Math.floor(rand() * ALPHABET.length)]).join('')
+    let built = 0
+    for (let i = 0; i < 200; i++) {
+      const slug = rand() < 0.2 ? null : word()
+      const level = rand() < 0.2 ? null : word()
+      const lists = { slugs: slug === null ? [] : [slug], levels: level === null ? [] : [level] }
+      const line = codexModelLine(slug, level, lists)
+      if (line === null) continue
+      built++
+      expect(line, JSON.stringify([slug, level])).toMatch(/^\/model( [A-Za-z0-9][A-Za-z0-9._:\/-]{0,63})?( --reasoning=[a-z][a-z0-9_-]{0,31})?$/)
+      // A quote, a shell mark, a control character or a second "=" never gets in.
+      expect(line).not.toMatch(/["'`;$|&\u0000-\u001f]|=.*=/)
+    }
+    expect(built, 'some random parts pass the rules').toBeGreaterThan(0)
+  })
+
+  it('names the first Codex that takes the line', () => {
+    expect(CODEX_MODEL_LINE_MIN_VERSION).toBe('0.164.0')
   })
 })
