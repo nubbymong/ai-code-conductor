@@ -468,7 +468,16 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // Codex, not the list OpenAI gives the account), a model on no list, and
     // what the model pill and the session card show.
     expect(c).toMatch(/The model list is the one bundled in your installed Codex, read from it when the app finds it/)
-    expect(c).toMatch(/the list OpenAI gives each account, which Codex's own picker can show, is not read/)
+    // CXF38 (ADR-052): the account's own list is read now, laid over the
+    // bundled one, and the limit is said (an account always in use).
+    expect(c).not.toMatch(/is not read\)/)
+    expect(c).toMatch(/with the models a signed-in Codex account's own list offers laid over it \(the list OpenAI gives that account, which Codex's own picker shows\)/)
+    expect(c).toMatch(/in an account no session is open on, right after that account's usage check and at most once every 6 hours for each account, and when you press Check again for Codex or Re-run in Sentinel's panel; it keeps the models it lists for 7 days, never which account listed them/)
+    expect(c).toMatch(/An account that always has a session open is never read \(see Known issues\)/)
+    const limit = body('known-issues').split('\n\n').find((p) => p.startsWith('A Codex model that OpenAI offers an account before your installed Codex carries it'))
+    expect(limit).toMatch(/An account that always has a session open is never read/)
+    expect(limit).toMatch(/Workaround: close that account's sessions for a moment, then press Check again for Codex in Settings, Accounts/)
+    expect(body('privacy')).toMatch(/Codex is also asked in that folder for the account's own list of models, which it fetches from OpenAI with that account's sign-in unless it fetched it in the last few minutes; the app keeps only the models' names and levels, for 7 days, never which account listed them\./)
     expect(c).not.toMatch(/offers in its own picker/)
     expect(c).toMatch(/Both work on a model on no list too/)
     expect(c).toMatch(/The model pill shows the model and its reasoning level as Codex's status line names them/)

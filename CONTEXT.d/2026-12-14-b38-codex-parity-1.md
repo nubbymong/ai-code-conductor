@@ -69,8 +69,9 @@ The brief's two open owner questions, each built with its stated default:
   only while nothing is open on it, bound as the usage read is (ADR-022),
   recorded in a new ADR; the bundled list stays as the offline fallback.
   Its cost: an account that always has a tab open is never read. Reading
-  beside an open session is not taken without the owner's word. Not built
-  in this part (see Gaps).
+  beside an open session is not taken without the owner's word. Built at
+  the end of this part (the fixer's commits 0e38dad17 to the fragment's
+  last one; ADR-052): see "The live list" below.
 
 The lane's own smaller defaults: the pill shows the level after the name
 in the muted colour Claude's pill uses for its part after the name, and no
@@ -98,8 +99,9 @@ lane's); the remote rule after a report stays strict.
 - cli/src/main.rs run_debug_models_command (0.177.4 lines 2245-2287): without
   --bundled the CLI asks the models manager for the account's list
   (models-manager manager.rs: online if not cached, a 300 s cache; signed
-  out, the bundled list with no network). This is the source part 1.2 reads
-  (the live list; part 2 is credits and the header).
+  out, the bundled list with no network). This is the source the live list
+  reads (built at the end of this part, ADR-052; part 2 is credits and the
+  header).
 
 ### The -c table: each key the app keeps on -c, at four tags
 
@@ -136,13 +138,17 @@ file and its -c checks no key. No launch line changes.
   name the registry lists, it is typed into.
 - `persistent` is read from the footer but cannot be launched or picked (the
   pickers' level lists and the restore sanitiser lack it; the picker lane's).
-- The live model list (`debug models` without --bundled, in a closed managed
-  account's folder under ADR-022 bounds 2 to 4), its 7-day store, its
-  registry layer, its Sentinel words, its ADR and its PRIVACY.md sentence
-  were not built in this part: they follow as part 1.2. Until then a model
-  only the account's list has reaches the picker only when the shipped list
-  or the installed Codex's bundled list has it (the gate types into it
-  anyway on this computer).
+- The live list's LIMIT: an account that always has a session open is
+  never read, so its picker shows the bundled list and what other accounts'
+  lists added (the Feature Guide says so as a known issue, with the
+  workaround: close its sessions for a moment, then Check again). Check
+  again and Re-run read the FIRST idle account the background check may
+  read, not a chosen one.
+- The live list's real-CLI case (tests/integration/codex-real-cli-
+  conformance.test.ts) runs only in CI and only signed out: it proves the
+  argv and that the output is the JSON the reader takes, not a signed-in
+  account's list. No signed-in read was run anywhere (the build PC runs no
+  CLI, and CI holds no account).
 - The Codex card no longer reads Claude's model field as a Codex source.
 - The 1280 px strip layout probe (tests/e2e/session-strip-1280.spec.ts)
   now draws the chip as "GitHub Copilot 8.1k/20k", as the app does, about
@@ -151,6 +157,42 @@ file and its -c checks no key. No launch line changes.
   are relative to the chip's own width, so they are expected to hold, but
   that the strip still fits at 1280 px with the wider chip is unproven
   until the probe next runs.
+
+### The live list (steps 1.6 and the rest of 1.7; ADR-052)
+
+Built last, on top of the review fixes, so the commit before it
+(94b0ec85e) is a clean merge point if the list is held back.
+
+- **The read.** cli-runner.ts gains the constant `account-models`
+  (`debug models`, nothing else). auth-operations.ts readModels runs it
+  only in a managed realm, under ADR-022 bounds 2 to 4 as readUsage does,
+  sharing its one-helper slot; it may run on a too-new CLI (as the bundled
+  read). usage.ts and the Codex package carry it as `usage.readModels`.
+- **When.** accounts-service.ts reads it after a closed account's usage read
+  ended, under that read's lease and turn, the last word asked again, at
+  most once per account in six hours (in memory), only while a keeper is
+  registered (onAccountModelList); readAccountModelList (Re-run, waited
+  for at most 45 s; Check again, in the background) reads the first idle
+  candidate's list now, with no usage read.
+- **Kept.** installed-codex-models.ts keeps models, version and read time,
+  never an account, seven days, in CONFIG/codex-account-models.json
+  (model-registry-service.ts accountModelListFile), and hands the picker
+  the bundled list overlaid with them (withAccountModelLists). A failed
+  read changes nothing; no bundled list, no kept list offered.
+- **Sentinel.** A Re-run reads an account's list first; evidence names the
+  source ("the model list of a signed-in Codex account (read <day>, with
+  debug models), over the model list bundled in the installed Codex <v>").
+- **Said.** PRIVACY.md (a stored-data bullet and a network row), the
+  Feature Guide's Codex and privacy sections, and a known issue for the
+  limit.
+- **Mutants shown red.** M10: the list read's last word always yes (an
+  account opened during its usage read is read): codex-usage-read.test.ts
+  red. M11: an account read with no list clears the registry's list:
+  installed-codex-models.test.ts red. Others: the managed-realm check
+  dropped, the last word ignored at the read, `--bundled` or a -c kept on
+  the argv, the spacing dropped, a failed read handed on, a refused read
+  spending the spacing, the overlay dropped, the seven days dropped, an
+  extra field kept, kept lists offered with no bundled list.
 
 ### Step 1.9, the newest tested version: why it waits
 
@@ -219,6 +261,19 @@ What the pre-stable round should read:
   the one row under the composer, no composer, a hint or warning row, a
   blocking prompt, a running turn, an ended run. The place checks are
   unchanged.
-- No IPC, preload, argv, credential, updater or webPreferences change: the
-  -c line moved in the conformance control, the record, comments and
-  Sentinel's words only. Not touched: the SSH statusline blast radius.
+- **The live list: a new CLI run in credential territory (ADR-052).** A
+  new constant argv (`debug models`, no --bundled/-c/--enable/--disable),
+  run by the auth operations in a closed managed account's folder with
+  that account's sign-in, under ADR-022 bounds 2 to 4 as the usage read
+  (src/main/providers/codex/cli-runner.ts, auth-operations.ts readModels,
+  usage.ts, core/package.ts, core/accounts-service.ts
+  accountModelListStep and readAccountModelList). What the round should
+  attack: the last word before the spawn (usageMayStart, asked again after
+  the usage read), the realm hold (exclusive, released only after the
+  chain ends), the executable re-check after the answer, the output
+  parser on untrusted input (shared with the bundled read), the kept
+  file read back from the user's CONFIG folder (each entry re-checked:
+  id charset, label through safe text, levels, version, read time), and
+  that nothing about the account reaches the kept file or the log.
+- No IPC, preload, updater or webPreferences change. Not touched: the SSH
+  statusline blast radius.
