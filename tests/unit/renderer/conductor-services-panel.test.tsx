@@ -606,9 +606,10 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items and its lo
       expect([note(r.container), title(r.container)]).toEqual(['Started', null])
     })
 
-    it('Stop: the error\'s words; a Stop that worked has none', async () => {
+    it('Stop: the error\'s words, without the wrapper a rejected invoke puts in front; a Stop that worked has none', async () => {
       mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
-      const stop = vi.fn().mockRejectedValue(new Error('the browser would not close'))
+      // vision:stop rejects as Electron's invoke does when main throws.
+      const stop = vi.fn().mockRejectedValue(new Error('Error invoking remote method \'vision:stop\': Error: the browser would not close'))
       withVision(vi.fn(), stop)
       const r = await renderPanel({ onClose: () => {} })
       unmount = r.unmount
