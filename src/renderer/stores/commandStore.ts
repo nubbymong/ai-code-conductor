@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { saveConfigNow, saveConfigDebounced } from '../utils/config-saver'
-import { bandOf, bandMembers, type CommandBand } from '../lib/command-bands'
+import { afterConfigDelete, bandOf, bandMembers, type CommandBand } from '../lib/command-bands'
 import type { GuiExePolicy } from '../../shared/gui-exe'
 import type { CommandPlace } from '../lib/command-place'
 import { configsShownIn, showsInConfig } from '../../shared/command-shows-in'
@@ -159,6 +159,11 @@ interface CommandState {
   /** Clear the upgrade-review tag (the user fixed or dismissed it). */
   clearReview: (id: string) => void
   getCommandsForSession: (configId?: string) => CustomCommand[]
+  /** A saved config was deleted (2.1.3-beta.38): its own buttons go, a
+   *  Selected configs list loses it (lib/command-bands afterConfigDelete).
+   *  Hands back the buttons that went, so the caller deletes their secrets;
+   *  writes once, and nothing when no button names the config. */
+  forgetConfig: (configId: string) => CustomCommand[]
   addSection: (section: CommandSection) => void
   updateSection: (id: string, updates: Partial<CommandSection>) => void
   removeSection: (id: string) => void
@@ -264,6 +269,15 @@ export const useCommandStore = create<CommandState>((set, get) => ({
     }),
 
   getCommandsForSession: (configId?: string) => get().commands.filter((c) => showsInConfig(c, configId)),
+
+  forgetConfig: (configId) => {
+    const { commands, removed } = afterConfigDelete(get().commands, configId)
+    if (commands !== get().commands) {
+      set({ commands })
+      saveConfigNow('commands', commands)
+    }
+    return removed
+  },
 
   addSection: (section) =>
     set((state) => {

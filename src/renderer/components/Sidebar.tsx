@@ -625,10 +625,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     // The config's own command buttons go with it, and so do their secrets
     // (ADR-018: "config delete sweeps its buttons' secrets") -- otherwise they
     // linger as rows "a deleted config" with ciphertext nothing can ever use.
-    const store = useCommandStore.getState()
-    for (const cmd of store.commands.filter((c) => c.scope === 'config' && c.configId === configId)) {
+    // A Selected configs button only loses it from its list (2.1.3-beta.38):
+    // it stays in its other configs, and so does its secret.
+    for (const cmd of useCommandStore.getState().forgetConfig(configId)) {
       if (cmd.hasSecretArg) await window.electronAPI.credentials.delete(commandSecretKey(cmd.id))
-      store.removeCommand(cmd.id)
     }
   }
 
