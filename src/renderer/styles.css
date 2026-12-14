@@ -923,12 +923,11 @@ input[type="range"] {
 .tab-over[data-alert="retry"] .tab-over-n { color: var(--surface-panel); background-color: var(--state-retry); }
 .tab-over-ch { flex: none; display: block; width: 12px; height: 12px; transition: transform var(--m) var(--m-ease); }
 .tab-over[aria-expanded="true"] .tab-over-ch { transform: rotate(180deg); }
-/* The list of them: each row its dot (or its page's icon), its name, and the
-   mark its tab wears for needs you or an alert. */
-.tab-over-menu { position: fixed; z-index: 50; min-width: 168px; max-width: 280px; max-height: 60vh; overflow-y: auto; padding: 4px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface-overlay); box-shadow: 0 14px 30px -12px rgba(0,0,0,.75), var(--highlight-inset); }
-.tab-over-mi { --sc: var(--accent-rgb); display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 9px 0 10px; border-radius: 6px; text-align: left; font-size: 12px; line-height: 16px; color: var(--text-primary); }
-.tab-over-mi:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--text-primary) 8%, transparent); outline: 0; }
-.tab-over-mi .tab-dot { background-color: rgb(var(--sc)); opacity: 1; box-shadow: none; }
+/* A row of the More tabs menu (the one menu part), drawn as its tab: its dot
+   (or its page's icon), its name, and the mark its tab wears for needs you or
+   an alert. */
+.tab-over-row { --sc: var(--accent-rgb); display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.tab-over-row .tab-dot { background-color: rgb(var(--sc)); opacity: 1; box-shadow: none; }
 .tab-over-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-over-need { flex: none; display: block; width: 7px; height: 7px; border-radius: 50%; background-color: var(--need-fill); box-shadow: 0 0 0 3px rgb(var(--amber-rgb) / .14); }
 .tab-over-al { flex: none; display: grid; place-items: center; width: 12px; height: 12px; color: var(--status-danger); }

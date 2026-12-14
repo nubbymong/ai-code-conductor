@@ -269,7 +269,7 @@ const PINS: Pin[] = [
         await press(byTest('tab-over'))
         return byTest('tab-over-menu')
       },
-      read: (m) => items(m, (el) => squash(el.querySelector('.tab-over-nm')?.textContent)),
+      read: (m) => partLines(m),
       lines: ['Tab s3', 'Tab s4', 'Tab s5', 'Tab s6'],
     }],
   },

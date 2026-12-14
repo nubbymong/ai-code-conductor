@@ -136,7 +136,7 @@ const ALLOWED: Record<string, string> = {
 const PINNED: Record<string, number> = {
   'src/renderer/components/ui/RowMenu.tsx#RowMenu': 1, // the menu panel, drawn only while `open`
   'src/renderer/components/Sidebar.tsx#Sidebar': 1, // the + New menu, drawn only while showNewMenu
-  'src/renderer/components/TabBar.tsx#TabBar': 2, // the tab's menu, drawn only while `menu` is set, and the list of the tabs out of sight, only while `overAt` is set (planning #567); its hook holds while either is
+  'src/renderer/components/TabBar.tsx#TabBar': 1, // the tab's menu, drawn only while `menu` is set (the More tabs menu is the one menu part's, which holds for itself)
   'src/renderer/components/ScreenshotButton.tsx#ScreenshotButton': 1, // the Snap dropdown, only while showDropdown
   'src/renderer/components/ConductorServicesPanel.tsx#ConductorServicesPanel': 1, // the services popover, only while `open`
   'src/renderer/components/sentinel/SentinelPanel.tsx#SentinelPanel': 1, // the Sentinel overlay beside it (2.1.3-beta.36), only while `open`
@@ -169,8 +169,8 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     'the sidebar, outside every tab: its New config and Rename session shortcuts are app-wide' },
   'src/renderer/components/github/GitHubPanel.tsx#GitHubPanel': { listeners: 1, why:
     'Ctrl+/ toggles the GitHub panel, an app-wide shortcut the tips library documents as working from anywhere in the app' },
-  'src/renderer/components/TabBar.tsx#TabBar': { listeners: 2, why:
-    "the tab strip's own right-click menu, and its list of the tabs out of sight (Esc closes it; planning #567): the strip is outside every tab and always on screen" },
+  'src/renderer/components/TabBar.tsx#TabBar': { listeners: 1, why:
+    "the tab strip's own right-click menu: the strip is outside every tab and always on screen" },
   'src/renderer/components/TipCard.tsx#TipCard': { listeners: 1, why:
     'the tip card: a window-level card App draws outside every tab' },
   'src/renderer/components/GuidedTour.tsx#GuidedTour': { listeners: 1, why:
