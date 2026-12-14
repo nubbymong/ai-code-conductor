@@ -86,7 +86,7 @@ export const Dialog = ({ open }: { open: () => void }) => <button type="button" 
 // --- the pins -------------------------------------------------------------------
 
 /** The menus moved onto the part so far (PR 1, then PR 2), by their number in the lane's inventory. */
-const MOVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+const MOVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
 const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> = {
@@ -99,6 +99,7 @@ const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> 
   'src/renderer/components/TabToast.tsx': { mounts: 1, menus: [12], what: "a tab notice's More menu" },
   'src/renderer/components/TerminalContextMenu.tsx': { mounts: 1, menus: [13], what: "the terminal's right-click menu, at the pointer on the terminal" },
   'src/renderer/components/SessionHeader.tsx': { mounts: 1, menus: [14], what: "the tab header's conversation caret" },
+  'src/renderer/components/SessionStatusStrip.tsx': { mounts: 1, menus: [15], what: "the Model pill's, its models and its effort levels" },
   'src/renderer/components/ConductorServicesPanel.tsx': { mounts: 1, menus: [24, 25, 26], what: "the Services head's, a service row's and a helper card's, one at a time" },
   'src/renderer/components/sentinel/SentinelPanel.tsx': { mounts: 1, menus: [27], what: "the Sentinel head's" },
   'src/renderer/components/accounts/AccountsPage.tsx': { mounts: 2, menus: [28, 29], what: "an account card's right-click menu, and the account details' \"...\"" },
@@ -119,6 +120,7 @@ const TRIGGERS: Record<string, { count: number; mountedIn: string; what: string 
   'src/renderer/components/Sidebar.tsx': { count: 1, mountedIn: 'src/renderer/components/Sidebar.tsx', what: 'New, a labelled button of the top strip' },
   'src/renderer/components/TabBar.tsx': { count: 1, mountedIn: 'src/renderer/components/TabBar.tsx', what: 'the More tabs count, which carries the worst state of the tabs it lists' },
   'src/renderer/components/SessionHeader.tsx': { count: 1, mountedIn: 'src/renderer/components/SessionHeader.tsx', what: 'the conversation caret, a labelled part of the header (cap-mini)' },
+  'src/renderer/components/SessionStatusStrip.tsx': { count: 1, mountedIn: 'src/renderer/components/SessionStatusStrip.tsx', what: 'the Model pill, which shows the model it opens the menu of' },
   'src/renderer/components/machines/AddMachinePanel.tsx': { count: 1, mountedIn: 'src/renderer/components/machines/AddMachinePanel.tsx', what: 'Fill from config, a labelled button' },
   'src/renderer/components/CanvasHistoryControl.tsx': { count: 1, mountedIn: 'src/renderer/components/CanvasHistoryControl.tsx', what: 'the version control, "plan v3 of 3"' },
   'src/renderer/components/AgentCanvasButton.tsx': { count: 1, mountedIn: 'src/renderer/components/CanvasQueuePopover.tsx', what: "the Canvas button's count, which opens the review queue" },
@@ -134,7 +136,6 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/CommandDialog.tsx': { count: 1, what: 'the command dialog keeps a right-click from reaching what is under it' },
   'src/renderer/components/Sidebar.tsx': { count: 9, what: "the sidebar's menus open at the pointer: its own (6), a config row's (2), a saved group's (3), a Running group's (5), a session row's (1)" },
   'src/renderer/components/TabBar.tsx': { count: 1, what: "a session tab hands its right-click to its menu (10)" },
-  'src/renderer/components/ToolbarPopup.tsx': { count: 1, what: "the Model pill's menu (15, owed): its backdrop takes a right-click outside it" },
   'src/renderer/components/command-bar/AnnounceBox.tsx': { count: 2, what: "the command bar's announce box (owed with the command bar)" },
   'src/renderer/components/command-bar/ArgsPopover.tsx': { count: 2, what: "the command bar's arguments popover (owed with the command bar)" },
   'src/renderer/components/command-bar/BandOverflow.tsx': { count: 2, what: "the command bar's band overflow (owed with the command bar)" },
@@ -163,7 +164,6 @@ const OWED: Record<string, { roles: number; popups: number; menus: number[]; wha
   'src/renderer/components/CommandBar.tsx': { roles: 0, popups: 2, menus: [], what: "the command bar's menu triggers (its menus are menus.tsx's)" },
   'src/renderer/components/command-bar/menus.tsx': { roles: 3, popups: 1, menus: [16, 17, 18, 19, 20, 21, 22], what: "the command bar's menu and its submenus" },
   'src/renderer/components/ScreenshotButton.tsx': { roles: 0, popups: 0, menus: [23], what: "Snap's Rectangle and Window, a dropdown drawn by hand" },
-  'src/renderer/components/ToolbarPopup.tsx': { roles: 0, popups: 0, menus: [15], what: "the Model pill's menu, drawn by hand" },
 }
 
 /** Files that hold a menu's words without drawing it. */
@@ -431,6 +431,6 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
       if (roles !== owed.roles || popups !== owed.popups) stale.push(`${file}: draws ${roles} role(s) and ${popups} trigger(s), listed at ${owed.roles} and ${owed.popups}`)
     }
     expect(stale, 'a menu moved onto the part (or one grew): bring its OWED entry down to what is left, or remove it').toEqual([])
-    expect(Object.values(OWED).flatMap((o) => o.menus).length, 'the menus still owed').toBeLessThanOrEqual(9)
+    expect(Object.values(OWED).flatMap((o) => o.menus).length, 'the menus still owed').toBeLessThanOrEqual(8)
   })
 })

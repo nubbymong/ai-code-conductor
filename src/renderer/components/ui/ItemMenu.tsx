@@ -21,7 +21,8 @@
 //    and toasts and below the window-close layer (styles.css .svc-menu);
 //  - its keys: the focus on its first item when it opens; Down and Up through
 //    every item and a block's controls, wrapping; Home, End; Enter and Space
-//    press (the items are buttons); Escape and Tab close it. A refused item
+//    press (the items are buttons); a plain digit presses the item that
+//    carries it (the Model menu's 1 to 9); Escape and Tab close it. A refused item
 //    is a stop and a press on it does nothing; so is an item with nothing to
 //    run (the account a tab runs on), drawn without a hover;
 //  - its focus: back to where it was when the menu opened (the trigger, or
@@ -69,6 +70,9 @@ export interface MenuItem {
   end?: React.ReactNode
   /** Its shortcut, shown at its end (Ctrl+T). */
   keys?: string
+  /** A plain digit, 1 to 9, that presses it while the menu has the focus
+   *  (the Model menu's); not in a field of a block. */
+  digit?: number
   /** The row's own drawing in place of the label's text (a tab row, a
    *  config row, a canvas row). The label still names it to the pins. */
   content?: React.ReactNode
@@ -343,6 +347,14 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     if (e.key === 'ArrowRight' && !inLayer && subId) { e.preventDefault(); e.stopPropagation(); openSub(subId); return }
     if (e.key === 'ArrowLeft' && (inLayer || at?.hasAttribute('data-sub-open'))) { e.preventDefault(); e.stopPropagation(); closeSub(); return }
     if (inLayer && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSub(); return }
+    // A plain digit (Ctrl+3 jumps to a tab) presses the item that carries it.
+    const digit = !e.ctrlKey && !e.altKey && !e.metaKey && /^[1-9]$/.test(e.key) ? Number(e.key) : 0
+    if (digit && !(e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable="true"]')) {
+      const entries = inLayer ? (items.find((x): x is MenuItem => isMenuItem(x) && x.id === subOf)?.sub ?? []) : items
+      const it = entries.find((x): x is MenuItem => isMenuItem(x) && x.digit === digit)
+      const el = it && itemEls.current.get(it.id)
+      if (it && el) { e.preventDefault(); e.stopPropagation(); press(it, el); return }
+    }
     const go = (to: number) => {
       e.preventDefault()
       e.stopPropagation()

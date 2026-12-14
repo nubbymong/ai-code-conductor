@@ -90,7 +90,6 @@ vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: 
 vi.mock('../../../src/renderer/components/LogsButton', () => ({ default: () => React.createElement('button', { 'data-testid': 'logs-mock' }, 'Logs') }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => React.createElement('button', { 'data-testid': 'browser-mock' }, 'Browser') }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
 
 ;(globalThis as any).window.electronAPI = {
   ...(globalThis as any).window.electronAPI,

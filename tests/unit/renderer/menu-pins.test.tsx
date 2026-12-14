@@ -75,7 +75,8 @@ const { default: AskConductorDock } = await import('../../../src/renderer/compon
 const { default: RemoteResumableSection } = await import('../../../src/renderer/components/sidebar/RemoteResumableSection')
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
 const { default: TerminalContextMenu } = await import('../../../src/renderer/components/TerminalContextMenu')
-const { default: ToolbarPopup } = await import('../../../src/renderer/components/ToolbarPopup')
+const { ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
+const { modelMenu } = await import('../../../src/renderer/components/modelMenu')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
@@ -235,7 +236,9 @@ function partMenuLines(menu: Element, pre = ''): string[] {
       out.push(pre + (field ? `{${field.getAttribute('placeholder')} | ${Array.from(el.querySelectorAll('button')).map((b) => squash(b.textContent)).join(' | ')}}` : `{${squash(el.textContent)}}`))
     } else if (el.classList.contains('svc-mi-why')) out.push(pre + `(${squash(el.textContent)})`)
     else if (el.tagName === 'BUTTON') {
-      const words = el.querySelector('[data-testid="switch-row-name"]') ? accountRow(el) : squash(el.querySelector('.svc-mi-l')?.textContent)
+      // A row's second line (a model's Latest Opus) as (..) after its label.
+      const sub = squash(el.querySelector('.svc-mi-2 > .svc-mi-sub')?.textContent)
+      const words = el.querySelector('[data-testid="switch-row-name"]') ? accountRow(el) : squash(el.querySelector('.svc-mi-l')?.textContent) + (sub ? ` (${sub})` : '')
       const end = squash(el.querySelector('.svc-mi-end')?.textContent)
       out.push(pre + fullLine(end ? `${words} ${end}` : words, {
         keys: squash(el.querySelector('.svc-mi-keys')?.textContent),
@@ -975,12 +978,12 @@ const PINS: Pin[] = [
     })),
   },
   {
-    n: 15, menu: 'Model pill', hand: true,
+    n: 15, menu: 'Model pill',
     states: [
-      { state: 'Opus 4.8 running: every level', open: async () => { await draw(<div style={{ position: 'relative' }}><ToolbarPopup sections={pillSections('claude-opus-4-8', null)} onSelect={() => {}} onClose={() => {}} alignRight /></div>); return one('.absolute.bottom-full') }, read: menuLines,
+      { state: 'Opus 4.8 running: every level', open: async () => { await draw(<ItemMenu label="Model" items={modelMenu(pillSections('claude-opus-4-8', null), () => {})} at={document.body} onClose={() => {}} testId="model-menu" />); return one('[data-testid="model-menu"]') }, read: menuLines,
         lines: ['[Latest]', 'Opus (Latest Opus) \u00b7 1 \u00b7 on', 'Haiku \u00b7 2', '---', '[Opus]', 'Opus 4.8 \u00b7 1 \u00b7 on', 'Opus 4.5 \u00b7 2', '---', '[Haiku]', 'Haiku 4.5 \u00b7 1', '---', '[Effort]', 'Low \u00b7 1', 'Medium \u00b7 2', 'High \u00b7 3', 'Max \u00b7 4'] },
-      { state: 'Opus 4.5 running, high chosen: two levels', open: async () => { await draw(<div style={{ position: 'relative' }}><ToolbarPopup sections={pillSections('claude-opus-4-5', 'high')} onSelect={() => {}} onClose={() => {}} alignRight /></div>); return one('.absolute.bottom-full') }, read: menuLines,
-        lines: ['[Latest]', 'Opus (Latest Opus) \u00b7 1', 'Haiku \u00b7 2', '---', '[Opus]', 'Opus 4.8 \u00b7 1', 'Opus 4.5 \u00b7 2 \u00b7 on', '---', '[Haiku]', 'Haiku 4.5 \u00b7 1', '---', '[Effort]', 'Low \u00b7 off', 'Medium \u00b7 2', 'High \u00b7 3 \u00b7 on', 'Max \u00b7 off'] },
+      { state: 'Opus 4.5 running, high chosen: two levels', open: async () => { await draw(<ItemMenu label="Model" items={modelMenu(pillSections('claude-opus-4-5', 'high'), () => {})} at={document.body} onClose={() => {}} testId="model-menu" />); return one('[data-testid="model-menu"]') }, read: menuLines,
+        lines: ['[Latest]', 'Opus (Latest Opus) \u00b7 1', 'Haiku \u00b7 2', '---', '[Opus]', 'Opus 4.8 \u00b7 1', 'Opus 4.5 \u00b7 2 \u00b7 on', '---', '[Haiku]', 'Haiku 4.5 \u00b7 1', '---', '[Effort]', 'Low \u00b7 off', '(Not on this model)', 'Medium \u00b7 2', 'High \u00b7 3 \u00b7 on', 'Max \u00b7 off', '(Not on this model)'] },
     ],
   },
 ]

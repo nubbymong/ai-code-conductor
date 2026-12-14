@@ -98,7 +98,6 @@ vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () =
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({
   default: (p: { presetScope?: string }) => React.createElement('div', { 'data-testid': 'dialog-mock', 'data-scope': p.presetScope }),
 }))
-vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
 
 // The Notes tool is REAL (it is the Core tool under test); its index is empty.
 const notesApi = {

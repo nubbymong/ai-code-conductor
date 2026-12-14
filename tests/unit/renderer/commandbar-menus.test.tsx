@@ -77,7 +77,6 @@ vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => 'test-id' }
 vi.mock('../../../src/renderer/components/ScreenshotButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
 // The dialog is a marker: which command it edits, which scope/section it was opened for.
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({
   default: (p: { initial?: { id: string }; presetScope?: string; presetSectionId?: string }) =>

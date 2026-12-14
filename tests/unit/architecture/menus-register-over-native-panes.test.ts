@@ -752,7 +752,7 @@ describe('keys: a hand-written key listener acts only while what it belongs to i
   it('the scan finds the key listeners it must (a broken scan cannot pass empty)', () => {
     const owners = new Set(keyScan.listeners.map(keyOwner))
     for (const k of [
-      'src/renderer/components/ToolbarPopup.tsx#ToolbarPopup',
+      'src/renderer/components/ui/ItemMenu.tsx#ItemMenu',
       'src/renderer/components/command-bar/menus.tsx#ConfirmCard',
       'src/renderer/components/command-bar/ArgsPopover.tsx#ArgsPopover',
       'src/renderer/components/command-bar/BroadcastChooser.tsx#BroadcastChooser',
