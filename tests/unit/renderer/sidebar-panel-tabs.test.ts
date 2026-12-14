@@ -85,7 +85,7 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
     const newButton = container.querySelector('[data-testid="new-button"]')
     expect(newButton).toBeTruthy()
     expect(newButton!.textContent).toMatch(/new/i)
-    expect(container.querySelector('[data-testid="new-menu"]')).toBeNull()
+    expect(document.querySelector('[data-testid="new-menu"]')).toBeNull()
     // The old fly-out disclosure stays gone — the only expander is the New menu button.
     const disclosures = Array.from(container.querySelectorAll('button')).filter(b => b.getAttribute('aria-expanded') !== null)
     expect(disclosures).toEqual([newButton])
@@ -98,13 +98,13 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
 
     act(() => { newButton().click() })
     expect(newButton().getAttribute('aria-expanded')).toBe('true')
-    expect(container.querySelector('[data-testid="new-menu-config"]')).toBeTruthy()
-    expect(container.querySelector('[data-testid="new-menu-section"]')).toBeTruthy()
+    expect(document.querySelector('[data-testid="new-menu-config"]')).toBeTruthy()
+    expect(document.querySelector('[data-testid="new-menu-section"]')).toBeTruthy()
 
     // Section: menu closes, the inline section-name input appears and takes
     // focus (the focus hop rides a setTimeout(0) — flush it before asserting).
-    act(() => { (container.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement).click() })
-    expect(container.querySelector('[data-testid="new-menu"]')).toBeNull()
+    act(() => { (document.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement).click() })
+    expect(document.querySelector('[data-testid="new-menu"]')).toBeNull()
     const sectionInput = container.querySelector('input[placeholder="Section name"]')
     expect(sectionInput).toBeTruthy()
     await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
@@ -112,8 +112,8 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
 
     // Config: menu closes, the New Config dialog opens.
     act(() => { newButton().click() })
-    act(() => { (container.querySelector('[data-testid="new-menu-config"]') as HTMLButtonElement).click() })
-    expect(container.querySelector('[data-testid="new-menu"]')).toBeNull()
+    act(() => { (document.querySelector('[data-testid="new-menu-config"]') as HTMLButtonElement).click() })
+    expect(document.querySelector('[data-testid="new-menu"]')).toBeNull()
     expect(container.querySelector('[data-testid="session-dialog"]')).toBeTruthy()
   })
 
@@ -121,7 +121,7 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
     render()
     act(() => { tabs().saved!.click() })
     const newButton = () => container.querySelector('[data-testid="new-button"]') as HTMLButtonElement
-    const menu = () => container.querySelector('[data-testid="new-menu"]')
+    const menu = () => document.querySelector('[data-testid="new-menu"]')
 
     // Outside mousedown (useClickOutside listens on mousedown, not click).
     act(() => { newButton().click() })

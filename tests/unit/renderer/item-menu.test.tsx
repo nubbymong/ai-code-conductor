@@ -182,6 +182,13 @@ describe('what it draws', () => {
     expect(document.querySelector('[data-ux-id="row-hide"]')?.getAttribute('role')).toBe('menuitem')
   })
 
+  it('an item\'s shortcut is drawn at its end, after its data', async () => {
+    await show([{ id: 'config', label: 'Config…', keys: 'Ctrl+T', run: run('config') }, { id: 'n', label: 'Things', end: '3', keys: 'Ctrl+K', run: run('n') }])
+    await openByTrigger()
+    expect(item('Config…').querySelector('.svc-mi-keys')?.textContent).toBe('Ctrl+T')
+    expect(Array.from(item('Things').children).map((c) => c.className)).toEqual(['svc-mi-l', 'svc-mi-end', 'svc-mi-keys'])
+  })
+
   it('a menu with nothing to tick has no gutter', async () => {
     await show(three())
     await openByTrigger()

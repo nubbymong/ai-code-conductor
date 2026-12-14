@@ -134,7 +134,6 @@ const ALLOWED: Record<string, string> = {
  * which layers those are and why the state is the right one. Keyed like ALLOWED.
  */
 const PINNED: Record<string, number> = {
-  'src/renderer/components/Sidebar.tsx#Sidebar': 1, // the + New menu, drawn only while showNewMenu
   'src/renderer/components/TabBar.tsx#TabBar': 1, // the tab's menu, drawn only while `menu` is set (the More tabs menu is the one menu part's, which holds for itself)
   'src/renderer/components/ScreenshotButton.tsx#ScreenshotButton': 1, // the Snap dropdown, only while showDropdown
   'src/renderer/components/ConductorServicesPanel.tsx#ConductorServicesPanel': 1, // the services popover, only while `open`

@@ -937,12 +937,12 @@ const PINS: Pin[] = [
     })),
   },
   {
-    n: 9, menu: 'New', hand: true,
+    n: 9, menu: 'New',
     states: [{
       state: 'the New button',
       open: async () => { await sidebar({ configs: [] }); await press(byTest('new-button')); return byTest('new-menu') },
       read: menuLines,
-      lines: ['Config \u00b7 Ctrl+T', 'Section'],
+      lines: ['Config\u2026 \u00b7 Ctrl+T', 'Section\u2026'],
     }],
   },
   {

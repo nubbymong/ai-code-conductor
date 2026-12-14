@@ -911,10 +911,10 @@ describe('Saved and Running change by a fade out, then a fade in (VM review, fin
   it('the New menu opened just after a view was pressed stays open through the swap', () => {
     tab('running')
     act(() => { (m.container.querySelector('[data-testid="new-button"]') as HTMLButtonElement).click() })
-    expect(m.container.querySelector('[data-testid="new-menu"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="new-menu"]')).not.toBeNull()
     advance(DENSITY_SWAP_MS + 40)
     expect(panel('running')).not.toBeNull()
-    expect(m.container.querySelector('[data-testid="new-menu"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="new-menu"]')).not.toBeNull()
   })
 
   it('New, Section from Running puts the cursor in the section name once Saved has come up', () => {
@@ -922,7 +922,7 @@ describe('Saved and Running change by a fade out, then a fade in (VM review, fin
     advance(DENSITY_SWAP_MS + 40)
     expect(panel('running')).not.toBeNull()
     act(() => { (m.container.querySelector('[data-testid="new-button"]') as HTMLButtonElement).click() })
-    act(() => { (m.container.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement).click() })
+    act(() => { (document.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement).click() })
     advance(DENSITY_SWAP_MS + 40)
     const input = m.container.querySelector('input[placeholder="Section name"]') as HTMLInputElement
     expect(input).not.toBeNull()
@@ -942,7 +942,7 @@ describe('Saved and Running change by a fade out, then a fade in (VM review, fin
   const pressSection = () => {
     const newButton = m.container.querySelector('[data-testid="new-button"]') as HTMLButtonElement
     act(() => { newButton.focus(); newButton.click() })
-    const item = m.container.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement
+    const item = document.querySelector('[data-testid="new-menu-section"]') as HTMLButtonElement
     act(() => { item.focus(); item.click() })
   }
   const arrow = (from: 'saved' | 'running', key: 'ArrowLeft' | 'ArrowRight') => act(() => {

@@ -37,3 +37,10 @@ export const runningHeadMenu = (v: { onRename: () => void; onCloseAll: () => voi
 export const dockRowMenu = (v: { name: string; onHide: () => void }): MenuEntry[] => [
   { id: 'hide', label: asks(`Hide ${v.name}`), run: v.onHide, attrs: { 'ux-id': 'dock-row-menu-hide' } },
 ]
+
+/** 9 New: what to create, each asking for more (the new config dialog, the
+ *  new section's name). */
+export const newMenu = (v: { onConfig: () => void; onSection: () => void }): MenuEntry[] => [
+  { id: 'config', label: asks('Config'), keys: 'Ctrl+T', run: v.onConfig, testId: 'new-menu-config' },
+  { id: 'section', label: asks('Section'), run: v.onSection, testId: 'new-menu-section' },
+]

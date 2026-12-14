@@ -22,8 +22,6 @@ import { canSwitchAccountForSession, sshMappedProfileId } from '../utils/session
 import { useLaunchConfig, useLaunchGateSettings, isConfigLaunchBlocked, launchBlockedReason, isMultiSpawnLaunchBlocked, alreadyRunningLaunchCopy, cannotSelectCopy } from '../hooks/useLaunchConfig'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { resolveMultiSpawnCount, type PopoverAnchor } from '../utils/multiSpawn'
-import { useClickOutside } from '../hooks/useClickOutside'
-import { useMenuOccludesNativePanes } from '../stores/paneOcclusionStore'
 import { useRegionTypography } from '../hooks/useTypography'
 import SidebarNav from './sidebar/SidebarNav'
 import ConfigRow from './sidebar/ConfigRow'
@@ -72,7 +70,7 @@ import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
 import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
-import { runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
+import { newMenu, runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -238,8 +236,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const [groupContextMenu, setGroupContextMenu] = useState<{ groupId: string; x: number; y: number } | null>(null)
   const [showNewSectionInput, setShowNewSectionInput] = useState(false)
   // One central + New button (#483); the menu offers Config / Section.
-  const [showNewMenu, setShowNewMenu] = useState(false)
-  useMenuOccludesNativePanes(showNewMenu)
+  // The New menu (9), open from its button.
+  const [newMenuAt, setNewMenuAt] = useState<HTMLElement | null>(null)
+  const showNewMenu = newMenuAt !== null
   const [newSectionName, setNewSectionName] = useState('')
   // New, Section asks for the cursor in the section name; the effect below
   // gives it, once, when Saved and the input are drawn (see there).
@@ -457,8 +456,6 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const renameInputRef = useRef<HTMLInputElement>(null)
   const sessionRenameRef = useRef<HTMLInputElement>(null)
   const sectionRenameRef = useRef<HTMLInputElement>(null)
-  const newMenuRef = useRef<HTMLDivElement>(null)
-  useClickOutside(newMenuRef, () => setShowNewMenu(false))
   // The menu's DOM unmounts with the Saved body (tab switch, rail collapse) —
   // both reachable keyboard-only, where no outside mousedown fires. Without
   // this the state latches and the menu reappears unrequested (#483 review).
@@ -468,7 +465,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // 170 ms later: a menu opened in between is the user's, and was closed
   // under the click (the first CI run of the fade out, paste-e2e on macOS).
   useEffect(() => {
-    setShowNewMenu(false)
+    setNewMenuAt(null)
     setSearchQuery('')
   }, [shownTab, collapsed])
   // Read current collapse state inside the stable ([]) keydown effect below.
@@ -1585,10 +1582,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         {/* One central + New button (#483): what to create is the second
             click's question, so the two answers live in a menu. The menu
             anchors to the button, not to the row. */}
-        <div ref={newMenuRef} className="t-new-wrap">
+        <div className="t-new-wrap">
           <button
             data-testid="new-button"
-            onClick={() => setShowNewMenu((v) => !v)}
+            onClick={(e) => { const el = e.currentTarget; setNewMenuAt((a) => (a ? null : el)) }}
             aria-expanded={showNewMenu}
             aria-haspopup="menu"
             className="t-btn t-btn--new focus-ring"
@@ -1600,33 +1597,17 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             </svg>
             <span className="t-new-w">New</span>
           </button>
-          {showNewMenu && (
-            <div
-              role="menu"
-              data-testid="new-menu"
-              className="absolute top-full left-0 z-50 rounded-lg shadow-xl py-1 min-w-[150px] mt-1"
-              style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
-            >
-              <button
-                role="menuitem"
-                data-testid="new-menu-config"
-                onClick={() => { setShowNewMenu(false); setShowNewDialog(true) }}
-                className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center justify-between gap-3"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                Config
-                <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>Ctrl+T</span>
-              </button>
-              <button
-                role="menuitem"
-                data-testid="new-menu-section"
-                onClick={() => { setShowNewMenu(false); selectPanelTab('saved'); setShowNewSectionInput(true); setNewSectionFocusWanted(true) }}
-                className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors"
-                style={{ color: 'var(--text-primary)' }}
-              >
-                Section
-              </button>
-            </div>
+          {newMenuAt && (
+            <ItemMenu
+              label="New"
+              items={newMenu({
+                onConfig: () => setShowNewDialog(true),
+                onSection: () => { selectPanelTab('saved'); setShowNewSectionInput(true); setNewSectionFocusWanted(true) },
+              })}
+              at={newMenuAt}
+              onClose={() => setNewMenuAt(null)}
+              testId="new-menu"
+            />
           )}
         </div>
         <button

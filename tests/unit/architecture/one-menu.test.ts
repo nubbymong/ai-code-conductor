@@ -80,11 +80,11 @@ export const Row = () => <button type="button">Dismiss</button>
 // --- the pins -------------------------------------------------------------------
 
 /** The menus moved onto the part so far (PR 1, then PR 2), by their number in the lane's inventory. */
-const MOVED = [4, 5, 6, 7, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+const MOVED = [4, 5, 6, 7, 9, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
 const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> = {
-  'src/renderer/components/Sidebar.tsx': { mounts: 2, menus: [5, 6], what: "a Running group's heading, and the sidebar's own (its empty space, icon rail and top strip)" },
+  'src/renderer/components/Sidebar.tsx': { mounts: 3, menus: [5, 6, 9], what: "a Running group's heading, the sidebar's own (its empty space, icon rail and top strip), and New" },
   'src/renderer/components/sidebar/QuickStartPanel.tsx': { mounts: 1, menus: [4], what: "the Quick Start heading's" },
   'src/renderer/components/sidebar/AskConductorDock.tsx': { mounts: 1, menus: [7], what: "a dock row's (Ask Conductor's, the tip's)" },
   'src/renderer/components/TabBar.tsx': { mounts: 1, menus: [11], what: 'More tabs' },
@@ -107,6 +107,7 @@ const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> 
 /** Rule 2: a trigger other than DotsButton that says it opens a menu: how many
  *  in its file, and the file that mounts the part it opens. */
 const TRIGGERS: Record<string, { count: number; mountedIn: string; what: string }> = {
+  'src/renderer/components/Sidebar.tsx': { count: 1, mountedIn: 'src/renderer/components/Sidebar.tsx', what: 'New, a labelled button of the top strip' },
   'src/renderer/components/TabBar.tsx': { count: 1, mountedIn: 'src/renderer/components/TabBar.tsx', what: 'the More tabs count, which carries the worst state of the tabs it lists' },
   'src/renderer/components/SessionHeader.tsx': { count: 1, mountedIn: 'src/renderer/components/SessionHeader.tsx', what: 'the conversation caret, a labelled part of the header (cap-mini)' },
   'src/renderer/components/machines/AddMachinePanel.tsx': { count: 1, mountedIn: 'src/renderer/components/machines/AddMachinePanel.tsx', what: 'Fill from config, a labelled button' },
@@ -149,7 +150,6 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
 /** Rule 5: what still draws its own menu, by file: its menu roles and its
  *  menu triggers. A later PR of the lane moves each; the list may only shrink. */
 const OWED: Record<string, { roles: number; popups: number; what: string }> = {
-  'src/renderer/components/Sidebar.tsx': { roles: 3, popups: 1, what: "the sidebar's + New menu" },
   'src/renderer/components/TabBar.tsx': { roles: 3, popups: 0, what: "a tab's right-click menu" },
   'src/renderer/components/CommandBar.tsx': { roles: 0, popups: 2, what: "the command bar's menu triggers" },
   'src/renderer/components/command-bar/menus.tsx': { roles: 3, popups: 1, what: "the command bar's menu and its submenus" },
@@ -389,6 +389,6 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
       if (roles !== owed.roles || popups !== owed.popups) stale.push(`${file}: draws ${roles} role(s) and ${popups} trigger(s), listed at ${owed.roles} and ${owed.popups}`)
     }
     expect(stale, 'a menu moved onto the part (or one grew): bring its OWED entry down to what is left, or remove it').toEqual([])
-    expect(Object.keys(OWED).length).toBeLessThanOrEqual(7)
+    expect(Object.keys(OWED).length).toBeLessThanOrEqual(6)
   })
 })

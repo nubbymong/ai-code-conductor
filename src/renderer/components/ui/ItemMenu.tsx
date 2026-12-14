@@ -56,6 +56,8 @@ export interface MenuItem {
   red?: boolean
   /** Data or a mark at its end (a count, a state). */
   end?: React.ReactNode
+  /** Its shortcut, shown at its end (Ctrl+T). */
+  keys?: string
   /** The row's own drawing in place of the label's text (a tab row, a
    *  config row, a canvas row). The label still names it to the pins. */
   content?: React.ReactNode
@@ -366,6 +368,7 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
                 {ticks && <MenuTick on={!!ticked} className="svc-mi-tick" />}
                 {e.content ?? <span className="svc-mi-l">{e.label}</span>}
                 {e.end != null && <span className="svc-mi-end">{e.end}</span>}
+                {e.keys && <span className="svc-mi-keys">{e.keys}</span>}
               </button>
               {off && last === i && <div id={whyId(i)} className="svc-mi-why" data-testid={e.testId ? `${e.testId}-why` : undefined}>{e.why}</div>}
             </React.Fragment>
