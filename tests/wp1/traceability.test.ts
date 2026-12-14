@@ -493,7 +493,7 @@ describe('WP1 traceability manifest', () => {
     for (const reason of ['x'.repeat(19), `  ${'x'.repeat(19)}  `, '', undefined, 42]) expect(problemsOf({}, { reason }), String(reason)).toEqual([REASON])
     // The decision: a dated owner-decisions record under docs/wp1, and the ID its section heading starts with.
     const FORMAT = 'WP1.11: an unavailable item needs decision "docs/wp1/owner-decisions-YYYY-MM-DD.md#<ID>", the owner decision recorded in this repository'
-    for (const decision of ['some_repo#286', OD, `${OD}#`, `${OD}#Q3.`, `${OD}#3`, `/${OD}#Q3`, `./${OD}#Q3`, 'docs/wp1/../wp1/owner-decisions-2099-01-01.md#Q3',
+    for (const decision of ['some_repo#12', OD, `${OD}#`, `${OD}#Q3.`, `${OD}#3`, `/${OD}#Q3`, `./${OD}#Q3`, 'docs/wp1/../wp1/owner-decisions-2099-01-01.md#Q3',
       'docs/owner-decisions-2099-01-01.md#Q3', 'docs/wp1/evidence/owner-decisions-2099-01-01.md#Q3', 'docs/wp1/owner-decisions-2099-1-1.md#Q3', undefined, 7]) {
       expect(problemsOf({}, { decision }), String(decision)).toEqual([FORMAT])
     }
