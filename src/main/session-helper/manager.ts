@@ -187,7 +187,7 @@ import { describeKeptLaunch, holdKeptLaunch, removeKeptLaunch, serveKeptLaunch, 
 import { sayLaunch } from '../sessions/session-directory'
 import { reasonDataText, type MachineReasonCode } from '../../shared/machine-reason-words'
 import type { LocalHandover } from '../../shared/update-handover'
-import { SERVICE_ID, type ServiceLogEntry } from '../../shared/service-health'
+import { SERVICE_ID, SERVICE_LOG_CAP, type ServiceLogEntry } from '../../shared/service-health'
 import { InstallError, bundledConptySource, checkedConpty, copyMatches, installHelperCopy, removeOldVersionFolders, sha256File, type InstalledHelper } from './install'
 import { recordedAccountId } from '../session-accounts'
 
@@ -561,10 +561,6 @@ export interface SessionHelperServiceState {
   /** 2.1.3-beta.38: one line each time `state` changed, oldest first. */
   log: ServiceLogEntry[]
 }
-
-/** The Services row's log keeps the newest this many lines: the supervised
- *  rows' cap (service-supervisor.ts, log-supervisor.ts). */
-const ROW_LOG_CAP = 200
 
 /** Each state as the row's log says it. */
 const ROW_STATE_WORD: Readonly<Record<HelperState, string>> = {
@@ -1244,7 +1240,7 @@ export class SessionHelperManager implements MachinesSource {
     const failed = state === 'failed' || state === 'not-installed'
     const reason = failed && this.lastError ? `: ${this.lastError.message}` : ''
     this.rowLog.push({ ts: this.deps.now(), serviceId: SERVICE_ID.helper, level: failed ? 'error' : 'info', code: 'helper-state', message: `${ROW_STATE_WORD[state]}${reason}` })
-    if (this.rowLog.length > ROW_LOG_CAP) this.rowLog.splice(0, this.rowLog.length - ROW_LOG_CAP)
+    if (this.rowLog.length > SERVICE_LOG_CAP) this.rowLog.splice(0, this.rowLog.length - SERVICE_LOG_CAP)
   }
 
   /** True while either setting is on. */

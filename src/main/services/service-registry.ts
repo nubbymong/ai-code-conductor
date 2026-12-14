@@ -20,7 +20,7 @@
  *
  * No default export (project convention).
  */
-import { createInitialHealth, SERVICE_ID, SERVICE_LABEL } from '../../shared/service-health'
+import { createInitialHealth, SERVICE_ID, SERVICE_LABEL, SERVICE_LOG_CAP } from '../../shared/service-health'
 import type {
   DiagnosticsSnapshot,
   FreezeEntry,
@@ -114,10 +114,6 @@ export interface ServiceRegistry {
   /** Restart one service by its row id, through whatever owns it. */
   restart: (serviceId: string) => ServiceRestartResult
 }
-
-// Mirrors the supervisors' own LOG_CAP, so the merged tail is the size the
-// panel already expects.
-const LOG_CAP = 200
 
 interface RowReading {
   row: ServiceHealth
@@ -291,9 +287,9 @@ export function createServiceRegistry(sources: ServiceRegistrySources): ServiceR
         log.push({ ts: capturedAt, serviceId: 'pty', level: 'error', code: 'pty-read-failed', message: `PTY integrity could not be read: ${reasonOf(err)}` })
       }
       if (pty) log.push(...pty.logs)
-      // One tail for every source: oldest first, the newest LOG_CAP kept.
+      // One tail for every source: oldest first, the newest SERVICE_LOG_CAP kept.
       log.sort((a, b) => a.ts - b.ts)
-      if (log.length > LOG_CAP) log.splice(0, log.length - LOG_CAP)
+      if (log.length > SERVICE_LOG_CAP) log.splice(0, log.length - SERVICE_LOG_CAP)
       // The main process's own event-loop stalls go on EVERY row: both ways
       // the snapshot leaves (the push and the GET handler) come through here.
       // A child's own stalls arrive on its row over its heartbeat.

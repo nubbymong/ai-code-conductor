@@ -27,13 +27,9 @@
  * The panel draws a line as its code, then its message, so a message adds only
  * what its code does not say ("started" + "on port 19333").
  */
-import { SERVICE_ID } from '../../shared/service-health'
+import { SERVICE_ID, SERVICE_LOG_CAP } from '../../shared/service-health'
 import type { ServiceLogEntry } from '../../shared/service-health'
 import type { McpServerState, ServiceRestartResult } from './service-registry'
-
-/** The supervised rows' cap (service-supervisor.ts, log-supervisor.ts): the
- *  newest this many lines are kept. */
-export const MCP_LOG_CAP = 200
 
 export interface McpKeeperDeps {
   /** The port this build's server listens on (dev and prod differ). */
@@ -98,7 +94,7 @@ export function createMcpKeeper(deps: McpKeeperDeps): McpKeeper {
 
   const note = (level: ServiceLogEntry['level'], code: string, message: string) => {
     log.push({ ts: now(), serviceId: SERVICE_ID.mcp, level, code, message })
-    if (log.length > MCP_LOG_CAP) log.splice(0, log.length - MCP_LOG_CAP)
+    if (log.length > SERVICE_LOG_CAP) log.splice(0, log.length - SERVICE_LOG_CAP)
   }
 
   /** Whether the server runs now; one that stopped since the keeper last
