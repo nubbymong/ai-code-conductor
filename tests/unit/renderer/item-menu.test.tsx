@@ -712,7 +712,10 @@ describe('the one "..." (DotsButton)', () => {
     // The overlays' button reset leaves the "..." its colour: `.svc-panel button { color: inherit }` (0,1,1)
     // beats styles.css's `.svc-dots` (0,1,0), and the "..." at rest would take the panel's colour, not the muted grey.
     expect(css).not.toMatch(/\.svc-panel button\s*\{[^}]*\bcolor\s*:/)
-    expect(css).toContain('.svc-panel button:not(.svc-dots) { color: inherit; }')
+    // The exemption is `:where(...)`, which counts for nothing: a bare `:not(.svc-dots)` takes its argument's weight,
+    // lifts the reset to 0,2,1 and beats the 0,2,0 colours of the unchosen tab (.svc-seg) and the Usage chevrons (.svc-exp).
+    expect(css).toContain('.svc-panel button:where(:not(.svc-dots)) { color: inherit; }')
+    expect(css).not.toContain('button:not(')
   })
 
   it('its glyph has a size of its own, so a surface whose class does not size it is not left at the full button', async () => {

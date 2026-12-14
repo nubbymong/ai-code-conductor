@@ -44,8 +44,9 @@ export const SERVICES_CSS = `
 .svc-panel[data-view="advanced"] { width: var(--svc-wide); }
 .svc-panel[data-open="false"] { opacity: 0; transform: translateY(-4px); visibility: hidden; pointer-events: none; transition: width var(--svc-motion) var(--svc-ease), opacity var(--svc-motion) var(--svc-ease), transform var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
 .svc-panel button { font: inherit; margin: 0; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
-/* The "..." keeps the colour styles.css gives it (muted at rest): this reset, at 0,1,1, would beat its .svc-dots at 0,1,0. */
-.svc-panel button:not(.svc-dots) { color: inherit; }
+/* The "..." keeps the colour styles.css gives it (muted at rest): this reset, at 0,1,1, would beat its .svc-dots at 0,1,0.
+   The exemption sits in :where() so it adds no weight: held at 0,1,1, the reset still loses to the 0,2,0 colours of .svc-seg and .svc-exp. */
+.svc-panel button:where(:not(.svc-dots)) { color: inherit; }
 .svc-panel .svc-a { width: var(--svc-a); }
 .svc-panel .svc-b { position: absolute; top: 12px; bottom: 12px; left: calc(var(--svc-w) - 2px); width: calc(var(--svc-wide) - var(--svc-w) - 12px); display: flex; flex-direction: column; opacity: 0; visibility: hidden; transition: opacity var(--svc-motion) var(--svc-ease), visibility 0s var(--svc-motion); }
 .svc-panel[data-view="advanced"] .svc-b { opacity: 1; visibility: visible; transition: opacity var(--svc-motion) var(--svc-ease) 70ms, visibility 0s; }
