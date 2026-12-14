@@ -1570,8 +1570,9 @@ mod sys {
         // answer is given up on after the wait.
         let sent = unsafe { SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, ANSWER_WAIT.as_millis() as u32, &mut answer) };
         let waited = asked.elapsed();
-        // SAFETY: a plain call; it answers for any value, a window or not.
-        let hung_by_windows = sent == 0 && unsafe { IsHungAppWindow(window) } != 0;
+        // MUTANT (SMF38 fix round, reverted by the next commit): Windows' word
+        // is never taken, so only the span of misses can call the window hung.
+        let hung_by_windows = false;
         Some(ask_of(sent != 0, waited, hung_by_windows))
     }
 
