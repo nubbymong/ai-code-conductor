@@ -380,7 +380,14 @@ describe('ci.yml: the Snap e2e dispatch\'s clipboard paste part', () => {
     expect(before.indexOf('await openClaudePasteTab(')).toBeLessThan(before.indexOf('await holderOf('))
     const after = c4.slice(c4.indexOf('test.afterAll('), c4.indexOf('const sent: string[] = []'))
     expect(after.indexOf('endHolders(')).toBeLessThan(after.indexOf('await closeIsolatedApp(ctx)'))
-    expect(after.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(after.indexOf('if (placed) '))
+    expect(after.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(after.indexOf('closed.leftoversEnded = endLeftovers(dataDir)'))
+    expect(after.indexOf('closed.leftoversEnded = endLeftovers(dataDir)')).toBeLessThan(after.indexOf('if (placed) '))
+    expect(after.indexOf('if (placed) ')).toBeLessThan(after.indexOf('savePaste(`${name}-closed`, closed)'))
+    // What the app leaves running from its data folder (the helper's tray and
+    // server, which outlive an app ended rather than quit) is ended by the
+    // folder's own name (run 49286116892: the held group's data folder could
+    // not be removed, EPERM, and the Services shots' start after it got no key).
+    expect(spec).toContain("-like '*${folder}*'")
     // Where the crash keepers check reads it, and the job puts it, later.
     expect(String(step('Put the session helper beside the built app for the crash keepers check').run)).toContain('out/main/helper/target/release/aicc-helper.exe')
   })

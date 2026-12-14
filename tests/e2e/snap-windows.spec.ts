@@ -2749,6 +2749,22 @@ function endHolders(dataDir: string): Array<{ pid: number; status: number | null
   }))
 }
 
+/** GATE C4 held: what the closed app's run left running from its data folder,
+ *  ended with its tree (taskkill /T /F). The session helper's tray and its
+ *  server run from the copy of the helper in the data folder and outlive an
+ *  app that is ended rather than quit, as they outlive a crash, so they can
+ *  hold the folder, and the tray, seeing its app gone, may show its notice (run
+ *  49286116892: this group's data folder could not be removed, EPERM, and the
+ *  Services shots' start after it got no key). Matched by the data folder's
+ *  own name, unique to this run, in a process's program path or command
+ *  line. Answers each one and taskkill's exit status. */
+function endLeftovers(dataDir: string): Array<{ pid: number; name: string; status: number | null }> {
+  const folder = path.basename(dataDir).replace(/'/g, "''")
+  const listed = powershell(`[Console]::OutputEncoding = [Text.Encoding]::UTF8; @(Get-CimInstance -ClassName Win32_Process | Where-Object { ("$($_.ExecutablePath) $($_.CommandLine)") -like '*${folder}*' } | ForEach-Object { "$($_.ProcessId)\`t$($_.Name)" }) -join "\`n"`)
+  return listed.split('\n').map((l) => /^(\d+)\t(.*)$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m && Number(m[1]) !== process.pid)
+    .map((m) => ({ pid: Number(m[1]), name: m[2], status: spawnSync(path.join(SYSTEM_ROOT, 'System32', 'taskkill.exe'), ['/pid', m[1], '/T', '/F'], { windowsHide: true, timeout: 30_000, env: minimalEnv() }).status }))
+}
+
 // GATE C4 runs twice (2.1.3-beta.38, SMF38, part A): in a direct tab, as
 // before, then with Claude Code's tab in a holder of the session helper
 // (agent sessions through it on, past its one-time move), each its own app
@@ -2756,9 +2772,10 @@ function endHolders(dataDir: string): Array<{ pid: number; status: number | null
 // checks the tab is in a holder of this run's store before its presses. The
 // unpackaged app reads its helper beside out/main, which this job fills only
 // before the crash keepers check, so the held group puts the build it is
-// handed (SNAP_E2E_HELPER) there itself and, once its holders are ended and
-// its app closed, takes away only what it put: every check after it meets
-// the job as before.
+// handed (SNAP_E2E_HELPER) there itself and, once its holders are ended,
+// its app closed and what that app left running from its data folder ended
+// (endLeftovers), takes away only what it put: every check after it meets
+// the job as before. What the close did is saved as gate-c4-held-closed.
 for (const held of [false, true] as const) {
   test.describe(`GATE C4${held ? ' held' : ''}: Claude Code Snap on the clipboard route${held ? ' into a tab the session helper holds' : ''}, every press at every grade`, () => {
     test.describe.configure({ mode: 'serial' })
@@ -2788,13 +2805,20 @@ for (const held of [false, true] as const) {
       test.setTimeout(120_000)
       stopCpu()
       savePaste(name, { rows, warmup: readings[`paste_${name}_warmup`] ?? null, mainLines: mainLines.filter((l) => /paste|claude/i.test(l)).slice(-80) })
-      if (held && ctx) readings[`paste_${name}_ended`] = endHolders(ctx.dataDir)
+      const dataDir = ctx?.dataDir
+      const closed: Record<string, unknown> = {}
+      if (held && dataDir) closed.holdersEnded = endHolders(dataDir)
       await closeIsolatedApp(ctx)
       ctx = undefined
       await standIn?.close()
-      if (placed) {
-        try { fs.rmSync(APP_HELPER, { force: true }); readings[`paste_${name}_unplaced`] = true } catch (e) { readings[`paste_${name}_unplaced`] = `not removed: ${(e as Error).message}` }
+      if (held && dataDir) {
+        closed.leftoversEnded = endLeftovers(dataDir)
+        try { fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); closed.dataDirRemoved = true } catch (e) { closed.dataDirRemoved = `not removed: ${(e as Error).message}` }
       }
+      if (placed) {
+        try { fs.rmSync(APP_HELPER, { force: true }); closed.unplaced = true } catch (e) { closed.unplaced = `not removed: ${(e as Error).message}` }
+      }
+      if (held) savePaste(`${name}-closed`, closed)
     })
 
     const sent: string[] = []
