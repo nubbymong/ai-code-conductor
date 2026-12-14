@@ -206,7 +206,11 @@ function orderLimits(limits: AllowanceLimit[]): AllowanceLimit[] {
  * per-limit map with no id of its own takes its key; one whose own id is not
  * its key, or whose key is not a plain identifier, is dropped: no entry can
  * stand in for the default limit. Null when nothing usable is left: no limit
- * with a window and no plan.
+ * with a window, no plan and no credits figure. A report whose only content
+ * is the account's credits figure is a reading (CXF38 part 2, 2.1.3-beta.38):
+ * an account that runs on credits reports them with no window, and its
+ * credits were dropped everywhere; credits of null ("none now") alone are
+ * still nothing.
  */
 export function normaliseCodexRateLimits(
   raw: unknown,
@@ -242,13 +246,13 @@ export function normaliseCodexRateLimits(
   }
   const limits = orderLimits(snapshots.flatMap((s) => (s.limit ? [s.limit] : [])))
   const planType = snapshots.find((s) => s.planType !== null)?.planType ?? null
-  if (limits.length === 0 && planType === null) return null
-  // Every limit here was read at the same moment: the reading is as old as it.
-  const out: AllowanceReading = { limits, planType, readingAt }
   // The credits of the rollout's own snapshot or the answer's own `rateLimits`
   // (the first snapshot of either): never an entry of the per-limit map. A
   // figure, or null ("none now"); no key at all when it makes no statement.
-  const credits = snapshots[0].credits
+  const credits = snapshots[0]?.credits
+  if (limits.length === 0 && planType === null && !credits) return null
+  // Every limit here was read at the same moment: the reading is as old as it.
+  const out: AllowanceReading = { limits, planType, readingAt }
   if (credits !== undefined) out.credits = credits
   return out
 }

@@ -126,6 +126,12 @@ export interface RolloutReadState {
    *  events dated after it (with a zoned time) count towards `allowance`. The
    *  rest of what the rollout says is read as before. */
   allowanceAfter: number | null
+  /** CXF38 part 2 (2.1.3-beta.38): an account-wide report arrived: a
+   *  token_count that counts (by `allowanceAfter`) carrying rate_limits, or a
+   *  reply's counts (Codex writes the rate limits on that event; one with
+   *  none left them all out). A window it left out is not coming, so the
+   *  strip stops waiting for it. */
+  allowanceReported: boolean
   linesAdded: number
   linesRemoved: number
   turnWindows: TurnWindow[]
@@ -140,7 +146,7 @@ export interface TurnWindow {
 }
 
 export function newRolloutReadState(turnWindows: TurnWindow[] = []): RolloutReadState {
-  return { meta: null, contextWindow: null, latest: null, allowance: null, allowanceAfter: null, linesAdded: 0, linesRemoved: 0, turnWindows, turnMs: 0 }
+  return { meta: null, contextWindow: null, latest: null, allowance: null, allowanceAfter: null, allowanceReported: false, linesAdded: 0, linesRemoved: 0, turnWindows, turnMs: 0 }
 }
 
 /** Added and removed line counts. */
@@ -281,21 +287,23 @@ export function applyRolloutLine(state: RolloutReadState, line: string, onTokenC
   }
 
   if (payload.type === 'token_count') {
+    // A carried conversation (ADR-023): an event of the earlier account, or
+    // one with no zoned time, is not this account's allowance.
+    let at = Date.parse(String(evt.timestamp ?? ''))
+    let counts = true
+    if (state.allowanceAfter !== null) {
+      const zoned = zonedTimeMs(evt.timestamp)
+      counts = zoned !== null && zoned > state.allowanceAfter
+      if (zoned !== null) at = zoned
+    }
     // The allowance first: a pre-response event (info null) already carries it.
-    if (payload.rate_limits != null) {
-      let at = Date.parse(String(evt.timestamp ?? ''))
-      // A carried conversation (ADR-023): an event of the earlier account, or
-      // one with no zoned time, is not this account's allowance.
-      let counts = true
-      if (state.allowanceAfter !== null) {
-        const zoned = zonedTimeMs(evt.timestamp)
-        counts = zoned !== null && zoned > state.allowanceAfter
-        if (zoned !== null) at = zoned
-      }
-      if (counts) state.allowance = mergeAllowanceReadings([state.allowance, normaliseCodexRateLimits(payload.rate_limits, 'rollout', Number.isFinite(at) ? at : null)])
+    if (payload.rate_limits != null && counts) {
+      state.allowance = mergeAllowanceReadings([state.allowance, normaliseCodexRateLimits(payload.rate_limits, 'rollout', Number.isFinite(at) ? at : null)])
     }
     // info is null for pre-response token_count events -- no usage in those
     const info = payload.info as Record<string, unknown> | null
+    // CXF38 part 2: either is this account's report (allowanceReported).
+    if (counts && (payload.rate_limits != null || info)) state.allowanceReported = true
     if (!info) return
 
     const usage = info.total_token_usage as Record<string, unknown>
@@ -569,9 +577,23 @@ export function mapTokenCountToStatusline(
  * legacy `rateLimitCurrent` / `rateLimitWeekly` pair from the default limit.
  * These are the only source of those fields (mapTokenCountToStatusline sets
  * none of them). With no reading none of them is set. Exported for tests.
+ *
+ * CXF38 part 2 (2.1.3-beta.38): once a report arrived (`reported`: the
+ * rollout's own mark, RolloutReadState.allowanceReported; a reading is one
+ * too), also `allowanceReported` and the account-wide report's credits
+ * (ADR-023): `allowanceCredits`, a copy of the three validated fields, or
+ * null when the report gives none to show (null, unusable, absent, or a
+ * later null that cleared a figure). The strip draws them after the meters
+ * and stops waiting for a window the report left out. Neither is set before
+ * a report.
  */
-export function withAllowance(sl: StatuslineData, reading: AllowanceReading | null): StatuslineData {
+export function withAllowance(sl: StatuslineData, reading: AllowanceReading | null, reported = false): StatuslineData {
   const out: StatuslineData = { ...sl }
+  if (reading || reported) {
+    out.allowanceReported = true
+    const c = reading?.credits
+    out.allowanceCredits = c ? { hasCredits: c.hasCredits, unlimited: c.unlimited, balance: c.balance } : null
+  }
   if (!reading) return out
   const buckets = readingToBuckets(reading)
   if (buckets.length > 0) out.usageBuckets = buckets
@@ -1319,6 +1341,7 @@ export function watchAndClaimRollout(
     if (!meta) return
     if (readState.contextWindow != null && contextWindow == null) contextWindow = readState.contextWindow
     const allowance = readState.allowance
+    const reported = readState.allowanceReported
     if (allowance && onAllowance) {
       try { onAllowance(allowance) } catch { /* the live figure never stops the watch */ }
     }
@@ -1347,10 +1370,11 @@ export function watchAndClaimRollout(
     }
     try {
       if (readState.latest) {
-        onUpdate({ ...withAllowance(mapTokenCountToStatusline(readState.latest, meta, sessionId, contextWindow), allowance), ...lines })
-      } else if (allowance) {
-        // Only the pre-response event so far: its allowance is already real.
-        onUpdate({ ...withAllowance({ sessionId }, allowance), ...lines })
+        onUpdate({ ...withAllowance(mapTokenCountToStatusline(readState.latest, meta, sessionId, contextWindow), allowance, reported), ...lines })
+      } else if (allowance || reported) {
+        // Only the pre-response event so far: its allowance (or its report
+        // of none) is already real.
+        onUpdate({ ...withAllowance({ sessionId }, allowance, reported), ...lines })
       }
     } catch { /* a sink that throws never stops the watch */ }
   }

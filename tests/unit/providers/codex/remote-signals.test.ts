@@ -201,6 +201,36 @@ describe('a Codex status line from another machine', () => {
     expect(codexRemoteStatusLine({}, NOW)).toBeNull()
   })
 
+  // CXF38 part 2 (2.1.3-beta.38): a status whose count arrived with no
+  // five-hour or weekly window is the report of none: the strip stops
+  // waiting for them (not reported, once), as for a tab on this computer.
+  // Its credits never come from the host (the helper posts none; owed).
+  it('a count and no limits: the report mark; with a window, none; never credits from the host', () => {
+    const noLimits = codexRemoteStatusLine(status({ limits: undefined }), NOW)!
+    expect(noLimits.allowanceReported).toBe(true)
+    expect(noLimits.rateLimitCurrent).toBeUndefined()
+    expect(noLimits.rateLimitWeekly).toBeUndefined()
+    // Only a sub-limit's windows: the account-wide ones are not coming either.
+    expect(codexRemoteStatusLine(status({ limits: { id: 'codex_spark', primary: { used: 4, minutes: 300 } } }), NOW)!.allowanceReported).toBe(true)
+    // A window: the figures, and no mark needed.
+    expect(codexRemoteStatusLine(status(), NOW)!.allowanceReported).toBeUndefined()
+    expect(codexRemoteStatusLine(status({ limits: { id: 'codex', secondary: { used: 40.6, minutes: 10_080 } } }), NOW)!.allowanceReported).toBeUndefined()
+    // No count (nothing reported yet): no mark.
+    expect(codexRemoteStatusLine(status({ limits: undefined, tokens: undefined, last: undefined }), NOW)?.allowanceReported).toBeUndefined()
+    // One count is enough; a count of the wrong shape is none.
+    expect(codexRemoteStatusLine({ tokens: { total: 5 } }, NOW)).toEqual({ allowanceReported: true })
+    expect(codexRemoteStatusLine({ tokens: { total: -1 } }, NOW)).toBeNull()
+    // The last response's counts alone are not the report (the conversation's are).
+    expect(codexRemoteStatusLine({ last: { output: 5 } }, NOW)).toBeNull()
+    // The host's credits, under any name, never reach the line.
+    const t = codexSignals()
+    t.emit('status', { seq: 1, payload: { ...status({ limits: undefined }), credits: { has_credits: true, unlimited: false, balance: '1250' }, allowanceCredits: { hasCredits: true, unlimited: true, balance: 1 } } })
+    expect(t.lines).toHaveLength(1)
+    expect(t.lines[0].allowanceReported).toBe(true)
+    expect(Object.keys(t.lines[0]).filter((k) => /credit/i.test(k))).toEqual([])
+    expect(codexRemoteStatusLine({ ...status({ limits: undefined }), allowanceCredits: { hasCredits: true, unlimited: true, balance: 1 } }, NOW)!.allowanceCredits).toBeUndefined()
+  })
+
   it('the launch asks its connections for the status line and keeps only its own fields', () => {
     const l = codexRemoteLaunch.launch({ codexOptions: { permissionsPreset: 'standard' }, cwd: '/home/dev', reconnect: false, settings: null, tools: false } as never, { home: '/home/dev', codex: { path: '/usr/bin/codex', version: '0.157.1' } } as never, { helperPath: '/home/dev/.aicc/helper/x/aicc-helper', store: '/home/dev/.aicc/store', sid: 'rm0123456789abcdef0123456789abcd', folder: '/home/dev/.aicc/sessions/rm0123456789abcdef0123456789abcd' } as never, [])
     expect(l.statusKeep).toEqual(CODEX_REMOTE_STATUS_KEEP)

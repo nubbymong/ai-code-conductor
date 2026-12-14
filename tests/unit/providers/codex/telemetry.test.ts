@@ -913,6 +913,106 @@ describe('allowance from the rollout (usage track MP2)', () => {
     expect(u.usageBuckets).toBeUndefined()
     expect(u.rateLimitsAt).toBeUndefined()
     expect(u.rateLimitCurrent).toBeUndefined()
+    // CXF38 part 2: the reply's count is the report: it gave no window and
+    // no credits, so none is coming (the strip says not reported, once).
+    expect(u.allowanceReported).toBe(true)
+    expect(u.allowanceCredits).toBeNull()
+  })
+
+  // CXF38 part 2 (2.1.3-beta.38): the owner's "we are not tracking codex
+  // credits". The session's update carries the account-wide report's
+  // credits and a mark that a report arrived, so the strip can end its
+  // waiting meters once a report has left a window out.
+  describe('the credits and the report mark (CXF38 part 2)', () => {
+    const FIGURE = { has_credits: true, unlimited: false, balance: '1250.0000000000' }
+
+    it('a report with credits and no window: the credits and the mark, no bar and no window field', async () => {
+      const spawn = startClock()
+      const ts = new Date(spawn + 100).toISOString()
+      const updates = await watchRollout(spawn, [meta(ts, '/mp2/cwd'), tokenCount(ts, usage(5), { limit_id: DEFAULT_ID, primary: null, secondary: null, credits: FIGURE, plan_type: null })])
+      const u = updates[updates.length - 1]
+      expect(u.allowanceCredits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+      expect(u.allowanceReported).toBe(true)
+      expect(u.usageBuckets).toBeUndefined()
+      expect(u.rateLimitCurrent).toBeUndefined()
+      expect(u.rateLimitWeekly).toBeUndefined()
+    })
+
+    it('the pre-response report alone (no reply yet) carries them too; unlimited is a figure', async () => {
+      const spawn = startClock()
+      const ts = new Date(spawn + 100).toISOString()
+      const updates = await watchRollout(spawn, [meta(ts, '/mp2/cwd'), tokenCount(ts, null, { credits: { has_credits: false, unlimited: true, balance: null } })])
+      expect(updates.length).toBeGreaterThan(0)
+      const u = updates[updates.length - 1]
+      expect(u.inputTokens).toBeUndefined()
+      expect(u.allowanceCredits).toEqual({ hasCredits: false, unlimited: true, balance: null })
+      expect(u.allowanceReported).toBe(true)
+    })
+
+    it('a pre-response report with neither: the mark alone, credits null', async () => {
+      const spawn = startClock()
+      const ts = new Date(spawn + 100).toISOString()
+      const updates = await watchRollout(spawn, [meta(ts, '/mp2/cwd'), tokenCount(ts, null, { limit_id: DEFAULT_ID, credits: null })])
+      expect(updates.length).toBeGreaterThan(0)
+      const u = updates[updates.length - 1]
+      expect(u.allowanceReported).toBe(true)
+      expect(u.allowanceCredits).toBeNull()
+      expect(u.usageBuckets).toBeUndefined()
+    })
+
+    it('windows and credits: both, the credits after a later null cleared to null', async () => {
+      const spawn = startClock()
+      const t = (n: number) => new Date(spawn + 100 * n).toISOString()
+      const rl = (credits: unknown) => ({ limit_id: DEFAULT_ID, primary: { used_percent: 10, window_minutes: 300 }, credits })
+      const first = await watchRollout(spawn, [meta(t(1), '/mp2/cwd'), tokenCount(t(1), usage(10), rl(FIGURE))])
+      const a = first[first.length - 1]
+      expect(a.rateLimitCurrent).toBe(10)
+      expect(a.allowanceCredits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+      vi.useRealTimers()
+      const spawn2 = startClock()
+      const t2 = (n: number) => new Date(spawn2 + 100 * n).toISOString()
+      const second = await watchRollout(spawn2, [meta(t2(1), '/mp2/cwd'), tokenCount(t2(1), usage(10), rl(FIGURE)), tokenCount(t2(2), usage(11), rl(null))])
+      const b = second[second.length - 1]
+      expect(b.rateLimitCurrent).toBe(10)
+      expect(b.allowanceCredits).toBeNull()
+      expect(b.allowanceReported).toBe(true)
+    })
+
+    it('no report yet (the session has started, no token count): no mark and no credits', async () => {
+      const spawn = startClock()
+      const ts = new Date(spawn + 100).toISOString()
+      const updates = await watchRollout(spawn, [meta(ts, '/mp2/cwd')])
+      for (const u of updates) {
+        expect(u.allowanceReported).toBeUndefined()
+        expect(u.allowanceCredits).toBeUndefined()
+      }
+    })
+
+    it('a carried conversation (ADR-023): a count written before the carry is the earlier account\'s, so it is no report of this one', async () => {
+      const spawn = startClock()
+      const before = new Date(spawn + 100).toISOString()
+      const sessions = join(mkdtempSync(join(tmpdir(), 'ccc-test-codex-mp2-carry-')), 'sessions')
+      mkdirSync(join(sessions, ...ymdOf(new Date())), { recursive: true })
+      writeFileSync(join(sessions, ...ymdOf(new Date()), 'rollout-carry.jsonl'), [
+        meta(before, '/mp2/cwd'),
+        tokenCount(before, usage(5), { limit_id: DEFAULT_ID, credits: FIGURE }),
+      ].join('\n') + '\n', 'utf-8')
+      const got: import('../../../../src/shared/types').StatuslineData[] = []
+      const src = watchAndClaimRollout('sess-mp2', '/mp2/cwd', spawn, (d) => got.push(d), sessions, undefined, { allowanceAfter: () => spawn + 50_000 })
+      await vi.advanceTimersByTimeAsync(800)
+      src.stop()
+      expect(got.length).toBeGreaterThan(0)
+      const u = got[got.length - 1]
+      expect(u.inputTokens).toBe(6)
+      expect(u.allowanceReported).toBeUndefined()
+      expect(u.allowanceCredits).toBeUndefined()
+    })
+
+    it('withAllowance: a report with neither sets the mark and null credits; no report sets nothing', () => {
+      expect(withAllowance({ sessionId: 's' }, null, true)).toEqual({ sessionId: 's', allowanceReported: true, allowanceCredits: null })
+      expect(withAllowance({ sessionId: 's' }, null, false)).toEqual({ sessionId: 's' })
+      expect(withAllowance({ sessionId: 's' }, null)).toEqual({ sessionId: 's' })
+    })
   })
 
   it('reports no reading once, at the 30 s give-up, when no rollout is ever claimed', async () => {
@@ -1013,7 +1113,7 @@ describe('allowance from the rollout (usage track MP2)', () => {
     }
   }
 
-  it('the Codex session records its credits with its allowance for the usage page, and its status line never carries them', async () => {
+  it('the Codex session records its credits with its allowance for the usage page, and its status line carries them as the three fields only', async () => {
     const spawn = startClock()
     const ts = new Date(spawn + 100).toISOString()
     const ts2 = new Date(spawn + 200).toISOString()
@@ -1029,10 +1129,14 @@ describe('allowance from the rollout (usage track MP2)', () => {
     try {
       await vi.advanceTimersByTimeAsync(800)
       expect(live.get(sessions)).toMatchObject({ planType: 'pro', credits: { hasCredits: true, unlimited: false, balance: 1250 } })
-      // Round 1, C4: the status line the session emits has no credits key or text.
+      // Round 1, C4 kept them off the status line; CXF38 part 2 puts them on
+      // it as one key, the three validated fields (the sub-limit's null after
+      // them changes nothing), and nothing else of the report's credits.
       expect(updates.length).toBeGreaterThan(0)
-      for (const u of updates) expect(Object.keys(u as object).join(' ')).not.toMatch(/credit/i)
-      expect(JSON.stringify(updates)).not.toMatch(/credits|(?<![0-9])1250(?![0-9])/i)
+      const last = updates[updates.length - 1] as Record<string, unknown>
+      expect(last.allowanceCredits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+      for (const u of updates) expect(Object.keys(u as object).filter((k) => /credit/i.test(k))).toEqual(['allowanceCredits'])
+      expect(JSON.stringify(updates)).not.toMatch(/has_credits|1250\.0/)
     } finally {
       src.stop()
       remove()
