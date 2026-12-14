@@ -4,7 +4,7 @@ import { useConfigStore, TerminalConfig, ConfigGroup, ConfigSection } from '../s
 import { useDetachedRemotesStore } from '../stores/detachedRemotesStore'
 import { refreshAllDetachedLiveness } from '../stores/livenessStore'
 import { useCommandStore } from '../stores/commandStore'
-import { commandSecretKey } from '../../shared/command-secret'
+import { commandSecretKeys } from '../../shared/command-secret'
 import { reorderWithinScope, moveWithinScope, neighbourInScope, scopeIndex, dropPlaceAt, nextDropMark, leaveDropMark, type DropMark, type DropPlace } from '../utils/reorderWithinScope'
 import { useInsightsStore } from '../stores/insightsStore'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -628,12 +628,14 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     // already gone from the store when their secrets are deleted, so one
     // delete that fails must not skip the rest: nothing is left that could
     // delete a skipped secret later.
+    // Each key a button holds goes, its named secrets' too (2.1.3-beta.38).
     for (const cmd of useCommandStore.getState().forgetConfig(configId)) {
-      if (!cmd.hasSecretArg) continue
-      try {
-        await window.electronAPI.credentials.delete(commandSecretKey(cmd.id))
-      } catch (err) {
-        console.warn('[Sidebar] a deleted config\'s button secret was not removed:', cmd.id, err)
+      for (const key of commandSecretKeys(cmd)) {
+        try {
+          await window.electronAPI.credentials.delete(key)
+        } catch (err) {
+          console.warn('[Sidebar] a deleted config\'s button secret was not removed:', key, err)
+        }
       }
     }
   }

@@ -14,6 +14,7 @@ import {
   COMMAND_SECRET_TOKEN, SECRET_NAME_PATTERN, namedSecretToken, secretTokensIn, holdsSecretToken,
   substituteSecretToken, substituteSecretTokens, secretPlacementProblem,
   NAMED_SECRETS_MAX, namedSecretsOf, commandSecretResolver, buildCommandLine,
+  commandSecretIds, commandSecretKeys, droppedSecretKeys, commandHoldsSecret,
 } from '../../../src/shared/command-secret'
 
 const REF_OWN = '${env:CCC_CMD_SECRET_aa11}'
@@ -209,5 +210,46 @@ describe('buildCommandLine takes a resolver: what a press types for each secret'
   it('a reference is all a press can type: no resolver answer is anything but a reference', () => {
     const r = commandSecretResolver(both, true)!
     for (const name of [null, 'API', 'DB']) expect(r(name)).toMatch(/^\$\{env:CCC_CMD_SECRET_[A-Za-z0-9]+\}$/)
+  })
+})
+
+describe('the one helper that lists a button\'s keys', () => {
+  const both = { id: 'aa11', hasSecretArg: true, secrets: [{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'DB' }] }
+
+  it('the ids of the secrets it holds: its own for the unnamed one, then each named one', () => {
+    expect(commandSecretIds(both)).toEqual(['aa11', 'bb22', 'cc33'])
+    expect(commandSecretIds({ ...both, hasSecretArg: undefined })).toEqual(['bb22', 'cc33'])
+    expect(commandSecretIds({ id: 'a b', hasSecretArg: true })).toEqual([])
+  })
+
+  it('their keys, each <id>_cmdsecret, so the credential key pattern holds', () => {
+    expect(commandSecretKeys(both)).toEqual(['aa11_cmdsecret', 'bb22_cmdsecret', 'cc33_cmdsecret'])
+    for (const k of commandSecretKeys(both)) expect(k).toMatch(/^[A-Za-z0-9]{1,64}_cmdsecret$/)
+  })
+
+  it('withOwn: the button\'s own key even when its record holds no unnamed secret (a delete clears what a save may have left)', () => {
+    expect(commandSecretKeys({ id: 'aa11' })).toEqual([])
+    expect(commandSecretKeys({ id: 'aa11' }, { withOwn: true })).toEqual(['aa11_cmdsecret'])
+    expect(commandSecretKeys({ id: 'aa11', secrets: [{ id: 'bb22', name: 'API' }] }, { withOwn: true })).toEqual(['aa11_cmdsecret', 'bb22_cmdsecret'])
+    expect(commandSecretKeys(both, { withOwn: true })).toEqual(['aa11_cmdsecret', 'bb22_cmdsecret', 'cc33_cmdsecret'])
+  })
+
+  it('the keys a save drops: a secret removed, the unnamed one turned off, or every one when the save drops them', () => {
+    expect(droppedSecretKeys(both, both)).toEqual([])
+    expect(droppedSecretKeys(both, { ...both, secrets: [{ id: 'cc33', name: 'DB' }] })).toEqual(['bb22_cmdsecret'])
+    // Renamed: the same id keeps its key.
+    expect(droppedSecretKeys(both, { ...both, secrets: [{ id: 'bb22', name: 'KEY' }, { id: 'cc33', name: 'DB' }] })).toEqual([])
+    expect(droppedSecretKeys(both, { ...both, hasSecretArg: undefined })).toEqual(['aa11_cmdsecret'])
+    expect(droppedSecretKeys(both, { id: 'aa11', hasSecretArg: undefined, secrets: undefined })).toEqual(['aa11_cmdsecret', 'bb22_cmdsecret', 'cc33_cmdsecret'])
+    // A save with no unnamed secret clears the button's own key, held or not, as every edit always has.
+    expect(droppedSecretKeys({ id: 'aa11' }, { id: 'aa11' })).toEqual(['aa11_cmdsecret'])
+  })
+
+  it('whether a button holds any secret, unnamed or named', () => {
+    expect(commandHoldsSecret(both)).toBe(true)
+    expect(commandHoldsSecret({ id: 'aa11', secrets: [{ id: 'bb22', name: 'API' }] })).toBe(true)
+    expect(commandHoldsSecret({ id: 'aa11', hasSecretArg: true })).toBe(true)
+    expect(commandHoldsSecret({ id: 'aa11', hasSecretArg: false, secrets: [{ id: 'bad id', name: 'API' }] })).toBe(false)
+    expect(commandHoldsSecret({ id: 'aa11' })).toBe(false)
   })
 })

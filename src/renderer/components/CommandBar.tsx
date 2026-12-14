@@ -18,7 +18,8 @@ import LogsButton from './LogsButton'
 import WebviewButton from './WebviewButton'
 import { useWebviewStore, pollUrlForContent, probeWebviewUrls } from '../stores/webviewStore'
 import { generateId } from '../utils/id'
-import { buildCommandLine, commandSecretResolver, commandSecretKey } from '../../shared/command-secret'
+import { buildCommandLine, commandSecretResolver, commandSecretKeys } from '../../shared/command-secret'
+import { writeButtonSecrets } from '../lib/command-secret-save'
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
@@ -1000,31 +1001,34 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
 
   // A keychain write that fails (no keyring on this Linux, a torn credentials
   // file) must not pass silently: the record already says "has a secret".
-  const saveSecret = (key: string, value: string) => {
-    void Promise.resolve(window.electronAPI.credentials.save(key, value))
-      .then((ok) => { if (ok === false) console.warn('[CommandBar] the secret for', key, 'was NOT stored (keychain unavailable); the button will type an empty value') })
-      .catch((err: unknown) => console.warn('[CommandBar] secret save failed:', err))
+  const secretNotSaved = (key: string) => {
+    console.warn('[CommandBar] the secret for', key, 'was NOT stored (keychain unavailable); the button will type an empty value')
   }
 
+  // A button's secrets after a save, by the one list of its keys
+  // (lib/command-secret-save): each new value written, each key of a secret
+  // the save dropped deleted, on Save and not before.
   const handleAdd = (data: Omit<CustomCommand, 'id'>, argSecret?: string) => {
     const id = generateId()
     addCommand({ ...data, id })
-    if (data.hasSecretArg && argSecret) saveSecret(commandSecretKey(id), argSecret)
+    writeButtonSecrets(undefined, { ...data, id }, argSecret ? { [id]: argSecret } : {}, secretNotSaved)
     trackUsage('commands.create-command')
     setShowDialog(null)
   }
 
   const handleEdit = (data: Omit<CustomCommand, 'id'>, argSecret?: string) => {
     if (!editingCommand) return
-    updateCommand(editingCommand.id, { ...data, needsReview: undefined })
-    const key = commandSecretKey(editingCommand.id)
-    if (data.hasSecretArg && argSecret) saveSecret(key, argSecret)
-    else if (!data.hasSecretArg) void window.electronAPI.credentials.delete(key)
+    const id = editingCommand.id
+    updateCommand(id, { ...data, needsReview: undefined })
+    writeButtonSecrets(editingCommand, { ...editingCommand, ...data, id }, argSecret ? { [id]: argSecret } : {}, secretNotSaved)
     setEditingCommand(null)
   }
 
+  /** Every key the button holds goes with it: its own, held or not, and each
+   *  named secret's (shared/command-secret commandSecretKeys). */
   const deleteCommand = (id: string) => {
-    void window.electronAPI.credentials.delete(commandSecretKey(id))
+    const cmd = commands.find((c) => c.id === id)
+    for (const key of commandSecretKeys(cmd ?? { id }, { withOwn: true })) void window.electronAPI.credentials.delete(key)
     removeCommand(id)
   }
 
@@ -1530,7 +1534,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           onEdit={() => { setMenu(null); setEditingCommand(menuCmd) }}
           onDuplicate={() => {
             setMenu(null)
-            const { id: _id, order: _o, pinned: _p, needsReview: _r, hasSecretArg: _s, lastCustomArgs: _l, ...rest } = menuCmd
+            const { id: _id, order: _o, pinned: _p, needsReview: _r, hasSecretArg: _s, secrets: _n, lastCustomArgs: _l, ...rest } = menuCmd
             addCommand({ ...rest, id: generateId(), label: `${menuCmd.label} copy` })
           }}
           onIcon={(key) => updateCommand(menuCmd.id, { icon: key })}

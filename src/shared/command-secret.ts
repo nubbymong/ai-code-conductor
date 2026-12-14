@@ -182,6 +182,41 @@ export function commandSecretIds(cmd: SecretFields): string[] {
   return [...own, ...namedSecretsOf(cmd).map((s) => s.id)]
 }
 
+/** Whether a button holds any secret, its unnamed one or a named one (the
+ *  lock on its chip, Send to all's refusal, the greyed reason where a
+ *  secret cannot arrive). */
+export function commandHoldsSecret(cmd: SecretFields): boolean {
+  return cmd.hasSecretArg === true || namedSecretsOf(cmd).length > 0
+}
+
+/**
+ * THE list of a button's keychain keys (2.1.3-beta.38): one key per secret
+ * it holds (commandSecretIds), each <id>_cmdsecret, for each place one is
+ * deleted: the bar's and Settings' Delete, a config's delete, a save that
+ * drops some (droppedSecretKeys). `withOwn`: the button's own key even when
+ * its record says it holds no unnamed secret, so a delete clears what an
+ * earlier save may have left there, as the bar's Delete always has.
+ */
+export function commandSecretKeys(cmd: SecretFields, opts: { withOwn?: boolean } = {}): string[] {
+  const keys = commandSecretIds(cmd).map(commandSecretKey)
+  if (opts.withOwn && typeof cmd.id === 'string' && commandSecretEnvName(cmd.id)) {
+    const own = commandSecretKey(cmd.id)
+    if (!keys.includes(own)) keys.unshift(own)
+  }
+  return keys
+}
+
+/** The keys a save leaves behind, to delete on Save and not before: each the
+ *  button held that the saved record does not (a named secret removed, the
+ *  unnamed one turned off, or every one when the save drops them, as a kind
+ *  change does). A renamed secret keeps its id, and so its key. As every
+ *  edit always has, a save with no unnamed secret clears the button's own
+ *  key, held or not. */
+export function droppedSecretKeys(before: SecretFields, after: SecretFields): string[] {
+  const kept = new Set(commandSecretKeys(after))
+  return commandSecretKeys(before, { withOwn: true }).filter((k) => !kept.has(k))
+}
+
 /** What a press types for a button's secrets: for `{secret}` the reference
  *  of its unnamed secret, when it holds one, and for each `{secret:NAME}`
  *  the reference of its secret of that name; any other token stays as

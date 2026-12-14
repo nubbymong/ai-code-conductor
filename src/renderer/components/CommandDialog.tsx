@@ -3,7 +3,7 @@ import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclus
 import { useCommandBarStore } from '../stores/commandBarStore'
 import { CustomCommand, CommandSection, CommandReviewReason, useCommandStore } from '../stores/commandStore'
 import { generateId } from '../utils/id'
-import { buildCommandLine, commandSecretEnvName, commandSecretRef, COMMAND_SECRET_TOKEN, secretRefCore, secretValueProblem, secretPlacementProblem, type SecretResolver } from '../../shared/command-secret'
+import { buildCommandLine, commandSecretEnvName, commandSecretRef, COMMAND_SECRET_TOKEN, namedSecretsOf, secretRefCore, secretValueProblem, secretPlacementProblem, type SecretResolver } from '../../shared/command-secret'
 import { normaliseBrowserInput } from '../../shared/browser-url'
 import { sessionCapabilities, type SessionCapabilities, type CommandTarget } from '../lib/session-capabilities'
 import { swatchesFor, COMMAND_SWATCHES, DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
@@ -393,6 +393,10 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   // keychain holds one already; `secretValue` is a NEW value typed now. On
   // edit with a stored secret and nothing typed, the stored one is kept.
   const storedSecret = !!initial?.hasSecretArg
+  /** The named secrets the button holds (2.1.3-beta.38), by the one reader. */
+  const storedNamed = React.useMemo(() => namedSecretsOf(initial), [initial])
+  /** Whether it holds any secret: "Saving drops secret" covers every one. */
+  const storedAny = storedSecret || storedNamed.length > 0
   const [hasSecret, setHasSecret] = useState<boolean>(storedSecret)
   const [secretValue, setSecretValue] = useState('')
   // #399: a plain press goes to every open session, or the sessions picked
@@ -548,7 +552,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
       const result = normaliseBrowserInput(pageUrl)
       if (!result.ok) { setPageUrlError(result.error); return }
       setPageUrlError(null)
-      onConfirm({ ...base, prompt: '', target: 'claude', place: undefined, kind: 'page', pageUrl: result.url, defaultArgs: undefined, lastCustomArgs: undefined, hasSecretArg: undefined, webView: undefined, broadcast: undefined })
+      onConfirm({ ...base, prompt: '', target: 'claude', place: undefined, kind: 'page', pageUrl: result.url, defaultArgs: undefined, lastCustomArgs: undefined, hasSecretArg: undefined, secrets: undefined, webView: undefined, broadcast: undefined })
       return
     }
     if (webViewEnabled) {
@@ -571,6 +575,9 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
       // goes to every open session has no arguments at all.
       lastCustomArgs: secretOn || movedValue !== null || broadcastOn ? undefined : initial?.lastCustomArgs,
       hasSecretArg: secretOn ? true : undefined,
+      // Written either way, as the store merges: a save that drops them (a
+      // kind change) writes undefined, and the caller deletes their keys.
+      secrets: kind === 'shell' && (secretAllowed || storedAny) && storedNamed.length > 0 ? storedNamed : undefined,
       webView: webViewEnabled ? { enabled: true, url: webViewUrl.trim() } : undefined,
       broadcast: broadcastOn ? true : undefined,
     }, secretOn && typedSecret ? secretValue : undefined)
@@ -769,7 +776,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
               })}
             </div>
 
-            {storedSecret && kind !== 'shell' && (
+            {storedAny && kind !== 'shell' && (
               <p className="cb-why-line" data-testid="command-secret-dropped">Saving drops secret</p>
             )}
 

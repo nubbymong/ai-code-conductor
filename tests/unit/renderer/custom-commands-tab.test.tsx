@@ -715,3 +715,37 @@ describe('SettingsPage registration (source-level smoke check)', () => {
     expect(src).toMatch(/activeTab === 'commands' && <CustomCommandsTab \/>/)
   })
 })
+
+describe('Commands card -- named secrets (2.1.3-beta.38): every key the button holds', () => {
+  // A Command button with its unnamed secret and two named ones; made-up ids.
+  const N1 = { id: 'n1', label: 'Fetch', prompt: 'fetch --api {secret:API} {secret}', scope: 'global' as const, target: 'partner' as const, kind: 'shell' as const, hasSecretArg: true, secrets: [{ id: 'nk1', name: 'API' }, { id: 'nk2', name: 'DB' }] }
+  const deleted = () => credentials().delete.mock.calls.map((c) => c[0])
+
+  it('Delete removes the button\'s own key and each named secret\'s, and the card says its secrets go', () => {
+    COMMANDS = [G1, N1]
+    render()
+    click(byTestId('settings-command-delete', rowFor('n1')!))
+    expect(must('confirm-delete').textContent).toContain('Its 3 secrets are removed from the keychain.')
+    click(must('confirm-delete-ok', must('confirm-delete')))
+    expect(deleted()).toEqual(['n1_cmdsecret', 'nk1_cmdsecret', 'nk2_cmdsecret'])
+  })
+
+  it('a button with one named secret and no other says its secret goes', () => {
+    COMMANDS = [{ ...N1, hasSecretArg: undefined, secrets: [{ id: 'nk1', name: 'API' }] }]
+    render()
+    click(byTestId('settings-command-delete', rowFor('n1')!))
+    expect(must('confirm-delete').textContent).toContain('Its secret is removed from the keychain.')
+  })
+
+  it('an Edit that drops a named secret deletes its key on Save; one that drops them all deletes every key', () => {
+    COMMANDS = [N1]
+    render()
+    click(byTestId('settings-command-edit', rowFor('n1')!))
+    act(() => { dialogProps().onConfirm({ label: 'Fetch', prompt: 'fetch {secret}', scope: 'global', target: 'partner', kind: 'shell', hasSecretArg: true, secrets: [{ id: 'nk2', name: 'DB' }] }) })
+    expect(deleted()).toEqual(['nk1_cmdsecret'])
+    credentials().delete.mockClear()
+    click(byTestId('settings-command-edit', rowFor('n1')!))
+    act(() => { dialogProps().onConfirm({ label: 'Fetch', prompt: 'look it up', scope: 'global', target: 'claude', kind: 'prompt', hasSecretArg: undefined, secrets: undefined }) })
+    expect(deleted()).toEqual(['n1_cmdsecret', 'nk1_cmdsecret', 'nk2_cmdsecret'])
+  })
+})
