@@ -123,13 +123,23 @@ instance of it. You can run many sessions from the same config.
   where it runs; **Where it runs**, shown only when there is a choice (a
   prompt runs in the **Agent**; a terminal-only tab offers **This terminal**
   first). **More** holds its icon, colour, section, **Shows in** (**All
-  configs** or **This config only**), arguments, secret, **Send to all** (a
-  prompt in All configs with no arguments) and **Page watch**; closed, its
+  configs**, **This config only** or **Selected configs**), arguments,
+  secret, **Send to all** (a prompt in All configs with no arguments) and
+  **Page watch**; closed, its
   line names what it holds beyond the defaults. **Secret** is for a
   Command (on a Prompt or a Page it says *Command only*), names the shell
   that reads it, and a new value says *Next shell start*: restart the
   partner to use it. Settings, **Custom Commands** lists each button's kind,
   where it runs and where it shows.
+- **Selected configs.** With two saved configs or more, **Shows in** offers
+  **Selected configs**: a list of your saved configs to tick, the tab's own
+  already ticked. The button shows on the bar of each config ticked, its
+  secret reaches the shells of those configs and no other, it runs where an
+  **All configs** button runs, and it cannot **Send to all**. One config
+  ticked saves it as **This config only** for that config. Deleting a config
+  takes it off the button's list; a button left with one config is **This
+  config only** for it. Settings, **Custom Commands** says *N configs* for
+  such a button, and names them when you point at it.
 - **Sudo in a post-connect command on another machine.** Through the
   session helper, a `sudo` in an *After connecting, run* command (and the
   container engine's own sudo, *The container engine needs sudo* in Runtime)

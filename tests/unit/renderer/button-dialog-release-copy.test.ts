@@ -36,10 +36,11 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     expect(knowledge).not.toContain('Moving such a button to Session')
     expect(knowledge).toContain('a new button opens on the kind you picked last, Prompt the first time, or Command on a tab with no agent')
     expect(knowledge).toContain('Then Where it runs, shown only when there is a choice')
-    expect(knowledge).toContain('where it shows (All configs or This config only)')
+    expect(knowledge).toContain('where it shows (All configs, This config only, or Selected configs)')
     expect(knowledge).toContain('a secret\'s reference in the place of {secret} (never its value)')
     expect(knowledge).toContain('A secret reaches a shell when that shell starts, so a new or changed value says Next shell start: Restart the partner to use it there.')
     expect(knowledge).toContain('(All configs only, No arguments)')
+    expect(knowledge).toContain('A prompt button that shows in This config only or Selected configs, or one with arguments, cannot send to every session')
     expect(knowledge).toContain('On a command or page button Send to all is off and says Prompt only.')
     // Pinned by the beta.36 copy test, kept word for word.
     expect(knowledge).toContain('Turn on Send to all, under More in its edit dialog')
@@ -98,12 +99,39 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     expect(notes.primary.focusHint).toBe('Command bar -- the small lock')
   })
 
+  // PR 2: Selected configs.
+  it('Selected configs: the changelog line, the Feature Guide, a tip and the user guide', () => {
+    const line = 'A button can show in Selected configs: pick them under More, Shows in.'
+    const entry = changelog.find((e) => e.version === '2.1.3-beta.38')!
+    expect(entry.changes.map((c) => c.description)).toContain(line)
+    expect(source('CHANGELOG.md')).toContain(line)
+    for (const said of [
+      'Selected configs, offered once there are two saved configs, opens a list of them to tick',
+      'its secret reaches the shells of those configs and no other, it runs where an All configs button runs, and it cannot Send to all',
+      'One config ticked saves it as This config only for that config.',
+      'Deleting a config takes it off the button\'s list, and a button left with one config is This config only for it.',
+      'Settings, Custom Commands says how many configs such a button shows in, and names them when you point at it.',
+    ]) expect(knowledge, said).toContain(said)
+    const selected = tip('tip.command-selected-configs')!.variants.primary
+    expect(selected.shortText.length).toBeLessThan(60)
+    expect(selected.body).toContain('pick **Selected configs** under **Shows in**')
+    expect(selected.body).toContain('its secret reaches only those configs\' shells')
+    expect(selected.body).toContain('it cannot **Send to all**')
+    const g = source('docs/USER_GUIDE.md')
+    expect(g).toContain('**Shows in** offers **Selected configs**: a list of your saved configs to tick')
+    expect(g).toContain('Settings, **Custom Commands** says *N configs* for such a button')
+    // No em dash in what PR 2 wrote (the guide's own title has one).
+    const guidePara = g.slice(g.indexOf('- **Selected configs.**'), g.indexOf('- **Sudo in a post-connect command'))
+    expect(guidePara.length).toBeGreaterThan(100)
+    for (const text of [knowledge, selected.body, guidePara]) expect(text).not.toContain('—')
+  })
+
   it('the user guide says the same', () => {
     const g = source('docs/USER_GUIDE.md')
     expect(g).not.toContain('(a new button opens on Command)')
     expect(g).not.toContain('**Shows in** (Global or Session)')
     expect(g).toContain('a new button opens on the kind you picked last, **Prompt** the first time')
-    expect(g).toContain('**Shows in** (**All configs** or **This config only**)')
+    expect(g).toContain('**Shows in** (**All configs**, **This config only** or **Selected configs**)')
     expect(g).toContain('*Next shell start*')
   })
 })
