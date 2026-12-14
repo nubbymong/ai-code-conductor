@@ -501,7 +501,9 @@ export interface StatuslineData {
    *  reported once). Set by main's Codex mappings (telemetry.ts
    *  withAllowance, remote-status.ts). A scalar, so the sentinel path keeps
    *  it from any payload: a host can set it on its own tab, where it only
-   *  ends the waiting meters, as its own status line's figures could. */
+   *  ends the waiting meters, as its own status line's figures could. The
+   *  strip reads it only on a Codex session (SessionStatusStrip.tsx
+   *  accountReported). */
   allowanceReported?: boolean
   /** CXF38 part 2: the account-wide report's credits count (ADR-023: a
    *  count, never money): the three validated fields, or null when the

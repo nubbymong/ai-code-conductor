@@ -436,6 +436,10 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // CXF38 part 2 (2.1.3-beta.38): nor once the account's report has arrived
   // (allowanceReported): a window it left out is not coming, so that branch
   // shows the credits alone, or not reported once, never "--%" for ever.
+  // Only a Codex session has such a report: the mark is a scalar, which any
+  // host's or file's payload on the sentinel path can carry for its own tab,
+  // so any other session's is never read (accountReported).
+  const accountReported = isCodexSession && session.allowanceReported === true
   const reportsUsage =
     !session.shellOnly &&
     session.status !== 'disconnected' &&
@@ -443,12 +447,12 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     !perToken
   const awaitingStatusline =
     reportsUsage &&
-    session.allowanceReported !== true &&
+    !accountReported &&
     (session.usageBuckets == null || session.usageBuckets.length === 0) &&
     session.rateLimitCurrent == null
   // The account's credits (CXF38 part 2), after the meters where Claude's
   // extra: sits: muted and tabular, with no sentence. Null with none.
-  const credits = creditsShown(session.allowanceCredits)
+  const credits = isCodexSession ? creditsShown(session.allowanceCredits) : null
   const creditsSpan = credits === null ? null : (
     <span className="tabular-nums" style={{ color: 'var(--text-muted)' }} data-testid="strip-credits">credits: {credits}</span>
   )
@@ -719,7 +723,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
             // CXF38 part 2: once the account's report has arrived, neither
             // window is coming: its credits alone, or not reported once
             // (never a zero bar, ADR-042).
-            if (session.allowanceReported === true) {
+            if (accountReported) {
               if (creditsSpan) return <span className={STRIP_METERS_CLASS}>{creditsSpan}</span>
               if (!reportsUsage || (hiddenBuckets.includes('5h') && hiddenBuckets.includes('Weekly'))) return null
               return (

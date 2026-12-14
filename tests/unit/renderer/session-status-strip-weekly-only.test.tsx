@@ -247,4 +247,22 @@ describe('a Codex tab: the account\'s credits after the meters, and no waiting o
     expect(extra?.textContent).toBe('extra: $12.50/$50')
     expect(credits()).toBeNull()
   })
+
+  // The mark is a scalar, so any host's or file's payload on the sentinel path
+  // can put it on a record for its own tab: a Claude tab never reads it (its
+  // waiting meters end on its own status line), nor draws credits it carries.
+  it('a Claude tab reads neither the report mark nor credits off its record: its meters keep waiting', () => {
+    for (const make of [localTab, helperTab]) {
+      make({ allowanceReported: true, allowanceCredits: FIGURE })
+      draw()
+      expect(pending().length).toBe(2)
+      expect(notReported()).toBeNull()
+      expect(credits()).toBeNull()
+      expect(container.textContent).not.toContain('credits:')
+    }
+    // With a window, the credits it carries are still not drawn.
+    localTab({ usageBuckets: BUCKETS.map((b) => ({ ...b, key: b.label === '5h' ? 'session:' : 'weekly:' })), rateLimitCurrent: 20, rateLimitWeekly: 40, allowanceReported: true, allowanceCredits: FIGURE })
+    draw()
+    expect(credits()).toBeNull()
+  })
 })
