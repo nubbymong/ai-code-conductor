@@ -1012,7 +1012,7 @@ describe('the order of a teardown: the first release of each named call, as on t
   })
 })
 
-describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fall', () => {
+describe('the ratchet: pty-manager.ts\'s module-level maps and sets, exactly, and each one\'s way out', () => {
   // 38 on the base (4862cdfa9), as the plan counted before S1: S1 moved no store.
   // 35 since beta.34 S2.2: ptySessions, refreshWaitSpawns and restartKills are the
   // session directory's record (src/main/sessions/session-directory.ts).
@@ -1027,6 +1027,12 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
   // slot's, and the indexed run and the not-indexed mark two facts of the tab's record (session-directory.ts Slots).
   // 10 since S2.7.4: the shell-only profile hold is its run's (session-directory.ts Run.profileHold).
   // Left: the eight SSH stores, the uncertain conversations and the taken leases.
+  // Exact since S2.10 (equal, not at most), so a store moved out lowers the number in the same change and none is
+  // added unseen. Who takes each of the ten: the eight stores of the old SSH path (sshNonceBySession,
+  // sshEntryNonceBySession, sshFlows, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession,
+  // sshTmuxWrappedBySession, sshOscBuffers) go with that path (beta.39); the two not keyed by a tab (the taken leases,
+  // by lease; the uncertain conversations, by conversation) leave with the doors named after the second provider
+  // (S2.11, the second provider's parity on the session contract).
   const RATCHET = 10
   const source = fs.readFileSync(path.join(process.cwd(), 'src', 'main', 'pty-manager.ts'), 'utf8')
   const stores = moduleStores(source)
@@ -1047,8 +1053,8 @@ describe('the ratchet: pty-manager.ts\'s module-level maps and sets may only fal
     expect(moduleStores(sample)).toEqual(['plain', 'typed', 'split', 'next', 'cast'])
   })
 
-  it(`at most ${RATCHET}, and every one is a fact of the ledger (a store moved out lowers the number here, in the same change)`, () => {
-    expect(stores.length).toBeLessThanOrEqual(RATCHET)
+  it(`exactly ${RATCHET}, and every one is a fact of the ledger (a store moved out lowers the number here, in the same change)`, () => {
+    expect(stores.length).toBe(RATCHET)
     // S2.7 review round 1: a fact a provider's package keeps (its gateway token mark, plan Q3) is no store of pty-manager.ts.
     const read = new Set(Object.values(SESSION_STORE_NAMES).filter((n) => !n.startsWith('session-registry ') && !n.startsWith('session-directory ') && !n.startsWith('provider package ')))
     expect([...stores].sort()).toEqual([...read].sort())
