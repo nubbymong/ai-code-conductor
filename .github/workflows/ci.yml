@@ -81,12 +81,12 @@ on:
         required: false
         default: false
       snap_e2e_paste:
-        description: 'With snap_e2e: also run the clipboard image paste''s part of the Snap spec (ADR-032): probe runs probes PW1 and PW2, gate runs C2 on the clipboard route and C4 under the load grader; empty runs neither'
+        description: 'With snap_e2e: also run the clipboard image paste''s part of the Snap spec (ADR-032): probe runs probes PW1 and PW2, gate runs C2 on the clipboard route and C4, in a direct tab and in one the session helper holds, under the load grader; empty runs neither'
         type: string
         required: false
         default: ''
       paste_e2e:
-        description: 'Run the clipboard image paste end-to-end check (paste-e2e, ADR-032) on the macOS and Ubuntu runners: probe runs probes PM1 and PM2 (macOS) and PL1 (Linux), readings runs the app''s own route into Claude Code and Codex; either part then runs the crash resume check; empty runs neither'
+        description: 'Run the clipboard image paste end-to-end check (paste-e2e, ADR-032) on the macOS and Ubuntu runners: probe runs probes PM1 and PM2 (macOS) and PL1 (Linux), readings runs the app''s own route into Claude Code and Codex, then Claude Code again in a tab the session helper holds; either part then runs the crash resume check; empty runs neither'
         type: string
         required: false
         default: ''
@@ -2016,14 +2016,19 @@ jobs:
   # 45 + 3.5 + 29 + 92 = 169.5, rounded up; 45 + 32 + 92). The command button
   # spec's notes list test (2.1.3-beta.38, a fourth test at 30 s: 0.5 min)
   # makes the checks 92.5, so 138, 170 and 170 (45 + 92.5 = 137.5, rounded
-  # up; 45 + 3.5 + 29 + 92.5; 45 + 32 + 92.5 = 169.5, rounded up).
+  # up; 45 + 3.5 + 29 + 92.5; 45 + 32 + 92.5 = 169.5, rounded up). GATE C4
+  # held (2.1.3-beta.38, SMF38: a new leg, not a red run's answer): `gate`
+  # runs C4 a second time with Claude Code's tab in a holder of the session
+  # helper, its own start (3.5 min), 8 presses of 70 s (9.3 min) and its
+  # close (2 min), 14.8 min, so `gate` is 185 (45 + 46.8 + 92.5 = 184.3,
+  # rounded up).
   # tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
   # specs.
   snap-e2e:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 170 || inputs.snap_e2e_paste == 'probe' && 170 || 138 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 185 || inputs.snap_e2e_paste == 'probe' && 170 || 138 }}
     permissions:
       contents: read
     strategy:
@@ -2533,7 +2538,13 @@ jobs:
   # crash recovery phase 3: two tabs resumed, the app killed with SIGKILL,
   # each tab offered at the next start and resumed on its own account; two
   # tests, agent sessions through the helper off and on, each bound 240 s)
-  # adds 8: 68 and 58. Never raised to answer a red run.
+  # adds 8: 68 and 58. Never raised to answer a red run. (The 80 and 70 now
+  # set add RECP3 PR 3's third crash test and the helper's release build.)
+  # The held readings (2.1.3-beta.38, SMF38: a new leg, not a red run's
+  # answer) run once more on each system with Claude Code's tab in a holder
+  # of the session helper, Claude Code's rows alone, readings only: on
+  # Linux in the xclip state, one tab's start (2 min) and its three presses
+  # (about 5): 7 more, so readings is 77.
   #
   # It runs ONLY on a dispatch that names it (`paste_e2e`, `probe` or
   # `readings`), never on a pull request or a push. It is section evidence:
@@ -2546,7 +2557,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && (inputs.paste_e2e == 'probe' || inputs.paste_e2e == 'readings')
     name: Paste e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.paste_e2e == 'probe' && 80 || 70 }}
+    timeout-minutes: ${{ inputs.paste_e2e == 'probe' && 80 || 77 }}
     permissions:
       contents: read
     strategy:
@@ -2636,8 +2647,45 @@ jobs:
           PREFIX: ${{ runner.temp }}/paste-claude
         run: node tests/integration/claude-conformance-ci.mjs bin "$PREFIX" "$CLAUDE_PACKAGE"
 
+      # 2.1.3-beta.38 (RECP3 PR 3, the local default): agent sessions on this
+      # computer go through the session helper by default, so the held paste
+      # runs and the crash resume check's route-on and nothing-saved tests
+      # need the helper where the unpackaged app reads it (beside out/main:
+      # app.getAppPath(), install.ts bundledHelperPath), as the Snap e2e job
+      # puts it there. Built before the paste runs (SMF38), so the held runs
+      # find it; the runs with the route off never start it. A helper step
+      # that fails skips no direct paste run: each of those waits on the setup
+      # steps before the helper's (steps.claudebin; on Linux the removal of
+      # both programs, steps.noclip), not on success(), so a red helper build
+      # still leaves the direct readings, and the held runs then fail at their
+      # SETUP check (no helper beside out/main) and the crash resume check at
+      # its holders. Each step names the job's two runners, so the PE import
+      # check's guard (tests/unit/scripts/check-pe-imports.test.ts) reads this
+      # build as one that makes no Windows program.
+      - name: Install the pinned Rust toolchain
+        if: ${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Build the session helper (release)
+        if: ${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}
+        shell: bash
+        working-directory: helper
+        run: cargo build --locked --release --bin aicc-helper
+
+      - name: Put the session helper beside the built app
+        if: ${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}
+        shell: bash
+        run: |
+          mkdir -p out/main/helper/target/release
+          cp helper/target/release/aicc-helper out/main/helper/target/release/aicc-helper
+
       - name: Run the paste end-to-end check (macOS)
-        if: runner.os == 'macOS'
+        if: ${{ runner.os == 'macOS' && !cancelled() && steps.claudebin.outcome == 'success' }}
         shell: bash
         env:
           PASTE_E2E: ${{ inputs.paste_e2e }}
@@ -2654,13 +2702,37 @@ jobs:
           REPORT: ${{ runner.temp }}/paste-e2e/report-macos.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
+      # 2.1.3-beta.38 (SMF38): the readings once more with Claude Code's tab
+      # in a holder of the session helper (PASTE_E2E_HELD: the route on, the
+      # tab's holder checked first, Claude Code's rows alone), whatever the
+      # run before it answered. Readings only.
+      - name: Run the paste end-to-end check, held (macOS)
+        if: ${{ runner.os == 'macOS' && inputs.paste_e2e == 'readings' && !cancelled() }}
+        shell: bash
+        env:
+          PASTE_E2E: ${{ inputs.paste_e2e }}
+          PASTE_E2E_HELD: '1'
+          PASTE_E2E_OUT: ${{ runner.temp }}/paste-e2e
+          PASTE_E2E_CODEX: ${{ runner.temp }}/paste-codex
+          PASTE_E2E_CLAUDE: ${{ steps.claudebin.outputs.dir }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/paste-e2e/report-macos-held.json
+        run: npx playwright test tests/e2e/paste-unix.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail a macOS held run Playwright retried or reported flaky
+        if: ${{ runner.os == 'macOS' && inputs.paste_e2e == 'readings' && !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/paste-e2e/report-macos-held.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
       - name: Remove xclip and wl-clipboard (Linux)
-        if: runner.os == 'Linux'
+        id: noclip
+        if: ${{ runner.os == 'Linux' && !cancelled() && steps.claudebin.outcome == 'success' }}
         shell: bash
         run: sudo apt-get remove -y -q xclip wl-clipboard
 
       - name: Run the paste end-to-end check, neither program (Linux)
-        if: runner.os == 'Linux'
+        if: ${{ runner.os == 'Linux' && !cancelled() && steps.noclip.outcome == 'success' }}
         shell: bash
         env:
           PASTE_E2E: ${{ inputs.paste_e2e }}
@@ -2702,6 +2774,28 @@ jobs:
           REPORT: ${{ runner.temp }}/paste-e2e/report-linux-xclip.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
+      # SMF38: the held readings on Linux, in the xclip state (without xclip
+      # Claude Code gets no key in either route).
+      - name: Run the paste end-to-end check, held, xclip (Linux)
+        if: ${{ runner.os == 'Linux' && inputs.paste_e2e == 'readings' && !cancelled() }}
+        shell: bash
+        env:
+          PASTE_E2E: ${{ inputs.paste_e2e }}
+          PASTE_E2E_HELD: '1'
+          PASTE_E2E_LINUX_TOOLS: xclip
+          PASTE_E2E_OUT: ${{ runner.temp }}/paste-e2e
+          PASTE_E2E_CODEX: ${{ runner.temp }}/paste-codex
+          PASTE_E2E_CLAUDE: ${{ steps.claudebin.outputs.dir }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/paste-e2e/report-linux-held-xclip.json
+        run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test tests/e2e/paste-unix.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail a Linux run Playwright retried or reported flaky, held, xclip
+        if: ${{ runner.os == 'Linux' && inputs.paste_e2e == 'readings' && !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/paste-e2e/report-linux-held-xclip.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
       - name: Swap xclip for wl-clipboard (Linux)
         if: ${{ runner.os == 'Linux' && !cancelled() }}
         shell: bash
@@ -2727,37 +2821,6 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/paste-e2e/report-linux-wl-paste.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
-
-      # 2.1.3-beta.38 (RECP3 PR 3, the local default): agent sessions on this
-      # computer go through the session helper by default, so the crash
-      # resume check's route-on and nothing-saved tests need the helper where
-      # the unpackaged app reads it (beside out/main: app.getAppPath(),
-      # install.ts bundledHelperPath), as the Snap e2e job puts it there.
-      # Built after the paste runs, so none of them waits for it. Each step
-      # names the job's two runners, so the PE import check's guard
-      # (tests/unit/scripts/check-pe-imports.test.ts) reads this build as one
-      # that makes no Windows program.
-      - name: Install the pinned Rust toolchain
-        if: ${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}
-        shell: bash
-        working-directory: helper
-        run: |
-          rustup show active-toolchain || rustup toolchain install
-          rustc --version
-          cargo --version
-
-      - name: Build the session helper (release)
-        if: ${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}
-        shell: bash
-        working-directory: helper
-        run: cargo build --locked --release --bin aicc-helper
-
-      - name: Put the session helper beside the built app for the crash resume check
-        if: ${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}
-        shell: bash
-        run: |
-          mkdir -p out/main/helper/target/release
-          cp helper/target/release/aicc-helper out/main/helper/target/release/aicc-helper
 
       # 2.1.3-beta.38, crash recovery phase 3, the guard on macOS and Linux
       # (no take-over is built there), with agent sessions through the helper

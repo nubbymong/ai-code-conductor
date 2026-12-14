@@ -20,7 +20,7 @@
 
 use aicc_helper::serve::{APP_LOOK_EVERY, TICK};
 use aicc_helper::store::{self, Lifetime, Record, DEFAULT_AWAY_SECS};
-use aicc_helper::tray::{self, App, Decision, Hang, Light, Look, Reading, Request, Shown, Silence, Start, Went};
+use aicc_helper::tray::{self, App, Ask, Decision, Hang, Light, Look, Misses, Reading, Request, Shown, Silence, Start, Went};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -537,39 +537,115 @@ fn a_tray_left_in_the_apps_job_says_so_on_its_started_line() {
     assert_eq!(tray::INSIDE_JOB, "inside-job");
 }
 
-/// 2.1.3-beta.38 (RECP3 PR 3): the app's window, asked every WINDOW_LOOK
-/// while its process runs, is hung once an unbroken run of misses spans
-/// HUNG_AFTER (the first miss and a later one at least HUNG_AFTER on, two
-/// asks in a row; the asks are all it sees, so two short stalls that
-/// each outlast one ask's wait count, with no ask answered between them); an
+/// 2.1.3-beta.38 (RECP3 PR 3; SMF38): the app's window, asked every
+/// WINDOW_LOOK while its process runs, is hung once an unbroken run of misses
+/// spans HUNG_AFTER, 10 s (the first miss and a later one at least HUNG_AFTER
+/// on, three asks in a row, so two short stalls that each outlast one ask's
+/// wait do not count), or at once when Windows says so (`hang_verdict`); an
 /// answer, or no window to ask, ends it; a new app process and a sleep start
 /// it again.
 #[test]
 fn the_apps_window_is_hung_once_it_goes_unanswered_for_hung_after() {
     assert_eq!(tray::WINDOW_LOOK, secs(5));
-    assert_eq!(tray::HUNG_AFTER, secs(5));
+    assert_eq!(tray::HUNG_AFTER, secs(10));
     assert!(tray::ANSWER_WAIT <= secs(1), "one ask blocks the tray's loop at most this long");
     let t0 = Instant::now();
     let mut hang = Hang::new();
-    assert!(!hang.look(Some(true), t0));
-    assert!(!hang.look(Some(false), t0 + secs(5)), "one miss is not a hang");
-    assert!(hang.look(Some(false), t0 + secs(10)), "two in a row, HUNG_AFTER apart");
-    assert!(hang.look(Some(false), t0 + secs(15)));
-    assert!(!hang.look(Some(true), t0 + secs(20)), "it answered: over");
-    assert!(!hang.look(Some(false), t0 + secs(25)), "a new miss counts from itself");
-    assert!(!hang.look(None, t0 + secs(30)), "no window to ask: not hung, and the count is over");
-    assert!(!hang.look(Some(false), t0 + secs(35)));
+    assert!(!hang.look(Some(Ask::Answered), t0));
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(5)), "one miss is not a hang");
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(10)), "two in a row, a look apart, are not either");
+    assert!(hang.look(Some(Ask::Missed), t0 + secs(15)), "three in a row, HUNG_AFTER apart");
+    assert!(hang.look(Some(Ask::Missed), t0 + secs(20)));
+    assert!(!hang.look(Some(Ask::Answered), t0 + secs(25)), "it answered: over");
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(30)), "a new miss counts from itself");
+    assert!(!hang.look(None, t0 + secs(35)), "no window to ask: not hung, and the count is over");
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(40)));
     // A new app process: what the old window did says nothing.
     hang.reset();
-    assert!(!hang.look(Some(false), t0 + secs(40)));
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(45)));
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(50)));
     // A sleep: a miss under way counts from the wake.
     hang.restart(t0 + secs(300));
-    assert!(!hang.look(Some(false), t0 + secs(301)));
-    assert!(hang.look(Some(false), t0 + secs(305)));
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(301)));
+    assert!(!hang.look(Some(Ask::Missed), t0 + secs(306)));
+    assert!(hang.look(Some(Ask::Missed), t0 + secs(311)));
+    // Windows' word before a sleep does not stand after it.
+    let mut slept = Hang::new();
+    assert!(slept.look(Some(Ask::HungByWindows), t0));
+    slept.restart(t0 + secs(300));
+    assert!(!slept.look(Some(Ask::Missed), t0 + secs(301)));
     // A restart with no miss under way starts nothing.
     let mut idle = Hang::new();
     idle.restart(t0);
-    assert!(!idle.look(Some(false), t0 + secs(1)));
+    assert!(!idle.look(Some(Ask::Missed), t0 + secs(1)));
+}
+
+/// 2.1.3-beta.38 (SMF38): the tray calls the app's window hung only when
+/// Windows itself does (`Ask::HungByWindows`: an ask under SMTO_ABORTIFHUNG
+/// that came back at once, unanswered) or once unanswered asks span
+/// HUNG_AFTER, 10 s. The owner: the tray should detect a freeze of the app's
+/// thread and encourage the user not to end the task, and a false "not
+/// responding" does the opposite. The rule is `hang_verdict`, pure; each
+/// ask below is one WINDOW_LOOK after the one before.
+fn verdicts(asks: &[(u64, Option<Ask>)]) -> Vec<bool> {
+    let t0 = Instant::now();
+    let mut since = None;
+    asks.iter()
+        .map(|&(at, ask)| {
+            let (next, hung) = tray::hang_verdict(since, ask, t0 + secs(at));
+            since = next;
+            hung
+        })
+        .collect()
+}
+
+/// The ask's own reading (`window_answers`): Windows' word counts only for an
+/// ask that came back at once, before ANSWER_WAIT, unanswered.
+#[test]
+fn an_ask_is_windows_word_only_when_it_came_back_at_once_unanswered() {
+    let at_once = Duration::from_millis(3);
+    assert_eq!(tray::ask_of(true, at_once, false), Ask::Answered);
+    assert_eq!(tray::ask_of(true, at_once, true), Ask::Answered, "it answered");
+    assert_eq!(tray::ask_of(false, at_once, true), Ask::HungByWindows);
+    assert_eq!(tray::ask_of(false, at_once, false), Ask::Missed, "back at once with no word from Windows: a window gone, not a hang");
+    assert_eq!(tray::ask_of(false, tray::ANSWER_WAIT, true), Ask::Missed, "it waited: one miss, however Windows reads it now");
+    assert_eq!(tray::ask_of(false, tray::ANSWER_WAIT, false), Ask::Missed);
+}
+
+#[test]
+fn two_stalls_of_about_a_second_five_seconds_apart_are_not_a_hang() {
+    // Each stall outlasts one ask's wait (ANSWER_WAIT), so each is a miss;
+    // nothing answers between them, and Windows counts neither as hung.
+    assert_eq!(tray::WINDOW_LOOK, secs(5));
+    assert_eq!(verdicts(&[(0, Some(Ask::Answered)), (5, Some(Ask::Missed)), (10, Some(Ask::Missed)), (15, Some(Ask::Answered))]), [false, false, false, false]);
+}
+
+#[test]
+fn an_ask_windows_gives_up_on_at_once_is_a_hang_at_once() {
+    assert_eq!(verdicts(&[(0, Some(Ask::HungByWindows))]), [true], "Windows' own word, first ask");
+    assert_eq!(verdicts(&[(0, Some(Ask::Answered)), (5, Some(Ask::HungByWindows))]), [false, true], "after an answer");
+    assert_eq!(verdicts(&[(0, Some(Ask::HungByWindows)), (5, Some(Ask::Missed))]), [true, true], "a run Windows called hung stays hung while it is unbroken");
+}
+
+#[test]
+fn unbroken_unanswered_asks_spanning_ten_seconds_are_a_hang() {
+    assert_eq!(tray::HUNG_AFTER, secs(10));
+    assert_eq!(verdicts(&[(0, Some(Ask::Missed)), (5, Some(Ask::Missed)), (10, Some(Ask::Missed)), (15, Some(Ask::Missed))]), [false, false, true, true]);
+}
+
+#[test]
+fn an_answer_or_no_window_to_ask_starts_the_count_again() {
+    assert_eq!(
+        verdicts(&[(0, Some(Ask::Missed)), (5, Some(Ask::Missed)), (9, Some(Ask::Answered)), (10, Some(Ask::Missed)), (15, Some(Ask::Missed)), (20, Some(Ask::Missed))]),
+        [false, false, false, false, false, true],
+        "an answer: the next run counts from its own first miss"
+    );
+    assert_eq!(verdicts(&[(0, Some(Ask::HungByWindows)), (5, Some(Ask::Answered)), (10, Some(Ask::Missed))]), [true, false, false], "a hang Windows called ends when the window answers");
+    assert_eq!(verdicts(&[(0, Some(Ask::Missed)), (5, Some(Ask::Missed)), (8, None), (10, Some(Ask::Missed)), (15, Some(Ask::Missed))]), [false, false, false, false, false], "no window to ask");
+    let t0 = Instant::now();
+    let hung = Misses { since: t0, windows_said: true };
+    assert_eq!(tray::hang_verdict(Some(hung), Some(Ask::Answered), t0 + secs(30)), (None, false));
+    assert_eq!(tray::hang_verdict(Some(hung), None, t0 + secs(30)), (None, false));
 }
 
 /// The app says its page does not answer in its running mark

@@ -17,7 +17,8 @@
 //! ending it.", and the app's own stall gives it with no session held: its
 //! page not answering by its running mark (its own pid only, never while the
 //! mark says "update"), and its window hung (a window of this test's process
-//! whose thread stops taking messages); each goes once the app answers. The title bar shows the key
+//! whose thread stops taking messages: from SMF38 shown at the tray's first
+//! ask, by Windows' own word); each goes once the app answers. The title bar shows the key
 //! alone whatever the tray's light, and does not move the window. A PNG
 //! of the real window, each form, goes beside the Windows helper build
 //! (`target/helper-windows`, the Helper job's upload) when the desktop lets
@@ -945,26 +946,53 @@ impl Drop for StandInWindow {
     }
 }
 
-/// 2.1.3-beta.38 (RECP3 PR 3): the app's window stops answering (its thread
-/// takes no message): at its window look the tray asks it with WM_NULL and
-/// SMTO_ABORTIFHUNG, and once it has gone unanswered for HUNG_AFTER it shows
-/// the stall form, with no session held, in the words for none; once the
+#[link(name = "user32", kind = "raw-dylib")]
+unsafe extern "system" {
+    /// This process's windows are never hidden behind Windows' ghost.
+    fn DisableProcessWindowsGhosting();
+}
+
+/// 2.1.3-beta.38 (RECP3 PR 3; SMF38): the app's window stops answering (its
+/// thread takes no message): at its window look the tray asks it with
+/// WM_NULL and SMTO_ABORTIFHUNG. A window Windows already counts as hung
+/// makes that ask come back at once, and with Windows' word
+/// (IsHungAppWindow) the tray shows the stall form at that first ask, with
+/// no session held, in the words for none; by the span of unanswered asks
+/// alone (HUNG_AFTER) it could show it no sooner than the third. Once the
 /// window answers again, it goes. The app here is this test's own process,
 /// which owns the stand-in window.
 #[test]
 fn the_apps_hung_window_gives_the_stall_form_and_it_goes_once_the_window_answers() {
+    use aicc_helper::tray::{ANSWER_WAIT, HUNG_AFTER, WINDOW_LOOK};
     let _one = serial();
     physical_pixels();
+    // The tray finds the app's window among its visible ones, and Windows can
+    // hide a hung window behind its ghost: this test reads the tray's rule,
+    // not whether a ghost came before its first look.
+    // SAFETY: a plain call with no arguments; it only marks this process.
+    unsafe { DisableProcessWindowsGhosting() };
     let root = Root::new("hung");
     let window = StandInWindow::hung();
+    // Windows counts a window hung once its thread has taken no message for
+    // 5 s, and not while its process is still in its start feedback (at most
+    // 12 s from the process's start, which came before the window's). Waited
+    // out here, the tray's first ask, a WINDOW_LOOK after it starts, meets a
+    // window Windows already counts as hung, and comes back at once.
+    std::thread::sleep(Duration::from_secs(8));
     let me = std::process::id();
     write_mark(&root, me, "");
     let store_arg = root.store_arg();
     let tray = start_tray(&["tray", "--store", &store_arg, "--app-pid", &me.to_string()]);
     let tray_pid = tray.0;
-    // Two asks HUNG_AFTER apart, each waiting at most ANSWER_WAIT, after the
-    // first window look.
-    let notice_wait = aicc_helper::tray::WINDOW_LOOK + aicc_helper::tray::HUNG_AFTER + aicc_helper::tray::WINDOW_LOOK + aicc_helper::tray::ANSWER_WAIT * 2 + Duration::from_secs(10);
+    // By Windows' word: the first ask, a WINDOW_LOOK after the start, with a
+    // margin for the tray's start and the notice's window. By the span alone:
+    // asks at least a WINDOW_LOOK apart, the first a WINDOW_LOOK after the
+    // start, so no sooner than the ask that makes the span HUNG_AFTER. The
+    // wait ends before that, so this is red if Windows' word is not taken.
+    let notice_wait = WINDOW_LOOK + ANSWER_WAIT + Duration::from_secs(5);
+    let asks_to_span = HUNG_AFTER.as_millis().div_ceil(WINDOW_LOOK.as_millis()) as u32;
+    let by_span_alone = WINDOW_LOOK + WINDOW_LOOK * asks_to_span;
+    assert!(notice_wait < by_span_alone, "the wait ({notice_wait:?}) must end before the span alone could show the notice ({by_span_alone:?})");
     let shown = shown_notice(tray_pid, notice_wait);
     assert_eq!(text_of(item(shown, TITLE_ID)), "AI Code Conductor is not responding");
     assert_eq!(text_of(item(shown, TEXT_ID)), "Give it a minute before ending it.");

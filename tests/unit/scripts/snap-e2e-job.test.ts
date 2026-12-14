@@ -304,10 +304,15 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     const pw2 = LAUNCH + 30_000 + 120_000 + config
     // A PW1 group: start hook, its one test, close hook.
     const pw1 = start + 4 * 2 * (PLACEHOLDER + CLAUDE_TURN + 25_000) + 60_000 + close
-    // The gate's two groups: start hook, eight presses, close hook; the Codex
-    // group's press 1 is its conversation's first turn.
-    const gate = start + presses * (PRESS + 2 * CODEX_TURN) + (CODEX_START + CODEX_TURN) + close + start + presses * (PRESS + 2 * CLAUDE_TURN) + close
-    expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 1_920_000])
+    // The gate's groups: start hook, eight presses, close hook; the Codex
+    // group's press 1 is its conversation's first turn. GATE C4 runs twice
+    // (2.1.3-beta.38, SMF38): in a direct tab, then in a tab the session
+    // helper holds, each its own app and group, one text in the spec.
+    const c4 = snap.slice(snap.indexOf('for (const held of [false, true] as const) {'))
+    expect(c4.indexOf("test.describe(`GATE C4${held ? ' held' : ''}:"), 'GATE C4 is declared once inside the loop over the two routes').toBeGreaterThan(0)
+    expect(snap.indexOf("test.describe('GATE C2 on the clipboard route")).toBeLessThan(snap.indexOf('for (const held of [false, true] as const) {'))
+    const gate = start + presses * (PRESS + 2 * CODEX_TURN) + (CODEX_START + CODEX_TURN) + close + 2 * (start + presses * (PRESS + 2 * CLAUDE_TURN) + close)
+    expect([pw2, pw1, gate]).toEqual([210_000, 870_000, 2_810_000])
 
     const build = 45 * MIN
     const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms
@@ -315,7 +320,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([138, 170, 170])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([138, 170, 185])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -356,6 +361,42 @@ describe('ci.yml: the Snap e2e dispatch\'s clipboard paste part', () => {
     expect(run.env?.SNAP_E2E_CLAUDE).toBe('${{ steps.claudebin.outputs.dir }}')
     expect(read(SPEC)).toContain('SNAP_E2E_PASTE')
     expect(read(SPEC)).toContain('SNAP_E2E_CLAUDE')
+  })
+
+  // 2.1.3-beta.38 (SMF38, part A): GATE C4 once more with Claude Code's tab in
+  // a holder of the session helper. The unpackaged app reads its helper beside
+  // out/main, which this job fills only before the crash keepers check, so the
+  // held group puts the build the spec is handed (SNAP_E2E_HELPER) there for
+  // itself, and takes away only what it put, after its holders are ended, so
+  // every check after it meets the job as before.
+  it('runs GATE C4 held: the route on, the tab in a holder of the run\'s store, the helper put beside out/main and taken away after', () => {
+    const spec = read(SPEC)
+    const c4 = spec.slice(spec.indexOf('for (const held of [false, true] as const) {'))
+    expect(spec).toContain('agentSessionsThroughHelper: true, agentHelperDefaultOnMigrated: true')
+    expect(spec).toContain("const APP_HELPER = path.resolve(__dirname, '../../out/main/helper/target/release/aicc-helper.exe')")
+    expect(spec).toContain("path.join(dataDir, 'helper', 'store')")
+    expect(spec).toContain('r.label === sid')
+    const before = c4.slice(c4.indexOf('test.beforeAll('), c4.indexOf('test.afterAll('))
+    expect(before.indexOf('placed = held && putHelper()')).toBeLessThan(before.indexOf('await launchClaudePasteApp('))
+    expect(before.indexOf('await openClaudePasteTab(')).toBeLessThan(before.indexOf('await holderOf('))
+    // A record alone is no held tab (a holder that refused the launch keeps
+    // one, its child "waiting", while the tab starts the usual way): the app
+    // attached to it, its Claude Code running there, and the holder running.
+    expect(spec).toContain("if (seen?.attached && seen.child === 'running') return seen")
+    expect(before).toContain(".toEqual({ attached: true, child: 'running' })")
+    expect(before).toContain('expect(pidRuns(holder!.holderPid)')
+    const after = c4.slice(c4.indexOf('test.afterAll('), c4.indexOf('const sent: string[] = []'))
+    expect(after.indexOf('endHolders(')).toBeLessThan(after.indexOf('await closeIsolatedApp(ctx)'))
+    expect(after.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(after.indexOf('closed.leftoversEnded = endLeftovers(dataDir)'))
+    expect(after.indexOf('closed.leftoversEnded = endLeftovers(dataDir)')).toBeLessThan(after.indexOf('if (placed) '))
+    expect(after.indexOf('if (placed) ')).toBeLessThan(after.indexOf('savePaste(`${name}-closed`, closed)'))
+    // What the app leaves running from its data folder (the helper's tray and
+    // server, which outlive an app ended rather than quit) is ended by the
+    // folder's own name (run 49286116892: the held group's data folder could
+    // not be removed, EPERM, and the Services shots' start after it got no key).
+    expect(spec).toContain("-like '*${folder}*'")
+    // Where the crash keepers check reads it, and the job puts it, later.
+    expect(String(step('Put the session helper beside the built app for the crash keepers check').run)).toContain('out/main/helper/target/release/aicc-helper.exe')
   })
 })
 

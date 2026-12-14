@@ -307,15 +307,16 @@ describe('the Feature Guide says what beta.31 changed', () => {
     expect(adr).not.toContain('which changes nothing yet')
   })
 
-  it('image paste in a held tab is changed, not fixed, in an entry of its own that every system reads', () => {
-    // Fix round 1: the sentence sat only in the Windows entry, though a tab
-    // the session helper holds on this computer runs on macOS and Linux too.
+  it('image paste in a held tab: its known issue is retired, and the Windows entry never carried it', () => {
+    // Fix round 1 gave the held-tab paste an entry of its own that every
+    // system reads, not a sentence in the Windows entry. 2.1.3-beta.38
+    // (SMF38) retired that entry: CI pasted a picture with the real Claude
+    // Code into a tab the session helper holds on Windows, macOS and Linux,
+    // and it showed as [Image #N] with the picture in the turn, as in a
+    // direct tab.
     const issues = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n').map(flat)
-    const held = issues.filter((p) => p.startsWith('Image paste: in a Claude Code tab the session helper holds on this computer'))
-    expect(held).toHaveLength(1)
-    expect(held[0]).toContain('on Windows, macOS or Linux')
-    expect(held[0]).toContain('This was changed in this release, not fixed')
-    expect(held[0]).toMatch(/Workaround: /)
+    expect(issues.filter((p) => p.startsWith('Image paste: in a Claude Code tab the session helper holds'))).toEqual([])
+    expect(issues.filter((p) => p.includes('can still fail to show as [Image #1]'))).toEqual([])
     const windows = issues.find((p) => p.startsWith('Image paste: on Windows, Claude Code reads the clipboard'))!
     expect(windows).not.toContain('In a Claude Code tab the session helper holds, this was changed')
   })
