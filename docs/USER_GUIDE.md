@@ -1266,7 +1266,7 @@ Tokenomics shows Claude Code and Codex apart once both have usage:
 ## Tokenomics, Memory, and the rest
 
 The README covers these in depth: **Tokenomics** (cost/usage analytics),
-**Memory** page, **Sentinel**, **Conductor MCP** (incl. vision capture),
+**Memory** page, **Sentinel**, **Agent tools** (incl. vision capture),
 **Codex** provider, **GitHub** PR context, **Combined Mode / Draw**, **Snap /
 Vision**, and **Dynamic workflows**. See the README, in particular *And the
 rest of the surface*; Codex accounts and code review are covered above.

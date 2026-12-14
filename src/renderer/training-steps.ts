@@ -393,27 +393,26 @@ export const trainingSteps: TrainingStep[] = [
   },
   {
     id: 'vision',
-    title: 'Conductor MCP',
+    title: 'Agent tools',
     sinceVersion: '1.2.144',
     section: 'integrations',
     summary:
-      'Browser automation via a global MCP server -- every session, Claude or Codex, shares one Chrome instance. Take screenshots, navigate, click, type, and inspect pages without leaving the terminal. Works over SSH too via automatic reverse tunnels.',
+      'The tools the app gives every session, Claude or Codex, on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas and Code review. Each row shows the machines whose sessions are using it now, and its switch. Vision works over SSH too via automatic reverse tunnels.',
     highlights: [
-      '18 browser-vision tools (one of five sub-tools on the Conductor MCP server) for Claude and Codex sessions',
+      '18 browser-vision tools for Claude and Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
       'One global Chrome -- all sessions share state, so cookies + login persist',
       'Reverse tunnel auto-injected on SSH connect (-R <port>) -- remote sessions reach the local Conductor MCP server',
-      'A dot on the Conductor MCP nav icon shows MCP server health: green = running, red = stopped',
+      'Each row names the machines using that tool now, with the count of their sessions there; one switch in the header turns every tool on or off',
     ],
     howToTrigger: [
-      { label: 'Open', value: 'Click  Conductor MCP  in the sidebar nav' },
-      { label: 'Open', value: 'Sidebar → Conductor MCP' },
-      { label: 'Browser', value: 'Vision card → Start browser' },
+      { label: 'Open', value: 'Click the spanner (Agent tools) in the sidebar nav' },
+      { label: 'Open', value: 'Sidebar → Agent tools' },
     ],
     proTip:
       'Ask your agent "open the dev server in the browser and click around to verify the layout" -- it\'ll drive vision tools to do exactly that and report back.',
     bullets: [
       '**Browser automation** via a global MCP server -- all sessions share one browser',
-      'Click **Conductor MCP** in the sidebar nav to see the tool server and its browser',
+      'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch',
       '18 vision tools for Claude and Codex sessions: **screenshot, navigate, click, type** and more',
       'Works over **SSH** too -- reverse tunnels connect remote sessions automatically',
     ],
@@ -422,19 +421,23 @@ export const trainingSteps: TrainingStep[] = [
     // lines go.
     withoutClaude: {
       summary:
-        'Browser automation via a global MCP server -- every session shares one Chrome instance. Take screenshots, navigate, click, type, and inspect pages without leaving the terminal.',
+        'The tools the app gives every session on one page: Vision (browser automation, one Chrome instance every session shares), the Agent Canvas and Code review. Each row shows the machines whose sessions are using it now, and its switch.',
       highlights: [
-        '18 browser-vision tools (one of five sub-tools on the Conductor MCP server) for Codex sessions',
+        '18 browser-vision tools for Codex sessions: take screenshots, navigate, click, type, and inspect pages without leaving the terminal',
         'One global Chrome -- all sessions share state, so cookies + login persist',
-        'A dot on the Conductor MCP nav icon shows MCP server health: green = running, red = stopped',
+        'Each row names the machines using that tool now, with the count of their sessions there; one switch in the header turns every tool on or off',
       ],
       bullets: [
         '**Browser automation** via a global MCP server -- all sessions share one browser',
-        'Click **Conductor MCP** in the sidebar nav to see the tool server and its browser',
+        'Click the **spanner** in the sidebar nav for **Agent tools**: each tool, the machines using it, its switch',
         '18 vision tools for Codex sessions: **screenshot, navigate, click, type** and more',
       ],
     },
-    screenshotFilename: 'step-vision.jpg',
+    // step-vision.jpg shows the Conductor MCP page this one replaced
+    // (2.1.3-beta.38); until it is captured again (scripts/capture-training-
+    // screenshots.ts), the shell shot is the neutral stand-in the Code review
+    // and Ask Conductor cards use.
+    screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
     id: 'agent-canvas',
@@ -463,9 +466,10 @@ export const trainingSteps: TrainingStep[] = [
       'One **Submit** hands every note back through canvas_review',
       '**Versioned** -- each render is kept, so you can compare what changed',
     ],
-    // No dedicated capture yet; the Vision shot is the nearest surface (a real
-    // page under the agent's eye). Future capture: step-agent-canvas.jpg.
-    screenshotFilename: 'step-vision.jpg',
+    // No dedicated capture yet. The Vision shot stood in until 2.1.3-beta.38,
+    // when the page it shows was replaced (Agent tools); the shell shot is the
+    // neutral stand-in now. Future capture: step-agent-canvas.jpg.
+    screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
     // The Canvas Explained page (2.1 canvas rework, M4): a full-page explainer
@@ -501,10 +505,10 @@ export const trainingSteps: TrainingStep[] = [
       'Versions, reviews, and **what each note stores**, drawn as diagrams',
       'Open it from the **Canvas Explained** card on the canvas front page, or right here via **View Canvas Explained**',
     ],
-    // No dedicated capture yet; the Vision shot is the nearest canvas surface,
-    // the same stand-in the Agent Canvas card uses. (Future capture:
-    // step-canvas-explained.jpg.)
-    screenshotFilename: 'step-vision.jpg',
+    // No dedicated capture yet; the same neutral stand-in the Agent Canvas
+    // card uses (the Vision shot stood in until 2.1.3-beta.38). (Future
+    // capture: step-canvas-explained.jpg.)
+    screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
     id: 'webview',

@@ -103,7 +103,7 @@ const SECTIONS_20: WhatsNewSection[] = [
   {
     heading: 'Tools',
     items: [
-      { since: '2.0.0', title: 'Built-in Tools, your call.', desc: 'Vision, code review, host screenshots and the Agent Canvas each get a real switch.' },
+      { since: '2.0.0', title: 'Built-in Tools, your call.', desc: 'Vision, code review and the Agent Canvas each get a real switch.' },
       { since: '2.0.0', title: 'Codex support.', desc: "Run OpenAI's Codex CLI beside Claude, with a switch of its own." },
     ],
   },

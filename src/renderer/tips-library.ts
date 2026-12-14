@@ -159,7 +159,7 @@ export const TIPS_LIBRARY: Tip[] = [
         body: 'Claude Code keeps **rules** (CLAUDE.md files) and **auto-memory** (notes it writes to remember things across sessions) for each project.\n\nClick the **Memory icon** in the sidebar for one tree of it: a card for **This computer** and one for each machine you added, read through its session helper. Each card has the **global rules**, shared by all your accounts, and a row for each project: its rules files, its notes, its memory index, the sessions running there now and the accounts they are on.\n\nOpen a project for its files: which notes the index names, and **Open**, **Reveal** or **Copy path** for each. **Search** finds any file by name.',
         actionLabel: 'Open Memory',
         actionTarget: 'memory',
-        focusHint: 'Sidebar -- Memory icon (between Conductor MCP and Logs)',
+        focusHint: 'Sidebar -- Memory icon (between Agent tools and Logs)',
       },
     },
   },
@@ -408,11 +408,11 @@ export const TIPS_LIBRARY: Tip[] = [
     variants: {
       primary: {
         shortText: 'Give your agent a browser to drive',
-        title: 'Conductor MCP',
-        body: '**Conductor MCP** gives your Claude and Codex sessions a real browser they can control: screenshot, navigate, click, type, scroll, evaluate JS. Perfect for testing web apps, scraping docs, or just showing your agent what\'s on screen.\n\nOpen the **Conductor MCP** entry in the sidebar and click **Start Browser** under the Vision sub-tool card. The Conductor MCP server itself is always running, so the button just launches a headless Chrome/Edge that your sessions drive via CDP.\n\nEach Claude session the Conductor starts gets its own `~/.claude/mcp-<sid>.json`, passed via `--mcp-config`, and each local Codex session reaches the same server through its own launch setting. Your global `~/.claude.json` is never modified (an entry written there by older versions is cleaned up at startup). When you stop the browser, the MCP server stays up so the other sub-tools (code review, host transfer, the Agent Canvas) remain available.',
-        actionLabel: 'Open Conductor MCP',
+        title: 'Agent tools',
+        body: '**Vision** gives your Claude and Codex sessions a real browser they can control: screenshot, navigate, click, type, scroll, evaluate JS. Perfect for testing web apps, scraping docs, or just showing your agent what\'s on screen. The app starts its headless Chrome/Edge when it starts.\n\nClick the **spanner** in the sidebar for **Agent tools**: one row each for Vision, the Agent Canvas and Code review, with the machines whose sessions are using it now and its switch. The switch in the page\'s header turns them all on or off.\n\nEach Claude session the Conductor starts gets its own `~/.claude/mcp-<sid>.json`, passed via `--mcp-config`, and each local Codex session reaches the same server through its own launch setting. Your global `~/.claude.json` is never modified (an entry written there by older versions is cleaned up at startup).',
+        actionLabel: 'Open Agent tools',
         actionTarget: 'vision',
-        focusHint: 'Sidebar -- Conductor MCP',
+        focusHint: 'Sidebar -- Agent tools (the spanner)',
       },
     },
   },
@@ -706,7 +706,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'How the Conductor MCP server injects into Claude settings',
         title: 'Conductor MCP Registration',
-        body: 'The Conductor MCP server hosts five sub-tools (Vision, Codex review, Claude review, Host transfer, Agent Canvas) on a single local endpoint:\n\n1. Server is bound to `127.0.0.1` (**localhost only** -- not exposed to the network) and auto-starts at app boot\n2. Registration is per session only: each Conductor-spawned session gets `~/.claude/mcp-<sid>.json` passed via `--mcp-config`. Your global `~/.claude.json` is never modified (an entry written there by older versions is cleaned up at startup)\n3. Claude Code picks up the tool list automatically (18 browser-vision tools plus `codex_review`, `fetch_host_screenshot` and the `canvas_*` tools)\n\nA local Codex session reaches the same server through its own per-session setting, and is offered the same vision, browser push, host screenshot and canvas tools, with `claude_review` in place of `codex_review`, so each assistant can ask the other for a review.\n\nFor SSH sessions, the app sets up a reverse tunnel automatically so remote Claude can reach the local Conductor MCP server.',
+        body: 'The Conductor MCP server hosts the Agent tools (Vision, the Agent Canvas, Codex review and Claude review) and the host screenshot fetch on a single local endpoint:\n\n1. Server is bound to `127.0.0.1` (**localhost only** -- not exposed to the network) and auto-starts at app boot\n2. Registration is per session only: each Conductor-spawned session gets `~/.claude/mcp-<sid>.json` passed via `--mcp-config`. Your global `~/.claude.json` is never modified (an entry written there by older versions is cleaned up at startup)\n3. Claude Code picks up the tool list automatically (18 browser-vision tools plus `codex_review`, `fetch_host_screenshot` and the `canvas_*` tools)\n\nA local Codex session reaches the same server through its own per-session setting, and is offered the same vision, browser push, host screenshot and canvas tools, with `claude_review` in place of `codex_review`, so each assistant can ask the other for a review.\n\nFor SSH sessions, the app sets up a reverse tunnel automatically so remote Claude can reach the local Conductor MCP server.',
       },
     },
   },
