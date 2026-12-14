@@ -3288,7 +3288,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(k).toContain('Workaround: on the Hooks need review screen, choose Trust all and continue each time it opens;')
     // 2.1.3-beta.25 plan phase 3: what it has now, and what it has not yet.
     expect(k).toContain("its status line (the model, effort, tokens, context window and limits, read after each of its hook events from Codex's session file on that machine: numbers and labels only, no conversation text leaves the machine), the Watchdog, and prompt buttons, broadcast, canvas notes, Compact, the model pill (Codex's own model and effort picker) and Plan mode's /plan, each typed only while Codex waits at an empty prompt")
-    expect(k).toContain('just after you pick another model in Codex')
+    // CXF38 fix round 1: only a model the app's list does not name waits for a report.
+    expect(k).toContain("just after you pick, in Codex's picker, which the model pill opens, a model the app's model list does not name")
+    expect(k).not.toContain('just after you pick another model in Codex')
     expect(k).toContain('the Agent Canvas, the in-app browser and the vision browser each act for that tab')
     expect(k).not.toContain('Not there yet: its status line')
     expect(k).not.toContain("Plan mode's /plan included")
@@ -3353,7 +3355,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(all).not.toContain('about its offer of a newer model')
     // The model check that stays: once Codex has reported the session's model after a turn.
     // CXF38: or a model the app's model list names (remote-helper tabModels).
-    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it, the model the config names, or a model the app's model list names (just after you pick another model in Codex's picker, which the model pill opens, they wait for its next turn to report it, and a picture you paste with Alt+V or Ctrl+V in the terminal then still reaches Codex, but the app may say Codex did not show it: do not paste it again, or the picture is pasted twice)")
+    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it, the model the config names, or a model the app's model list names (just after you pick, in Codex's picker, which the model pill opens, a model the app's model list does not name, they wait for its next turn to report it, and a picture you paste with Alt+V or Ctrl+V in the terminal then still reaches Codex, but the app may say Codex did not show it: do not paste it again, or the picture is pasted twice)")
     // Ctrl+V with only a picture on the clipboard takes the same press as Alt+V (terminalKeybindings.ts),
     // so the warning names both and no longer tells the reader to press Alt+V alone again.
     expect(remote).not.toContain('do not press Alt+V again')
