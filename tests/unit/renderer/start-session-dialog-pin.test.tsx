@@ -16,95 +16,23 @@
 // quiet reads the Switch account list makes (the sign-ins here, the last
 // known usage). Every name and address is made up.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
-import type { AccountProfile } from '../../../src/shared/account-types'
-import type { ProfileAuthInfo } from '../../../src/shared/account-auth'
-import type { AccountUsage } from '../../../src/shared/usage-types'
-import type { IdentityColorKey } from '../../../src/shared/identity-colors'
-import type { Session } from '../../../src/renderer/stores/sessionStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
-const { NOW, HOUR, MIN, weekly } = await import('./fixtures/accounts-page-seeds')
-const { default: AccountLaunchGate } = await import('../../../src/renderer/components/AccountLaunchGate')
+const { NOW, MAIN, WORK, HOME, FRESH, PARKED, GONE, drawStart, settle, unseed, byTest, squash } = await import('./start-session-harness')
 const { useAccountGateStore, GATE_CANCELLED } = await import('../../../src/renderer/stores/accountGateStore')
-const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
-const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
-const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { forgetSwitchListReads } = await import('../../../src/renderer/components/switch-account/useSwitchList')
-
-// --- the accounts -----------------------------------------------------------
-
-interface Seat {
-  id: string
-  name: string
-  email: string
-  colourKey: IdentityColorKey
-  createdAt: number
-  isPrimary?: boolean
-  active?: boolean
-  /** Its week: the share used and the hours to its reset. */
-  week?: [number, number]
-  /** Signed in on this computer (default yes). */
-  signedIn?: boolean
-}
-const MAIN: Seat = { id: 'profile-m41n', name: 'Main', email: 'main@example.com', colourKey: 'mauve', createdAt: 1, isPrimary: true, week: [40, 50] }
-const WORK: Seat = { id: 'profile-w0rk', name: 'Work', email: 'work@example.com', colourKey: 'lavender', createdAt: 2, week: [10, 100] }
-const HOME: Seat = { id: 'profile-h0me', name: 'Home', email: 'home@example.com', colourKey: 'rose', createdAt: 3, week: [70, 20] }
-/** No sign-in yet: its setup is not done (no address). */
-const FRESH: Seat = { id: 'profile-fr3sh', name: 'Fresh', email: '', colourKey: 'orchid', createdAt: 4, signedIn: false }
-/** Made inactive. */
-const PARKED: Seat = { id: 'profile-p4rk', name: 'Parked', email: 'parked@example.com', colourKey: 'plum', createdAt: 5, active: false, week: [5, 60] }
-const GONE = 'profile-g0ne'
-
-const profileOf = (s: Seat): AccountProfile => ({ id: s.id, name: s.name, accountEmail: s.email, colourKey: s.colourKey, createdAt: s.createdAt, ...(s.isPrimary ? { isPrimary: true } : {}), ...(s.active === false ? { active: false } : {}) } as AccountProfile)
-const authOf = (s: Seat): ProfileAuthInfo => ({ profileId: s.id, accountEmail: s.email, oauthEmail: s.email, hasRefreshToken: s.signedIn !== false, expiresAt: NOW + 3 * HOUR })
-const usageOf = (s: Seat): AccountUsage => ({
-  profileId: s.id, email: s.email, name: s.name, isPrimary: !!s.isPrimary, status: 'ok',
-  buckets: s.week ? [weekly(s.week[0], NOW + s.week[1] * HOUR)] : [], fetchedAt: NOW - 2 * MIN,
-})
-
-// --- the tabs -----------------------------------------------------------------
-
-/** The tab being started: the head of the queue. */
-const STARTING = 's-start'
-const tab = (id: string, label: string, profileId: string | undefined): Session =>
-  ({ id, label, workingDirectory: 'C:/work', model: '', color: '#89B4FA', status: 'idle', createdAt: 1, sessionType: 'local', provider: 'claude', ...(profileId ? { profileId } : {}) } as Session)
-
-/** One state: the accounts, the start's own account (its pin), whether it is a resume, and the account used last. */
-interface State { accounts: Seat[]; pin?: string; resume?: boolean; last?: string }
+type State = import('./start-session-harness').State
 
 let resolve = vi.fn()
 let container: HTMLDivElement
 let root: Root
 
-function seed(s: State): void {
-  useAccountProfilesStore.setState({ profiles: s.accounts.map(profileOf) })
-  useSettingsStore.setState((st) => ({ settings: { ...st.settings, accountAliases: {}, accountColourOverrides: {}, lastUsedAccountId: s.last } }))
-  // Another tab runs on Home whenever Home is set up; the tab being started is on its own account.
-  const other = s.accounts.includes(HOME) ? [tab('s-other', 'build', HOME.id)] : []
-  useSessionStore.setState({ sessions: [tab(STARTING, 'api-server', s.pin), ...other], activeSessionId: STARTING })
-  useAccountGateStore.setState({ queue: [{ sessionId: STARTING, sessionLabel: 'api-server', currentProfileId: s.pin, resolve }], restored: s.resume ? [STARTING] : [], predetermined: [] })
-  ;(window as any).electronAPI = {
-    accountProfiles: { authInfo: vi.fn(async () => s.accounts.map(authOf)) },
-    accountUsage: { lastKnown: vi.fn(async () => s.accounts.map(usageOf)) },
-    accounts: { sessions: vi.fn(async () => []) },
-    machines: { status: vi.fn(async () => ({ sessions: [] })) },
-  }
-}
-
-async function settle(): Promise<void> {
-  for (let i = 0; i < 8; i++) await act(async () => { await Promise.resolve() })
-}
-async function draw(s: State): Promise<void> {
-  seed(s)
-  await act(async () => { root.render(<AccountLaunchGate />) })
-  await settle()
-}
+const draw = (s: State) => drawStart(root, s, resolve)
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -119,16 +47,12 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
   document.body.innerHTML = ''
-  useAccountGateStore.setState({ queue: [], restored: [], predetermined: [] })
-  useSessionStore.setState({ sessions: [], activeSessionId: null })
-  delete (window as any).electronAPI
+  unseed()
   vi.useRealTimers()
 })
 
 // --- reading the dialog ---------------------------------------------------------
 
-const byTest = (id: string) => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-const squash = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
 /** A row drawn as parts, part by part. */
 const parts = (el: Element | null) => (el ? Array.from(el.children).map((c) => squash(c.textContent)).filter(Boolean).join(' | ') : null)
 
