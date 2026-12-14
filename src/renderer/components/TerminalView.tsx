@@ -1627,7 +1627,21 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 const launchedPreset = !nothingStarted && result && typeof result === 'object' && 'launched' in result
                   ? result.launched?.codexPreset : undefined
                 // A launch that started nothing (refused, cancelled) has none.
-                if (provider === 'codex' && !shellOnly) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset })
+                // 2.1.3-beta.38 (lane PICKM38): and the version of the CLI
+                // this run started, for the strip's Model and Effort: this
+                // computer's installed CLI as the provider snapshot reads it
+                // (Restart's reading; main's spawn does not say it), and only
+                // for a fresh start here: a restored start (resume set) may
+                // re-attach a kept terminal whose CLI is older, and another
+                // machine's CLI is not this one. Nor is a start that may have taken
+                // over a session the helper kept for this tab (main's answer says
+                // keptAtStart; the tab need not hold a resume target for it): it
+                // runs the CLI that was kept, not the one this start resolved.
+                const keptAtStart = !nothingStarted && result && typeof result === 'object' && 'keptAtStart' in result && result.keptAtStart === true
+                const ranVersion = !nothingStarted && !resume && !keptAtStart && !session?.sshConfig && session?.sessionType !== 'ssh'
+                  ? useProviderAccountsStore.getState().snapshot?.providers.find((p) => p.providerId === provider)?.version || undefined
+                  : undefined
+                if (provider === 'codex' && !shellOnly) updateSession(sessionId, { launchedCodexPreset: nothingStarted ? undefined : launchedPreset, launchedCliVersion: ranVersion })
                 // P3.8 (L2; round 2, PM1): Plan mode, Claude's launch option.
                 // Codex has no launch flag for it: the session starts read-only
                 // (main), and its own /plan is typed into its FIRST ready

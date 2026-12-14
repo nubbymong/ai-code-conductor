@@ -65,6 +65,18 @@
 //   8. (2.1.3-beta.35, CXSB) the words the app reads Codex's Windows sandbox
 //      by (its three screens; from 0.162.0 its MXC refusal) are found in the
 //      native program the npm launcher starts; asserted on Windows legs.
+//  10. (2.1.3-beta.38, lane PICKM38) the strip's Model and Effort lines on
+//      the real composer (in the F6 block, on its TUI): a level pick's
+//      "/model --reasoning=<level>" and a model pick's "/model <slug>
+//      --reasoning=<level>", built by the app's builder (codexModelLine),
+//      typed and Entered as the composer door does them; asserted from
+//      Codex 0.164.0 (CODEX_MODEL_LINE_MIN_VERSION): the composer shows
+//      exactly the line, no turn reaches the model stand-in, Codex says
+//      "Model changed to <model> <level>", and the app's door confirmed
+//      the line wherever the footer reads (the footer is recorded). The
+//      model picked is one this Codex lists. On an older version the same
+//      run is recorded and not asserted (the app opens Codex's own picker
+//      there). Prove-red: Codex is expected to name another level.
 //   9. the sign-in guard (owner, 12 Dec 2026): whether `codex login`'s own
 //      browser launch runs BROWSER in the app's form (a program with one
 //      switch, the sign-in link appended). In a fresh home, `codex login`
@@ -92,7 +104,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, CODEX_MODEL_LINE_MIN_VERSION, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexHookConfigArgs } from '../../src/main/providers/codex/hooks'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
@@ -1034,6 +1046,85 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   it('reading (g): a bracketed paste (keys on Windows without framed paste), Enter at the first read that shows it', async () => {
     const text = `p11 probe ann-enter-paste-1 first line${LF}second line`
     await enterAtOnce('g: bracketed paste, Enter at once', 'ann-enter-paste-1', `${PASTE_START}${text}${PASTE_END}`, text)
+  }, F6_CASE_MS)
+
+  // Check 10 (2.1.3-beta.38, lane PICKM38; ADR-053): the strip's Model and
+  // Effort lines on the real composer, typed as the composer door types a
+  // command (lib/codexComposer.ts typeIntoCodexComposer): the line, then,
+  // 300 ms later and only while the composer shows exactly it, Enter. Last
+  // in this block: it changes the run's model.
+  //
+  // What is asserted is Codex's own answer, its history row "Model changed
+  // to <model> <level>" (recorded on rc 0.164.0 and 0.177.4: "for this
+  // session only"), and, where the footer reads after the line, that the
+  // app's own door (codexCommandTyped, which presses Enter in the app)
+  // confirmed the line it typed: the recordings of rc 0.164.0 and 0.177.4
+  // hold that on every leg whose footer reads (12 lines, 7 of them read). The
+  // footer and the door's reading are otherwise recorded, not asserted: by
+  // this point the run's footer carries the thread's name from an earlier case
+  // and wraps over two rows on the Windows and macOS legs, which the app's
+  // footer reader does not read (rc 0.177.4: footer null there, the change
+  // made), and on macOS the door then left the model line unsent (the known
+  // wrapped-footer gap of the app's footer reader; app-knowledge's known
+  // issues say it). The Enter here follows the door, else the composer row
+  // itself.
+  const MODEL_LINE_TAKEN = codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION)
+  const footerModels = codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true })
+  const changedRow = (want: { model: string; level: string }): RegExp =>
+    new RegExp(`Model changed to ${want.model.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ${want.level}\\b`, 'i')
+  async function modelLine(name: string, line: string | null, want: { model: string; level: string }, models = footerModels): Promise<void> {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(line, 'the builder builds the line').not.toBeNull()
+    await clean()
+    const said = changedRow(PROVE_RED ? { model: want.model, level: 'ccc-no-such-level' } : want)
+    const saidBefore = screen().some((l) => said.test(l.text))
+    const turnsBefore = events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
+    write(line!)
+    await sleep(300)
+    await settled()
+    const typed = codexCommandTyped(screen(), line!, models, title)
+    const draft = codexComposerDraft(screen(), models)
+    const rowShows = screen().some((l) => l.text.trim() === `› ${line}`)
+    if (typed || rowShows) write('\r')
+    await sleep(2_500)
+    await settled()
+    const footer = codexFooterReading(screen(), models)
+    const saidAfter = screen().some((l) => said.test(l.text))
+    const turnsAfter = events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
+    record({ case: name, line, taken: MODEL_LINE_TAKEN, typedExactly: typed, composerRow: rowShows, composerDraft: draft, footer, changedBefore: saidBefore, changed: saidAfter, turnSent: turnsAfter > turnsBefore, rows: rowsShown() })
+    if (MODEL_LINE_TAKEN) {
+      expect(typed || rowShows, 'the composer shows exactly the line').toBe(true)
+      if (footer) expect(typed, 'the app\'s door confirms the line it typed where the footer reads').toBe(true)
+      expect(turnsAfter, 'no turn reaches the model: the line is a command').toBe(turnsBefore)
+      expect(saidBefore, 'no such row before the line').toBe(false)
+      expect(saidAfter, PROVE_RED ? WRONG : `Codex says "Model changed to ${want.model} ${want.level}" after ${line}`).toBe(true)
+    }
+    await clean()
+  }
+
+  it('check 10: a level pick\'s line, /model --reasoning=<level>, applies at once from Codex 0.164.0 (recorded before it)', async () => {
+    const line = codexModelLine(null, 'high', { slugs: ['gpt-5.5'], levels: ['low', 'medium', 'high', 'xhigh'] })
+    expect(line).toBe('/model --reasoning=high')
+    await modelLine('model line: a level pick', line, { model: 'gpt-5.5', level: 'high' })
+  }, F6_CASE_MS)
+
+  // The model picked is one this Codex lists, read as the app reads its list
+  // (the strip draws only those rows): a model it does not list, Codex
+  // refuses itself ("Model 'gpt-5.2' is unavailable", rc 0.177.4).
+  it('check 10: a model pick\'s line, /model <slug> --reasoning=<level>, applies at once from Codex 0.164.0 (recorded before it)', async () => {
+    const pkg = createCodexPackage({})
+    const found = await pkg.setup!.discover()
+    expect(found, `discovery by PATH, for the model list: ${JSON.stringify(found)}`).toMatchObject({ state: 'found', version: VERSION })
+    const cat = await pkg.setup!.modelCatalogue!()
+    expect(cat.ok, `model list: ${JSON.stringify(cat).slice(0, 300)}`).toBe(true)
+    if (!cat.ok) return
+    const others = cat.models.filter((m) => m.id !== 'gpt-5.5' && (m.efforts ?? []).includes('low'))
+    const target = others.find((m) => !/\s/.test(m.label)) ?? others[0]
+    expect(target, 'a model this Codex lists, other than the run\'s, that runs low').toBeDefined()
+    const line = codexModelLine(target!.id, 'low', { slugs: cat.models.map((m) => m.id), levels: target!.efforts ?? [] })
+    expect(line).toBe(`/model ${target!.id} --reasoning=low`)
+    const models = codexFooterModels(['gpt-5.5', 'GPT-5.5', ...cat.models.flatMap((m) => [m.id, m.label])], { unlisted: true })
+    await modelLine('model line: a model pick', line, { model: target!.id, level: 'low' }, models)
   }, F6_CASE_MS)
 })
 

@@ -80,7 +80,8 @@ describe('stepsForAssistants', () => {
     const shown = shownFor(CODEX_ONLY)
     const text = (id: string) => lines(shown.find((s) => s.id === id)!).join('\n')
     expect(text('session-options')).not.toMatch(/\/effort/)
-    expect(text('session-options')).toMatch(/model pill/)
+    // 2.1.3-beta.38 (lane PICKM38): Model and Effort, in place of the model pill.
+    expect(text('session-options')).toMatch(/\*\*Model\*\* and \*\*Effort\*\* on the status line apply a pick at once \(Codex 0\.164\.0 or later\) or open Codex's own picker/)
     // 2.1.3-beta.25 phase 2: Codex sessions can also run on a Linux machine
     // through the session helper, so "this computer only" is gone. 2.1.3-beta.30
     // (plan section 7, L9): on a Windows machine and a Mac too, so the card says

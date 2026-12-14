@@ -123,13 +123,14 @@ describe('useRestartSession (P4 Task A)', () => {
 
   // P3.8 round 4 (L1): the preset the last run launched with is that run's;
   // the remount clears it with the other per-run fields.
-  it("restart() clears the last run's launched Codex preset", () => {
-    const session = makeSession({ sessionType: 'local', shellOnly: false, launchedCodexPreset: 'plan' } as Partial<Session>)
+  it("restart() clears the last run's launched Codex preset and the version it started", () => {
+    const session = makeSession({ sessionType: 'local', shellOnly: false, launchedCodexPreset: 'plan', launchedCliVersion: '0.170.0' } as Partial<Session>)
     useSessionStore.getState().addSession(session)
     renderHarness(session)
     act(() => { capturedActions!.restart() })
     const stored = useSessionStore.getState().sessions.find((s) => s.id === session.id)
     expect(stored!.launchedCodexPreset).toBeUndefined()
+    expect(stored!.launchedCliVersion).toBeUndefined()
   })
 
   // CXF38 (2.1.3-beta.38): the last run's footer reading and reported level

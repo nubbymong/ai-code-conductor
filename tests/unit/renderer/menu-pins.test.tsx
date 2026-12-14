@@ -14,7 +14,10 @@
 // canvas menus and the notices); PR 2 the sidebar's (1 to 9), a tab's (10),
 // the terminal's (13) and the Model pill's (15); the rest join with the PRs
 // that move them. 41, the Start session dialog's Account menu, joins with the
-// dialog's move off its native dropdown (lane PICKA38).
+// dialog's move off its native dropdown (lane PICKA38). The Model and Effort
+// controls (lane PICKM38) make 15 the Model menu and add 42, the Effort menu,
+// pinned here on Claude Code; the other harness's states are pinned beside
+// its strip controls.
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -84,13 +87,13 @@ const { default: RemoteResumableSection } = await import('../../../src/renderer/
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
 const { default: TerminalContextMenu } = await import('../../../src/renderer/components/TerminalContextMenu')
 const { ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
-const { modelMenu } = await import('../../../src/renderer/components/modelMenu')
+const { modelMenu, effortMenu } = await import('../../../src/renderer/components/strip/ModelEffortControls')
+const { claudeModelControl } = await import('../../../src/renderer/providers/claude/model-control')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { switchAccountItems } = await import('../../../src/renderer/utils/switchAccountItems')
-const { modelGroupsFromRegistry, effortsForModel, isModelActive } = await import('../../../src/renderer/lib/claude-cli-options')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { chatgptSignIn } = await import('./accounts-snapshot-harness')
 import type { ModelRegistry } from '../../../src/shared/model-registry'
@@ -427,24 +430,24 @@ async function switchMenu(): Promise<Element | null> {
   return sessionMenu({ session, canSwitchAccount: true, switchItems: items, onSwitchAccount: () => {}, watchdogChecks: undefined, onPinConfig: undefined, onOpenArtifacts: undefined, onAuthenticateWeb: undefined, onSignInCode: undefined })
 }
 
-/** A small registry for the Model pill (15): two models of one family, one of another. */
+/** A small registry for the Model and Effort menus (15, 42): two models of one family, one of another. */
 const PILL_REGISTRY = {
   models: [
     { id: 'claude-opus-4-8', patterns: ['claude-opus-4-8'], aliases: ['opus'], family: 'opus', label: 'Opus 4.8', efforts: ['low', 'medium', 'high', 'max'] },
-    { id: 'claude-opus-4-5', patterns: ['claude-opus-4-5'], family: 'opus', label: 'Opus 4.5', efforts: ['medium', 'high'] },
+    // Opus 4.5's levels as resources/model-registry.json gives them (low, medium, high). The fixture said medium and high before (the old pill's
+    // two-level pin); the Effort pin (42) now shows the three the registry's own row runs, so it does not rest on a made-up row.
+    { id: 'claude-opus-4-5', patterns: ['claude-opus-4-5'], family: 'opus', label: 'Opus 4.5', efforts: ['low', 'medium', 'high'] },
     { id: 'claude-haiku-4-5', patterns: ['claude-haiku-4-5'], aliases: ['haiku'], family: 'haiku', label: 'Haiku 4.5', efforts: ['low'] },
   ],
   families: { opus: { label: 'Opus', color: '#cba6f7' }, haiku: { label: 'Haiku', color: '#94e2d5' } },
   effortLevels: [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'max', label: 'Max' }],
   dropdown: [{ value: 'opus', label: 'Opus', hint: 'Latest Opus' }, { value: 'haiku', label: 'Haiku' }],
 } as unknown as ModelRegistry
-/** The Model pill's sections as the status strip builds them (SessionStatusStrip.tsx). */
-function pillSections(running: string, lastEffort: string | null) {
-  return [
-    ...modelGroupsFromRegistry(PILL_REGISTRY).map((g) => ({ title: g.title, items: g.items.map((m) => ({ ...m, active: isModelActive(m.value, running, PILL_REGISTRY) })) })),
-    { title: 'Effort', items: effortsForModel(PILL_REGISTRY, running).map((e) => ({ ...e, active: e.value === lastEffort })) },
-  ]
-}
+/** A Claude Code tab's record, as the strip's controls read it. */
+const pillTab = (model: string, modelName: string, effortLevel?: string) => ({ id: 'pins', provider: 'claude', createdAt: 1, model, modelName, effortLevel }) as never
+/** Claude Code's Model menu (15) and Effort menu (42), as the strip's controls build them (strip/ModelEffortControls.tsx). */
+const claudeModelItems = (tab: never) => modelMenu(claudeModelControl.models(PILL_REGISTRY, tab), claudeModelControl.current(PILL_REGISTRY, tab), () => {})
+const claudeEffortItems = (tab: never) => effortMenu(claudeModelControl.levels(PILL_REGISTRY, tab), claudeModelControl.current(PILL_REGISTRY, tab), () => {})
 
 // --- the pins -------------------------------------------------------------------
 
@@ -1026,14 +1029,25 @@ const PINS: Pin[] = [
     })),
   },
   {
-    n: 15, menu: 'Model pill',
+    n: 15, menu: 'Model',
     states: [
-      { state: 'Opus 4.8 running: every level', open: async () => { await draw(<ItemMenu label="Model" items={modelMenu(pillSections('claude-opus-4-8', null), () => {})} at={document.body} onClose={() => {}} testId="model-menu" />); return one('[data-testid="model-menu"]') }, read: menuLines,
-        // The number beside a row is the digit that picks it: 1 and 2 the
-        // Latest group's, 3 and 4 the first group with that many rows.
-        lines: ['[Latest]', 'Opus (Latest Opus) \u00b7 1 \u00b7 on', 'Haiku \u00b7 2', '---', '[Opus]', 'Opus 4.8 \u00b7 on', 'Opus 4.5', '---', '[Haiku]', 'Haiku 4.5', '---', '[Effort]', 'Low', 'Medium', 'High \u00b7 3', 'Max \u00b7 4'] },
-      { state: 'Opus 4.5 running, high chosen: two levels', open: async () => { await draw(<ItemMenu label="Model" items={modelMenu(pillSections('claude-opus-4-5', 'high'), () => {})} at={document.body} onClose={() => {}} testId="model-menu" />); return one('[data-testid="model-menu"]') }, read: menuLines,
-        lines: ['[Latest]', 'Opus (Latest Opus) \u00b7 1', 'Haiku \u00b7 2', '---', '[Opus]', 'Opus 4.8', 'Opus 4.5 \u00b7 on', '---', '[Haiku]', 'Haiku 4.5', '---', '[Effort]', 'Low \u00b7 off', '(Not on this model)', 'Medium', 'High \u00b7 on', 'Max \u00b7 off', '(Not on this model)'] },
+      { state: 'Claude Code on an alias model: the alias ticked, the version it runs at its end, the older versions folded', open: async () => { await draw(<ItemMenu label="Model" items={claudeModelItems(pillTab('opus', 'Opus 4.8'))} at={document.body} onClose={() => {}} testId="model-menu" />); return one('[data-testid="model-menu"]') }, read: menuLines,
+        lines: ['Opus 4.8 \u00b7 on', 'Haiku 4.5', 'More versions'] },
+      { state: 'Claude Code on an older pinned model: More versions open, the tick inside it', open: async () => { await draw(<ItemMenu label="Model" items={claudeModelItems(pillTab('claude-opus-4-5', 'Opus 4.5'))} at={document.body} onClose={() => {}} testId="model-menu" />); return one('[data-testid="model-menu"]') }, read: menuLines,
+        lines: ['Opus 4.8', 'Haiku 4.5', 'More versions', '> Opus 4.8', '> Opus 4.5 \u00b7 on', '> Haiku 4.5'] },
+      { state: 'Claude Code on a model the registry cannot place: no tick', open: async () => { await draw(<ItemMenu label="Model" items={claudeModelItems(pillTab('claude-opus-9-9', 'Opus 9.9'))} at={document.body} onClose={() => {}} testId="model-menu" />); return one('[data-testid="model-menu"]') }, read: menuLines,
+        lines: ['Opus 4.8', 'Haiku 4.5', 'More versions'] },
+    ],
+  },
+  {
+    n: 42, menu: 'Effort',
+    states: [
+      { state: 'Claude Code on Opus 4.8: the four levels it runs, the record\'s level ticked', open: async () => { await draw(<ItemMenu label="Effort" items={claudeEffortItems(pillTab('claude-opus-4-8', 'Opus 4.8', 'high'))} at={document.body} onClose={() => {}} testId="effort-menu" />); return one('[data-testid="effort-menu"]') }, read: menuLines,
+        lines: ['Low', 'Medium', 'High \u00b7 on', 'Max'] },
+      { state: 'Claude Code on Opus 4.5: exactly the three it runs, none greyed', open: async () => { await draw(<ItemMenu label="Effort" items={claudeEffortItems(pillTab('claude-opus-4-5', 'Opus 4.5'))} at={document.body} onClose={() => {}} testId="effort-menu" />); return one('[data-testid="effort-menu"]') }, read: menuLines,
+        lines: ['Low', 'Medium', 'High'] },
+      { state: 'Claude Code on a model the registry cannot place: every level', open: async () => { await draw(<ItemMenu label="Effort" items={claudeEffortItems(pillTab('claude-opus-9-9', 'Opus 9.9'))} at={document.body} onClose={() => {}} testId="effort-menu" />); return one('[data-testid="effort-menu"]') }, read: menuLines,
+        lines: ['Low', 'Medium', 'High', 'Max'] },
     ],
   },
 ]
@@ -1058,10 +1072,10 @@ function startTickColour(row: Element): string {
 }
 
 describe('the menu pins', () => {
-  it('PR 1 and PR 2 pin their 32 menus and 41 joins them, each once', () => {
+  it('PR 1 and PR 2 pin their 32 menus and 41 and 42 join them, each once', () => {
     const ns = PINS.map((p) => p.n)
     expect(new Set(ns).size).toBe(ns.length)
-    expect(ns.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41])
+    expect(ns.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42])
   })
 
   for (const pin of PINS) {

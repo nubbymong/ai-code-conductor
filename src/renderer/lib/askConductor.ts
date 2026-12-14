@@ -152,6 +152,7 @@ const PREVIOUS_RUN_CLEARED = {
   needsAttention: false,
   modelName: undefined,
   launchedCodexPreset: undefined,
+  launchedCliVersion: undefined,
   effortLive: undefined,
   fastMode: undefined,
   ptyExited: undefined,

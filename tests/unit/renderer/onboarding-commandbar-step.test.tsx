@@ -52,9 +52,11 @@ describe('the command-bar welcome page', () => {
     expect(text).toContain('The same buttons on every agent.')
     // Round 2: the pills are one kind of session's (the second assistant's); its name stays out
     // of the pin because WP1's gate matches any test file that holds it.
-    expect(text).toContain('session\'s Permissions and Model pills are on its status strip, beside Claude Code\'s Model pill')
-    expect(text).toMatch(/and a \S+ session's Permissions and Model pills are on its status strip/)
-    expect(text).not.toContain('and a session\'s Permissions and Model pills')
+    // 2.1.3-beta.38 (lane PICKM38): its Model pill gave way to the Model and
+    // Effort every session has on its strip.
+    expect(text).toContain('session\'s Permissions pill is on its status strip, beside the Model and Effort every session has there')
+    expect(text).toMatch(/and a \S+ session's Permissions pill is on its status strip/)
+    expect(text).not.toContain('and a session\'s Permissions pill')
     expect(text).toContain('Announce. The megaphone at the start of the Global buttons sends one message you write to every open session, or the ones you pick.')
     expect(text).toContain('Every saved button, tool, section and band has a menu')
     expect(text).not.toContain('A small mark before each cluster: the agent, the partner shell, the browser.')

@@ -495,8 +495,8 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
   **Prompt buttons** set to **Type it only** (Settings, Custom Commands),
   Announce types it into each session for you to send.
 - The command bar's buttons look the same on Claude Code and Codex sessions,
-  and a Codex session's **Permissions** and **Model** pills are on its status strip,
-  beside Claude Code's **Model** pill.
+  and a Codex session's **Permissions** pill is on its status strip, beside the
+  **Model** and **Effort** every session has there.
 - A prompt button's text that holds a line break goes into Codex's prompt in
   one paste and is sent. On Windows, Codex drops a character it cannot take,
   such as an emoji, from that paste: the prompt is sent without it, and the
@@ -880,7 +880,9 @@ confirm it (see *Sign-in recovery* below).
   Codex adds shows up without an app update. Each model offers only the effort
   levels Codex lists for it, and a saved effort its model cannot run is
   dropped. If the app cannot read the list (Codex not found, or the read
-  failed), it offers the models it shipped with.
+  failed), it offers the models it shipped with. On the status line, **Model**
+  lists the newest model of each line first and the older ones under **More
+  versions**, and **Effort** only the levels the model runs.
 - **Permissions.** *Read-only*, *Standard*, *Plan mode*, *Auto* and
   *Unrestricted*. *Plan mode* starts the session read-only and turns on
   Codex's own Plan mode once Codex is ready; if it cannot, a note says so
@@ -894,11 +896,14 @@ confirm it (see *Sign-in recovery* below).
   and leads with a session's name where you gave it one. A Codex session that
   was open when CCC closed reopens in the same conversation, under the same
   account.
-- **Compact and the model pill.** On a running Codex session, **Compact** on
-  the status line types Codex's own `/compact`, and the model pill opens
-  Codex's own model and effort picker. Each types only while Codex waits at an
-  empty prompt, and says why when it cannot. On a session that is not
-  running, the model pill is a list, applied when the session restarts.
+- **Compact, Model and Effort.** On a running Codex session, **Compact** on
+  the status line types Codex's own `/compact`. On Codex 0.164.0 or later a
+  pick in **Model** or **Effort** types Codex's `/model` line, so it applies at
+  once; on an older Codex, a session CCC restored (until its next Restart) or a
+  session on another machine, either opens Codex's own model and effort
+  picker. Each types only while Codex waits at an empty prompt, and says why
+  when it cannot. On a session that is not running, both list *Default* first,
+  and a pick is saved for the session's next start.
 - **Switch account.** With two or more Codex accounts, the account pill at the
   far left of a Codex session's status line, or **Switch account** in its
   right-click menu, moves the running session to another Codex account: it

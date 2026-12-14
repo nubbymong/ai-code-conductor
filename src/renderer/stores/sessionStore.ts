@@ -4,6 +4,8 @@ import type { IdentityColorKey } from '../../shared/identity-colors'
 import type { UsageSignInProblem } from '../../shared/usage-types'
 import type { AutoCompactBounds } from '../../shared/types'
 import type { CodexFooterReading } from '../../shared/codex-screen'
+import type { ModelControl } from '../../shared/providers/model-control'
+import type { ModelRegistry } from '../../shared/model-registry'
 import { sshAuthGiveUpMemory } from './sshAuthGiveUp'
 import { forgetSwitchOrigin } from '../utils/switchOrigin'
 import { reorderWithinScope, type DropPlace } from '../utils/reorderWithinScope'
@@ -11,6 +13,12 @@ import { useConfigStore } from './configStore'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 
 export type SessionStatus = 'idle' | 'working' | 'complete' | 'error' | 'disconnected'
+
+/** 2.1.3-beta.38 (lane PICKM38; ADR-053): a harness's model and effort
+ *  control written over this record, a pick saved as a change of it: the type
+ *  each harness's package gives its member, and the one the status strip reads
+ *  it as (the provider core holds it with its record left open). */
+export type SessionModelControl = ModelControl<ModelRegistry, Session, Partial<Session>>
 export type SessionType = 'local' | 'ssh'
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
 
@@ -310,6 +318,13 @@ export interface Session {
    *  with, as main reported it at the spawn; per run and not persisted. The
    *  command bar compares the choice for the next start with it. */
   launchedCodexPreset?: CodexOptions['permissionsPreset']
+  /** 2.1.3-beta.38 (lane PICKM38; ADR-053): the version of the CLI this run
+   *  started, where the app knows it: stamped at a fresh start on this
+   *  computer from the installed CLI's reading (the one Restart reads), and
+   *  cleared with the run. Per run and not persisted. Absent (a restored or
+   *  re-attached tab, another machine, a version not read) the strip's Model
+   *  and Effort take the harness's own picker. */
+  launchedCliVersion?: string
   /** WP2: the provider account this Codex session runs under, copied from
    *  its config (an opaque registry id). Absent = the provider default. The
    *  per-launch acknowledgement an unverified sign-in needs is never kept

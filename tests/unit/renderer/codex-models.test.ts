@@ -3,6 +3,7 @@
 // gpt-5.3-codex-spark are not offered by the supported Codex CLI's own catalogue).
 import { describe, it, expect } from 'vitest'
 import { codexModelOptions, codexEffortOptions, codexEffortSupported, codexNewConfigModel, CODEX_DEFAULT } from '../../../src/renderer/codex-models'
+import { codexOlderModels } from '../../../src/renderer/providers/codex'
 import { mergeRegistry, type ModelRegistry } from '../../../src/shared/model-registry'
 import baselineJson from '../../../resources/model-registry.json'
 import catalogueJson from '../../../resources/codex-model-catalogue.json'
@@ -80,5 +81,37 @@ describe('codexEffortOptions and codexEffortSupported', () => {
     expect(codexEffortSupported(reg, 'gpt-6-astra', 'ultra')).toBe(true)
     expect(codexEffortSupported(reg, 'gpt-6-astra', 'minimal')).toBe(false)
     expect(codexEffortSupported(reg, 'gpt-6-astra', 'none')).toBe(false)
+  })
+})
+
+// 2.1.3-beta.38 (lane PICKM38; ADR-053): the older versions folded under the
+// strip's Model menu's More versions. A model's line is its id's last part
+// when that part is letters only, else the plain line; the highest number in
+// a line is the newest, a tie going to the first in Codex's order; a model
+// with no number is never older.
+describe('codexOlderModels', () => {
+  it("today's list: the newest of each line on top (five), the other eight older", () => {
+    const ids = codexModelOptions(reg).slice(1).map((o) => o.value)
+    const older = codexOlderModels(ids)
+    expect(ids.filter((id) => !older.has(id))).toEqual(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna', 'gpt-5.5'])
+    expect(ids.filter((id) => older.has(id))).toEqual(['gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.2'])
+  })
+
+  it('the number decides, not the order; a part a number lacks counts as 0', () => {
+    expect([...codexOlderModels(['gpt-5.2', 'gpt-5.10', 'gpt-6'])]).toEqual(['gpt-5.2', 'gpt-5.10'])
+    expect([...codexOlderModels(['gpt-6-sol', 'gpt-6.1-sol'])]).toEqual(['gpt-6-sol'])
+  })
+
+  it('a tie goes to the first in Codex\'s order', () => {
+    expect([...codexOlderModels(['gpt-6-sol', 'gpt-6.0-sol'])]).toEqual(['gpt-6.0-sol'])
+    expect([...codexOlderModels(['gpt-6.0-sol', 'gpt-6-sol'])]).toEqual(['gpt-6-sol'])
+  })
+
+  it('a model with no number cannot be placed: never older, and it makes no other model older', () => {
+    expect([...codexOlderModels(['house-model', 'gpt-model', 'gpt-5.5', 'gpt-5.2'])]).toEqual(['gpt-5.2'])
+  })
+
+  it('a last part with a digit in it is no line of its own (the plain line)', () => {
+    expect([...codexOlderModels(['gpt-6-mini2', 'gpt-5.5'])]).toEqual(['gpt-5.5'])
   })
 })

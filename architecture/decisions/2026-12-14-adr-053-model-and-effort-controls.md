@@ -1,0 +1,95 @@
+# ADR-053: Model and Effort, two controls on every harness's bar, fed by one optional member
+
+- Status: Accepted (2.1.3-beta.38, lane PICKM38, PR 1). The owner's question
+  on an older Codex was open when it was built and took the brief's stated
+  default (see the lane's fragment, "Default taken").
+- Date: 2026-12-14
+- Related: the one menu part (`ui/ItemMenu.tsx`, lane MENU38); ADR-052 (the
+  Codex model list the rows come from); ADR-009 (the lane's fragment has the
+  note). Numbered 053 because ADR-052 is the last ADR on the beta.38
+  aggregate at this lane's base.
+
+## Context
+
+The status bar had a different model control per harness. Claude Code's
+Model pill was one menu holding the models and the efforts, numbered for
+digit keys, its effort tick read from one app-wide `lastEffort` (a level
+picked on one tab showed ticked on the next). Codex had its own Model pill,
+which typed the bare `/model` (Codex's picker) on a live run, and a native
+select for the next start. Codex 0.164.0 takes the model and its reasoning
+level on one line (`/model <slug> --reasoning=<level>`), so a Codex pick
+can apply at once, as a Claude Code pick does.
+
+## Decision
+
+1. **One optional member.** `RendererProviderDescriptor.modelControl`
+   (`src/shared/providers/model-control.ts`), set in each harness's own
+   package and read through `tryGetRendererProvider`: `models` (id, label,
+   `older`, an optional `end`), `levels` (lightest first; every level when
+   the model cannot be placed; none when it runs none), `current` (the
+   model and level ticked, the name shown, `byDefault`, `picker`),
+   `applyModel` and `applyLevel` (each answers `line`, `picker`,
+   `nextStart` or `refused` with a state of 1 to 4 words) and `send` (the
+   harness's existing typing door). No harness is named in the types or
+   the shared control; a scan test holds that. No new per-tab store.
+2. **One shared component.** `strip/ModelEffortControls.tsx`, mounted once
+   in `SessionStatusStrip.tsx`, keyed by `sessionViewKey`, in the control
+   pill's look (no new colour, no icon). Model (`strip-model`) and Effort
+   (`strip-effort`) are each their own menu trigger on the one menu part.
+   When the harness answers `picker`, either control opens the harness's
+   own picker and no menu is drawn. On a model with no levels Effort is
+   held, with the hover Not on this model.
+3. **The menus.** Model (menu row 15): the rows not older, in the
+   harness's order, then one fold, More versions, holding the older ones,
+   open at first when the tick is inside it; one tick; no headings, no
+   hint lines, no digit keys. Effort (menu row 42): only the levels the
+   running model runs, the tick from the session's own record. Both list
+   Default first for the next start.
+4. **Claude Code.** The five aliases (Opus, Opus 1M, Fable, Sonnet,
+   Haiku), each ending in the version it runs, then the 16 pinned models
+   under More versions. Lines `/model <v>` and `/effort <v>` through
+   `typeAtClaudePrompt`, as the pill typed them, byte for byte, each value
+   held to `isWritablePickerValue`; a level is kept on the record only once
+   typed.
+5. **Codex.** The registry's Codex rows in Codex's order. Older: a model's
+   line is its id's last part when that part is letters only, else the
+   plain line; the highest number in a line is newest, a tie goes to the
+   first in Codex's order, and a model with no number is never older. A
+   live run of 0.164.0 or later types `/model <slug> --reasoning=<level>`
+   (the level only when the record reads one the picked model runs, else
+   `/model <slug>`) and, for an Effort pick, `/model --reasoning=<level>`,
+   through `typeIntoCodexComposer` with its gates unchanged. The slug must
+   pass `isCodexModelId` and be a drawn row; the level must match
+   `^[a-z][a-z0-9_-]{0,31}$` and be one of that model's levels; only the
+   `=` form is built. A live run of an older or unknown version, and a run
+   on another machine, answers `picker` (the bare `/model`). No live run
+   answers `nextStart`: the pick is saved on the session's options for its
+   next start, and a saved level the new model cannot run goes back to
+   Default.
+6. **The run's version.** `launchedCliVersion`, one runtime-only fact on
+   the session's record (the autosave does not keep it), set where
+   `launchedCodexPreset` is set and cleared where that is cleared (Restart,
+   and Ask Conductor's revive). It is this computer's installed CLI as the
+   provider snapshot reads it, stamped only on a fresh local start: main's
+   spawn does not report a version, and a restored start may re-attach a
+   kept terminal whose CLI is older. A start can also take over a session
+   the session helper kept for the tab (ADR-048) with no resume target on
+   the tab, so the window cannot tell it from a launch: main reads the
+   helper's own question (`keptForItsTab`) just before the spawn and says
+   `keptAtStart` in the answer (one boolean in the existing object, beside
+   `withoutAppTools`), and the window then records no version. No fact
+   means `picker`.
+
+## Consequences
+
+- The Codex Model pill, its native select and the Claude Code pill's menu
+  are gone; the strip's provider-name comparisons fell to 2.
+- The Permissions pill stays a native select: the bar's one control off the
+  menu part.
+- A restored or re-attached Codex session answers `picker` until its next
+  Restart (PR 1). PR 2 brings the far machine's version through its own
+  door.
+- MENU38's row 15 (headings, hint lines, digit keys) is overruled by
+  point 3.
+- Out of scope: the config editor's model and effort fields, Compact,
+  Restart, `--speed`.

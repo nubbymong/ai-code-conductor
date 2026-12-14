@@ -27,6 +27,7 @@
  * never writes, is marked by readXtermScreen (ScreenLine.staleCells) and left
  * out of the composer and the rows under it by every reader here.
  */
+import { isCodexModelId } from './model-registry'
 
 /** One row of a terminal's live screen. */
 export interface ScreenLine {
@@ -1120,4 +1121,39 @@ export function codexPromptKeeps(text: string): { text: string; removed: number 
     kept += text[i]
   }
   return { text: kept, removed }
+}
+
+/** 2.1.3-beta.38 (lane PICKM38; ADR-053): Codex's first version whose /model
+ *  takes a model and a reasoning level on its line ("/model <slug>
+ *  --reasoning=<level>", and "/model --reasoning=<level>" for the level
+ *  alone), applied at once. Before it, and where the version is not known,
+ *  the strip's Model and Effort open Codex's own /model picker instead. */
+export const CODEX_MODEL_LINE_MIN_VERSION = '0.164.0'
+
+/** A reasoning level the strip writes on a /model line: lower case, a letter
+ *  first, at most 32 characters, no space, no "=" and no quote, so it can
+ *  never end the flag or start another. */
+export const CODEX_REASONING_LEVEL_RE = /^[a-z][a-z0-9_-]{0,31}$/
+
+/**
+ * The /model line a pick in the strip's Model or Effort menu types into a
+ * live Codex 0.164.0 or later (CODEX_MODEL_LINE_MIN_VERSION), or null when
+ * the pick builds no line. The text goes into a live terminal with no schema
+ * in front of it, so every part is held twice: to its charset, and to what
+ * the menu drew.
+ *  - A model pick (`slug` set): the slug must pass isCodexModelId and be one
+ *    of `offered.slugs` (the rows drawn), else null. The record's level
+ *    (`level`) rides along as --reasoning=<level> only when it passes
+ *    CODEX_REASONING_LEVEL_RE and the picked model runs it (`offered.levels`,
+ *    that model's); otherwise the line is the model alone.
+ *  - A level pick (`slug` null): the level must pass the rule and be one of
+ *    the running model's levels (`offered.levels`), else null.
+ * Only the "=" form is written: "--reasoning <level>" would let a level be
+ * read as a word of its own.
+ */
+export function codexModelLine(slug: string | null, level: string | null, offered: { slugs: readonly string[]; levels: readonly string[] }): string | null {
+  const levelOk = typeof level === 'string' && CODEX_REASONING_LEVEL_RE.test(level) && offered.levels.includes(level)
+  if (slug === null) return levelOk ? `/model --reasoning=${level}` : null
+  if (!isCodexModelId(slug) || !offered.slugs.includes(slug)) return null
+  return levelOk ? `/model ${slug} --reasoning=${level}` : `/model ${slug}`
 }

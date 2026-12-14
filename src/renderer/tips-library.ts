@@ -354,7 +354,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Dial Claude\'s thinking depth with /effort',
         title: 'Effort Level',
-        body: '**Effort** controls how hard Claude thinks before responding. Set a **Starting effort** on the saved config, and change it live inside Claude with `/effort`.\n\nLevels, lightest to heaviest: **low**, **medium**, **high**, **xhigh**, **max**, **ultracode** (ultracode also turns on dynamic workflows). Higher effort means deeper thinking, slower replies, and more cost.\n\nThe Conductor shows the current level as a colour-coded pill on the session card and in the statusline, tinted green through red as effort rises, so you can read it at a glance without opening the session.',
+        body: '**Effort** controls how hard Claude thinks before responding. Set a **Starting effort** on the saved config, and change it live with **Effort** on the session\'s status line, which types `/effort` for you.\n\nLevels, lightest to heaviest: **low**, **medium**, **high**, **xhigh**, **max**, **ultracode** (ultracode also turns on dynamic workflows). Higher effort means deeper thinking, slower replies, and more cost.\n\nThe Conductor shows the current level as a colour-coded pill on the session card, tinted green through red as effort rises, so you can read it at a glance without opening the session, and by name on Effort.',
       },
     },
   },
@@ -1416,10 +1416,10 @@ export const TIPS_LIBRARY: Tip[] = [
     requires: ['sessions.codex-config'],
     variants: {
       primary: {
-        shortText: 'Plan mode, Compact and the model pill on Codex',
+        shortText: 'Plan mode, Compact, Model and Effort on Codex',
         title: 'Codex\'s Own Commands, From the App',
-        body: 'A Codex config can start in **Plan mode**, a permission choice in the session dialog: the session starts read-only and the app turns on Codex\'s own Plan mode once Codex is ready. If it cannot, a note says so: type **/plan**, or **/permissions** to change what Codex may do.\n\nOn a running Codex session, **Compact** on the status line types Codex\'s own **/compact**, and the **model pill** opens Codex\'s own model and effort picker. Each types only while Codex waits at an empty prompt, and says why when it cannot, so it never types over what you are writing.',
-        focusHint: 'A Codex session -- the model pill and Compact, on its status strip',
+        body: 'A Codex config can start in **Plan mode**, a permission choice in the session dialog: the session starts read-only and the app turns on Codex\'s own Plan mode once Codex is ready. If it cannot, a note says so: type **/plan**, or **/permissions** to change what Codex may do.\n\nOn a running Codex session, **Compact** on the status line types Codex\'s own **/compact**, and **Model** and **Effort** are menus: on Codex 0.164.0 or later a pick applies at once, and on an older Codex either opens Codex\'s own model and effort picker. Each types only while Codex waits at an empty prompt, and says why when it cannot, so it never types over what you are writing.',
+        focusHint: 'A Codex session -- Model, Effort and Compact, on its status strip',
       },
     },
   },

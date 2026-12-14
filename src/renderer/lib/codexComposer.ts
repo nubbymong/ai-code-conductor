@@ -24,11 +24,14 @@
  *  - once a command is typed its popup replaces the footer, so the Enter's
  *    check reads the composer row and the rows under it instead;
  *  - `/model <slug>` and `/model <slug> <effort>` are sent as a message, and
- *    there is no `/effort`: only a bare `/model` opens the picker.
+ *    there is no `/effort`: only a bare `/model` opens the picker. From
+ *    0.164.0 `/model <slug> --reasoning=<level>` (and `/model
+ *    --reasoning=<level>`) applies at once (2.1.3-beta.38, lane PICKM38:
+ *    shared/codex-screen.ts codexModelLine, the strip's Model and Effort).
  */
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { useRegistryStore } from '../stores/registryStore'
-import { codexModelNames, type CodexModelSources } from '../../shared/model-registry'
+import { codexModelNames, codexEffortRuns, type CodexModelSources, type ModelRegistry } from '../../shared/model-registry'
 import { currentSpawnToken } from '../ptyTracker'
 import { readSessionScreen, readSessionTitle, type ScreenLine } from '../components/terminal/screenRegistry'
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
@@ -64,6 +67,26 @@ export function codexModelSources(s: Pick<Session, 'codexFooter' | 'modelName' |
     configured: s?.codexOptions?.model ?? null,
     configuredLevel: s?.codexOptions?.reasoningEffort ?? null,
   }
+}
+
+/**
+ * 2.1.3-beta.38 (lane PICKM38; ADR-053): what a Model or Effort pick saves on
+ * a Codex session with no live run, for its next start (the strip's controls;
+ * the session dialog's rule): a model ('' = Default, Codex's own), with a
+ * saved level the new model cannot run going back to Default; or a level
+ * ('' = Default). The choice's other fields stay as they are.
+ */
+export function codexNextStartPatch(
+  s: Pick<Session, 'codexOptions'>,
+  registry: ModelRegistry,
+  pick: { model: string } | { level: string },
+): Partial<Session> {
+  const saved = { permissionsPreset: 'standard' as const, ...s.codexOptions }
+  if ('model' in pick) {
+    const keep = codexEffortRuns(registry, pick.model || null, saved.reasoningEffort)
+    return { codexOptions: { ...saved, model: pick.model || undefined, ...(keep ? {} : { reasoningEffort: undefined }) } }
+  }
+  return { codexOptions: { ...saved, reasoningEffort: (pick.level || undefined) as NonNullable<Session['codexOptions']>['reasoningEffort'] } }
 }
 
 /** CXF38: the session's footer reading (its model, its level, its Plan mode),

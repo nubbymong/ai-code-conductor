@@ -319,7 +319,7 @@ describe('a revive clears what a restart clears (P4.3)', () => {
     return seen
   }
   const STALE = {
-    contextPercent: 61, costUsd: 2.5, needsAttention: true, modelName: 'Opus 4.8', launchedCodexPreset: 'standard',
+    contextPercent: 61, costUsd: 2.5, needsAttention: true, modelName: 'Opus 4.8', launchedCodexPreset: 'standard', launchedCliVersion: '0.170.0',
     effortLive: 'high', fastMode: true, sshTmuxPersistent: true, linesAdded: 4, linesRemoved: 2,
     inputTokens: 900, outputTokens: 300, totalDurationMs: 5000, rateLimitCurrent: 88, rateLimitCurrentResets: 'r1',
     rateLimitWeekly: 40, rateLimitWeeklyResets: 'r2', rateLimitExtra: { used: 1 },

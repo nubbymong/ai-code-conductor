@@ -22,6 +22,9 @@ export const MENU_WORDS = {
   removeFromGroup: 'Remove from group',
   /** A session row's menu and a tab's. */
   closeSession: 'Close session',
+  /** The status strip's Model menu and its Effort menu: the harness chooses
+   *  at the next start. */
+  default: 'Default',
 } as const
 
 /** The reasons an item is refused that more than one menu gives (1 to 4
