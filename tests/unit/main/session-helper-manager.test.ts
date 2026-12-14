@@ -568,7 +568,7 @@ describe('a crash: held terminals come back', () => {
     expect(held.attached!.ackedCaps).not.toContain('paste')
   })
 
-  it('aicc_planning#473: a launch names this app process (`appPid`) to a holder whose hello offers `app`, a plain terminal and an agent session alike, and acks nothing for it; a holder from before it gets the launch as before', async () => {
+  it('a launch names this app process (`appPid`) to a holder whose hello offers `app`, a plain terminal and an agent session alike, and acks nothing for it; a holder from before it gets the launch as before', async () => {
     helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app']
     const m = await startedWith(makeManager(), ON_BOTH)
     setSessionHelper(m)
@@ -594,7 +594,7 @@ describe('a crash: held terminals come back', () => {
     expect(Object.keys(helper.holders.get(osid)!.launch ?? {})).not.toContain('appPid')
   })
 
-  it('aicc_planning#473 (the review): after a crash, the keeper\'s attach and the restored tab\'s take-over name this app process to a holder whose hello offers `app`, so a terminal this run did not launch is kept through a stall of it; a holder from before it gets each attach as before', async () => {
+  it('the review round: after a crash, the keeper\'s attach and the restored tab\'s take-over name this app process to a holder whose hello offers `app`, so a terminal this run did not launch is kept through a stall of it; a holder from before it gets each attach as before', async () => {
     helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'away', 'screen', 'title', 'status', 'paste', 'app']
     const first = await started(makeManager())
     setSessionHelper(first)
@@ -1906,7 +1906,7 @@ describe('agent sessions on the Machines page', () => {
 // agent session, the account its tab runs on (accountId, for the row). Both
 // are main's own: worked out from its holder records and the app's last save,
 // each only in its id's own shape. The page only reads them.
-describe('planning #518: the tab that shows a held session, and the account it runs on', () => {
+describe('the tab that shows a held session, and the account it runs on', () => {
   const PLAIN = 'abcdef0123456789abcdef90'
   const PARENT = 'abcdef0123456789abcdef91'
   const CLAUDE = 'abcdef0123456789abcdef92'
@@ -2260,7 +2260,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     crash(m)
   })
 
-  it('aicc_planning#514: the count the update dialog shows (tabsKeptThroughUpdate) names the tabs whose own terminal the update would keep, by the same rule, each asked about taken as saved; it lets go of nothing', async () => {
+  it('the count the update dialog shows (tabsKeptThroughUpdate) names the tabs whose own terminal the update would keep, by the same rule, each asked about taken as saved; it lets go of nothing', async () => {
     const m = await startedWith(makeManager(), ON_BOTH)
     const ptys = await fourHeld(m)
     const s = sids()
@@ -2283,7 +2283,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     killAll(ptys)
   })
 
-  it('aicc_planning#514: a quit keeps none, so the count is none once quitting', async () => {
+  it('a quit keeps none, so the count is none once quitting', async () => {
     const m = await startedWith(makeManager(), ON_BOTH)
     await fourHeld(m)
     ;(m as unknown as { quitting: boolean }).quitting = true
@@ -2706,7 +2706,7 @@ describe('an app update on Windows: held plain and partner terminals are let go 
     expect(logs).toContain('[session-helper] an app update: 0 held terminal(s) are let go of, for the new version to show again; the sessions were discarded, so 2 kept terminal(s) are ended')
   })
 
-  it('aicc_planning#514: a terminal kept after a crash whose tab is not shown yet is counted as kept by the update dialog, as the update leaves it running and the next start\'s tab takes it over; one whose tab is not asked about, and a partner terminal beside its tab, are not counted', async () => {
+  it('a terminal kept after a crash whose tab is not shown yet is counted as kept by the update dialog, as the update leaves it running and the next start\'s tab takes it over; one whose tab is not asked about, and a partner terminal beside its tab, are not counted', async () => {
     const second = await keptAfterCrash([PLAIN, UNSAVED, PARTNER])
     const s = sids()
     helper.holders.get(s.plain)!.output('kept output\r\n')
@@ -4475,7 +4475,7 @@ describe('a run of the app\'s own: Insights\' Claude Code report through the hel
  * Here the holder process is killed while its terminal is attached, so the
  * connection drops and the attach again finds nothing at its endpoint.
  */
-describe('a tab\'s terminal whose holder is gone when it attaches again tells its tab, before its exit; a run of the app\'s own never does (aicc_planning#473)', () => {
+describe('a tab\'s terminal whose holder is gone when it attaches again tells its tab, before its exit; a run of the app\'s own never does', () => {
   /** What happened, in order: each notice with the id it named, and each exit with its code. */
   let seen: string[] = []
   beforeEach(() => {

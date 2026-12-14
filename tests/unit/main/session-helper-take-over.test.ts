@@ -268,7 +268,7 @@ async function updated(): Promise<{ hc: FakeHolder; ho: FakeHolder; stream: numb
   return { hc, ho, stream }
 }
 
-describe('the count of agent sessions the update dialog shows (aicc_planning#514): only one a restored tab takes over is counted as kept', () => {
+describe('the count of agent sessions the update dialog shows: only one a restored tab takes over is counted as kept', () => {
   async function bothHeld(m: SessionHelperManager): Promise<void> {
     spawnAgentPty(claudeTab(CLAUDE_TAB), SHELL, [], agentOpts())
     spawnAgentPty(otherTab(OTHER_TAB), SHELL, [], agentOpts())
@@ -425,7 +425,7 @@ describe('the next start after an update: a restored tab takes its kept session 
     expect(served[1].opts).toBeUndefined()
   })
 
-  it('its holder gone when the take-over attaches again (aicc_planning#473): its tab is told, before its exit, so it starts again on its own', async () => {
+  it('its holder gone when the take-over attaches again: its tab is told, before its exit, so it starts again on its own', async () => {
     const { hc } = await updated()
     await startedWith(makeManager())
     const taken = takeKeptSession(CLAUDE_TAB, 'claude', SIZE)!
@@ -506,7 +506,7 @@ describe('the canvas decisions of a take-over (2.1.3-beta.31 fix round 1)', () =
  * mark; keptForTabsChanged doing nothing; a start after an update never
  * writing the mark; reclaim writing the usual mark.
  */
-describe('a start after an update that does not finish leaves the update\'s mark, and the next start still keeps the kept sessions for their tabs (planning #580)', () => {
+describe('a start after an update that does not finish leaves the update\'s mark, and the next start still keeps the kept sessions for their tabs', () => {
   const markReason = (): unknown => (JSON.parse(readFileSync(markerFile(), 'utf8')) as { reason?: unknown }).reason
   const keptLine = `[session-helper] ${claudeSid}: the last run's update kept this claude session of tab ${CLAUDE_TAB} running (conversation ${CONV}, account profile-abcd1234-0a1b2c, hook folder none); it is kept for its tab to take over`
 
@@ -819,7 +819,7 @@ describe('a Codex session an update kept running (B1.2)', () => {
   })
 })
 
-describe('a Codex session an update kept running on its resume list (aicc_planning#419)', () => {
+describe('a Codex session an update kept running on its resume list', () => {
   const PICK_DIR = join(tmpdir(), 'ccc-codex-pick-Ab12Cd')
   const PICK = { file: join(PICK_DIR, 'pick.json'), folder: { id: '1234567:89012345', real: PICK_DIR }, decided: { fresh: 1_790_000_000_000 } }
   const recordFile = () => join(keptDir(), `${otherSid}.json`)
@@ -901,7 +901,7 @@ describe('a kept record\'s launch folder is read by the rule the helper checks a
  * optionally (`?.`): on the code
  * before this fix they do not exist, and each case fails on what it checks.
  */
-describe('a restored tab not on screen keeps the session an update kept for it until it is shown (aicc_planning#423)', () => {
+describe('a restored tab not on screen keeps the session an update kept for it until it is shown', () => {
   const FIVE_MIN = 5 * 60_000
   /** Every kept session the stand-in launch bindings were asked to hold. */
   let held: KeptLaunch[]
@@ -1172,7 +1172,7 @@ describe('a Claude Code session an update kept running, asked for on another acc
  * the wait' passes there by design, since nothing was served at all, and is
  * held by its two mutants (serve with no wait, serve when shown).
  */
-describe('B1d: a session kept for a restored tab not shown is served its tool calls, and ended when its CLI ends (aicc_planning#423)', () => {
+describe('B1d: a session kept for a restored tab not shown is served its tool calls, and ended when its CLI ends', () => {
   /** What the stand-in bindings were asked to serve, and told to unserve. */
   let servedUnseen: Array<{ kept: KeptUnseen; cwd: string | undefined }>
   let unserved: string[]
@@ -1437,7 +1437,7 @@ describe('B1d: a session kept for a restored tab not shown is served its tool ca
  * launch-bindings-take-over.test.ts holds that gate). The stand-in bindings
  * answer whether they served, as B1d's do.
  */
-describe('B1e: a session kept for a restored tab not shown has its hook events taken at once (aicc_planning#423)', () => {
+describe('B1e: a session kept for a restored tab not shown has its hook events taken at once', () => {
   let serveAnswer: boolean
   beforeEach(() => {
     serveAnswer = true

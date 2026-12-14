@@ -245,7 +245,7 @@ describe('a Codex launch that opens the resume list, on macOS and Linux, waits f
   })
 })
 
-describe('the look for ssh.exe (planning #310, item 5)', () => {
+describe('the look for ssh.exe (item 5)', () => {
   // Mutation to prove this can fail: drop the startSshProgramLookup call
   // from registerPtyHandlers.
   it('registering the handlers starts it once, at start', () => {

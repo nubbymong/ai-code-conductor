@@ -346,7 +346,7 @@ describe('a hook\'s transcript path: the exact claim (P3.5, P3.6 limits)', () =>
   })
 
   // Mutation to prove this can fail: drop the Codex guard before unbindLaunchFiles in killAllPty or after gracefulExitPty's forced kill.
-  it('aicc_planning#385: a quit\'s kill (killAllPty, and gracefulExitPty\'s forced kill) keeps that record too, until the process exits (round 1 B1, round 2 R8)', async () => {
+  it('a quit\'s kill (killAllPty, and gracefulExitPty\'s forced kill) keeps that record too, until the process exits (round 1 B1, round 2 R8)', async () => {
     start(SID)
     killAllPty()
     // The gateway refuses its late hooks (the token went at the kill)...

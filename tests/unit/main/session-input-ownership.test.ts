@@ -168,7 +168,7 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
     attemptTmuxPush: { count: 3, why: 'the SSH launch sequence: the tmux push, its Ctrl-C and its clean-up line', until: 'S25 (the launch spec, remotely)' },
     spawnPtyResolved: {
       count: 8,
-      why: "in the SSH branch the tmux patch (2), the password and sudo answers (2) and the partner folder line (1); in the local branch the folder line, the launch line and a plain terminal's start command (3), which is also the write a local sign-in tab's Claude Code line goes through (aicc_planning#458), so that tab adds no site",
+      why: "in the SSH branch the tmux patch (2), the password and sudo answers (2) and the partner folder line (1); in the local branch the folder line, the launch line and a plain terminal's start command (3), which is also the write a local sign-in tab's Claude Code line goes through, so that tab adds no site",
       until: 'S25 and S11 (the launch writes)',
     },
     // 2.1.3-beta.17 (plan section B1.2, S16 step 5): the two Codex writers
@@ -196,14 +196,14 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
     run: { count: 1, why: "the run screen's writer: the raw writer the Codex run screen types through, reached only through runScreen.submit and (2.1.3-beta.21, ADR-032) runScreen.submitClipboard, which only this module calls; both go through its one helper, onRun (runScreen.submitImage, 2.1.3-beta.17 C6, went with the path route in 2.1.3-beta.22)", until: 'stays' },
   },
   'src/main/providers/codex/index.ts': {
-    '(top level)': { count: 2, why: "the Codex package's runScreen.submit itself, handing a submission to its run (submitCodexText); and (2.1.3-beta.21, ADR-032) its runScreen.submitClipboard, handing a clipboard paste to its run (submitCodexClipboard): the clipboard paste door's Codex rule, new, not moved. (Its runScreen.submitImage, the 2.1.3-beta.17 C6 image door's Codex rule, went with the path route in 2.1.3-beta.22: aicc_planning#459.)", until: 'stays' },
+    '(top level)': { count: 2, why: "the Codex package's runScreen.submit itself, handing a submission to its run (submitCodexText); and (2.1.3-beta.21, ADR-032) its runScreen.submitClipboard, handing a clipboard paste to its run (submitCodexClipboard): the clipboard paste door's Codex rule, new, not moved. (Its runScreen.submitImage, the 2.1.3-beta.17 C6 image door's Codex rule, went with the path route in 2.1.3-beta.22.)", until: 'stays' },
   },
   // 2.1.3-beta.18 section 4 (aicc_planning#432): the doors' Codex calls,
   // moved here from the module, which made each one for a session it tested
   // as Codex. Each is reached only through its door.
   'src/main/providers/codex/run-screen-doors.ts': {
     retry: { count: 1, why: "the Watchdog's retry door's Codex rule: the submit primitive, with the door's ready wait, its readyBy and the incident check", until: 'stays' },
-    prompt: { count: 1, why: "a prompt button's Send on Codex: the submit primitive. (2.1.3-beta.31, aicc_planning#538: a text it refuses is no longer typed with no Enter through the door's typing; it is answered not sent.)", until: 'stays' },
+    prompt: { count: 1, why: "a prompt button's Send on Codex: the submit primitive. (2.1.3-beta.31: a text it refuses is no longer typed with no Enter through the door's typing; it is answered not sent.)", until: 'stays' },
     marker: { count: 1, why: "a canvas marker's Codex rule: the submit primitive, within the marker queue's bound", until: 'stays' },
     // (image, the C6 image path rule's door member, went with the path route
     // in 2.1.3-beta.22: aicc_planning#459.)

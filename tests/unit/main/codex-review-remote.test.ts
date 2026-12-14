@@ -570,7 +570,7 @@ describe('the tool on a remote tab\'s connection', () => {
 // smoke of 2.1.3-beta.21 saw it on the Rocky host). That rule was for a review
 // of a pull request; a review asked from a tab is of none. The rule could
 // never fire and was removed (nubbymong/aicc_planning#460).
-describe('a review on the machine pastes nothing into the tab that asked (nubbymong/aicc_planning#453)', () => {
+describe('a review on the machine pastes nothing into the tab that asked', () => {
   beforeEach(() => { channelSends.length = 0 })
 
   it('in the running app, the findings come back in the tool result only: no channel rule sends them to the tab', async () => {

@@ -224,7 +224,7 @@ describe('the remote machines\' ssh runner and password sign-in', () => {
     expect(h.named).toEqual([{ file: 'C:\\Windows\\System32\\OpenSSH\\ssh.exe', args: ['-G', '-p', '22', '-l', 'pi', '--', 'pibox'] }])
   })
 
-  it('a machine its ssh configuration reaches through a jump host or a proxy command gets no askpass: key sign-in as before, read by the same one ssh -G (the recheck of planning #487, F7)', async () => {
+  it('a machine its ssh configuration reaches through a jump host or a proxy command gets no askpass: key sign-in as before, read by the same one ssh -G (the password sign-in recheck, F7)', async () => {
     for (const line of ['proxyjump j@jump.lan:22', 'proxycommand nc %h %p']) {
       h.named = []
       h.sshG = `user pi\nhostname pi.lan\nport 22\n${line}\n`

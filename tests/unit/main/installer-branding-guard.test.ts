@@ -366,7 +366,7 @@ describe('installer branding: assets', () => {
     }
   })
 
-  it('the header bitmap and the folder-page emblem are drawn on the light grounds they sit on (aicc_planning #295)', () => {
+  it('the header bitmap and the folder-page emblem are drawn on the light grounds they sit on', () => {
     // Every page keeps the stock light dialog. The header band is white, and
     // the emblem's SS_CENTERIMAGE strip takes the bitmap's top-left pixel, so
     // a dark corner shows as a dark tile on the header, or a dark band across
@@ -461,7 +461,7 @@ describe('installer branding: page order and interface settings', () => {
     expect(at(/^!define MUI_CUSTOMFUNCTION_GUIINIT\b/)!.code).toBe('!define MUI_CUSTOMFUNCTION_GUIINIT CccBrandGuiInit')
   })
 
-  it('every page keeps Windows\' stock light dialog: no colour define, no classic controls, no SetCtlColors (aicc_planning #295)', () => {
+  it('every page keeps Windows\' stock light dialog: no colour define, no classic controls, no SetCtlColors', () => {
     // Modern UI colours only the header and the Welcome and Finish pages, and
     // NSIS cannot recolour the button strip or a Browse button without a skin
     // plugin, so a dark theme left stock light parts beside dark ones. The
@@ -1433,7 +1433,7 @@ describe('installer: the uninstaller removes the session helper folder, and noth
   })
 })
 
-describe('installer: the uninstaller removes this user\'s Codex pick folders from the temp folder, and nothing more (static, aicc_planning #407)', () => {
+describe('installer: the uninstaller removes this user\'s Codex pick folders from the temp folder, and nothing more (static)', () => {
   // A Codex tab started through the resume list makes ccc-codex-pick-<random>
   // in the temp folder; a start removes one a kill left once it is a day old,
   // and an uninstall with no later start left them for good. These hold what
@@ -1733,7 +1733,7 @@ describe('installer: the uninstaller removes this user\'s Codex pick folders fro
 // The uninstaller's caches and the user's data (aicc_planning #468)
 // ---------------------------------------------------------------------------
 
-describe('installer: a real uninstall removes the caches, and the user\'s data only when asked, never through a link (static, aicc_planning #468)', () => {
+describe('installer: a real uninstall removes the caches, and the user\'s data only when asked, never through a link (static)', () => {
   // installer-nsis-behaviour.test.ts runs these macros with makensis over
   // real folders, junctions and a probe registry key, on CI's Windows parts
   // and the VM. These hold, everywhere, what the file alone can prove: the
@@ -3916,7 +3916,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     expect([...joined.res].filter((n) => !res[n])).toEqual([])
   })
 
-  it('a name is the app\'s only when it is one of the list\'s names character for character, case aside, as Windows compares file names: never by lstrcmpi, which counts some characters as nothing (aicc_planning #476)', () => {
+  it('a name is the app\'s only when it is one of the list\'s names character for character, case aside, as Windows compares file names: never by lstrcmpi, which counts some characters as nothing', () => {
     const lines = analyse(readNsh())
     // LogicLib's test `${If} <a> CccNameIs <b>`, line for line: the two names
     // on the stack (never inside the call's text), compared by
@@ -4524,7 +4524,7 @@ function lostAnswers(lines: NshLine[]): string[] {
   return found
 }
 
-describe('installer: no macro\'s answer is lost to a register the macro saves and restores (static, aicc_planning #468)', () => {
+describe('installer: no macro\'s answer is lost to a register the macro saves and restores (static)', () => {
   // CccRemoveAppNamesIn once asked CccIsOwnFolder for its answer in $3, which
   // CccIsOwnFolder saves on entry and restores on exit, so the answer never
   // arrived and a shared folder lost names another program could use. A pin
@@ -4588,7 +4588,7 @@ describe('installer: no macro\'s answer is lost to a register the macro saves an
   })
 })
 
-describe('installer: the uninstall record names the install folder (static, aicc_planning #403)', () => {
+describe('installer: the uninstall record names the install folder (static)', () => {
   // electron-builder writes InstallLocation only under its own key, so the
   // installed programs list (winget, Get-Package) had no folder for the app.
   // installer-nsis-behaviour.test.ts reads the value the real macro writes.
@@ -5068,7 +5068,7 @@ describe('installer: the app-running check closes only this user\'s copies from 
     ])
   })
 
-  it('an end that failed says why: it had already exited, access was denied, or the error number (aicc_planning #328)', () => {
+  it('an end that failed says why: it had already exited, access was denied, or the error number', () => {
     // installer-nsis-behaviour.test.ts runs CccWhyNotEnded for real on each of the three.
     const lines = analyse(readNsh())
     expect(bodyCode(lines, 'CccWhyNotEnded')).toEqual([
@@ -5186,7 +5186,7 @@ describe('installer: the app-running check closes only this user\'s copies from 
     }
   })
 
-  it('the elevated inner instance runs the same check and box from customInit, after the retarget and the suspend, and the commit point stays where it was (aicc_planning #327)', () => {
+  it('the elevated inner instance runs the same check and box from customInit, after the retarget and the suspend, and the commit point stays where it was', () => {
     // installSection.nsh skips CHECK_APP_RUNNING in the elevated inner
     // instance (${ifNot} ${UAC_IsInnerInstance}), so before this nothing there
     // closed a running copy before the files.
@@ -5401,7 +5401,7 @@ function enclosingBlocks(body: string[], at: number): { open: string[]; via: str
   return out
 }
 
-describe('installer: the uninstaller removes the program files as electron-builder does, then says what is left (static, aicc_planning #328)', () => {
+describe('installer: the uninstaller removes the program files as electron-builder does, then says what is left (static)', () => {
   // installer-nsis-behaviour.test.ts runs CccReportLeftFiles for real with
   // makensis, on CI's Windows parts, over a folder with a running program in it.
 

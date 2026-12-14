@@ -118,7 +118,7 @@ beforeEach(async () => {
   registerUpdateHandlers()
 })
 
-describe('a check that finds nothing clears the offer (aicc_planning#461)', () => {
+describe('a check that finds nothing clears the offer', () => {
   it('after a switch to the stable channel, where nothing is newer, no version is offered any more', async () => {
     await anOfferIsShowing()
     const onStable = check()
@@ -128,7 +128,7 @@ describe('a check that finds nothing clears the offer (aicc_planning#461)', () =
   })
 })
 
-describe('checks that answer out of order keep the newer answer (aicc_planning#461)', () => {
+describe('checks that answer out of order keep the newer answer', () => {
   it('the check asked on the beta channel, answering after the stable one, does not bring the beta offer back', async () => {
     const onBeta = check()
     const askedOnBeta = await question(1)
@@ -202,7 +202,7 @@ describe('a check that could not ask GitHub is never Up to date (2.1.3-beta.36)'
   })
 })
 
-describe('the install path installs only what its own re-check found (aicc_planning#461)', () => {
+describe('the install path installs only what its own re-check found', () => {
   it('a re-check that finds nothing installs nothing, even with an offer still showing', async () => {
     await anOfferIsShowing()
     const outcome = install()

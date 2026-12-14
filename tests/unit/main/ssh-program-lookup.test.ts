@@ -253,7 +253,7 @@ describe('sshProgram', () => {
   })
 })
 
-describe('the answer kept from the look made off the main thread (planning #310, item 5)', () => {
+describe('the answer kept from the look made off the main thread (item 5)', () => {
   // Mutation to prove this can fail: sshProgram walks in place whatever is
   // kept (the code before beta.9), or the look passes a file test of its own.
   it.each(sites)('%s: with an answer kept, starts that ssh.exe and walks nothing in place', async (_name, run) => {

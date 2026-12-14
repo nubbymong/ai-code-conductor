@@ -209,7 +209,7 @@ describe('the app\'s session durability core, as main composes it', () => {
 // restored one carries the target it was last saved with only while a binder
 // runs (logging on at start), so that a move to another conversation would
 // reach main as a new bind. With none, it is saved with none, as before.
-describe("the app core carries a session's conversation only while a binder runs (aicc_planning#104)", () => {
+describe("the app core carries a session's conversation only while a binder runs", () => {
   const T1 = { uuid: '97f30254-1111-4111-8111-111111111111', cwd: 'F:/platform_v9' }
   const restored = { sessions: [{ id: 'rune', provider: 'claude', resumeUuid: T1.uuid, resumeCwd: T1.cwd }], activeSessionId: 'rune', savedAt: 1 }
   const spawned = () => ({ sessions: [{ id: 'rune', provider: 'claude' }], activeSessionId: 'rune', savedAt: 2 }) as unknown as SessionState
@@ -258,7 +258,7 @@ describe("the app core carries a session's conversation only while a binder runs
 // that is saved with none is named in main's app log (the line the ticket's
 // "Done when" looks for). The rule itself is session-resume-enrich.test.ts's;
 // this pins that main's core hands that rule the app log.
-describe('the app core keeps one conversation on one tab at a save, and says so in the app log (aicc_planning#235)', () => {
+describe('the app core keeps one conversation on one tab at a save, and says so in the app log', () => {
   const X = { uuid: '5a5a5a5a-1111-4111-8111-111111111111', cwd: 'P:/repo' }
   const pathX = `P:/home/.claude/projects/P--repo/${X.uuid}.jsonl`
 
@@ -285,7 +285,7 @@ describe('the app core keeps one conversation on one tab at a save, and says so 
 // conversation record through the logging worker's `session-conversation`
 // query, and a record newer than the saved file wins. The rules themselves
 // are session-crash-resume-newest.test.ts's.
-describe('the app core restores each tab on its newer conversation record (aicc_planning#466)', () => {
+describe('the app core restores each tab on its newer conversation record', () => {
   const A = { uuid: '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa', cwd: 'P:/repo' }
   const B = { uuid: '22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb', cwd: 'P:/repo' }
   const pathB = `P:/home/.claude/projects/P--repo/${B.uuid}.jsonl`

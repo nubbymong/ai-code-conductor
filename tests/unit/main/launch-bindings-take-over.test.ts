@@ -523,7 +523,7 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
     expect(h.urlWrites).toEqual([[CLAUDE_SID, `http://127.0.0.1:19333/status?cccSessionId=${CLAUDE_SID}&token=new-run`]])
   })
 
-  it('aicc_planning#423: held for its tab at the start, its status line address file (the last run\'s address and credential, which this run refuses) is emptied, and kept, so the take-over still writes this run\'s address into it', () => {
+  it('held for its tab at the start, its status line address file (the last run\'s address and credential, which this run refuses) is emptied, and kept, so the take-over still writes this run\'s address into it', () => {
     fs.writeFileSync(path.join(h.urlDir, `ccc-status-${CLAUDE_SID}.url`), 'http://127.0.0.1:19333/status?cccSessionId=x&token=last-run')
     holdKeptLaunch({ sessionId: CLAUDE_SID, provider: 'claude', hookFolder: null })
     expect(h.urlWrites).toEqual([[CLAUDE_SID, '']])
@@ -535,7 +535,7 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
     expect(h.urlWrites).toEqual([[CLAUDE_SID, `http://127.0.0.1:19333/status?cccSessionId=${CLAUDE_SID}&token=new-run`]])
   })
 
-  it('aicc_planning#423: the status line reads an emptied address file as no address, so it sends no request (it writes its status file); the last run\'s address it would send as it is', async () => {
+  it('the status line reads an emptied address file as no address, so it sends no request (it writes its status file); the last run\'s address it would send as it is', async () => {
     const { SHIM_STATUS_URL_JS } = await import('../../../src/main/providers/claude/statusline-gather')
     const file = path.join(h.urlDir, `ccc-status-${CLAUDE_SID}.url`)
     const addressRead = (): string => new Function('fs', 'process', `${SHIM_STATUS_URL_JS}\nreturn statusUrl;`)(fs, { argv: ['node', 'bridge.js', CLAUDE_SID, file], env: {} }) as string
@@ -545,7 +545,7 @@ describe('pty-manager.ts: a restored tab takes over the session an update kept r
     expect(addressRead()).toBe('')
   })
 
-  it('aicc_planning#423: held for its tab, a session whose launch wrote no status line address file: nothing written', () => {
+  it('held for its tab, a session whose launch wrote no status line address file: nothing written', () => {
     holdKeptLaunch({ sessionId: CODEX_SID, provider: 'codex', hookFolder: null })
     expect(h.urlWrites).toEqual([])
     expect(h.removedFiles).toEqual([])
@@ -679,7 +679,7 @@ describe('one provider, named three ways: the run\'s agent, the record\'s launch
  * longer is unbound (unserveKeptLaunchUnseen), unless a launch of its tab has
  * cleared that already. The manager's half: session-helper-take-over.test.ts.
  */
-describe('B1d: a session kept for a restored tab not shown, served its Conductor tools (aicc_planning#423)', () => {
+describe('B1d: a session kept for a restored tab not shown, served its Conductor tools', () => {
   const SECRET = '0f8b6a2c-1d3e-4f50-9a61-7b2c3d4e5f60'
   const hookFolder = path.join(os.tmpdir(), 'codex-hooks', 'ccc-codex-hook-unseen1')
   const claudeKept = (): Unseen => ({ sessionId: CLAUDE_SID, provider: 'claude', hookFolder: null, folder: LAUNCH_FOLDER })
@@ -809,7 +809,7 @@ describe('B1d: a session kept for a restored tab not shown, served its Conductor
  * before a launch in its place mints its own. The manager's half:
  * session-helper-take-over.test.ts.
  */
-describe('B1e: what a session kept for its tab says before its take-over (aicc_planning#423)', () => {
+describe('B1e: what a session kept for its tab says before its take-over', () => {
   const hookFolder = path.join(os.tmpdir(), 'codex-hooks', 'ccc-codex-hook-unseen2')
   const codexKept = (): Unseen => ({ sessionId: CODEX_SID, provider: 'codex', hookFolder, folder: LAUNCH_FOLDER })
   const codexSpawn = { cwd: os.tmpdir(), provider: 'codex', codexOptions: { permissionsPreset: 'read-only' } }

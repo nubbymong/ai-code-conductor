@@ -1481,7 +1481,7 @@ if (!gotTheLock) {
     // (removed on normal dispose; a crash leaves them), and a settings-<sid>.json a
     // local launch of this install left (aicc_planning#385). Independent of hooks.
     cleanupStaleMcpConfigs(sessionHelperKeptIds())
-    // aicc_planning#407: the pick folders a killed run's resume lists left in
+    // The pick folders a killed run's resume lists left in
     // the temp folder, a day old or more (never a running session's), swept by
     // each registered provider that keeps them (today Codex), each by itself.
     for (const { call } of providerMembers(['sweepLeftoverPickFolders'])) {

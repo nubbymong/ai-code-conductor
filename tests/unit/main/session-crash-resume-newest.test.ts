@@ -146,7 +146,7 @@ function rig() {
   return { binder, d: core, save, failWrites, file, log, rows, loseRecords, unwritten, bind, written, boundUnwritten, rendererSave, nextStart, advance, clock: () => now }
 }
 
-describe('a move to another conversation is saved at once (aicc_planning#466, part 1)', () => {
+describe('a move to another conversation is saved at once (part 1)', () => {
   it('a /clear that no save of the tab list sees: the saved file now holds the new conversation', () => {
     const r = rig()
     r.binder.registerRun('T', A.cwd, 1)
@@ -348,7 +348,7 @@ describe('a move to another conversation is saved at once (aicc_planning#466, pa
   })
 })
 
-describe('the next start takes the newer record (aicc_planning#466, parts 2 and 3)', () => {
+describe('the next start takes the newer record (parts 2 and 3)', () => {
   it('the hard stop after a /clear: the tab resumes the conversation from after the /clear', async () => {
     const r = rig()
     r.binder.registerRun('T', A.cwd, 1)
@@ -537,7 +537,7 @@ describe('the next start takes the newer record (aicc_planning#466, parts 2 and 
   })
 })
 
-describe('preferNewerConversationRecords: what the start resumes (aicc_planning#466)', () => {
+describe('preferNewerConversationRecords: what the start resumes', () => {
   const SAVED_AT = 5_000
   const file = (tabs: Array<Record<string, unknown>>): SessionState =>
     ({ sessions: tabs.map((t) => ({ provider: 'claude', ...t })) as any, activeSessionId: null, savedAt: SAVED_AT } as SessionState)
@@ -766,7 +766,7 @@ describe('preferNewerConversationRecords: what the start resumes (aicc_planning#
   })
 })
 
-describe('loadNewest: the session:load step (aicc_planning#466)', () => {
+describe('loadNewest: the session:load step', () => {
   const enrichDeps = {
     getExactResumeTarget: () => null,
     getLatestTranscriptPath: () => null,
@@ -800,7 +800,7 @@ describe('loadNewest: the session:load step (aicc_planning#466)', () => {
   })
 })
 
-describe('the bound mark at a save (session-resume-enrich.ts, aicc_planning#466)', () => {
+describe('the bound mark at a save (session-resume-enrich.ts)', () => {
   const deps = (bound: Record<string, string>, readable: (p: string) => { uuid: string; cwd: string } | null) => ({
     getExactResumeTarget: (id: string) => bound[id] ?? null,
     getLatestTranscriptPath: () => null,
@@ -827,7 +827,7 @@ describe('the bound mark at a save (session-resume-enrich.ts, aicc_planning#466)
   })
 })
 
-describe('whose tabs the start reads: the provider packages declare it (aicc_planning#466)', () => {
+describe('whose tabs the start reads: the provider packages declare it', () => {
   // The answer the tests above use is the one main gets from the registry
   // with the app's own packages: the binder binds Claude Code's transcripts,
   // so its package says so (SessionProvider.recordedByTranscriptBinder), and
@@ -848,7 +848,7 @@ describe('whose tabs the start reads: the provider packages declare it (aicc_pla
 // one transcript. Now one tab keeps it and the other restores with none (the
 // resume picker), named in the log, so a file an older version wrote is
 // recovered at its first start.
-describe('the start keeps one conversation on one tab (aicc_planning#235)', () => {
+describe('the start keeps one conversation on one tab', () => {
   const SAVED_AT = 5_000
   /** A saved file; `savedAt` null for one with no save time. */
   const file = (tabs: Array<Record<string, unknown>>, savedAt: number | null = SAVED_AT): SessionState =>

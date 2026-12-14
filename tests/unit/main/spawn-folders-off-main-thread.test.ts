@@ -512,7 +512,7 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
   // made ~/.claude owner-only first, three runs more: the fifteen measured.
   // Mutation to prove this can fail: a writer making its folder owner-only
   // again (hardenCredentialDir(dirname(file)) in writeSessionTokenFile).
-  it('before (the fake checked): unarmed, the plugin\'s rebuild alone holds the main thread, for its twelve icacls runs; the token writers start none, and no run names ~/.claude (planning #579)', () => {
+  it('before (the fake checked): unarmed, the plugin\'s rebuild alone holds the main thread, for its twelve icacls runs; the token writers start none, and no run names ~/.claude', () => {
     expect(USER, 'this test needs the account name').not.toBe('')
     learnPairAtStart()
     const seen = h.calls.length
@@ -586,7 +586,7 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     expect(h.whoami, 'the spawn asks for it no more').toEqual(['off thread'])
   })
 
-  it('every read, on either thread, saves to a file of its own in the temp folder, and the file is gone once it has answered (aicc_planning#474)', async () => {
+  it('every read, on either thread, saves to a file of its own in the temp folder, and the file is gone once it has answered', async () => {
     armSpawnFoldersAhead()
     await drive(hardenSpawnFoldersAhead())
     expect(h.saves.length, 'reads were made').toBeGreaterThan(0)
@@ -732,7 +732,7 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
   // Mutation to prove this can fail: ensureCanvasPlugin rebuilding the tree on
   // the main thread once armed, as it did until beta.34 (no
   // rebuildOffThreadOnly branch).
-  it('a canvas plugin the start could not make ready: the armed spawn launches without it and starts no icacls, the plugin is rebuilt off the thread for the next one (one rebuild, joined), and the start does not wait for it again for ten minutes (planning #579)', async () => {
+  it('a canvas plugin the start could not make ready: the armed spawn launches without it and starts no icacls, the plugin is rebuilt off the thread for the next one (one rebuild, joined), and the start does not wait for it again for ten minutes', async () => {
     learnPairAtStart()
     armSpawnFoldersAhead()
     const resources = h.resources
@@ -1613,7 +1613,7 @@ describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out on
 
 // planning #579: each token file protected on its own, and ~/.claude left
 // as the user and their other tools set it.
-describe.runIf(process.platform === 'win32')('a session\'s token files have an owner-only list of their own from their first byte, and ~/.claude is left as the user\'s tools set it (planning #579)', () => {
+describe.runIf(process.platform === 'win32')('a session\'s token files have an owner-only list of their own from their first byte, and ~/.claude is left as the user\'s tools set it', () => {
   /** A reader another tool adds to ~/.claude, passed down to what is in it. */
   const FOREIGN_READ = '(A;OICI;FR;;;S-1-5-21-9-9-9-4242)'
   /** A file's list as the fake holds it now: its own, or what it takes from
@@ -1836,7 +1836,7 @@ describe.runIf(process.platform === 'win32')('a session\'s token files have an o
   })
 })
 
-describe.runIf(process.platform === 'win32')('tabs started together each get every token file their start writes (planning #579 review round 2)', () => {
+describe.runIf(process.platform === 'win32')('tabs started together each get every token file their start writes (review round 2)', () => {
   /** The helper's copy and store, as a holder's launch names them (session-helper/manager.ts beforeLaunch). */
   const helperTarget = () => ({ helperPath: path.join(root, 'helper', 'aicc-helper.exe'), store: path.join(root, 'helper', 'store'), sid: 'ag0123456789abcdef0123456789abcd', launcher: 'git-bash' as const })
   const relayFor = () => ({ helperPath: path.join(root, 'helper', 'aicc-helper.exe'), store: path.join(root, 'helper', 'store'), sid: 'ag0123456789abcdef0123456789abcd' })
@@ -2176,7 +2176,7 @@ describe.runIf(process.platform === 'win32')('tabs started together each get eve
   })
 })
 
-describe.runIf(process.platform === 'win32')('the other steps of a session start run no icacls on the main thread once armed (planning #579 review)', () => {
+describe.runIf(process.platform === 'win32')('the other steps of a session start run no icacls on the main thread once armed (the review)', () => {
   /** The source with its comments removed. */
   const code = (rel: string): string => fs.readFileSync(path.join(__dirname, '../../../src/main', rel), 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
