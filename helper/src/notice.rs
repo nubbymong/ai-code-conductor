@@ -248,3 +248,829 @@ impl Rules {
         }
     }
 }
+
+/// The window itself, on Windows: one per tray process, made at its first
+/// showing and kept, hidden, until the tray ends. It runs on the tray's own
+/// thread (the tray's loop dispatches its messages) and is drawn here, as
+/// the approved design draws it: the surface, the band and its line, and the
+/// amber tile; the title and the sentence in two of Windows' own static
+/// controls; the buttons in a class of their own. Windows' high contrast
+/// colours replace every colour while it is on, and every length follows the
+/// display's scale (`WM_DPICHANGED`).
+///
+/// It never takes the keyboard focus: it is made with `WS_EX_NOACTIVATE`,
+/// shown with `SW_SHOWNOACTIVATE`, answers a press with `MA_NOACTIVATE`, and
+/// its buttons are drawn here and set nothing's focus (a standard button
+/// sets its own focus when it is pressed, which activates its window).
+///
+/// Unsafe code: the window, its controls and their drawing. Each block says
+/// why it is sound (`// SAFETY:`); `tests/unsafe_notes.rs` keeps that so.
+/// user32 and gdi32 stay delay-loaded (`helper/.cargo/config.toml`), and
+/// nothing of shcore is called.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub mod sys {
+    use super::{layout, place, scaled, Layout, Rect, Says, CLASS, CLOSE_BUTTON, OPEN_BUTTON};
+    use crate::tray::PRODUCT;
+    use crate::winproc::wide;
+    use std::cell::{Cell, RefCell};
+    use std::ffi::c_void;
+    use windows_sys::Win32::Foundation::{GetLastError, COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{
+        BeginPaint, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreatePen, CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetDC, GetMonitorInfoW,
+        GetStockObject, GetSysColor, GetTextFaceW, InvalidateRect, LineTo, MonitorFromPoint, MoveToEx, Polyline, RedrawWindow, ReleaseDC, RoundRect, SelectObject, SetBkColor, SetBkMode, SetBrushOrgEx,
+        SetStretchBltMode, SetTextColor, StretchBlt, COLOR_GRAYTEXT, COLOR_HIGHLIGHT, COLOR_HIGHLIGHTTEXT, COLOR_WINDOW, COLOR_WINDOWTEXT, DT_CENTER, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, HALFTONE,
+        HBRUSH, HDC, HFONT, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, NULL_BRUSH, NULL_PEN, PAINTSTRUCT, RDW_ALLCHILDREN, RDW_ERASE, RDW_INVALIDATE, SRCCOPY,
+    };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetDlgCtrlID, GetDlgItem, GetParent, IsWindowVisible, LoadCursorW, PostMessageW, RegisterClassExW, SendMessageW, SetWindowPos,
+        SetWindowTextW, ShowWindow, SystemParametersInfoW, HWND_TOPMOST, ICON_BIG, ICON_SMALL, IDC_ARROW, MA_NOACTIVATE, SPI_GETHIGHCONTRAST, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOWNA,
+        SW_SHOWNOACTIVATE, WM_CLOSE, WM_COMMAND, WM_CTLCOLORSTATIC, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_PAINT, WM_SETFONT,
+        WM_SETICON, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED, WNDCLASSEXW, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_DISABLED, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_SYSMENU, WS_VISIBLE,
+    };
+
+    /// The controls, by their ids (`GetDlgItem`; tests/notice_window.rs reads them so).
+    const OPEN_ID: i32 = 1;
+    const CLOSE_ID: i32 = 2;
+    const TITLE_ID: i32 = 3;
+    const TEXT_ID: i32 = 4;
+    /// The buttons' own class.
+    const BUTTON_CLASS: &str = "aicc-helper notice button";
+    const STATIC_CLASS: &str = "STATIC";
+    /// The window: Windows' own title bar with its close button; never
+    /// activated, above other windows.
+    const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
+    const EX_STYLE: u32 = WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+    /// The type faces, Windows 11's first.
+    const FACES: [&str; 2] = ["Segoe UI Variable Text", "Segoe UI"];
+    /// The tile is drawn this many times larger, then shrunk, so its edges are smooth.
+    const TILE_SCALE: i32 = 4;
+    /// A button's corner radius at 100%.
+    const RADIUS: i32 = 4;
+    /// Windows' "class already exists" error.
+    const ERROR_CLASS_ALREADY_EXISTS: u32 = 1410;
+    // winuser.h and wingdi.h
+    const SS_LEFT: u32 = 0x0000;
+    const SS_LEFTNOWORDWRAP: u32 = 0x000C;
+    const SS_NOPREFIX: u32 = 0x0080;
+    const SS_ENDELLIPSIS: u32 = 0x4000;
+    const MK_LBUTTON: usize = 0x0001;
+    const HCF_HIGHCONTRASTON: u32 = 0x0001;
+    const TRANSPARENT_BACKGROUND: i32 = 1;
+    const PS_SOLID: i32 = 0;
+    const PS_INSIDEFRAME: i32 = 6;
+    const DEFAULT_CHARSET: u32 = 1;
+    const CLEARTYPE_QUALITY: u32 = 5;
+    const FW_NORMAL: i32 = 400;
+    const FW_SEMIBOLD: i32 = 600;
+
+    type Proc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+
+    /// What was pressed on the notice.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Asked {
+        Open,
+        Close,
+    }
+
+    /// HIGHCONTRASTW (winuser.h).
+    #[repr(C)]
+    struct HighContrast {
+        size: u32,
+        flags: u32,
+        scheme: *mut u16,
+    }
+
+    /// The notice's colours: the approved design's, or Windows' own while
+    /// high contrast is on.
+    #[derive(Clone, Copy)]
+    struct Colours {
+        high: bool,
+        surface: COLORREF,
+        band: COLORREF,
+        line: COLORREF,
+        text: COLORREF,
+        text2: COLORREF,
+        primary: COLORREF,
+        primary_text: COLORREF,
+        button: COLORREF,
+        button_line: COLORREF,
+        button_bottom: COLORREF,
+        button_text: COLORREF,
+        muted: COLORREF,
+        tint: COLORREF,
+        ink: COLORREF,
+    }
+
+    /// `0xRRGGBB` as Windows holds a colour.
+    const fn rgb(hex: u32) -> COLORREF {
+        ((hex >> 16) & 0xFF) | (hex & 0xFF00) | ((hex & 0xFF) << 16)
+    }
+
+    /// A pressed button's face: a tenth darker.
+    fn darker(c: COLORREF) -> COLORREF {
+        let part = |shift: u32| ((c >> shift) & 0xFF) * 9 / 10;
+        part(0) | (part(8) << 8) | (part(16) << 16)
+    }
+
+    fn high_contrast() -> bool {
+        let mut hc = HighContrast { size: std::mem::size_of::<HighContrast>() as u32, flags: 0, scheme: std::ptr::null_mut() };
+        // SAFETY: `hc` is a whole HIGHCONTRASTW (its size field says so), a
+        // local the call writes.
+        let read = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.size, &mut hc as *mut HighContrast as *mut c_void, 0) } != 0;
+        read && hc.flags & HCF_HIGHCONTRASTON != 0
+    }
+
+    fn colours() -> Colours {
+        if !high_contrast() {
+            return Colours {
+                high: false,
+                surface: rgb(0xf3f4f7),
+                band: rgb(0xebecef),
+                line: rgb(0xd5d6d9),
+                text: rgb(0x1b1d23),
+                text2: rgb(0x535760),
+                primary: rgb(0x0b5cbf),
+                primary_text: rgb(0xffffff),
+                button: rgb(0xfcfdfd),
+                button_line: rgb(0xe4e4e4),
+                button_bottom: rgb(0xcacaca),
+                button_text: rgb(0x1b1d23),
+                muted: rgb(0x8a8d94),
+                tint: rgb(0xfff2d9),
+                ink: rgb(0x925500),
+            };
+        }
+        let system = |index| {
+            // SAFETY: a plain call that reads one of the system's colours.
+            unsafe { GetSysColor(index) }
+        };
+        let (window, text) = (system(COLOR_WINDOW), system(COLOR_WINDOWTEXT));
+        Colours {
+            high: true,
+            surface: window,
+            band: window,
+            line: text,
+            text,
+            text2: text,
+            primary: system(COLOR_HIGHLIGHT),
+            primary_text: system(COLOR_HIGHLIGHTTEXT),
+            button: window,
+            button_line: text,
+            button_bottom: text,
+            button_text: text,
+            muted: system(COLOR_GRAYTEXT),
+            tint: window,
+            ink: text,
+        }
+    }
+
+    /// The fonts, brush, colours and lengths at one scale.
+    struct Paint {
+        dpi: u32,
+        layout: Layout,
+        colours: Colours,
+        surface: HBRUSH,
+        title: HFONT,
+        text: HFONT,
+        button: HFONT,
+        strong: HFONT,
+    }
+
+    impl Paint {
+        fn new(dpi: u32) -> Paint {
+            let layout = layout(dpi);
+            let colours = colours();
+            Paint {
+                dpi,
+                layout,
+                colours,
+                surface: brush(colours.surface),
+                title: font(layout.title_px, FW_SEMIBOLD),
+                text: font(layout.text_px, FW_NORMAL),
+                button: font(layout.button_px, FW_NORMAL),
+                strong: font(layout.button_px, FW_SEMIBOLD),
+            }
+        }
+
+        /// Every object made, deleted once; none is selected anywhere by now.
+        fn free(self) {
+            for object in [self.surface, self.title, self.text, self.button, self.strong] {
+                delete(object);
+            }
+        }
+    }
+
+    thread_local! {
+        /// The notice's fonts, brush, colours and lengths, while it exists.
+        static PAINT: RefCell<Option<Paint>> = const { RefCell::new(None) };
+        /// What was pressed, for the tray's loop.
+        static ASKED: Cell<Option<Asked>> = const { Cell::new(None) };
+        /// The button held down, by its id (0: none).
+        static PRESSED: Cell<i32> = const { Cell::new(0) };
+        /// The app named a program to open.
+        static CAN_OPEN: Cell<bool> = const { Cell::new(false) };
+        /// The two classes are registered.
+        static REGISTERED: Cell<bool> = const { Cell::new(false) };
+    }
+
+    fn with_paint<R>(f: impl FnOnce(&Paint) -> R) -> Option<R> {
+        PAINT.with(|p| p.try_borrow().ok().and_then(|p| p.as_ref().map(f)))
+    }
+
+    /// Put `new` in place and free what was there (or `new`, while the old
+    /// one is being read).
+    fn set_paint(new: Option<Paint>) {
+        let old = PAINT.with(|p| match p.try_borrow_mut() {
+            Ok(mut p) => std::mem::replace(&mut *p, new),
+            Err(_) => new,
+        });
+        if let Some(old) = old {
+            old.free();
+        }
+    }
+
+    fn delete(object: HGDIOBJ) {
+        if !object.is_null() {
+            // SAFETY: an object made here, selected nowhere now, deleted once.
+            unsafe { DeleteObject(object) };
+        }
+    }
+
+    fn brush(colour: COLORREF) -> HBRUSH {
+        // SAFETY: a plain call; the brush made is deleted once, by its owner.
+        unsafe { CreateSolidBrush(colour) }
+    }
+
+    fn pen(style: i32, width: i32, colour: COLORREF) -> HGDIOBJ {
+        // SAFETY: a plain call; the pen made is deleted once, by its owner.
+        unsafe { CreatePen(style, width.max(1), colour) }
+    }
+
+    /// Whether `font` is of the face `face` (the font mapper gives another
+    /// face for one the system does not have).
+    fn is_face(font: HFONT, face: &str) -> bool {
+        // SAFETY: the screen's device context, released below.
+        let screen = unsafe { GetDC(std::ptr::null_mut()) };
+        if screen.is_null() {
+            return true;
+        }
+        let mut name = [0u16; 64];
+        // SAFETY: `screen` is live and `font` a live font, put back below;
+        // `name` is a local of the length given.
+        let n = unsafe {
+            let before = SelectObject(screen, font);
+            let n = GetTextFaceW(screen, name.len() as i32, name.as_mut_ptr());
+            SelectObject(screen, before);
+            n
+        };
+        // SAFETY: the context taken above, released once.
+        unsafe { ReleaseDC(std::ptr::null_mut(), screen) };
+        let end = name.iter().position(|u| *u == 0).unwrap_or(name.len());
+        n > 0 && String::from_utf16_lossy(&name[..end]).eq_ignore_ascii_case(face)
+    }
+
+    /// A font of `px` pixels and `weight`, in Windows 11's face where the
+    /// system has it, else in Segoe UI.
+    fn font(px: i32, weight: i32) -> HFONT {
+        let make = |face: &str| {
+            let face = wide(face);
+            // SAFETY: `face` is NUL-ended and lives through the call; the
+            // font made is deleted once, by its owner.
+            unsafe { CreateFontW(-px, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, face.as_ptr()) }
+        };
+        for face in FACES {
+            let font = make(face);
+            if !font.is_null() && is_face(font, face) {
+                return font;
+            }
+            delete(font);
+        }
+        make(FACES[FACES.len() - 1])
+    }
+
+    /// Fill `r` of `dc` with `colour`.
+    fn fill(dc: HDC, r: Rect, colour: COLORREF) {
+        let paint = brush(colour);
+        if paint.is_null() {
+            return;
+        }
+        let rect = RECT { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        // SAFETY: `dc` is a live device context of this thread; `rect` and
+        // the brush live through the call.
+        unsafe { FillRect(dc, &rect, paint) };
+        delete(paint);
+    }
+
+    /// Run `f` with `pen` and `brush` selected into `dc`, then put back what
+    /// was there.
+    fn with_objects(dc: HDC, pen: HGDIOBJ, brush: HGDIOBJ, f: impl FnOnce()) {
+        // SAFETY: `dc` is live and both are live objects; the ones before are
+        // put back below.
+        let (old_pen, old_brush) = unsafe { (SelectObject(dc, pen), SelectObject(dc, brush)) };
+        f();
+        // SAFETY: the objects `SelectObject` gave back, each put back once.
+        unsafe {
+            SelectObject(dc, old_pen);
+            SelectObject(dc, old_brush);
+        }
+    }
+
+    /// The amber status tile: a disc and a terminal's glyph (the approved
+    /// design's, in its 36 px units), drawn `TILE_SCALE` times larger and
+    /// shrunk with halftone, so its edges are smooth.
+    fn draw_tile(dc: HDC, tile: Rect, c: &Colours) {
+        let size = tile.width();
+        if size <= 0 {
+            return;
+        }
+        let big = size * TILE_SCALE;
+        // SAFETY: `dc` is live; the context made is deleted below.
+        let memory = unsafe { CreateCompatibleDC(dc) };
+        // SAFETY: `dc` is live; the bitmap made is deleted below.
+        let bitmap = unsafe { CreateCompatibleBitmap(dc, big, big) };
+        if !memory.is_null() && !bitmap.is_null() {
+            // SAFETY: both were made above; the bitmap before is put back below.
+            let before = unsafe { SelectObject(memory, bitmap) };
+            fill(memory, Rect { left: 0, top: 0, right: big, bottom: big }, c.surface);
+            let u = |v: f32| (v * big as f32 / 36.0).round() as i32;
+            // SAFETY: stock objects, never deleted.
+            let (no_pen, hollow) = unsafe { (GetStockObject(NULL_PEN), GetStockObject(NULL_BRUSH)) };
+            let disc = brush(c.tint);
+            let ring = if c.high { pen(PS_INSIDEFRAME, u(1.0), c.ink) } else { std::ptr::null_mut() };
+            with_objects(memory, if ring.is_null() { no_pen } else { ring }, disc, || {
+                // SAFETY: `memory` has the pen and the brush selected.
+                unsafe { Ellipse(memory, 0, 0, big, big) };
+            });
+            // The glyph's 22 by 18 box sits at (7, 9) in the tile.
+            let at = |x: f32, y: f32| POINT { x: u(7.0 + x), y: u(9.0 + y) };
+            let (corner, far) = (at(1.75, 1.75), at(20.25, 16.25));
+            let chevron = [at(6.0, 6.8), at(8.7, 9.0), at(6.0, 11.2)];
+            let rule = [at(11.4, 11.6), at(16.0, 11.6)];
+            let stroke = pen(PS_SOLID, u(1.5), c.ink);
+            with_objects(memory, stroke, hollow, || {
+                // SAFETY: `memory` has the pen and the hollow brush selected;
+                // the points live through the calls.
+                unsafe {
+                    RoundRect(memory, corner.x, corner.y, far.x, far.y, u(5.0), u(5.0));
+                    Polyline(memory, chevron.as_ptr(), chevron.len() as i32);
+                    Polyline(memory, rule.as_ptr(), rule.len() as i32);
+                }
+            });
+            // SAFETY: `dc` is live; halftone asks for the brush origin to be
+            // set after it, which the second call does.
+            unsafe {
+                SetStretchBltMode(dc, HALFTONE);
+                SetBrushOrgEx(dc, 0, 0, std::ptr::null_mut());
+            }
+            // SAFETY: both contexts are live and the bitmap is `big` square.
+            unsafe { StretchBlt(dc, tile.left, tile.top, size, size, memory, 0, 0, big, big, SRCCOPY) };
+            // SAFETY: the bitmap `SelectObject` gave back, put back once.
+            unsafe { SelectObject(memory, before) };
+            for object in [disc, ring, stroke] {
+                delete(object);
+            }
+        }
+        delete(bitmap);
+        if !memory.is_null() {
+            // SAFETY: the context made above, deleted once, last.
+            unsafe { DeleteDC(memory) };
+        }
+    }
+
+    fn paint_notice(window: HWND) {
+        // SAFETY: PAINTSTRUCT is plain data; all zero bytes is its empty value.
+        let mut ps: PAINTSTRUCT = unsafe { std::mem::zeroed() };
+        // SAFETY: `window` is the notice, painted on its own thread; the
+        // paint is ended below.
+        let dc = unsafe { BeginPaint(window, &mut ps) };
+        if dc.is_null() {
+            return;
+        }
+        with_paint(|p| {
+            let (l, c) = (&p.layout, &p.colours);
+            let line = scaled(1, p.dpi).max(1);
+            fill(dc, Rect { left: 0, top: 0, right: l.width, bottom: l.band_top }, c.surface);
+            fill(dc, Rect { left: 0, top: l.band_top, right: l.width, bottom: l.band_top + line }, c.line);
+            fill(dc, Rect { left: 0, top: l.band_top + line, right: l.width, bottom: l.height }, c.band);
+            draw_tile(dc, l.tile, c);
+        });
+        // SAFETY: the paint begun above, ended once.
+        unsafe { EndPaint(window, &ps) };
+    }
+
+    fn paint_button(window: HWND) {
+        // SAFETY: a plain call on this button.
+        let id = unsafe { GetDlgCtrlID(window) };
+        let primary = id == OPEN_ID;
+        let enabled = !primary || CAN_OPEN.with(|c| c.get());
+        let pressed = enabled && PRESSED.with(|p| p.get()) == id;
+        // SAFETY: PAINTSTRUCT is plain data; all zero bytes is its empty value.
+        let mut ps: PAINTSTRUCT = unsafe { std::mem::zeroed() };
+        // SAFETY: `window` is one of the notice's buttons, painted on its own
+        // thread; the paint is ended below.
+        let dc = unsafe { BeginPaint(window, &mut ps) };
+        if dc.is_null() {
+            return;
+        }
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        // SAFETY: `r` is a local the call writes.
+        unsafe { GetClientRect(window, &mut r) };
+        with_paint(|p| {
+            let c = &p.colours;
+            let (face, edge, bottom, ink, font) = match (primary, enabled) {
+                (true, true) => (c.primary, c.primary, c.primary, c.primary_text, p.strong),
+                (true, false) => (c.button, c.button_line, c.button_bottom, c.muted, p.strong),
+                (false, _) => (c.button, c.button_line, c.button_bottom, c.button_text, p.button),
+            };
+            let face = if pressed && !c.high { darker(face) } else { face };
+            fill(dc, Rect { left: 0, top: 0, right: r.right, bottom: r.bottom }, c.band);
+            let radius = scaled(RADIUS, p.dpi);
+            let width = scaled(1, p.dpi).max(1);
+            let border = pen(PS_INSIDEFRAME, width, edge);
+            let inside = brush(face);
+            with_objects(dc, border, inside, || {
+                // SAFETY: `dc` has the pen and the brush selected.
+                unsafe { RoundRect(dc, 0, 0, r.right, r.bottom, radius * 2, radius * 2) };
+            });
+            delete(border);
+            delete(inside);
+            if bottom != edge {
+                // The bottom edge a shade darker, as Windows draws a button.
+                let shade = pen(PS_SOLID, width, bottom);
+                // SAFETY: a stock object, never deleted.
+                let hollow = unsafe { GetStockObject(NULL_BRUSH) };
+                with_objects(dc, shade, hollow, || {
+                    let y = r.bottom - (width + 1) / 2;
+                    // SAFETY: `dc` has the pen selected.
+                    unsafe {
+                        MoveToEx(dc, radius, y, std::ptr::null_mut());
+                        LineTo(dc, r.right - radius, y);
+                    }
+                });
+                delete(shade);
+            }
+            let words = wide(if primary { OPEN_BUTTON } else { CLOSE_BUTTON });
+            let mut area = r;
+            // SAFETY: `dc` is live; `font` is a live font, put back below;
+            // `words` is NUL-ended and `area` a local, both alive through the calls.
+            unsafe {
+                let before = SelectObject(dc, font);
+                SetBkMode(dc, TRANSPARENT_BACKGROUND);
+                SetTextColor(dc, ink);
+                DrawTextW(dc, words.as_ptr(), -1, &mut area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                SelectObject(dc, before);
+            }
+        });
+        // SAFETY: the paint begun above, ended once.
+        unsafe { EndPaint(window, &ps) };
+    }
+
+    /// The title's and the sentence's colours: their text on the surface.
+    fn static_colours(window: HWND, dc: HDC, control: HWND) -> Option<LRESULT> {
+        // SAFETY: a plain call on the notice.
+        let title = unsafe { GetDlgItem(window, TITLE_ID) };
+        with_paint(|p| {
+            let ink = if control == title { p.colours.text } else { p.colours.text2 };
+            // SAFETY: `dc` is the control's device context, handed to this message.
+            unsafe {
+                SetTextColor(dc, ink);
+                SetBkColor(dc, p.colours.surface);
+            }
+            p.surface as LRESULT
+        })
+    }
+
+    fn dpi_of(window: HWND) -> u32 {
+        // SAFETY: a plain call on the notice.
+        match unsafe { GetDpiForWindow(window) } {
+            0 => 96,
+            dpi => dpi,
+        }
+    }
+
+    /// The primary display's work area: the notice sits at its lower right.
+    fn work_area() -> Rect {
+        // SAFETY: a plain call; the primary display always answers it.
+        let monitor = unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) };
+        // SAFETY: MONITORINFO is plain data; all zero bytes is its empty value.
+        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        // SAFETY: `info` is a local the call writes, its size field set.
+        if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+            return Rect { left: 0, top: 0, right: 1024, bottom: 768 };
+        }
+        let w = info.rcWork;
+        Rect { left: w.left, top: w.top, right: w.right, bottom: w.bottom }
+    }
+
+    /// The controls where the layout puts them, and the window, its client
+    /// area the layout's size, at the lower right of the work area.
+    fn arrange(window: HWND) {
+        let Some((dpi, l)) = with_paint(|p| (p.dpi, p.layout)) else {
+            return;
+        };
+        for (id, r) in [(TITLE_ID, l.title), (TEXT_ID, l.text), (OPEN_ID, l.open), (CLOSE_ID, l.close)] {
+            // SAFETY: plain calls on the notice's own controls.
+            unsafe { SetWindowPos(GetDlgItem(window, id), std::ptr::null_mut(), r.left, r.top, r.width(), r.height(), SWP_NOZORDER | SWP_NOACTIVATE) };
+        }
+        let mut outer = RECT { left: 0, top: 0, right: l.width, bottom: l.height };
+        // SAFETY: `outer` is a local the call writes.
+        unsafe { AdjustWindowRectExForDpi(&mut outer, STYLE, 0, EX_STYLE, dpi) };
+        let size = (outer.right - outer.left, outer.bottom - outer.top);
+        let (x, y) = place(work_area(), size, dpi);
+        // SAFETY: a plain call on the notice, which it does not activate.
+        unsafe { SetWindowPos(window, HWND_TOPMOST, x, y, size.0, size.1, SWP_NOACTIVATE) };
+    }
+
+    /// The title's and the sentence's fonts.
+    fn give_fonts(window: HWND, title: HFONT, text: HFONT) {
+        for (id, font) in [(TITLE_ID, title), (TEXT_ID, text)] {
+            // SAFETY: plain calls on the notice's own controls; the font
+            // outlives its use there (the next one is given before it is freed).
+            unsafe { SendMessageW(GetDlgItem(window, id), WM_SETFONT, font as WPARAM, 1) };
+        }
+    }
+
+    /// Everything again at `dpi`, with the colours as they are now.
+    fn rescale(window: HWND, dpi: u32) {
+        let paint = Paint::new(dpi);
+        give_fonts(window, paint.title, paint.text);
+        set_paint(Some(paint));
+        arrange(window);
+        // SAFETY: a plain call on the notice: it and its controls are drawn again.
+        unsafe { RedrawWindow(window, std::ptr::null(), std::ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN) };
+    }
+
+    fn set_text(window: HWND, id: i32, text: &str) {
+        let text = wide(text);
+        // SAFETY: a plain call on the notice's own control; `text` is
+        // NUL-ended and lives through the call.
+        unsafe { SetWindowTextW(GetDlgItem(window, id), text.as_ptr()) };
+    }
+
+    /// The notice's messages. Each press is only noted, for the tray's loop.
+    ///
+    /// # Safety
+    ///
+    /// Windows calls it on this thread, with a message for the window `make`
+    /// made and that message's own parameters.
+    unsafe extern "system" fn notice_proc(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        match message {
+            WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+            WM_COMMAND => {
+                match (wparam & 0xFFFF) as i32 {
+                    OPEN_ID if CAN_OPEN.with(|c| c.get()) => ASKED.with(|a| a.set(Some(Asked::Open))),
+                    CLOSE_ID => ASKED.with(|a| a.set(Some(Asked::Close))),
+                    _ => {}
+                }
+                0
+            }
+            // The title bar's close button: Close, never the end of the window.
+            WM_CLOSE => {
+                ASKED.with(|a| a.set(Some(Asked::Close)));
+                0
+            }
+            WM_ERASEBKGND => 1,
+            WM_PAINT => {
+                paint_notice(window);
+                0
+            }
+            WM_CTLCOLORSTATIC => match static_colours(window, wparam as HDC, lparam as HWND) {
+                Some(answer) => answer,
+                // SAFETY: the message and parameters Windows passed, handed on as they came.
+                None => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+            },
+            WM_DPICHANGED => {
+                rescale(window, (wparam & 0xFFFF) as u32);
+                0
+            }
+            WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED | WM_DISPLAYCHANGE => {
+                let dpi = with_paint(|p| p.dpi).unwrap_or_else(|| dpi_of(window));
+                rescale(window, dpi);
+                // SAFETY: the message and parameters Windows passed, handed on as they came.
+                unsafe { DefWindowProcW(window, message, wparam, lparam) }
+            }
+            // SAFETY: the message and parameters Windows passed, handed on as they came.
+            _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+        }
+    }
+
+    /// Whether a button is held down; a button is drawn again when that changes.
+    fn press_state(window: HWND, down: bool) {
+        // SAFETY: a plain call on this button.
+        let id = unsafe { GetDlgCtrlID(window) };
+        let was = PRESSED.with(|p| p.get());
+        let now = if down {
+            id
+        } else if was == id {
+            0
+        } else {
+            was
+        };
+        if now == was {
+            return;
+        }
+        PRESSED.with(|p| p.set(now));
+        // SAFETY: a plain call on this button.
+        let notice = unsafe { GetParent(window) };
+        for changed in [was, now] {
+            if changed != 0 {
+                // SAFETY: plain calls on the notice's own button: it is drawn again.
+                unsafe { InvalidateRect(GetDlgItem(notice, changed), std::ptr::null(), 0) };
+            }
+        }
+    }
+
+    /// A button's messages: pressed with the mouse without taking the focus
+    /// (a release over the button it went down on is its press).
+    ///
+    /// # Safety
+    ///
+    /// Windows calls it on this thread, with a message for one of the
+    /// notice's buttons and that message's own parameters.
+    unsafe extern "system" fn button_proc(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        match message {
+            WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+            WM_LBUTTONDOWN => {
+                press_state(window, true);
+                0
+            }
+            WM_MOUSEMOVE if wparam & MK_LBUTTON == 0 => {
+                press_state(window, false);
+                0
+            }
+            WM_LBUTTONUP => {
+                // SAFETY: a plain call on this button.
+                let id = unsafe { GetDlgCtrlID(window) };
+                if PRESSED.with(|p| p.get()) == id {
+                    press_state(window, false);
+                    // SAFETY: a post to the notice that owns this button; it
+                    // reads only the id.
+                    unsafe { PostMessageW(GetParent(window), WM_COMMAND, id as WPARAM, window as LPARAM) };
+                }
+                0
+            }
+            WM_ERASEBKGND => 1,
+            WM_PAINT => {
+                paint_button(window);
+                0
+            }
+            // SAFETY: the message and parameters Windows passed, handed on as they came.
+            _ => unsafe { DefWindowProcW(window, message, wparam, lparam) },
+        }
+    }
+
+    /// The notice's two classes, registered once.
+    fn register() -> bool {
+        if REGISTERED.with(|r| r.get()) {
+            return true;
+        }
+        // SAFETY: a null name asks for this program's own module, which lives
+        // as long as the process.
+        let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+        // SAFETY: a plain call for a system cursor, which is never freed.
+        let arrow = unsafe { LoadCursorW(std::ptr::null_mut(), IDC_ARROW) };
+        for (name, handler) in [(CLASS, notice_proc as Proc), (BUTTON_CLASS, button_proc as Proc)] {
+            let class = wide(name);
+            // SAFETY: WNDCLASSEXW is plain data; all zero bytes is its empty value.
+            let mut wc: WNDCLASSEXW = unsafe { std::mem::zeroed() };
+            wc.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
+            wc.lpfnWndProc = Some(handler);
+            wc.hInstance = instance;
+            wc.hCursor = arrow;
+            wc.lpszClassName = class.as_ptr();
+            // SAFETY: `wc` is whole and `class` lives through the call, which
+            // copies the name.
+            if unsafe { RegisterClassExW(&wc) } == 0 {
+                // SAFETY: a plain call, made at once after the one whose error it reads.
+                if unsafe { GetLastError() } != ERROR_CLASS_ALREADY_EXISTS {
+                    return false;
+                }
+            }
+        }
+        REGISTERED.with(|r| r.set(true));
+        true
+    }
+
+    /// The window and its controls, hidden, sized and placed.
+    fn make(can_open: bool) -> Option<HWND> {
+        if !register() {
+            return None;
+        }
+        CAN_OPEN.with(|c| c.set(can_open));
+        // SAFETY: a null name asks for this program's own module, which lives
+        // as long as the process.
+        let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
+        let (class, title) = (wide(CLASS), wide(PRODUCT));
+        let work = work_area();
+        // SAFETY: `class` and `title` are NUL-ended and live through the call;
+        // no parent, menu or creation parameter. It is made hidden on the
+        // primary display, so it takes that display's scale.
+        let window = unsafe { CreateWindowExW(EX_STYLE, class.as_ptr(), title.as_ptr(), STYLE, work.left, work.top, 100, 100, std::ptr::null_mut(), std::ptr::null_mut(), instance, std::ptr::null()) };
+        if window.is_null() {
+            return None;
+        }
+        let paint = Paint::new(dpi_of(window));
+        let (button, statics) = (wide(BUTTON_CLASS), wide(STATIC_CLASS));
+        let controls = [
+            (TITLE_ID, statics.as_ptr(), SS_LEFTNOWORDWRAP | SS_NOPREFIX | SS_ENDELLIPSIS, ""),
+            (TEXT_ID, statics.as_ptr(), SS_LEFT | SS_NOPREFIX, ""),
+            (OPEN_ID, button.as_ptr(), if can_open { 0 } else { WS_DISABLED }, OPEN_BUTTON),
+            (CLOSE_ID, button.as_ptr(), 0, CLOSE_BUTTON),
+        ];
+        for (id, class, style, words) in controls {
+            let words = wide(words);
+            // SAFETY: `class` and `words` are NUL-ended and live through the
+            // call; the control is the notice's child, its id in the menu's place.
+            let control = unsafe { CreateWindowExW(0, class, words.as_ptr(), WS_CHILD | WS_VISIBLE | style, 0, 0, 0, 0, window, id as isize as *mut c_void, instance, std::ptr::null()) };
+            if control.is_null() {
+                // SAFETY: the window made above, destroyed once, with its controls.
+                unsafe { DestroyWindow(window) };
+                paint.free();
+                return None;
+            }
+        }
+        give_fonts(window, paint.title, paint.text);
+        set_paint(Some(paint));
+        arrange(window);
+        Some(window)
+    }
+
+    /// The notice's window: made at its first showing and kept, hidden,
+    /// until this is dropped (before the icons it shows are destroyed).
+    pub struct Notice {
+        window: HWND,
+        can_open: bool,
+        said: Option<Says>,
+        icon: *mut c_void,
+    }
+
+    impl Notice {
+        /// Nothing is made yet. `can_open`: the app named a program to open;
+        /// else Open app is greyed, as the menu's Open is.
+        pub fn new(can_open: bool) -> Notice {
+            Notice { window: std::ptr::null_mut(), can_open, said: None, icon: std::ptr::null_mut() }
+        }
+
+        /// Show `says`, with `icon` (the tray's own, alive while this is) in
+        /// the title bar: the same window, its words changed in place, and
+        /// brought up without being activated when it was hidden.
+        pub fn show(&mut self, says: Says, icon: *mut c_void) {
+            if self.window.is_null() {
+                match make(self.can_open) {
+                    Some(window) => self.window = window,
+                    None => return,
+                }
+            }
+            let window = self.window;
+            if self.said != Some(says) {
+                set_text(window, TITLE_ID, &says.title());
+                set_text(window, TEXT_ID, &says.sentence());
+                // SAFETY: plain calls on the notice's own control.
+                unsafe { ShowWindow(GetDlgItem(window, OPEN_ID), if says.opens() { SW_SHOWNA } else { SW_HIDE }) };
+                self.said = Some(says);
+            }
+            if icon != self.icon {
+                for which in [ICON_SMALL, ICON_BIG] {
+                    // SAFETY: a plain message to the notice; the icon outlives
+                    // it (the tray destroys its icons after the notice).
+                    unsafe { SendMessageW(window, WM_SETICON, which as WPARAM, icon as LPARAM) };
+                }
+                self.icon = icon;
+            }
+            // SAFETY: a plain call on the notice.
+            if unsafe { IsWindowVisible(window) } == 0 {
+                arrange(window);
+                // SAFETY: a plain call: shown without being activated, so the
+                // keyboard stays where it was.
+                unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+            }
+        }
+
+        pub fn hide(&mut self) {
+            if !self.window.is_null() {
+                // SAFETY: a plain call on the notice.
+                unsafe { ShowWindow(self.window, SW_HIDE) };
+            }
+        }
+    }
+
+    impl Drop for Notice {
+        fn drop(&mut self) {
+            if !self.window.is_null() {
+                // SAFETY: the window `make` made, destroyed once, with its controls.
+                unsafe { DestroyWindow(self.window) };
+                self.window = std::ptr::null_mut();
+            }
+            set_paint(None);
+        }
+    }
+
+    /// What was pressed on the notice since the last ask, taken.
+    pub fn asked() -> Option<Asked> {
+        ASKED.with(|a| a.take())
+    }
+}

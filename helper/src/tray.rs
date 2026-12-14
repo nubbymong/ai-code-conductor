@@ -755,6 +755,7 @@ mod sys {
     };
     use crate::cmdline::build_command_line;
     use crate::detach::{self, DetachedChild};
+    use crate::notice::{self, Facts};
     use crate::store::{self, Record};
     use crate::winproc::{self, close, wide};
     use std::cell::{Cell, RefCell};
@@ -1559,11 +1560,15 @@ mod sys {
     }
 
     /// The tray's loop: read the facts when one can have changed, show them
-    /// when what is shown changes, and wait for the next one.
+    /// when what is shown changes, and wait for the next one. The notice
+    /// (`notice.rs`) is read at the same looks, so it adds no wake of its own;
+    /// it is dropped at the end, before `run` destroys the icons it shows.
     fn watch(start: &Start, shell: &Shell, dialog: Option<TaskDialogFn>, window: HWND, icons: &[*mut c_void; 4]) {
         let mut app = AppWatch::open(start.app_pid, &start.store);
         let mut store_watch = StoreWatch::open(&start.store);
         let mut silence = Silence::new();
+        let mut rules = notice::Rules::new();
+        let mut note = notice::sys::Notice::new(start.open.is_some());
         // Grey until the first reading is in.
         let mut now = Shown::Starting;
         let mut shown = now.look();
@@ -1579,6 +1584,18 @@ mod sys {
         loop {
             if pump() {
                 break;
+            }
+            // Open app or Close on the notice: either one hides it until the
+            // next closure or stall; Open app starts the app as the menu's
+            // Open does.
+            if let Some(asked) = notice::sys::asked() {
+                if asked == notice::sys::Asked::Open {
+                    if let Some(exe) = &start.open {
+                        open_app(exe);
+                    }
+                }
+                rules.close();
+                note.hide();
             }
             if let Some(pid) = HANDED.with(|h| h.take()) {
                 app = AppWatch::open(pid, &start.store);
@@ -1596,17 +1613,24 @@ mod sys {
                 due = false;
                 let at = Instant::now();
                 // A look that comes long after it was due came after the PC
-                // slept: a silence under way counts again from now.
-                if slept(look_at, at) {
+                // slept: a silence under way counts again from now, and the
+                // notice is told (no notice for a sleep).
+                let late = slept(look_at, at);
+                if late {
                     silence.restart(at);
                 }
                 records = store::held(&start.store).unwrap_or_default();
                 let attached: Vec<(&str, bool)> = records.iter().map(|r| (r.session.as_str(), r.attached)).collect();
                 let silent_for = silence.look(&attached, at);
-                now = match decide(Some(app.state()), Reading::of(&records), silent_for) {
+                let state = app.state();
+                now = match decide(Some(state), Reading::of(&records), silent_for) {
                     Decision::End => break,
                     Decision::Show(now) => now,
                 };
+                match rules.look(Facts { app: Some(state), shown: now, silent: silent_for.is_some(), late }) {
+                    Some(says) => note.show(says, icons[now.light().index()]),
+                    None => note.hide(),
+                }
                 let mut wait = next_look(&now, silent_for);
                 if store_watch.is_none() {
                     wait = Some(wait.map_or(CLOSED_LOOK, |w| w.min(CLOSED_LOOK)));
@@ -1676,6 +1700,7 @@ mod sys {
                 }
             }
         }
+        drop(note);
         for end in ending {
             let _ = end.join();
         }
