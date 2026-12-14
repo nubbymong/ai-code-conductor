@@ -5,6 +5,7 @@ import { statusContextReading } from '../components/terminal/contextPercent'
 import { autoCompactLevel, nextAutoCompactBounds } from '../components/terminal/autoCompactLevel'
 import { forgetSessionNamePickup, sessionNamePickup } from '../lib/sessionNamePickup'
 import { currentSpawnToken } from '../ptyTracker'
+import { allowanceCreditsOf } from '../components/accounts/usage-parts'
 
 /**
  * Subscribe to statusline API updates for a session.
@@ -65,6 +66,18 @@ export function useStatuslineSubscription(sessionId: string) {
       const hasReading = (data.usageBuckets != null && data.usageBuckets.length > 0) || data.rateLimitCurrent != null || data.rateLimitWeekly != null
       if (hasReading) updates.usageUnavailable = undefined
       else if (data.usageUnavailable) updates.usageUnavailable = data.usageUnavailable
+      // CXF38 part 2 (2.1.3-beta.38): the account's report arrived, so a
+      // window it left out is not coming (the strip stops waiting). Taken
+      // only as true, and kept for the run (a Restart clears it).
+      if (data.allowanceReported === true) updates.allowanceReported = true
+      // Its credits count (ADR-023), main's own: kept only as the three
+      // fields its validator returns; null (the report gives none) clears a
+      // figure; anything else is ignored, so the last good one stays.
+      if ('allowanceCredits' in data) {
+        const credits = allowanceCreditsOf(data.allowanceCredits)
+        if (credits) updates.allowanceCredits = credits
+        else if (data.allowanceCredits === null) updates.allowanceCredits = undefined
+      }
       // 2.1.3-beta.19 section 3 (aicc_planning#434): a tab through the session
       // helper. Main sets why its per-model bars and extra usage are not shown
       // (only main: the sanitiser drops it from every payload); bars that do

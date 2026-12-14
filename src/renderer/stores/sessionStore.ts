@@ -133,6 +133,15 @@ export interface Session {
   /** Nothing will report this session's allowance (D3; Codex: no rollout was
    *  claimed): the footer says so instead of a placeholder. */
   usageUnavailable?: 'no-reading'
+  /** CXF38 part 2 (2.1.3-beta.38): the account's report arrived on this run
+   *  (StatuslineData.allowanceReported): a window it left out is not coming,
+   *  so the strip stops waiting for it. Runtime only (session-persistence.ts
+   *  is an allowlist); a Restart's newRunFields clears it. */
+  allowanceReported?: boolean
+  /** CXF38 part 2: the account's credits count from that report, as the
+   *  renderer's validator kept it (usage-parts.tsx allowanceCreditsOf); the
+   *  strip draws it after the meters. Runtime only, cleared as above. */
+  allowanceCredits?: import('../../shared/usage-types').AllowanceCredits
   /** 2.1.3-beta.19 section 3 (aicc_planning#434): a tab through the session
    *  helper whose account is not named, and why (the header's account pill).
    *  Main's own, set from the tab's start; never persisted. */

@@ -164,6 +164,9 @@ function newRunFields(merged: Session, status: 'idle' | 'working'): Partial<Sess
     // it. Clear them like the rateLimit* siblings.
     usageBuckets: undefined,
     usageUnavailable: undefined,
+    // CXF38 part 2 (2.1.3-beta.38): the last run's report and its credits.
+    allowanceReported: undefined,
+    allowanceCredits: undefined,
     // 2.1.3-beta.19 section 3: a helper tab's not-shown reasons are its
     // run's; the next start reads its account again.
     remoteAccountNotShown: undefined,

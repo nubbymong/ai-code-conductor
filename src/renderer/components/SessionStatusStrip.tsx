@@ -24,6 +24,7 @@ import { ModelEffortControls } from './strip/ModelEffortControls'
 import { PILL_STYLE, PillNote, RESTART_TO_APPLY } from './strip/stripParts'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers'
 import AiUsageChip from './github/AiUsageChip'
+import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import { RestartControl } from './RestartControl'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, codexFooterShown, type CodexFooterReading, type CodexTyping } from '../lib/codexComposer'
@@ -65,6 +66,17 @@ interface SessionStatusStripProps {
 function validExtraUsage(e: Session['rateLimitExtra']): e is NonNullable<Session['rateLimitExtra']> {
   return !!e && e.enabled === true
     && typeof e.utilization === 'number' && typeof e.usedUsd === 'number' && typeof e.limitUsd === 'number'
+}
+
+/** CXF38 part 2 (2.1.3-beta.38): the account's credits as the strip says
+ *  them, the count from the Accounts page's own words (codexCreditsText,
+ *  ADR-023: a count, never money): "1,250", "Unlimited". Null when there is
+ *  none to show, or the record's value is not the three fields of the right
+ *  types (checked again at the point of use, as validExtraUsage is). */
+function creditsShown(v: unknown): string | null {
+  const c = allowanceCreditsOf(v)
+  const text = c ? codexCreditsText(c) : null
+  return text === null ? null : creditsCount(text)
 }
 
 // Shared pill styling for the control cluster (Mode / Model / Compact /
@@ -421,13 +433,25 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // result. The footer needs its own check because it has no such wrapper.
   // Its one use is the branch where neither window has arrived, so the weekly
   // field needs no clause here (2.1.3-beta.19 fix round 5's review).
-  const awaitingStatusline =
+  // CXF38 part 2 (2.1.3-beta.38): nor once the account's report has arrived
+  // (allowanceReported): a window it left out is not coming, so that branch
+  // shows the credits alone, or not reported once, never "--%" for ever.
+  const reportsUsage =
     !session.shellOnly &&
     session.status !== 'disconnected' &&
     session.usageUnavailable !== 'no-reading' &&
-    !perToken &&
+    !perToken
+  const awaitingStatusline =
+    reportsUsage &&
+    session.allowanceReported !== true &&
     (session.usageBuckets == null || session.usageBuckets.length === 0) &&
     session.rateLimitCurrent == null
+  // The account's credits (CXF38 part 2), after the meters where Claude's
+  // extra: sits: muted and tabular, with no sentence. Null with none.
+  const credits = creditsShown(session.allowanceCredits)
+  const creditsSpan = credits === null ? null : (
+    <span className="tabular-nums" style={{ color: 'var(--text-muted)' }} data-testid="strip-credits">credits: {credits}</span>
+  )
 
   // The share used: the tokens over Claude Code's auto-compact level where the
   // session has one below its window, else over the window (planning #525,
@@ -665,7 +689,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           // return limits[]. Hidden-set keyed by label (see hiddenUsageBuckets).
           const shown = (session.usageBuckets ?? []).filter((b) => !hiddenBuckets.includes(b.label))
           if (session.usageBuckets && session.usageBuckets.length > 0) {
-            if (shown.length === 0 && !validExtraUsage(session.rateLimitExtra)) return null
+            if (shown.length === 0 && !validExtraUsage(session.rateLimitExtra) && !creditsSpan) return null
             return (
               <span className={STRIP_METERS_CLASS}>
                 {shown.map((b) => (
@@ -676,6 +700,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                 {validExtraUsage(session.rateLimitExtra) && (
                   <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}</span>
                 )}
+                {creditsSpan}
               </span>
             )
           }
@@ -691,6 +716,18 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
             // Only for a session that should actually produce them -- a dead or
             // shell-only session never will, and a permanent shimmer there would
             // be a worse lie than showing nothing.
+            // CXF38 part 2: once the account's report has arrived, neither
+            // window is coming: its credits alone, or not reported once
+            // (never a zero bar, ADR-042).
+            if (session.allowanceReported === true) {
+              if (creditsSpan) return <span className={STRIP_METERS_CLASS}>{creditsSpan}</span>
+              if (!reportsUsage || (hiddenBuckets.includes('5h') && hiddenBuckets.includes('Weekly'))) return null
+              return (
+                <span className={STRIP_METERS_CLASS}>
+                  <RateLimitNotReported label="Limits" title={`${tryGetRendererProvider(providerId)?.displayName ?? 'The status line'} reported no 5-hour or weekly window for this account`} />
+                </span>
+              )
+            }
             if (!awaitingStatusline) return null
             const pendingLabels = ['5h', 'Weekly'].filter((l) => !hiddenBuckets.includes(l))
             if (pendingLabels.length === 0) return null
@@ -719,6 +756,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
               {session.rateLimitExtra?.enabled && (
                 <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}</span>
               )}
+              {creditsSpan}
             </span>
           )
         })()}

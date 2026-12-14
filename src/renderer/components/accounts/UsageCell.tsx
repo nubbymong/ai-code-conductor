@@ -36,7 +36,7 @@ import { calendarDays, shortDate } from './ledger'
 import { clockText } from '../services/servicesModel'
 import {
   MetersPending, MUTED, type FormRowSpec, NO_READING_LINE, NO_READING_SESSION_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, RateLimitedLine,
-  UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText, estimateLine, figuresAreEstimate, inSessionLine, readingLine, signInWhy,
+  UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsCount, creditsText, estimateLine, figuresAreEstimate, inSessionLine, readingLine, signInWhy,
 } from './usage-parts'
 import { LineButton, titleWhenCut } from '../rows/RowParts'
 import type { LedgerItem } from './ledger'
@@ -295,11 +295,9 @@ function Meters({ buckets, now, approx, readAt, skip }: { buckets: readonly Usag
   )
 }
 
-/** A credit count as this line words it: the label already says "Credits", so
- *  "1,250 credits" reads "1,250" ("Unlimited" and the like are unchanged). */
-export function creditsCount(text: string): string {
-  return text.replace(/\s+credits$/, '')
-}
+/** The credit count as this line words it (usage-parts.tsx; kept here for
+ *  this file's importers). */
+export { creditsCount }
 
 /** In place of meters while an account must sign in again: the one button
  *  that fixes it. The reason is the Sign-in cell's to say, and how old its
