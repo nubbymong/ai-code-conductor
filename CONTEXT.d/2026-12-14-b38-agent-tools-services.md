@@ -149,7 +149,8 @@ page and its channel, is merged; see 2026-12-14-b38-agent-tools-page.md).
 - Review round: known issue `66ef8b2f6` red (1), `0271a6fd9` green; log
   wording `a5e24ca35` red (4), `1610db561` green; the reason of a failed
   press `8e82f8a35` red (3), `acc19d85d` green; one cap `32ff57107` red
-  (8), `2e5e88250` green.
+  (8), `2e5e88250` green; the guide's sentence about that reason `326abd88b`
+  red (1), `111992dc1` green (the user guide says the same).
 
 ### Cited lines that moved
 
