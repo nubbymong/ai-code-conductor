@@ -4850,6 +4850,8 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     expect(k).not.toContain('no Start or Stop button')
     expect(k).not.toContain('Workaround: if Vision\'s browser still does not answer, restart the app.')
     expect(body('services')).toContain("The MCP server row's menu also has Start browser and Stop browser, for Vision's browser:")
+    // A press that failed says why when its note is pointed at.
+    expect(body('services')).toContain('Stop browser ends it for this run; one that failed says Not started or Not stopped, and the reason shows when you point at that note.')
     const b38 = changelog.find((e) => e.version === '2.1.3-beta.38')!
     expect((b38.warnings ?? []).join('\n')).not.toMatch(/Start or Stop/)
     expect(b38.changes.map((c) => c.description).join('\n')).toContain('its menu has Start browser and Stop browser for Vision\'s browser')
