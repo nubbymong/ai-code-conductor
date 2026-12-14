@@ -715,6 +715,17 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     setNamed([...named, { id, name, value: '', stored: false }])
     return true
   }
+  /** A {secret} in the text that no secret fills: the unnamed secret is off
+   *  while named ones are listed. It counts whenever the text holds it, so
+   *  Add offers the unnamed secret for it, keeping every named one: the
+   *  switch, whose off drops them all, is never the only way to it. */
+  const ownTokenFree = secretAllowed && !secretOn && holdsToken
+  /** Add: the unnamed secret for a {secret} no secret fills; else a named
+   *  secret, as before. The cap of 8 is the named ones'. */
+  const addSecret = () => {
+    if (ownTokenFree) { setHasSecret(true); return }
+    addNamed()
+  }
   const changeNamed = (id: string, change: { name?: string; value?: string }) =>
     setNamed((list) => list.map((s) => (s.id === id ? { ...s, ...change } : s)))
   const removeNamed = (id: string) => setNamed((list) => list.filter((s) => s.id !== id))
@@ -1152,7 +1163,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                           )
                         })}
                         {placementProblem && <span className="cb-err" role="alert" data-testid="command-secret-placement-problem">{placementProblem}</span>}
-                        <button type="button" className="cb-pick" disabled={!secretAllowed || liveNamed.length >= NAMED_SECRETS_MAX} onClick={() => { addNamed() }} data-testid="command-secret-add" data-ux-id="cb-more-secret-add">
+                        <button type="button" className="cb-pick" disabled={!secretAllowed || (liveNamed.length >= NAMED_SECRETS_MAX && !ownTokenFree)} onClick={addSecret} data-testid="command-secret-add" data-ux-id="cb-more-secret-add">
                           <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 2.5v7M2.5 6h7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
                           <span>Add</span>
                         </button>

@@ -327,3 +327,64 @@ describe('the Secret row is a list: each secret its name, its value and a remove
     expect(byTest<HTMLButtonElement>('command-secret-add')!.disabled).toBe(true)
   })
 })
+
+describe('a {secret} written into a named-only text: Add offers the unnamed secret, and no named secret goes for it', () => {
+  it('Secret on with {secret:API}, then {secret} added to the text: Add lists the unnamed row and keeps the API row', () => {
+    const { onConfirm } = render({})
+    fill('Fetch', 'fetch --api {secret:API}')
+    click('command-more')
+    click('command-secret-toggle')
+    expect(byTest('command-secret-value')).toBeNull()
+    expect(rows()).toHaveLength(1)
+    fill('Fetch', 'fetch --api {secret:API} --key {secret}')
+    click('command-secret-add')
+    // The unnamed row, not an empty named one that says Name needed.
+    expect(byTest('command-secret-value')).not.toBeNull()
+    expect(rows().map((r) => inRow<HTMLInputElement>(r, 'command-secret-name')!.value)).toEqual(['API'])
+    expect(byTest('command-secret-name-problem')).toBeNull()
+    setValue(inRow<HTMLInputElement>(rows()[0], 'command-secret-named-value')!, 'made-up-value-1')
+    setValue(byTest<HTMLInputElement>('command-secret-value')!, 'made-up-value-2')
+    // The line holds both references, and never the literal {secret}.
+    expect(byTest('command-preview-line-text')!.textContent).not.toContain('{secret}')
+    expect(byTest('command-preview-line-text')!.textContent).toContain('"${CCC_CMD_SECRET_ad01}"')
+    submit()
+    const [record, own, named] = onConfirm.mock.calls[0]
+    expect(record.hasSecretArg).toBe(true)
+    expect(record.secrets).toEqual([{ id: 'ad01', name: 'API' }])
+    expect(own).toBe('made-up-value-2')
+    expect(named).toEqual({ ad01: 'made-up-value-1' })
+  })
+
+  it('an edit of a stored named-only button: Add gives the unnamed row, each stored secret stays Stored, and the save keeps every id', () => {
+    const { onConfirm } = render({ initial: NAMED })
+    click('command-more')
+    fill('Fetch', 'fetch --api {secret:API} --db {secret:DB} --key {secret}')
+    click('command-secret-add')
+    expect(byTest('command-secret-value')).not.toBeNull()
+    expect(rows().map((r) => inRow<HTMLInputElement>(r, 'command-secret-name')!.value)).toEqual(['API', 'DB'])
+    for (const r of rows()) expect(inRow<HTMLInputElement>(r, 'command-secret-named-value')!.placeholder).toBe('Stored')
+    setValue(byTest<HTMLInputElement>('command-secret-value')!, 'made-up-value-3')
+    submit()
+    const [record, own] = onConfirm.mock.calls[0]
+    expect(record.hasSecretArg).toBe(true)
+    expect(record.secrets).toEqual([{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'DB' }])
+    expect(own).toBe('made-up-value-3')
+  })
+
+  it('at 8 named secrets, Add still offers the unnamed secret for a {secret} in the text: the switch is never the only way to it', () => {
+    render({})
+    fill('Many', 'many {secret:A}')
+    click('command-more')
+    click('command-secret-toggle')
+    for (let i = 0; i < 7; i++) click('command-secret-add')
+    expect(rows()).toHaveLength(8)
+    expect(byTest<HTMLButtonElement>('command-secret-add')!.disabled).toBe(true)
+    fill('Many', 'many {secret:A} {secret}')
+    expect(byTest<HTMLButtonElement>('command-secret-add')!.disabled).toBe(false)
+    click('command-secret-add')
+    expect(byTest('command-secret-value')).not.toBeNull()
+    expect(rows()).toHaveLength(8)
+    // With the unnamed secret held and 8 named, Add is off again.
+    expect(byTest<HTMLButtonElement>('command-secret-add')!.disabled).toBe(true)
+  })
+})
