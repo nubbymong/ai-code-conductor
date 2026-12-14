@@ -1308,7 +1308,9 @@ describe('the account\'s own model list (ADR-052)', () => {
     await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
     expect(helperRuns(t.h)).toHaveLength(1)
     expect(seen).toEqual([{ home: managedHome(realmOf(t.h, a)), leased: 1 }])
-    expect(listRuns(t.h)[0].env.OPENAI_API_KEY).toBeUndefined()
+    // The usage read's own allowlisted environment, key for key (the
+    // auth operations' cases pin that no ambient authority is in it).
+    expect(Object.keys(listRuns(t.h)[0].env).sort()).toEqual(Object.keys(helperRuns(t.h)[0].env).sort())
     expect(kept).toEqual([{ ok: true, version: '0.155.1', models: [{ id: 'gpt-test-live', label: 'GPT Test Live', efforts: ['low', 'high'] }] }])
     const text = JSON.stringify(kept)
     expect(text).not.toContain(a)
