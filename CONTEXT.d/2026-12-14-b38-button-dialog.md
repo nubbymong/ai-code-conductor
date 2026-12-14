@@ -67,17 +67,29 @@ remote_helper_e2e dispatch on the aggregate.
 
 This lane changes no right-click menu string and no expectation of
 `commandbar-menus.test.tsx`, so these keep Global / Session until the menu
-lane takes the words from `shows-in-words.ts`:
+lane takes the words from `shows-in-words.ts`. Four of them are confirm cards,
+not menus, and are named here so they are not lost: each is the second step of
+a right-click item whose own word is pinned, so it must change in the same
+commit as its item (a card saying "This config only" after an item saying
+"Session" would be one flow with two names):
 
-- the bar's delete card ("This button is Global") and section-band card
-  ("Move ... to Session?"), both pinned by `commandbar-menus.test.tsx`;
-- the right-click menus' scope words, and the notes list's row tag and its
-  row delete card (`command-bar/NotesTool.tsx`, pinned by `notes-tool.test.tsx`);
-- the Feature Guide's shortcuts section and `tip.command-send-to-all` (the
-  right-click "Send to all sessions" item, pinned by `app-knowledge.test.ts`),
-  the training steps' Shift+click and Announce lines (the Announce line is
-  pinned by `onboarding-commandbar-step.test.tsx`), and the README's band
-  words (pinned by `beta31-release-copy.test.ts`).
+- the bar's delete card ("This button is Global", `CommandBar.tsx`, after the
+  menu's Delete) and its section-band card ("Move ... to Session?", after
+  Move > To the Session band), both pinned by `commandbar-menus.test.tsx`;
+- the notes list's row tag and its row delete card (`command-bar/NotesTool.tsx`,
+  pinned by `notes-tool.test.tsx`; this file is not on the lane's list). Until
+  then the note dialog's own delete card says "This note shows in This config
+  only" and the notes list's row card says "Session";
+- the right-click menus' scope words;
+- the Feature Guide's shortcuts section, its Announce sentence ("the Global
+  buttons", pinned by `beta31-release-copy.test.ts`) and
+  `tip.command-send-to-all` (the right-click "Send to all sessions" item,
+  pinned by `app-knowledge.test.ts`), the training steps' Shift+click and
+  Announce lines (the Announce line is pinned by
+  `onboarding-commandbar-step.test.tsx`), and the README's band words (pinned
+  by `beta31-release-copy.test.ts`). `tip.announce` already says "the buttons
+  for All configs" while those still say "the Global buttons": the band's
+  right-click header reads Global until the menu lane renames it.
 
 ### Surfaces
 
@@ -97,3 +109,19 @@ the typed line and the More line never show a secret's value. The line uses
 the reference, never the typed value (tests in `command-dialog-type-first`
 and `command-dialog-short`; the mutant that puts the value in the line turns
 four tests red), and the More line names only "Secret".
+
+### Review round (independent review of PR 1, fixes on top)
+
+- The typed line's place word follows the row ticked: on a terminal-only tab
+  on another machine, This terminal ends the line in This terminal, the
+  machine's partner row in the machine's name (it was the machine's name for
+  both).
+- `tip.command-target` says Where it runs is drawn only where there is a
+  choice, and that where there is none the line under the field ends in where
+  the button runs (it said the dialog always names it).
+- The colour-token guard (`command-dialog-tokens.test.tsx`) holds the rules
+  this lane added: `.cb-line*`, `.cb-holds`, `.cb-key` and `.cb-sw2` (its
+  prefix list missed them, so a raw colour in one would have passed).
+- `showsInWord` (no caller) is removed; the words module is the one frozen
+  object.
+- E18's two comments say Command pressed and All configs.
