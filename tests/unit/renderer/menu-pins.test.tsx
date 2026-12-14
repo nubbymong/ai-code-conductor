@@ -44,7 +44,6 @@ vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () =
 
 const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
 const { TabToast } = await import('../../../src/renderer/components/TabToast')
-const { default: SessionHeader } = await import('../../../src/renderer/components/SessionHeader')
 const { default: ConductorServicesPanel } = await import('../../../src/renderer/components/ConductorServicesPanel')
 const { default: SentinelPanel } = await import('../../../src/renderer/components/sentinel/SentinelPanel')
 const { AccountsPage, resetAccountsPageMemory } = await import('../../../src/renderer/components/accounts/AccountsPage')
@@ -533,22 +532,8 @@ const PINS: Pin[] = [
         : state === 'copy first' ? ['Copy line', '---', 'Dismiss · off', '(Copy first)']
           : ['Copied', '---', 'Dismiss'],
   })) },
-  {
-    n: 14, menu: 'The conversation caret of a tab header',
-    states: [{
-      state: 'a tab on this computer',
-      open: async () => {
-        ;(window as any).electronAPI = { accountWeb: { status: vi.fn(async () => ({ ok: true, cli: { authenticated: false }, web: { status: 'none' } })) }, pty: { kill: vi.fn() } }
-        const s = { id: 's1', label: 'api-server', workingDirectory: 'C:/proj', model: '', color: '#ff0000', status: 'idle', createdAt: 1, sessionType: 'local', provider: REGISTRY } as unknown as Session
-        useSessionStore.setState({ sessions: [s], activeSessionId: s.id, isRestoring: false } as never)
-        await draw(<SessionHeader session={s} />)
-        await press(one('[aria-label="Restart this session"]'))
-        return one('[role="menu"][aria-label="Restart this session"]')
-      },
-      read: (m) => partLines(m),
-      lines: ['Pick a conversation…'],
-    }],
-  },
+  // 14, the tab header's conversation caret, is gone (CXF38 part 2,
+  // 2.1.3-beta.38): Pick a conversation is a choice in the Restart warning.
   {
     n: 24, menu: 'Services head',
     states: [{
@@ -1072,10 +1057,10 @@ function startTickColour(row: Element): string {
 }
 
 describe('the menu pins', () => {
-  it('PR 1 and PR 2 pin their 32 menus and 41 and 42 join them, each once', () => {
+  it('PR 1 and PR 2 pin their 32 menus and 41 and 42 join them, each once; 14 is retired', () => {
     const ns = PINS.map((p) => p.n)
     expect(new Set(ns).size).toBe(ns.length)
-    expect(ns.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42])
+    expect(ns.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42])
   })
 
   for (const pin of PINS) {

@@ -2,11 +2,14 @@
 /**
  * WP2 commit 6 (canvas F7): a Codex session's Restart menu in the session
  * header. 2.1.3-beta.34 (the approved "Restart session" mockup v2, D1): the
- * status line's Restart is the one Restart, so the header's caret keeps only
- * "Pick a conversation", which opens that Restart's warning; its Restart then
- * marks the session for the resume picker (the existing terminal script) and
- * restarts it (lib/restartRun.ts runRestart with `pick`). A plain restart
- * does not mark it. Claude sessions get no menu here.
+ * status line's Restart is the one Restart, and the header's caret kept only
+ * "Pick a conversation". CXF38 part 2 (2.1.3-beta.38; the owner, 14 Dec
+ * 2026: "Bit confused by this dropdown here - pick a conversation this is a
+ * divergence from what claude has"): the caret is gone. Pick a conversation
+ * is a choice inside the Restart warning (remote-restart-control.test.tsx),
+ * and the Codex CLI part has Claude's refresh in its place, which checks
+ * both sign-ins again. A restart with `pick` (lib/restartRun.ts runRestart)
+ * still marks the session for the resume picker; a plain one does not.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
@@ -68,22 +71,21 @@ function renderWith(s: Session) {
   useSessionStore.setState({ sessions: [s], activeSessionId: s.id, isRestoring: false })
   act(() => { root.render(<SessionHeader session={s} />) })
 }
-const openMenu = () => act(() => { (container.querySelector('[data-testid="codex-restart"]') as HTMLButtonElement).click() })
-const item = (key: string) => document.body.querySelector(`[data-testid="codex-restart-${key}"]`) as HTMLButtonElement | null
+const caret = () => container.querySelector('[data-testid="codex-restart"]')
 
 describe('Codex Restart menu', () => {
   beforeEach(() => { useRestartFlowStore.setState({ warning: {}, told: {}, updating: {} }) })
   const pickRun = (kind: 'local' | 'ssh', pick: boolean) => runRestart({ sessionId: 's1', kind, update: null, machine: null, endsFirst: false, pick })
 
-  it('offers only "Pick a conversation": it opens the status line\'s Restart warning, and restarts nothing', () => {
-    renderWith(makeSession())
-    openMenu()
-    expect(item('fresh')).toBeNull()
-    expect(item('pick')!.querySelector('.svc-mi-l')!.textContent).toBe('Pick a conversation…')
-    act(() => { item('pick')!.click() })
-    expect(useRestartFlowStore.getState().warning.s1).toEqual({ pick: true })
+  it('no tab has the conversation caret: not a Codex tab here or over SSH, kept or not, nor Claude, Ask Conductor or shell-only', () => {
+    const SSH_HOST = { host: 'linux-box.lan', port: 22, username: 'ops', remotePath: '~' }
+    for (const over of [{}, { sessionType: 'ssh', sshConfig: { ...SSH_HOST, detachable: false } }, { sessionType: 'ssh', sshConfig: { ...SSH_HOST, detachable: true } }, { provider: 'claude', codexOptions: undefined }, { kind: 'ask' }, { shellOnly: true }] as Partial<Session>[]) {
+      renderWith(makeSession(over))
+      expect(caret(), JSON.stringify(over)).toBeNull()
+      expect(document.body.querySelector('[role="menu"][aria-label="Restart this session"]')).toBeNull()
+    }
+    expect(useRestartFlowStore.getState().warning.s1).toBeUndefined()
     expect(killSessionPty).not.toHaveBeenCalled()
-    expect(markSessionForResumePicker).not.toHaveBeenCalled()
   })
 
   it('the warning\'s Restart after "Pick a conversation" marks the resume picker, then restarts', async () => {
@@ -102,33 +104,19 @@ describe('Codex Restart menu', () => {
     expect(markSessionForResumePicker).not.toHaveBeenCalled()
   })
 
-  it('a Claude session gets no Codex menu in the header', () => {
-    renderWith(makeSession({ provider: 'claude', codexOptions: undefined }))
-    expect(container.querySelector('[data-testid="codex-restart"]')).toBeNull()
-  })
-
   // 2.1.3-beta.25 phase 2, review round 2 (finding 1): on another machine the
   // pick is honoured (main opens Codex's own list there), so it is marked as
-  // here; a session its machine keeps has no pick (2.1.3-beta.34: no caret),
+  // here; a session its machine keeps has no pick (its warning offers none),
   // as there is nothing to pick there.
   const SSH = { host: 'linux-box.lan', port: 22, username: 'ops', remotePath: '~' }
   it('a Codex session over SSH: a restart after "Pick a conversation" marks the resume picker, a plain one does not', async () => {
     renderWith(makeSession({ sessionType: 'ssh', sshConfig: { ...SSH, detachable: false } } as Partial<Session>))
-    openMenu()
-    expect(item('pick')!.querySelector('.svc-mi-l')!.textContent).toBe('Pick a conversation…')
     await act(async () => { await pickRun('ssh', true) })
     expect(markSessionForResumePicker).toHaveBeenCalledWith('s1')
     expect(killSessionPty).toHaveBeenCalledWith('s1', { restart: true })
     markSessionForResumePicker.mockReset()
     await act(async () => { await pickRun('ssh', false) })
     expect(markSessionForResumePicker).not.toHaveBeenCalled()
-  })
-
-  it('a Codex session over SSH Persistent (kept on its machine) has no caret: nothing to pick', () => {
-    for (const sshConfig of [{ ...SSH, detachable: true }, { ...SSH }]) {
-      renderWith(makeSession({ sessionType: 'ssh', sshConfig } as Partial<Session>))
-      expect(container.querySelector('[data-testid="codex-restart"]')).toBeNull()
-    }
   })
 
   it('a Claude Code session over SSH is still never marked by its Restart; one on this computer still is', () => {
@@ -142,12 +130,6 @@ describe('Codex Restart menu', () => {
     expect(markSessionForResumePicker).toHaveBeenCalledWith('s1')
   })
 
-  it('an Ask Conductor session and a shell-only Codex session get no Codex menu either', () => {
-    renderWith(makeSession({ kind: 'ask' }))
-    expect(container.querySelector('[data-testid="codex-restart"]')).toBeNull()
-    renderWith(makeSession({ shellOnly: true }))
-    expect(container.querySelector('[data-testid="codex-restart"]')).toBeNull()
-  })
 })
 
 describe("the Codex mark before a Codex session's name (canvas F7)", () => {
@@ -171,8 +153,9 @@ describe("the Codex mark before a Codex session's name (canvas F7)", () => {
 
 // 2.1.3-beta.33 (lane V3; the approved mockup v8's Codex tab): a Codex tab's
 // header is [AICC | account | Watchdog], then [Codex | chatgpt.com | Codex
-// CLI], its Restart menu the caret inside Codex CLI; no Claude group. A part
-// that needs the user is its dot and one action.
+// CLI]; no Claude group. A part that needs the user is its dot and one
+// action. CXF38 part 2 (2.1.3-beta.38): Codex CLI carries Claude's refresh
+// where the caret was.
 describe('the Codex group (lane V3, mockup v8)', () => {
   const ACCT = 'acct-00112233445566778899'
   const names = () => Array.from(container.querySelectorAll('[data-testid="session-header-groups"] > .cap')).map((g) => g.getAttribute('aria-label'))
@@ -194,16 +177,47 @@ describe('the Codex group (lane V3, mockup v8)', () => {
     act(() => { providers.useProviderAccountsStore.setState({ snapshot: harness.snapshot({ accounts: [a, harness.claudeMain] }) }) })
   }
 
-  it('with no account known: Codex CLI grey, no chatgpt.com, the Restart caret inside Codex CLI; never a Claude group', () => {
+  it('with no account known: Codex CLI grey, its refresh with nothing to check, no chatgpt.com; never a Claude group', () => {
     renderWith(makeSession())
     // 2.1.3-beta.37 (UXS1): a local tab's connection group, Local, after the harness group.
     expect(names()).toEqual(['Codex', 'Local', 'GitHub'])
     const cli = part('session-pill-codexcli')!
     expect(cli.getAttribute('data-s')).toBe('wait')
-    expect(cli.querySelector('[data-testid="codex-restart"]')).not.toBeNull()
-    expect(cli.querySelector('[data-testid="codex-restart"]')!.className).toBe('cap-mini')
+    expect(cli.querySelector('[data-testid="codex-restart"]')).toBeNull()
+    const refresh = cli.querySelector('[data-testid="session-pill-refresh"]') as HTMLButtonElement
+    expect(refresh.className).toBe('cap-mini')
+    expect(refresh.disabled).toBe(true)
     expect(part('session-pill-chatgpt')).toBeNull()
     expect(part('session-pill-claudeai')).toBeNull()
+  })
+
+  // CXF38 part 2 (2.1.3-beta.38), parity with a Claude tab: the same refresh
+  // (its glyph, its class, its words) re-checks both sign-ins, the CLI's
+  // (codex login status, the Accounts page's Check sign-in) and chatgpt.com's,
+  // and is held while they run.
+  it('Codex CLI has Claude\'s refresh: it checks both sign-ins again, held while they run', async () => {
+    withAccount('signed-in')
+    let finish: () => void = () => {}
+    const refreshStatus = vi.fn(() => new Promise((resolve) => { finish = () => resolve({ ok: true, state: 'signed-in' }) }))
+    const status = vi.fn(async () => ({ ok: true, web: { status: 'active' } }))
+    ;(globalThis as any).window.electronAPI = { ...(globalThis as any).window.electronAPI, providerAccounts: { refreshStatus }, codexWeb: { status } }
+    act(() => { web.useCodexWebStore.setState({ byAccount: { [ACCT]: { status: 'active' } as never } }) })
+    renderWith(makeSession())
+    const refresh = part('session-pill-codexcli')!.querySelector('[data-testid="session-pill-refresh"]') as HTMLButtonElement
+    expect(refresh.getAttribute('aria-label')).toBe('Refresh auth status')
+    expect(refresh.getAttribute('title')).toBe('Refresh auth status')
+    expect(refresh.disabled).toBe(false)
+    status.mockClear()
+    await act(async () => { refresh.click() })
+    expect(refreshStatus).toHaveBeenCalledWith(ACCT)
+    expect(status).toHaveBeenCalledWith(ACCT)
+    expect((part('session-pill-codexcli')!.querySelector('[data-testid="session-pill-refresh"]') as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => { refresh.click() })
+    expect(refreshStatus).toHaveBeenCalledTimes(1)
+    await act(async () => { finish(); await Promise.resolve() })
+    expect((part('session-pill-codexcli')!.querySelector('[data-testid="session-pill-refresh"]') as HTMLButtonElement).disabled).toBe(false)
+    // The same glyph as a Claude tab's refresh (SessionHeader's REFRESH_GLYPH).
+    expect(refresh.querySelector('svg path')!.getAttribute('d')).toBe('M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6')
   })
 
   it('its account and Watchdog lead in the app\'s group; chatgpt.com not signed in: its dot and Sign in; Codex CLI signed in: green', () => {

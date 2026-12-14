@@ -12,9 +12,11 @@
  *   true name; and on a tab this computer's session helper holds: Reconnect,
  *   held back while its link is up, live once it is off (HeldReconnect).
  * - Every press opens the warning (RestartWarning): "Restart session" (and
- *   "pick a conversation" beside it when the header's Pick a conversation
- *   opened it), its chips (the session's state, the update, the machine),
- *   and Tell session, Cancel, Restart. Tab stays inside it; Escape and
+ *   "pick a conversation" beside it while its Pick a conversation choice is
+ *   on), its chips (the session's state, the update, the machine), and Tell
+ *   session, Pick a conversation (offerPick: a harness whose plain Restart
+ *   opens no list, on a tab its machine does not keep; CXF38 part 2,
+ *   2.1.3-beta.38, in place of the header's caret), Cancel, Restart. Tab stays inside it; Escape and
  *   Cancel go back to the control; a press outside closes it and leaves
  *   the keyboard where that press put it. Nothing restarts until its Restart is pressed, and
  *   nothing restarts by itself, ever. Restart is the danger colour while the
@@ -39,6 +41,7 @@ import { backgroundTasksOnScreen, remoteProgramName, updateInstalledOnScreen } f
 import { machineCliVersion } from '../utils/hostProviderAccounts'
 import { machineLabel, sessionMachine } from '../utils/hostAccounts'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
+import { restartPicksConversation } from '../utils/launchAccount'
 import {
   RESTART_WORDS,
   hasReconnect,
@@ -168,6 +171,12 @@ export function RestartControl({ session, viaHelper, pillClass }: {
   // update: no update chip, a heads-up with none, a Restart without it.
   const asIs = warning?.asIs === true
   const brings = asIs ? null : update
+  // CXF38 part 2 (2.1.3-beta.38): the warning's Pick a conversation choice,
+  // where the header's caret was: a harness whose plain Restart opens no
+  // list, on a tab its machine does not keep (that Restart opens again the
+  // session the machine keeps, so there is nothing to pick).
+  const keptOnMachine = session.sessionType === 'ssh' && !!session.sshConfig && session.sshConfig.detachable !== false
+  const offerPick = harness && session.kind !== 'ask' && !restartPicksConversation(session.provider) && !keptOnMachine
   const btnRef = useRef<HTMLButtonElement>(null)
 
   const busyNow = () => isRestarting(sessionId) || !!useRestartFlowStore.getState().updating[sessionId] || !!useRestartFlowStore.getState().ending[sessionId]
@@ -241,6 +250,7 @@ export function RestartControl({ session, viaHelper, pillClass }: {
         <RestartWarning
           trigger={btnRef.current}
           pick={warning.pick === true}
+          {...(offerPick ? { onPick: () => useRestartFlowStore.getState().setPick(sessionId, warning.pick !== true) } : {})}
           chips={warningChips(working, signs.background, brings, far ? machine : null)}
           focus={warningFocus(working, signs.background, harness)}
           canTell={harness}
@@ -258,10 +268,13 @@ export function RestartControl({ session, viaHelper, pillClass }: {
 
 /** The warning (the mockup's .dlg): over the status line, end-aligned to the
  *  control, portalled onto the body so no clip cuts it. */
-export function RestartWarning({ trigger, pick = false, chips, focus, canTell, told, danger, onTell, onCancel, onDismiss, onRestart }: {
+export function RestartWarning({ trigger, pick = false, onPick, chips, focus, canTell, told, danger, onTell, onCancel, onDismiss, onRestart }: {
   trigger: HTMLElement
-  /** The header's Pick a conversation opened it: its head says so. */
+  /** Its Restart opens the conversation list: its head says so. */
   pick?: boolean
+  /** Given, the warning offers Pick a conversation, pressed while `pick`
+   *  is on; a press turns it on or off. */
+  onPick?: () => void
   chips: readonly WarningChip[]
   focus: 'tell' | 'restart'
   canTell: boolean
@@ -325,6 +338,11 @@ export function RestartWarning({ trigger, pick = false, chips, focus, canTell, t
             {c.text}
           </span>
         ))}
+        {onPick && (
+          <button type="button" className="restart-chip restart-choice" aria-pressed={pick} onClick={onPick} data-testid="restart-warning-pick">
+            {RESTART_WORDS.pickChoice}
+          </button>
+        )}
       </div>
       <div className="restart-dlg-btns">
         {canTell && (
@@ -332,6 +350,7 @@ export function RestartWarning({ trigger, pick = false, chips, focus, canTell, t
             {told ? RESTART_WORDS.tellAgain : RESTART_WORDS.tell}
           </button>
         )}
+
         <span className="flex-1" aria-hidden />
         <button type="button" className="restart-btn" onClick={onCancel} data-testid="restart-warning-cancel">
           {RESTART_WORDS.cancel}

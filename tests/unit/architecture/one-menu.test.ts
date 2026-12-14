@@ -88,7 +88,14 @@ export const Dialog = ({ open }: { open: () => void }) => <button type="button" 
 /** The menus moved onto the part so far (PR 1, then PR 2, 41: the Start
  *  session dialog's Account menu, and 42: the status strip's Effort menu, lane
  *  PICKM38), by their number in the lane's inventory. */
-const MOVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42]
+const MOVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42]
+
+/** The menus of the inventory that are gone, with why. 14, the tab header's
+ *  conversation caret (CXF38 part 2, 2.1.3-beta.38): Pick a conversation is
+ *  a choice inside the Restart warning, and the caret is no more. */
+const RETIRED: Record<number, string> = {
+  14: 'the tab header\'s conversation caret: Pick a conversation is a choice in the Restart warning',
+}
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
 const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> = {
@@ -100,7 +107,6 @@ const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> 
   'src/renderer/components/TabBar.tsx': { mounts: 2, menus: [10, 11], what: "a tab's own, and More tabs" },
   'src/renderer/components/TabToast.tsx': { mounts: 1, menus: [12], what: "a tab notice's More menu" },
   'src/renderer/components/TerminalContextMenu.tsx': { mounts: 1, menus: [13], what: "the terminal's right-click menu, at the pointer on the terminal" },
-  'src/renderer/components/SessionHeader.tsx': { mounts: 1, menus: [14], what: "the tab header's conversation caret" },
   'src/renderer/components/strip/ModelEffortControls.tsx': { mounts: 2, menus: [15, 42], what: "the status strip's Model menu (its models, the older under More versions) and its Effort menu (the levels the model runs)" },
   'src/renderer/components/ConductorServicesPanel.tsx': { mounts: 1, menus: [24, 25, 26], what: "the Services head's, a service row's and a helper card's, one at a time" },
   'src/renderer/components/sentinel/SentinelPanel.tsx': { mounts: 1, menus: [27], what: "the Sentinel head's" },
@@ -122,7 +128,6 @@ const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> 
 const TRIGGERS: Record<string, { count: number; mountedIn: string; what: string }> = {
   'src/renderer/components/Sidebar.tsx': { count: 1, mountedIn: 'src/renderer/components/Sidebar.tsx', what: 'New, a labelled button of the top strip' },
   'src/renderer/components/TabBar.tsx': { count: 1, mountedIn: 'src/renderer/components/TabBar.tsx', what: 'the More tabs count, which carries the worst state of the tabs it lists' },
-  'src/renderer/components/SessionHeader.tsx': { count: 1, mountedIn: 'src/renderer/components/SessionHeader.tsx', what: 'the conversation caret, a labelled part of the header (cap-mini)' },
   'src/renderer/components/strip/ModelEffortControls.tsx': { count: 2, mountedIn: 'src/renderer/components/strip/ModelEffortControls.tsx', what: 'the status strip\'s Model and Effort controls, which show the model and the level they open the menus of' },
   'src/renderer/components/machines/AddMachinePanel.tsx': { count: 1, mountedIn: 'src/renderer/components/machines/AddMachinePanel.tsx', what: 'Fill from config, a labelled button' },
   'src/renderer/components/CanvasHistoryControl.tsx': { count: 1, mountedIn: 'src/renderer/components/CanvasHistoryControl.tsx', what: 'the version control, "plan v3 of 3"' },
@@ -419,10 +424,12 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
     expect(respelledWords(app), 'use MENU_WORDS (asks() for the ellipsis) rather than spelling the word again').toEqual([])
   })
 
-  it('every menu of the inventory, 1 to 42 (41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu), is moved or owed, each once: what is owed is counted by its menus, not by the roles it happens to set', () => {
+  it('every menu of the inventory, 1 to 42 (41 the Start session dialog\'s Account menu, 42 the status strip\'s Effort menu), is moved, owed or retired, each once: what is owed is counted by its menus, not by the roles it happens to set', () => {
     const owed = Object.values(OWED).flatMap((o) => o.menus)
-    const all = [...MOVED, ...owed].sort((a, b) => a - b)
-    expect(all, 'a menu moved and still owed, or one in neither list').toEqual(Array.from({ length: 42 }, (_, i) => i + 1))
+    const retired = Object.keys(RETIRED).map(Number)
+    const all = [...MOVED, ...owed, ...retired].sort((a, b) => a - b)
+    expect(all, 'a menu moved and still owed or retired, or one in no list').toEqual(Array.from({ length: 42 }, (_, i) => i + 1))
+    for (const [n, why] of Object.entries(RETIRED)) expect(why.length, `retired ${n}`).toBeGreaterThan(10)
     for (const [file, o] of Object.entries(OWED)) expect(o.what.length, file).toBeGreaterThan(10)
   })
 
