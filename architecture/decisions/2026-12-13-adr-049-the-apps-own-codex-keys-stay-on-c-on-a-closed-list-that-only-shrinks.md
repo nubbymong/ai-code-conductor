@@ -19,7 +19,7 @@
 The app sets 19 config keys on a Codex launch with `-c key=value`: effort,
 the Windows sandbox, the deny profile, the tool server and its approvals,
 hooks, the Ask bounds, the headless runs' switches and the daemon key. Codex
-deprecated `-c` in 0.175.0 (corrected 2026-12-14, below). From then on it takes a key only if the key is on
+deprecated `-c` in 0.175.0 (corrected 2026-12-14, above). From then on it takes a key only if the key is on
 its frozen list of legacy fields, and it refuses an unknown key even without
 `--strict-config`.
 
