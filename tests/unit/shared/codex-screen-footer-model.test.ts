@@ -35,7 +35,7 @@ import {
   codexFooterReading, CODEX_FOOTER_NAME_MAX, type CodexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 import {
-  typeIntoCodexComposer, typeWhenCodexComposerReady, codexPlanModeShown,
+  typeIntoCodexComposer, typeWhenCodexComposerReady, codexPlanModeShown, codexFooterShown,
   StartupDoneRuns, CODEX_SUBMIT_DELAY_MS, CODEX_READY_POLL_MS, defaultCodexComposerDeps, type CodexComposerDeps,
 } from '../../../src/renderer/lib/codexComposer'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
@@ -387,6 +387,22 @@ describe('CXF38: a footer naming a model the app has not heard of (GPT-6.3-Astra
       const h = appDeps(withFooter(row))
       expect(codexPlanModeShown(SID, h.deps), row).toBe(false)
     }
+  })
+
+  // A tab on another machine: this window only reads its screen (main types
+  // there, by remote-helper tabModels). A name on no list is read only until
+  // Codex there has reported a model; after the report, a name the registry
+  // lists still is.
+  it('on another machine, a name on no list is read before the report and not after it; a listed name after it is', () => {
+    const remote = (modelName?: string) => useSessionStore.setState({ sessions: [{ id: SID, provider: 'codex', createdAt: 1000, sessionType: 'ssh', sshConfig: { host: 'host.example' }, ...(modelName ? { modelName } : {}) } as never] })
+    remote()
+    for (const row of ASTRA_FOOTERS) expect(codexPlanModeShown(SID, appDeps(withFooter(row)).deps), `before: ${row}`).toBe(false)
+    remote('gpt-6-astra')
+    for (const row of ASTRA_FOOTERS) {
+      expect(codexPlanModeShown(SID, appDeps(withFooter(row)).deps), `after: ${row}`).toBeNull()
+      expect(codexFooterShown(SID, appDeps(withFooter(row)).deps), `after: ${row}`).toBeNull()
+    }
+    expect(codexPlanModeShown(SID, appDeps(withFooter(`  GPT-6-Astra low ${DOT} ~/work`)).deps)).toBe(false)
   })
 })
 
