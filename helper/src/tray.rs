@@ -78,8 +78,8 @@
 //!   itself says so (the ask came back at once, before `ANSWER_WAIT`,
 //!   unanswered, and `IsHungAppWindow` agrees: `ask_of`) or once unanswered
 //!   asks span `HUNG_AFTER` (10 s), none answered between them (the asks are
-//!   all it sees), so two stalls of about a second a look apart are not a
-//!   hang: a main process that does not answer;
+//!   all it sees). The window not answering is the main process not
+//!   answering; two stalls of about a second, a look apart, are not a hang;
 //! - at the same look it reads the running mark, where the app says its
 //!   window's page does not answer (`"window":"unresponsive"`, manager.ts
 //!   `noteWindowStall`, from Electron's unresponsive and responsive events:
