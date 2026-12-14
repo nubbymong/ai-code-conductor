@@ -747,6 +747,9 @@ describe('the next start after an update: a kept session no tab takes over is en
     taken!.pty.onExit((e) => { exitCode = e.exitCode })
     await until(() => exitCode !== undefined, 'the take-over to end')
     expect(shown.join('')).toContain(HELPER_SENTENCES.agentNotTakenOver)
+    // After an update (the crash-keep test pins the other): the update kept it, and the tab says so.
+    expect(HELPER_SENTENCES.agentNotTakenOver).toBe('[The session the update kept running could not be shown again here, so it was ended. Restart this tab to resume its conversation.]')
+    expect(shown.join('')).not.toContain(HELPER_SENTENCES.agentNotTakenOverAfterCrash)
     expect(exitCode).toBe(1)
     expect(ptySpawn).not.toHaveBeenCalled()
     expect(helper.holds()).toBe(holdsBefore)

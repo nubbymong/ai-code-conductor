@@ -50,7 +50,7 @@ describe('every sentence main sends has its code', () => {
     const coded = [...codesBlock.matchAll(/^ {2}([a-zA-Z]+): ('([a-z-]+)'|null),/gm)]
     expect(coded.map((m) => m[1]).sort()).toEqual(sentences)
     for (const m of coded) if (m[3]) expect(isMachineReasonCode(m[3]), m[1]).toBe(true)
-    expect(coded.filter((m) => m[2] === 'null').map((m) => m[1]).sort()).toEqual(['agentNotCleared', 'agentNotTakenOver', 'insideJob', 'runLost', 'runNotCleared'])
+    expect(coded.filter((m) => m[2] === 'null').map((m) => m[1]).sort()).toEqual(['agentNotCleared', 'agentNotTakenOver', 'agentNotTakenOverAfterCrash', 'insideJob', 'runLost', 'runNotCleared'])
   })
 
   it('every InstallError kind maps to a code; a copy that differs is its own line', () => {

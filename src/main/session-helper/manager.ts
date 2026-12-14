@@ -563,7 +563,7 @@ export interface SessionHelperServiceState {
  * 2.1.3-beta.32 (plan D57): the short code beside each of HELPER_SENTENCES,
  * whose line the Machines page draws (machine-reason-words.ts); never the
  * sentence as written. null: a sentence a tab shows in its own terminal, not
- * the Machines page (the four in brackets and a report's), or one that is a
+ * the Machines page (the ones in brackets and a report's), or one that is a
  * field of the status now (insideJob is `outlivesApp`).
  */
 export const HELPER_SENTENCE_CODES: Readonly<Record<keyof typeof HELPER_SENTENCES, MachineReasonCode | null>> = Object.freeze({
@@ -583,6 +583,7 @@ export const HELPER_SENTENCE_CODES: Readonly<Record<keyof typeof HELPER_SENTENCE
   agentNotCleared: null,
   runNotCleared: null,
   agentNotTakenOver: null,
+  agentNotTakenOverAfterCrash: null,
   runLost: null,
 })
 
@@ -639,6 +640,8 @@ export const HELPER_SENTENCES = {
   runNotCleared: '[The session helper still runs the terminal this report started before, and could not end it, so a second one was not started. Try again in a few minutes.]',
   /** A take-over whose holder could not be attached (2.1.3-beta.17): its CLI was ended. */
   agentNotTakenOver: '[The session the update kept running could not be shown again here, so it was ended. Restart this tab to resume its conversation.]',
+  /** The same, when the last run did not quit and a start after it kept the session (2.1.3-beta.38): no update kept it. */
+  agentNotTakenOverAfterCrash: '[The session the last run held could not be shown again here, so it was ended. Restart this tab to resume its conversation.]',
   /** A report's terminal whose holder could no longer be reached (helper-pty.ts LOST_EXIT_CODE). */
   runLost: 'The session helper lost this report\'s terminal. Run the report again.',
 } as const
@@ -1872,7 +1875,7 @@ export class SessionHelperManager implements MachinesSource {
    * prepared on; a kept session on another one is not taken over, so the
    * launch goes on and ends it first (spawnAgent).
    */
-  takeOverKept(ctx: AgentSpawnContext, size: { cols: number; rows: number }, account?: string | null): { pty: HelperPty; kept: KeptRecord } | null {
+  takeOverKept(ctx: AgentSpawnContext, size: { cols: number; rows: number }, account?: string | null): { pty: HelperPty; kept: KeptRecord; afterCrash?: true } | null {
     if (ctx.run || !APP_PTY_ID_RE.test(ctx.sessionId)) return null
     const sid = heldAgentSessionId(ctx.sessionId, ctx.kind)
     const entry = this.keptForTabs.get(sid)
@@ -1893,7 +1896,7 @@ export class SessionHelperManager implements MachinesSource {
     const hooks = this.keptHooksThroughHolder(kept) ? this.hookRoute(ctx, sid, true, false, entry.hooks) : undefined
     const tools = this.toolRoute(ctx, sid, undefined, true)
     const spec: LaunchSpec = { argv: [''], cwd: kept.folder ?? '', env: {}, cols: size.cols, rows: size.rows, ...(kept.bundled ? { conpty: 'bundled' as const } : {}) }
-    const direct = (): IPty => notStartedPty(HELPER_SENTENCES.agentNotTakenOver, size)
+    const direct = (): IPty => notStartedPty(entry.afterCrash ? HELPER_SENTENCES.agentNotTakenOverAfterCrash : HELPER_SENTENCES.agentNotTakenOver, size)
     // Its connections read the holder's size (`screen`), as a plain take-over's
     // do; the screen's title too for a provider whose composer rule reads it.
     // Its `direct` starts nothing: it only says the session was ended.

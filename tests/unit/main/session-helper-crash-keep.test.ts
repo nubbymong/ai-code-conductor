@@ -14,7 +14,9 @@
  *
  * Mutants each turns a case here red: end sessions on a crash mark (the first
  * case); arm the 5-minute limit after a crash (the limit case); let the
- * records override a saved file that reads (the saved-file case).
+ * records override a saved file that reads (the saved-file case); one tab
+ * sentence for a take-over that cannot attach, after a crash and after an
+ * update alike (the cannot-attach case).
  *
  * The second provider is named through the provider list, not by name.
  */
@@ -27,7 +29,7 @@ import type { IPty } from 'node-pty'
 const ptySpawn = vi.hoisted(() => vi.fn())
 vi.mock('node-pty', () => ({ spawn: ptySpawn }))
 
-import { SessionHelperManager, setSessionHelper, spawnAgentPty, type HelperHookDeps, type HelperToolDeps } from '../../../src/main/session-helper/manager'
+import { HELPER_SENTENCES, SessionHelperManager, setSessionHelper, spawnAgentPty, type HelperHookDeps, type HelperToolDeps } from '../../../src/main/session-helper/manager'
 import * as keptSeam from '../../../src/main/sessions/kept-launches'
 import { setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchFacts } from '../../../src/main/sessions/kept-launches'
 import { heldAgentSessionId } from '../../../src/main/session-helper/protocol'
@@ -228,6 +230,30 @@ describe('a start after a crash keeps the live sessions and their tabs take them
     expect(logs).toContain(`[session-helper] ${claudeSid}: tab ${CLAUDE_TAB} takes over the claude session the last run held when it did not quit, with no launch (conversation ${CONV}, account ${ACCOUNT_A}, hook folder none)`)
     // Their records stay: a crash from here keeps them again.
     expect(keptOnDisk()).toEqual([`${claudeSid}.json`, `${otherSid}.json`].sort())
+  })
+
+  it('a crash\'s take-over that cannot attach (its holder went after the keeper attached): the tab says the last run held it, not that an update kept it, and exits 1 with nothing started', async () => {
+    const { hc } = await crashedWithTwo()
+    await startedWith(makeManager())
+    await until(() => !!hc.attached, 'the keeper to attach')
+    const holdsBefore = helper.holds()
+    hc.vanish()
+    const taken = takeKeptSession(CLAUDE_TAB, 'claude', SIZE)
+    expect(taken).not.toBeNull()
+    expect(taken!.afterCrash).toBe(true)
+    const shown: string[] = []
+    let exitCode: number | undefined
+    taken!.pty.onData((d) => shown.push(d))
+    taken!.pty.onExit((e) => { exitCode = e.exitCode })
+    await until(() => exitCode !== undefined, 'the take-over to end')
+    // The tab's own sentence is chosen by what kept the session (the manager's takeOverKept, as its log line is):
+    // after a crash no update kept it. Mutant: one sentence for both: red.
+    expect(shown.join('')).toContain('[The session the last run held could not be shown again here, so it was ended. Restart this tab to resume its conversation.]')
+    expect(shown.join('')).not.toContain(HELPER_SENTENCES.agentNotTakenOver)
+    expect(HELPER_SENTENCES.agentNotTakenOverAfterCrash).toBe('[The session the last run held could not be shown again here, so it was ended. Restart this tab to resume its conversation.]')
+    expect(exitCode).toBe(1)
+    expect(ptySpawn).not.toHaveBeenCalled()
+    expect(helper.holds()).toBe(holdsBefore)
   })
 
   it('no limit is armed after a crash: with the limit cut to 30 ms and ten times that waited, with the window not loaded, none is ended', async () => {
