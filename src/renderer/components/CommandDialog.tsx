@@ -208,6 +208,28 @@ export const SECRET_WORDS = Object.freeze({
   shellWin: 'PowerShell',
   shellElsewhere: 'bash, zsh',
 })
+/** The states that stand where the old dialog's paragraphs were
+ *  (2.1.3-beta.38): arguments are joined with single spaces and never
+ *  quoted, a Ctrl+click changes them for one run, and a Shift+click on a
+ *  Send to all button asks where too. */
+export const MORE_WORDS = Object.freeze({
+  notQuoted: 'Not quoted',
+  ctrlClick: 'Ctrl+click',
+  forOneRun: 'For one run',
+  shiftClick: 'Shift+click',
+})
+
+/** What More holds beyond the defaults, in row order, for the More line
+ *  while More is closed: names only, never a value. */
+export function moreHolds(held: { section: boolean; args: boolean; secret: boolean; sendToAll: boolean; pageWatch: boolean }): string[] {
+  const names: string[] = []
+  if (held.section) names.push('Section')
+  if (held.args) names.push('Arguments')
+  if (held.secret) names.push('Secret')
+  if (held.sendToAll) names.push('Send to all')
+  if (held.pageWatch) names.push('Page watch')
+  return names
+}
 /** Send to all's refusal in words, by the reason broadcastBlocker names (its
  *  sentence is the hover). Keyed on the reason, never on its wording. */
 export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
@@ -526,6 +548,16 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const lineShown = typedLine && typedLine !== (kind === 'page' ? pageUrl : prompt).trim() ? typedLine : null
   const lineAt = kind === 'page' ? BROWSER_PANE : kind === 'shell' && where === null ? PLACE_WORDS.unknown : tabPlaceWord(draft, caps, kind)
 
+  // The More line names what More holds beyond the defaults while it is
+  // closed, so nothing set is hidden behind it.
+  const held = moreHolds({
+    section: !!sectionId,
+    args: kind !== 'page' && defaultArgs.length > 0,
+    secret: secretOn,
+    sendToAll: broadcastOn,
+    pageWatch: kind !== 'page' && webViewEnabled,
+  })
+
   // ---- the upgrade review line (D13) ----------------------------------------
   const pendingReasons = (initial?.needsReview ?? []).filter((r) => !fixedReasons.includes(r))
   const showReview = isEdit && !reviewDismissed && pendingReasons.length > 0
@@ -739,6 +771,11 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
             <button type="button" className="cb-more-line focus-ring" aria-expanded={moreOpen} aria-controls={moreId} onClick={() => setMoreOpen((o) => !o)} data-testid="command-more" data-ux-id="cb-dialog-more">
               <span className="cb-lab">More</span>
               <span className="cb-exp" aria-hidden="true"><svg viewBox="0 0 12 12" focusable="false"><path d="M4.5 2.5 8 6l-3.5 3.5" /></svg></span>
+              {!moreOpen && held.length > 0 && (
+                <span className="cb-holds" data-testid="command-more-holds" data-ux-id="cb-dialog-more-holds">
+                  {held.map((name) => <span key={name}>{name}</span>)}
+                </span>
+              )}
             </button>
             <div className="cb-fold" id={moreId} data-open={moreOpen ? '' : undefined} data-testid="command-more-fold">
               <div>
@@ -854,6 +891,8 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                         </div>
                       ) : undefined}
                     >
+                      {defaultArgs.some((a) => /\s/.test(a)) && <span className="cb-why" data-testid="command-args-not-quoted" data-ux-id="cb-more-arguments-not-quoted">{MORE_WORDS.notQuoted}</span>}
+                      {defaultArgs.length > 0 && <kbd className="cb-key" title={MORE_WORDS.forOneRun} data-testid="command-args-key" data-ux-id="cb-more-arguments-key">{MORE_WORDS.ctrlClick}</kbd>}
                       {defaultArgs.map((arg, idx) => (
                         <span key={`${idx}-${arg}`} className="cb-arg">
                           {arg}
@@ -901,6 +940,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
 
                   <MoreRow name="Send to all" uxId="cb-more-send-to-all" testId="command-field-broadcast" disabled={broadcastWhyNot !== null}>
                     {broadcastWhyNot && <span className="cb-why" title={broadcastWhyNot} data-testid="command-broadcast-hint" data-ux-id="cb-more-send-to-all-why">{BROADCAST_WHY[broadcastWhyNot]}</span>}
+                    {broadcastOn && <kbd className="cb-key" data-testid="command-broadcast-key" data-ux-id="cb-more-send-to-all-key">{MORE_WORDS.shiftClick}</kbd>}
                     <Switch label={BROADCAST_OPTION_LABEL} checked={broadcastOn} disabled={broadcastWhyNot !== null} onChange={setBroadcast} testId="command-broadcast-toggle" uxId="cb-more-send-to-all-switch" />
                   </MoreRow>
 

@@ -377,6 +377,70 @@ describe('the secret is findable on every kind, and says when and where it arriv
   })
 })
 
+describe('what More holds, said as states (2.1.3-beta.38)', () => {
+  const holds = () => Array.from(container.querySelectorAll('[data-testid="command-more-holds"] > span')).map((s) => s.textContent)
+  const FULL = { id: 'f', label: 'F', prompt: 'deploy {secret}', scope: 'config' as const, configId: 'cfg', target: 'partner' as const, kind: 'shell' as const, sectionId: 'sec1', defaultArgs: ['--env prod'], hasSecretArg: true, webView: { enabled: true, url: 'http://localhost:3000' } }
+
+  it('with More closed its line names what it holds beyond the defaults, in row order; open, the rows say it', () => {
+    store.sections = [{ id: 'sec1', name: 'Ops', scope: 'config', configId: 'cfg' }]
+    render({ capabilities: near, initial: FULL })
+    expect(byTest('command-more')!.getAttribute('aria-expanded')).toBe('false')
+    expect(holds()).toEqual(['Section', 'Arguments', 'Secret', 'Page watch'])
+    click('command-more')
+    expect(byTest('command-more-holds')).toBeNull()
+    click('command-more')
+    expect(holds()).toEqual(['Section', 'Arguments', 'Secret', 'Page watch'])
+  })
+
+  it('a new button holds nothing beyond the defaults; Send to all on is named', () => {
+    render({ capabilities: near, presetScope: 'global' })
+    expect(byTest('command-more-holds')).toBeNull()
+    click('command-kind-prompt')
+    click('command-more')
+    act(() => { byTest<HTMLInputElement>('command-broadcast-toggle')!.click() })
+    click('command-more')
+    expect(holds()).toEqual(['Send to all'])
+  })
+
+  it('the More line never shows a secret\'s value, only that there is one', () => {
+    render({ capabilities: near })
+    fill('Deploy', 'deploy {secret}')
+    act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
+    act(() => { type(byTest<HTMLInputElement>('command-secret-value')!, 'not-a-real-value') })
+    click('command-more')
+    expect(byTest('command-more')!.getAttribute('aria-expanded')).toBe('false')
+    expect(holds()).toEqual(['Secret'])
+    expect(byTest('command-more')!.textContent).not.toContain('not-a-real-value')
+    expect(container.textContent).not.toContain('not-a-real-value')
+  })
+
+  it('an argument holding a space: Not quoted; with arguments, the key Ctrl+click, for one run', () => {
+    render({ capabilities: near })
+    click('command-more')
+    expect(byTest('command-args-key')).toBeNull()
+    act(() => { byTest('command-arg-add')!.click() })
+    act(() => { type(byTest<HTMLInputElement>('command-arg-input')!, '--watch') })
+    act(() => { byTest('command-arg-confirm')!.click() })
+    expect(byTest('command-args-not-quoted')).toBeNull()
+    expect(byTest('command-args-key')!.textContent).toBe('Ctrl+click')
+    expect(byTest('command-args-key')!.getAttribute('title')).toBe('For one run')
+    act(() => { type(byTest<HTMLInputElement>('command-arg-input')!, '-t my test') })
+    act(() => { byTest('command-arg-confirm')!.click() })
+    expect(byTest('command-args-not-quoted')!.textContent).toBe('Not quoted')
+  })
+
+  it('Send to all on: the key Shift+click; off, or where it cannot be on, none', () => {
+    render({ capabilities: near, presetScope: 'global' })
+    click('command-kind-prompt')
+    click('command-more')
+    expect(byTest('command-broadcast-key')).toBeNull()
+    act(() => { byTest<HTMLInputElement>('command-broadcast-toggle')!.click() })
+    expect(byTest('command-broadcast-key')!.textContent).toBe('Shift+click')
+    click('command-scope-config')
+    expect(byTest('command-broadcast-key')).toBeNull()
+  })
+})
+
 describe('the footer and Escape', () => {
   it('Escape closes; Cancel closes', () => {
     const { onCancel } = render({ capabilities: near })
@@ -544,6 +608,17 @@ describe('no sentence in the dialog (the no-fluff rule)', () => {
         act(() => { byTest('command-arg-confirm')!.click() })
       }
       expect(byTest('command-preview-line')!.textContent!.split(/\s+/).length).toBeGreaterThan(3)
+    }],
+    ['an edit holding everything, More closed: its line names each', () => {
+      store.sections = [{ id: 'sec1', name: 'Ops', scope: 'config', configId: 'cfg' }]
+      render({ capabilities: near, initial: { id: 'f', label: 'F', prompt: 'deploy {secret}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', sectionId: 'sec1', defaultArgs: ['--env prod'], hasSecretArg: true, webView: { enabled: true, url: 'http://localhost:3000' } } })
+    }],
+    ['arguments with a space and Send to all on, More open: Not quoted, the keys', () => {
+      render({ capabilities: near, presetScope: 'global' }); click('command-kind-prompt'); click('command-more')
+      act(() => { byTest<HTMLInputElement>('command-broadcast-toggle')!.click() })
+      act(() => { byTest('command-arg-add')!.click() })
+      act(() => { type(byTest<HTMLInputElement>('command-arg-input')!, '-m two words') })
+      act(() => { byTest('command-arg-confirm')!.click() })
     }],
     ['a prompt, More open: Secret Command only', () => { render({ capabilities: near, presetScope: 'global' }); click('command-kind-prompt'); click('command-more') }],
     ['a command with a new secret value: Next shell start, its shell', () => {

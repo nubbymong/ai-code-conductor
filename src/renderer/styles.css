@@ -2754,6 +2754,9 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .cb-exp svg { display: block; width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--m) var(--m-ease); }
 .cb-more-line[aria-expanded="true"] .cb-exp svg { transform: rotate(90deg); }
 .cb-more-line:hover .cb-exp, .cb-more-line[aria-expanded="true"] .cb-exp { color: var(--text-primary); }
+.cb-holds { display: flex; gap: 6px; margin-left: 4px; font-size: 10.5px; line-height: 14px; color: var(--text-muted); white-space: nowrap; }
+.cb-holds > span + span::before { content: '·'; margin-right: 6px; color: var(--text-muted); }
+.cb-key { flex: none; padding: 0 5px; border-radius: 4px; border: 1px solid var(--border-strong); background: var(--surface-overlay); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 10px; line-height: 14px; color: var(--text-muted); white-space: nowrap; }
 .cb-fold { display: grid; grid-template-rows: 0fr; margin-top: -12px; transition: grid-template-rows var(--m-light) var(--m-ease), margin-top var(--m-light) var(--m-ease); }
 .cb-fold > * { min-height: 0; overflow: hidden; opacity: 0; visibility: hidden; transition: opacity var(--m) var(--m-ease), visibility 0s linear var(--m-light); }
 .cb-fold[data-open] { grid-template-rows: 1fr; margin-top: 0; }
