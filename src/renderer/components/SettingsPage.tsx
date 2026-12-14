@@ -1591,7 +1591,6 @@ export function BuiltinToolsSection({ settings, save, onOpenAccounts }: {
       >
         {([
           ['vision', 'Vision: see & drive a browser'],
-          ['hostTransfer', 'Host screenshots (incl. over SSH)'],
           ['canvas', 'Agent Canvas: read the rendered page'],
         ] as const).map(([key, label]) => (
           <label key={key} className="flex items-center gap-2 text-sm text-subtext0 cursor-pointer">
