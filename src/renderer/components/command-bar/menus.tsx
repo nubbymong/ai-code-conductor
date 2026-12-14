@@ -119,8 +119,9 @@ export interface CommandMenuActions {
 /**
  * A command button's menu (16), on the one menu part: its name with its facts
  * as data (the chip's hover, D4), then what it does, then the button itself.
- * Show in, Move to section and Move are layers to the side, each ticking
- * where the button is now; Icon and colour's layer is the picker. A refused
+ * Show in, Move to section and Move are layers to the side; Show in and
+ * Move to section tick where the button is now (Move ticks nothing); Icon
+ * and colour's layer is the picker. A refused
  * item says its state in a few words; its sentence is its hover.
  */
 export function commandMenu(v: CommandMenuView, a: CommandMenuActions): MenuEntry[] {
@@ -198,11 +199,11 @@ export interface CoreToolMenuView {
   canvasQueue: number
   /** Where artifacts open (the app's one choice). */
   artifactsTarget: 'window' | 'pane'
-}
   /** Hiding it asks a question first (the confirm card): the Partner tool,
    *  and Canvas or Browser while their pane is open. Then Hide this tool's two
    *  places end in the ellipsis (R2). */
   hideAsks: boolean
+}
 export interface CoreToolMenuActions {
   onPartnerPlace: (place: 'session' | 'here') => void
   onTogglePartner: () => void
@@ -255,9 +256,9 @@ function coreToolItems(v: CoreToolMenuView, a: CoreToolMenuActions): MenuEntry[]
  */
 export function coreToolMenu(v: CoreToolMenuView, a: CoreToolMenuActions): MenuEntry[] {
   const own = coreToolItems(v, a)
-  return [
   // R2: a press that opens the confirm card asks first.
   const hide = (label: string) => (v.hideAsks ? asks(label) : label)
+  return [
     menuLabel('head', v.title),
     ...own,
     ...(own.length ? [menuRule('r-own')] : []),

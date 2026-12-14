@@ -30,6 +30,12 @@ describe('the one menu, as the surfaces say it (2.1.3-beta.38, the command bar a
     expect(line).toContain('All configs or This config only')
   })
 
+  it('the menus line says which folds tick where the button is: Show in and Move to section, not Move (it ticks nothing)', () => {
+    const line = menusLine()
+    expect(line).toContain('Show in and Move to section tick where the button is now')
+    expect(line).not.toContain('each ticking')
+  })
+
   it('the tips name the menus\' items as they are now: no second row, Collapse, Move to All configs or This config only', () => {
     const oneRow = tip('tip.command-bar-one-row').variants.primary.body
     expect(oneRow).toContain('The command bar is **one row**:')
