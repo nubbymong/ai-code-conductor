@@ -4016,7 +4016,8 @@ describe('the Accounts page sweep (aicc_planning#499)', () => {
     // 2.1.3-beta.31 (planning #534): the chatgpt.com row is in the details.
     expect(all).toContain("and the chatgpt.com row of each Codex account's details on the Accounts page then reads as not signed in.")
     expect(all).not.toContain("each Codex account's row then reads")
-    expect(all).toContain("is left as it is: the account's details on the Accounts page, the session's menu and the browser pane say so,")
+    // 2.1.3-beta.38 (MENU38 PR 2): the session's menu shows the item greyed, with its why.
+    expect(all).toContain("is left as it is: the account's details on the Accounts page and the browser pane say so, the session's menu shows Sign in to chatgpt.com greyed with Needs newer app (the reason on hover),")
     expect(all).not.toContain("is left as it is: the row, the session's menu")
   })
 

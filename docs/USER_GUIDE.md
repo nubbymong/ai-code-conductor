@@ -833,7 +833,7 @@ Claude and Codex.
   *Replace this sign-in with a Codex account*, with **Add a Codex account**
   and **Not now**. It signs nothing out. When a session on that sign-in
   next starts, its confirmation marks the account retiring, and its
-  **More** menu has **Use another account**, which opens **Switch Account**
+  **More** menu has **Use another account**, which opens **Switch account**
   for that tab. A saved config starts on the account it last ran on, so once
   a session of it has moved off the sign-in, its next start stays off it
   too. To keep a restored tab's conversation, choose **Start**, then use
@@ -880,8 +880,8 @@ confirm it (see *Sign-in recovery* below).
   Codex's own model and effort picker. Each types only while Codex waits at an
   empty prompt, and says why when it cannot. On a session that is not
   running, the model pill is a list, applied when the session restarts.
-- **Switch Account.** With two or more Codex accounts, the account pill at the
-  far left of a Codex session's status line, or **Switch Account** in its
+- **Switch account.** With two or more Codex accounts, the account pill at the
+  far left of a Codex session's status line, or **Switch account** in its
   right-click menu, moves the running session to another Codex account: it
   restarts there and carries on in the same conversation, which CCC copies
   into that account's folder. When the conversation cannot come along whole,
