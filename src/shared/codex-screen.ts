@@ -180,12 +180,69 @@ const FOOTER_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'ma
  *  id, or a display name of two words ("GPT-6.1 Terra", Codex 0.172.0). */
 const MODEL_WORD = '[A-Za-z0-9][A-Za-z0-9._:/-]*'
 const ANY_MODEL = `${MODEL_WORD}(?: ${MODEL_WORD})?`
+/** A pattern no row matches: a footer models value that lets no name pass. */
+const NO_MODEL = '(?!)'
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')
 /** An escaped model id whose letters match in either case. */
 const anyCase = (s: string): string => s.replace(/[A-Za-z]/g, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`)
-/** A listed model id as the footer can show it: its letters in either case,
- *  and each hyphen a hyphen or a space. */
-const listedModel = (m: string): string => anyCase(escapeRe(m).replace(/\\-/g, '[- ]'))
+/** A listed model name as the footer can show it: its letters in either case,
+ *  and each hyphen or space a hyphen or a space (CXF38: a display name's
+ *  space too, so "GPT-6.1 Terra" and "gpt-6.1-terra" read each other's
+ *  footer). */
+const listedModel = (m: string): string => anyCase(escapeRe(m).replace(/\\-| /g, '[- ]'))
+
+/** CXF38: the most characters a name may have to reach a footer pattern. */
+export const CODEX_FOOTER_NAME_MAX = 64
+/** CXF38: a model name as a footer can carry it: words of the model charset
+ *  (MODEL_WORD), one space between two. */
+const FOOTER_NAME_RE = new RegExp(`^${MODEL_WORD}(?: ${MODEL_WORD})*$`)
+/** CXF38: whether `v` is a name that may reach a footer pattern: at most
+ *  CODEX_FOOTER_NAME_MAX characters of the model charset and single spaces.
+ *  Any other name is left out, never repaired (a control or bidi character,
+ *  a quote, a shell character, a path that starts with a slash or holds a
+ *  backslash). */
+export function codexFooterName(v: unknown): v is string {
+  return typeof v === 'string' && v.length > 0 && v.length <= CODEX_FOOTER_NAME_MAX && FOOTER_NAME_RE.test(v)
+}
+
+/**
+ * CXF38: the model names a footer may carry, the one type every reader that
+ * takes `models` reads (null or absent: any model in the any-model shape, the
+ * rule main's own doors read every run on this computer by). A footer is
+ * Codex's by its shape and its place (footerRe, layout): this says only which
+ * model names pass.
+ */
+export interface CodexFooterModels {
+  /** Names Codex lists for the tab: each Codex row's id and display name
+   *  (the live list, the installed list, the shipped rows) and the tab's own
+   *  (its reading, its config's), each matched in either case, a hyphen or a
+   *  space alike, of any number of words. One that is not codexFooterName's
+   *  is left out. */
+  readonly listed: readonly string[]
+  /** Whether a name on no list passes too, in the any-model shape (one or
+   *  two words of the model charset): every run on this computer, and a run
+   *  on another machine before Codex there has reported a model. */
+  readonly unlisted: boolean
+}
+
+/** CXF38: a CodexFooterModels of `names` (deduplicated; the bound is
+ *  applied where a pattern is built). */
+export function codexFooterModels(names: Iterable<string | null | undefined>, opts: { unlisted: boolean }): CodexFooterModels {
+  const listed: string[] = []
+  for (const n of names) if (typeof n === 'string' && n.length > 0 && !listed.includes(n)) listed.push(n)
+  return { listed, unlisted: opts.unlisted }
+}
+
+/** CXF38: the footer's model part for `models`: each listed name that may
+ *  reach a pattern, and the any-model shape where a name on no list passes;
+ *  no names and no any-model step: none (the row is no footer). */
+function footerModelPattern(models: CodexFooterModels | null | undefined): string {
+  if (!models) return ANY_MODEL
+  const listed = Array.isArray(models.listed) ? models.listed.filter(codexFooterName) : []
+  const alts = [...new Set(listed)].map(listedModel)
+  if (models.unlisted === true) alts.push(ANY_MODEL)
+  return alts.length > 0 ? `(?:${alts.join('|')})` : NO_MODEL
+}
 /** The footer (round 2, FT): "<model> <effort> . <folder>", the model one of
  *  `models` when they are given, its letters in either case (2.1.3-beta.17
  *  C8, aicc_planning#416): Codex 0.157.1 names a model its own catalogue
@@ -198,14 +255,29 @@ const listedModel = (m: string): string => anyCase(escapeRe(m).replace(/\\-/g, '
  *  listed id's hyphen matches a hyphen or a space, and with no list the model
  *  may be two words. Codex's own hint lines ("enter select . esc back", "MCP
  *  servers . 2 enabled", "Git . main") name no level after a model, so they
- *  never match. */
-function footerRe(models?: readonly string[] | null): RegExp {
-  const model = models && models.length > 0 ? `(?:${models.map(listedModel).join('|')})` : ANY_MODEL
-  const head = `^ {0,8}${model} (?:${FOOTER_EFFORTS.join('|')}) ${MIDDLE_DOT}`
+ *  never match. CXF38: the model is one of `models` (CodexFooterModels: a
+ *  listed name, or one in the any-model shape where a name on no list
+ *  passes); the shape and the place are the same for every model. The model
+ *  and the level are the row's named groups (codexFooterReading). */
+function footerRe(models?: CodexFooterModels | null): RegExp {
+  const model = footerModelPattern(models)
+  const cached = FOOTER_RE_CACHE.get(model)
+  if (cached) return cached
+  const head = `^ {0,8}(?<model>${model}) (?<level>${FOOTER_EFFORTS.join('|')}) ${MIDDLE_DOT}`
   const footer = new RegExp(`${head} \\S`)
   FOOTER_NO_FOLDER.set(footer, new RegExp(`${head}$`))
+  FOOTER_RE_CACHE.set(model, footer)
+  while (FOOTER_RE_CACHE.size > FOOTER_RE_CACHE_MAX) {
+    const oldest = FOOTER_RE_CACHE.keys().next().value
+    if (oldest === undefined) break
+    FOOTER_RE_CACHE.delete(oldest)
+  }
   return footer
 }
+/** CXF38: the footer patterns built last, by their model part (a reader runs
+ *  several times a second for each shown tab): at most this many kept. */
+const FOOTER_RE_CACHE_MAX = 16
+const FOOTER_RE_CACHE = new Map<string, RegExp>()
 /** #582 review round 4: beside each footerRe, the footer's first row where
  *  Codex's wrap moved the whole folder onto row two: the same model and
  *  effort, the dot, and nothing after it (footerWrapped). Never a footer on
@@ -774,7 +846,7 @@ function composerContent(row: ScreenLine): string {
  *  directly above the composer. `title` (B2): the terminal's window title; a
  *  spinner there reads busy where the footer is under the composer, last or
  *  not (codexTitleBusy). */
-function layout(lines: ScreenLine[] | null | undefined, models?: readonly string[] | null, startup = true, title?: string | null): { screen: CodexScreenKind; text: string; footer: ScreenLine | null } {
+function layout(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, startup = true, title?: string | null): { screen: CodexScreenKind; text: string; footer: ScreenLine | null } {
   if (!lines || lines.length === 0) return { screen: 'no-prompt', text: '', footer: null }
   // CXSB: Codex's sandbox setup under way is its own kind (not ready, not
   // busy: its status row is no turn); its failure and its menu are blocked.
@@ -802,13 +874,13 @@ function layout(lines: ScreenLine[] | null | undefined, models?: readonly string
  *  row that looks like Codex's start-up row reads as what it says. `title`
  *  (B2): the terminal's window title now; absent or null, the screen alone is
  *  read. */
-export function readCodexScreen(lines: ScreenLine[] | null | undefined, models?: readonly string[] | null, opts: { startup?: boolean; title?: string | null } = {}): { screen: CodexScreenKind; text: string } {
+export function readCodexScreen(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, opts: { startup?: boolean; title?: string | null } = {}): { screen: CodexScreenKind; text: string } {
   const { screen, text } = layout(lines, models, opts.startup ?? true, opts.title)
   return { screen, text }
 }
 
 /** Whether Codex's composer is the one taking keys, from the live screen. */
-export function codexComposerState(lines: ScreenLine[] | null | undefined, models?: readonly string[] | null): CodexComposerState {
+export function codexComposerState(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): CodexComposerState {
   const { screen } = readCodexScreen(lines, models)
   return screen === 'ready' ? 'ready' : screen === 'busy' ? 'busy' : 'not-ready'
 }
@@ -827,7 +899,7 @@ export function codexComposerText(lines: ScreenLine[] | null | undefined): strin
  *  only its popup or the footer (C7: and Codex's warning count alone under
  *  the footer, as the last row; #436: the footer wrapped onto two rows as
  *  recorded, as the last rows, rowsToConfirm). */
-export function codexCommandTyped(lines: ScreenLine[] | null | undefined, command: string, models?: readonly string[] | null, title?: string | null): boolean {
+export function codexCommandTyped(lines: ScreenLine[] | null | undefined, command: string, models?: CodexFooterModels | null, title?: string | null): boolean {
   if (!lines || lines.length === 0 || blocked(lines) || turnShown(lines, title)) return false
   const shown = shownRows(lines)
   const i = composerIndex(shown)
@@ -848,7 +920,7 @@ const WRAPPED_ROW_RE = /^ {2,}\S/
  *  recorded, rowsToConfirm).
  *  The rows are read together with their spaces dropped, because a wrap may
  *  fall at a space (which the wrap takes) or inside a word. */
-export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: string, models?: readonly string[] | null, title?: string | null): boolean {
+export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: string, models?: CodexFooterModels | null, title?: string | null): boolean {
   const want = text.replace(/\s+/g, '')
   if (want === '' || !lines || lines.length === 0 || blocked(lines) || turnShown(lines, title)) return false
   const shown = shownRows(lines)
@@ -871,7 +943,7 @@ export function codexTextTyped(lines: ScreenLine[] | null | undefined, text: str
  *  last row, is read whatever the composer's height: HINT_ROWS, the queue
  *  hint too, and C7's warning row, the count alone under a draft; #436: and
  *  the footer wrapped onto two rows as recorded). */
-export function codexComposerDraft(lines: ScreenLine[] | null | undefined, models?: readonly string[] | null): string | null {
+export function codexComposerDraft(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): string | null {
   if (!lines || lines.length === 0 || blocked(lines)) return null
   const shown = shownRows(lines)
   const i = composerIndex(shown)
@@ -927,7 +999,7 @@ const PASTED_CONTENT_RE = /^\[Pasted Content (\d{1,7}) chars\]$/
  *  wrapped onto two rows as recorded, rowsToConfirm). Codex folds a text
  *  into it from 1,001 code points on, both supported versions, every width
  *  probed. */
-export function codexPastedContentShown(lines: ScreenLine[] | null | undefined, codePoints: number, models?: readonly string[] | null, title?: string | null): boolean {
+export function codexPastedContentShown(lines: ScreenLine[] | null | undefined, codePoints: number, models?: CodexFooterModels | null, title?: string | null): boolean {
   if (!Number.isInteger(codePoints) || codePoints < 1) return false
   if (!lines || lines.length === 0 || blocked(lines) || turnShown(lines, title)) return false
   const shown = shownRows(lines)
@@ -950,7 +1022,7 @@ export function codexPastedContentShown(lines: ScreenLine[] | null | undefined, 
  *  whatever the composer's height (HINT_ROWS; since 2.1.3-beta.17 C7 the
  *  warning row too), nor (#436) the second row of a footer Codex wraps onto
  *  two rows as recorded. */
-export function codexComposerRows(lines: ScreenLine[] | null | undefined, models?: readonly string[] | null): number | null {
+export function codexComposerRows(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): number | null {
   if (!lines || lines.length === 0) return null
   const shown = shownRows(lines)
   const i = composerIndex(shown)
@@ -971,9 +1043,14 @@ const PLAN_MODE_RIGHT_MARGIN = 2
  *  right-aligned segment after the folder, so neither a folder named "Plan
  *  mode" nor a footer-shaped line elsewhere reads as it. null when no footer
  *  shows there (a popup, a prompt or start-up: nothing to go by). */
-export function codexPlanModeOnScreen(lines: ScreenLine[] | null | undefined, models?: readonly string[] | null): boolean | null {
+export function codexPlanModeOnScreen(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null): boolean | null {
   const { screen, footer } = layout(lines, models)
   if ((screen !== 'ready' && screen !== 'busy') || footer === null) return null
+  return planModeIn(footer)
+}
+
+/** Whether the footer row `footer` shows Codex's Plan mode (codexPlanModeOnScreen). */
+function planModeIn(footer: ScreenLine): boolean {
   const right = / {3,}(\S(?:.*\S)?)\s*$/.exec(footer.text)
   if (!right || !PLAN_MODE_SEGMENT_RE.test(right[1])) return false
   // Round 4 (E4): Codex draws the segment right-aligned, ending two cells

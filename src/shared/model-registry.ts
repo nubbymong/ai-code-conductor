@@ -902,6 +902,26 @@ export function codexEffortRuns(registry: ModelRegistry, model: string | null | 
   return buildEffortRows(registry, model || null, 'codex').some((e) => e.value === effort && e.supported)
 }
 
+/**
+ * CXF38: every name a Codex model of the registry goes by: each Codex row's
+ * id and its label (the live list's, the installed Codex's and the shipped
+ * rows'), as a Codex footer may name it (shared/codex-screen.ts,
+ * CodexFooterModels). A row that is a matcher and not a model (not offered,
+ * with patterns of its own: the family's catch-all) is none, nor is an id a
+ * launch would refuse (isCodexModelId). Each name once, ids first.
+ */
+export function codexModelNames(registry: ModelRegistry): string[] {
+  const ids: string[] = []
+  const labels: string[] = []
+  for (const m of Array.isArray(registry?.models) ? registry.models : []) {
+    if (!m || familyProvider(m.family) !== 'codex' || !isCodexModelId(m.id)) continue
+    if (m.pickable === false && Array.isArray(m.patterns) && m.patterns.length > 0) continue
+    if (!ids.includes(m.id)) ids.push(m.id)
+    if (typeof m.label === 'string' && m.label && !labels.includes(m.label)) labels.push(m.label)
+  }
+  return [...ids, ...labels.filter((l) => !ids.includes(l))]
+}
+
 // ── The Codex models from the installed Codex's own list (aicc_planning#362) ──
 
 /** The models the installed Codex lists in its own picker, read from it

@@ -4,6 +4,7 @@ import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, Sessi
 import type { AccountUsage, UsageBucket } from '../../shared/usage-types'
 import type { RealmOwnership } from '../../shared/providers'
 import type { AccountLease } from './core'
+import type { CodexFooterModels } from '../../shared/codex-screen'
 
 export interface SpawnOptions {
   sessionId: string
@@ -1256,7 +1257,7 @@ export interface SessionRunScreen {
    *  CXSB), where the run's sandbox states go (the tab's window): absent,
    *  nowhere. A package that reads no screen of its own does nothing with
    *  it. */
-  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => readonly string[] | null; sandbox?: (state: SessionSandboxState | null) => void } }): void
+  open(sessionId: string, opts: { cols: number; rows: number; write: (data: string) => void; current: () => boolean; clamp: (data: string, state: { residual: string }) => string; held?: () => (() => Promise<HeldScreenRows>) | undefined; remote?: { read: () => Promise<HeldScreenRows>; models: () => CodexFooterModels | null; sandbox?: (state: SessionSandboxState | null) => void } }): void
   /** The run's output, as its terminal receives it. */
   feed(sessionId: string, data: string): void
   /** Keep the pane at the real pane's size (a holder keeps its own). */

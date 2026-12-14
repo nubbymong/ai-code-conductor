@@ -50,7 +50,7 @@ import { describe, it, expect } from 'vitest'
 import { Terminal } from '@xterm/headless'
 import {
   readCodexScreen, codexComposerState, codexComposerDraft, codexComposerRows, codexCommandTyped, codexTextTyped,
-  codexPastedContentShown, codexPlanModeOnScreen, codexComposerText, readXtermScreen, type ScreenLine, type XtermLike,
+  codexPastedContentShown, codexPlanModeOnScreen, codexComposerText, readXtermScreen, codexFooterModels, type CodexFooterModels, type ScreenLine, type XtermLike,
 } from '../../../src/shared/codex-screen'
 
 const P = String.fromCharCode(0x203a)
@@ -91,19 +91,19 @@ const WIN172 = (conpty: 'bundled' | 'system'): ScreenLine[] => [
 const AT_REST = "p19 short: print the probe's short reply | work"
 const spinning = (code: number): string => `${String.fromCharCode(code)} ${AT_REST}`
 
-interface Recorded { screen: ScreenLine[]; title: string; reads: 'ready' | 'busy'; text: string; models: string[] }
+interface Recorded { screen: ScreenLine[]; title: string; reads: 'ready' | 'busy'; text: string; models: CodexFooterModels }
 const RECORDED: Record<string, Recorded> = {
-  'codex170-windows-bundled-after-reply': { screen: [blank(), EMPTY, blank(), ...WIN170('bundled', 'short'), AGENTS_WARNING], title: AT_REST, reads: 'ready', text: '', models: ['p19-probe'] },
-  'codex170-windows-system-after-reply': { screen: [blank(), EMPTY, blank(), ...WIN170('system', 'short'), AGENTS_WARNING], title: AT_REST, reads: 'ready', text: '', models: ['p19-probe'] },
-  'codex170-macos-after-reply': { screen: [blank(), EMPTY, blank(), ...MAC170('short'), AGENTS_WARNING], title: AT_REST, reads: 'ready', text: '', models: ['p19-probe'] },
-  'codex170-windows-bundled-mid-reply': { screen: [blank(), EMPTY, blank(), ...WIN170('bundled', 'short'), AGENTS_WARNING], title: spinning(0x2807), reads: 'busy', text: '', models: ['p19-probe'] },
-  'codex170-windows-system-mid-reply': { screen: [blank(), EMPTY, blank(), ...WIN170('system', 'short'), AGENTS_WARNING], title: spinning(0x2807), reads: 'busy', text: '', models: ['p19-probe'] },
+  'codex170-windows-bundled-after-reply': { screen: [blank(), EMPTY, blank(), ...WIN170('bundled', 'short'), AGENTS_WARNING], title: AT_REST, reads: 'ready', text: '', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
+  'codex170-windows-system-after-reply': { screen: [blank(), EMPTY, blank(), ...WIN170('system', 'short'), AGENTS_WARNING], title: AT_REST, reads: 'ready', text: '', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
+  'codex170-macos-after-reply': { screen: [blank(), EMPTY, blank(), ...MAC170('short'), AGENTS_WARNING], title: AT_REST, reads: 'ready', text: '', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
+  'codex170-windows-bundled-mid-reply': { screen: [blank(), EMPTY, blank(), ...WIN170('bundled', 'short'), AGENTS_WARNING], title: spinning(0x2807), reads: 'busy', text: '', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
+  'codex170-windows-system-mid-reply': { screen: [blank(), EMPTY, blank(), ...WIN170('system', 'short'), AGENTS_WARNING], title: spinning(0x2807), reads: 'busy', text: '', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
   // aicc_planning#370: on macOS nothing on screen or in the title says a reply streams.
-  'codex170-macos-mid-reply': { screen: [blank(), EMPTY, blank(), ...MAC170('short'), AGENTS_WARNING], title: AT_REST, reads: 'ready', text: '', models: ['p19-probe'] },
-  'codex170-windows-bundled-queue-hint': { screen: [blank(), QUEUED, blank(), ...WIN170('bundled', 'queue'), QUEUE_HINT], title: spinning(0x2838), reads: 'busy', text: 'p19 queued draft', models: ['p19-probe'] },
-  'codex170-macos-queue-hint': { screen: [blank(), QUEUED, blank(), ...MAC170('queue'), QUEUE_HINT], title: AT_REST, reads: 'busy', text: 'p19 queued draft', models: ['p19-probe'] },
-  'codex172-windows-bundled-wrapped-after-reply': { screen: [blank(), EMPTY, blank(), ...WIN172('bundled'), AGENTS], title: AT_REST, reads: 'ready', text: '', models: ['gpt-6.1-terra'] },
-  'codex172-windows-system-wrapped-after-reply': { screen: [blank(), EMPTY, blank(), ...WIN172('system'), AGENTS], title: AT_REST, reads: 'ready', text: '', models: ['gpt-6.1-terra'] },
+  'codex170-macos-mid-reply': { screen: [blank(), EMPTY, blank(), ...MAC170('short'), AGENTS_WARNING], title: AT_REST, reads: 'ready', text: '', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
+  'codex170-windows-bundled-queue-hint': { screen: [blank(), QUEUED, blank(), ...WIN170('bundled', 'queue'), QUEUE_HINT], title: spinning(0x2838), reads: 'busy', text: 'p19 queued draft', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
+  'codex170-macos-queue-hint': { screen: [blank(), QUEUED, blank(), ...MAC170('queue'), QUEUE_HINT], title: AT_REST, reads: 'busy', text: 'p19 queued draft', models: codexFooterModels(['p19-probe'], { unlisted: false }) },
+  'codex172-windows-bundled-wrapped-after-reply': { screen: [blank(), EMPTY, blank(), ...WIN172('bundled'), AGENTS], title: AT_REST, reads: 'ready', text: '', models: codexFooterModels(['gpt-6.1-terra'], { unlisted: false }) },
+  'codex172-windows-system-wrapped-after-reply': { screen: [blank(), EMPTY, blank(), ...WIN172('system'), AGENTS], title: AT_REST, reads: 'ready', text: '', models: codexFooterModels(['gpt-6.1-terra'], { unlisted: false }) },
 }
 
 /** Row one and row two of a recorded wrapped footer (Codex 0.170.0, the
@@ -146,7 +146,7 @@ describe('Codex 0.170.0 and 0.172.0: the footer wrapped onto two rows (2.1.3-bet
 
   it('with a list that lacks the model, no row is the footer: no prompt', () => {
     for (const [name, { screen, title }] of Object.entries(RECORDED)) {
-      expect(readCodexScreen(screen, ['gpt-5.5'], { title }).screen, name).toBe('no-prompt')
+      expect(readCodexScreen(screen, codexFooterModels(['gpt-5.5'], { unlisted: false }), { title }).screen, name).toBe('no-prompt')
     }
   })
 
@@ -230,7 +230,7 @@ describe('Codex 0.170.0 and 0.172.0: the footer wrapped onto two rows (2.1.3-bet
     }
     for (const [what, two] of Object.entries(rows)) {
       expect(readCodexScreen([...TOP, ROW_ONE, two]).screen, what).toBe('unrecognised')
-      expect(readCodexScreen([...TOP, ROW_ONE, two], ['p19-probe']).screen, `${what}, with the session's model`).toBe('unrecognised')
+      expect(readCodexScreen([...TOP, ROW_ONE, two], codexFooterModels(['p19-probe'], { unlisted: false })).screen, `${what}, with the session's model`).toBe('unrecognised')
       expect(codexTextTyped([...typedTop('p19 note'), ROW_ONE, two], 'p19 note'), what).toBe(false)
       expect(codexPastedContentShown([...typedTop('[Pasted Content 1200 chars]'), ROW_ONE, two], 1200), what).toBe(false)
     }
@@ -314,7 +314,7 @@ describe('Codex 0.170.0 and 0.172.0: the footer wrapped onto two rows (2.1.3-bet
     }
     for (const [what, screen] of Object.entries(screens)) {
       expect(readCodexScreen(screen, null, { title: AT_REST }).screen, what).toBe('unrecognised')
-      expect(readCodexScreen(screen, ['p19-probe'], { title: AT_REST }).screen, `${what}, with the session's model`).toBe('unrecognised')
+      expect(readCodexScreen(screen, codexFooterModels(['p19-probe'], { unlisted: false }), { title: AT_REST }).screen, `${what}, with the session's model`).toBe('unrecognised')
     }
     expect(codexTextTyped([...typedTop('p19 note'), ROW_ONE, ROW_TWO, other], 'p19 note', null, AT_REST)).toBe(false)
     expect(codexTextTyped([...typedTop('p19 note'), other, ROW_ONE, ROW_TWO], 'p19 note', null, AT_REST)).toBe(false)
@@ -368,7 +368,7 @@ describe('Codex 0.172.0: the footer wrapped inside its folder (aicc_planning#582
   it('the F6 screen CI printed reads ready and empty, with any model and with the session\'s', () => {
     expect(F6_ROW_ONE.end).toBe(118)
     expect(readCodexScreen(F6_SCREEN)).toEqual({ screen: 'ready', text: '' })
-    expect(readCodexScreen(F6_SCREEN, ['gpt-5.5'])).toEqual({ screen: 'ready', text: '' })
+    expect(readCodexScreen(F6_SCREEN, codexFooterModels(['gpt-5.5'], { unlisted: false }))).toEqual({ screen: 'ready', text: '' })
     expect(codexComposerState(F6_SCREEN)).toBe('ready')
     expect(codexComposerDraft(F6_SCREEN)).toBe('')
   })
@@ -483,13 +483,13 @@ describe('Review round 4 (#582): the Windows folder moved whole onto row two, an
       for (const [what, footer] of [['empty', rows], ['after a turn', wholeTitled(rows)]] as const) {
         expect(readCodexScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toEqual({ screen: 'ready', text: '' })
         expect(readCodexScreen([...TOP, ...footer]), `${name}, ${what}, no hint row`).toEqual({ screen: 'ready', text: '' })
-        expect(readCodexScreen([...TOP, ...footer, AGENTS], ['gpt-5.5']), `${name}, ${what}, listed`).toEqual({ screen: 'ready', text: '' })
+        expect(readCodexScreen([...TOP, ...footer, AGENTS], codexFooterModels(['gpt-5.5'], { unlisted: false })), `${name}, ${what}, listed`).toEqual({ screen: 'ready', text: '' })
         expect(codexComposerState([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('ready')
         expect(codexComposerDraft([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('')
         expect(codexComposerRows([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe(1)
         expect(codexPlanModeOnScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBeNull()
       }
-      expect(readCodexScreen([...TOP, ...rows, AGENTS], ['gpt-6.1-terra']).screen, `${name}, another model listed`).toBe('no-prompt')
+      expect(readCodexScreen([...TOP, ...rows, AGENTS], codexFooterModels(['gpt-6.1-terra'], { unlisted: false })).screen, `${name}, another model listed`).toBe('no-prompt')
     }
   })
 
@@ -608,13 +608,13 @@ describe('Review round 5 (#582): a folder on another drive, wrapped after its dr
       for (const [what, footer] of [['empty', rows], ['after a turn', wholeTitled(rows)]] as const) {
         expect(readCodexScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toEqual({ screen: 'ready', text: '' })
         expect(readCodexScreen([...TOP, ...footer]), `${name}, ${what}, no hint row`).toEqual({ screen: 'ready', text: '' })
-        expect(readCodexScreen([...TOP, ...footer, AGENTS], ['gpt-5.5']), `${name}, ${what}, listed`).toEqual({ screen: 'ready', text: '' })
+        expect(readCodexScreen([...TOP, ...footer, AGENTS], codexFooterModels(['gpt-5.5'], { unlisted: false })), `${name}, ${what}, listed`).toEqual({ screen: 'ready', text: '' })
         expect(codexComposerState([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('ready')
         expect(codexComposerDraft([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe('')
         expect(codexComposerRows([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBe(1)
         expect(codexPlanModeOnScreen([...TOP, ...footer, AGENTS]), `${name}, ${what}`).toBeNull()
       }
-      expect(readCodexScreen([...TOP, ...rows, AGENTS], ['gpt-6.1-terra']).screen, `${name}, another model listed`).toBe('no-prompt')
+      expect(readCodexScreen([...TOP, ...rows, AGENTS], codexFooterModels(['gpt-6.1-terra'], { unlisted: false })).screen, `${name}, another model listed`).toBe('no-prompt')
     }
   })
 
@@ -803,7 +803,7 @@ describe('Codex 0.177.1: the composer between two rules (openai/codex PR 63741, 
   it('the captured ready screens on Linux and macOS read ready and empty: the state, the draft and the height', () => {
     for (const name of ['linux ready', 'macos ready']) {
       const screen = CAPTURED_177[name]
-      for (const models of [null, ['gpt-5.5']]) {
+      for (const models of [null, codexFooterModels(['gpt-5.5'], { unlisted: false })]) {
         expect(readCodexScreen(screen, models), name).toEqual({ screen: 'ready', text: '' })
         expect(codexComposerState(screen, models), name).toBe('ready')
         expect(codexComposerDraft(screen, models), name).toBe('')
@@ -830,7 +830,7 @@ describe('Codex 0.177.1: the composer between two rules (openai/codex PR 63741, 
     expect(codexComposerDraft(screen, null)).toBe(text.replace(/\s+/g, ''))
     expect(codexComposerRows(screen, null)).toBe(2)
     expect(codexTextTyped(screen, text, null, 'work')).toBe(true)
-    expect(codexTextTyped(screen, text, ['gpt-5.5'], 'work')).toBe(true)
+    expect(codexTextTyped(screen, text, codexFooterModels(['gpt-5.5'], { unlisted: false }), 'work')).toBe(true)
     const one = bordered([plain(`${P} p11 note`)])
     expect(readCodexScreen(one)).toEqual({ screen: 'ready', text: 'p11 note' })
     expect(codexTextTyped(one, 'p11 note', null, 'work')).toBe(true)
@@ -943,7 +943,7 @@ describe('Codex 0.177.1: the fix run\'s captures of drafts between the rules, an
 
   it('each reads the draft the run read, confirms its text as typed, and counts its rows without the rules', () => {
     for (const [name, { screen, text, draft, rows }] of Object.entries(CAPTURED_177_FIX)) {
-      for (const models of [null, ['gpt-5.5']]) {
+      for (const models of [null, codexFooterModels(['gpt-5.5'], { unlisted: false })]) {
         expect(codexComposerDraft(screen, models), name).toBe(draft)
         expect(codexComposerRows(screen, models), name).toBe(rows)
         expect(codexTextTyped(screen, text, models, 'work'), name).toBe(true)
@@ -957,7 +957,7 @@ describe('Codex 0.177.1: the fix run\'s captures of drafts between the rules, an
   it('each reads as Codex 0.172.0\'s shape of it, the rules blank rows: every reader the same', () => {
     for (const [name, { screen, text }] of Object.entries(CAPTURED_177_FIX)) {
       const before = as172(screen)
-      for (const models of [null, ['gpt-5.5']]) {
+      for (const models of [null, codexFooterModels(['gpt-5.5'], { unlisted: false })]) {
         expect(readCodexScreen(screen, models), name).toEqual(readCodexScreen(before, models))
         expect(codexComposerState(screen, models), name).toBe(codexComposerState(before, models))
         expect(codexComposerDraft(screen, models), name).toBe(codexComposerDraft(before, models))
@@ -1055,7 +1055,7 @@ describe('Codex 0.177.1: the cell after an emoji, which Codex never writes (CODE
     const lines = await drawnScreen(EMPTY_FRAME_177, DOOR_FRAME)
     // As drawn, and as every other reader still reads it: the old rule's cell after the emoji.
     expect(lines[7].text).toBe(`${DOOR_HEAD}${PARTY}${String.fromCharCode(0x2500)} done`)
-    for (const models of [null, ['gpt-5.5']]) {
+    for (const models of [null, codexFooterModels(['gpt-5.5'], { unlisted: false })]) {
       expect(codexComposerDraft(lines, models)).toBe(`p11probeann-door-emoji-1party${PARTY}donesecondline`)
       expect(codexComposerRows(lines, models)).toBe(2)
       expect(codexTextTyped(lines, DOOR_TEXT, models, 'work')).toBe(true)

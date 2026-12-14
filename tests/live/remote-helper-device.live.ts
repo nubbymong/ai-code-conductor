@@ -1868,7 +1868,8 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
         size: () => ({ cols: shot?.cols ?? 100, rows: shot?.rows ?? 30 }),
         write: (data) => pty.write(data),
         live: () => true,
-        models: ['e2e-model'],
+        // CXF38: the stricter check's models (shared/codex-screen.ts CodexFooterModels).
+        models: { listed: ['e2e-model'], unlisted: false },
         now: () => Date.now(),
         sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       }, { readyWaitMs: 15_000 })

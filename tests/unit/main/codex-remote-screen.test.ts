@@ -19,7 +19,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi
 vi.mock('../../../src/main/hooks/index', () => ({ getGateway: () => null }))
 
 const screen = await import('../../../src/main/providers/codex/session-screen')
-const { readXtermScreen } = await import('../../../src/shared/codex-screen')
+const { readXtermScreen, codexFooterModels } = await import('../../../src/shared/codex-screen')
 type HeldScreenRows = import('../../../src/main/providers/types').HeldScreenRows
 
 const SID = 'remote1111remote1111rem'
@@ -40,6 +40,8 @@ async function answerOf(term: Terminal): Promise<HeldScreenRows> {
  *  into its composer, shows a command's popup under a typed command, submits
  *  on Enter and clears on Ctrl+U. */
 function remoteCodex(sessionId: string, model: string, models: readonly string[] | null) {
+  // CXF38: the stricter check's models, as remote-helper tabModels gives them.
+  const footerModels = models === null ? null : codexFooterModels(models, { unlisted: false })
   const sent: string[] = []
   const submitted: string[] = []
   let composer = ''
@@ -52,7 +54,7 @@ function remoteCodex(sessionId: string, model: string, models: readonly string[]
   }
   screen.openCodexScreen(sessionId, {
     cols: 100, rows: 30, current: () => true, clamp: (d) => d,
-    remote: { read: async () => { reads++; return answerOf(term) }, models: () => models },
+    remote: { read: async () => { reads++; return answerOf(term) }, models: () => footerModels },
     write: (data) => {
       sent.push(data)
       if (data === '\r') { if (composer) submitted.push(composer); composer = '' }
@@ -121,7 +123,7 @@ function drawnOnce(sessionId: string, rows: string[], title = '') {
   term.write(CLEAR + [...rows, '', footer('gpt-5.5')].join(String.fromCharCode(13, 10)))
   screen.openCodexScreen(sessionId, {
     cols: 100, rows: 30, current: () => true, clamp: (d) => d, write: (data) => { sent.push(data) },
-    remote: { read: async () => ({ ...(await answerOf(term)), title }), models: () => ['gpt-5.5'] },
+    remote: { read: async () => ({ ...(await answerOf(term)), title }), models: () => codexFooterModels(['gpt-5.5'], { unlisted: false }) },
   })
   return { sent, dispose: () => term.dispose() }
 }

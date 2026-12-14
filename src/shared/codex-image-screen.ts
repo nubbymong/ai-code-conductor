@@ -14,7 +14,7 @@
  * after it follows it on the same row ("[Image #1]  <sentence>"); the turn
  * then carries the picture and the placeholder, not the path.
  */
-import { readCodexScreen, codexScreenLessCountAlone, codexRowLessStaleCells, type ScreenLine } from './codex-screen'
+import { readCodexScreen, codexScreenLessCountAlone, codexRowLessStaleCells, type CodexFooterModels, type ScreenLine } from './codex-screen'
 
 /** Codex's placeholder for an attached image. */
 const IMAGE_PLACEHOLDER_RE = /^\[Image #(\d{1,3})\]$/
@@ -34,7 +34,7 @@ function composerRowIndex(lines: readonly ScreenLine[]): number {
  *  holds that placeholder and nothing else, as readCodexScreen reads a ready
  *  composer (no prompt up, no turn running by its row or by `title`, the
  *  footer under it); null otherwise. */
-export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefined, models?: readonly string[] | null, title?: string | null): string | null {
+export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefined, models?: CodexFooterModels | null, title?: string | null): string | null {
   const read = readCodexScreen(lines, models, { title })
   return read.screen === 'ready' && IMAGE_PLACEHOLDER_RE.test(read.text) ? read.text : null
 }
@@ -69,7 +69,7 @@ export function codexImagePlaceholderShown(lines: ScreenLine[] | null | undefine
  *   and the whole sentence on a row under an empty composer row, it let
  *   Enter through without the placeholder.)
  */
-export function codexScreenPastPlaceholder(lines: ScreenLine[] | null | undefined, placeholder: string, models?: readonly string[] | null): ScreenLine[] | null {
+export function codexScreenPastPlaceholder(lines: ScreenLine[] | null | undefined, placeholder: string, models?: CodexFooterModels | null): ScreenLine[] | null {
   if (!lines) return null
   const kind = readCodexScreen(lines, models).screen
   if (kind === 'blocked' || kind === 'sandbox-setup') return lines

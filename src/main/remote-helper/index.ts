@@ -78,6 +78,7 @@ import { persistentTab } from '../../shared/ssh-persistent'
 import { NoticePty, RemoteDriver, RemoteHelperPty, WindowsStartRefused, newSudoToken, remoteCwd, remoteHelperCommands, remoteLaunchSpec, remotePlainLaunchSpec, remoteSessionId, type PlainTerminal, type RemoteLaunchPlan, type RemoteTabAccount, type SudoLaunch } from './session'
 import { sudoSecretFits, type LaunchSpec } from '../session-helper/protocol'
 import { isContainerRuntime, parseDockerPostCommand } from '../../shared/container-command'
+import { codexFooterModels, type CodexFooterModels } from '../../shared/codex-screen'
 import { isPartnerPtyId } from '../../shared/multi-spawn-rule'
 import { accountAliasesOf, accountFolder, accountNamer, adoptAccountFolders, hostAccountsState, machineAccounts, ownsFolder, readMachineAccounts, signOutListOnMachine, signOutOnMachine, type HostProfile } from './host-accounts'
 import { HOST_LAUNCHABLE_STATES, joinNames, namedAccounts, notHeldName, sentenceStart } from '../../shared/host-accounts'
@@ -1516,11 +1517,11 @@ function notingTyping(signals: RemoteSignalDeps): RemoteSignalDeps {
  * gets: the whole composer, the footer's level and folder, nothing busy and
  * no question of Codex's on screen. Only the model's name is not yet narrowed.
  */
-function tabModels(sessionId: string, options: RemoteSpawnOptions): readonly string[] | null {
+function tabModels(sessionId: string, options: RemoteSpawnOptions): CodexFooterModels | null {
   const reported = statusModels.get(sessionId)
   if (reported === undefined) return null
   const own = [options.codexOptions?.model, reported].filter((m): m is string => typeof m === 'string' && STATUS_MODEL_RE.test(m))
-  return [...new Set(own)]
+  return codexFooterModels(own, { unlisted: false })
 }
 
 /** 2.1.3-beta.25 plan phase 3: the tab's run screen, from its provider's

@@ -37,6 +37,7 @@ import type { HolderRecord } from '../../../src/main/session-helper/protocol'
 import type { SSHOptions } from '../../../src/main/ssh-options'
 import { FakeHolder } from '../main/session-helper-fake-holder'
 import { FakeSsh, result, type ExecCall } from './fake-ssh'
+import { codexFooterModels } from '../../../src/shared/codex-screen'
 
 const SHA = 'a'.repeat(64)
 const MACHINE: RemoteMachineRecord = {
@@ -221,10 +222,10 @@ describe("what the tab's signals tell the typing doors", () => {
     expect(o.remote?.models()).toBeNull()
     holder.attached!.sendJson({ t: 'status', seq: 2, payload: { model: 'gpt-5.4-mini' } })
     await until('the status line', () => lines.length === 2)
-    expect(o.remote?.models()).toEqual(['gpt-5.5', 'gpt-5.4-mini'])
+    expect(o.remote?.models()).toEqual(codexFooterModels(['gpt-5.5', 'gpt-5.4-mini'], { unlisted: false }))
     holder.attached!.sendJson({ t: 'status', seq: 3, payload: { model: '/home/dev/.codex/auth.json' } })
     await until('the third status line', () => lines.length === 3)
-    expect(o.remote?.models()).toEqual(['gpt-5.5', 'gpt-5.4-mini'])
+    expect(o.remote?.models()).toEqual(codexFooterModels(['gpt-5.5', 'gpt-5.4-mini'], { unlisted: false }))
     pty!.kill()
     await until('the holder to end', () => holder.ended)
   })
@@ -239,7 +240,7 @@ describe("what the tab's signals tell the typing doors", () => {
     await until('the attach', () => holder.attached !== null && holder.attached.ackedCaps.includes('status'))
     holder.attached!.sendJson({ t: 'status', seq: 1, payload: { model: 'gpt-5.4-mini' } })
     await until('the status line', () => lines.length === 1)
-    expect(opened.filter(([sid]) => sid === id)[0][1].remote?.models()).toEqual(['gpt-5.5', 'gpt-5.4-mini'])
+    expect(opened.filter(([sid]) => sid === id)[0][1].remote?.models()).toEqual(codexFooterModels(['gpt-5.5', 'gpt-5.4-mini'], { unlisted: false }))
     first!.kill()
     await until('the holder to end', () => holder.ended)
     // The tab is not closed (no forget): its next start is a Restart.

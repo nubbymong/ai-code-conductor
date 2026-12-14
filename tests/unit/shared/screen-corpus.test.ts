@@ -98,7 +98,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'fs'
 import { resolve } from 'path'
 import { Terminal } from '@xterm/headless'
-import { readXtermScreen, readCodexScreen, codexTitleBusy, type ScreenLine } from '../../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexTitleBusy, codexFooterModels, type CodexFooterModels, type ScreenLine } from '../../../src/shared/codex-screen'
 import { readClaudeScreen } from '../../../src/shared/claude-screen'
 
 // The clamp lives in the Watchdog's manager; these keep its imports inert.
@@ -582,7 +582,7 @@ describe('the screen corpus (helper/fixtures/screens)', () => {
     /** The footer as Codex 0.172.0 drew it: the display name, the level, then the folder. */
     const TERRA_FOOTER = new RegExp(`^ {2}GPT-6\\.1 Terra low ${String.fromCharCode(0xb7)} \\S`)
     /** The model's id as the app holds it, alone and in a list, and a list without it. */
-    const LISTS: ReadonlyArray<readonly string[] | null> = [null, ['gpt-6.1-terra'], ['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-5.5']]
+    const LISTS: ReadonlyArray<CodexFooterModels | null> = [null, codexFooterModels(['gpt-6.1-terra'], { unlisted: false }), codexFooterModels(['gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-5.5'], { unlisted: false })]
     const WITHOUT = ['gpt-6.1-sol', 'gpt-5.5']
 
     it('holds the hold\'s six recordings, idle, after a turn and (2.1.3-beta.19 section 4) after a turn with the footer wrapped, on both ConPTYs (a vacuous pass is no pass)', () => {
@@ -593,7 +593,7 @@ describe('the screen corpus (helper/fixtures/screens)', () => {
       const { screens, title } = await rowsOf(name)
       const lines = screens[screens.length - 1].lines
       expect(lines.filter((l) => TERRA_FOOTER.test(l.text)).map((l) => l.text.slice(0, 21))).toEqual([`  GPT-6.1 Terra low ${String.fromCharCode(0xb7)}`])
-      for (const models of LISTS) expect(readCodexScreen(lines, models, { title: title ?? null }), String(models)).toEqual({ screen: 'ready', text: '' })
+      for (const models of LISTS) expect(readCodexScreen(lines, models, { title: title ?? null }), String(models?.listed ?? null)).toEqual({ screen: 'ready', text: '' })
       expect(readCodexScreen(lines, WITHOUT, { title: title ?? null })).toEqual({ screen: 'no-prompt', text: '' })
     }, 30_000)
   })
