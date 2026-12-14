@@ -29,8 +29,10 @@
  * any fails the test: on Linux, the vision browser the app starts at boot
  * holds no terminal master (its /proc/<pid>/fd read before the kill; not
  * made, and said so, when no browser is listed in time); each resume list
- * the tabs opened, and the CLI stand-in under it, is gone within 10 s of the
- * kill, before the next start; and the teardown's sweep finds no resume list.
+ * the tabs that can start opened (both, but on a Mac only the primary
+ * account's: the app refuses the other, and its log line is read), and the
+ * CLI stand-in under it, is gone within 10 s of the kill, before the next
+ * start; and the teardown's sweep finds no resume list.
  *
  * Each reading is one `[crash-keepers]` line and is kept in
  * crash-keepers-readings.json under CRASH_E2E_OUT (default
@@ -332,6 +334,17 @@ function resumeLists(dataDir: string, all: Proc[] = liveProcesses()): Proc[] {
   for (let i = 0; i < out.length; i++) for (const c of all) if (c.ppid === out[i].pid && !out.some((o) => o.pid === c.pid)) out.push(c)
   return out
 }
+/**
+ * The tabs whose start the app allows. On a Mac only the primary account's
+ * tab starts: the app refuses any other Claude account there
+ * (MAC_NON_PRIMARY_REFUSAL in src/main/account-profiles.ts), so tab B, on the
+ * second account, never opens a terminal or a resume list on macOS (runs
+ * 49206284391, 49207503671 and 49214423493; its log line says so). Account A is
+ * the primary one seeded.
+ */
+const TABS_THAT_START = process.platform === 'darwin' ? [TAB_A] : [TAB_A, TAB_B]
+/** The app's refusal of a Claude account other than the primary one on a Mac, as its log line carries it (the pin in paste-e2e-job.test.ts holds it to the app's text). */
+const MAC_REFUSAL = 'On a Mac, only your normal Claude sign-in can be used'
 /** How long the wait for each tab's resume list may last. It ends as soon as every tab has one with its CLI stand-in under it; the test's own limit is 240 s. */
 const RESUME_LIST_WAIT_MS = 45_000
 type SeenAt = { picker?: number; cli?: number }
@@ -568,14 +581,20 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
             expect.soft(masters.ptmx, 'the vision browser holds no terminal master').toBe(0)
           }
         }
-        // The resume list each tab opened, and the CLI stand-in under each:
-        // the wait ends when each tab has its own; a tab without one is a
-        // soft failure, recorded with what shows why.
-        const waited = await waitForResumeLists(ctx.dataDir, [TAB_A, TAB_B])
+        // The resume list each tab that can start opened, and the CLI
+        // stand-in under each: the wait ends when each has its own; a tab
+        // without one is a soft failure, recorded with what shows why.
+        const waited = await waitForResumeLists(ctx.dataDir, TABS_THAT_START)
         const listed = waited.lists
-        record(`resume-list-timeline-${tag}`, { msAfterBothShown: waited.seen, missing: waited.missing })
+        record(`resume-list-timeline-${tag}`, { tabsThatStart: TABS_THAT_START, msAfterBothShown: waited.seen, missing: waited.missing })
         if (waited.missing.length > 0) await recordNoResumeList(ctx, tag, waited.missing)
-        expect.soft(waited.missing, `each tab opened its resume list, with its CLI stand-in under it, within ${RESUME_LIST_WAIT_MS / 1000} s`).toEqual([])
+        expect.soft(waited.missing, `each tab that can start opened its resume list, with its CLI stand-in under it, within ${RESUME_LIST_WAIT_MS / 1000} s`).toEqual([])
+        // On a Mac the other tab is refused, and the app's log says so: one list there is the app's rule seen.
+        if (process.platform === 'darwin') {
+          const refused = appLog(ctx.dataDir).split('\n').some((l) => l.includes(`session ${TAB_B}`) && l.includes(MAC_REFUSAL))
+          record(`tab-b-refused-${tag}`, { refused })
+          expect.soft(refused, `the app's log says tab ${TAB_B}'s start was refused: ${MAC_REFUSAL}`).toBe(true)
+        }
         kill(pidOf(ctx.app))
         // After SIGKILL, and before the next start, each is gone within 10 s.
         const ends = Date.now() + 10_000
