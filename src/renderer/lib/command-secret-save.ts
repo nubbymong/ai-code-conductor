@@ -34,10 +34,28 @@ export const SECRET_SAVE_ORIGIN = 'command-secret'
  */
 export function secretsRideWords(cmd: SecretFields): string {
   if (!commandHoldsSecret(cmd)) return ''
-  const n = commandSecretIds(cmd).length
+  return rideWords('Its', commandSecretIds(cmd).length)
+}
+
+/**
+ * The same for the card that asks before a SECTION moves into All configs
+ * (dragged onto a Global section, or its menu's Move): every button in it
+ * moves, so each secret of each of them then rides every shell on this
+ * computer. Nothing when none of its buttons holds a secret; else their
+ * secret, or their N secrets, counted across the buttons by the one helper,
+ * in the scope card's words.
+ */
+export function sectionSecretsRideWords(members: readonly SecretFields[]): string {
+  const holders = members.filter(commandHoldsSecret)
+  if (holders.length === 0) return ''
+  return rideWords('Their', holders.reduce((n, m) => n + commandSecretIds(m).length, 0))
+}
+
+/** The one sentence both cards say, after their own. */
+function rideWords(whose: 'Its' | 'Their', n: number): string {
   return n > 1
-    ? ` Its ${n} secrets then ride the environment of every shell you open on this computer, not only this config's.`
-    : ' Its secret then rides the environment of every shell you open on this computer, not only this config\'s.'
+    ? ` ${whose} ${n} secrets then ride the environment of every shell you open on this computer, not only this config's.`
+    : ` ${whose} secret then rides the environment of every shell you open on this computer, not only this config's.`
 }
 
 /**

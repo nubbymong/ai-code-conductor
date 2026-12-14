@@ -19,7 +19,7 @@ import WebviewButton from './WebviewButton'
 import { useWebviewStore, pollUrlForContent, probeWebviewUrls } from '../stores/webviewStore'
 import { generateId } from '../utils/id'
 import { buildCommandLine, commandSecretResolver, commandSecretKeys } from '../../shared/command-secret'
-import { secretsGoWords, secretsRideWords, writeButtonSecrets } from '../lib/command-secret-save'
+import { secretsGoWords, secretsRideWords, sectionSecretsRideWords, writeButtonSecrets } from '../lib/command-secret-save'
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
@@ -1848,7 +1848,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           <ConfirmCard
             testId="confirm-section-band"
             title={`Move "${sec.name}" and its ${members.length} button${members.length === 1 ? '' : 's'} to ${confirm.band === 'global' ? SHOWS_IN_WORDS.global : SHOWS_IN_WORDS.config}?`}
-            body={confirm.band === 'global' ? <>They will show in every config.</> : <>They will show only in this config{configName ? ` (${configName})` : ''}.{members.some((m) => m.broadcast) ? ' Any that send to every open session stop doing so.' : null}</>}
+            body={confirm.band === 'global' ? <>They will show in every config.{sectionSecretsRideWords(members)}</> : <>They will show only in this config{configName ? ` (${configName})` : ''}.{members.some((m) => m.broadcast) ? ' Any that send to every open session stop doing so.' : null}</>}
             actions={[{ label: 'Move', primary: true, testId: 'confirm-section-band-ok', onClick: () => {
               updateSection(sec.id, { scope: confirm.band === 'global' ? 'global' : 'config', configId: confirm.band === 'global' ? undefined : configId })
               for (const m of members) store.moveCommand(m.id, null, confirm.band, configId)

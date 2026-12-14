@@ -11,7 +11,8 @@
  * copy starts with no secret; the card that asks before a move into All
  * configs, and the Delete card, count every secret it holds, named ones
  * included (a button can hold those with no unnamed one), by the words
- * Settings' card uses. Kept out of commandbar-menus.test.tsx, which
+ * Settings' card uses; the card that asks before a section moves into All
+ * configs counts every secret of its buttons, in the scope card's words. Kept out of commandbar-menus.test.tsx, which
  * the menus' own lane owns: these assert the bar's handlers, not the menus.
  *
  * The dialog is a stub that parks its props, so a test hands the bar a save
@@ -30,6 +31,8 @@ import { commandSecretKey } from '../../../src/shared/command-secret'
 type Rec = Record<string, unknown>
 
 let COMMANDS: Rec[] = []
+/** The sections the bar is handed (none but where a case gives some). */
+let SECTIONS: Rec[] = []
 
 /** A Command button with its unnamed secret and two named ones. */
 const BOTH = { id: 'aa11', label: 'Deploy', prompt: 'deploy --api {secret:API} --db {secret:DB} {secret}', scope: 'global', target: 'partner', kind: 'shell', hasSecretArg: true, secrets: [{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'DB' }] }
@@ -50,7 +53,7 @@ vi.mock('../../../src/renderer/stores/sessionStore', () => {
   return { useSessionStore }
 })
 vi.mock('../../../src/renderer/stores/commandStore', () => {
-  const snapshot = () => ({ commands: COMMANDS, sections: [], ...store })
+  const snapshot = () => ({ commands: COMMANDS, sections: SECTIONS, ...store })
   const useCommandStore = Object.assign(() => snapshot(), { getState: snapshot })
   return { useCommandStore }
 })
@@ -122,6 +125,7 @@ const withoutId = ({ id: _id, ...rest }: Rec): Rec => rest
 
 beforeEach(() => {
   COMMANDS = [BOTH, NAMED]
+  SECTIONS = []
   vi.clearAllMocks()
   dialog.props = null
   container = document.createElement('div')
@@ -266,6 +270,57 @@ describe('the bar\'s cards count every secret the button holds, its named ones t
     if (!body) throw new Error('expected the scope card')
     return body.textContent ?? ''
   }
+
+  const sectionLabel = (id: string) => container.querySelector<HTMLElement>(`[data-testid="command-section-label"][data-section-id="${id}"]`)
+  /** A Global section and a section of this config. */
+  const SEC_G = { id: 'sec-g', name: 'Glob sec', scope: 'global' }
+  const SEC_C = { id: 'sec-c', name: 'Sess sec', scope: 'config', configId: 'cfg' }
+  /** The body of the card that asks before section `id` moves into the
+   *  other band: its label dragged onto the other band's section label. */
+  const sectionBody = async (id: string, onto: string) => {
+    SECTIONS = [SEC_G, SEC_C]
+    await mountIn()
+    drag(sectionLabel(id), 'dragstart')
+    drag(sectionLabel(onto), 'dragover')
+    drag(sectionLabel(onto), 'drop')
+    const body = byTestId('confirm-section-band-body')
+    if (!body) throw new Error('expected the section-band card')
+    return body.textContent ?? ''
+  }
+
+  it('a config section moved into All configs: one holding a button with named secrets only is told their secret then rides every shell on this computer', async () => {
+    COMMANDS = [{ ...NAMED, sectionId: 'sec-g' }, { ...HERE, sectionId: 'sec-c' }, { ...PLAIN, sectionId: 'sec-c' }]
+    const body = await sectionBody('sec-c', 'sec-g')
+    expect(body).toContain('They will show in every config.')
+    expect(body).toContain('Their secret then rides the environment of every shell you open on this computer, not only this config\'s.')
+    expect(store.moveCommand).not.toHaveBeenCalled()
+  })
+
+  it('counted across its buttons: its own and a named one in one button, a named one in another, are their 3 secrets', async () => {
+    COMMANDS = [
+      { ...NAMED, sectionId: 'sec-g' },
+      { ...HERE, sectionId: 'sec-c', prompt: 'pull {secret} --key {secret:KEY}', hasSecretArg: true },
+      { ...PLAIN, sectionId: 'sec-c', prompt: 'lint --t {secret:TOKEN}', secrets: [{ id: 'kk00', name: 'TOKEN' }] },
+    ]
+    expect(await sectionBody('sec-c', 'sec-g')).toContain('Their 3 secrets then ride the environment of every shell you open on this computer, not only this config\'s.')
+  })
+
+  it('a section whose buttons hold no secret is not told of one', async () => {
+    COMMANDS = [{ ...NAMED, sectionId: 'sec-g' }, { ...PLAIN, sectionId: 'sec-c' }]
+    expect(await sectionBody('sec-c', 'sec-g')).not.toContain('secret')
+  })
+
+  it('a section moved to This config only narrows, and is not told of a secret', async () => {
+    COMMANDS = [{ ...NAMED, sectionId: 'sec-g' }, { ...PLAIN, sectionId: 'sec-c' }]
+    expect(await sectionBody('sec-g', 'sec-c')).not.toContain('secret')
+  })
+
+  it('the scope card and the section card say it by the one helper file, so their words cannot drift', () => {
+    const src = readFileSync(resolve(__dirname, '../../..', 'src/renderer/components/CommandBar.tsx'), 'utf8')
+    expect(src).toMatch(/secretsRideWords\(/)
+    expect(src).toMatch(/sectionSecretsRideWords\(/)
+    expect(src).not.toContain('the environment of every shell')
+  })
 
   it('moving into All configs: a button holding named secrets only is told its secret then rides every shell on this computer', async () => {
     COMMANDS = [NAMED, HERE, PLAIN]
