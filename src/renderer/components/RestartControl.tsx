@@ -11,12 +11,14 @@
  *   session helper: Reconnect, the re-attach a Restart did before, under its
  *   true name; and on a tab this computer's session helper holds: Reconnect,
  *   held back while its link is up, live once it is off (HeldReconnect).
- * - Every press opens the warning (RestartWarning): "Restart session" (and
- *   "pick a conversation" beside it while its Pick a conversation choice is
- *   on), its chips (the session's state, the update, the machine), and Tell
- *   session, Pick a conversation (offerPick: a harness whose plain Restart
- *   opens no list, on a tab its machine does not keep; CXF38 part 2,
- *   2.1.3-beta.38, in place of the header's caret), Cancel, Restart. Tab stays inside it; Escape and
+ * - Every press opens the warning (RestartWarning): "Restart session", its
+ *   chips (the session's state, the update, the machine) and, in the same
+ *   row, Pick a conversation (offerPick: a harness whose plain Restart opens
+ *   no list, on a tab its machine does not keep; CXF38 part 2,
+ *   2.1.3-beta.38, in place of the header's caret): pressed while it is on,
+ *   and then the only place that says so (the head says "pick a
+ *   conversation" only on a tab with no such choice). Its buttons are Tell
+ *   session, Cancel, Restart. Tab stays inside it; Escape and
  *   Cancel go back to the control; a press outside closes it and leaves
  *   the keyboard where that press put it. Nothing restarts until its Restart is pressed, and
  *   nothing restarts by itself, ever. Restart is the danger colour while the
@@ -270,7 +272,8 @@ export function RestartControl({ session, viaHelper, pillClass }: {
  *  control, portalled onto the body so no clip cuts it. */
 export function RestartWarning({ trigger, pick = false, onPick, chips, focus, canTell, told, danger, onTell, onCancel, onDismiss, onRestart }: {
   trigger: HTMLElement
-  /** Its Restart opens the conversation list: its head says so. */
+  /** Its Restart opens the conversation list: its head says so, unless the
+   *  warning offers the choice (`onPick`), whose pressed state says it. */
   pick?: boolean
   /** Given, the warning offers Pick a conversation, pressed while `pick`
    *  is on; a press turns it on or off. */
@@ -329,7 +332,7 @@ export function RestartWarning({ trigger, pick = false, onPick, chips, focus, ca
     <div ref={ref} role="dialog" aria-modal="false" aria-labelledby="restart-warning-title" className="restart-dlg" style={style} data-testid="restart-warning">
       <div className="restart-dlg-head">
         <div id="restart-warning-title" className="restart-dlg-title">{RESTART_WORDS.title}</div>
-        {pick && <span className="restart-chip" data-kind="pick" data-testid="restart-chip-pick">{RESTART_WORDS.pick}</span>}
+        {pick && !onPick && <span className="restart-chip" data-kind="pick" data-testid="restart-chip-pick">{RESTART_WORDS.pick}</span>}
       </div>
       <div className="restart-dlg-chips" data-testid="restart-warning-chips">
         {chips.map((c, i) => (
@@ -350,7 +353,6 @@ export function RestartWarning({ trigger, pick = false, onPick, chips, focus, ca
             {told ? RESTART_WORDS.tellAgain : RESTART_WORDS.tell}
           </button>
         )}
-
         <span className="flex-1" aria-hidden />
         <button type="button" className="restart-btn" onClick={onCancel} data-testid="restart-warning-cancel">
           {RESTART_WORDS.cancel}
