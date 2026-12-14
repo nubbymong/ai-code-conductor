@@ -64,6 +64,18 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     for (const t of [secret, shift, oneRow, announce]) expect(t.body).not.toMatch(/\bGlobal (prompt|commands|buttons)\b/)
   })
 
+  it('the tip on where a Command runs says Where it runs is drawn only where there is a choice, and where there is none the line says it', () => {
+    const body = tip('tip.command-target')!.variants.primary.body
+    expect(body).toContain('Its dialog asks **Where it runs** only where there is a choice')
+    expect(body).toContain('**Session\'s machine** or **This computer**')
+    expect(body).toContain('On a terminal-only tab: **This terminal**, or a partner')
+    expect(body).toContain('the row is not drawn, and the line under the field ends in where the button runs')
+    // The old tip said the dialog always names the place for a Prompt and for
+    // a session on this computer; neither draws the row now.
+    expect(body).not.toContain('and its dialog says which in **Where it runs**')
+    expect(body).not.toContain('On a session on this computer: **This computer**, its one partner')
+  })
+
   it('the user guide says the same', () => {
     const g = source('docs/USER_GUIDE.md')
     expect(g).not.toContain('(a new button opens on Command)')

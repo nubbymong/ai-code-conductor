@@ -265,7 +265,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Run a command here or on the machine',
         title: 'Where a Command Runs',
-        body: 'You use partner terminals -- **a Command button runs in a partner**, and its dialog says which in **Where it runs**:\n• On a session on another machine: **the machine**, by its own name, or **This computer** -- a partner of its own here, opened and brought into view when you press the button\n• On a session on this computer: **This computer**, its one partner\n• A **Prompt** runs in the **Agent**\n\nA button that runs here from a remote tab ends in a small computer mark, and hovering a button there shows where it runs. A secret reaches a shell on this computer only.',
+        body: 'You use partner terminals -- **a Command button runs in a partner**. Its dialog asks **Where it runs** only where there is a choice:\n• On a session on another machine: **the machine**, by its own name, or **This computer** -- a partner of its own here, opened and brought into view when you press the button\n• A button that shows in **All configs**: **Session\'s machine** or **This computer**, so it follows the tab it is pressed on\n• On a terminal-only tab: **This terminal**, or a partner\n\nWhere there is no choice -- a **Prompt**, which runs in the **Agent**, or a **This config only** button on an agent session on this computer, which runs in **This computer**\'s partner -- the row is not drawn, and the line under the field ends in where the button runs.\n\nA button that runs here from a remote tab ends in a small computer mark, and hovering a button there shows where it runs. A secret reaches a shell on this computer only.',
       },
     },
   },
