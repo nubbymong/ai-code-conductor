@@ -9,10 +9,9 @@
  * and Selected configs. The button dialog's Shows in and its refusals,
  * Settings > Custom Commands, the bar's scope card (a button moved to the
  * other band), the note dialog and the notes list (its group labels, its
- * empty line and its row delete card) read them from here. Of the command
- * bar, only that scope card does: its right-click menus, its delete card and
- * its section-band card still say Global and Session, and wait for MENU38's
- * command bar PR to take their words from here.
+ * empty line and its row delete card) read them from here. So do the
+ * command bar's delete card and its section-band card (a section moved to the
+ * other band), and its right-click menus once they are on the one menu part.
  */
 export const SHOWS_IN_WORDS = Object.freeze({
   /** scope 'global': on every config's bar, and on a tab with no saved config. */

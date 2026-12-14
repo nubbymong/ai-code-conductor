@@ -1796,7 +1796,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         <ConfirmCard
           testId="confirm-delete"
           title={`Delete "${confirmCmd.label}"?`}
-          body={confirmCmd.scope === 'global' ? <>This button is <b>Global</b> — it disappears from every config.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from {confirmListed ? `its ${confirmListed} configs` : 'this config'}.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
+          body={confirmCmd.scope === 'global' ? <>It shows in <b>{SHOWS_IN_WORDS.global}</b>: it disappears from every config.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</> : <>It disappears from {confirmListed ? `its ${confirmListed} configs` : 'this config'}.{confirmCmd.hasSecretArg ? ' Its secret is removed from the keychain.' : ''}</>}
           actions={[{ label: 'Delete', danger: true, testId: 'confirm-delete-ok', onClick: () => { deleteCommand(confirm.commandId); setConfirm(null) } }]}
           onCancel={() => setConfirm(null)}
         />
@@ -1824,7 +1824,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         return (
           <ConfirmCard
             testId="confirm-section-band"
-            title={`Move "${sec.name}" and its ${members.length} button${members.length === 1 ? '' : 's'} to ${confirm.band === 'global' ? 'Global' : 'Session'}?`}
+            title={`Move "${sec.name}" and its ${members.length} button${members.length === 1 ? '' : 's'} to ${confirm.band === 'global' ? SHOWS_IN_WORDS.global : SHOWS_IN_WORDS.config}?`}
             body={confirm.band === 'global' ? <>They will show in every config.</> : <>They will show only in this config{configName ? ` (${configName})` : ''}.{members.some((m) => m.broadcast) ? ' Any that send to every open session stop doing so.' : null}</>}
             actions={[{ label: 'Move', primary: true, testId: 'confirm-section-band-ok', onClick: () => {
               updateSection(sec.id, { scope: confirm.band === 'global' ? 'global' : 'config', configId: confirm.band === 'global' ? undefined : configId })

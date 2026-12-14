@@ -286,13 +286,14 @@ describe('button menu actions', () => {
     expect(menus()).toHaveLength(0)
   })
 
-  it('Delete asks first -- the card says Global for a Global chip -- and OK removes the command AND its keychain secret', async () => {
+  it('Delete asks first -- the card says All configs for a button that shows in all configs (the words the dialog and Settings use) -- and OK removes the command AND its keychain secret', async () => {
     await mount()
     rightClick(chip('g1'))
     click(byTestId('menu-delete'))
     const card = mustGet('confirm-delete')
     expect(byTestId('confirm-delete-title', card)?.textContent).toBe('Delete "Prompt one"?')
-    expect(byTestId('confirm-delete-body', card)?.textContent).toContain('Global')
+    expect(byTestId('confirm-delete-body', card)?.textContent).toBe('It shows in All configs: it disappears from every config.')
+    expect(card.textContent).not.toMatch(/Global|Session/)
     expect(store.removeCommand).not.toHaveBeenCalled()
     click(byTestId('confirm-delete-ok'))
     expect(store.removeCommand).toHaveBeenCalledWith('g1')
@@ -521,7 +522,7 @@ describe('right-click a section label: the section menu', () => {
     expect(isDisabled(byTestId('menu-section-to-session'))).toBe(false)
     click(byTestId('menu-section-to-session'))
     const card = mustGet('confirm-section-band')
-    expect(byTestId('confirm-section-band-title', card)?.textContent).toBe('Move "Tools" and its 1 button to Session?')
+    expect(byTestId('confirm-section-band-title', card)?.textContent).toBe('Move "Tools" and its 1 button to This config only?')
     expect(store.updateSection).not.toHaveBeenCalled()
     click(byTestId('confirm-section-band-ok'))
     expect(store.updateSection).toHaveBeenCalledWith('sg', { scope: 'config', configId: 'cfg' })
