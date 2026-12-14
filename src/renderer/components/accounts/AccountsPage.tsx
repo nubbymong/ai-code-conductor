@@ -228,6 +228,10 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   }, [])
   // The details' "..." open, for the account it opened on (the one menu part).
   const [barMenu, setBarMenu] = useState<{ key: string; at: HTMLElement } | null>(null)
+  // A refresh that takes the last rare action away shuts it: the menu goes
+  // without its onClose, and an open state left behind would open it again,
+  // by itself, once an action came back.
+  useEffect(() => { if (detailsMenu.length === 0) setBarMenu(null) }, [detailsMenu.length])
   const [addAccent, setAddAccent] = useState<IdentityColorKey | null>(null)
   const [viewName, setViewName] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
@@ -353,7 +357,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
             <>
               <DotsButton
                 label={`More actions for ${shownItem.name}`}
-                expanded={barMenu?.key === shownItem.key}
+                expanded={barMenu?.key === shownItem.key && detailsMenu.length > 0}
                 onOpen={(b) => setBarMenu((m) => (m?.key === shownItem.key ? null : { key: shownItem.key, at: b }))}
                 testId="accounts-bar-menu"
                 disabled={detailsMenu.length === 0}

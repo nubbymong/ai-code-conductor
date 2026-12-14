@@ -52,7 +52,7 @@ import type { AccountMachines } from '../../../src/renderer/components/accounts/
 import type { CanvasVersion } from '../../../src/shared/canvas'
 import type { DiagnosticsSnapshot, HelperHealthSnapshot } from '../../../src/shared/service-health'
 import type { Session } from '../../../src/renderer/stores/sessionStore'
-import { NOW as SEED_NOW, ownerSeed, profileKey, registryKey, rid, REGISTRY, type Seed } from './fixtures/accounts-page-seeds'
+import { DAY, NOW as SEED_NOW, ownerSeed, pid, profileKey, registryKey, rid, REGISTRY, type Seed } from './fixtures/accounts-page-seeds'
 import type { AccountView } from '../../../src/shared/providers'
 import * as M from './machines-harness'
 import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
@@ -204,6 +204,20 @@ function accountActions(): AccountsPageActions {
 function withRegistry(n: number, over: Partial<AccountView>): Seed {
   const base = ownerSeed()
   return { ...base, accounts: { ...base.accounts!, accounts: base.accounts!.accounts.map((a) => (a.id === rid(n) ? { ...a, ...over } : a)) } }
+}
+/** The owner's seed with its primary profile signed out (its sign-in lapsed, as Client C's has): no Sign in again…, and the primary has no Remove. */
+function primarySignedOut(): Seed {
+  const base = ownerSeed()
+  const id = pid('w0rk')
+  const p = base.profiles!
+  return {
+    ...base,
+    profiles: {
+      ...p,
+      auth: { ...p.auth, [id]: { ...p.auth[id]!, refreshTokenExpiresAt: SEED_NOW - DAY } },
+      usage: { ...p.usage, [id]: { ...p.usage[id]!, status: 'needs-login', detail: 'session expired' } },
+    },
+  }
 }
 async function accounts(open?: string, seed: Seed = ownerSeed()): Promise<void> {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -617,4 +631,48 @@ describe('the menu pins', () => {
       }
     })
   }
+})
+
+// 29 with nothing to offer: the details' "..." stays drawn, greyed (PR 1's
+// review round 1, finding 10), and an open menu whose last rare action goes
+// in a refresh is shut, not left open on the trigger (the recheck's notes).
+describe('29 Account details, with no rare action', () => {
+  const page = (seed: Seed, actions: AccountsPageActions) => {
+    const { initialOpen: _o, reloadProfiles: _r, ...data } = seed
+    return <TabOnScreen shown><AccountsPage data={data as Omit<AccountsPageData, 'now'>} actions={actions} initialOpen={profileKey('w0rk')} /></TabOnScreen>
+  }
+  async function redraw(ui: React.ReactElement): Promise<void> {
+    await act(async () => { root!.render(ui) })
+    await settle()
+  }
+
+  it('the primary profile signed out has none: its "..." is greyed, not disabled, and a press opens nothing', async () => {
+    await accounts(profileKey('w0rk'), primarySignedOut())
+    const dots = byTest('accounts-bar-menu')!
+    expect(dots.getAttribute('aria-disabled')).toBe('true')
+    expect(dots.hasAttribute('disabled')).toBe(false)
+    await press(dots)
+    expect(byTest('accounts-bar-menu-menu')).toBeNull()
+    expect(dots.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('a refresh that takes the last one away shuts the open menu, and it does not open again by itself when one comes back', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(SEED_NOW)
+    resetAccountsPageMemory()
+    const actions = accountActions()
+    await draw(page(ownerSeed(), actions))
+    await press(byTest('accounts-bar-menu'))
+    expect(byTest('accounts-bar-menu-menu')).not.toBeNull()
+    // Its sign-in lapses: Sign in again… goes, and the primary has no Remove.
+    await redraw(page(primarySignedOut(), actions))
+    expect(byTest('accounts-bar-menu-menu')).toBeNull()
+    expect(byTest('accounts-bar-menu')!.getAttribute('aria-disabled')).toBe('true')
+    expect(byTest('accounts-bar-menu')!.getAttribute('aria-expanded')).toBe('false')
+    // Signed in again: Sign in again… is back, and the menu stays shut until the "..." is pressed.
+    await redraw(page(ownerSeed(), actions))
+    expect(byTest('accounts-bar-menu')!.hasAttribute('aria-disabled')).toBe(false)
+    expect(byTest('accounts-bar-menu-menu')).toBeNull()
+    expect(byTest('accounts-bar-menu')!.getAttribute('aria-expanded')).toBe('false')
+  })
 })
