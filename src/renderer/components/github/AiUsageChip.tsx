@@ -161,11 +161,11 @@ function AiUsageChip({ onOpenSettings }: { onOpenSettings?: (tab?: 'github' | 's
     )
     ariaLabel = chip.ariaLabel
   } else if (needsAuth) {
-    content = `Copilot ${WARN_GLYPH} Fix auth`
-    ariaLabel = 'Copilot usage: re-authentication needed'
+    content = `GitHub Copilot ${WARN_GLYPH} Fix auth`
+    ariaLabel = 'GitHub Copilot usage: re-authentication needed'
   } else {
-    content = 'Copilot'
-    ariaLabel = 'Copilot usage: no data yet'
+    content = 'GitHub Copilot'
+    ariaLabel = 'GitHub Copilot usage: no data yet'
   }
 
   return (

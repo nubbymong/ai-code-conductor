@@ -88,7 +88,7 @@ describe('selectAiChip (whole-month report, no cycle)', () => {
     const r = report([item({ grossQuantity: 8120 })])
     const chip = selectAiChip(r, null)
     expect(chip.tone).toBe('normal')
-    expect(chip.label).toBe('Copilot 8.1k credits')
+    expect(chip.label).toBe('GitHub Copilot 8.1k credits')
     expect(chip.creditsUsed).toBe(8120)
   })
 
@@ -96,7 +96,7 @@ describe('selectAiChip (whole-month report, no cycle)', () => {
     const r = report([item({ grossQuantity: 8120 })])
     const chip = selectAiChip(r, 20000)
     expect(chip.tone).toBe('normal')
-    expect(chip.label).toBe('Copilot 8.1k/20k')
+    expect(chip.label).toBe('GitHub Copilot 8.1k/20k')
   })
 
   it('sums grossQuantity across multiple model rows', () => {
@@ -106,7 +106,7 @@ describe('selectAiChip (whole-month report, no cycle)', () => {
     ])
     const chip = selectAiChip(r, 20000)
     expect(chip.creditsUsed).toBe(8120)
-    expect(chip.label).toBe('Copilot 8.1k/20k')
+    expect(chip.label).toBe('GitHub Copilot 8.1k/20k')
   })
 
   it('credit count leads; a billed overage no longer hijacks the headline', () => {
@@ -116,7 +116,7 @@ describe('selectAiChip (whole-month report, no cycle)', () => {
     const r = report([item({ grossQuantity: 22000, billedAmount: 11.69 })], 11.69)
     const chipCap = selectAiChip(r, 20000)
     expect(chipCap.tone).toBe('warning')
-    expect(chipCap.label).toBe('Copilot 22k/20k')
+    expect(chipCap.label).toBe('GitHub Copilot 22k/20k')
   })
 
   it('no cap + billed overage: credit count leads, billed demoted to a suffix, tone stays normal', () => {
@@ -125,7 +125,7 @@ describe('selectAiChip (whole-month report, no cycle)', () => {
     const r = report([item({ grossQuantity: 22000, billedAmount: 11.69 })], 11.69)
     const chip = selectAiChip(r, null)
     expect(chip.tone).toBe('normal')
-    expect(chip.label).toBe(`Copilot 22k credits ${DOT} +$11.69`)
+    expect(chip.label).toBe(`GitHub Copilot 22k credits ${DOT} +$11.69`)
   })
 
   it('zero billed is NOT a warning even with usage present', () => {
@@ -135,16 +135,19 @@ describe('selectAiChip (whole-month report, no cycle)', () => {
 
   it('cap of 0 or negative is treated as unset', () => {
     const r = report([item({ grossQuantity: 100 })])
-    expect(selectAiChip(r, 0).label).toBe('Copilot 100 credits')
-    expect(selectAiChip(r, -5).label).toBe('Copilot 100 credits')
+    expect(selectAiChip(r, 0).label).toBe('GitHub Copilot 100 credits')
+    expect(selectAiChip(r, -5).label).toBe('GitHub Copilot 100 credits')
   })
 
-  it('every label is prefixed "Copilot" (the renamed meter, not the bare "AI")', () => {
+  // CXF38 (2.1.3-beta.38): the meter says whose it is, GitHub Copilot, in its
+  // label and in its spoken text alike.
+  it('every label and every spoken text is prefixed "GitHub Copilot" (the renamed meter, not the bare "AI")', () => {
     const noCap = selectAiChip(report([item({ grossQuantity: 8120 })]), null)
     const withCap = selectAiChip(report([item({ grossQuantity: 8120 })]), 20000)
     const overage = selectAiChip(report([item({ grossQuantity: 5000, billedAmount: 11.69 })], 11.69), null)
     for (const chip of [noCap, withCap, overage]) {
-      expect(chip.label.startsWith('Copilot ')).toBe(true)
+      expect(chip.label.startsWith('GitHub Copilot ')).toBe(true)
+      expect(chip.ariaLabel.startsWith('GitHub Copilot ')).toBe(true)
       expect(chip.label).not.toMatch(/\bAI\b/)
     }
   })
@@ -158,7 +161,7 @@ describe('selectAiChip (cycle-scoped included credits)', () => {
     const month = report([item({ grossQuantity: 9342, billedAmount: 11.69 })], 11.69)
     const chip = selectAiChip(month, 20000, cycle({ creditsUsed: 891.29, billedUsd: 0 }))
     expect(chip.tone).toBe('normal')
-    expect(chip.label).toBe('Copilot 891/20k')
+    expect(chip.label).toBe('GitHub Copilot 891/20k')
     expect(chip.creditsUsed).toBeCloseTo(891.29, 2)
     expect(chip.billedAmount).toBe(0)
   })
@@ -167,27 +170,27 @@ describe('selectAiChip (cycle-scoped included credits)', () => {
     const month = report([item({ grossQuantity: 9342 })])
     const over = selectAiChip(month, 20000, cycle({ creditsUsed: 21000, billedUsd: 5 }))
     expect(over.tone).toBe('warning')
-    expect(over.label).toBe('Copilot 21k/20k')
+    expect(over.label).toBe('GitHub Copilot 21k/20k')
   })
 
   it('cycle with no cap + in-cycle overage: count leads, billed demoted, tone normal', () => {
     const month = report([item({ grossQuantity: 9342 })])
     const chip = selectAiChip(month, null, cycle({ creditsUsed: 500, billedUsd: 11.69 }))
     expect(chip.tone).toBe('normal')
-    expect(chip.label).toBe(`Copilot 500 credits ${DOT} +$11.69`)
+    expect(chip.label).toBe(`GitHub Copilot 500 credits ${DOT} +$11.69`)
   })
 
   it('cycle with cap, no overage, fully covered: just the ratio (the user-approved calm chip)', () => {
     const month = report([item({ grossQuantity: 9342, billedAmount: 11.69 })], 11.69)
     const chip = selectAiChip(month, 20000, cycle({ creditsUsed: 833.6, billedUsd: 0 }))
-    expect(chip.label).toBe('Copilot 834/20k')
+    expect(chip.label).toBe('GitHub Copilot 834/20k')
     expect(chip.tone).toBe('normal')
   })
 
   it('a null cycle falls back to the whole-month report', () => {
     const month = report([item({ grossQuantity: 8120 })])
-    expect(selectAiChip(month, 20000, null).label).toBe('Copilot 8.1k/20k')
-    expect(selectAiChip(month, 20000, undefined).label).toBe('Copilot 8.1k/20k')
+    expect(selectAiChip(month, 20000, null).label).toBe('GitHub Copilot 8.1k/20k')
+    expect(selectAiChip(month, 20000, undefined).label).toBe('GitHub Copilot 8.1k/20k')
   })
 })
 
