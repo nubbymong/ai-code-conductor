@@ -27,6 +27,10 @@ import type { IPty } from 'node-pty'
 
 const h = vi.hoisted(() => ({
   settings: undefined as Record<string, unknown> | null | undefined,
+  /** How a settings file that is there reads: set, readConfigChecked says so (unset: ok, or absent when nothing is saved). */
+  outcome: undefined as 'unparseable' | 'failed' | undefined,
+  /** readConfig throws (config-manager's own never does; the wiring guards it all the same). */
+  throws: false,
   made: [] as Array<{ start: ReturnType<typeof vi.fn> }>,
   current: null as unknown,
 }))
@@ -36,8 +40,12 @@ vi.mock('node-pty', () => ({ spawn: ptySpawn }))
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => 'C:\\app' } }))
 vi.mock('../../../src/main/config-manager', () => ({
   // A settings file that is not there reads null, as config-manager answers.
-  readConfig: () => (h.settings === undefined ? null : h.settings),
-  readConfigChecked: () => (h.settings === undefined ? { value: null, outcome: 'absent' } : { value: h.settings, outcome: 'ok' }),
+  readConfig: () => {
+    if (h.throws) throw new Error('the settings file cannot be read')
+    return h.settings === undefined ? null : h.settings
+  },
+  // A file that is there and does not read answers null with its outcome, as config-manager does.
+  readConfigChecked: () => (h.outcome ? { value: null, outcome: h.outcome } : h.settings === undefined ? { value: null, outcome: 'absent' } : { value: h.settings, outcome: 'ok' }),
   migrateConfigToProviderShape: (c: Record<string, unknown>) => c,
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {} }))
@@ -99,6 +107,8 @@ const AGENTS_OFF = { [AGENT_SESSIONS_SETTING]: false, [AGENT_DEFAULT_ON_GUARD]: 
 
 beforeEach(() => {
   h.settings = undefined
+  h.outcome = undefined
+  h.throws = false
   h.made.length = 0
   h.current = null
 })
@@ -113,6 +123,29 @@ describe('main reads the local default (the wiring)', () => {
   it('a settings file with no such setting (one that predates it): on', () => {
     h.settings = { theme: 'dark' }
     initSessionHelper(() => {})
+    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: true })
+  })
+
+  // A default taken (owner away): a settings file that is there and cannot be
+  // read answers null for any failed read, and reads agents on for that start,
+  // as the window reads it (it hydrates the defaults). Before 2.1.3-beta.38 it
+  // read off. It lasts one start: the next readable file decides.
+  it('a settings file that is there and cannot be read (it does not parse, or the read fails) reads agents on, as the window\'s defaults do', () => {
+    for (const outcome of ['unparseable', 'failed'] as const) {
+      h.made.length = 0
+      h.current = null
+      h.settings = null
+      h.outcome = outcome
+      initSessionHelper(() => {})
+      expect(h.made, outcome).toHaveLength(1)
+      expect(h.made[0].start, outcome).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: true })
+    }
+  })
+
+  it('a read that throws reads agents on as well, and plain terminals off', () => {
+    h.throws = true
+    initSessionHelper(() => {})
+    expect(h.made).toHaveLength(1)
     expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: true })
   })
 

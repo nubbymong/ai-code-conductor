@@ -18,7 +18,11 @@
  * running mark says `"window":"unresponsive"` while the window's page does
  * not answer (noteWindowStall), only on a mark this run wrote and never
  * during a quit; and the lifecycle a held agent session and the tray go
- * through: a normal quit ends both, an update keeps both, a crash keeps both.
+ * through on the app's side: a normal quit ends both, an update keeps both,
+ * and a crash leaves the run's own mark and a hold that waits 30 minutes (the
+ * crash's keep itself is proved by session-helper-crash-keep.test.ts for the
+ * app's start and helper/tests/tray.rs for the tray: a crash does nothing in
+ * this process to assert on).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
@@ -344,8 +348,9 @@ describe('the running mark says when the window\'s page does not answer (freeze 
 // side: a held agent session and the tray through a normal quit, an update
 // and a crash. The tray's own side (it stays while a counted session is
 // held, ends once none is, and ends when asked with none held) is in
-// helper/tests/tray.rs and helper/tests/tray_process.rs.
-describe('the lifecycle of a held agent session and the tray: a quit ends both, an update and a crash keep both', () => {
+// helper/tests/tray.rs and helper/tests/tray_process.rs; what the next start
+// does with the session a crash left is in session-helper-crash-keep.test.ts.
+describe('the lifecycle of a held agent session and the tray: a quit ends both, an update keeps both, a crash leaves the run\'s mark and a 30-minute hold', () => {
   const TAB = 'abcdef0123456789abcdee51'
   const sid = heldAgentSessionId(TAB, 'claude')
   const tools: HelperToolDeps = { serve: () => true, serving: () => true, useRelayConfig: () => 'switched' }
@@ -394,17 +399,17 @@ describe('the lifecycle of a held agent session and the tray: a quit ends both, 
     expect(trayCalls.some((c) => c.args.includes('--end')), 'no end asked of the tray').toBe(false)
   })
 
-  it('a crash keeps the held session running and the tray up: the mark is left as the run wrote it, and nothing asks either to end', async () => {
+  it('a crash leaves the run\'s own mark (no reason) and the session\'s hold waits 30 minutes for the app', async () => {
     const m = await heldTab()
-    // The process goes: no quit, no update.
+    // The process goes: no quit, no update. Nothing runs in this process to
+    // end a session or ask the tray to, so only what was written before the
+    // crash can be read: the mark the run wrote, and the hold's own clock.
     managers.splice(managers.indexOf(m), 1)
     setSessionHelper(null)
     await tick(20)
     const mark = JSON.parse(readFileSync(markPath(), 'utf8')) as Record<string, unknown>
     expect(mark.pid).toBe(process.pid)
     expect(mark.reason).toBeUndefined()
-    expect(helper.holders.get(sid)!.ended).toBe(false)
-    expect(trayCalls.some((c) => c.args.includes('--end'))).toBe(false)
     // The holder waits 30 minutes for the app (manager.ts AGENT_AWAY_SECS).
     const hold = helper.calls.find((c) => c.args[0] === 'hold' && c.args.includes(sid))
     expect(hold?.args.join(' ')).toContain('--away 1800')
