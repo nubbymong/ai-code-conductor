@@ -9,8 +9,12 @@
 // lower right:
 //   grey   the key in grey, and a dash        (the tray has no first reading yet)
 //   green  a circle with a tick               (the app runs and answers)
-//   amber  a triangle                         (the app runs and does not answer)
-//   red    a rounded square with a "!"        (the app is gone, sessions held)
+//   amber  a triangle                         (sessions held, the app closed or
+//                                              not answering)
+//   red    a rounded square with a "!"        (the first held session ends
+//                                              within 5 minutes)
+// (the states from 2.1.3-beta.38, on the keepers' 30-minute clock; the icons
+// themselves did not change)
 // The key is the kit's shift-key-small.svg up to 24 px (at 16 px and below its
 // own media query shows the bare mark) and shift-key.svg from 32 px up.
 //

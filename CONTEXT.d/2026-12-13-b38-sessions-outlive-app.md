@@ -1,11 +1,10 @@
 ## 2026-12-13 -- Sessions outlive the app (beta.38, crash recovery phase 3)
 
-Crash recovery phase 3, in three PRs. PR 1 (this branch) is the app keeping
-and taking back. PR 2 (the helper tells the user, through the tray) and PR 3
-(the local helper becomes the default) follow; neither is started here.
-This branch is PR 1 alone: items (f) to (j) of the brief are not on it.
-ADR-048 records the decision (046 and 047 are taken on the other beta.38
-branches).
+Crash recovery phase 3, in three PRs. PR 1 (merged) is the app keeping and
+taking back. PR 2 (the helper says so: the tray, its notice and the keeper's
+version resource) is the section below it. PR 3 (the local helper becomes the
+default) follows. ADR-048 records the decision (046 and 047 are taken on the
+other beta.38 branches).
 
 ### PR 1: the app keeps and takes back
 
@@ -277,11 +276,162 @@ session-helper-crash-keep; a start after a kept mark counts as a crash start
   the vision browser by its port; the CLI stand-in under it (`sleep 3600`)
   names no data folder and is not in the sweep's list.
 
-### PR 2: the helper tells the user (follows)
+### PR 2: the helper says so
 
-Not started. Owner questions still open, for PR 2: the stall notice ("not
-responding"); and whether the notice stays silent through an update's restart
-unless the app is still gone 2 minutes later.
+Branch `feat/b38-sessions-outlive-tray`, on the aggregate after PR 1. What a
+user sees, on Windows, with either session helper setting on:
+
+- **The tray icon runs on the keepers' own clock.** A tab's held agent
+  session waits 30 minutes for the app (PR 1), and the icon now says so:
+  grey before its first reading; green while the app runs and answers;
+  amber while sessions are held and the app is closed, crashed, ended in
+  Task Manager or not answering; red once the first held session ends within
+  5 minutes. The tip reads "AI Code Conductor closed. 5 sessions held, 27
+  minutes left." and the menu's header "5 sessions held · 27 min left".
+  Nothing says that opening the app ends them any more ("or when it opens",
+  "until it opens" and "opening ends them" are gone): its next start takes
+  them back. helper/src/tray.rs: RED_WITHIN :146, the light :402, the tip
+  :414, minutes_text :374. The mark beside the store now says how the app
+  went (`Went` :213, `went` :241: no mark is a quit, "update" an update,
+  anything else, a mark that does not read included, a crash), for the
+  notice. A look that comes `SLEPT` (60 s, :149) or more after it was due
+  came after a sleep (`slept` :384): a silence under way counts again from
+  then (`Silence::restart` :512, the loop :1621), and a look held up by the
+  menu or its dialog is not taken for one (:1670).
+- **The notice.** One window of the tray process's own (helper/src/notice.rs),
+  as the approved design (helper tray v1) shows it: Windows' own title bar
+  with the product's name and the tray's icon, the amber tile, "AI Code
+  Conductor closed", "5 sessions are still running. They wait 27 minutes
+  for the app, then end.", Open app (#0B5CBF, white) and Close, each 122 by
+  34; a 446 by 186 client area with 16 and 12 px padding, every length
+  scaled for the display (`layout` :120, `scaled` :96), at the lower right
+  of the primary display's work area (`place` :140). It never takes the
+  keyboard (WS_EX_NOACTIVATE and topmost :305, MA_NOACTIVATE :822 and :896,
+  SW_SHOWNOACTIVATE :1049; its buttons are drawn in a class of their own,
+  :894, because a standard button sets its own focus when pressed), follows
+  high contrast (:378) and the display's scale (WM_DPICHANGED :846), and
+  changes its words in place. When it comes up (`Rules` :203): one notice a
+  closure and one a stall; none after a clean quit; none during an update's
+  own restart unless the app is still gone 2 minutes later (UPDATE_QUIET
+  :74, :236); none for a stall first seen at a look after a sleep; none with
+  nothing held. It goes by itself when the app is back or nothing is held;
+  Close hides it until the next closure or stall (`close` :245); Open app
+  starts the app as the menu's Open does (tray.rs :1594). The tray reads it
+  at the looks it already makes (:1633) and drops it before the icons it
+  shows (:1706).
+- **The version resource.** aicc-helper.exe now names itself in Task Manager
+  and a file's Properties: FileDescription "AI Code Conductor session
+  keeper", ProductName the product's, FileVersion the helper's (0.4.0),
+  ProductVersion the app's; no company or copyright line. helper/build.rs,
+  std only, reads ../package.json (at most 1 MiB, :30) for
+  `build.productName` and the version, hands the name to the crate (:43;
+  tray.rs PRODUCT :134 and OPEN_ITEM :136 are the build's now) and, for a
+  Windows MSVC target, writes the .res file (an empty entry, then
+  RT_VERSION) and links it into the aicc-helper program alone (:53).
+  helper/src/version_info.rs makes the bytes (`version_info` :118,
+  `res_file` :160) and falls back to the name today (:21). Cargo.toml :33.
+  No crate, no resource compiler.
+- **Services.** The approved v4 panel already lists this computer's keepers
+  on the helper's row (ConductorServicesPanel.tsx usageNames, from
+  `status.sessions`), one row a held session with no tab included; PR 2
+  adds a guard test (services-usage.test.tsx, "this computer's keepers")
+  and changes nothing on screen. The test is green at the base too: an
+  honest guard, not a red-first fix.
+- **What it says elsewhere.** app-knowledge: Reopening after a crash says a
+  held tab comes back on its running session; the Machines section says such
+  a session outlives a crash on Windows, gives the tray's states on the
+  30-minute clock and a paragraph for the notice (end the app alone in Task
+  Manager, not its session keepers); Known issues has one entry for what
+  still ends a held session (30 minutes closed, End all sessions, a normal
+  quit or closing its tab, ending its keeper, a restart or sign-out) and
+  what to do (open the app within the 30 minutes: Open app, the menu or the
+  Start menu). Two tips (the tray tip rewritten, the sessions tip's crash
+  sentence), the user guide's tray section with the notice, and the header
+  of scripts/export-tray-icons.mjs. One out-of-list edit the change needs:
+  tests/unit/renderer/beta37-release-copy.test.ts pinned the tray's
+  `OPEN_ITEM` literal; it now pins the build's name.
+
+Changelog line for the cut (not in changelog.ts on this branch): "On
+Windows, with the session helper on, the tray icon now counts down the 30
+minutes a held session waits for the app after a crash and turns red in the
+last 5; a small notice says once when the app closes or stops answering,
+with Open app, and Task Manager names each keeper AI Code Conductor session
+keeper." (Name both agent kinds in the real line.)
+
+Defaults taken while the owner is away:
+- The stall form is the same window: "AI Code Conductor is not responding",
+  "5 sessions are still running. End only AI Code Conductor.", Close only.
+- The notice stays silent through an update's own restart for 2 minutes.
+- The title bar's icon is the tray's current one (the key with its state's
+  mark); the approved page shows the bare key, which the helper does not
+  carry.
+- Open app hides the notice, as Close does; with no program named by the
+  app, Open app is greyed, as the menu's Open is.
+- Red starts at 300 s left; the text rounds down, so "5 min left" reads
+  amber from 360 s down to just over 300 s.
+- A look 60 s or more late is a sleep; the notice sits on the primary
+  display.
+
+Follow-up mockups (no canvas review: they follow an approved design), in the
+lane worktree, ignored by git (.gitignore:90), made from the approved helper
+tray v1 page with the real strings and the real amber icon:
+`.ccc-canvas/b38-notice-stall.html` (written before the window) and
+`.ccc-canvas/b38-notice-closed.html`. The Windows Helper job writes PNGs of
+the real window, when its desktop lets the screen be read, into the
+helper-windows artifact (notice-closed.png, notice-stall.png).
+
+Cost: while the app is closed the tray wakes about 13 times a minute, before
+and after (a look every CLOSED_LOOK, 5 s, and one at each minute's edge);
+the notice reads at those looks and adds no timer. While the app runs and
+answers there is no timed wake, before and after; a stall adds the one wake
+at SETTLE it had. The window costs nothing until the first notice; then one
+hidden window, two static controls, two buttons, four fonts and a brush.
+
+Owner steps to see it (a Windows PC, the agent sessions setting on):
+1. Open two agent tabs, then end AI Code Conductor in Task Manager (the app
+   alone, not its session keeper entries).
+2. The icon turns amber; its tip says 2 sessions held, 29 minutes left; the
+   notice comes up at the lower right without taking the keyboard from the
+   window you type in.
+3. Close hides it, and it stays hidden for that closure.
+4. Open app on it (or the menu's Open) starts the app; the tabs come back on
+   the same sessions and the notice goes.
+5. Task Manager, Details, Description: "AI Code Conductor session keeper";
+   the file's Properties, Details: the product name and both versions.
+6. High contrast on: the notice takes the theme's colours.
+7. Optional: leave the app closed until 5 minutes are left: the icon turns
+   red.
+
+### ADR-009 note (PR 2)
+
+Betas skip the adversarial pass (owner rule); one round is due before stable.
+- A new top-level Win32 window in the tray process. It reads nothing from
+  another process. Like every window it takes a posted WM_COMMAND from any
+  program on the same desktop: a posted Open starts only the program the
+  app named with `--open` at the tray's start (the existing open_app: the
+  user's own environment, nothing inherited), and a posted Close only hides
+  it. The tray's hidden window already takes posts the same way.
+- helper/build.rs is the crate's first build script: build-time code, std
+  only, no dependency, no network, no program run. It reads ../package.json
+  bounded to 1 MiB, checks the name (one plain line, 64 characters at most,
+  no control character) before it reaches rustc-env, writes one .res file
+  into OUT_DIR, and adds one link argument for the aicc-helper program. The
+  threat model's 3.10 lists build scripts for dependencies; the pre-stable
+  round should add the crate's own.
+- No new IPC channel, no preload change, no new dependency (Cargo.lock
+  unchanged), no new DLL import (user32 and gdi32 stay delay-loaded; nothing
+  of shcore), no PTY argv change, nothing in the SSH blast radius.
+
+Open points (PR 2):
+- src/renderer/training-steps.ts:715 (a tour pro tip) and
+  src/renderer/components/SettingsPage.tsx:622 (PR 3's file) still say such
+  a session does not survive a crash yet; neither file is this lane's.
+- scripts/ci/helper-scope.mjs: a change to package.json alone (a rename)
+  does not run the Helper job; a release build still embeds the right name.
+- The buttons are drawn here, so a screen reader reads them by name, not as
+  buttons; the window takes no focus, so the keyboard reaches Open through
+  the tray's menu.
+- helper/src/relay.rs UPDATING still names the product as a literal.
 
 ### PR 3: the local helper becomes the default (follows)
 
