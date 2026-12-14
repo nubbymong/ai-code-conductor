@@ -155,6 +155,8 @@ function fakeCliBin(dataDir: string): string {
   return bin
 }
 
+/** What the stand-in for Claude Code ends as: it execs this, so it is the process under a resume list's picker whose command line is this. */
+const STAND_IN_SLEEP = 'sleep 3600'
 /** macOS and Linux: a stand-in for Claude Code that answers its version and waits. */
 function standInBin(dataDir: string): string {
   const bin = path.join(dataDir, 'bin')
@@ -163,7 +165,7 @@ function standInBin(dataDir: string): string {
     '#!/bin/sh',
     `case "$1" in --version|-v) echo "${VERSION_LINE}"; exit 0;; esac`,
     'echo "Crash keepers stand-in: ready"',
-    'exec sleep 3600',
+    `exec ${STAND_IN_SLEEP}`,
     '',
   ].join('\n'), { mode: 0o755 })
   return bin
@@ -350,8 +352,10 @@ const RESUME_LIST_WAIT_MS = 45_000
 type SeenAt = { picker?: number; cli?: number }
 /**
  * Waits until each of `tabs` has its resume list running (its picker, which
- * names the tab's own settings file) with the CLI stand-in under it, for at
- * most RESUME_LIST_WAIT_MS. Answers every resume list then running, when each
+ * names the tab's own settings file) with the CLI stand-in under it (the
+ * process whose command line is STAND_IN_SLEEP: the picker starts git, and on
+ * a Mac the developer tools' license check, before it starts the CLI, and
+ * those are not it), for at most RESUME_LIST_WAIT_MS. Answers every resume list then running, when each
  * tab's picker and stand-in were first seen (ms after the wait began; 0 is
  * there at the first look), and the tabs still missing a list or its stand-in.
  */
@@ -363,7 +367,7 @@ async function waitForResumeLists(dataDir: string, tabs: string[]): Promise<{ li
     const lists = resumeLists(dataDir, all)
     const missing = tabs.filter((tab) => {
       const picker = lists.find((p) => p.args.includes(resumePicker(dataDir)) && p.args.includes(`settings-${tab}.json`))
-      const cli = picker ? lists.find((c) => c.ppid === picker.pid) : undefined
+      const cli = picker ? lists.find((c) => c.ppid === picker.pid && c.args === STAND_IN_SLEEP) : undefined
       if (picker && seen[tab].picker === undefined) seen[tab].picker = Date.now() - began
       if (cli && seen[tab].cli === undefined) seen[tab].cli = Date.now() - began
       return !picker || !cli
