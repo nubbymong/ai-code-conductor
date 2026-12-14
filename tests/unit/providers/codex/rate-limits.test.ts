@@ -11,6 +11,7 @@ import {
   mergeAllowanceReadings,
   readingToBuckets,
   codexCreditsStatement,
+  mergeRolloutRateLimits,
   CODEX_DEFAULT_LIMIT_ID,
 } from '../../../../src/main/providers/codex/rate-limits'
 import { planLabelFor } from '../../../../src/shared/usage-types'
@@ -549,6 +550,22 @@ describe('credits (P3.14, ADR-023)', () => {
     expect(codexCreditsStatement({ limit_id: DEFAULT_ID })).toBeUndefined()
     expect(codexCreditsStatement({ limit_id: 'codex_spark', credits: REAL })).toBeUndefined()
     for (const junk of [null, undefined, 'x', 5, [], { limit_id: { x: 1 }, credits: REAL }]) expect(codexCreditsStatement(junk), JSON.stringify(junk)).toBeUndefined()
+  })
+
+  // The recheck (2.1.3-beta.38): the one step both rollout readers take, the
+  // live tail (telemetry.ts applyRolloutLine) and the last-seen tail (usage.ts
+  // allowanceInTail), so the strip and the Accounts page cannot part again.
+  it('mergeRolloutRateLimits: a report merges as mergeAllowanceReadings does; a later none with no window and no plan ends the figure; no statement leaves it', () => {
+    const only = (credits: unknown) => ({ limit_id: DEFAULT_ID, primary: null, secondary: null, plan_type: null, ...(credits === undefined ? {} : { credits }) })
+    const held = mergeRolloutRateLimits(null, only(REAL), AT, AT)
+    expect(held).toEqual({ limits: [], planType: null, readingAt: AT, credits: { hasCredits: true, unlimited: false, balance: 1250 } })
+    for (const none of [null, { has_credits: false, unlimited: false, balance: null }]) {
+      expect(mergeRolloutRateLimits(held, only(none), AT + 1, AT + 1), JSON.stringify(none)).toEqual({ limits: [], planType: null, readingAt: AT })
+    }
+    expect(mergeRolloutRateLimits(held, only(undefined), AT + 1, AT + 1)).toEqual(held)
+    expect(mergeRolloutRateLimits(null, only(null), AT, AT)).toBeNull()
+    const windowed = { limit_id: DEFAULT_ID, primary: { used_percent: 5, window_minutes: 300 }, plan_type: 'plus' }
+    expect(mergeRolloutRateLimits(held, windowed, AT + 1, AT + 1)).toEqual(mergeAllowanceReadings([held, normaliseCodexRateLimits(windowed, 'rollout', AT + 1, AT + 1)]))
   })
 
   describe('(c) untrusted input', () => {
