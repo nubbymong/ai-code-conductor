@@ -97,6 +97,12 @@
  * note gives way first (while it keeps a width the context track is whole
  * and every last figure shown), the pills and buttons always whole, and it
  * goes to nothing within the sweep; with room the note is whole.
+ *
+ * 2.1.3-beta.38 (lane PICKM38; ADR-053): the controls every harness has now,
+ * Model and Effort (strip/ModelEffortControls.tsx, the same pill class), in
+ * place of the one Model pill: the probe's controls gain the Effort pill and
+ * the note follows it, and the last two cases hold the same rules with it.
+ * Run by CI's snap-e2e job (its strip layout step), which no job ran before.
  */
 import { test, expect } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, IsolatedApp } from './helpers/electron-app'
@@ -225,13 +231,15 @@ interface Parts { note: boolean; copilot: boolean }
 const HELPER_TAB: Parts = { note: true, copilot: false }
 const LOCAL_TAB: Parts = { note: false, copilot: false }
 
-/** The strip's controls as drawn markup (aicc_planning#538), in place of a box of a given width. */
+/** The strip's controls as drawn markup (change 8), in place of a box of a given width. */
 interface Controls { html: string }
-/** A session's controls with its Permissions and Model pills, and the Model pill's note when `note`. */
+/** A session's controls with its Permissions pill and its Model and Effort
+ *  controls (2.1.3-beta.38), and their note when `note`. */
 const pillControls = (note: boolean): Controls => ({
   html: `<div class="${STRIP_CONTROLS_CLASS}">` +
     `<select class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill><option>standard</option></select>` +
-    `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill>gpt-6-astra low</button>` +
+    `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill aria-haspopup="menu">GPT-6-Astra</button>` +
+    `<button type="button" class="${STRIP_CONTROL_PILL_CLASS} shrink-0" data-probe-pill aria-haspopup="menu">Extra high</button>` +
     (note ? `<span class="${STRIP_PILL_NOTE_WRAP_CLASS}"><span class="${STRIP_PILL_NOTE_CLASS}" data-probe-pill-note>Restart session to apply</span></span>` : '') +
     `<button type="button" class="${STRIP_CONTROL_PILL_CLASS}" data-probe-pill>Compact</button>` +
     `<div class="w-px h-4 mx-0.5 shrink-0"></div>` +
@@ -830,7 +838,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
   })
 })
 
-test.describe("a session's Permissions and Model pills in the strip's controls (aicc_planning#538 change 8)", () => {
+test.describe("a session's Permissions pill and its Model and Effort controls in the strip's controls (change 8; 2.1.3-beta.38)", () => {
   test("a pill's note gives way first: while it keeps a width the telemetry gives nothing, and the pills and buttons stay whole", async () => {
     test.setTimeout(120_000)
     // A width sweep, a working session's row: wherever the note keeps 1 px or
@@ -851,7 +859,7 @@ test.describe("a session's Permissions and Model pills in the strip's controls (
     }
     expect(noteWent, 'the note gave way to nothing within the sweep').not.toBeNaN()
     const at = await measure(NOW, 'working', STRIP_WIDTH, pillControls(true), LOCAL_TAB)
-    test.info().annotations.push({ type: 'aicc_planning#538: pill note', description: `the note gone from ${noteWent} px down; at ${STRIP_WIDTH} px it keeps ${at.pillNote!.client} of ${at.pillNote!.scroll} px, the track ${at.trackWidth.toFixed(1)} px` })
+    test.info().annotations.push({ type: 'change 8: pill note', description: `the note gone from ${noteWent} px down; at ${STRIP_WIDTH} px it keeps ${at.pillNote!.client} of ${at.pillNote!.scroll} px, the track ${at.trackWidth.toFixed(1)} px` })
   })
 
   test('with room the note is whole, the pills too', async () => {
