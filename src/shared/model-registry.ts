@@ -902,6 +902,12 @@ export function codexEffortRuns(registry: ModelRegistry, model: string | null | 
   return buildEffortRows(registry, model || null, 'codex').some((e) => e.value === effort && e.supported)
 }
 
+/** A row of the Codex family with an id (one name check, shared by the
+ *  readers below and withInstalledCodexModels). */
+function isCodexRow(m: ModelEntry | null | undefined): boolean {
+  return !!m && typeof m.id === 'string' && familyProvider(m.family) === 'codex'
+}
+
 /**
  * CXF38: every name a Codex model of the registry goes by: each Codex row's
  * id and its label (the live list's, the installed Codex's and the shipped
@@ -914,7 +920,7 @@ export function codexModelNames(registry: ModelRegistry): string[] {
   const ids: string[] = []
   const labels: string[] = []
   for (const m of Array.isArray(registry?.models) ? registry.models : []) {
-    if (!m || familyProvider(m.family) !== 'codex' || !isCodexModelId(m.id)) continue
+    if (!m || !isCodexRow(m) || !isCodexModelId(m.id)) continue
     if (m.pickable === false && Array.isArray(m.patterns) && m.patterns.length > 0) continue
     if (!ids.includes(m.id)) ids.push(m.id)
     if (typeof m.label === 'string' && m.label && !labels.includes(m.label)) labels.push(m.label)
@@ -931,7 +937,7 @@ export function codexModelLabel(registry: ModelRegistry, name: string | null | u
   const key = (v: string): string => v.toLowerCase().replace(/ /g, '-')
   const want = key(name)
   for (const m of Array.isArray(registry?.models) ? registry.models : []) {
-    if (!m || familyProvider(m.family) !== 'codex' || !isCodexModelId(m.id)) continue
+    if (!m || !isCodexRow(m) || !isCodexModelId(m.id)) continue
     if (m.pickable === false && Array.isArray(m.patterns) && m.patterns.length > 0) continue
     const label = typeof m.label === 'string' && m.label ? m.label : null
     if (key(m.id) === want || (label !== null && key(label) === want)) return label ?? m.id
@@ -1000,8 +1006,6 @@ export function withInstalledCodexModels(registry: ModelRegistry, list: Installe
   void _was
   const listed = Array.isArray(list?.models) && typeof list?.version === 'string' ? list!.models : []
   const models: ModelEntry[] = Array.isArray(registry?.models) ? registry.models : []
-  const isCodexRow = (m: ModelEntry | null | undefined): boolean =>
-    !!m && typeof m.id === 'string' && familyProvider(m.family) === 'codex'
   // The names Claude's entries answer to: never a Codex row's.
   const claudeNames = new Set<string>()
   for (const m of models) {

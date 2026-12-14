@@ -379,7 +379,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const registry = useRegistryStore((s) => s.registry)
   // CXF38: the shown tab's Codex footer, read once a second while its run is
   // live (useCodexFooterReading).
-  const codexFooter = useCodexFooterReading(session, !!session && session.provider === 'codex' && !session.ptyExited && !session.neverStarted)
+  const isCodexSession = !!session && session.provider === 'codex'
+  const codexFooter = useCodexFooterReading(session, isCodexSession && !session.ptyExited && !session.neverStarted)
   // Copilot AI-credit meter gate. The chip self-gates on githubAiUsageEnabled
   // (returns null when off), so we read the same flag here to avoid rendering
   // an orphaned separator with no chip after it.
@@ -540,7 +541,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // (Compact and Restart; its Model pill is not built yet), so with the master
   // off it keeps them, as a Claude session's does. A provider with no controls
   // and nothing at the far left collapses the band.
-  const hasControls = isClaude || session.provider === 'codex'
+  const hasControls = isClaude || isCodexSession
   if (!statusLineEnabled && !hasControls && !(canSwitchAccount || (sl.showAccount && providerChip))) return null
   // 2.1.3-beta.31 (aicc_planning#538 change 8): a Codex session's Permissions
   // and Model pills, in the controls (the only other provider with them).
