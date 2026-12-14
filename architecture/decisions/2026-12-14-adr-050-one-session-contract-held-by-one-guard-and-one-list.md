@@ -130,12 +130,19 @@ one counter the teardown ledger's ratchet uses; nothing is started.
   to any is red; one taken out shortens the list in the same change.
 - C, rows. How many rows are fixed. A new row is a held row, or the number
   changes in review.
+- D, doors named after the second provider. The members of the two core
+  interfaces a provider is handed (`LifecycleCore`, `LocalLaunchCore`) and
+  of the launch bindings' ports, their methods' parameters, and the launch
+  bindings' exports, whose name holds that provider's id: 21 today, as
+  listed. One added is red; one renamed or gone comes off the list.
 
 What it cannot see, and says so in its header: a store keyed by a tab's id
 under another name, through a variable, or inside another object; a store
-made inside a function; a store keyed by a run, a lease, a conversation or a
-canvas; the failed start's own unwind; a feature's own door in its own file.
-It guards against a slip, not against someone working round it.
+made inside a function; a class's private field, and a second class's field
+named as the first's in one file; a store keyed by a run, a lease, a
+conversation or a canvas; the failed start's own unwind; a feature's own door
+in its own file. It guards against a slip, not against someone working round
+it, and it is not a boundary.
 
 Already held, and only named here: no new provider-name comparison in session
 code (`tests/unit/architecture/provider-name-ratchet.test.ts`);
@@ -146,27 +153,50 @@ by-moment tables.
 
 ## The closed list, and who takes each entry
 
-- The old SSH path's eight stores in `pty-manager.ts`, and its fixed rows:
-  that path's deletion (beta.39).
-- The remote helper module's twelve maps, behind its one door (T1's first
-  call): the old SSH path's standing (today's tabs, restored tabs, and the
-  last path's value for it) goes with that path (beta.39); the tab's facts
-  across a Restart (sign-in tabs, kept on, kept shown, clock shown,
-  conversations, fresh asked, program restarts, and the rest of the last
-  path) stay; one start's facts (status models, prompts seen) are the
-  transport part's by right, and the first to move when a lane next edits
-  that door.
-- The canvas and vision stores (17 in nine files): the Canvas service step.
+Each entry names who takes it. "Stays" means no lane is named: the entry
+stays where it is, at its own door, and leaves the list only through a hold
+under a held row or a move to the tab's record, its number falling in the
+same change.
+
+- The old SSH path: its eight stores in `pty-manager.ts`, its two launch
+  marks in `pty-handlers.ts` (T1's second and third calls), its fixed rows,
+  and the remote helper module's standing for it (today's tabs, restored
+  tabs, and the last path's value for it): that path's deletion (beta.39).
+- The rest of the remote helper module's twelve maps, behind its one door
+  (T1's first call): the tab's facts across a Restart (sign-in tabs, kept
+  on, kept shown, clock shown, conversations, fresh asked, program restarts,
+  and the rest of the last path) stay, because several are written before a
+  record exists; one start's facts (status models, prompts seen) are the
+  transport part's by right, taken by the first lane that next edits that
+  door.
+- The canvas and vision stores (17 in nine files) and T1's canvas markers
+  call: the Canvas service step.
 - The two `pty-manager.ts` stores not keyed by a tab (the taken leases, by
-  lease; the uncertain conversations, by conversation), and the doors named
-  after the second provider in the launch bindings and the provider types:
-  S2.11, the second provider's parity on the contract. They are not yet
-  neutral; S2.10 renamed none of them.
+  lease; the uncertain conversations, by conversation), and the 21 doors
+  named after the second provider (check D): S2.11, the second provider's
+  parity on the contract. They are not yet neutral; S2.10 renamed none of
+  them.
 - The second provider's gateway token mark stays in its package, on the list
-  and not held: it outlives its run and marks a served session, which has no
-  record.
-- T1's eight calls: each leaves with the store it ends.
-- The fixed rows, each with its why in the table.
+  and not held, by decision: it outlives its run and marks a served session,
+  which has no record. S2.11 meets the contract with it there.
+- The session helper's 17 stores (the held terminal and its ending, the
+  adoption surface, the saved tabs): stay, each let go of by the helper's own
+  doors; the list's note names them.
+- Everything else on the list (78 stores in 39 files: the Conductor MCP
+  server's nine, the account identity's five, the hooks gateway's four, the
+  carried journals' four, the account usage's four, the one-launch-at-a-time
+  queue's three, and the rest): stays. Each is a neighbour's own store, kept
+  in its module by design (S2.9 changed who says it is let go of, not where
+  it lives), let go of by its own fixed row or its own door.
+- T1's other four calls: the Ask Conductor launch mark, the kept tab's end (it
+  ends a session an update kept: more than a let-go), the restored tab not
+  started and the local carry: stay, each leaving check B's list only with
+  the store it ends.
+- The fixed rows (51): seven say why in their `fixed` and stay for that
+  reason; six are keyed (the session's keys) and stay; the other 38 are calls
+  by id that the order test and the ledgers pin. The old SSH path's leave
+  with it (beta.39); any other leaves when a lane makes it held, and
+  `fixedRows` falls.
 - The built-in list (18 rows): the launch move.
 - A known wrinkle for the next harness: a provider that keeps no lease or
   hook file of its own borrows the keeper's part on its spawn
@@ -196,4 +226,5 @@ by-moment tables.
   an update. A move needs its own by-moment table, not the last merge before
   a cut.
 - Renaming the doors named after the second provider now: S2.11 decides
-  them with that provider's parity.
+  them with that provider's parity, and check D keeps their number from
+  growing until then.
