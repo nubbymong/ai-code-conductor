@@ -935,9 +935,9 @@ export interface InstalledCodexModels {
 /**
  * The registry as the Codex pickers and the Codex launch see it once the
  * installed Codex's own list has been read: the Codex models are that list's,
- * in its order, each with the levels it lists. A registry row of the same id
- * only adds what the list does not carry (its price, its colour) or corrects
- * it (its label); a list-only model gets a row of its own. A Codex row the
+ * in its order, each with the levels and the name it lists. A registry row of the same id
+ * only adds what the list does not carry (its price, its colour); an overlay
+ * row keeps its own name (CXF38). A list-only model gets a row of its own. A Codex row the
  * list does not name stays, not offered (`pickable: false`), so a session
  * already on it is still placed and priced. A listed id that a Claude model
  * of the registry has as its id or an alias is never offered (the Claude
@@ -979,7 +979,11 @@ export function withInstalledCodexModels(registry: ModelRegistry, list: Installe
     }
     const { pickable: _p, ...kept } = row
     void _p
-    return { ...kept, ...(efforts ? { efforts } : {}) }
+    // CXF38 (2.1.3-beta.38): the name Codex lists wins over a shipped row's
+    // (the picker, the pill and the card then name a model as Codex's own
+    // footer does); a row the overlay added keeps its own.
+    const named = typeof m.label === 'string' && m.label && !isOverlaySourced(row) ? { label: m.label } : {}
+    return { ...kept, ...named, ...(efforts ? { efforts } : {}) }
   })
   // The listed rows stand together where the first Codex row stood; every
   // other Codex row stays in place, not offered.

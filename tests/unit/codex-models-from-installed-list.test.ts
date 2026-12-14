@@ -56,18 +56,30 @@ describe('the Codex picker offers the installed Codex\'s own list (aicc_planning
     }
   })
 
-  it('a registry row only adds a price or corrects a label; the levels are the list\'s', () => {
+  it('a registry row only adds a price; the levels and the name are the list\'s', () => {
     const priced: ModelRegistry = { ...reg, models: reg.models.map((m) => m.id === 'gpt-5.5' ? { ...m, fallbackPricing: { input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1.25 } } : m) }
     const r = withInstalledCodexModels(priced, NEWER)
     const row = r.models.find((m) => m.id === 'gpt-5.5')!
     expect(row.fallbackPricing).toEqual({ input: 1, output: 2, cacheRead: 0.1, cacheWrite: 1.25 })
     expect(row.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
     expect(buildEffortRows(r, 'gpt-5.5', 'codex').filter((e) => e.supported).map((e) => e.value)).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
-    // The registry's label is the correction; a list-only model keeps Codex's.
-    expect(buildModelPickerRows(r, 'codex').find((x) => x.value === 'gpt-6.2-sol')!.label).toBe('GPT-6.2-Sol')
+    // CXF38 (2.1.3-beta.38): the name Codex lists wins over a shipped row's,
+    // so the picker, the pill and the card name a model as Codex's footer does.
+    expect(buildModelPickerRows(r, 'codex').find((x) => x.value === 'gpt-6.2-sol')!.label).toBe('GPT-6.2-Sol (as Codex spells it)')
     // A listed model with no levels keeps the registry row's.
     const noLevels = withInstalledCodexModels(reg, list('0.180.0', [['gpt-5.5', 'GPT-5.5']]))
     expect(noLevels.models.find((m) => m.id === 'gpt-5.5')!.efforts).toEqual(['low', 'medium', 'high', 'xhigh'])
+  })
+
+  // CXF38: a row the overlay added (Sentinel's, the user's, the fetched model
+  // file's) keeps its own name; only a shipped row's gives way.
+  it('an overlay row keeps its own name over the list\'s', () => {
+    const overlaid: ModelRegistry = { ...reg, models: reg.models.map((m) => m.id === 'gpt-6.2-sol' ? { ...m, label: 'Sol (mine)', provenance: { addedBy: 'user', date: '2026-12-14' } } as typeof m : m) }
+    const r = withInstalledCodexModels(overlaid, NEWER)
+    expect(buildModelPickerRows(r, 'codex').find((x) => x.value === 'gpt-6.2-sol')!.label).toBe('Sol (mine)')
+    // A listed model with no name of its own keeps the shipped row's.
+    const unnamed = withInstalledCodexModels(reg, { version: '0.180.0', models: [{ id: 'gpt-6.2-sol', label: '' }] })
+    expect(unnamed.models.find((m) => m.id === 'gpt-6.2-sol')!.label).toBe('GPT-6.2-Sol')
   })
 
   it('a registry Codex row the list does not name is not offered, but still places a running session', () => {
