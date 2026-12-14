@@ -9,7 +9,6 @@ import { LightbulbMark } from '../ui/LightbulbMark'
 import askMarkUrl from '../../assets/aicc-code-conductor.svg'
 import { ItemMenu, type MenuAt } from '../ui/ItemMenu'
 import { dockRowMenu } from './sidebarMenus'
-import { MENU_WORDS } from '../ui/menuWords'
 import HideDockFeatureDialog, { type DockFeature } from '../HideDockFeatureDialog'
 import { HarnessPill, ProviderMark, harnessName } from './Badges'
 import { Cap } from '../ui/Cap'
@@ -335,7 +334,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
                   </button>
                 )}
                 <button type="button" data-ux-id="sidebar-ask-notice-dismiss" onClick={dismissNotice} className="underline focus-ring" style={{ color: 'var(--text-secondary)' }}>
-                  {MENU_WORDS.dismiss}
+                  Dismiss
                 </button>
               </span>
             </div>

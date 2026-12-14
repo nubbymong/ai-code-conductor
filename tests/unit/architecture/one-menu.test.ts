@@ -22,8 +22,11 @@
 //     must leave the list.
 //
 //  6. R3, one name per action: a label that menuWords.ts holds (MENU_WORDS) is
-//     written there once; a file that draws a menu (it imports the part) or
-//     holds a menu's words does not spell it again.
+//     written there once; a menu's entries do not spell it again. A menu's
+//     entries are what a function that returns them holds (its return type
+//     names MenuEntry or MenuItem), a value typed as them, a mount of the
+//     part (<ItemMenu>), and a file of a menu's words (WORD_FILES). A
+//     dialog's own button in the same file is the dialog's, not a menu's.
 //
 // The two mutant sources below are the scan's own check: each is a menu the
 // rules exist to refuse, and the scan must refuse it.
@@ -69,12 +72,15 @@ export function LooseTrigger({ open }: { open: () => void }) {
 }
 `
 
-/** A menu that spells two words menuWords.ts holds, as a literal and as JSX text. */
+/** Menus that spell three words menuWords.ts holds (a literal and a template
+ *  in a function that returns entries, a literal in a mount of the part),
+ *  beside a dialog whose own button says one of them, which is its own. */
 const MUTANT_OWN_WORDS = `
 import React from 'react'
-import type { MenuEntry } from './ui/ItemMenu'
+import { ItemMenu, type MenuEntry } from './ui/ItemMenu'
 export const ownWordsMenu = (open: () => void): MenuEntry[] => [{ id: 'accounts', label: 'Open Accounts', run: open }, { id: 'rename', label: \`Rename…\`, run: open }]
-export const Row = () => <button type="button">Dismiss</button>
+export const Mount = ({ open }: { open: () => void }) => <ItemMenu label="Notice" items={[{ id: 'dismiss', label: 'Dismiss', run: open }]} at={document.body} onClose={open} />
+export const Dialog = ({ open }: { open: () => void }) => <button type="button" onClick={open}>Dismiss</button>
 `
 
 // --- the pins -------------------------------------------------------------------
@@ -190,7 +196,33 @@ const isMenuRole = (values: string[]) => values.some((s) => /^menu/.test(s))
 const opensMenu = (value: N | null | undefined) =>
   !!value && (stringsOf(value).some((s) => s === 'menu' || s === 'true') || (value.type === 'JSXExpressionContainer' && value.expression?.type === 'BooleanLiteral' && value.expression.value === true))
 
-interface Read { roles: number[]; popups: number[]; contexts: number[]; mounts: number[]; draws: boolean; words: Array<{ text: string; line: number }> }
+interface Read { roles: number[]; popups: number[]; contexts: number[]; mounts: number[]; draws: boolean; words: Array<{ text: string; line: number; menu: boolean }> }
+
+/** The part's entry types, as a type names them (MenuEntry[], MenuItem). */
+const ENTRY_TYPE = /^Menu(Entry|Item|Label|Rule|Block)$/
+function namesEntryType(t: N | null | undefined): boolean {
+  if (!t) return false
+  let hit = false
+  walk(t, (n) => { if (n.type === 'TSTypeReference' && n.typeName?.type === 'Identifier' && ENTRY_TYPE.test(n.typeName.name)) hit = true })
+  return hit
+}
+/** Where a menu's entries are written: a function that returns them, a value typed as them, a mount of the part. */
+function holdsEntries(n: N): boolean {
+  if (n.type === 'ArrowFunctionExpression' || n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression') return namesEntryType(n.returnType)
+  if (n.type === 'VariableDeclarator') return namesEntryType(n.id?.typeAnnotation)
+  return n.type === 'JSXElement' && n.openingElement?.name?.type === 'JSXIdentifier' && n.openingElement.name.name === 'ItemMenu'
+}
+/** walk, saying of each node whether it is inside a menu's entries. */
+function walkEntries(node: N, visit: (n: N, parent: N | null, menu: boolean) => void, parent: N | null = null, menu = false): void {
+  const here = menu || holdsEntries(node)
+  visit(node, parent, here)
+  for (const key of Object.keys(node)) {
+    if (SKIP_KEYS.has(key)) continue
+    const v = node[key]
+    if (Array.isArray(v)) { for (const c of v) if (c && typeof c.type === 'string') walkEntries(c, visit, node, here) }
+    else if (v && typeof v === 'object' && typeof v.type === 'string') walkEntries(v, visit, node, here)
+  }
+}
 
 /** What one source file holds of menus: each by its line. */
 function scanSource(code: string, file: string): Read {
@@ -198,12 +230,13 @@ function scanSource(code: string, file: string): Read {
   const parsed = parse(code, { sourceType: 'module', plugins, errorRecovery: true }) as unknown as { program: N; errors?: Array<{ message?: string }> }
   if ((parsed.errors ?? []).length > 0) throw new Error(`${file}: the parser could not read it: ${parsed.errors!.map((e) => e.message).join('; ')}`)
   const read: Read = { roles: [], popups: [], contexts: [], mounts: [], draws: false, words: [] }
-  walk(parsed.program, (n, parent) => {
+  walkEntries(parsed.program, (n, parent, menu) => {
     const line = n.loc?.start.line ?? 0
-    // Every string the file writes: a literal, a plain template, a JSX text.
-    if (n.type === 'StringLiteral') read.words.push({ text: n.value, line })
-    else if (n.type === 'TemplateLiteral' && n.expressions.length === 0) read.words.push({ text: n.quasis[0].value.cooked, line })
-    else if (n.type === 'JSXText' && n.value.trim() !== '') read.words.push({ text: n.value.trim(), line })
+    // Every string the file writes (a literal, a plain template, a JSX
+    // text), and whether it is in a menu's entries.
+    if (n.type === 'StringLiteral') read.words.push({ text: n.value, line, menu })
+    else if (n.type === 'TemplateLiteral' && n.expressions.length === 0) read.words.push({ text: n.quasis[0].value.cooked, line, menu })
+    else if (n.type === 'JSXText' && n.value.trim() !== '') read.words.push({ text: n.value.trim(), line, menu })
     // It draws a menu: it imports the part.
     if (n.type === 'ImportDeclaration' && /ui\/ItemMenu$/.test(n.source.value)) read.draws = true
     if (n.type === 'JSXAttribute' && n.name?.type === 'JSXIdentifier') {
@@ -297,7 +330,7 @@ function unpinnedMounts(app: Map<string, Read>, pins: Pins): string[] {
   return out
 }
 
-/** Rule 6: a word of MENU_WORDS spelled again (as it is, or asking: with the ellipsis), outside menuWords.ts. */
+/** Rule 6: a word of MENU_WORDS spelled again (as it is, or asking: with the ellipsis) in a menu's entries, outside menuWords.ts. */
 function respelledWords(app: Map<string, Read>): string[] {
   const held = new Map<string, string>()
   for (const w of Object.values(MENU_WORDS)) { held.set(w, w); held.set(asks(w), w) }
@@ -305,7 +338,8 @@ function respelledWords(app: Map<string, Read>): string[] {
   for (const [file, r] of app) {
     // A menu still owed is drawn by hand and spells its words; they come in when it moves.
     if ((!r.draws && !WORD_FILES.includes(file)) || OWED[file]) continue
-    const lines = r.words.filter((w) => held.has(w.text)).map((w) => `${w.line}: ${w.text}`)
+    const wordFile = WORD_FILES.includes(file)
+    const lines = r.words.filter((w) => (w.menu || wordFile) && held.has(w.text)).map((w) => `${w.line}: ${w.text}`)
     if (lines.length > 0) out.push(`${file} (${lines.join('; ')})`)
   }
   return out
@@ -321,7 +355,7 @@ describe('the scan refuses the menus it exists to refuse (its two mutant sources
     expect(unpinnedRightClicks(app, PINS)).toEqual([`${file} (line 6): pinned at nothing`])
   })
 
-  it('a word menuWords.ts holds, spelled again in a menu file (a literal, a template, a JSX text), is caught', () => {
+  it("a word menuWords.ts holds, spelled again in a menu's entries (a literal, a template, a mount of the part), is caught; a dialog's own button is not", () => {
     const file = 'src/renderer/components/OwnWords.tsx'
     const app = new Map([[file, scanSource(MUTANT_OWN_WORDS, file)]])
     expect(respelledWords(app)).toEqual([`${file} (4: Open Accounts; 4: Rename…; 5: Dismiss)`])

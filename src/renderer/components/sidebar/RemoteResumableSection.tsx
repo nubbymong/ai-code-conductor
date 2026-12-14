@@ -550,7 +550,7 @@ function DeadRemoteDialog({ label, canStartNew, onRemove, onStartNew, onCancel }
           closeTestId="rr-dead-close"
         />
         <DialogFooter>
-          <DialogButton onClick={onRemove} testId="rr-dead-remove">{MENU_WORDS.remove}</DialogButton>
+          <DialogButton onClick={onRemove} testId="rr-dead-remove">Remove</DialogButton>
           {canStartNew && (
             <DialogButton variant="primary" onClick={onStartNew} testId="rr-dead-start-new">Start new</DialogButton>
           )}
@@ -584,7 +584,7 @@ function MissingConfigDialog({ label, host, onRemove, onCancel }: {
         />
         <DialogFooter>
           <DialogButton onClick={onCancel} testId="rr-missing-cancel">Cancel</DialogButton>
-          <DialogButton variant="danger" onClick={onRemove} testId="rr-missing-remove">{MENU_WORDS.remove}</DialogButton>
+          <DialogButton variant="danger" onClick={onRemove} testId="rr-missing-remove">Remove</DialogButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>
@@ -619,7 +619,7 @@ function RetargetedConfigDialog({ label, was, now, tmuxTarget, onRemove, onCance
         />
         <DialogFooter>
           <DialogButton onClick={onCancel} testId="rr-retargeted-cancel">Cancel</DialogButton>
-          <DialogButton variant="danger" onClick={onRemove} testId="rr-retargeted-remove">{MENU_WORDS.remove}</DialogButton>
+          <DialogButton variant="danger" onClick={onRemove} testId="rr-retargeted-remove">Remove</DialogButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>
