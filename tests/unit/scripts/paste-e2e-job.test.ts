@@ -332,6 +332,23 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(spec).not.toMatch(/id: ACCOUNT_B, name: 'Account B'[^\n]*isPrimary/)
   })
 
+  // 2.1.3-beta.38, #791, the lane recheck's MINOR: nothing makes tab B's
+  // refusal reach the log before the Mac check reads it. Tab B's start begins
+  // when it is shown (the last step of showEach), and the refusal follows the
+  // project-settings gate (55 ms later in run 49214423493), while tab A's list
+  // can already be there at the wait's first look. One read right after that
+  // wait held by timing only. The check waits for the line, ends the moment
+  // it is there, and records how long it took.
+  it('waits for the Mac refusal of tab B in the log, and ends the wait the moment it is there', () => {
+    const spec = read(CRASH_SPEC)
+    expect(spec).toContain("await until(`tab ${TAB_B}'s refusal in the app's log`, REFUSAL_WAIT_MS,")
+    expect(spec).toMatch(/const REFUSAL_WAIT_MS = \d[\d_]*\n/)
+    // Not a single read of the log.
+    expect(spec).not.toMatch(/const refused = appLog\(/)
+    expect(spec).toMatch(/record\(`tab-b-refused-\$\{tag\}`, \{ refused, msWaited: Date\.now\(\) - refusalWaitBegan \}\)/)
+    expect(spec).toContain("expect.soft(refused, `the app's log says tab ${TAB_B}'s start was refused: ${MAC_REFUSAL}`).toBe(true)")
+  })
+
   it('fails the job when its report shows a retried, flaky or failed test, and uploads it with the readings', () => {
     const run = step(RUN)
     const check = step(CHECK)
