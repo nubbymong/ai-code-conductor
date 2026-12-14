@@ -639,6 +639,23 @@ describe('no sentence in the dialog (the no-fluff rule)', () => {
       expect(byTest('command-secret-name-problem')).not.toBeNull()
       expect(byTest('command-secret-named-next')).not.toBeNull()
     }],
+    ['an edit holding named secrets, switched to All configs: the secrets\' reach beside Shows in', () => {
+      render({ capabilities: near, initial: { id: 'n', label: 'N', prompt: 'fetch {secret:API} {secret:DB}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', secrets: [{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'DB' }] } })
+      click('command-more')
+      click('command-scope-global')
+      expect(byTest('command-scope-secret')!.textContent).toBe('Secrets: every shell')
+    }],
+    ['an edit holding a secret, more configs ticked: the count of configs it newly reaches', () => {
+      render({ capabilities: near, configs: [{ id: 'cfg', label: 'App Dev' }, { id: 'cfgA', label: 'The long config name of a site' }], initial: { id: 'u', label: 'U', prompt: 'deploy {secret}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', hasSecretArg: true } })
+      click('command-more')
+      click('command-scope-selected')
+      act(() => { q<HTMLInputElement>('[data-testid="command-config"][data-config-id="cfgA"] input')!.click() })
+      expect(byTest('command-scope-secret')!.textContent).toBe('Secret: +1 config')
+    }],
+    ['a {secret} that no secret fills: No secret', () => {
+      render({ capabilities: near }); fill('Deploy', 'deploy {secret}')
+      expect(byTest('command-secret-unfilled')!.textContent).toBe('No secret')
+    }],
     ['a named secret whose token is not in the text: No token', () => {
       render({ capabilities: near, initial: { id: 'n', label: 'N', prompt: 'fetch', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', secrets: [{ id: 'bb22', name: 'API' }] } })
       click('command-more')

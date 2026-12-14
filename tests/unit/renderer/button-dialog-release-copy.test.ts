@@ -39,6 +39,10 @@ describe('the button dialog, as the surfaces say it (2.1.3-beta.38)', () => {
     expect(knowledge).toContain('where it shows (All configs, This config only, or Selected configs)')
     expect(knowledge).toContain('a secret\'s reference in the place of {secret} (never its value)')
     expect(knowledge).toContain('A secret reaches a shell when that shell starts, so a new or changed value says Next shell start: Restart the partner to use it there.')
+    // The beta.38 merge gate: a {secret} no secret fills, and a dialog save that widens where a secret rides.
+    expect(knowledge).toContain('A {secret} that no secret fills says No secret, and is typed as written until Add fills it.')
+    expect(knowledge).toContain('says Secret: every shell beside Shows in (point at it: its secret then rides every shell you open on this computer)')
+    expect(knowledge).toContain('says how many more its secret reaches, such as Secret: +1 config.')
     expect(knowledge).not.toContain('(All configs only, No arguments)')
     expect(knowledge).toContain('(All configs only, Has arguments)')
     expect(knowledge).toContain('A prompt button that shows in This config only or Selected configs, or one with arguments, cannot send to every session')

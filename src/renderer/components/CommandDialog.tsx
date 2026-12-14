@@ -3,7 +3,7 @@ import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclus
 import { useCommandBarStore } from '../stores/commandBarStore'
 import { CustomCommand, CommandSection, CommandReviewReason, useCommandStore } from '../stores/commandStore'
 import { generateId } from '../utils/id'
-import { buildCommandLine, commandSecretEnvName, commandSecretRef, COMMAND_SECRET_TOKEN, NAMED_SECRETS_MAX, namedSecretToken, namedSecretsOf, SECRET_NAME_PATTERN, secretRefCore, secretTokensIn, secretValueProblem, secretPlacementProblem, type SecretResolver, type SecretTokenFilter } from '../../shared/command-secret'
+import { buildCommandLine, commandSecretEnvName, commandSecretIds, commandSecretRef, COMMAND_SECRET_TOKEN, NAMED_SECRETS_MAX, namedSecretToken, namedSecretsOf, SECRET_NAME_PATTERN, secretRefCore, secretTokensIn, secretValueProblem, secretPlacementProblem, type SecretResolver, type SecretTokenFilter } from '../../shared/command-secret'
 import { normaliseBrowserInput } from '../../shared/browser-url'
 import { sessionCapabilities, type SessionCapabilities, type CommandTarget } from '../lib/session-capabilities'
 import { swatchesFor, COMMAND_SWATCHES, DEFAULT_COMMAND_COLOR } from '../lib/command-swatches'
@@ -16,6 +16,7 @@ import { CommandIcon } from './command-icons'
 import { NdButton, NdChoices, NdFooter, NdTitle, type NdChoice } from './ui/NoticeDialogParts'
 import { broadcastBlocker, BROADCAST_WHY, BROADCAST_OPTION_LABEL } from '../lib/commandBroadcast'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
+import { secretsRideWords, widenedSecretReach, type SecretReach } from '../lib/command-secret-save'
 import { configListOf } from '../../shared/command-shows-in'
 import type { CardConn } from './sidebar/Badges'
 
@@ -219,6 +220,17 @@ export const SHOWS_IN_STATES = Object.freeze({
   needsTwo: 'Needs two configs',
 })
 
+/** Shows in's state for a save that widens where a button's secrets ride
+ *  (widenedSecretReach, beta.38 merge gate): its secret, or its secrets,
+ *  then in every shell on this computer, or in N more configs. The words
+ *  of the scope card, or the configs, are its hover. */
+export function secretReachState(secrets: number, reach: SecretReach): string {
+  const whose = secrets > 1 ? 'Secrets:' : 'Secret:'
+  if (reach.every) return `${whose} every shell`
+  const n = reach.configIds.length
+  return `${whose} +${n} ${n === 1 ? 'config' : 'configs'}`
+}
+
 /** The kind's own words, icon and colour (a new button's icon and colour
  *  follow its kind until one is picked). */
 const KIND_FACE: Readonly<Record<CommandKind, { word: string; field: string; placeholder: string; icon: string; colour: string; seg: string }>> = {
@@ -255,6 +267,9 @@ export const SECRET_WORDS = Object.freeze({
   nameRefused: 'Letters, digits, _',
   nameTaken: 'Name taken',
   noToken: 'No token',
+  // A {secret} in the text that no secret fills (beta.38 merge gate): it is
+  // typed as written until Add fills it.
+  noSecret: 'No secret',
 })
 /** The states that stand where the old dialog's paragraphs were
  *  (2.1.3-beta.38): arguments are joined with single spaces and never
@@ -655,6 +670,13 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     broadcast: broadcastOn || undefined,
   }
 
+  // A save that widens where the secrets ride says so beside Shows in (the
+  // third consent point, beside the scope card and the section-band card):
+  // an edit only, read off the stored record by the show rule main reads.
+  const reach = widenedSecretReach(initial, draft)
+  const configLabel = (id: string): string => configs.find((c) => c.id === id)?.label ?? (id === configId ? configName : undefined) ?? id
+  const reachHover = reach === null ? undefined : reach.every ? secretsRideWords(draft).trim() : `Also ${reach.configIds.map(configLabel).join(', ')}`
+
   // The line the button types, by the bar's own rule (previewLine), drawn
   // only where it is not the field as written: arguments joined, a secret's
   // reference in its token's place, a page's address as it opens. It ends
@@ -716,9 +738,11 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     return true
   }
   /** A {secret} in the text that no secret fills: the unnamed secret is off
-   *  while named ones are listed. It counts whenever the text holds it, so
-   *  Add offers the unnamed secret for it, keeping every named one: the
-   *  switch, whose off drops them all, is never the only way to it. */
+   *  (named ones may be listed). It is not counted until it is filled (the
+   *  line shows it as written, and a press would type it so), and the
+   *  Secret row says No secret; Add offers the unnamed secret for it first,
+   *  keeping every named one: the switch, whose off drops them all, is never
+   *  the only way to it. */
   const ownTokenFree = secretAllowed && !secretOn && holdsToken
   /** Add: the unnamed secret for a {secret} no secret fills; else a named
    *  secret, as before. The cap of 8 is the named ones'. */
@@ -1055,6 +1079,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                     ) : undefined}
                   >
                     {pickNeeded && <span className="cb-why" data-testid="command-configs-none" data-ux-id="cb-more-shows-in-pick">{SHOWS_IN_STATES.pickOne}</span>}
+                    {reach && <span className="cb-why" title={reachHover} data-testid="command-scope-secret" data-ux-id="cb-more-shows-in-secret">{secretReachState(commandSecretIds(draft).length, reach)}</span>}
                   </MoreRow>
 
                   {typing && (
@@ -1171,6 +1196,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                     ) : undefined}
                   >
                     {secretWhy && <span className="cb-why" data-testid="command-secret-unavailable" data-ux-id="cb-more-secret-why">{secretWhy}</span>}
+                    {ownTokenFree && <span className="cb-why" title={`${COMMAND_SECRET_TOKEN} is typed as written`} data-testid="command-secret-unfilled" data-ux-id="cb-more-secret-unfilled">{SECRET_WORDS.noSecret}</span>}
                     {secretOn && typedSecret && !secretProblem && <span className="cb-why" data-testid="command-secret-next" data-ux-id="cb-more-secret-next">{SECRET_WORDS.nextShell}</span>}
                     {anySecretOn && <span className="cb-why" data-testid="command-secret-shell" data-ux-id="cb-more-secret-shell">{isWin ? SECRET_WORDS.shellWin : SECRET_WORDS.shellElsewhere}</span>}
                     <Switch label="Secret" checked={anySecretOn} disabled={!secretAllowed && !anySecretOn} onChange={switchSecrets} testId="command-secret-toggle" uxId="cb-more-secret-switch" />

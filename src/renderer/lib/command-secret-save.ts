@@ -16,6 +16,7 @@
  * once per save, and a console line that names the key only.
  */
 import { commandHoldsSecret, commandSecretIds, commandSecretKey, droppedSecretKeys, type SecretFields } from '../../shared/command-secret'
+import { configsShownIn, showsInConfig, type ShowsInFields } from '../../shared/command-shows-in'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { TOAST_MS } from './tab-toast-words'
 
@@ -49,6 +50,28 @@ export function sectionSecretsRideWords(members: readonly SecretFields[]): strin
   const holders = members.filter(commandHoldsSecret)
   if (holders.length === 0) return ''
   return rideWords('Their', holders.reduce((n, m) => n + commandSecretIds(m).length, 0))
+}
+
+/** How far a save widens where a button's secrets ride: into every shell,
+ *  or into the saved configs it names. */
+export type SecretReach = { every: true } | { every: false; configIds: string[] }
+
+/**
+ * Whether a save from the button dialog widens where the button's secrets
+ * ride, past its stored record (Shows in: the third consent point, beside
+ * the scope card and the section-band card). Main gives every secret of a
+ * button to the shells of each config it shows in, by the one show rule
+ * (shared/command-shows-in), so the reach is read by that rule: every shell
+ * when the draft shows in All configs and the stored record did not (the
+ * scope card's words, secretsRideWords); else the saved configs the draft
+ * shows in that the stored record did not. Null when nothing widens, when
+ * nothing was stored (a new button), or when the draft holds no secret.
+ */
+export function widenedSecretReach(stored: ShowsInFields | undefined, draft: ShowsInFields & SecretFields): SecretReach | null {
+  if (!stored || !commandHoldsSecret(draft)) return null
+  if (draft.scope === 'global') return stored.scope === 'global' ? null : { every: true }
+  const configIds = configsShownIn(draft).filter((id) => !showsInConfig(stored, id))
+  return configIds.length > 0 ? { every: false, configIds } : null
 }
 
 /** The one sentence both cards say, after their own. */

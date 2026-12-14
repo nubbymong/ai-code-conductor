@@ -9,12 +9,20 @@
  * writes secrets: undefined, since the store merges a save into the record.
  * "Saving drops secret" covers every secret of the button.
  *
+ * What the dialog says before a save widens where a secret rides (the
+ * beta.38 merge gate): Shows in, switched past the stored scope on a button
+ * whose draft holds a secret, says so in a state, the scope card's words on
+ * hover; and a {secret} that no secret fills says No secret on the Secret
+ * row until Add fills it.
+ *
  * Ids, names and values here are made up.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -35,8 +43,9 @@ vi.mock('../../../src/shared/command-secret', async (importOriginal) => {
 const { default: CommandDialog } = await import('../../../src/renderer/components/CommandDialog')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
 const { useCommandBarStore, coerceCommandBarUi } = await import('../../../src/renderer/stores/commandBarStore')
+const { secretsRideWords, widenedSecretReach } = await import('../../../src/renderer/lib/command-secret-save')
 
-const near = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
+const near =sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
 
 /** A Command button on this computer with named secrets only. */
 const NAMED = { id: 'aa11', label: 'Fetch', prompt: 'fetch --api {secret:API} --db {secret:DB}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', secrets: [{ id: 'bb22', name: 'API' }, { id: 'cc33', name: 'DB' }] }
@@ -386,5 +395,147 @@ describe('a {secret} written into a named-only text: Add offers the unnamed secr
     expect(rows()).toHaveLength(8)
     // With the unnamed secret held and 8 named, Add is off again.
     expect(byTest<HTMLButtonElement>('command-secret-add')!.disabled).toBe(true)
+  })
+})
+
+describe('Shows in says when a save widens where the secrets ride: the third consent point, beside the scope card and the section-band card', () => {
+  /** A Command button on this computer with its unnamed secret only. */
+  const UNNAMED = { id: 'ee55', label: 'Deploy', prompt: 'deploy {secret}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', hasSecretArg: true }
+  const CONFIGS = [{ id: 'cfg', label: 'App Dev' }, { id: 'cfgB', label: 'Site B' }, { id: 'cfgC', label: 'Site C' }]
+  const reach = () => byTest('command-scope-secret')
+  const tick = (id: string) => act(() => { q<HTMLInputElement>(`[data-testid="command-config"][data-config-id="${id}"] input`)!.click() })
+
+  it('a named-only button, This config only, switched to All configs: Secrets: every shell, the scope card\'s words on hover; back, nothing', () => {
+    render({ initial: NAMED })
+    click('command-more')
+    expect(reach()).toBeNull()
+    click('command-scope-global')
+    expect(reach()!.textContent).toBe('Secrets: every shell')
+    expect(reach()!.getAttribute('title')).toBe('Its 2 secrets then ride the environment of every shell you open on this computer, not only this config\'s.')
+    expect(reach()!.getAttribute('title')).toBe(secretsRideWords(NAMED).trim())
+    // It stands in the Shows in row, beside the switch.
+    expect(byTest('command-field-scope')!.contains(reach())).toBe(true)
+    click('command-scope-config')
+    expect(reach()).toBeNull()
+  })
+
+  it('an unnamed secret, This config only, switched to All configs: Secret: every shell, its secret in the card\'s words', () => {
+    render({ initial: UNNAMED })
+    click('command-more')
+    expect(reach()).toBeNull()
+    click('command-scope-global')
+    expect(reach()!.textContent).toBe('Secret: every shell')
+    expect(reach()!.getAttribute('title')).toBe('Its secret then rides the environment of every shell you open on this computer, not only this config\'s.')
+  })
+
+  it('a Selected configs button switched to All configs says it too', () => {
+    render({ initial: { ...NAMED, configIds: ['cfg', 'cfgB'] }, configs: CONFIGS })
+    click('command-more')
+    expect(reach()).toBeNull()
+    click('command-scope-global')
+    expect(reach()!.textContent).toBe('Secrets: every shell')
+  })
+
+  it('more configs ticked: how many configs its secrets newly reach, named on hover; unticked, nothing', () => {
+    render({ initial: NAMED, configs: CONFIGS })
+    click('command-more')
+    click('command-scope-selected')
+    expect(reach()).toBeNull()
+    tick('cfgB')
+    expect(reach()!.textContent).toBe('Secrets: +1 config')
+    expect(reach()!.getAttribute('title')).toBe('Also Site B')
+    tick('cfgC')
+    expect(reach()!.textContent).toBe('Secrets: +2 configs')
+    expect(reach()!.getAttribute('title')).toBe('Also Site B, Site C')
+    tick('cfgB')
+    tick('cfgC')
+    expect(reach()).toBeNull()
+  })
+
+  it('a secret turned on in the same edit counts: the draft holds it', () => {
+    render({ initial: { id: 'ff66', label: 'Deploy', prompt: 'deploy {secret}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell' } })
+    click('command-more')
+    click('command-scope-global')
+    expect(reach()).toBeNull()
+    click('command-secret-toggle')
+    expect(reach()!.textContent).toBe('Secret: every shell')
+  })
+
+  it('nothing where nothing widens: a stored All configs button narrowed', () => {
+    render({ initial: { ...NAMED, scope: 'global', configId: undefined } })
+    click('command-more')
+    expect(reach()).toBeNull()
+    click('command-scope-config')
+    expect(reach()).toBeNull()
+  })
+
+  it('nothing for a button that holds no secret', () => {
+    render({ initial: { id: 'ff77', label: 'Test', prompt: 'npm test', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell' } })
+    click('command-more')
+    click('command-scope-global')
+    expect(reach()).toBeNull()
+  })
+
+  it('both Edit paths open this dialog on the stored record: the bar\'s Edit and Settings\' Edit', () => {
+    const source = (file: string) => readFileSync(resolve(__dirname, '../../..', file), 'utf8')
+    expect(source('src/renderer/components/CommandBar.tsx')).toMatch(/<CommandDialog\s+onConfirm=\{handleEdit\}\s+onCancel=\{[^}]*\}\s+initial=\{editingCommand\}/)
+    expect(source('src/renderer/components/settings/CustomCommandsTab.tsx')).toMatch(/<CommandDialog\s+initial=\{editing\}/)
+  })
+})
+
+describe('a {secret} that no secret fills says No secret on the Secret row, until Add fills it', () => {
+  const unfilled = () => byTest('command-secret-unfilled')
+
+  it('a stored named-only button whose text comes to hold {secret}: No secret, the line shows it as written, and Add takes the state away', () => {
+    render({ initial: NAMED })
+    click('command-more')
+    expect(unfilled()).toBeNull()
+    fill('Fetch', 'fetch --api {secret:API} --db {secret:DB} --key {secret}')
+    expect(unfilled()!.textContent).toBe('No secret')
+    expect(byTest('command-field-secret')!.contains(unfilled())).toBe(true)
+    // Not counted until Add: a press would type it as written.
+    expect(byTest('command-preview-line-text')!.textContent).toContain('{secret}')
+    click('command-secret-add')
+    expect(unfilled()).toBeNull()
+    expect(byTest('command-secret-value')).not.toBeNull()
+  })
+
+  it('a new command holding {secret} with Secret off: No secret beside the switch; turned on, gone', () => {
+    render({})
+    fill('Deploy', 'deploy {secret}')
+    expect(unfilled()!.textContent).toBe('No secret')
+    click('command-secret-toggle')
+    expect(unfilled()).toBeNull()
+  })
+
+  it('a Prompt holding {secret} says Command only, not No secret', () => {
+    render({})
+    click('command-kind-prompt')
+    fill('Ask', 'say {secret}')
+    click('command-more')
+    expect(byTest('command-secret-unavailable')).not.toBeNull()
+    expect(unfilled()).toBeNull()
+  })
+})
+
+describe('the reach a save widens is read by the one show rule main reads', () => {
+  const held = { id: 'aa11', secrets: [{ id: 'bb22', name: 'API' }] }
+  it('into every shell: a This config only or Selected configs record whose draft is All configs', () => {
+    expect(widenedSecretReach({ scope: 'config', configId: 'cfg' }, { ...held, scope: 'global' })).toEqual({ every: true })
+    expect(widenedSecretReach({ scope: 'config', configId: 'cfg', configIds: ['cfg', 'cfgB'] }, { ...held, scope: 'global' })).toEqual({ every: true })
+  })
+  it('into the configs the draft names and the record did not', () => {
+    expect(widenedSecretReach({ scope: 'config', configId: 'cfg' }, { ...held, scope: 'config', configId: 'cfg', configIds: ['cfg', 'cfgB'] })).toEqual({ every: false, configIds: ['cfgB'] })
+    expect(widenedSecretReach({ scope: 'config', configId: 'cfg', configIds: ['cfg', 'cfgB'] }, { ...held, scope: 'config', configId: 'cfgC' })).toEqual({ every: false, configIds: ['cfgC'] })
+    // A stale list (its first entry is not configId) counts for nothing: the record showed in cfg alone.
+    expect(widenedSecretReach({ scope: 'config', configId: 'cfg', configIds: ['cfgB', 'cfg'] }, { ...held, scope: 'config', configId: 'cfg', configIds: ['cfg', 'cfgB'] })).toEqual({ every: false, configIds: ['cfgB'] })
+  })
+  it('nothing when it does not widen, when nothing was stored, or when the draft holds no secret', () => {
+    expect(widenedSecretReach({ scope: 'global' }, { ...held, scope: 'global' })).toBeNull()
+    expect(widenedSecretReach({ scope: 'global' }, { ...held, scope: 'config', configId: 'cfg' })).toBeNull()
+    expect(widenedSecretReach({ scope: 'config', configId: 'cfg', configIds: ['cfg', 'cfgB'] }, { ...held, scope: 'config', configId: 'cfg' })).toBeNull()
+    expect(widenedSecretReach(undefined, { ...held, scope: 'global' })).toBeNull()
+    expect(widenedSecretReach({ scope: 'config', configId: 'cfg' }, { id: 'aa11', scope: 'global' })).toBeNull()
+    expect(widenedSecretReach({ scope: 'config', configId: 'cfg' }, { id: 'aa11', hasSecretArg: true, scope: 'global' })).toEqual({ every: true })
   })
 })
