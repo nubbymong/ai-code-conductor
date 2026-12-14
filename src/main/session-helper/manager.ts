@@ -1231,17 +1231,22 @@ export class SessionHelperManager implements MachinesSource {
     return answer
   }
 
-  /** beta.34 S2.1.2 (planning #307 phase 3): whether each per-session store
-   *  holds the tab `appPtyId` (bindings, savedTabs, savedTabAccounts) or its
-   *  held session `sid` (the rest; agentRoutes by that session's terminal),
-   *  for the teardown ledger only. Reads; never writes. */
+  /** beta.34 S2.1.2: whether each per-session store holds the tab
+   *  `appPtyId` (bindings, savedTabs, savedTabAccounts, savedTabEntries) or
+   *  its held session `sid` (the rest; agentRoutes by that session's
+   *  terminal), for the teardown ledger only. Reads; never writes. S2.10:
+   *  with the held session's record (launchRecords) and its look on this
+   *  turn (recordsDue), let go of with its terminal's end, and the saved
+   *  tab's entry, replaced whole at each save. */
   storesForTest(appPtyId: string, sid: string): Readonly<Record<string, boolean>> {
     const pty = this.live.get(sid) ?? this.released.get(sid)?.pty
     return {
       released: this.released.has(sid), keptForTabs: this.keptForTabs.has(sid), agentRoutes: pty !== undefined && this.agentRoutes.has(pty),
       reclaimed: this.reclaimed.has(sid), adoptable: this.adoptable.has(sid), keepers: this.keepers.has(sid), live: this.live.has(sid),
       endings: this.endings.has(sid), agentClears: this.agentClears.has(sid), agentsNotCleared: this.agentsNotCleared.has(sid),
+      launchRecords: this.launchRecords.has(sid), recordsDue: this.recordsDue.has(sid),
       bindings: this.bindings.has(appPtyId), savedTabs: this.savedTabs.has(appPtyId), savedTabAccounts: this.savedTabAccounts.has(appPtyId),
+      savedTabEntries: this.savedTabEntries.has(appPtyId),
     }
   }
 
