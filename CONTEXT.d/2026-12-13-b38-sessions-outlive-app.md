@@ -214,7 +214,9 @@ session-helper-crash-keep; a start after a kept mark counts as a crash start
   for it (no retry, no longer limit, no skip). CI run 49162577795 on
   940d3fe93, Snap e2e (windows-2025), artifact 16697396725
   (launch-stall-ccc-e2e-E0uovz.json): crash keepers test 1
-  (crash-keepers.spec.ts:355, firstRun at :326) stopped in launchIsolatedApp
+  (crash-keepers.spec.ts:355, firstRun at :326, lines at 940d3fe93; in the
+  beta.38 aggregate the test, now "nothing saved: ...", is at :514 and
+  firstRun's launchIsolatedApp at :482) stopped in launchIsolatedApp
   at step `escape unanswered`, "Escape 1 of 3: no answer in 10000 ms". Main
   answered in 13 ms (1 window: visible, not minimized, not focused), the
   renderer in 12 ms (page visible); 8 processes (the launcher, Electron's
