@@ -619,7 +619,7 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items and its lo
       expect([note(r.container), title(r.container)]).toEqual(['Stopped', null])
     })
 
-    it('a note with a reason stays while it is pointed at, then fades as any note does', async () => {
+    it('a note with a reason stays while it is pointed at, then fades as any note does, and its reason goes with it', async () => {
       mockApi({ capturedAt: 1, services: [mcpUp()], log: [] })
       withVision(vi.fn().mockResolvedValue({ ok: false, error: 'Port 9222 is in use' }), vi.fn())
       const r = await renderPanel({ onClose: () => {} })
@@ -638,6 +638,9 @@ describe('ConductorServicesPanel: the MCP server row\'s browser items and its lo
         await act(async () => { el.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })) })
         await act(async () => { vi.advanceTimersByTime(2_300) })
         expect(shown()).toBe(false)
+        // A faded note keeps its place but gives no reason: pointing at the
+        // blank spot it left shows nothing.
+        expect(title(r.container)).toBeNull()
       } finally {
         vi.useRealTimers()
       }
