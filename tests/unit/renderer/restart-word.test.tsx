@@ -312,7 +312,8 @@ describe('RestartWord on its own', () => {
 describe('the strip is held back while its tab is not live (lane V3, b3)', () => {
   const root_ = () => container.querySelector('[data-strip]') as HTMLElement
   const model = () => Array.from(container.querySelectorAll('button')).find((b) => b.getAttribute('title') === 'Model') as HTMLButtonElement
-  const picker = () => container.querySelector('.fixed.inset-0')
+  // The Model menu, the one menu part (2.1.3-beta.38), drawn on the page itself.
+  const picker = () => document.querySelector('[data-testid="model-menu"]')
   beforeEach(() => {
     sessionState.sessions = [{ id: 's1', provider: 'claude', sessionType: 'local', contextPercent: 10, createdAt: 1, accountEmail: 'main@work.example' }]
     settingsState.settings = { ...settingsState.settings, statusLine: { font: 'sans', fontSize: 11, showAccount: true } }

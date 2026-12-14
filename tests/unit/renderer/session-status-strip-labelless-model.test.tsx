@@ -103,9 +103,10 @@ describe('SessionStatusStrip with a label-less overlay model (#404 MAJOR-2, 3rd 
       act(() => { modelButton().dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     }).not.toThrow()
 
-    // Still mounted, and the popover actually opened with the offending row in it.
+    // Still mounted, and the menu actually opened with the offending row in it
+    // (the one menu part, 2.1.3-beta.38, drawn on the page itself).
     expect(container.querySelector('button[title="Model"]')).not.toBeNull()
-    expect(container.textContent).toContain('claude-opus-9-9')
+    expect(document.querySelector('[data-testid="model-menu"]')?.textContent).toContain('claude-opus-9-9')
   })
 
   it('the label-less row is offered but not marked active', () => {
@@ -113,8 +114,11 @@ describe('SessionStatusStrip with a label-less overlay model (#404 MAJOR-2, 3rd 
     act(() => { modelButton().dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     // The running model is Opus 4.6 — that row is the active one, not the
     // unnameable overlay entry.
-    expect(container.textContent).toContain('Opus 4.6')
-    expect(container.textContent).toContain('claude-opus-9-9')
+    const menu = document.querySelector('[data-testid="model-menu"]')!
+    const ticked = Array.from(menu.querySelectorAll('[aria-checked="true"] .svc-mi-l')).map((l) => l.textContent)
+    expect(ticked).toContain('Opus 4.6')
+    expect(ticked).not.toContain('claude-opus-9-9')
+    expect(menu.textContent).toContain('claude-opus-9-9')
   })
 
   it('the model pill is not blanked by a label-less entry the session is RUNNING', () => {
