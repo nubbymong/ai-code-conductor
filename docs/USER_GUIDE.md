@@ -135,7 +135,9 @@ instance of it. You can run many sessions from the same config.
   name. Under **Secret**, **Add** gives one a name (letters, digits and `_`,
   starting with a letter) and a value; write `{secret:NAME}` where that
   value goes in the command or an argument, by the same rules as
-  `{secret}`. A button holds up to 8, each name once. A name whose token is
+  `{secret}`. Turned on for a command that holds a `{secret:NAME}` and no
+  `{secret}`, **Secret** starts on that secret, by its name. A button holds
+  up to 8, each name once. A name whose token is
   not in the command says *No token*, and a `{secret:NAME}` with no secret
   by that name is typed as written. Each value is kept by the keychain,
   never in the button or the line it types; a secret you remove has its

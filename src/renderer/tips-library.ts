@@ -313,8 +313,8 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'A Command button can hold several secrets',
         title: 'Named Secrets in a Command Button',
-        body: 'A **Command** button can hold more than one secret, each by name. In its dialog open **More**, turn on **Secret**, press **Add**, give the secret a name (letters, digits and _) and its value, and write `{secret:NAME}` where that value goes in the command or an argument.\n\n• A button holds up to 8 named secrets, each name once\n• **No token** means the command does not hold that secret\'s `{secret:NAME}` yet\n• Each value is stored by your system\'s keychain, never in the button or the line it types, and a new one says **Next shell start**',
-        focusHint: 'The button dialog -- More, then Secret, then Add',
+        body: 'A **Command** button can hold more than one secret, each by name. Write `{secret:NAME}` where its value goes in the command or an argument, then in its dialog open **More** and turn on **Secret**: it starts on that secret, by its name, for you to give its value. **Add** lists one more, and a name is letters, digits and _.\n\n• A button holds up to 8 named secrets, each name once\n• **No token** means the command does not hold that secret\'s `{secret:NAME}` yet\n• Each value is stored by your system\'s keychain, never in the button or the line it types, and a new one says **Next shell start**',
+        focusHint: 'The button dialog -- More, then Secret',
       },
     },
   },
