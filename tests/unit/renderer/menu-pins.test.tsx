@@ -289,10 +289,12 @@ function brokenRules(menu: Element): string[] {
 
 const NOW = 1_765_200_000_000
 
-function services(over: { restartable?: boolean; helperLead?: boolean } = {}): void {
+function services(over: { restartable?: boolean; helperLead?: boolean; mcp?: boolean } = {}): void {
   const diag: DiagnosticsSnapshot = {
     capturedAt: NOW,
-    services: [
+    services: over.mcp ? [
+      { ...createInitialHealth('mcp', 'MCP server', 'in-process'), state: 'listening', port: 19333, startedAt: NOW - 5_000_000 },
+    ] : [
       { ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: over.restartable === false ? 'stopped' : 'listening', port: 43909, pid: 4242, startedAt: NOW - 5_000_000 },
     ],
     log: [],
@@ -560,16 +562,19 @@ const PINS: Pin[] = [
   },
   {
     n: 25, menu: 'Service row',
-    states: (['running', 'stopped'] as const).map((state) => ({
+    // 2.1.3-beta.38: the MCP server row adds Vision's Start browser and Stop browser.
+    states: (['running', 'stopped', 'MCP server'] as const).map((state) => ({
       state,
       open: async () => {
-        services({ restartable: state === 'running' })
+        services({ restartable: state === 'running', mcp: state === 'MCP server' })
         await draw(<ConductorServicesPanel open onClose={() => {}} />)
         await press(one('.svc-tray [aria-haspopup="menu"]'))
         return one('[data-item-menu]')
       },
       read: (m: Element) => items(m),
-      lines: state === 'running' ? ['Restart', 'Show log', 'Copy report'] : ['Restart · off', 'Show log', 'Copy report'],
+      lines: state === 'running' ? ['Restart', 'Show log', 'Copy report']
+        : state === 'stopped' ? ['Restart · off', 'Show log', 'Copy report']
+          : ['Restart · off', 'Start browser', 'Stop browser', 'Show log', 'Copy report'],
     })),
   },
   {
