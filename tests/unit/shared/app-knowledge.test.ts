@@ -4834,12 +4834,19 @@ describe('the Services overlay menus are named as they are drawn (MENU38)', () =
 describe('2.1.3-beta.38: the Agent tools page', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
 
-  it('the tools card names the page, its rows and its switches, and Host screenshots has none', () => {
+  // The beta.38 merge of the Agent tools PR 2: Host screenshots keeps its
+  // switch, in the Vision row, and a saved off is read again; the guide and
+  // What's New say where it is, and nothing says it has none.
+  it('the tools card names the page, its rows and its switches, and where Host screenshots\' switch is', () => {
     const t = body('tools')
     expect(t).toContain('The Agent tools page (the spanner on the rail) has one row each for Vision, the Agent Canvas and Code review')
     expect(t).toContain('The switch in its header turns all of them on or off.')
-    expect(t).toContain('Host screenshots has no switch of its own: it is on while the built-in tools are.')
+    expect(t).toContain('The Vision row also has the Host screenshots switch, for the host screenshot tool; it is on this page only.')
+    expect(t).not.toContain('Host screenshots has no switch')
     expect(t).not.toContain('Toggle them in Settings')
+    const b38 = changelog.find((e) => e.version === '2.1.3-beta.38')!
+    expect((b38.warnings ?? []).join('\n')).not.toMatch(/Host screenshots/)
+    expect(b38.changes.map((c) => c.description).join('\n')).toContain('The Vision row also has the Host screenshots switch, which keeps an off you saved in Settings or onboarding.')
   })
 
   // The page's second PR (the Services events): Start browser and Stop
