@@ -67,11 +67,11 @@ remote_helper_e2e dispatch on the aggregate.
 
 This lane changes no right-click menu string and no expectation of
 `commandbar-menus.test.tsx`, so these keep Global / Session until the menu
-lane takes the words from `shows-in-words.ts`. Four confirm cards and tags
-are not menus; the orchestrator assigned them by name at the beta.38 merge
-(the recheck found the first routing, "each is the second step of a
-right-click item", true of the delete card only). Lines are the merged
-tree's:
+lane takes the words from `shows-in-words.ts`. Two confirm cards are not
+menus and are owed by name, assigned at the beta.38 merge: the bar's delete
+card and its section-band card (the recheck found the first routing, "each
+is the second step of a right-click item", true of the delete card only).
+Lines are the merged tree's:
 
 - To MENU38's command bar PR, the bar's two cards. The delete card ("This
   button is Global", `CommandBar.tsx:1791`) opens only from the menu's Delete
@@ -82,13 +82,6 @@ tree's:
   section label is dragged into the other band (`CommandBar.tsx:1096`); pinned
   by `commandbar-menus.test.tsx:525` and `commandbar-drag.test.tsx:489` and
   `:508`. It changes with the Move item, for both ways in.
-- Done here, at the beta.38 merge, the notes list: the Notes popover is
-  `role="dialog"`, not a right-click menu, so MENU38 had no reason to reach
-  it. Its row tag, its empty line and its row delete card
-  (`command-bar/NotesTool.tsx:127`, `:177`, `:215`) read `shows-in-words.ts`
-  and say All configs / This config only, as the note dialog does; pinned by
-  `notes-tool.test.tsx` (`:160`, `:177`, `:194`, `:210`, `:383`, `:392`,
-  `:439`, `:452`), red first.
 - the right-click menus' scope words;
 - the Feature Guide's shortcuts section, its Announce sentence ("the Global
   buttons", pinned by `beta31-release-copy.test.ts`) and
@@ -99,6 +92,18 @@ tree's:
   by `beta31-release-copy.test.ts`). `tip.announce` already says "the buttons
   for All configs" while those still say "the Global buttons": the band's
   right-click header reads Global until the menu lane renames it.
+
+Done at the beta.38 merge, not owed: the notes list. The Notes popover is
+`role="dialog"`, not a right-click menu, so MENU38 had no reason to reach
+it. Its scope words, its empty line and its row delete card read
+`shows-in-words.ts` and say All configs / This config only, as the note
+dialog does, pinned by `notes-tool.test.tsx`, red first. Since the Codex
+parity merge the scope is said once per group, over its rows
+(`command-bar/NotesTool.tsx:80`-`:81`; the empty line `:186`, the delete
+card `:229`), not as a tag on each row; pinned by `notes-tool.test.tsx`
+(`:163`, `:182`-`:189`, `:226`, `:237`, `:457`, `:470`) and by the Snap
+e2e's notes list (`command-buttons.spec.ts`: a 14-character label measured
+whole under All configs).
 
 ### Surfaces
 
@@ -150,3 +155,23 @@ The recheck gave 1 MINOR and 1 NIT, both settled on the aggregate:
   when arguments or a secret change what it types, the line under the field
   shows it, ending in where the button runs", pinned by
   `button-dialog-release-copy.test.ts:74` (red first, then green).
+
+### Merge check on the aggregate (settled at the Codex parity merge)
+
+The check run on the aggregate after this lane's merge gave 1 MINOR and 3
+NITs, each settled in its own commit:
+
+- MINOR, the notes list's row tag (uppercase, letter-spaced, shrink-0)
+  squeezed a note's label in the 330 px popover to about 4 characters. The
+  scope is now said once per group, All configs then This config only, and
+  the row tag is gone (`notes-tool.test.tsx` red first, 5 cases; the Snap
+  e2e pins a 14-character label whole, shot as `notes-list-1280.png`).
+- NIT, the `shows-in-words.ts` header: of the command bar only its scope
+  card reads the words; its menus, delete card and section-band card wait
+  for MENU38's command bar PR.
+- NIT, this fragment: the done notes-list bullet left the owed list, whose
+  lead-in names the two owed cards.
+- NIT, pre-existing, `tip.notes`: its after-use text named right-click,
+  drag and a lock on each note, and its first text a lock+ icon in the
+  session header; both say the list as it is now, pinned by
+  `button-dialog-release-copy.test.ts` (red first).
