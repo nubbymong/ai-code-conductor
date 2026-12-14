@@ -318,7 +318,7 @@ fn has_taskbar() -> bool {
 
 #[cfg(windows)]
 #[test]
-fn a_start_with_agents_tells_once_and_leaves_the_mark_in_the_store_where_a_taskbar_is() {
+fn a_start_with_agents_leaves_an_empty_told_mark_only_where_windows_took_the_notice_and_none_without_agents() {
     let store = Store::new("told");
     let app = App::start();
     let pid = app.pid();
@@ -352,6 +352,36 @@ fn a_start_with_agents_tells_once_and_leaves_the_mark_in_the_store_where_a_taskb
     std::thread::sleep(Duration::from_secs(2));
     assert!(!plain.0.join(aicc_helper::tray::TOLD).exists(), "no --agents, no notice");
     let end = run(&["tray", "--store", plain.path(), "--end"]);
+    assert_eq!(said(&end), "AICC-TRAY end asked", "{}", text(&end));
+    assert!(gone_within(tray.0, Duration::from_secs(10)));
+    drop(app);
+}
+
+/// "Once" at the process level: a store that already has the told mark keeps
+/// it exactly as it was through a start with `--agents` (no truncation, no
+/// removal and re-creation). That nothing is told again is `first_notice_due`'s
+/// rule (tests/tray.rs); a notification is not something a process test can
+/// read back, so this checks what the tray can be seen to do to the mark.
+#[cfg(windows)]
+#[test]
+fn a_told_store_keeps_its_mark_as_it_was_through_a_start_with_agents() {
+    let store = Store::new("already-told");
+    let told = store.0.join(aicc_helper::tray::TOLD);
+    std::fs::write(&told, b"seeded").expect("seed the told mark");
+    let before = std::fs::metadata(&told).expect("read the seeded mark").modified().expect("its time");
+    let app = App::start();
+    let pid = app.pid();
+    let mut args = tray_args(&store, &pid).to_vec();
+    args.push("--agents");
+    let tray = started(&run(&args));
+    // Long enough for the tray's first look at its icon and the notice's
+    // retries; the mark is read at the first show.
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(aicc_helper::pids::alive(tray.0), "the tray runs on");
+    let after = std::fs::metadata(&told).expect("the mark is still there");
+    assert_eq!(std::fs::read(&told).expect("read the mark"), b"seeded", "the told mark's contents are as seeded");
+    assert_eq!(after.modified().expect("its time"), before, "the told mark was not rewritten");
+    let end = run(&["tray", "--store", store.path(), "--end"]);
     assert_eq!(said(&end), "AICC-TRAY end asked", "{}", text(&end));
     assert!(gone_within(tray.0, Duration::from_secs(10)));
     drop(app);
