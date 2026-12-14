@@ -36,6 +36,9 @@ vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => 'test-id' }
 
 const { default: CommandDialog } = await import('../../../src/renderer/components/CommandDialog')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
+const { useCommandBarStore, coerceCommandBarUi } = await import('../../../src/renderer/stores/commandBarStore')
+/** The kind picked last in a new button's switch (2.1.3-beta.38: a new button opens on it; none: Prompt). */
+const pickedLast = (kind?: 'prompt' | 'shell' | 'page') => useCommandBarStore.setState({ state: coerceCommandBarUi(kind ? { lastButtonKind: kind } : {}) })
 const local = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
 
 let container: HTMLDivElement
@@ -45,6 +48,7 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
+  pickedLast()
 })
 afterEach(() => {
   act(() => { root.unmount() })
@@ -114,11 +118,11 @@ const CB_RULES = (() => {
 describe('the kind switch, the rows and the fields take their colours from tokens', () => {
   it('the kind switch follows the chosen kind', () => {
     render({ capabilities: local, configId: 'cfg' })
-    expect(byTest('command-field-kind')!.getAttribute('data-kind')).toBe('shell')
-    pick('prompt')
     expect(byTest('command-field-kind')!.getAttribute('data-kind')).toBe('prompt')
-    expect(byTest('command-kind-prompt')!.getAttribute('aria-checked')).toBe('true')
-    expect(byTest('command-kind-shell')!.getAttribute('aria-checked')).toBe('false')
+    pick('shell')
+    expect(byTest('command-field-kind')!.getAttribute('data-kind')).toBe('shell')
+    expect(byTest('command-kind-shell')!.getAttribute('aria-checked')).toBe('true')
+    expect(byTest('command-kind-prompt')!.getAttribute('aria-checked')).toBe('false')
   })
 
   it('Shows in is one two-way switch that follows the band', () => {

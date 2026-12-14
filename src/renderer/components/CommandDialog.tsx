@@ -1,5 +1,6 @@
 import React, { useId, useState } from 'react'
 import { useOccludesNativePanes, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
+import { useCommandBarStore } from '../stores/commandBarStore'
 import { CustomCommand, CommandSection, CommandReviewReason, useCommandStore } from '../stores/commandStore'
 import { generateId } from '../utils/id'
 import { buildCommandLine, COMMAND_SECRET_TOKEN, secretValueProblem, secretPlacementProblem } from '../../shared/command-secret'
@@ -65,6 +66,14 @@ type ShellWhere = 'main' | 'partner'
 export function kindOf(cmd: Pick<CustomCommand, 'target' | 'kind' | 'scope' | 'hasSecretArg'> | undefined, caps: SessionCapabilities): CommandKind {
   if (!cmd) return 'prompt'
   return effectiveKind({ kind: cmd.kind, target: cmd.target, scope: cmd.scope ?? 'global', hasSecretArg: cmd.hasSecretArg }, caps)
+}
+
+/** The kind a NEW button opens on (2.1.3-beta.38): the one picked last in a
+ *  new button's switch, Prompt the first time. On a tab with no agent a
+ *  Prompt cannot be made, so it opens on Command, and that is not kept. */
+export function firstKind(remembered: CommandKind | undefined, caps: Pick<SessionCapabilities, 'agent'>): CommandKind {
+  const kind = remembered ?? 'prompt'
+  return kind === 'prompt' && !caps.agent ? 'shell' : kind
 }
 
 /** The target a (kind, where) pair resolves to. A page button runs in the
@@ -218,9 +227,12 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const titleId = `${ids}-title`
   const moreId = `${ids}-more`
 
-  // A new button opens on Command (on a tab with no agent too); an edit on
+  // A new button opens on the kind picked last (Prompt the first time; on a
+  // tab with no agent, Command), kept in the bar's preferences; an edit on
   // the stored (or inferred) kind.
-  const [kind, setKind] = useState<CommandKind>(() => (initial ? kindOf(initial, caps) : 'shell'))
+  const rememberedKind = useCommandBarStore((s) => s.state.lastButtonKind)
+  const rememberKind = useCommandBarStore((s) => s.setLastButtonKind)
+  const [kind, setKind] = useState<CommandKind>(() => (initial ? kindOf(initial, caps) : firstKind(rememberedKind, caps)))
   /** A stored line for a terminal-only tab's own shell (kind shell, target
    *  the main pane). Edited from Settings or an agent tab it keeps that row,
    *  This terminal, so a save does not move it to a partner (question 4). */
@@ -230,7 +242,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   // Where a command runs. An edit reads its place; a place this build does
   // not know is no row (null) until one is picked.
   const initialWhere = (): WhereKey | null => {
-    if (!initial) return shellDefault
+    if (!initial) return kind === 'prompt' ? 'agent' : shellDefault
     const k = kindOf(initial, caps)
     if (k === 'prompt') return 'agent'
     if (k !== 'shell' || initial.target !== 'partner') return shellDefault
@@ -295,7 +307,11 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const secretPlace: CommandPlace = where === 'here' ? 'here' : 'session'
 
   const pickKind = (next: CommandKind) => {
-    if (next === kind || (next === 'prompt' && !caps.agent)) return
+    if (next === 'prompt' && !caps.agent) return
+    // A pick in a NEW button's switch is the last choice, kept at the pick (a
+    // cancelled dialog too); a pick inside an edit is not.
+    if (!isEdit) rememberKind(next)
+    if (next === kind) return
     setKind(next)
     if (!faceTouched && !isEdit) { setIcon(KIND_FACE[next].icon); setColor(KIND_FACE[next].colour) }
     if (next === 'prompt') setWhere('agent')

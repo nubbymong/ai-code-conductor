@@ -4,7 +4,8 @@
  * b02fbd20; ADR-040, PR 2), as drawn:
  *
  *   head      New button / Edit button, and the chip itself as the preview
- *   kind      one switch, Prompt / Command / Page; a new button opens on Command
+ *   kind      one switch, Prompt / Command / Page; a new button opens on the
+ *             kind picked last (2.1.3-beta.38), Prompt the first time
  *   fields    Label, then the kind's own field (Prompt, Command or Page)
  *   where     Prompt: Agent. Page: none. Command on a far tab: the machine by
  *             its name, then This computer. Command on a tab on this computer:
@@ -35,6 +36,9 @@ vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => 'test-id' }
 
 const { default: CommandDialog } = await import('../../../src/renderer/components/CommandDialog')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
+const { useCommandBarStore, coerceCommandBarUi } = await import('../../../src/renderer/stores/commandBarStore')
+/** The kind picked last in a new button's switch (2.1.3-beta.38: a new button opens on it; none: Prompt). */
+const pickedLast = (kind?: 'prompt' | 'shell' | 'page') => useCommandBarStore.setState({ state: coerceCommandBarUi(kind ? { lastButtonKind: kind } : {}) })
 
 const near = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
 const far = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', sshConfig: { host: '192.0.2.9' } } as never, 'pi5')
@@ -45,6 +49,8 @@ let root: Root
 beforeEach(() => {
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
   store.sections = []
+  // Most cases speak of a user whose last pick in a new button was Command.
+  pickedLast('shell')
 })
 afterEach(() => { act(() => { root.unmount() }); container.remove() })
 
@@ -70,15 +76,18 @@ const rowName = (key: string) => q(`[data-testid="command-where-${key}"] .nd-row
 const checked = () => q('[data-testid="command-runs-in"] [aria-checked="true"]')?.getAttribute('data-choice') ?? null
 
 describe('the head, the kind switch and the fields', () => {
-  it('New button, the chip as preview, one switch of three opening on Command, Label then Command', () => {
+  it('New button, the chip as preview, one switch of three opening on Prompt the first time, Label then Prompt', () => {
+    pickedLast()
     render({ capabilities: near })
     expect(byTest('command-dialog-title')!.textContent).toBe('New button')
     expect(q('[data-testid="command-preview"] [data-testid="command-chip"]')).not.toBeNull()
     expect(byTest('command-field-kind')!.getAttribute('role')).toBe('radiogroup')
     expect(Array.from(byTest('command-field-kind')!.querySelectorAll('[role="radio"]')).map((r) => r.textContent)).toEqual(['Prompt', 'Command', 'Page'])
-    expect(byTest('command-kind-shell')!.getAttribute('aria-checked')).toBe('true')
-    const names = Array.from(container.querySelectorAll('.cb-form > .cb-field > .cb-lab')).map((l) => l.textContent)
-    expect(names).toEqual(['Label', 'Command', 'Where it runs'])
+    expect(byTest('command-kind-prompt')!.getAttribute('aria-checked')).toBe('true')
+    const names = () => Array.from(container.querySelectorAll('.cb-form > .cb-field > .cb-lab')).map((l) => l.textContent)
+    expect(names()).toEqual(['Label', 'Prompt', 'Where it runs'])
+    click('command-kind-shell')
+    expect(names()).toEqual(['Label', 'Command', 'Where it runs'])
   })
 
   it('Prompt and Page change the second field\'s name and placeholder; Page has no Where it runs', () => {

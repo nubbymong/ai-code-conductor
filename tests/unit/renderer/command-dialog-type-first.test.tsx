@@ -8,8 +8,11 @@
  * fitted one of them, and no way to see the button before saving it.
  *
  * Command buttons v1 (approved 2026-12-11; ADR-040, PR 2): one switch,
- * Prompt / Command / Page, opening on Command; the field named by the kind;
- * the preview is the chip itself in the dialog's head; the rest in More.
+ * Prompt / Command / Page; the field named by the kind; the preview is the
+ * chip itself in the dialog's head; the rest in More. 2.1.3-beta.38: a new
+ * button opens on the kind picked last (kept in command-bar-ui.json as
+ * lastButtonKind), Prompt the first time; most cases below speak of a user
+ * whose last pick was Command, and the first describe of the kind itself.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -32,6 +35,10 @@ vi.mock('../../../src/renderer/utils/id', () => ({ generateId: () => 'test-id' }
 const { default: CommandDialog, previewLine, kindOf, targetFor } =
   await import('../../../src/renderer/components/CommandDialog')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
+const { useCommandBarStore, coerceCommandBarUi } = await import('../../../src/renderer/stores/commandBarStore')
+/** The kind picked last in a new button's switch, as the bar's preferences hold it (none: never picked). */
+const pickedLast = (kind?: 'prompt' | 'shell' | 'page') => useCommandBarStore.setState({ state: coerceCommandBarUi(kind ? { lastButtonKind: kind } : {}) })
+const remembered = () => useCommandBarStore.getState().state.lastButtonKind
 // The two sessions these tests speak of: a local Claude session, and a
 // terminal-only one whose main pane is itself a shell (ADR-018 D2).
 const claudeCaps = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
@@ -44,6 +51,7 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
+  pickedLast('shell')
 })
 afterEach(() => {
   act(() => { root.unmount() })
@@ -75,8 +83,85 @@ const addArg = (value: string) => {
   act(() => { byTest<HTMLInputElement>('command-arg-input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
 }
 
-describe('the dialog asks what the button does FIRST (Command buttons v1: one switch, opening on Command)', () => {
-  it('one switch of three; a new button opens on Command, with its fields, and cannot submit empty', () => {
+const pick = (kind: 'prompt' | 'shell' | 'page') => act(() => { byTest(`command-kind-${kind}`)!.click() })
+const checkedKind = () => q('[data-testid="command-field-kind"] [aria-checked="true"]')?.getAttribute('data-kind')
+
+describe('a new button opens on the kind picked last, Prompt the first time (2.1.3-beta.38)', () => {
+  it('never picked: it opens on Prompt, aimed at the agent, with the prompt\'s icon and colour; opening saves nothing', () => {
+    pickedLast()
+    const { onConfirm } = render({ capabilities: claudeCaps, configId: 'cfg' })
+    expect(checkedKind()).toBe('prompt')
+    expect(byTest('command-text-name')!.textContent).toBe('Prompt')
+    expect(remembered()).toBeUndefined()
+    act(() => { type(labelInput(), 'Fix'); type(byTest<HTMLTextAreaElement>('command-text')!, 'fix the lint') })
+    act(() => { byTest('command-submit')!.click() })
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ kind: 'prompt', target: 'claude', icon: 'chat', color: '#89B4FA' })
+    expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
+    expect(remembered()).toBeUndefined()
+  })
+
+  it('it opens on the kind picked last, with that kind\'s icon and colour', () => {
+    for (const [kind, icon, color] of [['shell', 'play', '#A6E3A1'], ['page', 'globe', '#94E2D5'], ['prompt', 'chat', '#89B4FA']] as const) {
+      pickedLast(kind)
+      const { onConfirm } = render({ capabilities: claudeCaps, configId: 'cfg' })
+      expect(checkedKind(), kind).toBe(kind)
+      act(() => { type(labelInput(), 'B') })
+      if (kind === 'page') act(() => { type(byTest<HTMLInputElement>('command-page-url')!, 'https://example.com') })
+      else act(() => { type(byTest<HTMLTextAreaElement>('command-text')!, 'x') })
+      act(() => { byTest('command-submit')!.click() })
+      expect(onConfirm.mock.calls[0][0], kind).toMatchObject({ kind, icon, color })
+      act(() => { root.unmount() }); root = createRoot(container)
+    }
+  })
+
+  it('a pick in a new button\'s switch is kept at the pick, a cancelled dialog too, and the next new button opens on it', () => {
+    pickedLast()
+    const first = render({ capabilities: claudeCaps, configId: 'cfg' })
+    pick('page')
+    expect(remembered()).toBe('page')
+    pick('shell')
+    expect(remembered()).toBe('shell')
+    act(() => { byTest('command-cancel')!.click() })
+    expect(first.onConfirm).not.toHaveBeenCalled()
+    act(() => { root.unmount() }); root = createRoot(container)
+    render({ capabilities: claudeCaps, configId: 'cfg' })
+    expect(checkedKind()).toBe('shell')
+  })
+
+  it('a pick with the arrow keys is kept too', () => {
+    pickedLast()
+    render({ capabilities: claudeCaps, configId: 'cfg' })
+    act(() => { byTest('command-field-kind')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })) })
+    expect(checkedKind()).toBe('shell')
+    expect(remembered()).toBe('shell')
+  })
+
+  it('an edit opens on its own kind, and a pick inside an edit is not kept', () => {
+    pickedLast('page')
+    render({ capabilities: claudeCaps, configId: 'cfg', initial: { id: 'e', label: 'E', prompt: 'npm test', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell' } })
+    expect(checkedKind()).toBe('shell')
+    pick('prompt')
+    expect(checkedKind()).toBe('prompt')
+    expect(remembered()).toBe('page')
+  })
+
+  it('a tab with no agent: a remembered (or first) Prompt opens on Command, and that is not kept', () => {
+    for (const last of [undefined, 'prompt'] as const) {
+      pickedLast(last)
+      render({ capabilities: shellCaps })
+      expect(checkedKind(), String(last)).toBe('shell')
+      expect(byTest<HTMLButtonElement>('command-kind-prompt')!.disabled).toBe(true)
+      expect(remembered(), String(last)).toBe(last)
+      act(() => { root.unmount() }); root = createRoot(container)
+    }
+    pickedLast('page')
+    render({ capabilities: shellCaps })
+    expect(checkedKind()).toBe('page')
+  })
+})
+
+describe('the dialog asks what the button does FIRST (Command buttons v1: one switch)', () => {
+  it('one switch of three; a new button opens on the kind picked last (Command here), with its fields, and cannot submit empty', () => {
     render({})
     const kinds = Array.from(byTest('command-field-kind')!.querySelectorAll('[role="radio"]'))
     expect(kinds.map((k) => k.textContent)).toEqual(['Prompt', 'Command', 'Page'])

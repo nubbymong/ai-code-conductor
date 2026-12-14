@@ -54,6 +54,9 @@ vi.mock('../../../src/renderer/lib/askConductor', () => ({ launchAskConductor: a
 const { default: CommandDialog } = await import('../../../src/renderer/components/CommandDialog')
 const { sessionCapabilities } = await import('../../../src/renderer/lib/session-capabilities')
 const { describeReviewReason } = await import('../../../src/renderer/lib/command-upgrade')
+const { useCommandBarStore, coerceCommandBarUi } = await import('../../../src/renderer/stores/commandBarStore')
+/** The kind picked last in a new button's switch (2.1.3-beta.38: a new button opens on it; none: Prompt). */
+const pickedLast = (kind?: 'prompt' | 'shell' | 'page') => useCommandBarStore.setState({ state: coerceCommandBarUi(kind ? { lastButtonKind: kind } : {}) })
 
 // The sessions these tests speak of. Every one is built by the real
 // `sessionCapabilities`, so a test here also pins what THAT derives.
@@ -82,6 +85,8 @@ beforeEach(() => {
   store.addSection.mockImplementation((s: Section) => { store.sections = [...store.sections, s] })
   store.clearReview.mockReset()
   ask.launchAskConductor.mockClear()
+  // These cases speak of a user whose last pick in a new button was Command.
+  pickedLast('shell')
 })
 afterEach(() => {
   act(() => { root.unmount() })
