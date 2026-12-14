@@ -216,7 +216,8 @@ session-helper-crash-keep; a start after a kept mark counts as a crash start
   (launch-stall-ccc-e2e-E0uovz.json): crash keepers test 1
   (crash-keepers.spec.ts:355, firstRun at :326, lines at 940d3fe93; in the
   beta.38 aggregate the test, now "nothing saved: ...", is at :514 and
-  firstRun's launchIsolatedApp at :482) stopped in launchIsolatedApp
+  firstRun's launchIsolatedApp at :482, lines at 4c0cfd998; :560 and :528
+  after the aggregate's crash resume fix below) stopped in launchIsolatedApp
   at step `escape unanswered`, "Escape 1 of 3: no answer in 10000 ms". Main
   answered in 13 ms (1 window: visible, not minimized, not focused), the
   renderer in 12 ms (page visible); 8 processes (the launcher, Electron's
@@ -280,6 +281,14 @@ session-helper-crash-keep; a start after a kept mark counts as a crash start
   names no data folder and is not in the sweep's list.
 
 ### PR 2: the helper says so
+
+Line numbers in this section, and in the PR 2 review fix round below, are
+lines at 7bc3049e7 (the aggregate before PR 3). PR 3 moved helper/src/tray.rs,
+helper/src/notice.rs and src/main/session-helper/manager.ts, so in the merged
+tree those numbers no longer point at what they name (RED_WITHIN, for one, is
+tray.rs :181 at 4c0cfd998, and tray.rs :227 is PR 3's FIRST_TITLE there);
+read them at 7bc3049e7. build.rs, version_info.rs, Cargo.toml, .gitignore and
+training-steps.ts did not move.
 
 Branch `feat/b38-sessions-outlive-tray`, on the aggregate after PR 1. What a
 user sees, on Windows, with either session helper setting on:
@@ -430,15 +439,19 @@ Betas skip the adversarial pass (owner rule); one round is due before stable.
   of shcore), no PTY argv change, nothing in the SSH blast radius.
 
 Open points (PR 2):
-- src/renderer/components/SettingsPage.tsx:622 (PR 3's file) still says
-  such a session does not survive a crash yet, and gives an agent session
-  the two-minute update window. (training-steps.ts:715, the tour's pro tip,
-  is fixed in the fix round below.) Left for PR 3.
-- README.md (the Machines and session helper paragraph) still says Claude
-  Code and Codex sessions through the helper "do not survive a crash yet",
-  which PR 1 and PR 2 contradict on Windows; left for the beta.38 cut's
-  user-facing sweep, worded as app-knowledge's K1 sentence. Its tray states
-  were made true to PR 2 at the merge into the aggregate.
+- Done in PR 3. src/renderer/components/SettingsPage.tsx:622 (PR 3's file)
+  still said such a session does not survive a crash yet, and gave an agent
+  session the two-minute update window. (training-steps.ts:715, the tour's
+  pro tip, is fixed in the fix round below.) PR 3 replaced the row's line:
+  "On by default. On Windows: kept 30 minutes after a crash or an update.
+  Quitting ends them."
+- Done in PR 3. README.md (the Machines and session helper paragraph) said
+  Claude Code and Codex sessions through the helper "do not survive a crash
+  yet", which PR 1 and PR 2 contradict on Windows. PR 3 rewrote it: on by
+  default from 2.1.3-beta.38, kept 30 minutes after a crash on Windows and
+  taken back by the next start, and on macOS and Linux each tab resumes its
+  conversation. Its tray states were made true to PR 2 at the merge into
+  the aggregate.
 - scripts/ci/helper-scope.mjs: a change to package.json alone (a rename)
   does not run the Helper job; a release build still embeds the right name.
 - The buttons are drawn here, so a screen reader reads them by name, not as
@@ -450,7 +463,8 @@ Open points (PR 2):
 
 An independent review of PR 2 returned ten findings; each is fixed here,
 new commits on top, none amended. Rust has no toolchain on this PC, so the
-Windows Helper job is the helper's only compile and test.
+Windows Helper job is the helper's only compile and test. Lines at
+7bc3049e7, as in PR 2 above.
 
 1. (MAJOR) An update's window for an agent session. app-knowledge said two
    minutes; since PR 1 a tab's agent hold on Windows gets --away 1800
@@ -458,7 +472,8 @@ Windows Helper job is the helper's only compile and test.
    entry and the update tip now say 30 minutes, and two minutes only for a
    session a version before 2.1.3-beta.38 started; beta28-release-copy.test.ts
    pinned the retired sentence and now pins the new one (out of the list
-   for that reason). SettingsPage.tsx:622 says the same and is PR 3's file.
+   for that reason). SettingsPage.tsx:622 said the same and was PR 3's
+   file (done in PR 3).
 2. A sleep while the app answered. No look is due then, so no look came
    late and the stall after the wake gave a notice. The tray's hidden
    window notes Windows' resume broadcast (tray.rs WM_POWERBROADCAST
@@ -830,14 +845,41 @@ and what this round did:
   three decisions (the default and its one guard, the mark's window field as
   the renderer-to-tray signal, the .told mark).
 
+### PR 3 merge: the aggregate's crash resume check
+
+CI run 49250343793 on the aggregate after the PR 3 merge (4c0cfd998) was
+red on Paste e2e, ubuntu-latest and macos-latest, at one soft check of the
+crash resume check: "every resume list, and the CLI under it, ended within
+10 s of the kill" (crash-keepers.spec.ts:686 at 4c0cfd998). The route off
+passed; the route on and nothing saved each failed it alone (Linux: both
+pickers and both `sleep 3600` stand-ins still ran; macOS: tab A's). The two
+sides of the merge disagreed: #791's 10 s check was measured when the job
+built no helper, so the route on fell back to a direct launch; the job now
+builds the helper, and off Windows a holder keeps its session for
+store::DEFAULT_AWAY_SECS (120 s) by design (manager.ts gives AGENT_AWAY_SECS
+on Windows alone). The fix, in the test: the 10 s check holds for the route
+off alone; with the route on or nothing saved, each list still running 10 s
+after the kill must run under a holder of this run's store (its parent
+chain, from the same process look, reaches `aicc-helper hold --store
+<data>/helper/store`), so a list the app itself leaks still fails, and each
+one's holder is recorded (`holderOfEachLeft` in `resume-lists-<tag>`). The
+teardown's sweep check stays in all three routes. paste-e2e-job.test.ts pins
+it, red first against 4c0cfd998.
+
 ### ADR-009 note (PR 3)
 
 Betas skip the adversarial pass (owner rule); one round is due before
 stable. Security-sensitive paths PR 3 touches:
 - Default-on keepers: agent sessions on this computer now start inside a
   detached holder by default, so after a crash they keep running for 30
-  minutes (PR 1's AGENT_AWAY_SECS) for every user, not only those who opted
-  in. The guard and the main read are in settingsStore.ts and app-wiring.ts.
+  minutes (PR 1's AGENT_AWAY_SECS) on Windows for every user, not only those
+  who opted in. Off Windows the holder keeps the session, a resume list
+  included, for 120 s (store::DEFAULT_AWAY_SECS) after a crash or kill, for
+  every user now that the default is on; #791's close-with-the-app holds
+  only for sessions the app itself runs (the aggregate's CI run
+  49250343793 shows it: on Linux and macOS each resume list of the route on
+  and of nothing saved still ran 10 s after the kill).
+  The guard and the main read are in settingsStore.ts and app-wiring.ts.
   An unreadable settings file reads the route on for that start, a default
   the window shares (see Defaults taken); the next readable file decides.
 - Tray command line: one more flag, `--agents`, a constant the app adds when
