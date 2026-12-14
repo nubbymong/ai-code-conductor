@@ -21,7 +21,11 @@
  * Relaunch asked; relaunched; stopped), the count of the relaunches that
  * worked (the row's Restarts) and the time of its last start (the row's Up).
  * The server stops only at quit, or by itself on an error once listening;
- * the keeper sees the second at its next read, and logs it once.
+ * the keeper sees the second at its next read, and logs it once, stamped with
+ * that read's time: nothing tells it when the server stopped.
+ *
+ * The panel draws a line as its code, then its message, so a message adds only
+ * what its code does not say ("started" + "on port 19333").
  */
 import { SERVICE_ID } from '../../shared/service-health'
 import type { ServiceLogEntry } from '../../shared/service-health'
@@ -88,6 +92,8 @@ export function createMcpKeeper(deps: McpKeeperDeps): McpKeeper {
   /** The server was up when the keeper last looked: a read that finds it
    *  gone logs one stopped line. */
   let up = false
+  /** The port of the last start that worked: a stopped line names it. */
+  let lastPort = 0
   const log: ServiceLogEntry[] = []
 
   const note = (level: ServiceLogEntry['level'], code: string, message: string) => {
@@ -101,7 +107,7 @@ export function createMcpKeeper(deps: McpKeeperDeps): McpKeeper {
     const running = deps.running()
     if (up && !running) {
       up = false
-      note('warn', 'stopped', 'stopped')
+      note('warn', 'stopped', `on port ${lastPort}`)
     }
     return running
   }
@@ -120,12 +126,13 @@ export function createMcpKeeper(deps: McpKeeperDeps): McpKeeper {
       startError = null
       startedAt = now()
       up = true
+      lastPort = port
       if (why === 'relaunch') {
         restarts++
         deps.logInfo?.(`[mcp] Conductor MCP server relaunched on port ${port}`)
-        note('info', 'relaunched', `relaunched on port ${port}`)
+        note('info', 'relaunched', `on port ${port}`)
       } else {
-        note('info', 'started', `started on port ${port}`)
+        note('info', 'started', `on port ${port}`)
       }
       return true
     } catch (err) {
@@ -146,7 +153,7 @@ export function createMcpKeeper(deps: McpKeeperDeps): McpKeeper {
       if (relaunching) return { ok: false, reason: 'busy' }
       if (look()) return { ok: false, reason: 'running' }
       relaunching = true
-      note('info', 'relaunch', 'Relaunch asked')
+      note('info', 'relaunch', 'asked')
       // The wrapper's port is set only by a start that worked; reset it, so
       // this start is not taken for one already running.
       deps.resetPort()
