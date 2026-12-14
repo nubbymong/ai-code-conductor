@@ -201,6 +201,14 @@ paragraphs (74 and on), not 79 (the Watchdog's). The walkthrough's
 Services line is at training-steps.ts 861 (the Settings step); the Agent
 tools step is at 395.
 
+At the beta.38 merge (the aggregate had added above them, and this lane
+deleted the two PR 1 lines): the Services tip is at tips-library.ts 1790
+and the user guide's Services section at 373; the known issue (cited 501)
+and the warning (cited 54) are gone; the pin this lane rewrote (cited 4846)
+is at app-knowledge.test.ts 4855. The README, training-steps.ts and
+vision-manager.ts lines are where cited (750 now names Start browser in
+Services).
+
 ADR-009 note: betas skip the adversarial pass (owner rule); recorded for the
 pre-stable round. The paths this touches: (4, from PR 1's list) Start and
 Stop browser move to another surface, the MCP server row's menu in

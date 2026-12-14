@@ -548,8 +548,8 @@ Branch feat/b38-local-helper-default, on 7bc3049e7 (PR 1 and PR 2 merged).
 
 **The local default.** Claude Code and Codex sessions on this computer start
 through the session helper by default, for new installs and upgraders.
-- settingsStore.ts:573 `agentSessionsThroughHelper: true` in the defaults.
-  migrateAgentHelperDefaultOn (:628) is modelled on migrateGpuDefaultOn: a
+- settingsStore.ts:578 `agentSessionsThroughHelper: true` in the defaults.
+  migrateAgentHelperDefaultOn (:633) is modelled on migrateGpuDefaultOn: a
   saved value with no guard `agentHelperDefaultOnMigrated` (:393) becomes on
   once, and the guard is saved in the same write (chained in hydrate at
   :751). An off chosen after that stays off.
@@ -577,7 +577,7 @@ through the session helper by default, for new installs and upgraders.
   timeouts 80 and 70).
 
 **The tray's first notice** (helper/src/tray.rs). A tray started with
-`--agents` (manager.ts:1530, while agent sessions go through the helper)
+`--agents` (manager.ts:1566, while agent sessions go through the helper)
 shows one notification from its icon once Windows has added it: at the
 first add, or a later one after Explorer starts (:1893, and the loop's
 re-add):
@@ -612,7 +612,7 @@ counted session is held, ends when none is) was proved in PR 2.
   SMTO_ABORTIFHUNG, would add a Windows call and move the notice's timing,
   which cannot be tried on this PC).
 - The renderer. Main tells the tray through the running mark
-  (`"window":"unresponsive"`, manager.ts:3729, noteWindowStall :3746). It is
+  (`"window":"unresponsive"`, manager.ts:3765, noteWindowStall :3782). It is
   fed by the beta.34 watch's one span listener (index.ts:1404,
   app-wiring.ts:267). Why the mark and not the helper connection: the tray
   already reads it, it needs no IPC and no process, and it works with no
@@ -636,7 +636,7 @@ section and README's tray sentence. The guided tour does not quote the old
 words, so it is unchanged.
 
 **The told mark's clean-up.** A store holding only `.told` and the lock is
-bare (manager.ts:4294) and goes at a start with both settings off (:4333).
+bare (manager.ts:4333) and goes at a start with both settings off (:4372).
 The uninstaller deletes it by name (installer.nsh:3009).
 
 **Defaults taken** (owner away):
