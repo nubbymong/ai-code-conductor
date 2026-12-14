@@ -94,6 +94,7 @@ const ptyWrite = vi.fn()
 }
 
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { useSettingsStore: mockedSettings } = await import('../../../src/renderer/stores/settingsStore')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const { READY: CLAUDE_READY } = await import('../shared/claude-screens')
@@ -108,6 +109,7 @@ let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  composeRendererProviders()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -146,8 +148,8 @@ function buttonByText(text: string): HTMLButtonElement | undefined {
 describe('SessionStatusStrip -- telemetry', () => {
   it('renders the model (on the Model pill) and context %, deduped from telemetry', async () => {
     await render(claudeSession.id)
-    // Bug 6: for Claude the model lives ONCE on the interactive Model pill, not
-    // also as read-only telemetry. shortModelName('sonnet') -> 'Sonnet'.
+    // Bug 6: for Claude the model lives ONCE on the Model control (2.1.3-beta.38),
+    // not also as read-only telemetry. shortModelName('sonnet') -> 'Sonnet'.
     expect(buttonByTitle('Model')!.textContent).toContain('Sonnet')
     // And it is NOT duplicated in the telemetry zone (no second 'Sonnet'/'sonnet').
     expect((container.textContent ?? '').match(/sonnet/gi)?.length ?? 0).toBe(1)
@@ -214,10 +216,11 @@ describe('SessionStatusStrip -- telemetry', () => {
 })
 
 describe('SessionStatusStrip -- controls (Claude)', () => {
-  it('renders Model / Compact / Restart controls (Mode button removed)', async () => {
+  it('renders Model / Effort / Compact / Restart controls (Mode button removed)', async () => {
     await render(claudeSession.id)
     expect(buttonByTitle('Permission mode')).toBeFalsy()
     expect(buttonByTitle('Model')).toBeTruthy()
+    expect(buttonByTitle('Effort')).toBeTruthy()
     expect(buttonByTitle('Compact the conversation')).toBeTruthy()
     expect(buttonByTitle('Restart session')).toBeTruthy()
   })
@@ -269,7 +272,7 @@ describe('SessionStatusStrip -- controls (Claude)', () => {
     expect(mockRestart).toHaveBeenCalledTimes(1)
   })
 
-  it('Model pill shows a muted "model" placeholder, never a bare "default"', async () => {
+  it('the Model control says Model while no model is read, never a bare "default"', async () => {
     sessionState = {
       activeSessionId: claudeSession.id,
       sessions: [{ ...claudeSession, modelName: undefined, model: '' }],
@@ -277,7 +280,7 @@ describe('SessionStatusStrip -- controls (Claude)', () => {
     await render(claudeSession.id)
     const modelBtn = buttonByTitle('Model')
     expect(modelBtn).toBeTruthy()
-    expect(modelBtn!.textContent).toBe('model')
+    expect(modelBtn!.textContent).toBe('Model')
     expect(modelBtn!.textContent).not.toContain('default')
   })
 })

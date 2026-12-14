@@ -11,12 +11,35 @@
 // and each tick, is read from the session's record; nothing is claimed: after
 // a line is typed the control shows what the harness next reports, never the
 // pick.
-import { type MenuEntry, type MenuItem } from '../ui/ItemMenu'
+import React, { useEffect, useRef, useState } from 'react'
+import { ItemMenu, type MenuEntry, type MenuItem } from '../ui/ItemMenu'
 import { MENU_WORDS } from '../ui/menuWords'
-import { DEFAULT_CHOICE, type LevelChoice, type ModelChoice, type ModelReading } from '../../../shared/providers/model-control'
+import { tryGetRendererProvider } from '../../providers/core'
+import { DEFAULT_PROVIDER_ID } from '../../../shared/providers'
+import { useRegistryStore } from '../../stores/registryStore'
+import { useSessionStore, type Session } from '../../stores/sessionStore'
+import { useSettingsStore, DEFAULT_STATUS_LINE } from '../../stores/settingsStore'
+import { DEFAULT_CHOICE, type LevelChoice, type ModelApply, type ModelChoice, type ModelReading, type ModelSend, type ModelSent } from '../../../shared/providers/model-control'
+import { STRIP_CONTROL_PILL_CLASS, STRIP_PILL_NOTE_CLASS, STRIP_PILL_NOTE_WRAP_CLASS } from '../session-strip-layout'
 
 /** The fold of the Model menu that holds the older versions. */
 export const MORE_VERSIONS = 'More versions'
+/** The Effort control's hover on a model that runs no level. */
+export const NOT_ON_THIS_MODEL = 'Not on this model'
+/** The note after a choice saved for the next start (the Permissions pill's too). */
+export const RESTART_TO_APPLY = 'Restart session to apply'
+
+const PILL_STYLE: React.CSSProperties = { background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }
+
+/** A pill's note, after it: cut to an ellipsis as the strip tightens, its
+ *  words in its title. */
+export function PillNote({ text, testId }: { text: string; testId?: string }) {
+  return (
+    <span className={STRIP_PILL_NOTE_WRAP_CLASS}>
+      <span className={STRIP_PILL_NOTE_CLASS} style={{ color: 'var(--text-muted)' }} role="status" title={text} data-testid={testId}>{text}</span>
+    </span>
+  )
+}
 
 /** One row of either menu: ticked when it is the one `ticked` names. */
 function row(prefix: string, id: string, label: string, ticked: boolean, pick: (id: string) => void, end?: string): MenuItem {
@@ -59,4 +82,123 @@ export function effortMenu(levels: readonly LevelChoice[], now: ModelReading, pi
   if (now.byDefault) out.push(row('effort', DEFAULT_CHOICE, MENU_WORDS.default, tick(DEFAULT_CHOICE), pick))
   for (const l of levels) out.push(row('effort', l.id, l.label, tick(l.id), pick))
   return out
+}
+
+const isPromise = (v: ModelSent | Promise<ModelSent>): v is Promise<ModelSent> => typeof (v as Promise<ModelSent>)?.then === 'function'
+
+/**
+ * The two controls of `session`'s strip. `onNote` says why a pick was not
+ * typed (the typing door's own reason, or a refusal's state), in the strip's
+ * one note; null clears it.
+ */
+export function ModelEffortControls({ session, onNote }: { session: Session; onNote: (note: string | null) => void }) {
+  const control = tryGetRendererProvider(session.provider ?? DEFAULT_PROVIDER_ID)?.modelControl
+  const registry = useRegistryStore((s) => s.registry)
+  const updateSession = useSessionStore((s) => s.updateSession)
+  const showEffort = useSettingsStore((s) => (s.settings.statusLine ?? DEFAULT_STATUS_LINE).showEffort !== false)
+  const [open, setOpen] = useState<'model' | 'effort' | null>(null)
+  const [modelPill, setModelPill] = useState<HTMLButtonElement | null>(null)
+  const [effortPill, setEffortPill] = useState<HTMLButtonElement | null>(null)
+  // A choice saved for the next start: its note stays until the session's
+  // view is mounted again (its Restart).
+  const [saved, setSaved] = useState(false)
+  // A typed line's pending Enter (a harness that presses it later): dropped
+  // when this view goes, so the next run never receives it.
+  const pending = useRef<(() => void) | null>(null)
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false; pending.current?.(); pending.current = null }
+  }, [])
+  if (!control) return null
+
+  const now = control.current(registry, session)
+  const levels = control.levels(registry, session)
+  const noLevel = levels.length === 0
+
+  /** Hand `what` to the harness's door; `typed` runs once it was typed. */
+  const send = (what: ModelSend, typed?: () => void) => {
+    const settle = (s: ModelSent) => {
+      if (!mounted.current) return
+      if (s.typed) { pending.current = s.cancel ?? null; onNote(null); typed?.() } else onNote(s.reason)
+    }
+    const sent = control.send(session, what)
+    if (isPromise(sent)) { onNote(null); void sent.then(settle, () => {}) } else settle(sent)
+  }
+  const apply = (answer: ModelApply<Partial<Session>>) => {
+    switch (answer.kind) {
+      case 'line': send({ kind: 'line', line: answer.line }, answer.keep ? () => updateSession(session.id, answer.keep!) : undefined); return
+      case 'picker': send({ kind: 'picker' }); return
+      case 'nextStart': updateSession(session.id, answer.save); setSaved(true); onNote(null); return
+      case 'refused': onNote(answer.why)
+    }
+  }
+  const press = (which: 'model' | 'effort') => {
+    if (which === 'effort' && noLevel) return
+    if (now.picker) { setOpen(null); send({ kind: 'picker' }); return }
+    setOpen(open === which ? null : which)
+  }
+
+  const modelLabel = now.name ?? 'Model'
+  const levelShown = showEffort && now.level !== null && now.level !== DEFAULT_CHOICE ? (levels.find((l) => l.id === now.level)?.label || now.level) : null
+  const hover = (on: boolean, read: boolean) => (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.style.background = on ? 'var(--surface-overlay)' : 'var(--surface-raised)'
+    e.currentTarget.style.color = on ? 'var(--text-primary)' : read ? 'var(--text-secondary)' : 'var(--text-muted)'
+  }
+  return (
+    <>
+      <button
+        ref={setModelPill}
+        type="button"
+        onClick={() => press('model')}
+        aria-haspopup="menu"
+        aria-expanded={open === 'model'}
+        aria-label="Model"
+        title="Model"
+        className={`${STRIP_CONTROL_PILL_CLASS} shrink-0`}
+        style={{ ...PILL_STYLE, color: now.name ? 'var(--text-secondary)' : 'var(--text-muted)' }}
+        onMouseEnter={hover(true, !!now.name)}
+        onMouseLeave={hover(false, !!now.name)}
+        data-testid="strip-model"
+      >
+        {modelLabel}
+      </button>
+      <button
+        ref={setEffortPill}
+        type="button"
+        onClick={() => press('effort')}
+        aria-haspopup="menu"
+        aria-expanded={open === 'effort'}
+        aria-disabled={noLevel ? 'true' : undefined}
+        aria-label="Effort"
+        title={noLevel ? NOT_ON_THIS_MODEL : 'Effort'}
+        className={`${STRIP_CONTROL_PILL_CLASS} shrink-0`}
+        style={{ ...PILL_STYLE, color: levelShown ? 'var(--text-secondary)' : 'var(--text-muted)', ...(noLevel ? { opacity: 0.4, cursor: 'default' } : {}) }}
+        onMouseEnter={noLevel ? undefined : hover(true, !!levelShown)}
+        onMouseLeave={noLevel ? undefined : hover(false, !!levelShown)}
+        data-testid="strip-effort"
+      >
+        {levelShown ?? 'Effort'}
+      </button>
+      {saved && <PillNote text={RESTART_TO_APPLY} testId="strip-model-note" />}
+      {open === 'model' && modelPill && (
+        <ItemMenu
+          label="Model"
+          at={modelPill}
+          testId="model-menu"
+          items={modelMenu(control.models(registry, session), now, (id) => apply(control.applyModel(registry, session, id)))}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open === 'effort' && effortPill && (
+        <ItemMenu
+          label="Effort"
+          at={effortPill}
+          testId="effort-menu"
+          items={effortMenu(levels, now, (id) => apply(control.applyLevel(registry, session, id)))}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </>
+  )
 }

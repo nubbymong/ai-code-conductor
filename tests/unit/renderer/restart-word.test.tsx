@@ -49,6 +49,7 @@ vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccoun
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { RestartWord, restartWord, RESTART_RAISED_STYLE } = await import('../../../src/renderer/components/RestartWord')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
 const { useSwitchDialogStore } = await import('../../../src/renderer/components/switch-account/SwitchAccountDialog')
@@ -58,6 +59,7 @@ let root: Root
 let reduced = false
 const originalMatchMedia = window.matchMedia
 beforeEach(() => {
+  composeRendererProviders()
   reduced = false
   ;(window as any).matchMedia = (q: string) => ({ matches: reduced && q.includes('prefers-reduced-motion'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} })
   ;(window as any).electronAPI = { pty: { write: vi.fn(), kill: vi.fn() } }
@@ -312,7 +314,8 @@ describe('RestartWord on its own', () => {
 describe('the strip is held back while its tab is not live (lane V3, b3)', () => {
   const root_ = () => container.querySelector('[data-strip]') as HTMLElement
   const model = () => Array.from(container.querySelectorAll('button')).find((b) => b.getAttribute('title') === 'Model') as HTMLButtonElement
-  // The Model menu, the one menu part (2.1.3-beta.38), drawn on the page itself.
+  // The Model menu, the one menu part (2.1.3-beta.38), drawn on the page itself
+  // from the Model control (lane PICKM38).
   const picker = () => document.querySelector('[data-testid="model-menu"]')
   beforeEach(() => {
     sessionState.sessions = [{ id: 's1', provider: 'claude', sessionType: 'local', contextPercent: 10, createdAt: 1, accountEmail: 'main@work.example' }]

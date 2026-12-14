@@ -68,11 +68,13 @@ vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccoun
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
 
 let container: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  composeRendererProviders()
   ;(globalThis as any).window.electronAPI = { pty: { write: vi.fn() } }
   sessionState.sessions = [{ id: 's1', provider: 'claude', contextPercent: 10, modelName: 'Opus 4.6' }]
   registryState.registry = mergeRegistry(baseline, { models: [LABELLESS] })

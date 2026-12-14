@@ -34,6 +34,7 @@ vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccoun
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 
 const { default: SessionStatusStrip } = await import('../../../src/renderer/components/SessionStatusStrip')
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 
 let container: HTMLDivElement
@@ -62,27 +63,29 @@ const showing = (id: string, rows: S.Row[]) => {
   }
 }
 const compact = () => act(() => { button('Compact the conversation')!.click() })
-/** A row of the open Model menu, by its label. The menu is the one menu
- *  part (2.1.3-beta.38), drawn on the page itself: read from the document. */
-const popupRow = (match: (label: string) => boolean): HTMLButtonElement | undefined =>
-  Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="model-menu"] button')).find((b) => {
+/** A row of an open menu, by its label. The menus are the one menu part
+ *  (2.1.3-beta.38): Model's and Effort's (lane PICKM38), drawn on the page
+ *  itself: read from the document. */
+const popupRow = (menu: 'model' | 'effort', match: (label: string) => boolean): HTMLButtonElement | undefined =>
+  Array.from(document.querySelectorAll<HTMLButtonElement>(`[data-testid="${menu}-menu"] button`)).find((b) => {
     const label = b.querySelector('.svc-mi-l')?.textContent ?? ''
     return match(label)
   })
 const pickModel = () => {
   act(() => { button('Model')!.click() })
-  const row = popupRow((l) => l.includes('Opus') && !l.includes('1M'))
+  const row = popupRow('model', (l) => l === 'Opus')
   expect(row, 'an Opus row in the popup').toBeTruthy()
   act(() => { row!.click() })
 }
 const pickEffort = (label = 'High') => {
-  act(() => { button('Model')!.click() })
-  const row = popupRow((l) => l === label)
+  act(() => { button('Effort')!.click() })
+  const row = popupRow('effort', (l) => l === label)
   expect(row, `the ${label} effort row`).toBeTruthy()
   act(() => { row!.click() })
 }
 
 beforeEach(() => {
+  composeRendererProviders()
   vi.useFakeTimers()
   write = vi.fn()
   ;(globalThis as any).window.electronAPI = { pty: { write } }
