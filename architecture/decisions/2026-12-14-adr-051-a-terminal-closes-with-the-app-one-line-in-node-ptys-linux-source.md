@@ -102,8 +102,10 @@ offering it is open (the lane's fragment).
   child. `PtyFork` is one synchronous native call, so the main thread starts
   nothing inside it. No other thread of the main process starts a child from
   JavaScript on Linux: the worker that does (`src/main/first-start-worker.cjs`,
-  a `--version` probe with a timeout) runs on Windows only, and the other two
-  workers start none. A process Chromium's own launcher starts on its thread
+  a `--version` probe with a timeout) runs on Windows only, and the other
+  three workers (the freeze watchdog's two, `freeze-watchdog-worker.cjs` and
+  its `hang-io-worker.cjs`, and the Memory page's reader,
+  `memory-map-worker.cjs`) start none. A process Chromium's own launcher starts on its thread
   (a utility process, say) has the descriptors it was not given closed in the
   child, by Chromium's source (read, not measured here). Closing the window
   fully would mean opening the pair with the flag from the start

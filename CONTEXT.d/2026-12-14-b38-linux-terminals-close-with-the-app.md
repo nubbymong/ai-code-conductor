@@ -186,7 +186,10 @@ All three fixed, in new commits on top; none was wrong.
    its launch log lines and the window. Run 49214423493 (`paste_e2e=readings`,
    head 863d40f66): Linux, both pickers at once (20 ms, 24 ms) and their CLI
    stand-ins at 20 and 296 ms (route off), 24 and 303 ms (route on),
-   `missing: []`, green. macOS, both route states,
+   `missing: []`, green. (These times count from when the wait began, which
+   on Linux is after the vision-masters read, not from when both tabs were
+   shown; the reading's key said `msAfterBothShown` then and says
+   `msAfterWaitBegan` since the recheck, below.) macOS, both route states,
    tab B never opened one in 45 s, and its log line says why:
    `[profiles] session crash-keepers-b: the spawn after the wait failed:
    [profiles] refusing a managed Claude launch: On a Mac, only your normal
@@ -218,10 +221,32 @@ All three fixed, in new commits on top; none was wrong.
    hand the master to its child. Not reachable today (ADR-051, Consequences):
    `PtyFork` is one synchronous call; no other thread of the main process
    starts a child from JavaScript on Linux (the worker that does,
-   `first-start-worker.cjs`, runs on Windows only; the freeze watchdog's two
-   start none); Chromium's launcher closes the descriptors it was not given
+   `first-start-worker.cjs`, runs on Windows only; the other three workers,
+   the freeze watchdog's two and the Memory page's reader,
+   `memory-map-worker.cjs`, start none); Chromium's launcher closes the descriptors it was not given
    (read in its source, not measured here). Written in the ADR and in the
    ADR-009 note below.
+
+### Recheck (FINDINGS: one MINOR, two NIT), settled at the merge into beta.38
+
+The recheck of round 1 found three more; all fixed on the beta.38 aggregate
+after the lane's merge, none wrong.
+
+1. MINOR, the Mac refusal check read the app's log once. Tab B's start
+   begins when it is shown, and its refusal follows the project-settings
+   gate (55 ms later in run 49214423493), while tab A's list can be there at
+   the wait's first look, so that single read held by timing, not by design.
+   Fix: a wait of at most 15 s (`REFUSAL_WAIT_MS`) that ends the moment the
+   line is there, the ms it took in the `tab-b-refused` reading, still a soft
+   check. A pin in `tests/unit/scripts/paste-e2e-job.test.ts` requires the
+   wait and no single read: red at 78f843cc4 (1 failed, 20 passed), green at
+   c998d71b3.
+2. NIT, the timeline's key said its times count from when both tabs were
+   shown; they count from when the wait began. Renamed `msAfterWaitBegan`;
+   the same pin file requires it: red at ae1f64f86, green at 46e0c6d39.
+3. NIT, the window note counted two other workers in the main process;
+   there are three (the freeze watchdog's two and the Memory page's reader),
+   and none starts a child. ADR-051 and this fragment say so now.
 
 ### Owner question, default taken
 
@@ -264,9 +289,20 @@ crash resume check step at ci.yml :2727, and the workflow tests' pins at
 ci-cadence.test.ts :458, paste-e2e-job.test.ts :141 and
 remote-helper-e2e-job.test.ts :2669 and :3474. While the lane ran, the beta.38 aggregate
 moved to 466cde1d6 (S2.10 merged with ADR-050, 23 commits); none of its
-files is one this lane touches, and this ADR moved from 050 to 051.
+files is one this lane touches, and this ADR moved from 050 to 051. At the
+merge into beta.38 the aggregate was at 7bc3049e7 (S2.10 and RECP3 PR 2);
+still none of its files is one this lane touches, so no line cited here
+moved (the ci.yml and release.yml lines above are the base's, before the
+lane's one line in each block).
 
 ### Open points
+
+- The native case (`tests/unit/native/pty-master-not-inherited.native.test.ts`)
+  has never run where it asserts. Its only steps are the test job's native
+  step (Test, macos-latest and ubuntu-latest), which runs on a push to main
+  or a `ci-run` pull request and on no dispatch input (checked again on the
+  beta.38 aggregate), and the Windows build's native step, where it is
+  skipped. Its first run is the beta.38 aggregate's pull request into beta.
 
 - The same line belongs upstream in node-pty. Not offered by this lane (it
   opens nothing outside the repo).
