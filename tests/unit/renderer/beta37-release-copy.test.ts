@@ -157,11 +157,16 @@ describe('the tray icon on Windows', () => {
     expect(body).toContain('**Green**')
     expect(body).toContain('**Amber**')
     expect(body).toContain('**Red**')
-    // The menu's items, as the helper names them.
+    // The menu's items, as the helper names them. From 2.1.3-beta.38 the
+    // product's name in them is the build's (helper/build.rs reads
+    // package.json's build.productName), so the tip names that product.
     const tray = source('helper/src/tray.rs')
-    expect(tray).toContain('pub const OPEN_ITEM: &str = "Open AI Code Conductor";')
+    expect(tray).toContain('pub const PRODUCT: &str = env!("AICC_PRODUCT_NAME");')
+    expect(tray).toContain('pub const OPEN_ITEM: &str = concat!("Open ", env!("AICC_PRODUCT_NAME"));')
     expect(tray).toContain('pub const END_ALL_ITEM: &str = "End all sessions";')
-    expect(body).toContain('**Open AI Code Conductor**')
+    const product = JSON.parse(source('package.json')).build.productName as string
+    expect(product).toBe('AI Code Conductor')
+    expect(body).toContain(`**Open ${product}**`)
     expect(body).toContain('**End all sessions**, which asks first')
   })
 

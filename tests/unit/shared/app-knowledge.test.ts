@@ -2335,7 +2335,9 @@ describe('the 2.1.3-beta.7 sweep', () => {
 
   it('the known issues cover a held session after a crash, the Windows whole-tree end, and what an uninstall now removes', () => {
     const k = body('known-issues')
-    expect(k).toContain('a Claude Code or Codex session does not survive an app crash yet')
+    // 2.1.3-beta.38 (RECP3 PR 2): on Windows such a session outlives a crash
+    // now; the entry says what still ends one, and a Mac or Linux as before.
+    expect(k).toContain('On a Mac or Linux such a session does not outlive a crash yet')
     expect(k).toContain('the session the helper held is ended and its tab resumes the conversation')
     expect(k).toContain('The tab then says why in one line and starts nothing')
     expect(k).toContain('end that session on the Machines page first and then restart the tab')
@@ -2381,7 +2383,8 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(t.variants.primary.actionTarget).toBe('settings')
     expect(t.variants.primary.body).toContain(`**Settings, General, Terminal, ${AGENT_SWITCH}**`)
     expect(t.variants.primary.body).toContain('**off by default**')
-    expect(t.variants.primary.body).toContain('it is ended and its tab resumes the conversation')
+    // 2.1.3-beta.38 (RECP3 PR 2): ended after a crash on a Mac or Linux only.
+    expect(t.variants.primary.body).toContain('On a Mac or Linux it is ended after a crash and its tab resumes the conversation.')
     expect(t.provider).toBeUndefined()
     expect(`${t.variants.primary.title} ${t.variants.primary.body}`).not.toMatch(/—/)
     expect(tipOf('tip.machines-page').variants.primary.body).toContain(`**${AGENT_SWITCH}**`)
@@ -2876,7 +2879,9 @@ describe('the 2.1.3-beta.11 sweep', () => {
     // From 2.1.3-beta.12 the sentence on a dropped connection sits between
     // these two (the 2.1.3-beta.12 sweep pins it).
     expect(m).toContain("A Claude Code or Codex session the helper holds can also reach the Conductor's tools through the session helper.")
-    expect(m).toContain('Such a session does not survive a crash yet.')
+    // 2.1.3-beta.38 (RECP3 PR 2): on Windows such a session outlives a crash now.
+    expect(m).toContain('On Windows such a session outlives a crash, or the app being ended in Task Manager: it waits 30 minutes for the app, and at the next start its tab comes back on the same running session, on the same account, with nothing asked (Known issues and workarounds lists what still ends one).')
+    expect(m).not.toContain('Such a session does not survive a crash yet.')
     expect(m).not.toContain("what to do when such a session's Conductor tools stop working")
   })
 
@@ -3606,7 +3611,7 @@ describe('a held terminal and a frozen app (aicc_planning#473)', () => {
   })
   it('the Machines section says a held session outlives a frozen app, one taken over included, names the versions it does not cover (the recheck), and a lost one starts again, resuming a Claude Code conversation and claiming no resume for Codex, one lost again within the minute is not restarted, the note saying so (aicc_planning#479), and its partner terminal left running with its output', () => {
     // 2.1.3-beta.32 (lane L10): a lost terminal that starts again says nothing; a second loss is the Disconnected toast (lane L15, planning #565)
-    expect(body('machines')).toContain("Such a session does not survive a crash yet. While the app is still running but stops answering for a while (it froze), such a session keeps running, one taken over after an update included, and its tab shows it again once the app answers. A session that a version before 2.1.3-beta.24 started is not kept this way: if it is lost, its tab only starts again. If a tab's session was lost all the same, the tab starts again on its own, at most once a minute, and says nothing when that works: a Claude Code session resumes the conversation it was on, or offers the resume list when the app does not know it, and a Codex session starts as its Restart starts it. Lost again within that minute, it is not restarted: its tab's toast says Disconnected, with Reconnect (point at Disconnected for why). A partner terminal that still runs is left running, its output still on screen.")
+    expect(body('machines')).toContain("On Windows such a session outlives a crash, or the app being ended in Task Manager: it waits 30 minutes for the app, and at the next start its tab comes back on the same running session, on the same account, with nothing asked (Known issues and workarounds lists what still ends one). While the app is still running but stops answering for a while (it froze), such a session keeps running, one taken over after an update included, and its tab shows it again once the app answers. A session that a version before 2.1.3-beta.24 started is not kept this way: if it is lost, its tab only starts again. If a tab's session was lost all the same, the tab starts again on its own, at most once a minute, and says nothing when that works: a Claude Code session resumes the conversation it was on, or offers the resume list when the app does not know it, and a Codex session starts as its Restart starts it. Lost again within that minute, it is not restarted: its tab's toast says Disconnected, with Reconnect (point at Disconnected for why). A partner terminal that still runs is left running, its output still on screen.")
   })
   it('the sessions-through-the-helper tip says a lost session starts again once a minute at most, and one lost again within that minute is not restarted, the note pointing to Restart (aicc_planning#479)', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.agent-sessions-helper')!.variants.primary
@@ -4592,5 +4597,89 @@ describe('a Terminal only tab on another machine opens in its config\'s remote f
     expect(k.split('\n')).toContain(ISSUE)
     expect(k.indexOf(ISSUE)).toBeGreaterThan(k.indexOf("An SSH session's partner shell opens in your home folder there, not in the config's remote folder"))
     expect(ISSUE).toMatch(/^[\x20-\x7E]+$/)
+  })
+})
+
+// 2.1.3-beta.38, crash recovery phase 3, RECP3 PR 2 (the helper says so): on
+// Windows a Claude Code or Codex session the helper holds outlives a crash
+// for 30 minutes (PR 1), the tray's states run on that clock (amber while
+// sessions are held and the app is closed or not answering, red once the
+// first ends within five minutes), and a notice window says so once. The
+// Feature Guide (and Ask Conductor), the tips and the user guide say it in
+// the helper's own words, and Known issues says what still ends a session
+// and what to do. No line says that opening the app ends them.
+describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+  const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary
+  const ROOT = path.resolve(__dirname, '../../..')
+  const source = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n')
+  const ENDS = "On Windows, with Claude Code and Codex sessions through the session helper on, a Claude Code or Codex session the helper holds outlives a crash, or the app being ended in Task Manager, and the next start takes it back in its tab. These still end one: the app staying closed for 30 minutes (the tray icon and its notice count them down); End all sessions on the tray icon's menu; a normal quit, and closing or restarting its tab; ending its keeper in Task Manager (AI Code Conductor session keeper, the program aicc-helper.exe); and restarting the PC or signing out. On a Mac or Linux such a session does not outlive a crash yet: when you open the app again, the session the helper held is ended and its tab resumes the conversation, as it would without the setting; until it is gone, the Machines page lists it as No tab, ending. Rarely, the helper cannot end an earlier session in time. The tab then says why in one line and starts nothing, so that two copies of Claude Code or Codex never work on one conversation. Workaround: open the app within the 30 minutes, with Open app on the notice, Open AI Code Conductor on the tray icon's menu, or the Start menu; a session that was ended comes back with its conversation resumed instead. If a tab says it started nothing, restart it a few minutes later, or end that session on the Machines page first and then restart the tab."
+  const TRAY = "The tray icon (Windows). While either setting is on, the session helper shows an AI Code Conductor icon in the notification area, by the clock (Windows may put it behind the arrow there at first). It stays when the app stops answering or closes, so you can still see what became of the Claude Code and Codex sessions the helper holds; point at it for one line that says so. Grey: it has just started. Green: the app is running (AI Code Conductor: 5 sessions running). Amber: sessions are held and the app is not there for them. Either it is still open but has sent nothing to the sessions it had open for over a minute (AI Code Conductor is not responding. 5 sessions still running), or it has closed, crashed or been ended in Task Manager (AI Code Conductor closed. 5 sessions held, 27 minutes left). With no session held it stays green while the app runs. Red: the app is gone and the first held session ends within 5 minutes. On Windows a Claude Code or Codex tab's session waits 30 minutes for the app, counted down in whole minutes (under a minute at the last); open the app before then and its tab takes the session back. Click or right-click the icon for its menu: Open AI Code Conductor starts the app as the Start menu does, and End all sessions ends every held Claude Code and Codex session once you confirm End 5 sessions (Cancel is the default, and Escape cancels). It counts Claude Code and Codex sessions only: a plain terminal is neither counted nor ended there. The icon goes by itself once the app has closed with no session held, and at a normal quit once the quit has ended its sessions."
+  const NOTICE = "The notice (Windows). When the app closes, crashes or is ended while the helper holds Claude Code or Codex sessions, a small window at the lower right of the screen says so once: AI Code Conductor closed, then how many sessions are still running and how many minutes they wait for the app, with Open app, which starts the app as the icon's menu does, and Close. When the app stops answering, the same window says AI Code Conductor is not responding, with Close only. If you end a frozen app in Task Manager, end AI Code Conductor alone, not the AI Code Conductor session keeper entries: those hold your sessions for its next start. The notice never takes the keyboard from what you are typing in, and follows Windows' high contrast colours. It updates in place, goes by itself once the app is back or nothing is held, and Close hides it until the app next closes or stops answering. It does not come up after a normal quit, after the PC wakes from sleep, or while an update restarts the app, unless the app is still gone two minutes later."
+  const K1 = 'On Windows such a session outlives a crash, or the app being ended in Task Manager: it waits 30 minutes for the app, and at the next start its tab comes back on the same running session, on the same account, with nothing asked (Known issues and workarounds lists what still ends one).'
+  const REOPEN = 'On Windows, a Claude Code or Codex tab whose session the session helper still holds is not reopened at all: it comes back on that same running session.'
+  const TRAY_TIP = "With either session helper setting on (**Settings, General, Terminal**; previews, off by default), an **AI Code Conductor** icon sits in the notification area by the clock, and it stays when the app stops answering or closes. Windows may put it behind the arrow there at first.\n\n\u2022 **Green**: the app is running\n\u2022 **Amber**: sessions are held and the app is closed or not answering. A Claude Code or Codex tab's session waits 30 minutes for the app: open it before then and the tab takes the session back\n\u2022 **Red**: the first held session ends within 5 minutes\n\nWhen the app closes or stops answering, a notice at the lower right says so once, without taking the keyboard: **Open app** starts the app, **Close** hides it. Click or right-click the icon for **Open AI Code Conductor**, and **End all sessions**, which asks first. Plain terminals are neither counted nor ended there."
+  const AGENT_TIP = 'On Windows such a session outlives a crash: it waits 30 minutes for the app, and when you open it again the tab comes back on the same running session. On a Mac or Linux it is ended after a crash and its tab resumes the conversation.'
+  const OLD = ['or when it opens', 'until it opens', 'opening ends', 'opening the app ends them', 'just under two minutes', 'end in 1 min', 'does not survive an app crash yet', 'does not survive a crash yet', 'or at once when you open it again']
+
+  it('Known issues says what still ends a held session and what to do, in one entry', () => {
+    const k = body('known-issues')
+    expect(k.split('\n')).toContain(ENDS)
+    expect(ENDS).toMatch(/^[\x20-\x7E]+$/)
+    expect(k).not.toContain('does not survive an app crash yet')
+  })
+
+  it('the Machines section gives the tray icon\'s states on the 30-minute clock, the notice, and the session that outlives a crash', () => {
+    const m = body('machines')
+    expect(m.split('\n')).toContain(TRAY)
+    expect(m.split('\n')).toContain(NOTICE)
+    expect(m.indexOf(NOTICE)).toBeGreaterThan(m.indexOf(TRAY))
+    expect(m).toContain(K1)
+  })
+
+  it('reopening after a crash says a held tab comes back on its running session', () => {
+    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    const para = all.split('\n').find((l) => l.startsWith('Reopening after a crash.'))!
+    expect(para).toBeDefined()
+    expect(para.endsWith(REOPEN)).toBe(true)
+  })
+
+  it('the tips say the same, the tray tip on Windows alone', () => {
+    const t = TIPS_LIBRARY.find((x) => x.id === 'tip.helper-tray')!
+    expect(t.platforms).toEqual(['win32'])
+    expect(tip('tip.helper-tray').body).toBe(TRAY_TIP)
+    expect(tip('tip.agent-sessions-helper').body).toContain(AGENT_TIP)
+  })
+
+  it('the user guide\'s tray section says the same, with the notice', () => {
+    const guide = source('docs/USER_GUIDE.md')
+    const at = guide.indexOf('### The tray icon (Windows)')
+    expect(at).toBeGreaterThan(0)
+    const section = guide.slice(at, guide.indexOf('\n### ', at + 1)).replace(/\s+/g, ' ')
+    expect(section).toContain('**Amber**: sessions are held and the app is not there for them')
+    expect(section).toContain('(*AI Code Conductor closed. 5 sessions held, 27 minutes left.*)')
+    expect(section).toContain('**Red**: the app is gone and the first held session ends within 5 minutes.')
+    expect(section).toContain('waits 30 minutes for the app')
+    expect(section).toContain('**The notice.**')
+    expect(section).toContain('**Open app**')
+    expect(section).toContain('*AI Code Conductor is not responding*')
+    for (const old of OLD) expect(section, old).not.toContain(old)
+  })
+
+  it('the notice\'s words are the helper\'s own', () => {
+    const notice = source('helper/src/notice.rs')
+    expect(notice).toContain('pub const OPEN_BUTTON: &str = "Open app";')
+    expect(notice).toContain('pub const CLOSE_BUTTON: &str = "Close";')
+    expect(notice).toContain('"{PRODUCT} is not responding"')
+    expect(notice).toContain('"{PRODUCT} closed"')
+  })
+
+  it('nothing new says that opening the app ends the sessions, uses an em dash or says Codex tab', () => {
+    const texts = [body('known-issues'), body('machines'), tip('tip.helper-tray').body, tip('tip.agent-sessions-helper').body, ENDS, TRAY, NOTICE, REOPEN, TRAY_TIP, AGENT_TIP]
+    for (const text of texts) {
+      for (const old of OLD) expect(text, old).not.toContain(old)
+      expect(text).not.toMatch(/\u2014/)
+      expect(text).not.toMatch(/Codex tab\b/)
+    }
   })
 })
