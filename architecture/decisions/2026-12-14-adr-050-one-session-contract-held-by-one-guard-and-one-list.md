@@ -182,7 +182,7 @@ same change.
 - The session helper's 17 stores (the held terminal and its ending, the
   adoption surface, the saved tabs): stay, each let go of by the helper's own
   doors; the list's note names them.
-- Everything else on the list (78 stores in 39 files: the Conductor MCP
+- Everything else on the list (76 stores in 39 files: the Conductor MCP
   server's nine, the account identity's five, the hooks gateway's four, the
   carried journals' four, the account usage's four, the one-launch-at-a-time
   queue's three, and the rest): stays. Each is a neighbour's own store, kept
