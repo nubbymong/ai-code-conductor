@@ -209,6 +209,7 @@
       "SessionHelperManager.bindings",
       "SessionHelperManager.savedTabs",
       "SessionHelperManager.savedTabAccounts",
+      "SessionHelperManager.savedTabEntries",
       "SessionHelperManager.handover"
     ],
     "src/main/session-input/index.ts": [
@@ -260,7 +261,7 @@
   "notes": {
     "src/main/pty-manager.ts": "The old SSH path's eight: they go with that path's deletion (beta.39). Its two module stores not keyed by a tab (the taken leases, by lease; the uncertain conversations, by conversation) are not counted here; the teardown ledger's RATCHET counts all ten.",
     "src/main/remote-helper/index.ts": "Twelve, fixed: none is added. Behind one door, forgetRemoteHelperTab (T1's first call: a close forgets all twelve, a Restart only the start's route mark). The old SSH path's standing (todayTabs, restoredTabs, and lastPath's value for it): beta.39. The tab's facts across a Restart (signInTabs, keptOn, keptShown, clockShown, conversations, freshAsked, programRestarts, the rest of lastPath): several are written before a record exists. One start's facts (statusModels, promptsSeen): the transport part's by right, the first to move when a lane next edits that door.",
-    "src/main/session-helper/manager.ts": "The session helper's own, each let go of by its own doors: the held terminal and its ending (live, endings, launchRecords, recordsDue, holdStarts, agentClears, agentsNotCleared), the adoption surface (released, keptForTabs, reclaimed, adoptable, keepers, bindings, handover) and the saved tabs, replaced whole at each save (savedTabs, savedTabAccounts; savedTabEntries is keyed by a tab's id under another name, so not counted). storesForTest reads each for the teardown ledger.",
+    "src/main/session-helper/manager.ts": "The session helper's own, each let go of by its own doors: the held terminal and its ending (live, endings, launchRecords, recordsDue, holdStarts, agentClears, agentsNotCleared), the adoption surface (released, keptForTabs, reclaimed, adoptable, keepers, bindings, handover) and the saved tabs, replaced whole at each save (savedTabs, savedTabAccounts, savedTabEntries). storesForTest reads each for the teardown ledger.",
     "src/main/providers/<second>/lifecycle.ts": "The gateway token mark stays in its package, not held: it outlives its run and marks a served session, which has no record.",
     "src/main/canvas/canvas-store.ts": "The canvas maps: the Canvas service step.",
     "src/main/canvas/canvas-session-link.ts": "The Canvas service step.",
@@ -319,7 +320,7 @@
       }
     }
   },
-  "notHeld": 132,
+  "notHeld": 133,
   "teardown": {
     "ptyKillAfterClose": [
       "forgetRemoteHelperTab",
