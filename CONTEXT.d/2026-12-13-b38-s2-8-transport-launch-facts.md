@@ -180,10 +180,12 @@ record for the pre-stable round:
     wrapper (it says the route 'remote-helper' when the start answers a
     terminal) plus startThroughHelper, the start as before. The tab's open,
     started and held facts (before, the stores openTabs,
-    startedThroughHelper and heldAs) moved onto the tab's transport part,
-    and the kill and exit wrappers let go of them through the
-    identity-checked letGoOf: a fact goes only while it is still that
-    terminal. A say call names the machine a launch resolved.
+    startedThroughHelper and heldAs) moved onto the tab's transport part.
+    The kill and exit wrappers let go of open and started through the
+    identity-checked letGoOf (a fact goes only while it is still that
+    terminal); held goes at the renderer's kill door (forgetStart) or the
+    tab's next start, with no identity check. A say call names the machine
+    a launch resolved.
     passwordSignInOf and the credential calls are unchanged.
 - The SSH blast radius is touched (pty-manager.ts). The live SSH matrix is
   retired, so it was not run.
