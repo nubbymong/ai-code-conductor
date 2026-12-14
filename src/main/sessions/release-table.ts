@@ -46,8 +46,8 @@
  * they let go of lives under the session id outside a run (the binder's run,
  * the gateway token, the three files, the account capture and its watch), so
  * the run that acquires it claims it first (the session directory's takeKey,
- * for the spawn's identity, `seq`). They stay at the session's end, in its order, skipped only
- * for a key a newer run holds; and when an older run's process is gone and its
+ * for the spawn's identity, `seq`, while the session's keys are open). They
+ * stay at the session's end, in its order, skipped only for a key a newer run holds; and when an older run's process is gone and its
  * session goes on (a stale exit, or a parked one whose start landed), the keys
  * still its own are let go of then (walkKeys), each by the release its claim
  * gave. The third owner (a session served while its tab is not shown, files

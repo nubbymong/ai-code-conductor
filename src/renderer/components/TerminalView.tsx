@@ -840,8 +840,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     // The session object outlives the process, and until the exit handler
     // below existed nothing in the renderer recorded that. A caller that finds
     // the session and writes to it -- Ask Conductor did exactly this -- has its
-    // bytes buffered into a pendingWrites map that only a spawn drains, and a
-    // spawn CLEARS that buffer before it fills it. So the write is not delayed,
+    // bytes dropped by main: a tab with no process holds no write (a run holds
+    // its own, only while its launch line is pending). So the write is not delayed,
     // it is lost. clearSpawned too, so a remount is allowed to respawn this id,
     // except for a terminal that starts again on its own (`keepTracker`,
     // aicc_planning#473): its Restart's own kill clears it, so a view mounted

@@ -185,8 +185,8 @@ export interface Session {
    *  terminal, and the session stays in the list looking exactly like a live
    *  one. Anything that decides "there is already a session, write to it"
    *  therefore has to consult liveness -- see findAskSession, where writing to
-   *  a dead PTY buffered the user's question into a pendingWrites map that only
-   *  a spawn drains, and a spawn clears it first.
+   *  a dead PTY lost the user's question: main holds no write for a tab with
+   *  no process.
    *
    *  Ephemeral, like effortLive/fastMode: NOT in session-persistence's field
    *  allowlist, so a restored session starts unset (it has no PTY yet either

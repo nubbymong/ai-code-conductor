@@ -92,8 +92,8 @@ export function findAskSession(sessions: Session[]): Session | undefined {
  * `pty:exit`, the renderer prints "[Process exited]" into the terminal, and
  * the session stays in the list looking exactly like a live one. Writing a
  * question to that id does not fail -- `pty.write` is `ipcRenderer.send`, so it
- * cannot report anything -- it lands in main's `pendingWrites` buffer, which
- * only a spawn drains and which a spawn CLEARS before it fills. The question is
+ * cannot report anything -- main drops it: a tab with no process holds no
+ * write (a run holds its own, only while its launch line is pending). The question is
  * not delayed, it is destroyed, and the box it was typed into is emptied as
  * though it had been sent.
  */

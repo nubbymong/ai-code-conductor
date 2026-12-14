@@ -323,7 +323,7 @@ describe('a Codex launch binds each thing once, in the order pty-manager.ts made
 // S2.7 review round 1 (MINOR): a provider whose lifecycle keeps no lease or hook file of its own, recorded as the
 // launch's provider, borrows the core's lease and hook doors (a take-over records its provider before it binds).
 // Before S2.7 the core's maps by the tab's id held what it handed them; now the provider that keeps them holds them
-// (the part on the spawn is that provider's, named for S2.10), and the kill takes the lease from the run.
+// (the part on the spawn is that provider's; S2.10 left it so), and the kill takes the lease from the run.
 describe('a provider that keeps no lease or hook file of its own borrows the doors', () => {
   it('what it hands them is held by the provider that keeps them, and the kill takes the lease from the run', () => {
     h.lifecycles.third = { ...CLAUDE_LIFECYCLE }

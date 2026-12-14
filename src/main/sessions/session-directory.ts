@@ -88,6 +88,11 @@
  * records, and it never makes, keeps or changes a record. The directory only
  * answers whether an id is an open tab (isOpenTab), for a hold that is made
  * for open tabs alone (the browser view's).
+ *
+ * A tab's record keeps the session's keys (S2.6 H1; S2.10): its key table, and
+ * a mark that they are open, from a spawn's first lines (openSession) to the
+ * session's end (closeSessionKeys). While they are, a take claims its key for
+ * the spawn's identity before it acquires (takeKey). The mark keeps no record.
  */
 import type { IPty } from 'node-pty'
 import type { BrowserWindow } from 'electron'
@@ -347,8 +352,8 @@ export interface ParkedEnd {
 }
 
 /** A spawn accepted with no process yet: a profile refresh wait, the project
- *  gate, or a launch pty:spawn is still preparing (today's refreshWaitSpawns
- *  entry). A close or a sweep cancels it; a newer spawn of the id supersedes
+ *  gate, or a launch pty:spawn is still preparing (refreshWaitSpawns' entry
+ *  before S2.2). A close or a sweep cancels it; a newer spawn of the id supersedes
  *  it and inherits its parked session end. It holds no writes: a write to a
  *  tab with no process is dropped (pty-manager.ts writePty, plan 1.5 H6). */
 export interface PendingStart {
@@ -572,7 +577,7 @@ export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' |
   return run
 }
 
-/** The session's current run, if any, is its process no more (today's
+/** The session's current run, if any, is its process no more (before S2.2,
  *  `ptySessions.delete(id)`): `ending` at a kill (into `ending` until its exit
  *  is walked), `ended` at the session's end (its exit is the one being
  *  walked). It lets go of its input. */
@@ -619,7 +624,7 @@ export function markRestart(id: string, max: number): void {
   for (const r of marked.slice(0, marked.length - max)) { r.restartMark = 0; settle(r) }
 }
 
-/** The Restart mark goes: true when there was one (today's
+/** The Restart mark goes: true when there was one (before S2.2,
  *  `restartKills.delete(id)`). */
 export function takeRestart(id: string): boolean {
   const r = records.get(id)

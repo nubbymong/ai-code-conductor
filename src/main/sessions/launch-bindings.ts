@@ -688,7 +688,7 @@ function lifecyclesFor(sessionId: string): ProviderLifecycle[] {
  *  keepCodexHooks): its launch's provider's lifecycle when it keeps that (`member`), else every registered one that
  *  does. Before S2.7 the core's map by the tab's id held it, whichever provider's launch borrowed the door; a provider
  *  that keeps none of its own (a third one's take-over, which records its provider before it binds) borrows the
- *  keeper's part on its spawn (named for S2.10). */
+ *  keeper's part on its spawn (S2.10 left it so: a known wrinkle for the next harness, in its ADR). */
 function holdersOf(sessionId: string, member: 'holdLease' | 'holdHooks'): ProviderLifecycle[] {
   const own = lifecyclesFor(sessionId).filter((lifecycle) => lifecycle[member] !== undefined)
   return own.length > 0 ? own : everyLifecycle().filter((lifecycle) => lifecycle[member] !== undefined)

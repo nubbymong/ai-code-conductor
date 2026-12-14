@@ -1930,7 +1930,7 @@ function localLaunchFor(options: SpawnPtyOptions | undefined): LocalLaunch | nul
  * localLaunchFor, as each caller of spawnPtyResolved asks it for `sessionId`.
  *
  * A launch that is refused never reaches spawnPtyResolved, which is where a
- * Restart's mark is cleared for every launch that does (restartKills). So a
+ * Restart's mark is cleared for every launch that does (the session directory's). So a
  * refused one clears it here: no process follows the one the Restart ended,
  * and that process's exit is the session's end on the Services page, with
  * its event, and not a count started again.
@@ -2135,7 +2135,7 @@ export interface SpawnPreparation {
 }
 
 /** Register a spawn main is preparing as a WAIT, on the same contract as a
- *  refresh wait (refreshWaitSpawns): a close or a sweep cancels it (killPty,
+ *  refresh wait (the session directory's pending start): a close or a sweep cancels it (killPty,
  *  killAllPty -- with a synthetic exit when it replaced nothing), a newer
  *  spawn of the same session supersedes it and inherits the replaced PTY's
  *  teardown, writes meanwhile are dropped rather than queued, and the
@@ -2317,7 +2317,7 @@ function spawnPtyResolved(
      * the persisted {uuid,cwd} on a restored session so the respawn resumes the
      * SAME conversation it was on at quit (not the newest in the cwd's folder).
      * In-session Restart/Switch DO NOT set this — main self-captures via
-     * lastResumeTarget. Fail-open: ignored if the transcript/cwd no longer exist.
+     * the tab slot's resume target (resumeTargetTaken). Fail-open: ignored if the transcript/cwd no longer exist.
      * Codex (P3.5): the same field, resumed with `codex resume <id>` when the
      * conversation's rollout is in the launch's realm; a Restart resumes the
      * tab's kept conversation (its tab fact since S2.7).
@@ -5936,7 +5936,7 @@ function spawnPtyResolved(
       //
       // Effective target precedence (all fail-open):
       //   options.resume          (app-relaunch: persisted on the restored session)
-      //   lastResumeTarget        (in-session Restart / Switch-account: self-captured)
+      //   resumeTargetTaken       (in-session Restart / Switch-account: self-captured)
       //
       // The whole override is gated by the pure resolveResumeLaunch() helper:
       // transcript file present AND the RAW target cwd is a real directory
@@ -6946,7 +6946,7 @@ export function isSessionWritable(sessionId: string): boolean {
 
 // P3.13: whether main holds this session, running or on its way to running: a
 // PTY, or a spawn parked on a profile refresh, the project gate or a launch
-// preparation (refreshWaitSpawns). The one-at-a-time rule (launch-one-at-a-time.ts)
+// preparation (a pending start). The one-at-a-time rule (launch-one-at-a-time.ts)
 // counts a copy of a config from the moment its spawn is accepted, so a second
 // copy asked for while the first is still preparing is refused too.
 export function isSessionLiveOrStarting(sessionId: string): boolean {

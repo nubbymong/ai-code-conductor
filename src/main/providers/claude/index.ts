@@ -329,8 +329,8 @@ export const claudeOwnedLaunchVariables: readonly string[] = [
  *  checklist (src/shared/providers/harness.ts), item by item at each place: this
  *  package's own members, or a built-in row where the app's own code still does
  *  it for Claude Code (its local launch, hooks, account folders, weekly usage,
- *  journal carry, status and Sentinel check, until S2.10 and the launch move
- *  bring them here), or a known gap by name. Held to it by
+ *  journal carry, status and Sentinel check, until the launch move brings
+ *  them here; S2.10 moved none), or a known gap by name. Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
 const claudeBuiltIn = (file: string, name: string): HarnessCell => ({ builtIn: { file, export: name } })
 /** The tab on this computer, and the tab this computer's session helper holds: both start in spawnPty. The package
