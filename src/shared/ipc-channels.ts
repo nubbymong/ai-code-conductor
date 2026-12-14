@@ -10,6 +10,11 @@ export const IPC = {
   // of this computer's partner terminal. No argument; the app's window only.
   APP_HOME_DIR: 'app:homeDir',
 
+  // The Agent tools page (2.1.3-beta.38): for each of its rows (vision,
+  // canvas, review), the ids of the sessions using it now. No argument; the
+  // app's window only.
+  AGENT_TOOLS_IN_USE: 'agentTools:inUse',
+
   // Config management
   CONFIG_LOAD_ALL: 'config:loadAll',
   CONFIG_SAVE: 'config:save',

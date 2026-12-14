@@ -4,6 +4,7 @@
 // registers them for a Codex source. PURE data, so the launch builder can
 // read it without loading the MCP server. A test holds it to what a Codex
 // connection really lists (tests/unit/main/conductor-mcp-provider-binding.test.ts).
+import { AGENT_TOOL_ROWS } from '../../conductor-tools-groups'
 
 /** The saved settings that decide which conductor tools a connection is
  *  offered (Settings, General, Built-in Tools): a key that is absent is ON. */
@@ -17,22 +18,14 @@ type SwitchKey = keyof NonNullable<ConductorToolSwitches['conductorTools']>
 const switchOn = (s: ConductorToolSwitches, k: SwitchKey): boolean =>
   s.conductorToolsEnabled !== false && s.conductorTools?.[k] !== false
 
-/** The Agent Canvas tools (canvas-mcp-tool.ts registerCanvasTools). */
-export const CANVAS_TOOL_NAMES: readonly string[] = [
-  'canvas_snapshot', 'canvas_render', 'canvas_review', 'canvas_resolve',
-  'canvas_verdict', 'canvas_version_verdict', 'canvas_pick', 'canvas_complete',
-  // 2.1.3-beta.31 (planning #536): the session's decisions not yet with the agent.
-  'canvas_inbox',
-]
+/** The Agent Canvas tools (canvas-mcp-tool.ts registerCanvasTools): the
+ *  Agent tools page's Agent Canvas row, one list (conductor-tools-groups.ts). */
+export const CANVAS_TOOL_NAMES: readonly string[] = AGENT_TOOL_ROWS.canvas
 
 /** The Conductor vision tools (conductor-mcp-server.ts, the vision group):
- *  they drive the agent's own browser. P4.2. */
-export const VISION_TOOL_NAMES: readonly string[] = [
-  'vision_status', 'vision_navigate', 'vision_back', 'vision_forward', 'vision_reload',
-  'vision_screenshot', 'vision_click', 'vision_type', 'vision_scroll', 'vision_eval',
-  'vision_url', 'vision_title', 'vision_text', 'vision_html', 'vision_wait',
-  'vision_tabs', 'vision_tab', 'vision_setViewport',
-]
+ *  they drive the agent's own browser. P4.2. The Agent tools page's Vision
+ *  row, one list (conductor-tools-groups.ts). */
+export const VISION_TOOL_NAMES: readonly string[] = AGENT_TOOL_ROWS.vision
 
 export interface CodexConductorTool {
   name: string
