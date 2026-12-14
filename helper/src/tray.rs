@@ -1887,10 +1887,14 @@ mod sys {
         let mut shown = now.look();
         let mut added = show(shell, window, icons, &shown, false);
         // 2.1.3-beta.38: the first notice, once per Windows user and store,
-        // from the icon once it is there; the mark is left once Windows took
-        // it, so a tray that could not show it tries at its next start.
-        if added && first_notice_due(start) && tell_first(shell, window, if key.is_null() { icons[Light::Green.index()] } else { key }) {
+        // from the icon once it is there (now, or once it is added again
+        // after Explorer starts); the mark is left once Windows took it, so a
+        // tray that could not show it tries again at its next add or start.
+        let mut first_due = first_notice_due(start);
+        let first_icon = if key.is_null() { icons[Light::Green.index()] } else { key };
+        if first_due && added && tell_first(shell, window, first_icon) {
             let _ = mark_told(&start.store);
+            first_due = false;
         }
         // 2.1.3-beta.38: the app's own stall (its window hung, or its page not
         // answering by the running mark), looked at every WINDOW_LOOK while
@@ -1996,8 +2000,13 @@ mod sys {
             }
             let look = now.look();
             if look != shown || !added {
+                let was = added;
                 added = show(shell, window, icons, &look, added);
                 shown = look;
+                if first_due && added && !was && tell_first(shell, window, first_icon) {
+                    let _ = mark_told(&start.store);
+                    first_due = false;
+                }
             }
             if let Some(at) = menu {
                 // The sessions the menu's header counts, and End all ends.
