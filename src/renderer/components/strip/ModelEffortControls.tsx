@@ -17,7 +17,7 @@ import { MENU_WORDS } from '../ui/menuWords'
 import { tryGetRendererProvider } from '../../providers/core'
 import { DEFAULT_PROVIDER_ID } from '../../../shared/providers'
 import { useRegistryStore } from '../../stores/registryStore'
-import { useSessionStore, type Session } from '../../stores/sessionStore'
+import { useSessionStore, type Session, type SessionModelControl } from '../../stores/sessionStore'
 import { useSettingsStore, DEFAULT_STATUS_LINE } from '../../stores/settingsStore'
 import { DEFAULT_CHOICE, type LevelChoice, type ModelApply, type ModelChoice, type ModelReading, type ModelSend, type ModelSent } from '../../../shared/providers/model-control'
 import { STRIP_CONTROL_PILL_CLASS, STRIP_PILL_NOTE_CLASS, STRIP_PILL_NOTE_WRAP_CLASS } from '../session-strip-layout'
@@ -92,7 +92,9 @@ const isPromise = (v: ModelSent | Promise<ModelSent>): v is Promise<ModelSent> =
  * one note; null clears it.
  */
 export function ModelEffortControls({ session, onNote }: { session: Session; onNote: (note: string | null) => void }) {
-  const control = tryGetRendererProvider(session.provider ?? DEFAULT_PROVIDER_ID)?.modelControl
+  // Written over the session's record (SessionModelControl); the provider
+  // core holds it with its record left open, and this hands it that record.
+  const control = tryGetRendererProvider(session.provider ?? DEFAULT_PROVIDER_ID)?.modelControl as SessionModelControl | undefined
   const registry = useRegistryStore((s) => s.registry)
   const updateSession = useSessionStore((s) => s.updateSession)
   const showEffort = useSettingsStore((s) => (s.settings.statusLine ?? DEFAULT_STATUS_LINE).showEffort !== false)

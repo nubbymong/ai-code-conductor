@@ -9,12 +9,15 @@ import { resolveCapability } from '../../../shared/providers'
 import type { HostSignInWords } from '../../../shared/host-accounts'
 import type { ModelControl } from '../../../shared/providers/model-control'
 import type { ModelRegistry } from '../../../shared/model-registry'
-import type { Session } from '../../stores/sessionStore'
 
-/** A harness's model and effort control in the window: read from the registry
- *  main hands it and the session's record, a pick saved as a change of that
- *  record (shared/providers/model-control.ts). */
-export type RendererModelControl = ModelControl<ModelRegistry, Session, Partial<Session>>
+/** A harness's model and effort control as the core holds it
+ *  (shared/providers/model-control.ts): read from the registry main hands
+ *  the window and a session's record. The core names no store (R1 of the
+ *  dependency boundaries), so the record and its patch are left open here:
+ *  each harness writes its member over the session's record
+ *  (`SessionModelControl`, stores/sessionStore.ts), and the strip, which hands
+ *  it that record, reads it back so. */
+export type RendererModelControl = ModelControl<ModelRegistry, never, unknown>
 
 /** One row of a tab's live screen, as the app's one screen reader reports it
  *  (the shape of shared/claude-screen.ts ScreenRow, written here so the core

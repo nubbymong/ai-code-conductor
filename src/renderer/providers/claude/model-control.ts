@@ -10,8 +10,7 @@
 // release gate and Sentinel hold to Claude Code's model configuration
 // article): its alias rows in its order on top, each with the version it runs
 // today at its end, and every pinned version under More versions.
-import type { RendererModelControl } from '../core'
-import type { Session } from '../../stores/sessionStore'
+import type { Session, SessionModelControl } from '../../stores/sessionStore'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import {
   buildModelPickerRows, familyDisplayLabel, isWritablePickerValue, resolvePickedModelId, usableEntries,
@@ -40,7 +39,7 @@ function models(registry: ModelRegistry): ModelChoice[] {
 /** What the record reads of its model: the status line's name, else the id it started with. */
 const modelReading = (s: Session): string => s.modelName ?? s.model ?? ''
 
-export const claudeModelControl: RendererModelControl = {
+export const claudeModelControl: SessionModelControl = {
   models: (registry) => models(registry),
   // The levels the model runs; a model the registry cannot place exactly
   // runs every level (the spawn-time id places it, and a label read off the

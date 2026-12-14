@@ -1,8 +1,8 @@
 // Codex renderer provider package: public entry point (WP1, design 7.1).
 // Descriptor and copy only; every action is a provider-neutral request.
-import type { RendererModelControl, RendererProviderDescriptor } from '../core'
+import type { RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
-import type { Session } from '../../stores/sessionStore'
+import type { Session, SessionModelControl } from '../../stores/sessionStore'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, type ModelRegistry } from '../../../shared/model-registry'
 import { codexModelLine, CODEX_MODEL_LINE_MIN_VERSION } from '../../../shared/codex-screen'
 import { compareVersions } from '../../../shared/version-order'
@@ -65,7 +65,7 @@ function takesLine(s: Session): boolean {
   return !codexOnAnotherMachine(s) && typeof v === 'string' && compareVersions(v, CODEX_MODEL_LINE_MIN_VERSION) >= 0
 }
 
-const codexModelControl: RendererModelControl = {
+const codexModelControl: SessionModelControl = {
   models: (registry, s): ModelChoice[] => {
     const rows = rowsOf(registry)
     const older = codexOlderModels(rows.map((r) => r.value))
