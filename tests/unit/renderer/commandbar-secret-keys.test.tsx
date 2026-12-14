@@ -8,7 +8,9 @@
  * the bar's Delete takes every key the button holds, its own and each named
  * secret's; a Save deletes the keys of the secrets it dropped (one removed,
  * or every one when the kind changes), on Save and not before; Duplicate's
- * copy starts with no secret. Kept out of commandbar-menus.test.tsx, which
+ * copy starts with no secret; the card that asks before a move into All
+ * configs counts every secret it holds, named ones included (a button can
+ * hold those with no unnamed one). Kept out of commandbar-menus.test.tsx, which
  * the menus' own lane owns: these assert the bar's handlers, not the menus.
  *
  * The dialog is a stub that parks its props, so a test hands the bar a save
@@ -226,5 +228,47 @@ describe('a failed keychain write: Secret not saved on this tab\'s toast', () =>
       warn.mockRestore()
       credSave.mockImplementation(() => Promise.resolve(true))
     }
+  })
+})
+
+describe('the bar\'s cards count every secret the button holds, its named ones too', () => {
+  /** Named secrets only, in this config's band. */
+  const HERE = { id: 'gg77', label: 'Pull', prompt: 'pull --key {secret:KEY}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', secrets: [{ id: 'hh88', name: 'KEY' }] }
+  /** No secret, in this config's band. */
+  const PLAIN = { id: 'jj99', label: 'Lint', prompt: 'lint', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell' }
+  const mountIn = async () => {
+    await act(async () => { root.render(React.createElement(CommandBar, { sessionId: 's-1', parentSessionId: 's-1', configId: 'cfg', partnerEnabled: true, partnerSessionId: 's-1-partner', onTogglePartner: () => {} } as never)) })
+  }
+  const drag = (el: HTMLElement | null, type: 'dragstart' | 'dragover' | 'drop') => {
+    if (!el) throw new Error(`nothing to ${type}`)
+    const evt = new Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(evt, 'dataTransfer', { value: { setData: vi.fn(), getData: vi.fn(), effectAllowed: '', dropEffect: '' } })
+    act(() => { el.dispatchEvent(evt) })
+  }
+  /** The body of the card that asks before `id` moves into All configs. */
+  const scopeBody = async (id: string) => {
+    await mountIn()
+    drag(chip(id), 'dragstart')
+    drag(chip('dd44'), 'dragover')
+    drag(chip('dd44'), 'drop')
+    const body = byTestId('confirm-scope-body')
+    if (!body) throw new Error('expected the scope card')
+    return body.textContent ?? ''
+  }
+
+  it('moving into All configs: a button holding named secrets only is told its secret then rides every shell on this computer', async () => {
+    COMMANDS = [NAMED, HERE, PLAIN]
+    expect(await scopeBody('gg77')).toContain('Its secret then rides the environment of every shell you open on this computer')
+    expect(store.moveCommand).not.toHaveBeenCalled()
+  })
+
+  it('one holding its own and a named one is told its 2 secrets then ride', async () => {
+    COMMANDS = [NAMED, { ...HERE, prompt: 'pull {secret} --key {secret:KEY}', hasSecretArg: true }, PLAIN]
+    expect(await scopeBody('gg77')).toContain('Its 2 secrets then ride the environment of every shell you open on this computer')
+  })
+
+  it('a button with no secret is not', async () => {
+    COMMANDS = [NAMED, HERE, PLAIN]
+    expect(await scopeBody('jj99')).not.toContain('secret')
   })
 })

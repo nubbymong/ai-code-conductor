@@ -19,7 +19,7 @@ import WebviewButton from './WebviewButton'
 import { useWebviewStore, pollUrlForContent, probeWebviewUrls } from '../stores/webviewStore'
 import { generateId } from '../utils/id'
 import { buildCommandLine, commandSecretResolver, commandSecretKeys } from '../../shared/command-secret'
-import { writeButtonSecrets } from '../lib/command-secret-save'
+import { secretsRideWords, writeButtonSecrets } from '../lib/command-secret-save'
 import { isAllowedBrowserUrl } from '../../shared/browser-url'
 import { SSH_THROUGH_HELPER } from '../../shared/remote-machines'
 import { trackUsage } from '../stores/tipsStore'
@@ -1766,7 +1766,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
           testId="confirm-scope"
           title={confirm.band === 'global' ? `Show "${confirmCmd.label}" in every config?` : `Keep "${confirmCmd.label}" only in this config?`}
           body={confirm.band === 'global'
-            ? <>It shows in <b>{SHOWS_IN_WORDS.global}</b>: it appears in every config, and editing or deleting it reaches all of them.{confirmCmd.hasSecretArg ? <> Its secret then rides the environment of every shell you open on this computer, not only this config's.</> : null}</>
+            ? <>It shows in <b>{SHOWS_IN_WORDS.global}</b>: it appears in every config, and editing or deleting it reaches all of them.{secretsRideWords(confirmCmd)}</>
             : <>It shows in <b>{SHOWS_IN_WORDS.config}</b>: it leaves your other {configCount && configCount > 1 ? `${configCount - 1} config${configCount - 1 === 1 ? '' : 's'}` : 'configs'} and shows only here{configName ? ` (${configName})` : ''}.{confirmCmd.broadcast ? ' It also stops sending to every open session.' : null}</>}
           actions={[{ label: confirm.band === 'global' ? `Show in ${SHOWS_IN_WORDS.global}` : 'Keep it here only', primary: true, testId: 'confirm-scope-ok', onClick: () => {
             store.moveCommand(confirm.commandId, confirm.beforeId, confirm.band, configId)

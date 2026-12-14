@@ -15,7 +15,7 @@
  * the button has the secret: it says Secret not saved on the tab's toast,
  * once per save, and a console line that names the key only.
  */
-import { commandSecretIds, commandSecretKey, droppedSecretKeys, type SecretFields } from '../../shared/command-secret'
+import { commandHoldsSecret, commandSecretIds, commandSecretKey, droppedSecretKeys, type SecretFields } from '../../shared/command-secret'
 import { usePasteHintStore } from '../stores/pasteHintStore'
 import { TOAST_MS } from './tab-toast-words'
 
@@ -23,6 +23,22 @@ import { TOAST_MS } from './tab-toast-words'
 export const SECRET_SAVE_WORDS = Object.freeze({ notSaved: 'Secret not saved' })
 /** What raised it: a newer one takes its place. */
 export const SECRET_SAVE_ORIGIN = 'command-secret'
+
+/**
+ * What the card that asks before a button moves into All configs says of
+ * its secrets, after its own sentence: nothing for a button that holds
+ * none; else that its secret, or its N secrets, then ride every shell on
+ * this computer (main loads each secret of every button that shows in a
+ * shell's config, and an All configs button shows in all of them). Named
+ * secrets count: a button can hold them with no unnamed one.
+ */
+export function secretsRideWords(cmd: SecretFields): string {
+  if (!commandHoldsSecret(cmd)) return ''
+  const n = commandSecretIds(cmd).length
+  return n > 1
+    ? ` Its ${n} secrets then ride the environment of every shell you open on this computer, not only this config's.`
+    : ' Its secret then rides the environment of every shell you open on this computer, not only this config\'s.'
+}
 
 /** Who saved, for a failed write: the console line's tag, and the tab whose
  *  toast says it (the bar's own tab; Settings' active tab; none: the
