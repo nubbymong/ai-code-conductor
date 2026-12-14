@@ -120,6 +120,10 @@ main and none from main to a terminal. Properties kept and tested:
 
 - A restored or re-attached Codex session answers the picker until its
   next Restart; PR 2 reads the version a far run started.
+- `keptAtStart` is wider than a take-over: any start made while the helper
+  kept a session for the tab is left unstamped and answers the picker until
+  its next Restart (never worse than today); PR 2 owns the real fix, the
+  version kept across a re-attach.
 - Codex 0.177.4 and the wrapped footer (the real-CLI check 10, CI runs
   49328350026 and 49328428864): once the thread has a name, the line under
   Codex's prompt wraps over two rows on the Windows and macOS legs (and on
