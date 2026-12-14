@@ -104,8 +104,14 @@ import {
   UPDATE_END_WAIT_MS, reclaimReleasedTerminals, releaseHeldTerminalsForUpdate, sessionHelperServiceState, sessionsKeptThroughUpdate, shutdownSessionHelper,
 } from '../../../src/main/session-helper/app-wiring'
 
+/** 2.1.3-beta.38: the agent sessions' setting saved off past the one-time
+ *  move to the new default (app-wiring.ts AGENT_DEFAULT_ON_GUARD): the only
+ *  off main reads. A case that relied on the route being off with nothing
+ *  saved sets it off with this, by name. */
+const AGENTS_OFF = { agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true }
+
 beforeEach(() => {
-  h.settings = {}
+  h.settings = { ...AGENTS_OFF }
   h.quitAnswer = null
   h.crashMark = false
   h.crashMarkAsked.length = 0
@@ -123,18 +129,21 @@ beforeEach(() => {
 })
 
 describe('session helper wiring', () => {
-  it('the setting is on only when saved as true', () => {
+  it('the plain terminals\' setting is on only when saved as true; the agent sessions\' (2.1.3-beta.38) is on unless an off is saved past the one-time move', () => {
     expect(plainTerminalsThroughHelperIn({ plainTerminalsThroughHelper: true })).toBe(true)
     for (const v of [undefined, null, {}, { plainTerminalsThroughHelper: 'true' }, { plainTerminalsThroughHelper: 1 }]) expect(plainTerminalsThroughHelperIn(v)).toBe(false)
-    // 2.1.3-beta.7: the agent sessions' setting, the same way, and each on its own.
-    expect(agentSessionsThroughHelperIn({ agentSessionsThroughHelper: true })).toBe(true)
-    for (const v of [undefined, null, {}, { agentSessionsThroughHelper: 'true' }, { agentSessionsThroughHelper: 1 }, { plainTerminalsThroughHelper: true }]) expect(agentSessionsThroughHelperIn(v)).toBe(false)
+    // The agent sessions' setting, each on its own: nothing saved, a saved
+    // true, a value that is not a boolean, and a saved false the one-time
+    // move has not passed (the old baked default) all read on.
+    for (const v of [undefined, null, {}, { agentSessionsThroughHelper: true }, { agentSessionsThroughHelper: 'false' }, { agentSessionsThroughHelper: 0 }, { agentSessionsThroughHelper: false }, { agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: 'true' }, { plainTerminalsThroughHelper: true }]) expect(agentSessionsThroughHelperIn(v)).toBe(true)
+    // Off only for a saved false past the move.
+    expect(agentSessionsThroughHelperIn(AGENTS_OFF)).toBe(false)
+    expect(agentSessionsThroughHelperIn({ ...AGENTS_OFF, plainTerminalsThroughHelper: true })).toBe(false)
     expect(plainTerminalsThroughHelperIn({ agentSessionsThroughHelper: true })).toBe(false)
   })
 
-  it('off at start-up (or an unreadable settings file), with no crash mark: nothing is made, the Machines page keeps its off source', () => {
+  it('both off at start-up, with no crash mark: nothing is made, the Machines page keeps its off source', () => {
     initSessionHelper(() => {})
-    h.settings = null
     initSessionHelper(() => {})
     expect(h.made).toHaveLength(0)
     // The mark was looked for, in the helper's own folder, and so was an
@@ -149,7 +158,7 @@ describe('session helper wiring', () => {
   })
 
   it('on at start-up: one manager, plugged into the Machines page, started as a start-up (crash re-attach)', () => {
-    h.settings = { plainTerminalsThroughHelper: true }
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     expect(h.made).toHaveLength(1)
     expect(h.made[0].deps).toMatchObject({ root: 'C:\\user\\helper', bundled: 'C:\\app\\helper\\aicc-helper.exe' })
@@ -188,7 +197,7 @@ describe('session helper wiring', () => {
   it('a settings save switches it: on starts it (not as a start-up), off stops routing; terminals already through it keep running', () => {
     applySessionHelperSettings()
     expect(h.made).toHaveLength(0)
-    h.settings = { plainTerminalsThroughHelper: true }
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     applySessionHelperSettings()
     expect(h.made).toHaveLength(1)
     expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: false, plain: true, agents: false })
@@ -205,12 +214,12 @@ describe('session helper wiring', () => {
     applySessionHelperSettings()
     expect(h.made[0].setRouting).toHaveBeenLastCalledWith({ plain: false, agents: true })
     expect(h.made[0].stopRouting).not.toHaveBeenCalled()
-    h.settings = {}
+    h.settings = { ...AGENTS_OFF }
     applySessionHelperSettings()
     expect(h.made[0].stopRouting).toHaveBeenCalledTimes(1)
     expect(h.made[0].shutdown).not.toHaveBeenCalled()
     // On again: the same manager, started again.
-    h.settings = { plainTerminalsThroughHelper: true }
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     applySessionHelperSettings()
     expect(h.made).toHaveLength(1)
     expect(h.made[0].start).toHaveBeenCalledTimes(2)
@@ -218,7 +227,7 @@ describe('session helper wiring', () => {
   })
 
   it('the saved tabs reach the manager, and a normal quit shuts it down', () => {
-    h.settings = { plainTerminalsThroughHelper: true }
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     noteSessionHelperTabs({ sessions: [{ id: 'a', label: 'A', customName: 'Mine' }] })
     expect(h.made[0].noteSavedTabs).toHaveBeenCalledWith([{ id: 'a', label: 'A', customName: 'Mine' }])
@@ -234,32 +243,39 @@ describe('session helper wiring', () => {
 // run left. The clean-up itself (manager.ts removeOldCopiesWithHelperOff) is
 // a fake here; it is checked in session-helper-old-copies.test.ts.
 describe('the start-up clean-up of old helper copies (B1)', () => {
-  it('both off with nothing to end: one clean-up, in the helper\'s folder, with the installed helper, and no manager; a settings file that is not there counts as off', () => {
+  it('both off with nothing to end: one clean-up, in the helper\'s folder, with the installed helper, and no manager', () => {
     initSessionHelper(() => {})
     expect(h.cleanUps).toHaveLength(1)
     expect(h.cleanUps[0]).toMatchObject({ root: 'C:\\user\\helper', bundled: 'C:\\app\\helper\\aicc-helper.exe' })
     expect(h.cleanUps[0].stop()).toBe(false)
-    h.settings = null
-    h.settingsOutcome = 'absent'
-    initSessionHelper(() => {})
-    expect(h.cleanUps).toHaveLength(2)
     expect(h.made).toHaveLength(0)
   })
 
-  it('a settings file that is there and cannot be read, or does not parse (both off to routing()), begins no clean-up', () => {
+  it('2.1.3-beta.38: a settings file that is not there (a new install) reads the agent sessions\' default, on: the helper comes up carrying them, and no clean-up begins', () => {
+    h.settings = null
+    h.settingsOutcome = 'absent'
+    initSessionHelper(() => {})
+    expect(h.cleanUps).toHaveLength(0)
+    expect(h.made).toHaveLength(1)
+    expect(h.made[0].start).toHaveBeenCalledWith({ atStartup: true, plain: false, agents: true })
+  })
+
+  it('a settings file that is there and cannot be read, or does not parse, begins no clean-up, and reads the defaults (2.1.3-beta.38: the agent sessions\' on), as the window does', () => {
     for (const outcome of ['failed', 'unparseable'] as const) {
       h.settings = null
       h.settingsOutcome = outcome
       initSessionHelper(() => {})
     }
     expect(h.cleanUps).toHaveLength(0)
-    expect(h.made).toHaveLength(0)
+    expect(h.made).toHaveLength(1)
+    // One manager, started at each of the two starts.
+    expect(h.made[0].start.mock.calls).toEqual([[{ atStartup: true, plain: false, agents: true }], [{ atStartup: true, plain: false, agents: true }]])
   })
 
   it('a switch on, a crash mark or an agent record at start-up: no clean-up, and the manager comes up as before', () => {
-    h.settings = { plainTerminalsThroughHelper: true }
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
-    h.settings = {}
+    h.settings = { ...AGENTS_OFF }
     h.crashMark = true
     initSessionHelper(() => {})
     h.crashMark = false
@@ -305,7 +321,7 @@ describe("the update dialog's count (aicc_planning#514)", () => {
   })
 
   it("with the helper on: the manager is asked about every tab once, and its answer is counted by the kind the dialog asked under; it lets go of nothing", () => {
-    h.settings = { plainTerminalsThroughHelper: true }
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
     const counts = sessionsKeptThroughUpdate({
@@ -335,7 +351,7 @@ describe('an app update on Windows (plan section B2)', () => {
   })
 
   it('with the helper on: the manager is told the tabs in the saved file, and the reclaim reaches it', async () => {
-    h.settings = { plainTerminalsThroughHelper: true }
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
     // Ids as the file holds them; anything that is not an id is no tab.
@@ -350,7 +366,7 @@ describe('an app update on Windows (plan section B2)', () => {
   const toldOf = (m: (typeof h.made)[number]) => m.releaseForUpdate.mock.calls.map((c) => (c[0] === null ? null : [...(c[0] as ReadonlySet<string>)]))
 
   it('with no discard passed (Save, or an update with no tab open and so no dialog), the state of the saved file never reads as a discard: a cleared file, one that does not read and one with no tab in it are each an empty set (section B3, PR review)', async () => {
-    h.settings = { plainTerminalsThroughHelper: true }
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
     // "Don't open" on the resume prompt cleared the file, and no tab was opened since.
@@ -364,7 +380,7 @@ describe('an app update on Windows (plan section B2)', () => {
   })
 
   it('"Close sessions" on the update dialog passes the discard: the manager is told no set at all, whatever the saved file holds, a remote left running in it too (section B3, PR review)', async () => {
-    h.settings = { plainTerminalsThroughHelper: true }
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     const m = h.made[0]
     // With a remote left running, "Close sessions" writes a file with no tab
@@ -384,7 +400,7 @@ describe('an app update on Windows (plan section B2)', () => {
   it('the ends the manager sent are waited for before the update goes on, UPDATE_END_WAIT_MS at most (PR review)', async () => {
     vi.useFakeTimers()
     try {
-      h.settings = { plainTerminalsThroughHelper: true }
+      h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
       initSessionHelper(() => {})
       h.savedState = { sessions: [] }
       let answered!: () => void
@@ -418,7 +434,7 @@ describe('a normal quit waits briefly for the holders', () => {
     const e = quitEvent()
     holdQuitForSessionHelper(e, () => { throw new Error('no exit expected') })
     expect(e.preventDefault).not.toHaveBeenCalled()
-    h.settings = { plainTerminalsThroughHelper: true }
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     shutdownSessionHelper()
     holdQuitForSessionHelper(e, () => { throw new Error('no exit expected') })
@@ -426,7 +442,7 @@ describe('a normal quit waits briefly for the holders', () => {
   })
 
   it('held once until every holder answered, then the app exits; a second will-quit passes', async () => {
-    h.settings = { plainTerminalsThroughHelper: true }
+    h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
     initSessionHelper(() => {})
     let answer!: () => void
     h.quitAnswer = new Promise<void>((r) => { answer = r })
@@ -448,7 +464,7 @@ describe('a normal quit waits briefly for the holders', () => {
   it('a holder that never answers holds the quit for QUIT_WAIT_MS at most', async () => {
     vi.useFakeTimers()
     try {
-      h.settings = { plainTerminalsThroughHelper: true }
+      h.settings = { ...AGENTS_OFF, plainTerminalsThroughHelper: true }
       initSessionHelper(() => {})
       h.quitAnswer = new Promise<void>(() => { /* never */ })
       shutdownSessionHelper()

@@ -20,9 +20,22 @@ describe('settingsStore', () => {
     it('updateChannel defaults to stable', () => {
       expect(DEFAULT_SETTINGS.updateChannel).toBe('stable')
     })
+
+    it('2.1.3-beta.38: agent sessions go through the session helper by default; plain terminals do not', () => {
+      expect(DEFAULT_SETTINGS.agentSessionsThroughHelper).toBe(true)
+      expect(DEFAULT_SETTINGS.plainTerminalsThroughHelper).toBe(false)
+    })
   })
 
   describe('hydrate', () => {
+    it('2.1.3-beta.38: a saved agent sessions off from before the default moves to on once; one saved after the move stays', () => {
+      useSettingsStore.getState().hydrate({ agentSessionsThroughHelper: false } as any)
+      expect(useSettingsStore.getState().settings.agentSessionsThroughHelper).toBe(true)
+      expect(useSettingsStore.getState().settings.agentHelperDefaultOnMigrated).toBe(true)
+      useSettingsStore.getState().hydrate({ agentSessionsThroughHelper: false, agentHelperDefaultOnMigrated: true } as any)
+      expect(useSettingsStore.getState().settings.agentSessionsThroughHelper).toBe(false)
+    })
+
     it('merges with defaults and marks loaded', () => {
       useSettingsStore.getState().hydrate({ defaultModel: 'opus' } as any)
       const state = useSettingsStore.getState()
