@@ -3,9 +3,10 @@
  * the release table (release-table.ts), walked once: the end of the tab's run
  * as a close (pty-manager.ts's killPty with `close`: the Restart mark taken, a
  * pending start cancelled with its parked end, then endRun), then what the tab
- * holds under the tab-close rows (S2.9: its browser view, a held row, let go of
- * where the view says it holds it), then the tab's account, let go of, and the
- * tab marked closed (tabScope, in the session directory).
+ * holds under the tab-close rows (S2.9: its browser view, a held row: held where
+ * webview-manager.ts opens the view, let go of here at the row's place), then
+ * the tab's account, let go of, and the tab marked closed (tabScope, in the
+ * session directory).
  *
  * ONE caller: the pty:kill handler, for a close (ipc/pty-handlers.ts; T1
  * stays there, after this). A Restart's kill stays killPty with `restart`,

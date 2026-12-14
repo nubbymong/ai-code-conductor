@@ -205,14 +205,18 @@ is not stable" twice, then "element is visible, enabled and stable", "done scrol
 - The merged lane's renderer path is inert for this tab. E4's tab is an SSH tab
   (sessionType 'ssh', :634), so session-persistence.ts liveTabsAtStart drops it, finds no tab to
   ask main about and returns at once with none kept and none stopped. The resume then runs the
-  saved-session restore with no order, which is unchanged when none is given. So the sessions
-  outlive the app lane's code did not run on this path before the click.
+  saved-session restore with no order, which is unchanged when none is given. So the lane's
+  renderer path asked main nothing and changed nothing for this tab before the click. The lane's
+  main-side start code (loadOrHelperRecords on the saved-session load, and the session helper's
+  start) still ran at this relaunch and is not examined here.
 
 Verdict: not proven. It fits the class above. Not known: whether main or the renderer answered
 during the 30 s, the window's state, the app's processes and log, whether the click would have
 been acknowledged later, and so whether this is the same stall as sightings 1 and 3. A separate
 lane (test/b38-escape-stall) owns the stall harness; this entry changes neither it nor the spec.
 The sightings with readings that the open points below name are not numbered here.
+
+Sighting 5 (14 Dec 2026, read at the beta.38 merge of the S2.9 lane): CI run 49182963557, job 151299973261, Remote helper e2e (windows-x64), at db98eb38a, that lane's tip, a branch without the sessions outlive the app code: the same E4 failure (:1890, the Resume click at :1924 cut off at "performing click action"; 1 failed, 1 skipped, 6 did not run, 19 passed), no readings, not re-run, cause unproven.
 
 ### Open points
 
