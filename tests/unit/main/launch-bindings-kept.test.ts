@@ -96,8 +96,6 @@ function makePorts() {
     conversationUncertain: () => false,
     endSessionNotIndexed: (sid: string) => h.rec('endSessionNotIndexed')(sid),
     savedConfigLoggingOff: () => undefined,
-    noteClaudeFolder: () => {},
-    noteClaudeTranscript: () => {},
     markSessionNotIndexed: () => {},
     closeCodexRunScreen: (sid: string) => h.rec('closeCodexRunScreen')(sid),
   }

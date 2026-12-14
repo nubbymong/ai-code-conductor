@@ -98,7 +98,7 @@ import { repeatOf } from './sessions/run-input'
 import { createScope, walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
 import { armSessionExit, awaitRunEnded, checkWhenGone, closeWhenGone, confirmEndAtGrace, EXIT_GRACE_MS, holdRunFolder, letGoOfRunKeys, onQuitGone, releaseLeaseWhenGone, sessionEndedBeforeExit } from './sessions/process-gone'
 import { setLaunchBindingPorts, lifecycleCore, noteLaunchProvider, mintCodexHooks, keepCodexHooks, bindCodexLease, bindCodexPane, bindLoggingRun, unbindLaunchFiles, unbindLaunchProvider, unbindLaunchTelemetry, unbindLaunchRegistrations, takeOverKeptLaunch, removeFailedLaunchFiles, keepServedToken, keptForItsTab, releaseRunFiles, releaseRunToken, type KeptSessionTakenOver } from './sessions/launch-bindings'
-import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, notIndexedWindowsOpened, noteTokenDropped, noteTokenMinted, resumeTargetDropped, resumeTargetKept, resumeTargetOf, resumeTargetTaken, runFolderNoted, runLease, sessionLease, takeRunLease, transcriptNamed } from './sessions/launch-bindings'
+import { askSession, contextRolloutOf, conversationHeldByAnother, holdsCodexGatewayToken, hookEventHeard, hookTranscriptTaken, keptConversationOf, keptConversationSourceOf, notIndexedKeysOf, notIndexedWindowsOpened, noteTokenDropped, noteTokenMinted, resumeTargetDropped, resumeTargetKept, resumeTargetOf, resumeTargetTaken, runLease, sessionLease, takeRunLease, transcriptNamed } from './sessions/launch-bindings'
 
 import * as path from 'path'
 import * as fs from 'fs'
@@ -532,21 +532,6 @@ function markSessionNotIndexed(sessionId: string, provider: 'claude' | 'codex', 
  *  its claim go and runs on: its folder window stays open. */
 function endSessionNotIndexed(sessionId: string, now: number, opts: { coversStay?: boolean } = {}): void {
   try { closeNotIndexedWindow(sessionId, now, opts) } catch { /* best-effort */ }
-}
-
-/** P3.16 (M1): a Claude session is on the transcript at `transcriptPath`
- *  (its exact resume, at its logging run's binding: the launch bindings'
- *  port). S2.7, second part: its run part's, by its provider's package
- *  (providers/claude/session-part.ts noteTranscript, where its rules are). */
-function noteClaudeTranscript(sessionId: string, transcriptPath: string): void {
-  transcriptNamed(sessionId, transcriptPath)
-}
-
-/** P3.16 round 1 (N1): a local Claude session's projects folder, from the
- *  folder it is launched in (the launch bindings' port). S2.7, second part:
- *  its run part's (providers/claude/session-part.ts noteRunFolder). */
-function noteClaudeFolder(sessionId: string, launchCwd: string): void {
-  runFolderNoted(sessionId, launchCwd)
 }
 
 /** P3.12 (row 65): the rollout a Codex session's watcher holds (and its
@@ -6533,7 +6518,7 @@ setSessionOutputWatchdog((sessionId, data) => { getWatchdogManager()?.feedData(s
 setLaunchBindingPorts({
   takenCodexLeases,
   noteGatewayToken, dropGatewayToken, markCodexConversationUncertain, dropConversationDoubt, conversationUncertain: (uuid) => uncertainCodexConversations.has(uuid),
-  endSessionNotIndexed, savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
+  endSessionNotIndexed, savedConfigLoggingOff, markSessionNotIndexed, noteAgentRunFolder: holdRunFolder, codexRunWriters,
   closeCodexRunScreen: (sessionId) => closeRunScreens(sessionId), ledgerStores: { sshNonceBySession, sshEntryNonceBySession, sshFlows, uncertainCodexConversations, sshTargetBySession, endDispatchedBySession, sshSetupTargetBySession, sshTmuxWrappedBySession, sshOscBuffers }, // beta.33 S2.1.1: the teardown ledger's reader only (launch-bindings.ts sessionStoresForTest)
 })
 /** 2.1.3-beta.19 section 2: what a provider's local launch group is handed

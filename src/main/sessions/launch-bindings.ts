@@ -124,8 +124,6 @@ export interface LaunchBindingPorts {
   conversationUncertain(uuid: string): boolean
   endSessionNotIndexed(sessionId: string, now: number, opts?: { coversStay?: boolean }): void
   savedConfigLoggingOff(configs: unknown, configId: string | undefined, provider: ProviderId): boolean | undefined
-  noteClaudeFolder(sessionId: string, launchCwd: string): void
-  noteClaudeTranscript(sessionId: string, transcriptPath: string): void
   markSessionNotIndexed(sessionId: string, provider: ProviderId, since: number, now?: number): void
   /** Closes the session's reading in every registered provider's run screen
    *  (Codex's pane, or a held run's holder's screen; session-input's
@@ -319,7 +317,7 @@ export function bindCodexPane(binding: CodexPaneBinding): ColorQueryResponder {
  * switches, or marked not indexed, and a local Codex run's log binder started.
  */
 export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
-  const { savedConfigLoggingOff, noteClaudeFolder, noteClaudeTranscript, markSessionNotIndexed } = ports()
+  const { savedConfigLoggingOff, markSessionNotIndexed } = ports()
   const {
     sessionId, options, localLaunch, effectiveLaunchCwd, resumeUuidForBind, resolvedProfileId, codexLaunchedAt, claudeLaunchedAt,
     runProvider, codexRunProvider, claudeRunProvider, provider,
@@ -354,8 +352,9 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   // it; one that is indexed is recorded for the logging switches.
   // P3.16 (M1): a local Claude session's projects folder (round 1, N1) and,
   // when it resumes one exactly, its conversation are known at launch; its
-  // hooks and status line name the transcript after.
-  if (claudeRunProvider && effectiveLaunchCwd) noteClaudeFolder(sessionId, effectiveLaunchCwd)
+  // hooks and status line name the transcript after. Each is told to the run part the tab's id reaches (S2.10: no
+  // pass-through port of pty-manager.ts between).
+  if (claudeRunProvider && effectiveLaunchCwd) runFolderNoted(sessionId, effectiveLaunchCwd)
   // aicc_planning#570 (beta.33 lane V5): the account this launch runs on and
   // the conversation it resumes by id, so a Switch Account that carried the
   // conversation copies its workflow journals under the new id the session
@@ -363,7 +362,7 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   noteLocalClaudeLaunch(sessionId, claudeRunProvider ? { account: resolvedProfileId ?? '', resumes: resumeUuidForBind } : null)
   if (claudeRunProvider && resumeUuidForBind && effectiveLaunchCwd) {
     const resumed = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
-    if (resumed) noteClaudeTranscript(sessionId, resumed)
+    if (resumed) transcriptNamed(sessionId, resumed)
   }
   if (logSup) {
     // A run is registered only for a local launch that starts a provider

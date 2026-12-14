@@ -156,8 +156,6 @@ function makePorts() {
     conversationUncertain: () => false,
     endSessionNotIndexed: () => {},
     savedConfigLoggingOff: () => undefined,
-    noteClaudeFolder: () => {},
-    noteClaudeTranscript: () => {},
     markSessionNotIndexed: () => {},
     closeCodexRunScreen: () => {},
     noteAgentRunFolder: () => {},
