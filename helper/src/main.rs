@@ -26,7 +26,7 @@
 //! aicc-helper wait                                                  (from 2.1.3-beta.30)
 //! aicc-helper tools                                                 (from 2.1.3-beta.32)
 //! aicc-helper memory                                                (from 2.1.3-beta.34)
-//! aicc-helper tray --store <folder> (--app-pid <n> [--open <app .exe>] | --end)   (Windows only; from 2.1.3-beta.37)
+//! aicc-helper tray --store <folder> (--app-pid <n> [--open <app .exe>] [--agents] | --end)   (Windows only; from 2.1.3-beta.37)
 //! ```
 //!
 //! `hold` runs one holder (protocol section 15). With `--detach` it starts the

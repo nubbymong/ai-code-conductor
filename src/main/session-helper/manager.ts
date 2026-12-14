@@ -18,16 +18,16 @@
  * terminal) comes here: SSH sessions and the app's own shell tabs (a sign-in,
  * an install or update command, the first-run install terminal) never do.
  *
- * 2.1.3-beta.7 (plan section A3): a second setting, "... sessions through the
- * session helper" (agentSessionsThroughHelper), off by default, carries the
- * local agent sessions too (each provider's CLI in a tab): spawnAgentPty. The
- * launch is the one the PTY manager builds, unchanged: the same program,
- * arguments, folder and environment, and a typed launch line is still typed.
- * A program that reads one exact Windows command line goes as the launch's
- * `line`, and one on node-pty's bundled ConPTY asks for the helper's copy of
- * it (`conpty`). An agent session is never shown again after a crash: the
- * next start ends it, and its tab resumes the conversation the usual way
- * (plan s11, Q1). Either setting brings the helper up; after a crash, or
+ * 2.1.3-beta.7 (plan section A3): a second setting, "... sessions through the session
+ * helper" (agentSessionsThroughHelper), carries the local agent sessions too (each
+ * provider's CLI in a tab): spawnAgentPty. Off by default until 2.1.3-beta.38, on since
+ * (RECP3 PR 3). The launch is the one the PTY manager builds, unchanged: the same program,
+ * arguments, folder and environment, and a typed launch line is still typed. A program that
+ * reads one exact Windows command line goes as the launch's `line`, and one on node-pty's
+ * bundled ConPTY asks for the helper's copy of it (`conpty`). Until 2.1.3-beta.38 a crash
+ * ended every agent session at the next start and its tab resumed the conversation the usual
+ * way (plan s11, Q1); since then Windows keeps it (KeptRecord) and macOS and Linux still end
+ * it. Either setting brings the helper up; after a crash, or
  * with an agent session a quit could not end in time, it comes up with both
  * off too, to end what was left held.
  *

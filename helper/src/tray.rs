@@ -43,12 +43,12 @@
 //! - grey, a key and a dash: it has started and has no first reading yet;
 //! - green, a circle with a tick: the app process runs and answers;
 //! - amber, a triangle: agent sessions are held and the app is not there for
-//!   them. Either its process runs, but every held session it had attached
-//!   has been let go of for `SETTLE` (a holder lets a connection go once the
-//!   app has sent nothing on it for `serve::IDLE_TIMEOUT`; the app pings every
-//!   15 s, so this is an app that has not answered for that long), or its
-//!   process is gone (closed, crashed or ended in Task Manager) and the first
-//!   held session ends more than `RED_WITHIN` from now;
+//!   them (its process runs but has let go of every held session for `SETTLE`,
+//!   which a holder does after `serve::IDLE_TIMEOUT` of silence on a
+//!   connection the app pings every 15 s; or its process is gone, closed,
+//!   crashed or ended in Task Manager, and the first held session ends more
+//!   than `RED_WITHIN` from now), or its window or page does not answer, with
+//!   or without a session held (from RECP3 PR 3, `with_stall`);
 //! - red, a rounded square with a "!": the app process is gone and the first
 //!   held session ends within `RED_WITHIN` (5 minutes).
 //!
@@ -73,9 +73,9 @@
 //!   asks the app's top-level window (its first visible one with no owner,
 //!   then that same window while it is the app's: Windows hides a hung one
 //!   behind its ghost) for `WM_NULL` with `SendMessageTimeoutW` and
-//!   `SMTO_ABORTIFHUNG`, waiting
-//!   at most `ANSWER_WAIT`; a window that has not answered for `HUNG_AFTER`
-//!   (`Hang`) is a hung app (a main process that does not answer);
+//!   `SMTO_ABORTIFHUNG`, waiting at most `ANSWER_WAIT`; a window is hung (`Hang`) once
+//!   an ask it did not answer is followed `HUNG_AFTER` or more later by another it did
+//!   not, none answered between them (the asks are all it sees): a main process that does not answer;
 //! - at the same look it reads the running mark, where the app says its
 //!   window's page does not answer (`"window":"unresponsive"`, manager.ts
 //!   `noteWindowStall`, from Electron's unresponsive and responsive events:
@@ -92,13 +92,13 @@
 //! `NIF_INFO` with `NIIF_NOSOUND` and `NIIF_RESPECT_QUIET_TIME`, no large
 //! icon), once per Windows user and store: once Windows has taken it, the tray
 //! leaves the mark `TOLD` in the store, and a store that has it is not told
-//! again. Nothing is written in the app's resources folder. A look that comes `SLEPT` or more after it was
-//! due came after the PC slept: the silence count starts again
-//! (`Silence::restart`), so a sleep is never read as an app that stopped
-//! answering. While the app runs and answers no look is due, so a sleep then
-//! makes no look late: the tray hears Windows say the PC woke
-//! (`WM_POWERBROADCAST`), and a stall that begins within `WOKE_QUIET` of it
-//! (`woke`) is the sleep's, so it gives no notice; the icon still says it.
+//! again. Nothing is written in the app's resources folder.
+//!
+//! A look that comes `SLEPT` or more after it was due came after the PC slept: the silence count
+//! starts again (`Silence::restart`), so a sleep is never read as an app that stopped answering.
+//! While the app runs and answers no look is due, so a sleep then makes no look late: the tray
+//! hears Windows say the PC woke (`WM_POWERBROADCAST`), and a stall that begins within `WOKE_QUIET`
+//! of it (`woke`) is the sleep's, so it gives no notice; the icon still says it.
 //! The running mark the app leaves beside the store (`MARK`, manager.ts
 //! `markReason`) says "update" when the app closed for an update (`Went`):
 //! the notice then waits for the new version.
@@ -334,8 +334,8 @@ pub fn app_stalled(window_hung: bool, mark: Option<&[u8]>, app_pid: u32) -> bool
     went_of(mark) != Went::Update && (window_hung || page_stalled_of(mark, app_pid))
 }
 
-/// The app's window, asked at each `WINDOW_LOOK`: hung once it has gone
-/// unanswered for `HUNG_AFTER` (two asks in a row that it did not answer).
+/// The app's window, asked at each `WINDOW_LOOK`: hung once an unbroken run of
+/// misses spans `HUNG_AFTER` (a miss: an ask not answered within `ANSWER_WAIT`).
 #[derive(Debug, Default)]
 pub struct Hang {
     since: Option<Instant>,

@@ -538,9 +538,12 @@ fn a_tray_left_in_the_apps_job_says_so_on_its_started_line() {
 }
 
 /// 2.1.3-beta.38 (RECP3 PR 3): the app's window, asked every WINDOW_LOOK
-/// while its process runs, is hung once it has gone unanswered for
-/// HUNG_AFTER (two asks in a row); an answer, or no window to ask, ends it;
-/// a new app process and a sleep start it again.
+/// while its process runs, is hung once an unbroken run of misses spans
+/// HUNG_AFTER (the first miss and a later one at least HUNG_AFTER on, two
+/// asks in a row; the asks are all it sees, so two short stalls that
+/// each outlast one ask's wait count, with no ask answered between them); an
+/// answer, or no window to ask, ends it; a new app process and a sleep start
+/// it again.
 #[test]
 fn the_apps_window_is_hung_once_it_goes_unanswered_for_hung_after() {
     assert_eq!(tray::WINDOW_LOOK, secs(5));
