@@ -38,13 +38,15 @@ export function addedAgo(createdAt: number, now = Date.now()): string {
 /**
  * The encrypted notes as ONE Core tool (ADR-018 D10): a lock with a quiet
  * count of the notes visible to this session (All configs + this config). Click
- * opens the list -- label, colour, scope, when it was added; Edit and Delete
- * per row; Add note; notes from other configs folded under one line. A note
- * opens the NoteDialog, which is the only place content is decrypted. Same
- * store, same IPC (`notes.list` is names-only), same encryption as the header
- * chips it replaces. The list's scope words (its row tag, its empty line and
- * its row delete card) are the note dialog's own, from shows-in-words
- * (2.1.3-beta.38): All configs and This config only.
+ * opens the list -- label, colour, when it was added; Edit and Delete per
+ * row, the rows grouped by where they show (All configs, then This config
+ * only, each said once over its group); Add note; notes from other configs
+ * folded under one line. A note opens the NoteDialog, which is the only
+ * place content is decrypted. Same store, same IPC (`notes.list` is
+ * names-only), same encryption as the header chips it replaces. The list's
+ * scope words (its group labels, its empty line and its row delete card) are
+ * the note dialog's own, from shows-in-words (2.1.3-beta.38): All configs and
+ * This config only.
  */
 const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ configId, configName }, ref) {
   const [notes, setNotes] = useState<NoteEntry[]>([])
