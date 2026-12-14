@@ -31,7 +31,7 @@ import catalogueJson from '../../resources/codex-model-catalogue.json'
 const reg = baselineJson as unknown as ModelRegistry
 const catalogue = catalogueJson as unknown as ExpectedModelSet
 
-const CODEX_IDS = ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2']
+const CODEX_IDS = ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2']
 
 /** The four models Codex 0.170.0 adds, in its order, with its labels. */
 const NEW_IN_0170 = [['gpt-6.2-sol', 'GPT-6.2-Sol'], ['gpt-6.2-astra', 'GPT-6.2-Astra'], ['gpt-6.1-terra', 'GPT-6.1 Terra'], ['gpt-6.1-sol', 'GPT-6.1-Sol']]
@@ -140,8 +140,24 @@ describe('Codex model catalogue from the registry (row 39)', () => {
     expect(cat.cliVersions).toContain('0.172.0')
     expect(cat.cliVersions).toContain('0.177.1')
     expect(cat.models.filter((m) => m.cliVersions?.[0] === '0.170.0').map((m) => [m.id, m.label, m.cliVersions])).toEqual(NEW_IN_0170.map(([id, label]) => [id, label, ['0.170.0', '0.171.0', '0.172.0', '0.177.1']]))
-    expect(cat.models.slice(0, 4).map((m) => [m.id, m.label])).toEqual(NEW_IN_0170)
-    expect(buildModelPickerRows(reg, 'codex').slice(0, 4).map((r) => [r.value, r.label])).toEqual(NEW_IN_0170)
+    expect(cat.models.slice(1, 5).map((m) => [m.id, m.label])).toEqual(NEW_IN_0170)
+    expect(buildModelPickerRows(reg, 'codex').slice(1, 5).map((r) => [r.value, r.label])).toEqual(NEW_IN_0170)
+  })
+
+  // CXF38 (2.1.3-beta.38): Codex 0.177.4 lists GPT-6.3-Astra first, before the
+  // eleven of 0.177.1 (a CI leg of 2026-12-13, `codex debug models --bundled`:
+  // gpt-6.3-astra [low medium high xhigh max ultra persistent]), with the
+  // display name codex-rs/models-manager/models.json gives it at rust-v0.177.4.
+  // The row carries the levels the app's Codex level list knows: "persistent"
+  // is a level this app does not launch yet.
+  it('names the model 0.177.4 adds, first, with the name Codex gives it', () => {
+    const cat = catalogueJson as unknown as { cliVersions: string[]; models: Array<{ id: string; label: string; cliVersions?: string[] }> }
+    expect(cat.cliVersions).toContain('0.177.4')
+    expect(cat.models[0]).toEqual({ label: 'GPT-6.3-Astra', id: 'gpt-6.3-astra', cliVersions: ['0.177.4'] })
+    expect(cat.models.filter((m) => m.cliVersions?.includes('0.177.4')).map((m) => m.id)).toEqual(['gpt-6.3-astra'])
+    const row = reg.models.find((m) => m.id === 'gpt-6.3-astra')!
+    expect(row).toMatchObject({ family: 'codex', label: 'GPT-6.3-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] })
+    expect(buildModelPickerRows(reg, 'codex')[0]).toMatchObject({ value: 'gpt-6.3-astra', label: 'GPT-6.3-Astra' })
   })
 })
 

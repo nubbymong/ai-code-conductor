@@ -345,7 +345,8 @@ describe('CXF38: a footer that is not Codex\'s is still refused, by its shape an
 // "Codex is not at its prompt, so nothing was sent." and Plan mode was not
 // read. Through the app's own footer models (the session store and the
 // registry store as the window holds them): a tab on this computer that has
-// reported no model yet.
+// reported no model yet, in a build whose list predates the model (this lane
+// adds its row; the registry here is the shipped one without it).
 describe('CXF38: a footer naming a model the app has not heard of (GPT-6.3-Astra)', () => {
   const ASTRA_FOOTERS = [`  GPT-6.3-Astra xhigh ${DOT} ~/work`, `  GPT-6.3 Astra xhigh ${DOT} ~/work`]
   const SID = 'cxf38-astra'
@@ -354,10 +355,13 @@ describe('CXF38: a footer naming a model the app has not heard of (GPT-6.3-Astra
     h.deps.footerModels = defaultCodexComposerDeps.footerModels
     return h
   }
+  let shipped = useRegistryStore.getState().registry
   beforeEach(() => {
+    shipped = useRegistryStore.getState().registry
+    useRegistryStore.setState({ registry: { ...shipped, models: shipped.models.filter((m) => m.id !== 'gpt-6.3-astra') } })
     useSessionStore.setState({ sessions: [{ id: SID, provider: 'codex', createdAt: 1000, sessionType: 'local' } as never] })
   })
-  afterEach(() => { useSessionStore.setState({ sessions: [] }) })
+  afterEach(() => { useSessionStore.setState({ sessions: [] }); useRegistryStore.setState({ registry: shipped }) })
 
   it('the registry the window holds has no row for it (the premise)', () => {
     const ids = (useRegistryStore.getState().registry.models ?? []).map((m) => m.id)

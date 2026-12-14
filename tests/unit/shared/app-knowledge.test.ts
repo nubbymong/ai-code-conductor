@@ -2862,7 +2862,7 @@ describe('the 2.1.3-beta.11 sweep', () => {
   it('the Codex section names the model a new config starts on, with and without the installed list, as the code picks it (aicc_planning#347, aicc_planning#362)', () => {
     expect(body('codex')).toContain('A new Codex config starts on the first model of that list. If the app cannot read the list (Codex not found, or the read failed), it offers the models it shipped with, and a new config then starts on the first of them that every supported Codex offers (GPT-6-Astra).')
     const reg = registryJson as unknown as ModelRegistry
-    expect(codexModelOptions(reg).slice(1, 5).map((o) => o.label)).toEqual(['GPT-6.2-Sol', 'GPT-6.2-Astra', 'GPT-6.1 Terra', 'GPT-6.1-Sol'])
+    expect(codexModelOptions(reg).slice(1, 6).map((o) => o.label)).toEqual(['GPT-6.3-Astra', 'GPT-6.2-Sol', 'GPT-6.2-Astra', 'GPT-6.1 Terra', 'GPT-6.1-Sol'])
     expect(codexNewConfigModel(reg)).toBe('gpt-6-astra')
   })
 

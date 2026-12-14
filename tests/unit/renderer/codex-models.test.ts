@@ -16,7 +16,8 @@ const reg = baselineJson as unknown as ModelRegistry
 // a model that CLI does not offer.
 describe('codexNewConfigModel', () => {
   it('starts on the first model every supported Codex lists, not one only the newest versions list', () => {
-    expect(codexModelOptions(reg)[1].value).toBe('gpt-6.2-sol')
+    // CXF38 (2.1.3-beta.38): GPT-6.3-Astra, which only 0.177.4 lists, heads it now.
+    expect(codexModelOptions(reg).slice(1, 3).map((o) => o.value)).toEqual(['gpt-6.3-astra', 'gpt-6.2-sol'])
     expect(codexNewConfigModel(reg)).toBe('gpt-6-astra')
   })
 
@@ -43,7 +44,7 @@ describe('codexNewConfigModel', () => {
 describe('codexModelOptions', () => {
   it("offers Default, then the registry's Codex models in the Codex CLI's order", () => {
     expect(codexModelOptions(reg).map((o) => o.value)).toEqual([
-      CODEX_DEFAULT, 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2',
+      CODEX_DEFAULT, 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2',
     ])
     expect(codexModelOptions(reg)[0].label).toBe('Default: follows Codex')
     expect(codexModelOptions(reg).find((o) => o.value === 'gpt-6-astra')!.label).toBe('GPT-6-Astra')
