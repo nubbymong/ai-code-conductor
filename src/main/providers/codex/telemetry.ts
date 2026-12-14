@@ -23,7 +23,7 @@ import { computeCodexCostUsd } from './pricing'
 import { CODEX_CONVERSATION_ID_RE, codexDayFolders, codexFolderIdentity, findCodexRollout, isRealFolder, parseSessionMetaLine, readRolloutFirstLine, sameDirectory, sameFolderByRealPath } from './rollout-lookup'
 import type { FoundRollout, RolloutSessionMeta } from './rollout-lookup'
 import type { PickFolderIdentity, ResumePick } from '../types'
-import { normaliseCodexRateLimits, mergeAllowanceReadings, readingToBuckets, isoFromEpochMs, zonedTimeMs, codexCreditsStatement, creditsShowAFigure, CODEX_DEFAULT_LIMIT_ID } from './rate-limits'
+import { mergeRolloutRateLimits, readingToBuckets, isoFromEpochMs, zonedTimeMs, CODEX_DEFAULT_LIMIT_ID } from './rate-limits'
 import { conversationRunningTime, noteConversationRunningTime } from '../../conversation-running-time'
 import type { StatuslineData } from '../../../shared/types'
 import type { AllowanceReading } from '../../../shared/usage-types'
@@ -298,15 +298,10 @@ export function applyRolloutLine(state: RolloutReadState, line: string, onTokenC
     }
     // The allowance first: a pre-response event (info null) already carries it.
     if (payload.rate_limits != null && counts) {
-      const reading = normaliseCodexRateLimits(payload.rate_limits, 'rollout', Number.isFinite(at) ? at : null)
-      state.allowance = mergeAllowanceReadings([state.allowance, reading])
       // CXF38 part 2: a report with no window and no plan is no reading, yet
-      // one that says "no credits now" ends the figure an earlier report gave.
-      const kept = state.allowance
-      if (!reading && kept?.credits) {
-        const said = codexCreditsStatement(payload.rate_limits)
-        if (said !== undefined && !creditsShowAFigure(said)) state.allowance = { limits: kept.limits, planType: kept.planType, readingAt: kept.readingAt }
-      }
+      // one that says "no credits now" ends the figure an earlier report gave;
+      // the last-seen tail (usage.ts) takes the same step.
+      state.allowance = mergeRolloutRateLimits(state.allowance, payload.rate_limits, Number.isFinite(at) ? at : null)
     }
     // info is null for pre-response token_count events -- no usage in those
     const info = payload.info as Record<string, unknown> | null

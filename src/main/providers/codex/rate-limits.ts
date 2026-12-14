@@ -159,7 +159,7 @@ export function creditsShowAFigure(c: AllowanceCredits | null | undefined): bool
  *  now", undefined when it makes no statement (no credits key, or not the
  *  default limit's snapshot). CXF38 part 2 (2.1.3-beta.38): a report that says
  *  "none now" with no window and no plan is no reading, yet it ends the
- *  figure an earlier report gave (the telemetry merge). Never throws. */
+ *  figure an earlier report gave (mergeRolloutRateLimits). Never throws. */
 export function codexCreditsStatement(raw: unknown): AllowanceCredits | null | undefined {
   try {
     return readSnapshot(raw, NAMES.rollout, 0, null, CODEX_DEFAULT_LIMIT_ID)?.credits
@@ -307,6 +307,27 @@ export function mergeAllowanceReadings(readings: readonly (AllowanceReading | nu
   const out: AllowanceReading = { limits: merged, planType, readingAt: merged.length > 0 ? oldestOf(merged) : readingAt }
   if (credits) out.credits = credits
   return out
+}
+
+/**
+ * Merge one rollout `token_count`'s `rate_limits` into the reading held so far
+ * (oldest first), the one step both rollout readers take: the live tail
+ * (telemetry.ts applyRolloutLine) and the last-seen tail (usage.ts
+ * allowanceInTail), so the strip and the Accounts page read a rollout alike.
+ * A report with a window, a plan or a credits figure merges as
+ * mergeAllowanceReadings does. One with none of those is no reading, yet a
+ * statement of none ("no credits now") ends the figure an earlier report
+ * gave (CXF38 part 2, 2.1.3-beta.38). `at` and `now` are
+ * normaliseCodexRateLimits'. Null when there is nothing.
+ */
+export function mergeRolloutRateLimits(held: AllowanceReading | null, raw: unknown, at: number | null, now: number = Date.now()): AllowanceReading | null {
+  const reading = normaliseCodexRateLimits(raw, 'rollout', at, now)
+  const merged = mergeAllowanceReadings([held, reading])
+  if (!reading && merged?.credits) {
+    const said = codexCreditsStatement(raw)
+    if (said !== undefined && !creditsShowAFigure(said)) return { limits: merged.limits, planType: merged.planType, readingAt: merged.readingAt }
+  }
+  return merged
 }
 
 /**

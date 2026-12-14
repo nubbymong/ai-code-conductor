@@ -65,7 +65,7 @@ import fs from 'node:fs'
 import type { AllowanceReading } from '../../../shared/usage-types'
 import { planLabelFor } from '../../../shared/usage-types'
 import type { ProviderUsageOperations, RealmRef, UsageLookup, UsageReading, UsageReadResult, UsageReadOptions, ModelListReadResult, ModelCatalogueResult } from '../core'
-import { creditsShowAFigure, normaliseCodexRateLimits, mergeAllowanceReadings, readingToBuckets, zonedTimeMs } from './rate-limits'
+import { creditsShowAFigure, mergeRolloutRateLimits, readingToBuckets, zonedTimeMs } from './rate-limits'
 import { classifyCodexVersion } from './cli-contract'
 import { findCodexRollout } from './rollout-lookup'
 import type { CodexUsageRead, CodexUsageReadOptions, CodexModelsRead } from './auth-operations'
@@ -203,7 +203,9 @@ export function realCodexUsageFsPort(platform: NodeJS.Platform = process.platfor
 }
 
 /** The allowance in one tail of a rollout: every token_count that carries
- *  rate_limits (a pre-response one included), newest reading of each limit.
+ *  rate_limits (a pre-response one included), newest reading of each limit,
+ *  merged as the live tail merges them (mergeRolloutRateLimits: a later
+ *  report of no credits ends an earlier figure here too).
  *  The first line of a partial tail is cut and never read. `after` (a carried
  *  conversation's mark: ADR-023) keeps only the events dated after it; an event
  *  with no zoned time is then no event. */
@@ -213,7 +215,7 @@ function allowanceInTail(text: string, whole: boolean, now: number, after: numbe
     const nl = body.indexOf('\n')
     body = nl < 0 ? '' : body.slice(nl + 1)
   }
-  const readings: (AllowanceReading | null)[] = []
+  let merged: AllowanceReading | null = null
   for (const raw of body.split('\n')) {
     // Cheap test first: most lines are not token_count events.
     if (!raw.includes('"token_count"') || !raw.includes('"rate_limits"')) continue
@@ -229,9 +231,8 @@ function allowanceInTail(text: string, whole: boolean, now: number, after: numbe
       if (zoned === null || zoned <= after) continue
       at = zoned
     }
-    readings.push(normaliseCodexRateLimits(payload.rate_limits, 'rollout', Number.isFinite(at) ? at : null, now))
+    merged = mergeRolloutRateLimits(merged, payload.rate_limits, Number.isFinite(at) ? at : null, now)
   }
-  const merged = mergeAllowanceReadings(readings)
   // A credits figure alone is an allowance too (CXF38 part 2, 2.1.3-beta.38).
   return merged && (merged.limits.length > 0 || creditsShowAFigure(merged.credits)) ? merged : null
 }
