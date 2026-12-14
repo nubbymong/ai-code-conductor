@@ -16,8 +16,10 @@ rule stop reading two short stalls as a hung app.
   system with PASTE_E2E_HELD=1 (Linux in the xclip state): the seed turns
   the route on past its one-time move, the spec finds the tab's holder in
   this run's store (`<data>/helper/store`, the record labelled with the
-  tab's id) before any press, and reads Claude Code's rows alone. Readings'
-  timeout 70 to 77 minutes for the new leg.
+  tab's id, the app attached and its child running, the holder running)
+  before any press, and reads Claude Code's rows alone. Readings' timeout
+  70 to 77 minutes for the new leg. The direct runs wait on the setup steps
+  before the helper's, not on success(), so a red helper build skips none.
 - Snap e2e (windows-2025). GATE C4 runs twice: in a direct tab, then in a
   held one (same presses, same grades, every one asserted). The held group
   puts the job's helper build beside out/main itself and takes away only
@@ -52,8 +54,9 @@ rule stop reading two short stalls as a hung app.
 - So every held leg is green: neither class of failure (the picture never
   reaches the CLI, or the app cannot see [Image #N]) shows on any system.
   The known issue is deleted from app-knowledge.ts, and the beta.38
-  changelog line now says the paste into a held tab is checked on Windows,
-  macOS and Linux (CHANGELOG.md regenerated).
+  changelog line no longer mentions it (CHANGELOG.md regenerated); the
+  beta.31 copy pin (tests/unit/renderer/beta31-release-copy.test.ts) reads
+  it as gone. The held runs read Linux under X11 in the xclip state only.
 
 **Part B: the tray's hang rule (helper/src/tray.rs).**
 - Before: hung once an unbroken run of missed asks spanned HUNG_AFTER (5
@@ -76,12 +79,41 @@ rule stop reading two short stalls as a hung app.
   an_answer_or_no_window_to_ask_starts_the_count_again). Green: run
   49283184997 (head cf7ea126d), then with the wiring in runs 49286116892
   and 49291297282.
+- The wiring, read through a real window (review fix round):
+  notice_window.rs leaves the stand-in app window unanswered for 8 s
+  before the tray starts, and the notice must come within WINDOW_LOOK +
+  ANSWER_WAIT + 5 s (11 s), before the span alone could show it (15 s).
+  Green in run 49303222638 (head d6a5dce4a) on windows-2025 and
+  windows-11-arm; red in run 49303543414 (head 86185a836, a mutant that
+  never asks IsHungAppWindow, reverted by 37d44d8f6) on both: "no notice
+  came up within 11s (windows of its class: 0)", "6 passed; 1 failed",
+  every other leg and test green. So a hang that starts while the tray
+  watches reads hung at the first ask after Windows' own 5 s, about 5 to
+  11 s from its start.
+
+**Review fix round.** An independent review found one blocker and seven
+smaller points; each is fixed in a commit of its own on top:
+- The beta.31 copy pin still wanted the retired entry (red on c262d71f1):
+  it now reads it as gone (cbf47c132).
+- The changelog sentence claimed more than was read: dropped (ab70e0d28).
+- The three lines this lane added to the sessions-outlive fragment are
+  removed (ebca8a92f).
+- A store record alone is no held tab: both specs wait for and assert the
+  app attached and the child running, and the holder running, also on
+  Windows; the close saves taskkill's own words (bf7b3b0a7).
+- A red helper build no longer skips the direct paste runs (fc894ffd2).
+- The tray's module doc (20323d712); the shadowed `appPath` is `appDir`
+  (bf7b3b0a7).
+- The real-window hang test tells Windows' word from the span (d6a5dce4a;
+  Part B above).
 
 **ADR-009.** The tray change is in the helper binary (helper/src/tray.rs:
 the hang rule, and window_answers now also calls IsHungAppWindow, user32,
 delay-loaded as before): name it for the pre-stable round. Nothing else
 here is of an ADR-009 kind (e2e specs, their pins, the Paste and Snap job
-steps, a known issue's text, a changelog line).
+steps and conditions, a known issue's text, a changelog line, and a
+test-only user32 call, DisableProcessWindowsGhosting, in
+helper/tests/notice_window.rs).
 
 **Open points.**
 1. The sessions-outlive-app fragment's open points (PR 3) 1 (with its
