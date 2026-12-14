@@ -140,8 +140,9 @@ function confirmGone(end: ProcessEnd, asked: number): void {
   if (asked >= GONE_RECHECKS) {
     // What its exit will let go of. The keys this run holds, never a newer run's (a Restart's old process, with the new
     // run current, holds only what the new run did not take again). Its exit is the session's end only when no newer run
-    // and no pending start took the tab on; then what the tab holds under the session's end rows waits on it too. With a start pending and no run yet,
-    // its exit parks on that start: a stale exit if the start lands, the session's end if it does not.
+    // and no pending start took the tab on; then what the tab holds under the session's end rows waits on it too. With a
+    // start pending and no run yet, its exit parks on that start: a stale exit if the start lands, the session's end if
+    // it does not.
     const run = end.run
     const id = run.session.id
     const keys = keysHeldBy(run)
