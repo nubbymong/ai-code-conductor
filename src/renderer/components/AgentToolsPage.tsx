@@ -11,7 +11,8 @@
 //
 // Where the mockup is silent, the shipped part's behaviour is copied: the
 // master off makes the rows inert and dimmed as Settings, General, Built-in
-// Tools does, and every switch writes the key that page writes.
+// Tools does, and every switch writes the key that page writes, through the
+// same one writer (settingsStore writeConductorToolSwitch).
 //
 // The machines come from one channel (agentTools:inUse): for each row, the
 // ids of the sessions whose launch has called one of its tools. The page
@@ -26,7 +27,7 @@ import { MACHINES_PAGE_WORDS } from './machines/words'
 import { MachineGlyph, PLATFORM_KIND } from './MachineMark'
 import { ReviewSwitches } from './settings/CodeReviewTools'
 import { SpannerIcon } from '../page-tab-meta'
-import { useSettingsStore, DEFAULT_CONDUCTOR_TOOLS } from '../stores/settingsStore'
+import { useSettingsStore, DEFAULT_CONDUCTOR_TOOLS, writeConductorToolSwitch } from '../stores/settingsStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { machineLabel, sessionMachine, sshTarget } from '../utils/hostAccounts'
@@ -133,9 +134,6 @@ export default function AgentToolsPage({ active = true, onClose }: { active?: bo
   const save = (updates: Parameters<ReturnType<typeof useSettingsStore.getState>['updateSettings']>[0]) => {
     void useSettingsStore.getState().updateSettings(updates)
   }
-  const writeTool = (key: 'vision' | 'canvas', on: boolean) => {
-    save({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, ...(settings.conductorTools || {}), [key]: on } })
-  }
 
   return (
     <PageFrame
@@ -167,7 +165,7 @@ export default function AgentToolsPage({ active = true, onClose }: { active?: bo
                   <span className="flex items-center justify-end gap-3 min-w-0">
                     {row === 'review'
                       ? <ReviewSwitches />
-                      : <ToggleSwitch state={tools[row] !== false ? 'on' : 'off'} onToggle={() => writeTool(row, tools[row] === false)} label={NAMES[row]} title={NAMES[row]} />}
+                      : <ToggleSwitch state={tools[row] !== false ? 'on' : 'off'} onToggle={() => { void writeConductorToolSwitch(row, tools[row] === false) }} label={NAMES[row]} title={NAMES[row]} />}
                   </span>
                 </TrayRow>
               ))}

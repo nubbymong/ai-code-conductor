@@ -767,3 +767,12 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     return savePromise
   }
 }))
+
+/** One built-in tool's switch, written over the defaults from the store's
+ *  settings as they are now, never as a page last drew them (2.1.3-beta.38):
+ *  Settings, General, Built-in Tools and the Agent tools page write each of
+ *  the four keys through this one call. */
+export function writeConductorToolSwitch(key: keyof ConductorToolsSettings, on: boolean): Promise<unknown> {
+  const s = useSettingsStore.getState()
+  return s.updateSettings({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, ...(s.settings.conductorTools || {}), [key]: on } })
+}

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import WhatsNewModal from './WhatsNewModal'
 import { markWhatsNewSeen } from '../onboarding/whats-new-gate'
 import TrainingWalkthrough from './TrainingWalkthrough'
-import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_CONDUCTOR_TOOLS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
+import { useSettingsStore, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_CONDUCTOR_TOOLS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel, writeConductorToolSwitch } from '../stores/settingsStore'
 import type { AppSettings, StatusLineSettings, TerminalSettings, CursorStyle, ThemeMode, UiFontFamily, TypographyRegionKey, TypographySettings, RegionTypography } from '../stores/settingsStore'
 import { familyCss } from '../utils/typography'
 import { useSessionStore } from '../stores/sessionStore'
@@ -1597,15 +1597,7 @@ export function BuiltinToolsSection({ settings, save, onOpenAccounts }: {
             <input
               type="checkbox"
               checked={(settings.conductorTools ?? DEFAULT_CONDUCTOR_TOOLS)[key] !== false}
-              onChange={(e) =>
-                save({
-                  conductorTools: {
-                    ...DEFAULT_CONDUCTOR_TOOLS,
-                    ...(settings.conductorTools || {}),
-                    [key]: e.target.checked,
-                  },
-                })
-              }
+              onChange={(e) => { void writeConductorToolSwitch(key, e.target.checked) }}
               className="rounded border-surface1"
             />
             {label}

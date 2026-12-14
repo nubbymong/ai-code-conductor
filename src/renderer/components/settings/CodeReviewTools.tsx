@@ -7,7 +7,7 @@
 import React from 'react'
 import type { AccountsSnapshot, ProviderId, ReviewReadinessView } from '../../../shared/providers'
 import { providerOffMessage, providerNotSetUpMessage } from '../../../shared/providers'
-import { useSettingsStore, DEFAULT_CONDUCTOR_TOOLS } from '../../stores/settingsStore'
+import { useSettingsStore, DEFAULT_CONDUCTOR_TOOLS, writeConductorToolSwitch } from '../../stores/settingsStore'
 import { useProviderAccountsStore, providerView, reviewerLine, reviewerNotice, accountDisplayName, savedOff, providerUnanswered, providerNotSetUp, externalHomeFolder, externalHomeWhere, reviewerBlockKind } from '../../stores/providerAccountsStore'
 import ToggleSwitch from '../github/config/ToggleSwitch'
 import { HarnessPill, ProviderMark } from '../sidebar/Badges'
@@ -163,19 +163,13 @@ const ROWS: { key: ReviewToolKey; title: string; desc: string }[] = [
   { key: 'claudeReview', title: 'Claude review', desc: 'Codex sessions can ask Claude to review.' },
 ]
 
-/** Write one review switch's saved key over the defaults: the Settings
- *  switch and the Agent tools page's switch write the same key the same way. */
-export function writeReviewSwitch(key: ReviewToolKey, on: boolean): void {
-  const s = useSettingsStore.getState()
-  void s.updateSettings({ conductorTools: { ...DEFAULT_CONDUCTOR_TOOLS, ...(s.settings.conductorTools || {}), [key]: on } })
-}
-
 /**
  * The Agent tools page's Code review row ends in these (2.1.3-beta.38, the
  * approved mockup "Agent tools" v3): one switch a direction, Codex review
  * then Claude review, each led by its harness mark. The same saved key and
- * the same rule (reviewToolView) as the Settings switch: a switch that cannot
- * be on is disabled, and its reason is its hover title only.
+ * the same rule (reviewToolView) and the same writer (writeConductorToolSwitch)
+ * as the Settings switch: a switch that cannot be on is disabled, and its
+ * reason is its hover title only.
  */
 export function ReviewSwitches() {
   const settings = useSettingsStore((s) => s.settings)
@@ -195,7 +189,7 @@ export function ReviewSwitches() {
             <ToggleSwitch
               state={on && !view.disabled ? 'on' : 'off'}
               disabled={view.disabled}
-              onToggle={() => { if (!view.disabled) writeReviewSwitch(row.key, !on) }}
+              onToggle={() => { if (!view.disabled) void writeConductorToolSwitch(row.key, !on) }}
               label={row.title}
             />
           </span>
@@ -307,7 +301,7 @@ export function CodeReviewTools({ onOpenAccounts }: { onOpenAccounts: () => void
               <ToggleSwitch
                 state={on && !view.disabled ? 'on' : 'off'}
                 disabled={view.disabled}
-                onToggle={() => { if (!view.disabled) writeReviewSwitch(row.key, !on) }}
+                onToggle={() => { if (!view.disabled) void writeConductorToolSwitch(row.key, !on) }}
                 label={row.title}
                 describedBy={describedBy}
               />
