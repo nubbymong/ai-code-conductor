@@ -324,6 +324,8 @@ describe('a revive clears what a restart clears (P4.3)', () => {
     inputTokens: 900, outputTokens: 300, totalDurationMs: 5000, rateLimitCurrent: 88, rateLimitCurrentResets: 'r1',
     rateLimitWeekly: 40, rateLimitWeeklyResets: 'r2', rateLimitExtra: { used: 1 },
     usageBuckets: [{ id: 'b' }], usageUnavailable: true, watchdog: { status: 'monitoring' },
+    // CXF38 part 2 (2.1.3-beta.38): a Codex run's report mark and credits.
+    allowanceReported: true, allowanceCredits: { hasCredits: true, unlimited: false, balance: 1250 },
   } as unknown as Partial<Session>
 
   beforeEach(() => {
