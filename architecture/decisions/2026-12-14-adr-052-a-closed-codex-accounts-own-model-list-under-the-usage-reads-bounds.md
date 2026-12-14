@@ -48,13 +48,21 @@ has to run in the account's own folder: credential territory.
    that read's lease and in its turn, the last word asked again (an
    account opened meanwhile is not read); at most once per account in six
    hours (a read refused before it started spends none). On Sentinel's
-   Re-run (waited for, at most 45 s) and on Check again (in the
-   background): one read, whatever the spacing, in the first account the
-   background check may read. Never at start-up by itself.
+   Re-run (waited for, at most 45 s) and on every check that finds the CLI
+   (in the background; PRIVACY.md names each: Check again, Add it to PATH
+   for me, the Set up Codex page on entry and on each return from its
+   terminal, an install or update tab's end, a row shown not found looking
+   by itself, the app's own Codex update): one read, whatever the spacing,
+   in one account the background check may read, the one whose list was
+   never asked for first, then the one asked longest ago (amended at the
+   beta.38 merge: it was the first in the registry, so with two idle
+   accounts a press never reached the second). Never at start-up by itself.
 4. **What is kept.** Each model's id, name and levels, the CLI version that
    printed the list and the read time; never an account. Seven days, in
    the CONFIG folder in use (codex-account-models.json), read back at the
-   next start, each entry checked again when read.
+   next start, each entry checked again when read; what that read or a
+   later use drops (past seven days, or not a kept model) leaves the file
+   too (amended at the beta.38 merge).
 5. **What the picker offers.** The bundled list (always read; the offline
    fallback) overlaid with the kept lists: union by id, the account list's
    name and levels winning, its models first. A failed or unreadable
@@ -64,12 +72,30 @@ has to run in the account's own folder: credential territory.
    list (and the day it was read) over the bundled one, or the bundled one
    alone, or the shipped list.
 
+## Alternatives considered
+
+- **`model/list` on the usage read's app-server connection.** The
+  app-server protocol has a `model/list` request (app-server-protocol
+  common.rs, at rust-v0.153.4 and rust-v0.177.4; the lane's fragment has
+  the lines). Not taken: it would be a fourth message beside ADR-022's
+  exactly three, widening that bound and its per-version comparison of the
+  messages' schemas; it would run only on the supported versions the usage
+  read runs on, where `debug models` may run on a too-new CLI as the
+  bundled read does; and its answer is one more schema to check at each
+  version, where `debug models` prints the JSON the bundled read's strict
+  parser already takes.
+- **Reading beside an open session.** It would reach an account that
+  always has a session open, but it runs a second Codex in the folder that
+  session holds (its sign-in, which the CLI may refresh, and its cache).
+  Not taken without the owner's word.
+
 ## Consequences
 
 - One more network call on an account's behalf, made by Codex itself with
   that account's sign-in, to OpenAI only, at most once per account in six
-  hours (Codex fetches only when its own five-minute cache is stale).
-  PRIVACY.md and the Feature Guide say so.
+  hours, and once for each Re-run or check that finds the CLI (Codex
+  fetches only when its own five-minute cache is stale). PRIVACY.md and
+  the Feature Guide say so, naming each check.
 - An account that always has a session open is never read: its pickers show
   the bundled list and what other accounts' lists added. The Feature Guide
   says so, as a known issue with its workaround. Reading beside an open

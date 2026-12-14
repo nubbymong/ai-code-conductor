@@ -42,8 +42,8 @@ where Codex's -c starts refusing keys to the release that drew it.
   placeholder and spoken text.
 - **Sentinel's source words.** With a list from the installed Codex, the
   evidence and the Models check's figures say the list is the one bundled in
-  the installed Codex (read with debug models --bundled), not one read from
-  the account.
+  the installed Codex (read with debug models --bundled), or an account's
+  own list over it (see "The live list").
 - **The -c line.** Codex's frozen list of legacy -c fields and its refusal of
   any other key ship in rust-v0.175.0, not 0.177.0. Moved in one commit: the
   conformance control, the record (legacyFrom), the record tests, the
@@ -102,6 +102,18 @@ lane's); the remote rule after a report stays strict.
   out, the bundled list with no network). This is the source the live list
   reads (built at the end of this part, ADR-052; part 2 is credits and the
   header).
+- cli/src/main.rs run_debug_models_command at rust-v0.153.4, the minimum
+  (lines 2292-2319): the same two branches. `--bundled` prints the bundled
+  catalogue; without it the models manager, built on the account's own
+  AuthManager, gives `raw_model_catalog(RefreshStrategy::OnlineIfUncached,
+  ...)`, printed to stdout as one JSON line, as at 0.177.4. 0.177.4 adds
+  only a runtime sign-in behind its RuntimeAgentInstances feature
+  (2261-2273). Both pass `enable_codex_api_key_env` true, which is why the
+  read's environment is the usage read's allowlist (c29a059e5).
+- app-server-protocol src/protocol/common.rs, re-read for the alternative:
+  `model/list` (ModelListParams, ModelListResponse) at rust-v0.153.4 lines
+  1043-1047 and rust-v0.177.4 lines 1242-1246. Not taken: ADR-052,
+  "Alternatives considered".
 
 ### The -c table: each key the app keeps on -c, at four tags
 
@@ -142,8 +154,10 @@ file and its -c checks no key. No launch line changes.
   never read, so its picker shows the bundled list and what other accounts'
   lists added (the Feature Guide says so as a known issue, with the
   workaround: close its sessions for a moment, then Check again). Check
-  again and Re-run read the FIRST idle account the background check may
-  read, not a chosen one.
+  again and Re-run read one idle account, not a chosen one: the one whose
+  list was never asked for, then the one asked longest ago (held in
+  memory, so after a restart the first in the registry until each is
+  read).
 - The live list's real-CLI case (tests/integration/codex-real-cli-
   conformance.test.ts) runs only in CI and only signed out: it proves the
   argv and that the output is the JSON the reader takes, not a signed-in
@@ -156,7 +170,9 @@ file and its -c checks no key. No launch line changes.
   CI does not run it and the build PC runs no Playwright. Its assertions
   are relative to the chip's own width, so they are expected to hold, but
   that the strip still fits at 1280 px with the wider chip is unproven
-  until the probe next runs.
+  until the probe next runs. The beta.38 aggregate's CI after this merge
+  does not run it either: the Snap e2e job's spec list (ci.yml, snap-e2e)
+  does not name it, and it was not added there at the merge.
 
 ### The live list (steps 1.6 and the rest of 1.7; ADR-052)
 
@@ -172,13 +188,20 @@ Built last, on top of the review fixes, so the commit before it
   ended, under that read's lease and turn, the last word asked again, at
   most once per account in six hours (in memory), only while a keeper is
   registered (onAccountModelList); readAccountModelList (Re-run, waited
-  for at most 45 s; Check again, in the background) reads the first idle
-  candidate's list now, with no usage read.
+  for at most 45 s; every check that finds Codex, in the background: Check
+  again, Add it to PATH for me, the Set up Codex page on entry and on each
+  return from its terminal, an install or update tab's end, a row shown not
+  found looking by itself, the app's own Codex update) reads one idle
+  candidate's list now, with no usage read: the one whose list was never
+  asked for, then the one asked longest ago (since the beta.38 merge; it
+  was the first in the registry).
 - **Kept.** installed-codex-models.ts keeps models, version and read time,
   never an account, seven days, in CONFIG/codex-account-models.json
   (model-registry-service.ts accountModelListFile), and hands the picker
   the bundled list overlaid with them (withAccountModelLists). A failed
-  read changes nothing; no bundled list, no kept list offered.
+  read changes nothing; no bundled list, no kept list offered. What the
+  file's read or a later use drops (past seven days, or not a kept model)
+  leaves the file too (since the beta.38 merge).
 - **Sentinel.** A Re-run reads an account's list first; evidence names the
   source ("the model list of a signed-in Codex account (read <day>, with
   debug models), over the model list bundled in the installed Codex <v>").
@@ -227,6 +250,8 @@ for GPT-6.3-Astra alone, read ahead of being the newest tested.
   service case named the ambient OpenAI key, a predicate (P09) the ledger
   does not hold for codex-usage-read.test.ts. c29a059e5 fixes it; the
   same advice holds (squash-merge).
+- The beta.38 aggregate's merge commit of this lane names both spans, so
+  a bisect skips them.
 
 ### ADR-009 note
 
@@ -281,3 +306,32 @@ What the pre-stable round should read:
   that nothing about the account reaches the kept file or the log.
 - No IPC, preload, updater or webPreferences change. Not touched: the SSH
   statusline blast radius.
+
+### Recheck, settled at the beta.38 merge
+
+The recheck gave 4 MINOR and 3 NIT, settled on the aggregate after the
+merge:
+
+- MINOR, the privacy notice named only Check again and Re-run, while the
+  forced read hangs off every check that finds Codex. The rule is kept and
+  named: PRIVACY.md's OpenAI row, the Feature Guide's privacy text and its
+  Codex section list each check (app-knowledge.test.ts red first);
+  codex-usage-read.test.ts pins the rule.
+- MINOR, with two or more idle accounts every forced read took the first,
+  so the known issue's workaround never read the account just closed. It
+  now takes the one never asked for, then the one asked longest ago
+  (codex-usage-read.test.ts, two idle accounts, red first).
+- MINOR, What's New had no line for the live list: one feature line in the
+  2.1.3-beta.38 entry.
+- MINOR, this fragment's source record and ADR-052: the 0.153.4 lines and
+  the model/list re-read are in "Source read"; ADR-052 has "Alternatives
+  considered".
+- NIT, the Sentinel bullet above names an account's list over the bundled
+  one.
+- NIT, an expired kept model stayed on disk: the file is rewritten when its
+  read or a later use drops one (installed-codex-models.test.ts red first),
+  and PRIVACY.md says when.
+- NIT, readAccountModelList's doc says it answers true when a read was
+  asked of an account.
+- Still open: open point 3, CODEX_MAX_TESTED_VERSION, waits for the next
+  stable Codex after 0.177.4 ("Step 1.9" above).
