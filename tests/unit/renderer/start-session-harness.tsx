@@ -83,6 +83,7 @@ export function seed(s: State, resolve: (choice: GateChoice) => void): void {
 
 /** Forgets what a test seeded. */
 export function unseed(): void {
+  useAccountProfilesStore.setState({ profiles: [] })
   useAccountGateStore.setState({ queue: [], restored: [], predetermined: [] })
   useSessionStore.setState({ sessions: [], activeSessionId: null })
   delete (window as any).electronAPI
