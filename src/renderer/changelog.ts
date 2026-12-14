@@ -60,6 +60,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'The Conductor\'s tools come from one list for a session on another machine: a tool not on it is neither listed nor run there, and the log says why. Every tool such a session had before is on the list.' },
       { type: 'improvement', description: 'The update hand-over notice and the Machines page use the tab\'s own state words: Needs helper, where they said Machine not added, and Not kept, or Not checked with Check, for an SSH Persistent machine.' },
       { type: 'fix', description: 'On Linux, a session no longer keeps running unseen after the app crashes or is killed: its terminal now closes with the app, unless the session helper holds it.' },
+      { type: 'fix', description: 'Compact, the Model pill and Plan mode now work in a Codex session on a model the app had not heard of, such as GPT-6.3-Astra, which the model list now has. The Model pill and the session card show the model and its reasoning level as Codex names them, and the usage chip says GitHub Copilot.' },
     ],
   },
   {

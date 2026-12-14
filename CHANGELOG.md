@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - On Linux, a session no longer keeps running unseen after the app crashes or is killed: its terminal now closes with the app, unless the session helper holds it.
+- Compact, the Model pill and Plan mode now work in a Codex session on a model the app had not heard of, such as GPT-6.3-Astra, which the model list now has. The Model pill and the session card show the model and its reasoning level as Codex names them, and the usage chip says GitHub Copilot.
 
 ## [2.1.3-beta.37] - 2026-12-13
 

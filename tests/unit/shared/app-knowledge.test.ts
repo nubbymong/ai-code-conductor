@@ -464,7 +464,16 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
 
   it('Codex sessions (P3.5 to P3.8, P3.13): models, Plan mode, Compact, the model pill, the status line and Multi Spawn', () => {
     const c = body('codex')
-    expect(c).toMatch(/The model list is the one your installed Codex offers in its own picker/)
+    // CXF38: the list's source as it is (the one bundled in the installed
+    // Codex, not the list OpenAI gives the account), a model on no list, and
+    // what the model pill and the session card show.
+    expect(c).toMatch(/The model list is the one bundled in your installed Codex, read from it when the app finds it/)
+    expect(c).toMatch(/the list OpenAI gives each account, which Codex's own picker can show, is not read/)
+    expect(c).not.toMatch(/offers in its own picker/)
+    expect(c).toMatch(/Both work on a model on no list too/)
+    expect(c).toMatch(/The model pill shows the model and its reasoning level as Codex's status line names them/)
+    expect(c).toMatch(/the session card shows the same model, with a level only once Codex has shown or reported one/)
+    expect(body('known-issues')).toMatch(/that prompt must also name it, the model the config names, or a model the app's model list names/)
     expect(c).toMatch(/only the effort levels it runs/)
     expect(c).toMatch(/Read-only, Standard, Plan mode, Auto and Unrestricted/)
     expect(c).toMatch(/Compact on the status line types Codex's own \/compact/)
@@ -3343,7 +3352,8 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     expect(all).not.toContain('until you send your first message in that session')
     expect(all).not.toContain('about its offer of a newer model')
     // The model check that stays: once Codex has reported the session's model after a turn.
-    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it or the model the config names (just after you pick another model in Codex's picker, which the model pill opens, they wait for its next turn to report it, and a picture you paste with Alt+V or Ctrl+V in the terminal then still reaches Codex, but the app may say Codex did not show it: do not paste it again, or the picture is pasted twice)")
+    // CXF38: or a model the app's model list names (remote-helper tabModels).
+    expect(remote).toContain("once Codex has reported the session's model after a turn, that prompt must also name it, the model the config names, or a model the app's model list names (just after you pick another model in Codex's picker, which the model pill opens, they wait for its next turn to report it, and a picture you paste with Alt+V or Ctrl+V in the terminal then still reaches Codex, but the app may say Codex did not show it: do not paste it again, or the picture is pasted twice)")
     // Ctrl+V with only a picture on the clipboard takes the same press as Alt+V (terminalKeybindings.ts),
     // so the warning names both and no longer tells the reader to press Alt+V alone again.
     expect(remote).not.toContain('do not press Alt+V again')
