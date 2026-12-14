@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Linux: a terminal closes with the app (2.1.3-beta.38, #791; ADR-050).
+// Linux: a terminal closes with the app (2.1.3-beta.38, #791; ADR-051).
 //
 // node-pty opens each terminal with forkpty(3). Its child marks every
 // descriptor from 3 close-on-exec before it starts the program, but node-pty's
@@ -29,7 +29,7 @@
 // parent's non-blocking check is not found exactly once, stops it with one
 // line and a non-zero exit, and nothing is written. When node-pty's own
 // source marks the parent's master, delete this script, its lines and its
-// guard together (ADR-050). Run twice it changes nothing. It reads no
+// guard together (ADR-051). Run twice it changes nothing. It reads no
 // argument and writes one file, under this checkout's node_modules/node-pty.
 
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -77,7 +77,7 @@ const count = (text, part) => text.split(part).length - 1
  */
 export function withCloseOnExec(source, version) {
   if (version !== NODE_PTY_VERSION) {
-    throw new Error(`node-pty is ${version}, and this change is written for node-pty ${NODE_PTY_VERSION} only: if node-pty's own src/unix/pty.cc now marks the parent's master close-on-exec, delete this script, its lines and its guard (ADR-050); otherwise carry the change over`)
+    throw new Error(`node-pty is ${version}, and this change is written for node-pty ${NODE_PTY_VERSION} only: if node-pty's own src/unix/pty.cc now marks the parent's master close-on-exec, delete this script, its lines and its guard (ADR-051); otherwise carry the change over`)
   }
   const anchors = count(source, PARENT)
   if (anchors !== 1) {
