@@ -513,8 +513,9 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
           record(`default-holders-${process.platform}`, holders.map((h) => ({ tab: h.tab, held: alive(h.holderPid) })))
           expect(holders.map((h) => [h.tab, alive(h.holderPid)])).toEqual(startable.map((t) => [t, true]))
           if (process.platform === 'darwin') {
+            // Tab B starts a moment after tab A is held: its refusal, then no holder for it.
+            await until('tab B\'s start refused by the Mac\'s own rule', 30_000, () => appLog(ctx.dataDir).split('\n').some((l) => l.includes(TAB_B) && l.includes('On a Mac, only your normal Claude sign-in')))
             expect(storeRecords(ctx.dataDir).some((r) => r.label === TAB_B), 'a holder for the tab the Mac refuses').toBe(false)
-            expect(appLog(ctx.dataDir).split('\n').some((l) => l.includes(TAB_B) && l.includes('On a Mac, only your normal Claude sign-in')), 'the Mac refused tab B\'s start by its own rule').toBe(true)
           }
         }
         const stateFile = path.join(ctx.dataDir, 'resources', 'CONFIG', 'session-state.json')

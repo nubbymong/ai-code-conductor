@@ -715,6 +715,13 @@ on the second account, so it starts no session on a Mac in any route, and
 no route can hold it. On a Mac the check now asks for tab A's holder,
 checks tab B has none, and checks the refusal by that rule.
 
+### PR 3 CI round 3
+
+Run 49234060875: the same 39 jobs green, Paste e2e on macOS red. Its check
+for tab B's refusal ran as soon as tab A was held, and tab B starts a
+moment later, so the line was not in the log yet. The check now waits up
+to 30 s for that refusal, then checks tab B has no holder.
+
 ### ADR-009 note (PR 3)
 
 Betas skip the adversarial pass (owner rule); one round is due before
