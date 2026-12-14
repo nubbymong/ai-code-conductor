@@ -320,7 +320,7 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
     mockActiveSessionId = 's-1'
     strip()
     const sel = modelSelect()!
-    expect(Array.from(sel.options).map((o) => o.value)).toEqual(['', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2'])
+    expect(Array.from(sel.options).map((o) => o.value)).toEqual(['', 'gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-5.2'])
     expect(sel.value).toBe('gpt-5.5')
     expect(Array.from(sel.options).map((o) => o.value)).not.toContain('gpt-5.3-codex')
   })
