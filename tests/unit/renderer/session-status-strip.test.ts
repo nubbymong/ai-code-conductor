@@ -308,16 +308,18 @@ describe('SessionStatusStrip -- account chip', () => {
 
 describe('SessionStatusStrip -- provider gating', () => {
   // P3.8 (row 61): a Codex session has Compact (Codex's own /compact) and
-  // Restart, as Claude's does; its Model pill is not built yet (row 41).
-  it("gives a codex session Compact and Restart, no Model pill, and keeps telemetry", async () => {
+  // Restart, as Claude's does, and from 2.1.3-beta.38 Model and Effort.
+  it("gives a codex session Compact, Restart, Model and Effort, and keeps telemetry", async () => {
     sessionState = { activeSessionId: codexSession.id, sessions: [codexSession] }
     await render(codexSession.id)
     expect(buttonByTitle('Permission mode')).toBeUndefined()
-    expect(buttonByTitle('Model')).toBeUndefined()
+    expect(buttonByTitle('Model')).toBeDefined()
+    expect(buttonByTitle('Effort')).toBeDefined()
     expect(buttonByTitle('Compact the conversation')).toBeDefined()
     expect(buttonByTitle('Restart session')).toBeDefined()
-    // Telemetry still renders
-    expect(container.textContent).toContain('gpt-5.5')
+    // Telemetry still renders; the model once, in the Model control, by its registry name.
+    expect(buttonByTitle('Model')!.textContent).toBe('GPT-5.5')
+    expect((container.textContent ?? '').match(/gpt-5\.5/gi)).toHaveLength(1)
     expect(container.textContent).toContain('12%')
   })
 

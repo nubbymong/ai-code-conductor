@@ -65,6 +65,16 @@
 //   8. (2.1.3-beta.35, CXSB) the words the app reads Codex's Windows sandbox
 //      by (its three screens; from 0.162.0 its MXC refusal) are found in the
 //      native program the npm launcher starts; asserted on Windows legs.
+//  10. (2.1.3-beta.38, lane PICKM38) the strip's Model and Effort lines on
+//      the real composer (in the F6 block, on its TUI): a level pick's
+//      "/model --reasoning=<level>" and a model pick's "/model <slug>
+//      --reasoning=<level>", built by the app's builder (codexModelLine),
+//      typed and Entered as the composer door does them; asserted from
+//      Codex 0.164.0 (CODEX_MODEL_LINE_MIN_VERSION): the composer shows
+//      exactly the line, no turn reaches the model stand-in, and Codex's
+//      footer reads the model and level picked. On an older version the same
+//      run is recorded and not asserted (the app opens Codex's own picker
+//      there). Prove-red: the footer is expected on another level.
 //   9. the sign-in guard (owner, 12 Dec 2026): whether `codex login`'s own
 //      browser launch runs BROWSER in the app's form (a program with one
 //      switch, the sign-in link appended). In a fresh home, `codex login`
@@ -92,7 +102,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexTextTyped, codexPromptKeeps, codexSandboxScreen, CODEX_SANDBOX_SCREEN_WORDS, CODEX_MXC_FAILURE_WORDS, codexCommandTyped, codexFooterReading, codexFooterModels, codexModelLine, CODEX_MODEL_LINE_MIN_VERSION, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexDenyProfileArgs, codexWindowsSandboxArgs, codexConductorToolFlags, codexLoopbackToolEntries, codexRelayEntries, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexHookConfigArgs } from '../../src/main/providers/codex/hooks'
 import { askCodexMxcInBackground } from '../../src/main/providers/codex/index'
@@ -1034,6 +1044,50 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   it('reading (g): a bracketed paste (keys on Windows without framed paste), Enter at the first read that shows it', async () => {
     const text = `p11 probe ann-enter-paste-1 first line${LF}second line`
     await enterAtOnce('g: bracketed paste, Enter at once', 'ann-enter-paste-1', `${PASTE_START}${text}${PASTE_END}`, text)
+  }, F6_CASE_MS)
+
+  // Check 10 (2.1.3-beta.38, lane PICKM38; ADR-053): the strip's Model and
+  // Effort lines on the real composer, typed as the composer door types a
+  // command (lib/codexComposer.ts typeIntoCodexComposer): the line, then,
+  // 300 ms later and only while the composer shows exactly it, Enter. Last
+  // in this block: it changes the run's model.
+  const MODEL_LINE_TAKEN = codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION)
+  const footerModels = codexFooterModels(['gpt-5.5', 'gpt-5.2', 'GPT-5.5', 'GPT-5.2'], { unlisted: true })
+  async function modelLine(name: string, line: string | null, want: { model: string; level: string }): Promise<void> {
+    expect(started, 'Codex reached its ready composer').toBe(true)
+    expect(line, 'the builder builds the line').not.toBeNull()
+    await clean()
+    const turnsBefore = events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
+    write(line!)
+    await sleep(300)
+    await settled()
+    const typed = codexCommandTyped(screen(), line!, footerModels, title)
+    const draft = codexComposerDraft(screen(), footerModels)
+    if (typed) write('\r')
+    await sleep(2_500)
+    await settled()
+    const footer = codexFooterReading(screen(), footerModels)
+    const turnsAfter = events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
+    record({ case: name, line, taken: MODEL_LINE_TAKEN, typedExactly: typed, composerDraft: draft, footer, turnSent: turnsAfter > turnsBefore, rows: rowsShown() })
+    if (MODEL_LINE_TAKEN) {
+      expect(typed, 'the composer shows exactly the line').toBe(true)
+      expect(turnsAfter, 'no turn reaches the model: the line is a command').toBe(turnsBefore)
+      expect({ model: footer?.model?.toLowerCase() ?? null, level: footer?.level ?? null }, PROVE_RED ? WRONG : `the footer after ${line}`)
+        .toEqual(PROVE_RED ? { model: want.model, level: 'ccc-no-such-level' } : want)
+    }
+    await clean()
+  }
+
+  it('check 10: a level pick\'s line, /model --reasoning=<level>, applies at once from Codex 0.164.0 (recorded before it)', async () => {
+    const line = codexModelLine(null, 'high', { slugs: ['gpt-5.5'], levels: ['low', 'medium', 'high', 'xhigh'] })
+    expect(line).toBe('/model --reasoning=high')
+    await modelLine('model line: a level pick', line, { model: 'gpt-5.5', level: 'high' })
+  }, F6_CASE_MS)
+
+  it('check 10: a model pick\'s line, /model <slug> --reasoning=<level>, applies at once from Codex 0.164.0 (recorded before it)', async () => {
+    const line = codexModelLine('gpt-5.2', 'low', { slugs: ['gpt-5.5', 'gpt-5.2'], levels: ['low', 'medium', 'high', 'xhigh'] })
+    expect(line).toBe('/model gpt-5.2 --reasoning=low')
+    await modelLine('model line: a model pick', line, { model: 'gpt-5.2', level: 'low' })
   }, F6_CASE_MS)
 })
 

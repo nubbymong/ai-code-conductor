@@ -22,13 +22,10 @@ import { resolveIdentityColor } from '../../shared/identity-colors'
 import { TabToast } from './TabToast'
 import { ModelEffortControls, PillNote, RESTART_TO_APPLY } from './strip/ModelEffortControls'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers'
-import { codexModelShown } from '../../shared/model-registry'
-import { useRegistryStore } from '../stores/registryStore'
 import AiUsageChip from './github/AiUsageChip'
 import { RestartControl } from './RestartControl'
 import { useTabLinkStore } from '../stores/tabLinkStore'
-import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, codexFooterShown, codexModelSources, type CodexFooterReading, type CodexTyping } from '../lib/codexComposer'
-import { codexModelOptions, codexEffortSupported } from '../codex-models'
+import { typeIntoCodexComposer, codexOnAnotherMachine, typeCodexCommandOnMachine, codexFooterShown, type CodexFooterReading, type CodexTyping } from '../lib/codexComposer'
 import { sessionViewKey } from '../utils/tabViewKeys'
 import { typeAtClaudePrompt } from '../lib/claudePrompt'
 import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
@@ -80,18 +77,18 @@ const EMPTY_HIDDEN: string[] = []
 
 /** How long the strip's note says why a command was not sent, Codex's (P3.8
  *  round 1, C1) or Claude Code's. This name and the note's test id
- *  (codex-command-note) predate the Claude notes; both now serve both CLIs.
- *  The Model pill's note (below) stays as long. */
+ *  (codex-command-note) predate the Claude notes; both now serve both CLIs,
+ *  and the Model and Effort controls' notes too (2.1.3-beta.38). */
 export const CODEX_NOTE_MS = 6000
 
-// -- A Codex session's Permissions and Model pills --
+// -- A Codex session's Permissions pill --
 //
-// 2.1.3-beta.31 (aicc_planning#538 change 8): moved here from the command
-// row, beside Compact, where Claude Code's Model pill is; the command row is
-// then the same row in every harness, and the model is shown once (the
-// telemetry no longer shows a Codex session's). Each pill's note sits after
+// 2.1.3-beta.31 (change 8): moved here from the command row, beside Compact;
+// the command row is then the same row in every harness. Its note sits after
 // it and is the first thing in the strip to give way (session-strip-layout's
-// STRIP_PILL_NOTE_*), its words kept in the pill's title.
+// STRIP_PILL_NOTE_*), its words kept in the pill's title. (Its Model pill and
+// its native model select went in 2.1.3-beta.38 for the Model and Effort
+// controls every harness has: strip/ModelEffortControls.tsx.)
 
 const PILL_STYLE: React.CSSProperties = { background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }
 
@@ -99,94 +96,6 @@ const PILL_STYLE: React.CSSProperties = { background: 'var(--surface-raised)', b
  *  (read-only, then Codex's own /plan in its first ready prompt). */
 const CODEX_PRESETS = ['read-only', 'standard', 'plan', 'auto', 'unrestricted'] as const
 type CodexPreset = typeof CODEX_PRESETS[number]
-
-/**
- * P3.8 round 1 (L1, row 41; the default pending the owner's decision): on a
- * live session the model pill opens Codex's own model-and-effort picker. Codex
- * has no one-line command for a model or an effort (the VM probe: `/model
- * <slug>` is sent as a message and there is no /effort), so a bare `/model` is
- * typed, only at Codex's ready prompt (lib/codexComposer.ts); the choice is
- * made in Codex's picker, keeping the conversation, and the strip then shows
- * what Codex reports.
- *
- * CXF38 (2.1.3-beta.38): the name and the level are codexModelShown's (the
- * footer's, else the reported, else the config's), drawn with the Claude
- * pill's parts: the name, then the level muted after it; `level` is null when
- * the status line's showEffort is off, or when no model is named (the pill
- * reads "Default"), as on Claude's (hasModelLabel).
- */
-function CodexModelPill({ sessionId, name, level, onMachine }: { sessionId: string; name: string; level: string | null; onMachine: boolean }) {
-  const [note, setNote] = React.useState<string | null>(null)
-  const pending = React.useRef<CodexTyping | null>(null)
-  // 2.1.3-beta.25 plan phase 3: the tab the pill is for now, for main's answer
-  // to a press on a session on another machine (null once it goes).
-  const shown = React.useRef<string | null>(sessionId)
-  shown.current = sessionId
-  React.useEffect(() => () => { pending.current?.cancel(); pending.current = null; shown.current = null }, [sessionId])
-  React.useEffect(() => {
-    if (!note) return
-    const t = setTimeout(() => setNote(null), CODEX_NOTE_MS)
-    return () => clearTimeout(t)
-  }, [note])
-  const title = "Model and effort: opens Codex's own picker"
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => {
-          // 2.1.3-beta.25 plan phase 3 (aicc_planning#481): on another
-          // machine main types it, reading the holder's screen there with the
-          // stricter check (lib/codexComposer.ts typeCodexCommandOnMachine).
-          if (onMachine) {
-            const pressedOn = sessionId
-            setNote(null)
-            void typeCodexCommandOnMachine(sessionId, '/model').then((n) => { if (shown.current === pressedOn) setNote(n) })
-            return
-          }
-          const typing = typeIntoCodexComposer(sessionId, '/model')
-          if (typing.typed) { pending.current = typing; setNote(null) } else setNote(typing.reason ?? null)
-        }}
-        className={`${CONTROL_PILL} shrink-0`}
-        style={PILL_STYLE}
-        title={note ? `${title}. ${note}` : title}
-        data-testid="codex-model-pill"
-      >
-        {name}
-        {level && (
-          <span className="ml-1 font-normal" style={{ color: 'var(--text-muted)' }}>
-            {level}
-          </span>
-        )}
-      </button>
-      {note && <PillNote text={note} testId="codex-model-note" />}
-    </>
-  )
-}
-
-/** P3.8 (row 39): the registry's Codex models (the installed Codex's own list
- *  once main has read it, aicc_planning#362), as the session dialog offers
- *  them ('' = Default: Codex's own choice). For a session with no live run:
- *  the choice applies at its next start. */
-function CodexModelDropdown({ value, onChange }: { value: string; onChange: (next: string) => void }) {
-  const [dirty, setDirty] = React.useState(false)
-  const registry = useRegistryStore((s) => s.registry)
-  return (
-    <>
-      <select
-        value={value}
-        onChange={(e) => { setDirty(true); onChange(e.target.value) }}
-        className={`${CONTROL_PILL} shrink-0`}
-        style={PILL_STYLE}
-        aria-label="Model"
-        title={dirty ? `Model, at the next start. ${RESTART_TO_APPLY}` : 'Model, at the next start'}
-        data-testid="codex-model-select"
-      >
-        {codexModelOptions(registry, value).map((m) => (<option key={m.value || 'default'} value={m.value}>{m.label}</option>))}
-      </select>
-      {dirty && <PillNote text={RESTART_TO_APPLY} />}
-    </>
-  )
-}
 
 /** How often the shown live Codex session's footer is read. */
 const FOOTER_READ_MS = 1000
@@ -198,8 +107,8 @@ const sameFooter = (a: CodexFooterReading | null | undefined, b: CodexFooterRead
  * P3.8 rounds 2 and 3 (PM1, T19), CXF38 (2.1.3-beta.38): Codex's own footer
  * on the shown tab's live run, read once a second while `active` (the footer
  * row under its composer, by the typing gate's rule and the session's
- * models): its model, its level and its Plan mode, for the Model pill and the
- * Permissions pill alike. The last reading holds while no footer shows (a
+ * models): its model, its level and its Plan mode, for the Model and Effort
+ * controls (through the record) and the Permissions pill alike. The last reading holds while no footer shows (a
  * popup or a prompt is up) and goes with the run; it is written to the tab's
  * record only when it changed (for the sidebar card; runtime only). null
  * until one is read on this run.
@@ -361,7 +270,6 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const providerChip = useProviderAccountChip(session)
   const emailColourKey = useEmailChipColourKey(session?.accountEmail, { profiles, overrides: accountColourOverrides }, session?.accountColour)
   const canSwitchAccount = canSwitchAccountForSession({ provider: session?.provider, isSsh: !!session?.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session?.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
-  const registry = useRegistryStore((s) => s.registry)
   // CXF38: the shown tab's Codex footer, read once a second while its run is
   // live (useCodexFooterReading).
   const isCodexSession = !!session && session.provider === 'codex'
@@ -491,19 +399,15 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   }
 
   // P3.8 (row 61): a Codex session's strip has the controls cluster too
-  // (Compact and Restart; its Model pill is not built yet), so with the master
-  // off it keeps them, as a Claude session's does. A provider with no controls
-  // and nothing at the far left collapses the band.
-  const hasControls = isClaude || isCodexSession
+  // (Compact and Restart, and from 2.1.3-beta.38 Model and Effort, as any
+  // harness with the model control has), so with the master off it keeps
+  // them, as a Claude session's does. A provider with no controls and nothing
+  // at the far left collapses the band.
+  const hasControls = isClaude || isCodexSession || hasModelControl
   if (!statusLineEnabled && !hasControls && !(canSwitchAccount || (sl.showAccount && providerChip))) return null
-  // 2.1.3-beta.31 (aicc_planning#538 change 8): a Codex session's Permissions
-  // and Model pills, in the controls (the only other provider with them).
+  // 2.1.3-beta.31 (change 8): a Codex session's Permissions pill, in the
+  // controls (the only provider with one).
   const codexOptions = hasControls && !isClaude ? session.codexOptions : undefined
-  // CXF38: the Codex session's model and level for its Model pill, by the rule
-  // the sidebar card reads too (shared/model-registry.ts codexModelShown).
-  const codexShown = codexOptions
-    ? codexModelShown(registry, { ...codexModelSources(session), footer: codexFooter }, { configuredLevel: true })
-    : { name: null, level: null }
 
   // "The meters should appear, but nothing has arrived yet." Shimmering forever
   // on a session that has nothing to say is worse than the blank it replaces, so
@@ -675,10 +579,9 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
       <div className={STRIP_MIDDLE_ROW_CLASS}>
         {/* Bug 6: the controls' Model and Effort (a harness with the model
             control, 2.1.3-beta.38) are the single home for the model and its
-            level, so the read-only telemetry copy would double them, as would
-            a Codex session's Model pill; a session of another harness keeps
-            this. */}
-        {sl.showModel && session.modelName && !hasModelControl && !codexOptions && (
+            level, so the read-only telemetry copy would double them; a
+            session of a harness without them keeps this. */}
+        {sl.showModel && session.modelName && !hasModelControl && (
           <span className="font-medium truncate shrink-0">
             {session.modelName}
             {/* v1.5.13: surface effort level next to the model name. Codex
@@ -865,8 +768,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           visually separated behind a divider with a quiet danger-on-hover
           treatment. (UAT R2 Tasks 2 + 4.) A Codex session has them too (P3.8,
           row 61), Compact running Codex's own /compact, and since
-          2.1.3-beta.31 its Permissions and Model pills, moved here from the
-          command row (aicc_planning#538 change 8). */}
+          2.1.3-beta.31 its Permissions pill, moved here from the command row
+          (change 8); Model and Effort are every harness's (2.1.3-beta.38). */}
       {hasControls && (
         <div className={STRIP_CONTROLS_CLASS} data-testid="strip-controls" data-strip-ctrl="" onClickCapture={holdWhileLinked}>
           {/* Account switch moved to the far-left of the strip (first child,
@@ -885,26 +788,6 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                 value={codexOptions.permissionsPreset ?? 'standard'}
                 onChange={(next) => updateSession(session.id, { codexOptions: { ...codexOptions, permissionsPreset: next } })}
               />
-              {!session.ptyExited && !session.neverStarted ? (
-                <CodexModelPill
-                  key={`model-${session.id}`}
-                  sessionId={session.id}
-                  onMachine={codexOnAnotherMachine(session)}
-                  name={codexShown.name ?? 'Default'}
-                  level={sl.showEffort && codexShown.name ? codexShown.level : null}
-                />
-              ) : (
-                <CodexModelDropdown
-                  key={'model-' + sessionViewKey(session)}
-                  value={codexOptions.model ?? ''}
-                  onChange={(next) => {
-                    // As the session dialog: an effort the new model cannot run
-                    // drops to Default rather than ride the next start.
-                    const keep = codexEffortSupported(useRegistryStore.getState().registry, next, codexOptions.reasoningEffort)
-                    updateSession(session.id, { codexOptions: { ...codexOptions, model: next || undefined, ...(keep ? {} : { reasoningEffort: undefined }) } })
-                  }}
-                />
-              )}
             </>
           )}
           {/* 2.1.3-beta.38 (lane PICKM38): Model and Effort, each a menu on the

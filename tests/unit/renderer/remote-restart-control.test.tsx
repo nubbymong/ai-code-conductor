@@ -48,6 +48,9 @@ let screen: Array<{ text: string; typed: string }> | null = null
 vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({
   // Keyed by the tab's id: the control reads its own terminal's screen, never another's (a partner terminal's).
   readSessionScreen: (id: string) => (id === 'rs1' ? screen : null),
+  // 2.1.3-beta.38 (lane PICKM38): the harness packages' model controls bring
+  // the composer door's module in, which names the title reader too.
+  readSessionTitle: () => null,
 }))
 
 const { RestartControl } = await import('../../../src/renderer/components/RestartControl')
