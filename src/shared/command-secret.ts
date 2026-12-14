@@ -15,10 +15,62 @@
  *
  * This file is pure and dependency-free so the renderer (which builds the line
  * the button types) and main (which builds the env) cannot drift on the name.
+ *
+ * Named secrets (2.1.3-beta.38): a button can hold several, each written as
+ * `{secret:NAME}` where its value goes. A named token is a token of its own,
+ * with its own reference, placed by the SAME rules as `{secret}` (one
+ * measured table, both tokens: substituteSecretTokens).
  */
 
 /** The placeholder a user writes where the secret value goes: `-Token {secret}`. */
 export const COMMAND_SECRET_TOKEN = '{secret}'
+
+/** A named secret's name: a letter, then letters, digits or _, at most 32 in
+ *  all. A name is not a secret: it is what the user writes in the token. */
+export const SECRET_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,31}$/
+
+/** The token a named secret is written as: `{secret:NAME}`. */
+export function namedSecretToken(name: string): string {
+  return `{secret:${name}}`
+}
+
+/** The start every token shares, `{secret`: text without it holds none. */
+const TOKEN_START = '{secret'
+const NAMED_TOKEN_START = '{secret:'
+/** A named token at one place (sticky): its name is group 1. */
+const NAMED_TOKEN_AT = /\{secret:([A-Za-z][A-Za-z0-9_]{0,31})\}/y
+/** Every token in a text, as written: group 1 is a named token's name. */
+const ANY_TOKEN = /\{secret(?::([A-Za-z][A-Za-z0-9_]{0,31}))?\}/g
+
+/** The token that starts at `i`, if one does: its name (null for the
+ *  unnamed `{secret}`) and its length. */
+function tokenAt(text: string, i: number): { name: string | null; length: number } | null {
+  if (text.startsWith(COMMAND_SECRET_TOKEN, i)) return { name: null, length: COMMAND_SECRET_TOKEN.length }
+  if (!text.startsWith(NAMED_TOKEN_START, i)) return null
+  NAMED_TOKEN_AT.lastIndex = i
+  const m = NAMED_TOKEN_AT.exec(text)
+  return m ? { name: m[1], length: m[0].length } : null
+}
+
+/** The tokens a text holds, in order, as written: a name for each named one,
+ *  null for each `{secret}`. Read on the raw text, escapes and quotes
+ *  included, so a token an escape sits in front of is still listed. */
+export function secretTokensIn(text: string): Array<string | null> {
+  if (typeof text !== 'string' || !text.includes(TOKEN_START)) return []
+  const out: Array<string | null> = []
+  for (const m of text.matchAll(ANY_TOKEN)) out.push(m[1] ?? null)
+  return out
+}
+
+/** Whether a text holds any secret token, unnamed or named. */
+export function holdsSecretToken(text: string): boolean {
+  return secretTokensIn(text).length > 0
+}
+
+/** Which tokens a caller fills in (or refuses the placement of): by name,
+ *  null for the unnamed `{secret}`. */
+export type SecretTokenFilter = (name: string | null) => boolean
+const UNNAMED_ONLY: SecretTokenFilter = (name) => name === null
 
 /** Command ids are the app's own 24-hex ids, but the env name is built from one,
  *  so the shape is checked here rather than trusted: an id that is not plain
@@ -75,6 +127,15 @@ export function secretRefCore(envName: string, isWindows: boolean): string {
 
 type QuoteState = 'none' | 'single' | 'double'
 
+/** One token in a word: where it sits, its quote state, and its name (null
+ *  for the unnamed `{secret}`). */
+interface ScannedToken {
+  state: QuoteState
+  start: number
+  end: number
+  name: string | null
+}
+
 interface ScannedWord {
   start: number
   end: number
@@ -87,8 +148,8 @@ interface ScannedWord {
   hasQuote: boolean
   /** A quote region was still open when the word ended (unbalanced quotes). */
   unbalanced: boolean
-  /** Quote state at each `{secret}` inside this word. */
-  tokens: QuoteState[]
+  /** Each token inside this word, `{secret}` and `{secret:NAME}` alike. */
+  tokens: ScannedToken[]
 }
 
 /** `\` is bash's escape, `` ` `` is PowerShell's. ANY escape ANYWHERE in the
@@ -173,9 +234,10 @@ function scanShellWords(text: string): { words: ScannedWord[]; lineHasEscape: bo
       state = 'none'
       continue
     }
-    if (text.startsWith(COMMAND_SECRET_TOKEN, i)) {
-      cur.tokens.push(state)
-      i += COMMAND_SECRET_TOKEN.length - 1
+    const tok = tokenAt(text, i)
+    if (tok) {
+      cur.tokens.push({ state, start: i, end: i + tok.length, name: tok.name })
+      i += tok.length - 1
     }
   }
   finish(text.length)
@@ -193,8 +255,16 @@ type Placement =
   | 'unsafe-escaped-quote'
   | 'unsafe-unbalanced'
 
-function placementFor(w: ScannedWord, isCommandLine: boolean, lineHasEscape: boolean): Placement {
-  if (w.tokens.length === 0) return 'none'
+/** The tokens of a word that the caller fills in. */
+function countedTokens(w: ScannedWord, counts: SecretTokenFilter): ScannedToken[] {
+  return w.tokens.filter((t) => counts(t.name))
+}
+
+/** A token not counted is plain text to the rules below: it holds no quote,
+ *  escape, separator or space, so it changes nothing they read. */
+function placementFor(w: ScannedWord, isCommandLine: boolean, lineHasEscape: boolean, counts: SecretTokenFilter): Placement {
+  const tokens = countedTokens(w, counts)
+  if (tokens.length === 0) return 'none'
   // Any escape ANYWHERE in the text (any line) makes the quote reading
   // untrustworthy: refuse all of it, not just the escaped word (an escaped
   // quote in a neighbour shifts nothing here because state is per-word, but the
@@ -210,7 +280,7 @@ function placementFor(w: ScannedWord, isCommandLine: boolean, lineHasEscape: boo
   // 0 is just another argument), OR the first word after ANY separator, which is
   // a command name in every field.
   if (w.afterSeparator || (w.isWordZero && isCommandLine)) return 'unsafe-command-word'
-  const states = new Set(w.tokens)
+  const states = new Set(tokens.map((t) => t.state))
   // Single quotes suppress expansion in bash AND PowerShell, so there is no
   // reference form at all here — substituting would emit the literal reference
   // text, and wrapping breaks the user's quoting.
@@ -248,27 +318,57 @@ function placementFor(w: ScannedWord, isCommandLine: boolean, lineHasEscape: boo
  * `{secret}` in it, and no value reaches the line, a log, or a broken-quoted
  * argv. `secretPlacementProblem` turns the same analysis into a sentence the
  * dialogs show, so the user is told rather than left guessing.
+ *
+ * This is the ONE-reference form (a terminal config's secret): it fills
+ * `{secret}` only, and a `{secret:NAME}` stays as written.
  */
 export function substituteSecretToken(
   text: string,
   refCore: string,
   opts: { isCommandLine?: boolean } = {},
 ): string {
-  if (!text.includes(COMMAND_SECRET_TOKEN)) return text
+  return substituteSecretTokens(text, (name) => (name === null ? refCore : null), opts)
+}
+
+/** Each token's reference, by its name (null for the unnamed `{secret}`); null
+ *  for a token the caller does not fill in, which stays as written. A
+ *  reference is a bare core (secretRefCore): the quoting is decided per word. */
+export type SecretResolver = (name: string | null) => string | null
+
+/**
+ * Replace each token the resolver knows with its reference, by the table on
+ * substituteSecretToken: `{secret}` and `{secret:NAME}` alike, each with its
+ * own reference. A token the resolver does not know (a name with no stored
+ * secret) is plain text here, and stays as written. A word with a token in an
+ * unsafe placement is left exactly as written, every token in it included.
+ */
+export function substituteSecretTokens(
+  text: string,
+  resolve: SecretResolver,
+  opts: { isCommandLine?: boolean } = {},
+): string {
+  if (typeof text !== 'string' || !text.includes(TOKEN_START)) return text
+  const counts: SecretTokenFilter = (name) => resolve(name) !== null
   const { words, lineHasEscape } = scanShellWords(text)
   let out = ''
   let cursor = 0
   for (const w of words) {
-    const placement = placementFor(w, opts.isCommandLine === true, lineHasEscape)
+    const placement = placementFor(w, opts.isCommandLine === true, lineHasEscape, counts)
     if (placement === 'none') continue
-    const raw = text.slice(w.start, w.end)
     out += text.slice(cursor, w.start)
-    if (placement === 'bare') {
-      out += raw.split(COMMAND_SECRET_TOKEN).join(refCore)
-    } else if (placement === 'wrap') {
-      out += `"${raw.split(COMMAND_SECRET_TOKEN).join(refCore)}"`
+    if (placement === 'bare' || placement === 'wrap') {
+      // Each counted token gives way to its own reference; the text between
+      // them, other tokens included, is kept as written.
+      let filled = ''
+      let at = w.start
+      for (const t of countedTokens(w, counts)) {
+        filled += text.slice(at, t.start) + (resolve(t.name) ?? text.slice(t.start, t.end))
+        at = t.end
+      }
+      filled += text.slice(at, w.end)
+      out += placement === 'wrap' ? `"${filled}"` : filled
     } else {
-      out += raw // unsafe placement: the token stays exactly as written
+      out += text.slice(w.start, w.end) // unsafe placement: every token stays exactly as written
     }
     cursor = w.end
   }
@@ -279,35 +379,47 @@ export function substituteSecretToken(
  *  message says so. It used to say the secret was "on a line" with an escape
  *  and offered "move the secret to a line without one", which cannot work in a
  *  multi-line command: an escape on ANY line still blocks it. */
-const ESCAPE_PROBLEM = `${COMMAND_SECRET_TOKEN} cannot be filled in: this command has a backslash (\\) or backtick (\`) in it. Any backslash or backtick anywhere in the command, on any line, blocks the secret. Remove every one (use forward slashes in paths).`
+const escapeProblem = (token: string): string => `${token} cannot be filled in: this command has a backslash (\\) or backtick (\`) in it. Any backslash or backtick anywhere in the command, on any line, blocks the secret. Remove every one (use forward slashes in paths).`
+
+/** A token as the user wrote it, by its name. */
+const tokenWritten = (name: string | null): string => (name === null ? COMMAND_SECRET_TOKEN : namedSecretToken(name))
 
 /**
- * Why a `{secret}` in this text cannot be substituted, or null when every
- * occurrence is in a position with a safe reference form.
+ * Why a token in this text cannot be substituted, or null when every
+ * occurrence is in a position with a safe reference form. `counts` says which
+ * tokens are filled in: by default `{secret}` only (a terminal config's one
+ * secret); a command button counts `{secret}` when it holds its unnamed
+ * secret and each `{secret:NAME}` it holds a secret of that name for. The
+ * sentence names the token as written.
  *
  * The dialogs surface this: silently leaving a token literal would look like
  * the feature is broken, and the fix is always a small rewrite of the line.
  */
-export function secretPlacementProblem(text: string, opts: { isCommandLine?: boolean } = {}): string | null {
-  if (typeof text !== 'string' || !text.includes(COMMAND_SECRET_TOKEN)) return null
+export function secretPlacementProblem(text: string, opts: { isCommandLine?: boolean; counts?: SecretTokenFilter } = {}): string | null {
+  const counts = opts.counts ?? UNNAMED_ONLY
+  const first = typeof text === 'string' ? secretTokensIn(text).find((name) => counts(name)) : undefined
+  if (first === undefined) return null
   const { words, lineHasEscape } = scanShellWords(text)
   // Text with any escape carrying a token is refused as a whole: report it
   // directly, even when the escape SWALLOWED the token's brace (`\{secret}`) so
   // no word was left to classify. Without this the token is left literal with no
   // warning, which looks like the feature silently doing nothing.
-  if (lineHasEscape) return ESCAPE_PROBLEM
+  if (lineHasEscape) return escapeProblem(tokenWritten(first))
   for (const w of words) {
-    switch (placementFor(w, opts.isCommandLine === true, lineHasEscape)) {
+    const placement = placementFor(w, opts.isCommandLine === true, lineHasEscape, counts)
+    if (placement === 'none') continue
+    const token = tokenWritten(countedTokens(w, counts)[0].name)
+    switch (placement) {
       case 'unsafe-command-word':
-        return `${COMMAND_SECRET_TOKEN} is in the command position (the start of the line, or just after a ; | or &), where it would be run instead of passed. Put it in an argument.`
+        return `${token} is in the command position (the start of the line, or just after a ; | or &), where it would be run instead of passed. Put it in an argument.`
       case 'unsafe-single-quoted':
-        return `${COMMAND_SECRET_TOKEN} inside single quotes cannot be filled in (a shell does not expand anything in '…'). Use double quotes: "… ${COMMAND_SECRET_TOKEN}".`
+        return `${token} inside single quotes cannot be filled in (a shell does not expand anything in '…'). Use double quotes: "… ${token}".`
       case 'unsafe-mixed-quotes':
-        return `${COMMAND_SECRET_TOKEN} sits just outside a quoted section, where the value would become a separate argument. Put it inside the quotes: "… ${COMMAND_SECRET_TOKEN}".`
+        return `${token} sits just outside a quoted section, where the value would become a separate argument. Put it inside the quotes: "… ${token}".`
       case 'unsafe-escaped-quote':
-        return ESCAPE_PROBLEM
+        return escapeProblem(token)
       case 'unsafe-unbalanced':
-        return `${COMMAND_SECRET_TOKEN} is in a word with an unclosed quote. Balance the quotes: "… ${COMMAND_SECRET_TOKEN}".`
+        return `${token} is in a word with an unclosed quote. Balance the quotes: "… ${token}".`
       default:
         break
     }
