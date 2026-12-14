@@ -347,6 +347,8 @@ function resumeLists(dataDir: string, all: Proc[] = liveProcesses()): Proc[] {
 const TABS_THAT_START = process.platform === 'darwin' ? [TAB_A] : [TAB_A, TAB_B]
 /** The app's refusal of a Claude account other than the primary one on a Mac, as its log line carries it (the pin in paste-e2e-job.test.ts holds it to the app's text). */
 const MAC_REFUSAL = 'On a Mac, only your normal Claude sign-in can be used'
+/** How long the Mac check waits for tab B's refusal in the app's log. It ends as soon as the line is there (55 ms after tab B was shown in run 49214423493). */
+const REFUSAL_WAIT_MS = 15_000
 /** How long the wait for each tab's resume list may last. It ends as soon as every tab has one with its CLI stand-in under it; the test's own limit is 240 s. */
 const RESUME_LIST_WAIT_MS = 45_000
 type SeenAt = { picker?: number; cli?: number }
@@ -594,9 +596,12 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
         if (waited.missing.length > 0) await recordNoResumeList(ctx, tag, waited.missing)
         expect.soft(waited.missing, `each tab that can start opened its resume list, with its CLI stand-in under it, within ${RESUME_LIST_WAIT_MS / 1000} s`).toEqual([])
         // On a Mac the other tab is refused, and the app's log says so: one list there is the app's rule seen.
+        // The refusal comes after tab B is shown, behind the project-settings
+        // gate, so the check waits for its line and ends the moment it is there.
         if (process.platform === 'darwin') {
-          const refused = appLog(ctx.dataDir).split('\n').some((l) => l.includes(`session ${TAB_B}`) && l.includes(MAC_REFUSAL))
-          record(`tab-b-refused-${tag}`, { refused })
+          const refusalWaitBegan = Date.now()
+          const refused = await until(`tab ${TAB_B}'s refusal in the app's log`, REFUSAL_WAIT_MS, () => appLog(ctx.dataDir).split('\n').some((l) => l.includes(`session ${TAB_B}`) && l.includes(MAC_REFUSAL)) || null).then(() => true, () => false)
+          record(`tab-b-refused-${tag}`, { refused, msWaited: Date.now() - refusalWaitBegan })
           expect.soft(refused, `the app's log says tab ${TAB_B}'s start was refused: ${MAC_REFUSAL}`).toBe(true)
         }
         kill(pidOf(ctx.app))
