@@ -132,7 +132,6 @@ const ALLOWED: Record<string, string> = {
  * which layers those are and why the state is the right one. Keyed like ALLOWED.
  */
 const PINNED: Record<string, number> = {
-  'src/renderer/components/ScreenshotButton.tsx#ScreenshotButton': 1, // the Snap dropdown, only while showDropdown
   'src/renderer/components/ConductorServicesPanel.tsx#ConductorServicesPanel': 1, // the services popover, only while `open`
   'src/renderer/components/sentinel/SentinelPanel.tsx#SentinelPanel': 1, // the Sentinel overlay beside it (2.1.3-beta.36), only while `open`
   'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': 1, // the account overflow, only while `open`

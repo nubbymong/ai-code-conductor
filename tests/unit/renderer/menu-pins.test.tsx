@@ -1335,16 +1335,16 @@ const PINS: Pin[] = [
     ],
   },
   {
-    n: 23, menu: 'Snap', hand: true,
+    n: 23, menu: 'Snap',
     states: [{
       state: 'the Snap button',
       open: async () => {
         await draw(<ScreenshotButton sessionId="s-1" />)
         await press(byTest('snap-button'))
-        return itemByText(/^rectangle$/i)?.closest('[data-item-menu]') ?? itemByText(/^rectangle$/i)?.parentElement ?? null
+        return byTest('snap-menu')
       },
       read: menuLines,
-      lines: ['Rectangle', 'Window'],
+      lines: ['Rectangle', 'Window…'],
     }],
   },
 ]

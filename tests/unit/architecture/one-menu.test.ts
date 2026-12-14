@@ -88,7 +88,7 @@ export const Dialog = ({ open }: { open: () => void }) => <button type="button" 
 /** The menus moved onto the part so far (PR 1, then PR 2, and 41: the Start
  *  session dialog's Account menu, then PR 3: the command bar's and Snap's),
  *  by their number in the lane's inventory. */
-const MOVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41]
+const MOVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41]
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
 const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> = {
@@ -115,6 +115,7 @@ const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> 
   'src/renderer/components/LaunchAckConfirm.tsx': { mounts: 1, menus: [39], what: "the launch notice's More menu" },
   'src/renderer/components/TipCard.tsx': { mounts: 1, menus: [40], what: "the tip card's \"...\"" },
   'src/renderer/components/AccountLaunchGate.tsx': { mounts: 1, menus: [41], what: "the Start session dialog's Account menu" },
+  'src/renderer/components/ScreenshotButton.tsx': { mounts: 1, menus: [23], what: "Snap's Rectangle and Window…" },
   'src/renderer/components/CommandBar.tsx': { mounts: 7, menus: [16, 17, 18, 19, 20, 21, 22], what: "a command button's (its chip's, and its row's in a band's N more), a core tool's, the Partner tool's two places, a section label's, the bar's own, a band's, and the Add caret's" },
 }
 
@@ -129,6 +130,7 @@ const TRIGGERS: Record<string, { count: number; mountedIn: string; what: string 
   'src/renderer/components/CanvasHistoryControl.tsx': { count: 1, mountedIn: 'src/renderer/components/CanvasHistoryControl.tsx', what: 'the version control, "plan v3 of 3"' },
   'src/renderer/components/AgentCanvasButton.tsx': { count: 1, mountedIn: 'src/renderer/components/CanvasQueuePopover.tsx', what: "the Canvas button's count, which opens the review queue" },
   'src/renderer/components/AccountLaunchGate.tsx': { count: 1, mountedIn: 'src/renderer/components/AccountLaunchGate.tsx', what: 'the account control, a labelled button that draws the selected account' },
+  'src/renderer/components/ScreenshotButton.tsx': { count: 1, mountedIn: 'src/renderer/components/ScreenshotButton.tsx', what: 'the Snap button, a labelled tool of the bar that opens Rectangle and Window…' },
   'src/renderer/components/CommandBar.tsx': { count: 2, mountedIn: 'src/renderer/components/CommandBar.tsx', what: 'the Partner tool on a far tab, a labelled button that opens its two places; and the Add caret, "More ways to add", joined to Add' },
 }
 
@@ -168,7 +170,7 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
 const OWED: Record<string, { roles: number; popups: number; menus: number[]; what: string }> = {
   'src/renderer/components/CommandBar.tsx': { roles: 0, popups: 0, menus: [], what: "the command bar's menu triggers (its menus are menus.tsx's)" },
   'src/renderer/components/command-bar/menus.tsx': { roles: 0, popups: 0, menus: [], what: "the command bar's menu and its submenus" },
-  'src/renderer/components/ScreenshotButton.tsx': { roles: 0, popups: 0, menus: [23], what: "Snap's Rectangle and Window, a dropdown drawn by hand" },
+  'src/renderer/components/ScreenshotButton.tsx': { roles: 0, popups: 0, menus: [], what: "Snap's Rectangle and Window, a dropdown drawn by hand" },
 }
 
 /** Files that hold a menu's words without drawing it. */

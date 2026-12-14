@@ -38,7 +38,8 @@ const runFrame = () => {
   for (const cb of due) cb(performance.now())
 }
 const snapButton = () => container.querySelector('[data-testid="snap-button"]') as HTMLButtonElement
-const rectangleItem = () => Array.from(container.querySelectorAll('button')).find((b) => (b.textContent ?? '').trim() === 'Rectangle') as HTMLButtonElement | undefined
+// The menu is the one menu part, drawn on the page itself (a portal).
+const rectangleItem = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((b) => (b.textContent ?? '').trim() === 'Rectangle')
 const menuShown = () => rectangleItem() !== undefined
 const hide = () => {
   visibility = 'hidden'
