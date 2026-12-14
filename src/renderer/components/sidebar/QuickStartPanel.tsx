@@ -14,6 +14,9 @@ interface QuickStartPanelProps {
   running: ReadonlyMap<string, number>
   onLaunch: (config: TerminalConfig) => void
   onContextMenu: (e: React.MouseEvent, configId: string) => void
+  /** A row's "...", and the row whose menu is open. */
+  onMore?: (button: HTMLElement, configId: string) => void
+  menuFor?: string | null
   /** Allow Multi Spawn (phase 4) — ×N launch, blocked start, select mode. */
   onLaunchMany?: (config: TerminalConfig, n: number) => void
   onSpawnCountChange?: (config: TerminalConfig, n: number) => void
@@ -50,6 +53,8 @@ export default function QuickStartPanel({
   running,
   onLaunch,
   onContextMenu,
+  onMore,
+  menuFor,
   onLaunchMany,
   onSpawnCountChange,
   onBlockedSelect,
@@ -152,6 +157,8 @@ export default function QuickStartPanel({
           runningCount={running.get(config.id) ?? 0}
           onLaunch={() => onLaunch(config)}
           onContextMenu={(e) => onContextMenu(e, config.id)}
+          onMore={(el) => onMore?.(el, config.id)}
+          menuOpen={menuFor === config.id}
           onOpenSession={onOpenSession ? () => onOpenSession(config) : undefined}
           selectMode={selectMode}
           selected={!!selectedIds?.has(config.id)}

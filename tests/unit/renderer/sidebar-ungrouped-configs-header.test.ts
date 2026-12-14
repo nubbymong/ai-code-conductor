@@ -136,8 +136,9 @@ describe('Sidebar "Ungrouped" configs header (Saved tab, phase 6)', () => {
     act(() => {
       loose.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }))
     })
-    expect(container.querySelector('[data-testid="ctx-edit"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="ctx-delete"]')).not.toBeNull()
+    // Drawn on the page itself (the one menu part).
+    expect(document.querySelector('[data-testid="ctx-edit"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="ctx-delete"]')).not.toBeNull()
   })
 
   it('a collapse cannot strand the rows when the last group disappears', () => {

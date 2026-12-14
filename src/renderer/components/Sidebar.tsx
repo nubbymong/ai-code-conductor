@@ -19,14 +19,13 @@ import { trackUsage } from '../stores/tipsStore'
 import { generateId } from '../utils/id'
 import { matchesShortcut, DEFAULT_SHORTCUTS } from '../utils/shortcuts'
 import { canSwitchAccountForSession, sshMappedProfileId } from '../utils/sessionLaunch'
-import { useLaunchConfig, useLaunchGateSettings, isConfigLaunchBlocked, launchBlockedReason, isMultiSpawnLaunchBlocked, alreadyRunningLaunchCopy, cannotSelectCopy } from '../hooks/useLaunchConfig'
+import { useLaunchConfig, useLaunchGateSettings, isConfigLaunchBlocked, launchBlockedReason, launchBlockedTag, isMultiSpawnLaunchBlocked, alreadyRunningLaunchCopy, cannotSelectCopy } from '../hooks/useLaunchConfig'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { resolveMultiSpawnCount, type PopoverAnchor } from '../utils/multiSpawn'
 import { useRegionTypography } from '../hooks/useTypography'
 import SidebarNav from './sidebar/SidebarNav'
 import ConfigRow from './sidebar/ConfigRow'
 import SessionRow from './sidebar/SessionRow'
-import ConfigContextMenu from './sidebar/ConfigContextMenu'
 import SessionContextMenu from './sidebar/SessionContextMenu'
 import ConfigEditGuardDialog from './sidebar/ConfigEditGuardDialog'
 import { configEditGuardState } from './sidebar/configEditGuard'
@@ -70,7 +69,7 @@ import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
 import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
-import { newMenu, runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
+import { configMenu, newMenu, runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -178,7 +177,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // first — changes apply on the next launch and a destination change can break
   // resume. Null once the user proceeds (→ editingConfig) or cancels.
   const [editGuardConfig, setEditGuardConfig] = useState<TerminalConfig | null>(null)
-  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; x: number; y: number; quick?: boolean } | null>(null)
+  // A config row's menu (2): where it opened, from a Quick Start row or not,
+  // and the name field open in it (a new group's, a new section's).
+  const [contextMenuConfig, setContextMenuConfig] = useState<{ configId: string; at: MenuAt; quick?: boolean; naming?: 'group' | 'section' | null } | null>(null)
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [sessionGroupCollapsed, setSessionGroupCollapsed] = useState<Record<string, boolean>>({})
@@ -754,8 +755,10 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
   const handleConfigContextMenu = (e: React.MouseEvent, configId: string, quick?: boolean) => {
     e.preventDefault()
-    setContextMenuConfig({ configId, x: e.clientX, y: e.clientY, quick })
+    setContextMenuConfig({ configId, at: { x: e.clientX, y: e.clientY, from: e.currentTarget }, quick })
   }
+  const openConfigMenu = (button: HTMLElement, configId: string, quick?: boolean) => setContextMenuConfig({ configId, at: button, quick })
+  const nameInConfigMenu = (naming: 'group' | 'section' | null) => setContextMenuConfig((m) => (m ? { ...m, naming } : m))
 
   const handleMoveToGroup = (configId: string, groupId: string | undefined) => {
     moveConfigToGroup(configId, groupId)
@@ -1258,6 +1261,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         config={config}
         onLaunch={() => launchFromConfig(config)}
         onContextMenu={(e) => handleConfigContextMenu(e, config.id)}
+        onMore={(el) => openConfigMenu(el, config.id)}
+        menuOpen={contextMenuConfig?.configId === config.id && !contextMenuConfig.quick}
         runningCount={runningCount}
         onOpenSession={runningCount > 0 ? () => openLatestSession(config.id) : undefined}
         draggable={scoped}
@@ -1779,75 +1784,60 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
       </div>
       )}{/* end Saved tab */}
 
-      {/* Config context menu */}
-      {contextMenuConfig && (
-        <ConfigContextMenu
-          x={contextMenuConfig.x}
-          y={contextMenuConfig.y}
-          groups={groups}
-          sections={sections}
-          currentGroupId={configs.find((c) => c.id === contextMenuConfig.configId)?.groupId}
-          currentSectionId={configs.find((c) => c.id === contextMenuConfig.configId)?.sectionId}
-          isPinned={configs.find((c) => c.id === contextMenuConfig.configId)?.pinned}
-          running={(runningCounts.get(contextMenuConfig.configId) ?? 0) > 0}
-          quick={contextMenuConfig.quick}
-          startBlockedReason={(() => {
-            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
-            return cfg ? launchBlockedReason(cfg, launchGate) : undefined
-          })()}
-          onMoveToGroup={(gid) => handleMoveToGroup(contextMenuConfig.configId, gid)}
-          onCreateGroup={(name) => handleCreateGroupAndMove(contextMenuConfig.configId, name)}
-          onMoveToSection={(sid) => handleMoveConfigToSection(contextMenuConfig.configId, sid)}
-          onCreateSection={(name) => handleCreateSectionAndMoveConfig(contextMenuConfig.configId, name)}
-          onEdit={() => {
-            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
-            if (cfg) requestEditConfig(cfg)
-            setContextMenuConfig(null)
-          }}
-          onDelete={() => {
-            handleDeleteConfig(contextMenuConfig.configId)
-            setContextMenuConfig(null)
-          }}
-          onPin={() => {
-            togglePinned(contextMenuConfig.configId)
-            trackUsage('sessions.pin-config')
-            setContextMenuConfig(null)
-          }}
-          onDuplicate={() => {
-            duplicateConfig(contextMenuConfig.configId)
-            trackUsage('sessions.duplicate-config')
-            setContextMenuConfig(null)
-          }}
-          onClose={() => setContextMenuConfig(null)}
-          onStart={() => {
-            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
-            setContextMenuConfig(null)
-            if (cfg) startConfig(cfg)
-          }}
-          onOpen={() => { openLatestSession(contextMenuConfig.configId); setContextMenuConfig(null) }}
-          onStartAnother={(anchor) => {
-            const cfg = configs.find((c) => c.id === contextMenuConfig.configId)
-            setContextMenuConfig(null)
-            if (!cfg) return
-            // A one-at-a-time entry that runs cannot start another: the Multi
-            // Spawn prompt says so and offers to allow it (finding 10: no
-            // dead start control on a running row). Allowed, it starts ONE
-            // more, whatever count its row's click starts (v8 another()).
-            if (isMultiSpawnLaunchBlocked(cfg, runningCounts.get(cfg.id) ?? 0)) {
-              const row = document.querySelector<HTMLElement>(`[data-config-id="${cfg.id}"]`)
-              showMultiSpawnPrompt(cfg.id, 'launch', row ?? anchor)
-            } else void launchFromConfig(cfg)
-          }}
-          onSelect={() => {
-            const id = contextMenuConfig.configId
-            setContextMenuConfig(null)
-            const cfg = configs.find((c) => c.id === id)
-            if (!cfg) return
-            setSelectMode(true)
-            if (!isMultiSpawnLaunchBlocked(cfg, runningCounts.get(id) ?? 0)) setSelectedConfigIds((prev) => new Set(prev).add(id))
-          }}
-        />
-      )}
+      {/* A config row's menu (2) */}
+      {contextMenuConfig && (() => {
+        const id = contextMenuConfig.configId
+        const cfg = configs.find((c) => c.id === id)
+        const startHover = cfg ? launchBlockedReason(cfg, launchGate) : undefined
+        return (
+          <ItemMenu
+            label="Config"
+            items={configMenu({
+              running: (runningCounts.get(id) ?? 0) > 0,
+              quick: contextMenuConfig.quick,
+              pinned: cfg?.pinned,
+              startWhy: cfg && startHover ? launchBlockedTag(cfg, launchGate) : undefined,
+              startHover,
+              groups,
+              groupId: cfg?.groupId,
+              sections,
+              sectionId: cfg?.sectionId,
+              naming: contextMenuConfig.naming,
+              onStart: () => { if (cfg) startConfig(cfg) },
+              onOpen: () => openLatestSession(id),
+              onStartAnother: (anchor) => {
+                if (!cfg) return
+                // A one-at-a-time entry that runs cannot start another: the Multi
+                // Spawn prompt says so and offers to allow it (finding 10: no
+                // dead start control on a running row). Allowed, it starts ONE
+                // more, whatever count its row's click starts (v8 another()).
+                if (isMultiSpawnLaunchBlocked(cfg, runningCounts.get(cfg.id) ?? 0)) {
+                  const row = document.querySelector<HTMLElement>(`[data-config-id="${cfg.id}"]`)
+                  showMultiSpawnPrompt(cfg.id, 'launch', row ?? anchor)
+                } else void launchFromConfig(cfg)
+              },
+              onSelect: () => {
+                if (!cfg) return
+                setSelectMode(true)
+                if (!isMultiSpawnLaunchBlocked(cfg, runningCounts.get(id) ?? 0)) setSelectedConfigIds((prev) => new Set(prev).add(id))
+              },
+              onPin: () => { togglePinned(id); trackUsage('sessions.pin-config') },
+              onEdit: () => { if (cfg) requestEditConfig(cfg) },
+              onDuplicate: () => { duplicateConfig(id); trackUsage('sessions.duplicate-config') },
+              onDelete: () => { void handleDeleteConfig(id) },
+              onMoveToGroup: (gid) => handleMoveToGroup(id, gid),
+              onNameGroup: () => nameInConfigMenu('group'),
+              onCreateGroup: (name) => handleCreateGroupAndMove(id, name),
+              onMoveToSection: (sid) => handleMoveConfigToSection(id, sid),
+              onNameSection: () => nameInConfigMenu('section'),
+              onCreateSection: (name) => handleCreateSectionAndMoveConfig(id, name),
+              onStopNaming: () => nameInConfigMenu(null),
+            })}
+            at={contextMenuConfig.at}
+            onClose={() => setContextMenuConfig(null)}
+          />
+        )
+      })()}
 
       {/* Allow Multi Spawn — the needs-Multi-Spawn popover (phase 4). Rendered
           HERE, a sibling of the context menus, so its `fixed` box escapes both
@@ -1899,6 +1889,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         running={runningCounts}
         onLaunch={launchFromConfig}
         onContextMenu={(e, id) => handleConfigContextMenu(e, id, true)}
+        onMore={(el, id) => openConfigMenu(el, id, true)}
+        menuFor={contextMenuConfig?.quick ? contextMenuConfig.configId : null}
         onOpenSession={(config) => openLatestSession(config.id)}
         onLaunchMany={(config, n) => { void launchCopies(config, n) }}
         onSpawnCountChange={setSpawnCount}

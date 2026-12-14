@@ -49,6 +49,9 @@ export interface MenuItem {
   id: string
   label: string
   run?: () => void
+  /** In place of `run`, for a press that needs the item's own element (what
+   *  a popover it raises points at): handed it. */
+  runFrom?: (item: HTMLElement) => void
   /** Refused now: greyed, a press does nothing, and this state (1 to 4
    *  words) is said on a small line under it. */
   why?: string | null
@@ -292,12 +295,13 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     else if (e.key === 'Enter' || e.key === ' ') e.stopPropagation()
   }
 
-  const press = (it: MenuItem) => {
+  const press = (it: MenuItem, el: HTMLElement) => {
     // Refused, or the menu is already closing (a second press before its caller took it away): nothing runs.
     if (it.why || closed.current) return
-    if (it.keepOpen) { it.run?.(); return }
+    const go = () => (it.runFrom ? it.runFrom(el) : it.run?.())
+    if (it.keepOpen) { go(); return }
     close()
-    it.run?.()
+    go()
   }
 
   // The last item of the run of refused items `i` is in: their reason is said once, under it.
@@ -363,7 +367,7 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
                 title={e.hover}
                 data-testid={e.testId}
                 {...dataAttrs(e.attrs)}
-                onClick={() => press(e)}
+                onClick={(ev) => press(e, ev.currentTarget)}
               >
                 {ticks && <MenuTick on={!!ticked} className="svc-mi-tick" />}
                 {e.content ?? <span className="svc-mi-l">{e.label}</span>}
@@ -384,7 +388,7 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
  *  button; a surface's class may still resize it (default svc-dots,
  *  styles.css). `disabled` is the one disabled way: aria-disabled, dimmed,
  *  a press does nothing. */
-export function DotsButton({ label, expanded, onOpen, testId, className = 'svc-dots', title, disabled, ref }: {
+export function DotsButton({ label, expanded, onOpen, testId, className = 'svc-dots', title, disabled, tabIndex, ref }: {
   label: string
   expanded: boolean
   onOpen: (button: HTMLElement) => void
@@ -394,6 +398,8 @@ export function DotsButton({ label, expanded, onOpen, testId, className = 'svc-d
   title?: string
   /** Nothing to open now: it stays drawn, greyed. */
   disabled?: boolean
+  /** -1 on a row that takes the focus itself (its menu opens from the row's keys too). */
+  tabIndex?: number
   /** Its button, for a surface that gives the focus back to it. */
   ref?: React.Ref<HTMLButtonElement>
 }) {
@@ -407,6 +413,7 @@ export function DotsButton({ label, expanded, onOpen, testId, className = 'svc-d
       aria-disabled={disabled ? 'true' : undefined}
       aria-label={label}
       title={title ?? label}
+      tabIndex={tabIndex}
       data-testid={testId}
       style={disabled ? { opacity: 0.4, cursor: 'default' } : undefined}
       onClick={(e) => { e.stopPropagation(); if (!disabled) onOpen(e.currentTarget) }}

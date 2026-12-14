@@ -107,7 +107,8 @@ describe('Sidebar — Allow Multi Spawn actions', () => {
   const row = () => q('[data-testid="config-row"]')!
   const startAnother = () => {
     act(() => { q('[data-testid="config-row-more"]')!.click() })
-    act(() => { q('[data-testid="ctx-start-another"]')!.click() })
+    // The menu is drawn on the page itself (the one menu part).
+    act(() => { (document.querySelector('[data-testid="ctx-start-another"]') as HTMLElement).click() })
   }
 
   it('a Multi Spawn row\'s click launches exactly its N sessions and lands on Running', async () => {

@@ -182,6 +182,23 @@ describe('what it draws', () => {
     expect(document.querySelector('[data-ux-id="row-hide"]')?.getAttribute('role')).toBe('menuitem')
   })
 
+  it('a press hands an item that asks for it its own element (what a popover it raises points at), once', async () => {
+    const got = vi.fn()
+    await show([{ id: 'a', label: 'Start another', runFrom: got, testId: 'another' }])
+    await openByTrigger()
+    const el = $('another')!
+    await act(async () => { el.click() })
+    expect(got).toHaveBeenCalledTimes(1)
+    expect(got).toHaveBeenCalledWith(el)
+  })
+
+  it('a "..." on a row that takes the focus itself is no tab stop of its own (tabIndex -1)', async () => {
+    await act(async () => { root.render(<DotsButton label="More" expanded={false} onOpen={() => {}} tabIndex={-1} testId="dots" />) })
+    expect($('dots')!.tabIndex).toBe(-1)
+    await act(async () => { root.render(<DotsButton label="More" expanded={false} onOpen={() => {}} testId="dots" />) })
+    expect($('dots')!.hasAttribute('tabindex')).toBe(false)
+  })
+
   it('an item\'s shortcut is drawn at its end, after its data', async () => {
     await show([{ id: 'config', label: 'Config…', keys: 'Ctrl+T', run: run('config') }, { id: 'n', label: 'Things', end: '3', keys: 'Ctrl+K', run: run('n') }])
     await openByTrigger()

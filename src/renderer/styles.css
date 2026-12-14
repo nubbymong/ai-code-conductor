@@ -2832,6 +2832,11 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .svc-menu .svc-mi-end { flex: none; margin-left: auto; font-weight: 400; color: var(--text-muted); }
 .svc-menu .svc-mi-keys { flex: none; margin-left: auto; padding-left: 12px; font-size: 11px; font-weight: 400; color: var(--text-muted); }
 .svc-menu .svc-mi-end + .svc-mi-keys { margin-left: 0; }
+.svc-menu .svc-mb-name { display: flex; gap: 4px; padding: 3px 4px; }
+.svc-menu .svc-mb-name input { flex: 1 1 auto; min-width: 0; padding: 3px 7px; border-radius: 5px; border: 1px solid var(--border-strong); background: var(--surface-base); color: var(--text-primary); font: inherit; outline: none; }
+.svc-menu .svc-mb-name input::placeholder { color: var(--text-muted); }
+.svc-menu .svc-mb-name input:focus { border-color: var(--brand); }
+.svc-menu .svc-mb-name button { flex: none; padding: 3px 9px; border-radius: 5px; font-weight: 500; background: var(--brand); color: var(--text-on-brand); }
 .svc-menu .svc-mi-tick { flex: none; margin-right: -2px; }
 /* A why under a ticked menu's item lines up with the labels, past the gutter. */
 .svc-menu[data-ticks] .svc-mi-why { padding-left: 29px; }

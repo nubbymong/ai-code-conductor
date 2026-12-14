@@ -80,11 +80,11 @@ export const Row = () => <button type="button">Dismiss</button>
 // --- the pins -------------------------------------------------------------------
 
 /** The menus moved onto the part so far (PR 1, then PR 2), by their number in the lane's inventory. */
-const MOVED = [4, 5, 6, 7, 9, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+const MOVED = [2, 4, 5, 6, 7, 9, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
 const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> = {
-  'src/renderer/components/Sidebar.tsx': { mounts: 3, menus: [5, 6, 9], what: "a Running group's heading, the sidebar's own (its empty space, icon rail and top strip), and New" },
+  'src/renderer/components/Sidebar.tsx': { mounts: 4, menus: [2, 5, 6, 9], what: "a config row's (Saved and Quick Start), a Running group's heading, the sidebar's own (its empty space, icon rail and top strip), and New" },
   'src/renderer/components/sidebar/QuickStartPanel.tsx': { mounts: 1, menus: [4], what: "the Quick Start heading's" },
   'src/renderer/components/sidebar/AskConductorDock.tsx': { mounts: 1, menus: [7], what: "a dock row's (Ask Conductor's, the tip's)" },
   'src/renderer/components/TabBar.tsx': { mounts: 1, menus: [11], what: 'More tabs' },
@@ -136,11 +136,11 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/settings/CustomCommandsTab.tsx': { count: 1, what: "Settings' custom commands list (owed)" },
   'src/renderer/components/sidebar/AskConductorDock.tsx': { count: 4, what: "the dock's two rows, collapsed and open, open their menu at the pointer (7)" },
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx': { count: 1, what: "the sidebar rail's config notice (owed with the sidebar)" },
-  'src/renderer/components/sidebar/ConfigRow.tsx': { count: 1, what: "a sidebar config row's right-click menu (owed)" },
-  'src/renderer/components/sidebar/EntryRow.tsx': { count: 1, what: "a sidebar entry row's right-click menu (owed)" },
+  'src/renderer/components/sidebar/ConfigRow.tsx': { count: 1, what: "a config row hands its right-click to its entry row (2)" },
+  'src/renderer/components/sidebar/EntryRow.tsx': { count: 1, what: "a config row opens its menu at the pointer (2)" },
   'src/renderer/components/sidebar/GroupHead.tsx': { count: 2, what: "a sidebar group head's right-click menu (owed)" },
   'src/renderer/components/sidebar/GroupHeader.tsx': { count: 1, what: "a sidebar group header's right-click menu (owed)" },
-  'src/renderer/components/sidebar/QuickStartPanel.tsx': { count: 2, what: "the sidebar's Quick start rows (owed)" },
+  'src/renderer/components/sidebar/QuickStartPanel.tsx': { count: 2, what: "the Quick Start heading (4) and its rows (2) open their menu at the pointer" },
   'src/renderer/components/sidebar/RemoteResumableSection.tsx': { count: 1, what: "the sidebar's remote resumable rows (owed)" },
   'src/renderer/components/sidebar/SessionGroupHeader.tsx': { count: 1, what: "a sidebar session group header's right-click menu (owed)" },
   'src/renderer/components/sidebar/SessionRow.tsx': { count: 1, what: "a sidebar session row's right-click menu (owed)" },
@@ -155,7 +155,6 @@ const OWED: Record<string, { roles: number; popups: number; what: string }> = {
   'src/renderer/components/command-bar/menus.tsx': { roles: 3, popups: 1, what: "the command bar's menu and its submenus" },
   'src/renderer/components/sidebar/CompactView.tsx': { roles: 1, popups: 0, what: "Compact view as the last item of a sidebar row's menu" },
   'src/renderer/components/sidebar/SessionContextMenu.tsx': { roles: 13, popups: 0, what: "a sidebar session's right-click menu" },
-  'src/renderer/components/sidebar/EntryRow.tsx': { roles: 0, popups: 1, what: "a sidebar entry row's \"...\"" },
 }
 
 /** Files that hold a menu's words without drawing it. */
@@ -389,6 +388,6 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
       if (roles !== owed.roles || popups !== owed.popups) stale.push(`${file}: draws ${roles} role(s) and ${popups} trigger(s), listed at ${owed.roles} and ${owed.popups}`)
     }
     expect(stale, 'a menu moved onto the part (or one grew): bring its OWED entry down to what is left, or remove it').toEqual([])
-    expect(Object.keys(OWED).length).toBeLessThanOrEqual(6)
+    expect(Object.keys(OWED).length).toBeLessThanOrEqual(5)
   })
 })

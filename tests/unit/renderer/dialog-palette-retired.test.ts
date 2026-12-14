@@ -173,7 +173,6 @@ describe('#360 — the old palette is retired from every dialog in the tree', ()
       'components/SessionDialog.tsx',
       'components/ui/Dialog.tsx',
       'components/tokenomics/SessionDetailDrawer.tsx',
-      'components/sidebar/ConfigContextMenu.tsx',
     ]) {
       expect(scanned.map((s) => s.rel), `${must} must be classified as a dialog`).toContain(must)
     }

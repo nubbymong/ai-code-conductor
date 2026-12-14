@@ -1,16 +1,19 @@
 // @vitest-environment jsdom
 // The Quick Start / running-lock contract on BOTH context menus (design pass
-// 2026-08-24): the pin verb flips with the pinned flag; Edit/Delete disable
-// with reasons while the config runs; the while-running hint shows only when
-// running && !pinned; the session menu's pin item vanishes for config-less
-// sessions (Ask, adopted shells).
+// 2026-08-24): the pin verb flips with the pinned flag; Delete is refused,
+// with its reason, while the config runs; the session menu's pin item
+// vanishes for config-less sessions (Ask, adopted shells). The config row's
+// menu is the one menu part's (2.1.3-beta.38 lane MENU38), with no hint
+// sentence under its pin.
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const { default: ConfigContextMenu } = await import('../../../src/renderer/components/sidebar/ConfigContextMenu')
+const { configMenu } = await import('../../../src/renderer/components/sidebar/sidebarMenus')
+const { ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
+const { DELETE_WHILE_RUNNING_REASON } = await import('../../../src/renderer/components/sidebar/sessionsPanelState')
 const { default: SessionContextMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
 const { PIN_WHILE_RUNNING_HINT, WATCHDOG_RUNTIME_HINT, WATCHDOG_UNAVAILABLE_HINT } = await import('../../../src/renderer/components/sidebar/sessionsPanelState')
 const { default: SIDEBAR_SOURCE } = await import('../../../src/renderer/components/Sidebar.tsx?raw')
@@ -21,40 +24,45 @@ describe('sidebar context menus — Quick Start + running lock', () => {
   afterEach(() => { act(() => root.unmount()); container.remove() })
 
   const renderConfigMenu = (over: Record<string, unknown>) =>
-    act(() => root.render(React.createElement(ConfigContextMenu, {
-      x: 0, y: 0, groups: [], sections: [],
-      onMoveToGroup: () => {}, onCreateGroup: () => {}, onMoveToSection: () => {}, onCreateSection: () => {},
-      onEdit: () => {}, onDelete: () => {}, onPin: () => {}, onDuplicate: () => {}, onClose: () => {},
-      ...over,
-    } as any)))
+    act(() => root.render(React.createElement(ItemMenu, {
+      label: 'Config',
+      items: configMenu({
+        running: false, groups: [], sections: [],
+        onStart: () => {}, onOpen: () => {}, onStartAnother: () => {}, onSelect: () => {}, onPin: () => {}, onEdit: () => {}, onDuplicate: () => {}, onDelete: () => {},
+        onMoveToGroup: () => {}, onNameGroup: () => {}, onCreateGroup: () => {}, onMoveToSection: () => {}, onNameSection: () => {}, onCreateSection: () => {}, onStopNaming: () => {},
+        ...over,
+      } as any),
+      at: { x: 0, y: 0, from: container },
+      onClose: () => {},
+    })))
+  const q = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement
 
   it('config menu: running keeps Edit live (edits shape future launches) and refuses only Delete', () => {
     // Owner revision 2026-08-24: a config is a template — it may relaunch and
     // be edited while running; deleting it under live sessions stays refused.
     renderConfigMenu({ running: true })
-    const edit = container.querySelector('[data-testid="ctx-edit"]') as HTMLButtonElement
-    const del = container.querySelector('[data-testid="ctx-delete"]') as HTMLButtonElement
-    expect(edit.disabled).toBe(false)
-    expect(edit.title).toMatch(/launched from now on/i)
-    expect(del.disabled).toBe(true)
-    expect(del.title).toMatch(/running/i)
+    expect(q('ctx-edit').getAttribute('aria-disabled')).toBeNull()
+    expect(q('ctx-edit').title).toMatch(/launched from now on/i)
+    expect(q('ctx-delete').getAttribute('aria-disabled')).toBe('true')
+    expect(q('ctx-delete-why').textContent).toBe('Running')
+    expect(q('ctx-delete').title).toBe(DELETE_WHILE_RUNNING_REASON)
   })
 
   it('config menu: not running keeps Edit/Delete live and shows no hint', () => {
     renderConfigMenu({ running: false })
-    expect((container.querySelector('[data-testid="ctx-edit"]') as HTMLButtonElement).disabled).toBe(false)
-    expect((container.querySelector('[data-testid="ctx-delete"]') as HTMLButtonElement).disabled).toBe(false)
-    expect(container.textContent).not.toContain(PIN_WHILE_RUNNING_HINT)
+    expect(q('ctx-edit').getAttribute('aria-disabled')).toBeNull()
+    expect(q('ctx-delete').getAttribute('aria-disabled')).toBeNull()
+    expect(document.body.textContent).not.toContain(PIN_WHILE_RUNNING_HINT)
   })
 
-  it('config menu: pin verb flips with the pinned flag; deferral hint only when running && !pinned', () => {
-    renderConfigMenu({ running: true, isPinned: false })
-    expect(container.querySelector('[data-testid="ctx-pin"]')!.textContent).toMatch(/pin to quick start/i)
-    expect(container.textContent).toContain(PIN_WHILE_RUNNING_HINT)
+  it('config menu: pin verb flips with the pinned flag; no hint sentence under it, running or not', () => {
+    renderConfigMenu({ running: true, pinned: false })
+    expect(q('ctx-pin').textContent).toMatch(/pin to quick start/i)
+    expect(document.body.textContent).not.toContain(PIN_WHILE_RUNNING_HINT)
 
-    renderConfigMenu({ running: true, isPinned: true })
-    expect(container.querySelector('[data-testid="ctx-pin"]')!.textContent).toMatch(/unpin from quick start/i)
-    expect(container.textContent).not.toContain(PIN_WHILE_RUNNING_HINT)
+    renderConfigMenu({ running: true, pinned: true })
+    expect(q('ctx-pin').textContent).toMatch(/unpin from quick start/i)
+    expect(document.body.textContent).not.toContain(PIN_WHILE_RUNNING_HINT)
   })
 
   const session: any = { id: 's1', label: 'App Dev', sessionType: 'local', provider: 'claude' }

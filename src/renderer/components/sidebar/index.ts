@@ -1,7 +1,6 @@
 export { default as SidebarNav } from './SidebarNav'
 export { default as ConfigRow } from './ConfigRow'
 export { default as SessionRow } from './SessionRow'
-export { default as ConfigContextMenu } from './ConfigContextMenu'
 export { default as SessionContextMenu } from './SessionContextMenu'
 export { default as GroupContextMenu } from './GroupContextMenu'
 export { default as SectionHeader } from './SectionHeader'

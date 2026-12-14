@@ -18,6 +18,8 @@ export const MENU_WORDS = {
   dismiss: 'Dismiss',
   /** The sidebar's own menu, and the command bar's (another setting). */
   compactView: 'Compact view',
+  /** A config row's menu and a session row's. */
+  removeFromGroup: 'Remove from group',
 } as const
 
 /** The reasons an item is refused that more than one menu gives (1 to 4
