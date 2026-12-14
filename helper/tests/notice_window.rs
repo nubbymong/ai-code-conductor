@@ -9,9 +9,10 @@
 //! its title, sentence and buttons, the same window with new words after a
 //! second reading, Close hiding it until the next closure, the app's next
 //! start and close showing it again, and the tray's exit removing it. Open
-//! app starts the app from a folder whose name has a space, an accent and an
+//! app is greyed when the app named no program to open, and otherwise starts
+//! the app from a folder whose name has a space, an accent and an
 //! apostrophe. The stall form reads its own title and has Close only. A PNG
-//! of the real window goes beside the Windows helper build
+//! of the real window, each form, goes beside the Windows helper build
 //! (`target/helper-windows`, the Helper job's upload) when the desktop lets
 //! the screen be read.
 #![cfg(windows)]
@@ -48,6 +49,7 @@ const TEXT_ID: i32 = 4;
 const WS_CAPTION: isize = 0x00C0_0000;
 const WS_EX_TOPMOST: isize = 0x0000_0008;
 const WS_EX_NOACTIVATE: isize = 0x0800_0000;
+const WS_DISABLED: isize = 0x0800_0000;
 const MA_NOACTIVATE: isize = 3;
 const HTCLIENT: isize = 1;
 const ICON_SMALL: usize = 0;
@@ -622,10 +624,12 @@ fn one_notice_window_when_the_app_closes_updated_in_place_hidden_by_close_and_go
         let r = rect_of(button);
         assert_eq!((r.right - r.left, r.bottom - r.top), (notice::scaled(122, dpi), notice::scaled(34, dpi)), "a button at {dpi} dpi");
     }
+    // With no app to open (no --open), Open app is greyed, as the menu's Open is.
+    assert_ne!(long_of(open, GWL_STYLE) & WS_DISABLED, 0, "Open app is live with nothing to open");
+    assert_eq!(long_of(close, GWL_STYLE) & WS_DISABLED, 0, "Close is greyed");
     // At the lower right of the work area.
     let r = rect_of(window);
     assert_eq!((r.left, r.top), notice::place(work_area_of(window), (r.right - r.left, r.bottom - r.top), dpi));
-    keep_picture(window, "notice-closed.png");
     // A second reading: the same window, new words.
     let mut second = Held::write(&root.store, SESSION_B, "Terminal 2", false);
     assert!(until(Duration::from_secs(10), || text_of(item(window, TEXT_ID)).starts_with("2 sessions are still running. They wait ")), "{}", text_of(item(window, TEXT_ID)));
@@ -677,6 +681,10 @@ fn open_app_starts_the_app_from_a_folder_with_a_space_an_accent_and_an_apostroph
     let exe_arg = exe.to_str().expect("a Unicode temp folder").to_string();
     let tray = start_tray(&["tray", "--store", &store_arg, "--app-pid", &dead.to_string(), "--open", &exe_arg]);
     let window = shown_notice(tray.0, Duration::from_secs(15));
+    // With the app's program named, Open app is live: the picture is the
+    // approved notice, the primary button blue.
+    assert_eq!(long_of(item(window, OPEN_ID), GWL_STYLE) & WS_DISABLED, 0, "Open app is greyed with an app to open");
+    keep_picture(window, "notice-closed.png");
     press(window, OPEN_ID);
     let mut started = None;
     assert!(until(Duration::from_secs(10), || {
