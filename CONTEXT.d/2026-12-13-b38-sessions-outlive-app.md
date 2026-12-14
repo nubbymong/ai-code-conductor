@@ -200,7 +200,7 @@ session-helper-crash-keep; a start after a kept mark counts as a crash start
   account.
 - Done at the merge into the aggregate, in its own commit:
   `src/main/sessions/launch-bindings.ts` (takeOverKeptLaunch, line 519 at the
-  merge) worded the take-over's log line "took over the session the last
+  merge; line 466 at PR 2's merge) worded the take-over's log line "took over the session the last
   update kept running" for every take-over, so a crash take-over said it
   too. It was left alone on this branch (another beta.38 lane edits that
   file). The line is now worded by the kept entry's `afterCrash` flag, which
@@ -290,47 +290,47 @@ user sees, on Windows, with either session helper setting on:
   minutes left." and the menu's header "5 sessions held · 27 min left".
   Nothing says that opening the app ends them any more ("or when it opens",
   "until it opens" and "opening ends them" are gone): its next start takes
-  them back. helper/src/tray.rs: RED_WITHIN :146, the light :402, the tip
-  :414, minutes_text :374. The mark beside the store now says how the app
-  went (`Went` :213, `went` :241: no mark is a quit, "update" an update,
+  them back. helper/src/tray.rs: RED_WITHIN :154, the light :440, the tip
+  :452, minutes_text :405. The mark beside the store now says how the app
+  went (`Went` :227, `went` :255: no mark is a quit, "update" an update,
   anything else, a mark that does not read included, a crash), for the
-  notice. A look that comes `SLEPT` (60 s, :149) or more after it was due
-  came after a sleep (`slept` :384): a silence under way counts again from
-  then (`Silence::restart` :512, the loop :1621), and a look held up by the
-  menu or its dialog is not taken for one (:1670).
+  notice. A look that comes `SLEPT` (60 s, :157) or more after it was due
+  came after a sleep (`slept` :415): a silence under way counts again from
+  then (`Silence::restart` :550, the loop :1687), and a look held up by the
+  menu or its dialog is not taken for one (:1738).
 - **The notice.** One window of the tray process's own (helper/src/notice.rs),
   as the approved design (helper tray v1) shows it: Windows' own title bar
   with the product's name and the tray's icon, the amber tile, "AI Code
   Conductor closed", "5 sessions are still running. They wait 27 minutes
   for the app, then end.", Open app (#0B5CBF, white) and Close, each 122 by
   34; a 446 by 186 client area with 16 and 12 px padding, every length
-  scaled for the display (`layout` :120, `scaled` :96), at the lower right
-  of the primary display's work area (`place` :140). It never takes the
-  keyboard (WS_EX_NOACTIVATE and topmost :305, MA_NOACTIVATE :822 and :896,
-  SW_SHOWNOACTIVATE :1049; its buttons are drawn in a class of their own,
-  :894, because a standard button sets its own focus when pressed), follows
-  high contrast (:378) and the display's scale (WM_DPICHANGED :846), and
-  changes its words in place. When it comes up (`Rules` :203): one notice a
+  scaled for the display (`layout` :127, `scaled` :103), at the lower right
+  of the primary display's work area (`place` :147). It never takes the
+  keyboard (WS_EX_NOACTIVATE and topmost :337, MA_NOACTIVATE :859 and :948,
+  SW_SHOWNOACTIVATE :1103; its buttons are drawn in a class of their own,
+  :946, because a standard button sets its own focus when pressed), follows
+  high contrast (:415) and the display's scale (WM_DPICHANGED :898), and
+  changes its words in place. When it comes up (`Rules` :229): one notice a
   closure and one a stall; none after a clean quit; none during an update's
   own restart unless the app is still gone 2 minutes later (UPDATE_QUIET
-  :74, :236); none for a stall first seen at a look after a sleep; none with
+  :78, :262); none for a stall first seen at a look after a sleep; none with
   nothing held. It goes by itself when the app is back or nothing is held;
-  Close hides it until the next closure or stall (`close` :245); Open app
-  starts the app as the menu's Open does (tray.rs :1594). The tray reads it
-  at the looks it already makes (:1633) and drops it before the icons it
-  shows (:1706).
+  Close hides it until the next closure or stall (`close` :271); Open app
+  starts the app as the menu's Open does (tray.rs :1658). The tray reads it
+  at the looks it already makes (:1700) and drops it before the icons it
+  shows (:1774).
 - **The version resource.** aicc-helper.exe now names itself in Task Manager
   and a file's Properties: FileDescription "AI Code Conductor session
   keeper", ProductName the product's, FileVersion and ProductVersion the
   helper's (0.4.0; the fix round below took the app's version out); no
   company or copyright line. helper/build.rs,
-  std only, reads ../package.json (at most 1 MiB, :30) for
-  `build.productName`, hands the name to the crate (:43;
-  tray.rs PRODUCT :134 and OPEN_ITEM :136 are the build's now) and, for a
+  std only, reads ../package.json (at most 1 MiB, :33) for
+  `build.productName`, hands the name to the crate (:46;
+  tray.rs PRODUCT :142 and OPEN_ITEM :144 are the build's now) and, for a
   Windows MSVC target, writes the .res file (an empty entry, then
-  RT_VERSION) and links it into the aicc-helper program alone (:53).
-  helper/src/version_info.rs makes the bytes (`version_info` :118,
-  `res_file` :160) and falls back to the name today (:21). Cargo.toml :33.
+  RT_VERSION) and links it into the aicc-helper program alone (:56).
+  helper/src/version_info.rs makes the bytes (`version_info` :113,
+  `res_file` :155) and falls back to the name today (:22). Cargo.toml :33.
   No crate, no resource compiler.
 - **Services.** The approved v4 panel already lists this computer's keepers
   on the helper's row (ConductorServicesPanel.tsx usageNames, from
@@ -451,7 +451,7 @@ Windows Helper job is the helper's only compile and test.
 
 1. (MAJOR) An update's window for an agent session. app-knowledge said two
    minutes; since PR 1 a tab's agent hold on Windows gets --away 1800
-   (manager.ts AGENT_AWAY_SECS :741, :1825). K1, the known-issues update
+   (manager.ts AGENT_AWAY_SECS :744, :1833). K1, the known-issues update
    entry and the update tip now say 30 minutes, and two minutes only for a
    session a version before 2.1.3-beta.38 started; beta28-release-copy.test.ts
    pinned the retired sentence and now pins the new one (out of the list
@@ -474,7 +474,7 @@ Windows Helper job is the helper's only compile and test.
    versionFolderName). Both versions are the helper's own (build.rs :45).
 5. The notice set its words at every look (it compared `Says`, whose time
    left differs each look). It compares what it shows (notice.rs `Words`
-   :199, the window :1081).
+   :199, the window :1083).
 6. The title bar's icon. It is the bare key (`KEY_ICON` :81,
    helper/assets/tray/key.ico, drawn by scripts/export-tray-icons.mjs
    --only key from the approved notice's own key, shift-key-small.svg, at
@@ -486,8 +486,8 @@ Windows Helper job is the helper's only compile and test.
 8. The known issue of what ends a held session adds the session helper
    setting switched off before the app went.
 9. A dragged notice snapped back at a scale or setting change. The notice
-   does not move: its title bar answers WM_NCHITTEST as a border (:883) and
-   the system menu's Move is refused (:892).
+   does not move: its title bar answers WM_NCHITTEST as a border (:885) and
+   the system menu's Move is refused (:894).
 10. Screen readers read the drawn buttons as named items, not buttons.
     Recorded in Known issues with the way round (the tray menu from the
     keyboard: Windows key+B); a real button role (WM_GETOBJECT) is left for
