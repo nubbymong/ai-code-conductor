@@ -896,8 +896,10 @@ export class AccountsService {
       try { await this.deps.refreshPath() } catch { /* the check runs on the PATH there is */ }
     }
     const r = await this.discover(providerId)
-    // CXF38 (ADR-052): Check again reads an account's own model list too,
-    // in an idle account, in the background (nothing waits for it).
+    // CXF38 (ADR-052): every check that finds the CLI, whoever asked for it
+    // (Check again, a setup page, an install or update's end, the app's own
+    // update), reads an idle account's own model list too, in the background
+    // (nothing waits for it). PRIVACY.md names each such check.
     if (r.ok && r.installation.discoveryState === 'found') void this.readAccountModelList(providerId)
     if (!r.ok || r.installation.discoveryState !== 'missing' || !this.deps.pathHint) return r
     let pathHint: PathHintView | undefined
@@ -3278,9 +3280,9 @@ export class AccountsService {
    *
    *  CXF38 (ADR-052): once the usage read's chain has ended, still under its
    *  lease and in its turn, the account's own model list is read when it is
-   *  due (accountModelListStep). `list.only` (Sentinel's Re-run, Check
-   *  again) reads the list alone, whatever its spacing; such a run is never
-   *  the one a usage ask joins. */
+   *  due (accountModelListStep). `list.only` (Sentinel's Re-run, a check
+   *  that finds the CLI) reads the list alone, whatever its spacing; such a
+   *  run is never the one a usage ask joins. */
   private startUsageRead(
     p: ProviderPackage & { usage: NonNullable<ProviderPackage['usage']> },
     accountId: string,
@@ -3410,9 +3412,10 @@ export class AccountsService {
   }
 
   /** CXF38 (2.1.3-beta.38, ADR-052): the account's own model list, read
-   *  after its usage read (or alone, `forced`: Sentinel's Re-run and Check
-   *  again), under that read's lease and in its turn, by the same rule asked
-   *  once more right before the process starts (usageMayStart: the provider
+   *  after its usage read (or alone, `forced`: Sentinel's Re-run and a check
+   *  that finds the CLI), under that read's lease and in its turn, by the
+   *  same rule asked once more right before the process starts
+   *  (usageMayStart: the provider
    *  on, nothing but the read's own lease on the account, its record still
    *  allowing a read). Only for a provider whose package reads one and whose
    *  lists someone keeps (onAccountModelList); at most once per
@@ -3473,20 +3476,32 @@ export class AccountsService {
     return () => { if (this.modelListSinks.get(providerId) === keep) this.modelListSinks.delete(providerId) }
   }
 
-  /** CXF38 (ADR-052): Sentinel's Re-run and Check again: one read of a
-   *  provider's account model list now, whatever its spacing, in the first
-   *  account the background check may read (backgroundUsageCandidates: idle,
-   *  signed in with the provider's own sign-in, managed, not blocked; never
-   *  one in use), by the usage read's rule, lease and turn. Waits for it at
-   *  most `waitMs` (ACCOUNT_MODEL_LIST_WAIT_MS); past that the read ends on
-   *  its own. False when no account was read (none idle, no keeper, no
-   *  read). Never rejects. */
+  /** CXF38 (ADR-052): Sentinel's Re-run and every check that finds the CLI
+   *  (checkAgain): one read of a provider's account model list now, whatever
+   *  its spacing, in one account the background check may read
+   *  (backgroundUsageCandidates: idle, signed in with the provider's own
+   *  sign-in, managed, not blocked; never one in use), by the usage read's
+   *  rule, lease and turn. The account whose list was never asked for goes
+   *  first, then the one asked longest ago (modelListAskedAt), the registry's
+   *  order between equals: so an account just closed, whose list an open
+   *  session kept from being read, is the one read. Waits for it at most
+   *  `waitMs` (ACCOUNT_MODEL_LIST_WAIT_MS); past that the read ends on its
+   *  own. True when a read was asked of an account (it may still have been
+   *  refused at its last word, or by the busy helper slot); false when none
+   *  was (none idle, no keeper, no reader). Never rejects. */
   async readAccountModelList(providerId: ProviderId, opts: { waitMs?: number } = {}): Promise<boolean> {
     try {
       if (this.usageStopped || !this.modelListSinks.has(providerId)) return false
       const ready = this.ready()
       if ('ok' in ready) return false
-      for (const id of this.backgroundUsageCandidates()) {
+      const askedAt = (id: string): number => this.modelListAskedAt.get(id) ?? Number.NEGATIVE_INFINITY
+      // Array sort is stable: equals keep the registry's order.
+      const candidates = this.backgroundUsageCandidates().sort((x, y) => {
+        const ax = askedAt(x)
+        const ay = askedAt(y)
+        return ax === ay ? 0 : ax < ay ? -1 : 1
+      })
+      for (const id of candidates) {
         const a = findAccount(ready.doc, id)
         if (!a || a.providerId !== providerId) continue
         const realm = findRealm(ready.doc, a.authRealmId)

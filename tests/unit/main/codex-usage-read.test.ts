@@ -1398,6 +1398,31 @@ describe('the account\'s own model list (ADR-052)', () => {
     await until(() => seen.length === 3, 'Check again\'s list read')
   })
 
+  // CXF38 merge (recheck): with two or more idle accounts, a forced read
+  // (Check again, Re-run) takes the account whose list was never asked for,
+  // then the one asked longest ago, not always the first in the registry:
+  // so the known issue's workaround (close that account's sessions for a
+  // moment, then Check again) reads the account just closed.
+  it('two idle accounts: a forced read takes the one never read first, then the one read longest ago', async () => {
+    let now = 9_000_000
+    const { t, seen } = await listSetup({ now: () => now })
+    const a = await addCodexAccount(t.h, 'A')
+    const b = await addCodexAccount(t.h, 'B')
+    for (let n = 0; n < 3; n++) {
+      expect(await t.h.service.readAccountModelList('codex', { waitMs: 5_000 })).toBe(true)
+      now += 1_000
+    }
+    const homeA = managedHome(realmOf(t.h, a))
+    const homeB = managedHome(realmOf(t.h, b))
+    expect(seen.map((s) => s.home)).toEqual([homeA, homeB, homeA])
+    // B in use: A is read, however recently.
+    await until(() => t.h.leases.count(a) === 0 && t.h.leases.count(b) === 0, 'the read leases to go')
+    const session = t.h.leases.add(b, 'codex', { kind: 'session', ownerId: 'sess-b' })
+    expect(await t.h.service.readAccountModelList('codex', { waitMs: 5_000 })).toBe(true)
+    expect(seen.map((s) => s.home)).toEqual([homeA, homeB, homeA, homeA])
+    if (session.ok) session.lease.release()
+  })
+
   // CXF38 merge (recheck): the rule PRIVACY.md and the Feature Guide state.
   // The forced read hangs off checkAgain itself, so EVERY check that finds
   // Codex reads one idle account's list, whatever the six hours, whoever
