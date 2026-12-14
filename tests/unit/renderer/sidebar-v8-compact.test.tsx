@@ -30,7 +30,6 @@ vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () =
 ;(globalThis as any).window.electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') }, pty: { kill: () => {} } }
 
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
-const { default: GroupContextMenu } = await import('../../../src/renderer/components/sidebar/GroupContextMenu')
 const { Toggle } = await import('../../../src/renderer/components/SettingsPage')
 const { DENSITY_SWAP_MS } = await import('../../../src/renderer/components/sidebar/CompactView')
 const { useHarnessFit } = await import('../../../src/renderer/components/sidebar/Badges')
@@ -143,18 +142,7 @@ describe('the compact view (mockup v8)', () => {
   })
 })
 
-describe('Compact view is the last item of every sidebar menu', () => {
-  let container: HTMLDivElement; let root: Root
-  beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); setCompact(undefined) })
-  afterEach(() => { act(() => root.unmount()); container.remove() })
-  const last = () => { const items = [...container.querySelectorAll('button')]; return items[items.length - 1] }
-  const noop = () => {}
-
-  it('a group\'s', () => {
-    act(() => root.render(React.createElement(GroupContextMenu as any, { x: 0, y: 0, sections: [], onMoveToSection: noop, onCreateSection: noop, onClose: noop })))
-    expect(last().textContent).toBe('Compact view')
-  })
-
+describe('Compact view is the last item of the session card\'s menu, until it moves', () => {
   it('the session card\'s menu ends with it (source: SessionContextMenu.tsx)', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/renderer/components/sidebar/SessionContextMenu.tsx'), 'utf8').replace(/\r\n/g, '\n')
     expect(src).toMatch(/Close session\n {6}<\/button>\n {6}<CompactViewItem onDone=\{onDismiss\} separated \/>\n {4}<\/div>\n {2}\)\n\}/)

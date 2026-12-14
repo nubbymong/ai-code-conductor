@@ -31,7 +31,6 @@ import ConfigEditGuardDialog from './sidebar/ConfigEditGuardDialog'
 import { configEditGuardState } from './sidebar/configEditGuard'
 import { openArtifactsPerSetting, claudeWebActionProfileId, codexWebActionAccountId } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
-import GroupContextMenu from './sidebar/GroupContextMenu'
 import SectionHeader from './sidebar/SectionHeader'
 import GroupHeader from './sidebar/GroupHeader'
 import type { GroupDrag } from './sidebar/GroupHead'
@@ -69,7 +68,7 @@ import { writeSessionInput } from './terminal/tmuxWheelScroll'
 import SidebarSearch from './sidebar/SidebarSearch'
 import { DENSITY_SWAP_MS, useDensitySwap, useSidebarCompact } from './sidebar/CompactView'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
-import { configMenu, newMenu, runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
+import { configMenu, groupMenu, newMenu, runningHeadMenu, sidebarMenu } from './sidebar/sidebarMenus'
 import { matchesName, useListOverflow, type SearchItem } from './sidebar/listSearch'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -234,7 +233,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const [renamingSectionId, setRenamingSectionId] = useState<string | null>(null)
   const [sectionRenameValue, setSectionRenameValue] = useState('')
   const [sessionSectionCollapsed, setSessionSectionCollapsed] = useState<Record<string, boolean>>({})
-  const [groupContextMenu, setGroupContextMenu] = useState<{ groupId: string; x: number; y: number } | null>(null)
+  // A saved group's heading menu (3), and the new section's name field open in it.
+  const [groupContextMenu, setGroupContextMenu] = useState<{ groupId: string; at: MenuAt; naming?: boolean } | null>(null)
   const [showNewSectionInput, setShowNewSectionInput] = useState(false)
   // One central + New button (#483); the menu offers Config / Section.
   // The New menu (9), open from its button.
@@ -822,7 +822,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
   const handleGroupContextMenu = (e: React.MouseEvent, groupId: string) => {
     e.preventDefault()
-    setGroupContextMenu({ groupId, x: e.clientX, y: e.clientY })
+    setGroupContextMenu({ groupId, at: { x: e.clientX, y: e.clientY, from: e.currentTarget } })
   }
 
   const handleMoveGroupToSection = (groupId: string, sectionId: string | undefined) => {
@@ -1868,13 +1868,18 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
 
       {/* Group context menu */}
       {groupContextMenu && (
-        <GroupContextMenu
-          x={groupContextMenu.x}
-          y={groupContextMenu.y}
-          sections={sections}
-          currentSectionId={groups.find((g) => g.id === groupContextMenu.groupId)?.sectionId}
-          onMoveToSection={(sid) => handleMoveGroupToSection(groupContextMenu.groupId, sid)}
-          onCreateSection={(name) => handleCreateSectionAndMoveGroup(groupContextMenu.groupId, name)}
+        <ItemMenu
+          label="Group"
+          items={groupMenu({
+            sections,
+            sectionId: groups.find((g) => g.id === groupContextMenu.groupId)?.sectionId,
+            naming: !!groupContextMenu.naming,
+            onMoveToSection: (sid) => handleMoveGroupToSection(groupContextMenu.groupId, sid),
+            onNameSection: () => setGroupContextMenu((m) => (m ? { ...m, naming: true } : m)),
+            onCreateSection: (name) => handleCreateSectionAndMoveGroup(groupContextMenu.groupId, name),
+            onStopNaming: () => setGroupContextMenu((m) => (m ? { ...m, naming: false } : m)),
+          })}
+          at={groupContextMenu.at}
           onClose={() => setGroupContextMenu(null)}
         />
       )}

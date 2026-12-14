@@ -123,6 +123,10 @@ const sectionMove = (v: SectionMove): MenuEntry[] => moveTo({
   onMove: v.onMoveToSection, onName: v.onNameSection, onMake: v.onCreateSection, onStopNaming: v.onStopNaming,
 })
 
+/** 3 A saved group's heading: the section it lives in (a config in a group
+ *  lives in its group's). */
+export const groupMenu = (v: SectionMove): MenuEntry[] => sectionMove(v)
+
 /** 2 A config row's (Saved, and Quick Start's rows): what a click on it does
  *  (Start; Open and Start another while it runs; Select on a Quick Start
  *  row), its pin, Edit…, then Duplicate and Delete (not from Quick Start),

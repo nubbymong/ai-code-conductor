@@ -848,7 +848,7 @@ const PINS: Pin[] = [
     ],
   },
   {
-    n: 3, menu: 'Saved group header', hand: true,
+    n: 3, menu: 'Saved group header',
     states: (['out of a section', 'in a section'] as const).map((state) => ({
       state,
       open: async () => {
@@ -857,7 +857,7 @@ const PINS: Pin[] = [
         return menuAround(itemByText(/new section/i))
       },
       read: menuLines,
-      lines: ['[Move to Section]', ...(state === 'in a section' ? ['Remove from section', 'Home'] : ['Work', 'Home']), '---', '+ New Section...', '---', 'Compact view'],
+      lines: ['[Move to section]', ...(state === 'in a section' ? ['Remove from section \u00b7 red', 'Home'] : ['Work', 'Home']), '---', 'New section\u2026'],
     })),
   },
   {

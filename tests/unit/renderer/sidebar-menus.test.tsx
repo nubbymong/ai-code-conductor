@@ -11,7 +11,7 @@ import { createRoot, type Root } from 'react-dom/client'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 import { ItemMenu, type MenuEntry } from '../../../src/renderer/components/ui/ItemMenu'
-import { configMenu, dockRowMenu, newMenu, quickStartMenu, runningHeadMenu, sidebarMenu } from '../../../src/renderer/components/sidebar/sidebarMenus'
+import { configMenu, dockRowMenu, groupMenu, newMenu, quickStartMenu, runningHeadMenu, sidebarMenu } from '../../../src/renderer/components/sidebar/sidebarMenus'
 
 let container: HTMLDivElement
 let root: Root
@@ -146,6 +146,29 @@ describe("2 a config row's menu: each press runs its one handler", () => {
 })
 
 describe("the sidebar's other menus: each press runs its one handler", () => {
+  it('3 a saved group\'s: a section, Remove from section, New section… (its field)', async () => {
+    const s = spies()
+    const group = (over: Partial<Parameters<typeof groupMenu>[0]> = {}) => groupMenu({ sections: SECTIONS, naming: false, ...s, ...over })
+    await mount(group())
+    await press('Home')
+    only(s, 'onMoveToSection', ['s2'])
+    s.onMoveToSection.mockClear()
+    await mount(group({ sectionId: 's1' }))
+    await press('Remove from section')
+    only(s, 'onMoveToSection', [undefined])
+    s.onMoveToSection.mockClear()
+    await mount(group())
+    await press('New section\u2026')
+    only(s, 'onNameSection', [], false)
+    await mount(group({ naming: true }), true)
+    const field = document.querySelector('input[placeholder="Section name"]') as HTMLInputElement
+    expect(document.activeElement).toBe(field)
+    await typeInto(field, 'Later')
+    await key(field, 'Enter')
+    expect(s.onCreateSection).toHaveBeenCalledWith('Later')
+    expect(s.onCreateSection).toHaveBeenCalledTimes(1)
+  })
+
   it('4 Start all', async () => {
     const go = vi.fn()
     await mount(quickStartMenu({ startable: 2, picking: false, onStartAll: go }))
