@@ -301,6 +301,30 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(test).toContain('const swept = await cleanUp(tag)')
   })
 
+  // 2.1.3-beta.38, #791: the check of each tab's resume list. On a Mac only
+  // the primary account's tab starts: the app refuses any other Claude
+  // account there (runs 49206284391, 49207503671 and 49214423493: tab B never
+  // opened a list on macOS, and its log line says why). The spec expects a
+  // list from each tab that can start, and reads the refusal for the one that
+  // cannot, so one list on a Mac is the app's rule seen, not a list that did
+  // not come and not a wait that ended by its timeout.
+  it('expects a resume list from each tab the app lets start, and on a Mac reads the other tab\'s refusal in the log', () => {
+    const spec = read(CRASH_SPEC)
+    expect(spec).toContain("const TABS_THAT_START = process.platform === 'darwin' ? [TAB_A] : [TAB_A, TAB_B]")
+    expect(spec).toContain('await waitForResumeLists(ctx.dataDir, TABS_THAT_START)')
+    // The wait ends when each of those tabs has its list; there is no fallback that accepts fewer.
+    expect(spec).not.toMatch(/until\('two resume lists/)
+    expect(spec).not.toContain('.catch(() => resumeLists(')
+    // The refusal the spec looks for is the app's own text (src/main/account-profiles.ts).
+    const phrase = /const MAC_REFUSAL = '([^']+)'/.exec(spec)?.[1]
+    expect(phrase, 'the spec names the refusal it looks for').toBeTruthy()
+    expect(read('src/main/account-profiles.ts')).toMatch(new RegExp(`MAC_NON_PRIMARY_REFUSAL = '[^']*${String(phrase).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+    expect(spec).toContain("process.platform === 'darwin'")
+    // Account A is the primary one (the tab that starts on a Mac), account B is not.
+    expect(spec).toMatch(/id: ACCOUNT_A, name: 'Account A'[^\n]*isPrimary: true/)
+    expect(spec).not.toMatch(/id: ACCOUNT_B, name: 'Account B'[^\n]*isPrimary/)
+  })
+
   it('fails the job when its report shows a retried, flaky or failed test, and uploads it with the readings', () => {
     const run = step(RUN)
     const check = step(CHECK)
