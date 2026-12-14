@@ -4833,4 +4833,19 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     expect(k).toContain('Workaround: if Vision\'s browser still does not answer, restart the app.')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/on the Conductor MCP page|Start browser on|press Start browser/)
   })
+
+  // Only the page was renamed: where the guide says Conductor MCP it means
+  // the server, in every section, its title included.
+  it('Conductor MCP is only ever the server, never a page, in any section', () => {
+    const asPage = APP_KNOWLEDGE_SECTIONS.flatMap((s) =>
+      [...`${s.title}\n${s.body}`.matchAll(/conductor mcp(?! server)/gi)].map((m) => `${s.id}: ${`${s.title}\n${s.body}`.slice(m.index!, m.index! + 60)}`),
+    )
+    expect(asPage, 'Conductor MCP used as a page name').toEqual([])
+  })
+
+  it('the rail pages list names Agent tools and what it shows', () => {
+    const p = body('pages')
+    expect(p).toContain('Agent tools has one row each for Vision, the Agent Canvas and Code review: the machines whose sessions are using it now, and its switch.')
+    expect(p).not.toContain('browser connection')
+  })
 })
