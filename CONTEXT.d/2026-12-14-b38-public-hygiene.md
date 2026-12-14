@@ -1,0 +1,175 @@
+## 2026-12-14 -- HYG38 PR 1: a guard against naming the private planning repository (beta.38)
+
+This repository is public, and the work is planned in a private repository.
+PR 1 of the public-repo hygiene lane adds a guard test that fails a new
+mention of that repository or of a ticket filed there, and rewrites every
+mention that is not a plain comment: test titles and strings, workflow step
+names and comments, the tips, the installer script, a notes field that
+ships, and the instruction files. The plain comments (about 5,100 lines) are
+PR 2, a later run that goes alone; the guard's ceiling holds them until then.
+
+Branch `chore/b38-public-hygiene`, base `d553ecd5d`. The beta.38 aggregate
+had not moved from the base when the ceiling was set (its tip was still
+`d553ecd5d`), so there was nothing to merge and the ceiling is the count on
+that tip.
+
+### The guard
+
+`tests/unit/scripts/planning-references.test.ts`. One `git grep` lists the
+matching lines of tracked files only (it asks git, as
+`tests/unit/scripts/mjs-eol.test.ts` does), so no ignored or generated file
+is read. The pattern is built from the upstream watch's `PLANNING_REPO`
+constant, and the made-up references its own cases test are joined from
+parts, so the file passes its own rules. Three rules:
+
+1. None from here on. In a code file (`.ts .tsx .mts .cts .js .mjs .cjs`) a
+   line that holds a reference is a comment line: it starts with `//`, `/*`
+   or `*`, or the reference comes after a `//` that starts a comment (a `//`
+   inside a URL does not). No line of `.github/workflows/`, the tips, the
+   training steps, the Feature Guide text, the changelog, `CHANGELOG.md`,
+   `README.md`, the user guide, `CONTRIBUTING.md`, `docs/versioning.md`,
+   `.claude/skills/`, `build/`, `resources/` or `package.json` holds one.
+2. The closed list, each file at its exact count, with its reason in the
+   test (below).
+3. One ceiling, `OTHER_LINES_CEILING = 5135`, for every other tracked file
+   together. It only goes down; PR 2 takes it to zero and deletes the rule.
+
+It runs git, so it is on the host-safe list of
+`tests/unit/meta/host-quarantine-allowlist.json` with its reason.
+
+Dropped for fewer parts: listing the files with `git ls-files` and reading
+each in the test (one `git grep` reads the same files and skips binaries
+itself), and a per-file ceiling (one number is enough until PR 2).
+
+### The count
+
+At the base: 5,718 lines in 1,744 of 5,386 tracked files (the brief's count
+at its read commit was 5,751 / 1,753 / 5,288). On the tip: 5,183 lines in
+1,717 files. By area, lines/files before and after:
+
+- tests/unit 2,173/774 to 1,800/761; tests/e2e 92/12 to 76/12; tests/live
+  86/20 to 70/19; tests/wp1 365/9 to 363/8
+- src/renderer 593/195 to 545/191; src/main 1,218/209 to 1,216/209
+- .github/workflows 67/3 to 5/1; build 7/1 to 0; resources 3/1 to 0;
+  .claude/skills 2/2 to 0; CONTRIBUTING.md 1 to 0; docs/versioning.md 1 to 0;
+  AGENTS.md 2 to 1; scripts/ci 15/6 to 14/6
+- unchanged (PR 2): CONTEXT.d 595/361, architecture 86/11, src/shared
+  153/47, src/preload 23/1, helper 121/61, docs/remote 51/2, the rest
+
+535 reference lines were rewritten in place: 494 by deleting the reference
+alone (nothing added), 41 with plain words in its place, taken from the
+code beside it. 18 lines with no reference changed with them (a bracket
+that a reference closed one line down, one reflowed installer sentence, the
+plain-name check's fixtures, the rest of the AGENTS.md paragraph). No file
+gained or lost a line, apart from the
+new guard and its four allowlist lines; `src/main/pty-manager.ts` is not
+touched.
+
+### The closed list (26 lines in 5 files)
+
+- `AGENTS.md` 1: where tickets live, with the link.
+- `scripts/ci/upstream-cli-watch.mjs` 7: the `PLANNING_REPO` constant, the
+  token secret it reads (its name holds the repository's), what that step
+  does, and its log lines.
+- `.github/workflows/upstream-cli-watch.yml` 5: the secret passed to the
+  step that notes a failure there, that step's name, and its comments.
+- `tests/unit/scripts/upstream-cli-watch.test.ts` 10 and
+  `tests/unit/scripts/upstream-cli-watch-workflow.test.ts` 3: they hold the
+  script and the workflow to the repository and the secret by name.
+
+The brief named four files; the fifth, the workflow test, names the secret
+on three code lines and cannot work without them. Each file's line that only
+cited the watch's ticket was rewritten.
+
+### Frozen (22 lines in 6 files), never edited
+
+Found by hashing every matching file (raw, LF and CRLF) and its blob id
+against every 64- and 40-hex string in tracked files:
+
+- `docs/wp1/evidence/ci-matrix.md` 2: sha256 in `tests/wp1/traceability.json`.
+- `helper/probes/p19-record.cjs` 2: sha256 in eight recorded screens.
+- `helper/probes/c7-scenarios.json` 1 and `helper/probes/h74-scenarios.json`
+  1: sha256 in two and six recorded screens.
+- `helper/probes/p11-probe.cjs` 1: sha256 in ADR-030.
+- `docs/wp1/evidence/claude-settings-isolation-2026-09-21.md` 15: kept as
+  the brief lists it, a dated evidence record; no recorded hash pins it.
+
+### Renamed, and every place that quoted them
+
+- Test titles and strings: tests/unit/main 122 lines, tests/unit/renderer
+  145, the rest of tests/unit 94, plus 14 in the two workflow tests (10 with
+  a reference, 4 fixture lines with them), tests/e2e 16, tests/live 16,
+  tests/wp1 2. Each title keeps its meaning and stays
+  unique in its file (checked against the base by a scratch script); no
+  workflow or summary script quotes one.
+- `ci.yml`: 12 step names of the remote helper legs and the summary row the
+  two legs print for the journals script, quoted only by
+  `tests/unit/scripts/remote-helper-e2e-job.test.ts` and
+  `tests/unit/scripts/b32-capture-job.test.ts`, changed in the same commit.
+- `tests/unit/main/startup-script-deploys.test.ts` finds the pick folder
+  sweep by its comment in `src/main/index.ts`; that comment and the test
+  changed together.
+
+### Proof
+
+- Parsed with js-yaml before and after: `ci.yml` equal but the 14 paths
+  renamed (12 names, the row in two run scripts); its comments commit, and
+  `release.yml` and the watch workflow, equal on every path.
+- The 21 changed files under `src/` and `scripts/`, transformed by esbuild
+  with comments dropped, are equal before and after, but one:
+  `src/main/logging/transcripts-db.ts`, whose line is an SQL comment inside
+  the schema string (SQLite ignores it; the stored statement is unchanged).
+- The model catalogue's JSON is equal apart from 3 of its 53 notes lines;
+  every changed installer line is a `;` comment before and after.
+- Red first: the guard went red on `0865696a2` (rules 1.1, 1.2 and 2) and
+  green on `db05263d8`. Mutants, each alone: a test title with a reference,
+  a workflow step name with one, the name spelled with a hyphen, a comment
+  over the ceiling, a line added to `AGENTS.md`, and the name in the guard's
+  own file each turned their named case red.
+
+### The claim, and what it does not cover
+
+No test title, no string in TypeScript or JavaScript code, no workflow, no
+instruction file and no file that ships as written (`build/`, `resources/`,
+`package.json`) names the private planning repository or a ticket of it.
+5,135 lines in 1,706 other files still do: comments in code, the dated
+records and docs, the text fields of four test data files and two recorded
+screens, and a few docstrings and two strings in Python probe scripts that
+never ship. The ceiling holds them. 26 lines in 5 files address the
+repository on purpose; 22 lines in 6 frozen files stay.
+
+Covered: the repository's name (underscore or hyphen, any case) and the
+planning-number forms. Not covered: a bare hash number (a public pull request
+or issue number has the same shape); git history and old commit messages;
+text on GitHub itself (PR and issue text, release notes).
+
+### Owner questions, defaults taken
+
+1. The sweep's size: PR 1 lands in beta.38; PR 2 runs alone once the S2
+   chain has merged, or in beta.39's first slot.
+2. The dated records: rewritten like everything else, as PR 2's last commit.
+3. The four files that must name it: they keep it on the closed list, and
+   AGENTS.md's sentence asking a code PR to link its ticket becomes the
+   plain-words rule. CONTRIBUTING.md and the LoopReady and StartLoop skills
+   say "the private planning workspace".
+
+### ADR-009 note (for the pre-stable round)
+
+No ADR-009 path is touched in substance. Workflows: comments and step names
+of `ci.yml`, two comments of `release.yml`, one comment of the upstream watch
+workflow; no job, condition, permission, secret or command changed (parsed
+equal, above). `src/main/index.ts`: one comment line. The transcript database
+schema: one SQL comment inside its string. The installer script: comments.
+The upstream watch script: one comment. Instruction files: a convention
+sentence. No dependency moved. None of the rewrites turned a reference to
+security work into a description of it.
+
+### Open points
+
+- The guard's ceiling is the count on `d553ecd5d`. If the aggregate moves
+  before this merges, the merge is counted again and the constant set to the
+  count on that tip; a lane that turns the aggregate red on the guard fixes
+  its own new line.
+- The installer guard's app-builder-lib pin is red on this PC only: the
+  shared local install has 26.15.3, the lockfile 26.18.0. CI installs from
+  the lockfile.
