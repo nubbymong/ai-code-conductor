@@ -38,6 +38,7 @@ const { useAccountAuthStore, _resetAccountAuthForTest, claudeCodeNotChecked } = 
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { default: SIDEBAR_SOURCE } = await import('../../../src/renderer/components/Sidebar.tsx?raw')
+const { launchBlockedTag } = await import('../../../src/renderer/hooks/useLaunchConfig')
 
 const PROFILE = 'profile-work'
 let container: HTMLDivElement
@@ -139,10 +140,15 @@ describe('the sidebar session menu', () => {
     const onSignInCode = vi.fn()
     renderMenu({ codeNotChecked: claudeCodeNotChecked(undefined, true), onSignInCode })
     expect(item().getAttribute('aria-disabled')).toBe('true')
-    expect(why()?.textContent).toBe('Claude Code is off')
+    expect(why()?.textContent).toBe('Claude Code off')
     expect(item().getAttribute('title')).toBe(OFF)
     act(() => { item().click() })
     expect(onSignInCode).not.toHaveBeenCalled()
+  })
+
+  it("says it in the config row's words: one reason for both sidebar menus (a config's Start, a session's sign-in)", () => {
+    renderMenu({ codeNotChecked: claudeCodeNotChecked(undefined, true) })
+    expect(why()?.textContent).toBe(launchBlockedTag({ provider: 'claude' } as never, { claudeEnabled: false } as never))
   })
 
   it('offers it as before when Claude Code is on (the control)', () => {
