@@ -1052,8 +1052,8 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
   // 300 ms later and only while the composer shows exactly it, Enter. Last
   // in this block: it changes the run's model.
   const MODEL_LINE_TAKEN = codexVersionAtLeast(VERSION, CODEX_MODEL_LINE_MIN_VERSION)
-  const footerModels = codexFooterModels(['gpt-5.5', 'gpt-5.2', 'GPT-5.5', 'GPT-5.2'], { unlisted: true })
-  async function modelLine(name: string, line: string | null, want: { model: string; level: string }): Promise<void> {
+  const footerModels = codexFooterModels(['gpt-5.5', 'GPT-5.5'], { unlisted: true })
+  async function modelLine(name: string, line: string | null, want: { model: string; level: string }, models = footerModels): Promise<void> {
     expect(started, 'Codex reached its ready composer').toBe(true)
     expect(line, 'the builder builds the line').not.toBeNull()
     await clean()
@@ -1061,18 +1061,20 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     write(line!)
     await sleep(300)
     await settled()
-    const typed = codexCommandTyped(screen(), line!, footerModels, title)
-    const draft = codexComposerDraft(screen(), footerModels)
+    const typed = codexCommandTyped(screen(), line!, models, title)
+    const draft = codexComposerDraft(screen(), models)
     if (typed) write('\r')
     await sleep(2_500)
     await settled()
-    const footer = codexFooterReading(screen(), footerModels)
+    const footer = codexFooterReading(screen(), models)
     const turnsAfter = events.filter((e) => e.ev === 'request' && e.kind === 'turn').length
     record({ case: name, line, taken: MODEL_LINE_TAKEN, typedExactly: typed, composerDraft: draft, footer, turnSent: turnsAfter > turnsBefore, rows: rowsShown() })
     if (MODEL_LINE_TAKEN) {
       expect(typed, 'the composer shows exactly the line').toBe(true)
       expect(turnsAfter, 'no turn reaches the model: the line is a command').toBe(turnsBefore)
-      expect({ model: footer?.model?.toLowerCase() ?? null, level: footer?.level ?? null }, PROVE_RED ? WRONG : `the footer after ${line}`)
+      // The footer names a model by its display name ("GPT-6.1 Terra"): read
+      // as the strip's rows match it, its case and a space to a hyphen.
+      expect({ model: footer?.model?.toLowerCase().replace(/ /g, '-') ?? null, level: footer?.level ?? null }, PROVE_RED ? WRONG : `the footer after ${line}`)
         .toEqual(PROVE_RED ? { model: want.model, level: 'ccc-no-such-level' } : want)
     }
     await clean()
@@ -1084,10 +1086,23 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await modelLine('model line: a level pick', line, { model: 'gpt-5.5', level: 'high' })
   }, F6_CASE_MS)
 
+  // The model picked is one this Codex lists, read as the app reads its list
+  // (the strip draws only those rows): a model it does not list, Codex
+  // refuses itself ("Model 'gpt-5.2' is unavailable", rc 0.177.4).
   it('check 10: a model pick\'s line, /model <slug> --reasoning=<level>, applies at once from Codex 0.164.0 (recorded before it)', async () => {
-    const line = codexModelLine('gpt-5.2', 'low', { slugs: ['gpt-5.5', 'gpt-5.2'], levels: ['low', 'medium', 'high', 'xhigh'] })
-    expect(line).toBe('/model gpt-5.2 --reasoning=low')
-    await modelLine('model line: a model pick', line, { model: 'gpt-5.2', level: 'low' })
+    const pkg = createCodexPackage({})
+    const found = await pkg.setup!.discover()
+    expect(found, `discovery by PATH, for the model list: ${JSON.stringify(found)}`).toMatchObject({ state: 'found', version: VERSION })
+    const cat = await pkg.setup!.modelCatalogue!()
+    expect(cat.ok, `model list: ${JSON.stringify(cat).slice(0, 300)}`).toBe(true)
+    if (!cat.ok) return
+    const others = cat.models.filter((m) => m.id !== 'gpt-5.5' && (m.efforts ?? []).includes('low'))
+    const target = others.find((m) => !/\s/.test(m.label)) ?? others[0]
+    expect(target, 'a model this Codex lists, other than the run\'s, that runs low').toBeDefined()
+    const line = codexModelLine(target!.id, 'low', { slugs: cat.models.map((m) => m.id), levels: target!.efforts ?? [] })
+    expect(line).toBe(`/model ${target!.id} --reasoning=low`)
+    const models = codexFooterModels(['gpt-5.5', 'GPT-5.5', ...cat.models.flatMap((m) => [m.id, m.label])], { unlisted: true })
+    await modelLine('model line: a model pick', line, { model: target!.id, level: 'low' }, models)
   }, F6_CASE_MS)
 })
 
