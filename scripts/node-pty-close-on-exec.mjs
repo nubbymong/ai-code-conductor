@@ -25,14 +25,24 @@
 // scripts; package:mac and package:linux. The guard in
 // tests/unit/scripts/node-pty-close-on-exec.test.ts holds each to it.
 //
+// A tree that was built before keeps its note that it was: @electron/rebuild
+// (run by the postinstall and by electron-builder, neither with --force) leaves
+// a module alone when build/<Release|Debug>/.forge-meta matches the
+// architecture and ABI, and node-pty itself has not changed, so the changed
+// source alone would be skipped and the binary would never carry the line.
+// When it writes the change the script first clears that note (both build
+// types), so the next rebuild compiles it. Fresh CI and release installs have
+// no build folder, so there is nothing to clear there.
+//
 // It knows one node-pty version. Another version, or a source where the
 // parent's non-blocking check is not found exactly once, stops it with one
 // line and a non-zero exit, and nothing is written. When node-pty's own
 // source marks the parent's master, delete this script, its lines and its
 // guard together (ADR-051). Run twice it changes nothing. It reads no
-// argument and writes one file, under this checkout's node_modules/node-pty.
+// argument; it writes one file and clears two notes (build/Release and
+// build/Debug, .forge-meta), all under this checkout's node_modules/node-pty.
 
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isThisScript } from './postinstall-native.mjs'
@@ -51,6 +61,9 @@ const PARENT = [
   '        throw Napi::Error::New(napiEnv, "Could not set master fd to nonblocking.");',
   '      }',
 ].join('\n')
+
+/** Where @electron/rebuild notes that node-pty was built, relative to node-pty's folder: one per build type. */
+export const BUILT_NOTES = ['Release', 'Debug'].map((type) => path.join('build', type, '.forge-meta'))
 
 /** What is put in after PARENT (on a line of its own). */
 export const CLOSE_ON_EXEC = [
@@ -93,16 +106,20 @@ export function withCloseOnExec(source, version) {
 }
 
 /**
- * Put the line into node-pty's source under `root` (this checkout). Returns
- * the exit status: 0 when the source has the line (written now, or already
- * there), 1 when the script refuses or a file does not read or write; each
- * case says one line. `read`, `write`, `log` and `error` stand in for the
- * file system and the console in a test.
+ * Put the line into node-pty's source under `root` (this checkout). When it
+ * changes the source it first clears node-pty's "already built" notes
+ * (BUILT_NOTES; one that is not there is nothing to clear), so that the next
+ * rebuild compiles the change; a note that cannot be cleared stops it before
+ * anything is written, and the next run tries again. Returns the exit status:
+ * 0 when the source has the line (written now, or already there), 1 when the
+ * script refuses or a file does not read, clear or write; each case says one
+ * line. `read`, `write`, `remove`, `log` and `error` stand in for the file
+ * system and the console in a test.
  *
- * @param {{ root?: string, read?: (file: string) => string, write?: (file: string, text: string) => void, log?: (line: string) => void, error?: (line: string) => void }} [options]
+ * @param {{ root?: string, read?: (file: string) => string, write?: (file: string, text: string) => void, remove?: (file: string) => void, log?: (line: string) => void, error?: (line: string) => void }} [options]
  * @returns {number}
  */
-export function main({ root = ROOT, read = (f) => readFileSync(f, 'utf8'), write = (f, t) => writeFileSync(f, t), log = console.log, error = console.error } = {}) {
+export function main({ root = ROOT, read = (f) => readFileSync(f, 'utf8'), write = (f, t) => writeFileSync(f, t), remove = (f) => rmSync(f, { force: true }), log = console.log, error = console.error } = {}) {
   const dir = path.join(root, 'node_modules', 'node-pty')
   const file = path.join(dir, 'src', 'unix', 'pty.cc')
   try {
@@ -123,12 +140,20 @@ export function main({ root = ROOT, read = (f) => readFileSync(f, 'utf8'), write
       log(`${NAME}: node-pty ${version}: src/unix/pty.cc already marks the terminal's master close-on-exec on Linux`)
       return 0
     }
+    // Before the write: a note that stays leaves the source unchanged, so the next run clears it again.
+    for (const note of BUILT_NOTES) {
+      try {
+        remove(path.join(dir, note))
+      } catch (e) {
+        throw new Error(`node-pty's ${note.split(path.sep).join('/')} did not clear: ${String(e?.message ?? e)}`)
+      }
+    }
     try {
       write(file, changed)
     } catch (e) {
       throw new Error(`node-pty's src/unix/pty.cc did not write: ${String(e?.message ?? e)}`)
     }
-    log(`${NAME}: node-pty ${version}: src/unix/pty.cc now marks the terminal's master close-on-exec on Linux`)
+    log(`${NAME}: node-pty ${version}: src/unix/pty.cc now marks the terminal's master close-on-exec on Linux; the next rebuild compiles it`)
     return 0
   } catch (e) {
     error(`${NAME}: ${String(e?.message ?? e).split('\n')[0]}`)

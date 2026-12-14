@@ -156,6 +156,7 @@ describe('the text change, on node-pty\'s own source, in memory', () => {
         root,
         read: (f) => { const t = files.get(f); if (t === undefined) throw new Error(`ENOENT ${f}`); return t },
         write: (f, t) => { writes.push(f); files.set(f, t) },
+        remove: () => {},
         log: (l) => out.push(l),
         error: (l) => err.push(l),
       })
