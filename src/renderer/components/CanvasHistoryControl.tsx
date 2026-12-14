@@ -5,6 +5,7 @@ import { CanvasArtifact, groupVersionsIntoArtifacts, locateVersion, splitArchive
 import { relativeTime } from '../utils/relativeTime'
 import { useArmedConfirm } from '../hooks/useArmedConfirm'
 import { ItemMenu, menuBlock, menuLabel, type MenuEntry } from './ui/ItemMenu'
+import { MENU_WORDS } from './ui/menuWords'
 
 /**
  * Two-level history (item C, phase 4): the version identity in the pane chrome
@@ -199,7 +200,7 @@ export default function CanvasHistoryControl({ versions, activeVersionId, title,
                   : 'Tuck this artifact into Archived — out of the picker, recoverable any time.'}
                 data-testid="canvas-history-archive"
               >
-                {a.archived ? 'Unarchive' : 'Archive'}
+                {a.archived ? 'Unarchive' : MENU_WORDS.archive}
               </button>
             )}
             {/* Delete is offered only when another artifact would remain — the

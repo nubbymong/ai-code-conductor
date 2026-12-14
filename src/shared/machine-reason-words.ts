@@ -375,7 +375,6 @@ export const MACHINE_ACTIONS = Object.freeze({
   check: 'Check',
   openSettings: 'Open Settings',
   addMachine: 'Add a machine',
-  openAccounts: 'Open Accounts',
   goToTab: 'Go to tab',
   reattach: 'Re-attach',
   end: 'End',

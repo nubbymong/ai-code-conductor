@@ -15,7 +15,7 @@ import {
 import { useCanvasTotalsStore, type CanvasQueueRow } from '../stores/canvasTotalsStore'
 import { useArmedConfirm } from '../hooks/useArmedConfirm'
 import { ItemMenu, menuBlock, menuLabel, type MenuEntry } from './ui/ItemMenu'
-import { MENU_WHY } from './ui/menuWords'
+import { MENU_WHY, MENU_WORDS } from './ui/menuWords'
 import { useCanvasDecisionNotices } from '../stores/canvasDecisionNoticeStore'
 import { readResumeWarning } from '../lib/resumeWarning'
 import type { ResumableRow } from '../../shared/canvas'
@@ -244,7 +244,7 @@ export default function CanvasQueuePopover({ sessionId, at, onClose }: Props) {
                         className="cqp-dismiss-btn rounded px-2 py-1 text-[11px] focus-ring disabled:opacity-50"
                         title="Discard this canvas — its versions, notes and evidence go with it"
                       >
-                        Dismiss
+                        {MENU_WORDS.dismiss}
                       </button>
                     )}
                   </div>

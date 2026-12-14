@@ -40,6 +40,7 @@ import { IDENTITY_SHARED_TITLE, IdentityEditor } from '../../settings/accounts/I
 import { ProviderMark } from '../../sidebar/Badges'
 import { LineButton } from '../../rows/RowParts'
 import { menuRule, type MenuEntry, type MenuItem } from '../../ui/ItemMenu'
+import { MENU_WORDS, asks } from '../../ui/menuWords'
 import { SignInDot } from '../AccountCard'
 import { ExternalAckDialog, type ExternalAck } from '../ExternalAckDialog'
 import { FORM_LABEL_TRACK } from '../layout'
@@ -561,12 +562,12 @@ export function accountDetailsMenu(s: AccountDetailsMenuState, act: {
   if (s.kind === 'profile') {
     if (s.signInAgain) out.push(item('sign-in-now', 'Sign in again…', act.signInAgain))
     if (s.makeReviewer) out.push(item('make-reviewer', 'Make reviewer', act.makeReviewer))
-    if (s.remove) { rule('remove-rule'); out.push(item('remove', 'Remove…', act.remove, true)) }
+    if (s.remove) { rule('remove-rule'); out.push(item('remove', asks(MENU_WORDS.remove), act.remove, true)) }
   } else if (s.kind === 'account') {
     if (s.makeDefault) out.push(item('make-default', 'Make default', act.makeDefault))
     if (s.makeReviewer) out.push(item('make-reviewer', 'Make reviewer', act.makeReviewer))
     if (s.signOut === 'provider') out.push(item('sign-out', `Sign out of ${s.providerName}`, act.signOut))
-    if (s.archive) { rule('archive-rule'); out.push(item('archive', s.archive === 'asks' ? 'Archive…' : 'Archive', act.archive)) }
+    if (s.archive) { rule('archive-rule'); out.push(item('archive', s.archive === 'asks' ? asks(MENU_WORDS.archive) : MENU_WORDS.archive, act.archive)) }
     if (s.signOut === 'here') { rule('sign-out-rule'); out.push(item('sign-out', `Sign ${s.providerName} out on this computer…`, act.signOutHere)) }
   }
   return out

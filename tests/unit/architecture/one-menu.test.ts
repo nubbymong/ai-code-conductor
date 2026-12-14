@@ -21,12 +21,17 @@
 //     new file, fails rule 1 or 2; a file that no longer draws its own menu
 //     must leave the list.
 //
+//  6. R3, one name per action: a label that menuWords.ts holds (MENU_WORDS) is
+//     written there once; a file that draws a menu (it imports the part) or
+//     holds a menu's words does not spell it again.
+//
 // The two mutant sources below are the scan's own check: each is a menu the
 // rules exist to refuse, and the scan must refuse it.
 import { describe, it, expect } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 import { parse } from '@babel/parser'
+import { MENU_WORDS, asks } from '../../../src/renderer/components/ui/menuWords'
 
 const ROOT = resolve(__dirname, '..', '..', '..')
 const RENDERER = join(ROOT, 'src', 'renderer')
@@ -62,6 +67,14 @@ const handlers = (open: () => void) => ({ onContextMenu: (e: React.MouseEvent) =
 export function LooseTrigger({ open }: { open: () => void }) {
   return <span {...handlers(open)}><button type="button" aria-haspopup="true" onClick={open}>Options</button></span>
 }
+`
+
+/** A menu that spells two words menuWords.ts holds, as a literal and as JSX text. */
+const MUTANT_OWN_WORDS = `
+import React from 'react'
+import type { MenuEntry } from './ui/ItemMenu'
+export const ownWordsMenu = (open: () => void): MenuEntry[] => [{ id: 'accounts', label: 'Open Accounts', run: open }, { id: 'rename', label: \`Rename…\`, run: open }]
+export const Row = () => <button type="button">Dismiss</button>
 `
 
 // --- the pins -------------------------------------------------------------------
@@ -144,6 +157,9 @@ const OWED: Record<string, { roles: number; popups: number; what: string }> = {
   'src/renderer/components/sidebar/EntryRow.tsx': { roles: 0, popups: 1, what: "a sidebar entry row's \"...\"" },
 }
 
+/** Files that hold a menu's words without drawing it. */
+const WORD_FILES = ['src/renderer/lib/tab-toast-words.ts']
+
 // --- the scanner ----------------------------------------------------------------
 
 type N = { type: string; loc?: { start: { line: number } }; [k: string]: any }
@@ -175,16 +191,22 @@ const isMenuRole = (values: string[]) => values.some((s) => /^menu/.test(s))
 const opensMenu = (value: N | null | undefined) =>
   !!value && (stringsOf(value).some((s) => s === 'menu' || s === 'true') || (value.type === 'JSXExpressionContainer' && value.expression?.type === 'BooleanLiteral' && value.expression.value === true))
 
-interface Read { roles: number[]; popups: number[]; contexts: number[]; mounts: number[] }
+interface Read { roles: number[]; popups: number[]; contexts: number[]; mounts: number[]; draws: boolean; words: Array<{ text: string; line: number }> }
 
 /** What one source file holds of menus: each by its line. */
 function scanSource(code: string, file: string): Read {
   const plugins: Array<'typescript' | 'jsx'> = file.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript']
   const parsed = parse(code, { sourceType: 'module', plugins, errorRecovery: true }) as unknown as { program: N; errors?: Array<{ message?: string }> }
   if ((parsed.errors ?? []).length > 0) throw new Error(`${file}: the parser could not read it: ${parsed.errors!.map((e) => e.message).join('; ')}`)
-  const read: Read = { roles: [], popups: [], contexts: [], mounts: [] }
+  const read: Read = { roles: [], popups: [], contexts: [], mounts: [], draws: false, words: [] }
   walk(parsed.program, (n, parent) => {
     const line = n.loc?.start.line ?? 0
+    // Every string the file writes: a literal, a plain template, a JSX text.
+    if (n.type === 'StringLiteral') read.words.push({ text: n.value, line })
+    else if (n.type === 'TemplateLiteral' && n.expressions.length === 0) read.words.push({ text: n.quasis[0].value.cooked, line })
+    else if (n.type === 'JSXText' && n.value.trim() !== '') read.words.push({ text: n.value.trim(), line })
+    // It draws a menu: it imports the part.
+    if (n.type === 'ImportDeclaration' && /ui\/ItemMenu$/.test(n.source.value)) read.draws = true
     if (n.type === 'JSXAttribute' && n.name?.type === 'JSXIdentifier') {
       const name: string = n.name.name
       if (name === 'role' && isMenuRole(stringsOf(n.value))) read.roles.push(line)
@@ -224,7 +246,7 @@ function scanApp(): Map<string, Read> {
   for (const full of sourceFiles(RENDERER)) {
     const file = relative(ROOT, full).split(sep).join('/')
     const read = scanSource(readFileSync(full, 'utf8'), file)
-    if (read.roles.length + read.popups.length + read.contexts.length + read.mounts.length > 0) out.set(file, read)
+    if (read.roles.length + read.popups.length + read.contexts.length + read.mounts.length > 0 || read.draws || WORD_FILES.includes(file)) out.set(file, read)
   }
   return out
 }
@@ -276,6 +298,20 @@ function unpinnedMounts(app: Map<string, Read>, pins: Pins): string[] {
   return out
 }
 
+/** Rule 6: a word of MENU_WORDS spelled again (as it is, or asking: with the ellipsis), outside menuWords.ts. */
+function respelledWords(app: Map<string, Read>): string[] {
+  const held = new Map<string, string>()
+  for (const w of Object.values(MENU_WORDS)) { held.set(w, w); held.set(asks(w), w) }
+  const out: string[] = []
+  for (const [file, r] of app) {
+    // A menu still owed is drawn by hand and spells its words; they come in when it moves.
+    if ((!r.draws && !WORD_FILES.includes(file)) || OWED[file]) continue
+    const lines = r.words.filter((w) => held.has(w.text)).map((w) => `${w.line}: ${w.text}`)
+    if (lines.length > 0) out.push(`${file} (${lines.join('; ')})`)
+  }
+  return out
+}
+
 describe('the scan refuses the menus it exists to refuse (its two mutant sources)', () => {
   it('a menu built by hand in a component: its roles, its trigger and its right-click are each caught', () => {
     const file = 'src/renderer/components/RowWithItsOwnMenu.tsx'
@@ -284,6 +320,12 @@ describe('the scan refuses the menus it exists to refuse (its two mutant sources
     expect(handBuiltMenus(app, PINS)).toEqual([`${file} (line 9, 10, 11)`])
     expect(looseTriggers(app, PINS)).toEqual([`${file} (line 7)`])
     expect(unpinnedRightClicks(app, PINS)).toEqual([`${file} (line 6): pinned at nothing`])
+  })
+
+  it('a word menuWords.ts holds, spelled again in a menu file (a literal, a template, a JSX text), is caught', () => {
+    const file = 'src/renderer/components/OwnWords.tsx'
+    const app = new Map([[file, scanSource(MUTANT_OWN_WORDS, file)]])
+    expect(respelledWords(app)).toEqual([`${file} (4: Open Accounts; 4: Rename…; 5: Dismiss)`])
   })
 
   it('a trigger that mounts no part, and a right-click spread from an object, are caught', () => {
@@ -331,6 +373,10 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
     expect(new Set(menus).size, 'a menu pinned to two mounts').toBe(menus.length)
     expect([...menus].sort((a, b) => a - b)).toEqual(MOVED)
     for (const [file, pin] of Object.entries(MOUNTS)) expect(pin.menus.length, `${file}: a mount draws at least one menu`).toBeGreaterThanOrEqual(pin.mounts)
+  })
+
+  it('rule 6: a word menuWords.ts holds is written there once (R3: one name per action)', () => {
+    expect(respelledWords(app), 'use MENU_WORDS (asks() for the ellipsis) rather than spelling the word again').toEqual([])
   })
 
   it('rule 5: what is owed may only shrink: each entry still draws exactly what it is listed at', () => {

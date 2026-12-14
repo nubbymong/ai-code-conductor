@@ -5,7 +5,7 @@
 // removes is red (R5). An item refused while the page is busy says so.
 import { MACHINE_ACTIONS } from '../../../shared/machine-reason-words'
 import type { MenuEntry, MenuItem } from '../ui/ItemMenu'
-import { MENU_WHY, asks } from '../ui/menuWords'
+import { MENU_WHY, MENU_WORDS, asks } from '../ui/menuWords'
 import { MACHINES_PAGE_WORDS as W, tabsOpenText } from './words'
 
 const item = (testId: string, id: string, label: string, run: () => void, more: Partial<MenuItem> = {}): MenuItem => ({ id, label, run, testId: `${testId}-${id}`, ...more })
@@ -14,7 +14,7 @@ const item = (testId: string, id: string, label: string, run: () => void, more: 
  *  there or while the page is busy. */
 export function machineBarMenu(s: { inUse: number; busy: boolean }, act: { remove: () => void }, testId: string): MenuEntry[] {
   const why = s.inUse > 0 ? tabsOpenText(s.inUse) : s.busy ? MENU_WHY.busy : null
-  return [item(testId, 'remove', asks(MACHINE_ACTIONS.remove), act.remove, { red: true, ...(why ? { why } : {}) })]
+  return [item(testId, 'remove', asks(MENU_WORDS.remove), act.remove, { red: true, ...(why ? { why } : {}) })]
 }
 
 /** A session row of a machine (32): Go to tab where it has one, Re-attach,
@@ -30,7 +30,7 @@ export function machineSessionMenu(s: { busy: boolean }, act: { goTo?: (() => vo
 
 /** A machine's Accounts section (33). */
 export function machineAccountsMenu(act: { openAccounts: () => void }, testId: string): MenuEntry[] {
-  return [item(testId, 'open-accounts', MACHINE_ACTIONS.openAccounts, act.openAccounts)]
+  return [item(testId, 'open-accounts', MENU_WORDS.openAccounts, act.openAccounts)]
 }
 
 /** An account on a machine (34): Open in Accounts; Sign out where it can be

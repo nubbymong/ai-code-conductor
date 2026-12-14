@@ -63,6 +63,7 @@ import { weeklyOrder } from './cards'
 import { Contexts } from './Contexts'
 import { contextShows, newViewId } from './dashboard'
 import { DotsButton, ItemMenu, isMenuItem, type MenuEntry, type MenuItem } from '../ui/ItemMenu'
+import { MENU_WORDS, asks } from '../ui/menuWords'
 import { AccountDetails, accountAbilities, type AccountDetailsSlots, type LineEdit } from './bar/AccountDetails'
 import { AddAccount } from './bar/AddAccount'
 import { ViewEditor } from './bar/ViewEditor'
@@ -355,8 +356,8 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                 expanded={barMenu?.key === shownItem.key}
                 onOpen={(b) => setBarMenu((m) => (m?.key === shownItem.key ? null : { key: shownItem.key, at: b }))}
                 testId="accounts-bar-menu"
-              />
                 disabled={detailsMenu.length === 0}
+              />
               {barMenu?.key === shownItem.key && barMenu.at.isConnected && detailsMenu.length > 0 && (
                 <ItemMenu
                   label={`More actions for ${shownItem.name}`}
@@ -536,7 +537,7 @@ export function accountLineMenu(
   const item = (id: string, label: string, run: () => void): MenuItem => ({ id, label, run, testId: `accounts-line-menu-${id}` })
   return [
     item('details', 'Open details', act.openDetails),
-    ...(s.editable ? [item('rename', 'Rename…', act.rename)] : []),
+    ...(s.editable ? [item('rename', asks(MENU_WORDS.rename), act.rename)] : []),
     ...(s.canToggleActive ? [s.active ? item('make-inactive', 'Make inactive', () => act.setActive(false)) : item('make-active', 'Make active', () => act.setActive(true))] : []),
     item('throwaway', s.throwaway ? 'Unmark throwaway' : 'Mark as throwaway', act.toggleThrowaway),
   ]

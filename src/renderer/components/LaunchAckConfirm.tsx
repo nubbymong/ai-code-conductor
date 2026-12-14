@@ -40,6 +40,7 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { resolveIdentityColor } from '../../shared/identity-colors'
 import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
 import { DotsButton, ItemMenu, type MenuEntry } from './ui/ItemMenu'
+import { MENU_WORDS } from './ui/menuWords'
 import { DialogOverlay, DialogPanel, useDialogEscape } from './ui/Dialog'
 import { NdButton, NdFooter, NdLine, NdTitle, WhereChip } from './ui/NoticeDialogParts'
 
@@ -53,7 +54,6 @@ export const LAUNCH_ACK_WORDS = {
   cancel: 'Cancel',
   more: 'More',
   useAnother: 'Use another account…',
-  openAccounts: 'Open Accounts',
   notVerified: 'not verified',
   retiring: 'retiring',
   notChecked: 'not checked',
@@ -71,7 +71,7 @@ export function launchAckState(p: { external: boolean; unknown: boolean }): stri
 export function launchAckMenu(s: { useAnother: boolean }, act: { useAnother: () => void; openAccounts: () => void }): MenuEntry[] {
   return [
     ...(s.useAnother ? [{ id: 'use-other', label: LAUNCH_ACK_WORDS.useAnother, run: act.useAnother, testId: 'launch-ack-use-other' }] : []),
-    { id: 'open-accounts', label: LAUNCH_ACK_WORDS.openAccounts, run: act.openAccounts, testId: 'launch-ack-open-accounts' },
+    { id: 'open-accounts', label: MENU_WORDS.openAccounts, run: act.openAccounts, testId: 'launch-ack-open-accounts' },
   ]
 }
 
