@@ -4,6 +4,7 @@ import { generateId } from '../utils/id'
 import { COMMAND_SWATCHES, swatchesFor } from '../lib/command-swatches'
 import { ConfirmCard } from './command-bar/menus'
 import { ON_BRAND } from './ui/Dialog'
+import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 
 export interface NoteEntry {
   id: string
@@ -16,7 +17,7 @@ export interface NoteEntry {
 interface Props {
   /** Existing note to edit (absent = new). */
   note?: NoteEntry | null
-  /** The current session's config, for "Session — this config only". */
+  /** The current session's config, for "This config only". */
   configId?: string
   configName?: string
   onSave: (id: string, label: string, content: string, color: string, configId?: string) => void
@@ -46,8 +47,8 @@ const segStyle = (selected: boolean, disabled?: boolean): React.CSSProperties =>
  * The encrypted-note dialog in the E5 look (ADR-018 D10): Label · Content
  * (encrypted at rest; decrypted only while this dialog is open, exactly as
  * before) · Colour (the section pastels; an existing colour outside the set is
- * kept as an extra swatch) · Where it shows (Global / Session -- the same words
- * as the bar). Same store, same IPC, same encryption: `notes.load` happens here
+ * kept as an extra swatch) · Where it shows (All configs / This config only --
+ * the button dialog's Shows in words, from shows-in-words, 2.1.3-beta.38). Same store, same IPC, same encryption: `notes.load` happens here
  * and nowhere else, and `notes.save` is the caller's.
  */
 export default function NoteDialog({ note, configId, configName, onSave, onCancel, onDelete }: Props) {
@@ -188,12 +189,12 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
             <div className="mb-2">
               <label className={LABEL_CLASS} style={LABEL_STYLE}>Where it shows</label>
               <div className="flex gap-1.5" role="radiogroup" aria-label="Where it shows" data-testid="note-scope">
-                <button type="button" role="radio" aria-checked={scope === 'global'} onClick={() => setScope('global')} className={SEG_CHIP} style={segStyle(scope === 'global')} data-testid="note-scope-global">Global — every config</button>
-                <button type="button" role="radio" aria-checked={scope === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => { if (configId) setScope('config') }} className={SEG_CHIP} style={segStyle(scope === 'config', !configId)} title={!configId ? 'This session has no saved config' : undefined} data-testid="note-scope-config">Session — this config only</button>
+                <button type="button" role="radio" aria-checked={scope === 'global'} onClick={() => setScope('global')} className={SEG_CHIP} style={segStyle(scope === 'global')} data-testid="note-scope-global">{SHOWS_IN_WORDS.global}</button>
+                <button type="button" role="radio" aria-checked={scope === 'config'} aria-disabled={!configId || undefined} disabled={!configId} onClick={() => { if (configId) setScope('config') }} className={SEG_CHIP} style={segStyle(scope === 'config', !configId)} title={!configId ? 'This session has no saved config' : undefined} data-testid="note-scope-config">{SHOWS_IN_WORDS.config}</button>
               </div>
               <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
                 {!configId
-                  ? 'This session has no saved config, so the note is Global.'
+                  ? `This session has no saved config, so the note shows in ${SHOWS_IN_WORDS.global}.`
                   : scope === 'global' ? 'Shows in the Notes list of every config.' : `Shows only in this config's Notes list${configName ? ` (${configName})` : ''}.`}
               </p>
             </div>
@@ -221,7 +222,7 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
           title={`Delete the note "${note.label}"?`}
           body={<>
             <p>The encrypted content is destroyed. This cannot be undone.</p>
-            <p className="mt-1">{note.configId ? <><b>This note is Session</b> — it disappears from this config only.</> : <><b>This note is Global</b> — it disappears from every config.</>}</p>
+            <p className="mt-1">{note.configId ? <><b>This note shows in {SHOWS_IN_WORDS.config}</b> — it disappears from this config only.</> : <><b>This note shows in {SHOWS_IN_WORDS.global}</b> — it disappears from every config.</>}</p>
           </>}
           actions={[{ label: 'Delete note', danger: true, testId: 'confirm-note-delete-ok', onClick: () => { setConfirmDelete(false); onDelete(note.id) } }]}
           onCancel={() => setConfirmDelete(false)}
