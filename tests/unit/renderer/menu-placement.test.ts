@@ -7,7 +7,7 @@
 // accounts unreachable. The menu had also just grown a Watchdog auto-retry
 // block (#605), which is what made a long-standing latent bug reachable.
 import { describe, it, expect } from 'vitest'
-import { placeMenu } from '../../../src/renderer/utils/menuPlacement'
+import { placeMenu, placeMenuSide } from '../../../src/renderer/utils/menuPlacement'
 
 const VIEW = { viewportWidth: 1000, viewportHeight: 800 }
 const at = (over: Partial<Parameters<typeof placeMenu>[0]> = {}) =>
@@ -110,5 +110,40 @@ describe('placeMenu — horizontal', () => {
     expect(p.left).toBeGreaterThanOrEqual(8)
     expect(p.left + 220).toBeLessThanOrEqual(1000)
     expect(p.top).toBeGreaterThanOrEqual(8)
+  })
+})
+
+// 2.1.3-beta.38 lane MENU38: a menu's layer to the side (Switch account's
+// accounts, the owner's note of 14 Dec 2026), always inside the window.
+describe('placeMenuSide', () => {
+  const side = (over: Partial<Parameters<typeof placeMenuSide>[0]> = {}) =>
+    placeMenuSide({ item: { top: 140 }, menu: { left: 100, right: 300 }, width: 180, height: 200, margin: 8, ...VIEW, ...over })
+
+  it('opens on the menu\'s right, its top on its item\'s', () => {
+    expect(side()).toEqual({ left: 302, top: 140, maxHeight: 800 - 8 - 140 })
+  })
+
+  it('opens on the left where the right has no room', () => {
+    expect(side({ menu: { left: 700, right: 900 } }).left).toBe(700 - 2 - 180)
+  })
+
+  it('with no room on either side, it stands against the window\'s right edge, never past it', () => {
+    const p = side({ menu: { left: 50, right: 900 }, viewportWidth: 1000 })
+    expect(p.left).toBe(1000 - 8 - 180)
+  })
+
+  it('never past the left edge, whatever its width', () => {
+    expect(side({ menu: { left: 10, right: 990 }, width: 2000 }).left).toBe(8)
+  })
+
+  it('lifted so it ends inside the window, from an item near its bottom', () => {
+    const p = side({ item: { top: 700 } })
+    expect(p.top).toBe(800 - 8 - 200)
+    expect(p.top + 200).toBeLessThanOrEqual(792)
+  })
+
+  it('in a window shorter than it: at the top margin, capped, so it scrolls', () => {
+    const p = side({ item: { top: 100 }, height: 400, viewportHeight: 240 })
+    expect(p).toEqual({ left: 302, top: 8, maxHeight: 240 - 8 - 8 })
   })
 })

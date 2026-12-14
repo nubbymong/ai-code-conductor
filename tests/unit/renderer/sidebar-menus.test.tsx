@@ -13,6 +13,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { ItemMenu, type MenuEntry } from '../../../src/renderer/components/ui/ItemMenu'
 import { configMenu, dockRowMenu, groupMenu, newMenu, quickStartMenu, runningHeadMenu, sidebarMenu } from '../../../src/renderer/components/sidebar/sidebarMenus'
 import { remoteResumableMenu } from '../../../src/renderer/components/sidebar/RemoteResumableSection'
+import { sessionMenu, type SessionMenuView } from '../../../src/renderer/components/sidebar/SessionContextMenu'
+import type { SwitchRow } from '../../../src/renderer/components/switch-account/model'
 
 let container: HTMLDivElement
 let root: Root
@@ -223,5 +225,73 @@ describe("the sidebar's other menus: each press runs its one handler", () => {
     await press('Section…')
     expect(onConfig).toHaveBeenCalledTimes(1)
     expect(onSection).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("1 a session row's menu: each press runs its one handler", () => {
+  const SESSION = ['onRename', 'onPinConfig', 'onToggleWatchdogCheck', 'onRemoveFromGroup', 'onOpenArtifacts', 'onAuthenticateWeb', 'onSignInCode', 'onClose', 'onSwitch', 'onOtherAccounts'] as const
+  type S = Record<(typeof SESSION)[number], ReturnType<typeof vi.fn>>
+  const row = (id: string, name: string, over: Partial<SwitchRow> = {}): SwitchRow => ({
+    key: `claude:${id}`, id, providerId: 'claude', source: 'profile', name, role: null, colourKey: null, used: 10, approx: false, band: 'green',
+    usedTitle: 'Weekly 10% used', hours: 5, hoursTitle: 'Resets', signInProblem: null, current: false, inUse: false, ready: true, action: 'none' as never, order: 0, ...over,
+  })
+  const view = (s: S, over: Partial<SessionMenuView> = {}): SessionMenuView => ({
+    provider: 'claude', hasGroup: true, onRename: s.onRename, onRemoveFromGroup: s.onRemoveFromGroup, onClose: s.onClose,
+    configPinned: false, onPinConfig: s.onPinConfig,
+    watchdogChecks: { rateLimit: true, overload: false, safeguard: true }, onToggleWatchdogCheck: s.onToggleWatchdogCheck,
+    onOpenArtifacts: s.onOpenArtifacts, onAuthenticateWeb: s.onAuthenticateWeb, onSignInCode: s.onSignInCode, hasWebSession: true, codeSignedIn: false,
+    switchAccount: {
+      groups: [{ id: 'free', rows: [{ row: row('p2', 'Personal'), colour: '#a6e3a1' }] }, { id: 'used', rows: [{ row: row('p1', 'Work', { current: true, inUse: true }), colour: '#89b4fa' }] }],
+      onSwitch: s.onSwitch, onOtherAccounts: s.onOtherAccounts,
+    },
+    ...over,
+  })
+  const sessionSpies = (): S => Object.fromEntries(SESSION.map((h) => [h, vi.fn()])) as S
+  function onlyOne(s: S, name: keyof S, args: unknown[], closes = true): void {
+    for (const h of SESSION) {
+      if (h === name) { expect(s[h], h).toHaveBeenCalledTimes(1); expect(s[h], h).toHaveBeenCalledWith(...args) }
+      else expect(s[h], h).not.toHaveBeenCalled()
+    }
+    expect(onClose).toHaveBeenCalledTimes(closes ? 1 : 0)
+  }
+  const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
+
+  const cases: Array<[string, Partial<SessionMenuView>, string, keyof S, unknown[], boolean?]> = [
+    ['Rename…', {}, 'Rename\u2026', 'onRename', []],
+    ['Pin', {}, 'Pin to Quick Start', 'onPinConfig', []],
+    ['a watchdog check, the menu kept open', {}, 'API overload', 'onToggleWatchdogCheck', ['overload'], false],
+    ['Remove from group', {}, 'Remove from group', 'onRemoveFromGroup', []],
+    ['Open artifacts', {}, 'Open artifacts', 'onOpenArtifacts', []],
+    ['Sign in to claude.ai again…', {}, 'Sign in to claude.ai again\u2026', 'onAuthenticateWeb', []],
+    ['Sign in to Claude Code', {}, 'Sign in to Claude Code', 'onSignInCode', []],
+    ['Close session', {}, 'Close session', 'onClose', []],
+  ]
+  for (const [what, over, label, handler, args, closes] of cases) {
+    it(what, async () => {
+      const s = sessionSpies()
+      await mount(sessionMenu(view(s, over)))
+      await press(label)
+      onlyOne(s, handler, args, closes ?? true)
+    })
+  }
+
+  // The other harness's chatgpt.com sign-in: sidebar-context-menus.test.tsx.
+
+  it('Switch account opens its layer and runs nothing; the current account runs nothing and keeps the menu; another switches to it; Other accounts… opens the dialog', async () => {
+    let s = sessionSpies()
+    const none = () => { for (const h of SESSION) expect(s[h], h).not.toHaveBeenCalled(); expect(onClose).not.toHaveBeenCalled() }
+    await mount(sessionMenu(view(s)))
+    await press('Switch account')
+    none()
+    expect(byId('session-ctx-switch-list')).not.toBeNull()
+    await act(async () => { byId('session-ctx-switch-row-p1').click() })
+    none()
+    await act(async () => { byId('session-ctx-switch-row-p2').click() })
+    onlyOne(s, 'onSwitch', ['p2'])
+    s = sessionSpies()
+    await mount(sessionMenu(view(s)))
+    await press('Switch account')
+    await press('Other accounts\u2026')
+    onlyOne(s, 'onOtherAccounts', [])
   })
 })

@@ -808,24 +808,24 @@ const PINS: Pin[] = [
   },
   // --- PR 2: the sidebar's menus (1-9), a tab's (10), the terminal's (13) and the Model pill's (15) ---
   {
-    n: 1, menu: 'Session row', hand: true, setup: switchAccounts,
+    n: 1, menu: 'Session row', setup: switchAccounts,
     states: [
       { state: 'a Claude row out of a group, signed in to neither', open: () => sessionMenu(), read: menuLines,
-        lines: ['Rename', 'Pin to Quick Start', '(Running now \u2014 Quick Start can spawn another)', '---', '[Watchdog auto-retry]', 'Rate-limit resume \u00b7 on', 'API overload \u00b7 on', 'Safeguard', '(Applies to this session now. Relaunching restores the Settings defaults.)', '---', 'Open artifacts \u00b7 off', 'Authenticate claude.ai...', 'Sign in to Claude Code', '---', 'Close session \u00b7 red', '---', 'Compact view'] },
+        lines: ['Rename\u2026', 'Pin to Quick Start', '---', '[Watchdog auto-retry]', 'Rate-limit resume \u00b7 on', 'API overload \u00b7 on', 'Safeguard', '---', 'Open artifacts \u00b7 off', '(Not signed in)', 'Sign in to claude.ai\u2026', 'Sign in to Claude Code', '---', 'Close session \u00b7 red'] },
       { state: 'in a group, pinned, signed in to both, a check not available', open: () => sessionMenu({ hasGroup: true, configPinned: true, hasWebSession: true, codeSignedIn: true, watchdogUnavailable: ['safeguard'] }), read: menuLines,
-        lines: ['Rename', 'Unpin from Quick Start', '---', '[Watchdog auto-retry]', 'Rate-limit resume \u00b7 on', 'API overload \u00b7 on', 'Safeguard (not available) \u00b7 off', '(Applies to this session now. Relaunching restores the Settings defaults.)', 'Remove from Group', '---', 'Open artifacts', 'Re-authenticate claude.ai...', 'Signed in to Claude Code \u00b7 off', '---', 'Close session \u00b7 red', '---', 'Compact view'] },
+        lines: ['Rename\u2026', 'Unpin from Quick Start', '---', '[Watchdog auto-retry]', 'Rate-limit resume \u00b7 on', 'API overload \u00b7 on', 'Safeguard \u00b7 off', '(Not available)', '---', 'Remove from group \u00b7 red', '---', 'Open artifacts', 'Sign in to claude.ai again\u2026', 'Sign in to Claude Code \u00b7 off', '(Signed in)', '---', 'Close session \u00b7 red'] },
       { state: 'Claude Code not checked', open: () => sessionMenu({ watchdogChecks: undefined, onPinConfig: undefined, codeNotChecked: { label: 'Claude Code not checked', reason: 'The app did not check this account' } }), read: menuLines,
-        lines: ['Rename', '---', 'Open artifacts \u00b7 off', 'Authenticate claude.ai...', '(Claude Code not checked)', '---', 'Close session \u00b7 red', '---', 'Compact view'] },
+        lines: ['Rename\u2026', '---', 'Open artifacts \u00b7 off', '(Not signed in)', 'Sign in to claude.ai\u2026', 'Sign in to Claude Code \u00b7 off', '(Claude Code not checked)', '---', 'Close session \u00b7 red'] },
       ...(['none', 'active', 'newer'] as const).map((web) => ({
         state: web === 'none' ? 'the other harness, not signed in to chatgpt.com' : web === 'active' ? 'the other harness, signed in to chatgpt.com' : 'the other harness, its chatgpt.com records newer',
         open: () => sessionMenu({ session: sideSession('s1', 'a', { provider: REGISTRY as never }), watchdogChecks: undefined, onPinConfig: undefined, ...chatgptSignIn(web) }),
         read: menuLines,
-        lines: ['Rename', '---',
-          web === 'none' ? 'Sign in to chatgpt.com...' : web === 'active' ? 'Sign in to chatgpt.com again...' : "(chatgpt.com: This account's chatgpt.com records were written by a newer version of the app.)",
-          '---', 'Close session \u00b7 red', '---', 'Compact view'],
+        lines: ['Rename\u2026', '---',
+          ...(web === 'none' ? ['Sign in to chatgpt.com\u2026'] : web === 'active' ? ['Sign in to chatgpt.com again\u2026'] : ['Sign in to chatgpt.com\u2026 \u00b7 off', '(Needs newer app)']),
+          '---', 'Close session \u00b7 red'],
       })),
-      { state: 'accounts to switch to (the list opens with the menu)', open: switchMenu, read: menuLines,
-        lines: ['Rename', '---', 'Switch account', '> [Not in use]', '> Research 3% 132h', '> Family ~18% 78h', '> Personal 20% 46h', '> Hobby 27% 32h', '> Studio 29% 117h', '> Lab 59% 43h', '> Client A 100% 5h', '> ---', '> [In use]', '> Work 36% 89h \u00b7 off \u00b7 on', '> ---', '> Other accounts\u2026', '---', 'Close session \u00b7 red', '---', 'Compact view'] },
+      { state: 'accounts to switch to (Switch account pressed: its layer to the side)', open: async () => { const m = await switchMenu(); await press(byTest('session-ctx-switch')); return m }, read: menuLines,
+        lines: ['Rename\u2026', '---', 'Switch account', '> {Not in use}', '> Research 3% 132h', '> Family ~18% 78h', '> Personal 20% 46h', '> Hobby 27% 32h', '> Studio 29% 117h', '> Lab 59% 43h', '> Client A 100% 5h', '> ---', '> {In use}', '> Work 36% 89h \u00b7 on', '> ---', '> Other accounts\u2026', '---', 'Close session \u00b7 red'] },
     ],
   },
   {

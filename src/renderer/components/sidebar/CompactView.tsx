@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useSettingsStore } from '../../stores/settingsStore'
-import { MenuTick } from '../ui/MenuTick'
 
 /**
  * The sidebar's compact view (2.1.3-beta.33 lane SB; the approved "Sidebar
@@ -57,27 +56,4 @@ export function useDensitySwap(compact: boolean): { density: 'compact' | 'normal
   }, [want, loaded])
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])
   return { density, swapping }
-}
-
-/** A menu's "Compact view" item, ticked while it is on: the last item of a
- *  sidebar menu, under a line when the menu has items of its own. */
-export function CompactViewItem({ onDone, separated }: { onDone: () => void; separated?: boolean }) {
-  const [compact, flip] = useSidebarCompact()
-  return (
-    <>
-      {separated && <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} role="separator" />}
-      <button
-        type="button"
-        role="menuitemcheckbox"
-        aria-checked={compact}
-        onClick={() => { flip(); onDone() }}
-        data-testid="menu-compact-view"
-        className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--surface-overlay)] transition-colors flex items-center justify-between gap-3"
-        style={{ color: 'var(--text-primary)' }}
-      >
-        <span>Compact view</span>
-        <MenuTick on={compact} />
-      </button>
-    </>
-  )
 }

@@ -142,10 +142,10 @@ describe('the compact view (mockup v8)', () => {
   })
 })
 
-describe('Compact view is the last item of the session card\'s menu, until it moves', () => {
-  it('the session card\'s menu ends with it (source: SessionContextMenu.tsx)', () => {
-    const src = fs.readFileSync(path.join(ROOT, 'src/renderer/components/sidebar/SessionContextMenu.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(src).toMatch(/Close session\n {6}<\/button>\n {6}<CompactViewItem onDone=\{onDismiss\} separated \/>\n {4}<\/div>\n {2}\)\n\}/)
+describe('Compact view is on the sidebar\'s own menu only (2.1.3-beta.38 lane MENU38)', () => {
+  it('the session card\'s menu has no Compact view: it is about its row', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/renderer/components/sidebar/SessionContextMenu.tsx'), 'utf8')
+    expect(src).not.toMatch(/Compact ?View|compactView/)
   })
 })
 

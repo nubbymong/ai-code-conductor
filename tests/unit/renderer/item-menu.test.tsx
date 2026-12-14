@@ -692,6 +692,192 @@ describe('the window\'s edges', () => {
   })
 })
 
+// --- a layer to the side ------------------------------------------------------
+
+// The owner's note of 14 Dec 2026: Switch account's accounts open as their
+// own layer, to the side, never unfolded in the menu. An item with `sub`.
+describe('a layer to the side (an item\'s sub)', () => {
+  const layered = (): MenuEntry[] => [
+    { id: 'a', label: 'Alpha', run: run('a') },
+    { id: 'pick', label: 'Pick one', testId: 'pick', sub: [
+      menuLabel('head', 'Group'),
+      { id: 'x', label: 'Xray', tick: true, tickColour: '#123456', keepOpen: true, testId: 'x' },
+      { id: 'y', label: 'Yankee', tick: false, run: run('y'), testId: 'y' },
+      { id: 'z', label: 'Zulu', why: 'Not here', testId: 'z' },
+      menuRule('r'),
+      { id: 'w', label: 'Whiskey', run: run('w'), testId: 'w' },
+    ] },
+    { id: 'c', label: 'Charlie', run: run('c') },
+  ]
+  const layer = () => $('pick-list')
+  const onKey = async (k: string) => { await fire(document.activeElement!, key(k)) }
+
+  it('the item says it opens a menu; a press opens the layer beside it with the focus on its first item, and leaves the menu open', async () => {
+    await show(layered())
+    await openByTrigger()
+    const pick = $('pick')!
+    expect(pick.getAttribute('role')).toBe('menuitem')
+    expect(pick.getAttribute('aria-haspopup')).toBe('menu')
+    expect(pick.getAttribute('aria-expanded')).toBe('false')
+    expect(layer()).toBeNull()
+    await act(async () => { pick.click() })
+    await settle()
+    expect(layer()!.getAttribute('role')).toBe('menu')
+    expect(layer()!.getAttribute('aria-label')).toBe('Pick one')
+    expect(pick.getAttribute('aria-expanded')).toBe('true')
+    expect(pick.getAttribute('aria-controls')).toBe(layer()!.id)
+    expect(document.activeElement).toBe($('x'))
+    expect(log).not.toContain('close')
+    // Its ticks are its own: the account's colour, where it gives one.
+    expect(layer()!.hasAttribute('data-ticks')).toBe(true)
+    expect($('x')!.querySelector<SVGElement>('[data-testid="menu-tick"]')!.style.color).toBe('rgb(18, 52, 86)')
+    expect($('y')!.querySelector<SVGElement>('[data-testid="menu-tick"]')!.style.color).toBe('var(--accent)')
+    // A second press shuts it.
+    await act(async () => { pick.click() })
+    expect(layer()).toBeNull()
+  })
+
+  it('a press in the layer runs its item once and closes the whole menu, the focus back on the trigger; a refused one runs nothing; one that stays open runs and stays', async () => {
+    const y = run('y')
+    const entries = layered()
+    ;((entries[1] as any).sub[2]).run = y
+    await show(entries)
+    await openByTrigger()
+    await act(async () => { $('pick')!.click() })
+    await settle()
+    await act(async () => { $('z')!.click() })
+    await act(async () => { $('x')!.click() })
+    expect(log).not.toContain('close')
+    expect(layer()).not.toBeNull()
+    await act(async () => { $('y')!.click(); $('y')?.click() })
+    await settle()
+    expect(y).toHaveBeenCalledTimes(1)
+    expect(log.filter((l) => l === 'close')).toHaveLength(1)
+    expect(menu()).toBeNull()
+    expect(document.activeElement).toBe($('trigger'))
+  })
+
+  it('Right opens it at its first item; the arrows keep to it and wrap, past a refused item\'s why; Left or Escape shut it, back on its item; Tab closes all', async () => {
+    await show(layered())
+    await openByTrigger()
+    // Right on an item with no layer does nothing.
+    await onKey('ArrowRight')
+    expect(document.activeElement).toBe(item('Alpha'))
+    await onKey('ArrowDown')
+    expect(document.activeElement).toBe($('pick'))
+    await onKey('ArrowRight')
+    await settle()
+    expect(document.activeElement).toBe($('x'))
+    await onKey('ArrowDown')
+    expect(document.activeElement).toBe($('y'))
+    await onKey('ArrowDown')
+    expect(document.activeElement).toBe($('z'))
+    await onKey('ArrowDown')
+    expect(document.activeElement).toBe($('w'))
+    await onKey('ArrowDown')
+    expect(document.activeElement).toBe($('x'))
+    await onKey('ArrowUp')
+    expect(document.activeElement).toBe($('w'))
+    await onKey('End')
+    expect(document.activeElement).toBe($('w'))
+    await onKey('Home')
+    expect(document.activeElement).toBe($('x'))
+    await onKey('ArrowLeft')
+    expect(layer()).toBeNull()
+    expect(document.activeElement).toBe($('pick'))
+    await onKey('ArrowRight')
+    await settle()
+    await onKey('Escape')
+    expect(layer()).toBeNull()
+    expect(document.activeElement).toBe($('pick'))
+    expect(log).not.toContain('close')
+    // The menu's own arrows walk past the shut layer.
+    await onKey('ArrowDown')
+    expect(document.activeElement).toBe(item('Charlie'))
+    await onKey('ArrowUp')
+    // Enter and Space are the button's own press (a click).
+    await act(async () => { (document.activeElement as HTMLElement).click() })
+    await settle()
+    expect(document.activeElement).toBe($('x'))
+    await onKey('Tab')
+    expect(log.filter((l) => l === 'close')).toHaveLength(1)
+    expect(document.activeElement).toBe($('trigger'))
+  })
+
+  it('a press in the layer is no press outside: nothing closes; a press outside closes all and reaches nothing', async () => {
+    const outside = vi.fn()
+    await show(layered(), { onOutside: outside })
+    await openByTrigger()
+    await act(async () => { $('pick')!.click() })
+    await settle()
+    await pressOn(layer()!.querySelector('.svc-ml')!)
+    expect(log).not.toContain('close')
+    await pressOn($('outside')!)
+    expect(log.filter((l) => l === 'close')).toHaveLength(1)
+    expect(outside).not.toHaveBeenCalled()
+  })
+
+  // jsdom lays nothing out: each menu's box is its own place (its style), the
+  // layer narrower than the menu, the item 40 px down the menu.
+  const layOut = (layerSize = { width: 180, height: 200 }) => {
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const el = this as HTMLElement
+      if (el.classList?.contains('svc-menu')) {
+        const sub = !el.hasAttribute('data-item-menu')
+        const size = sub ? layerSize : menuSize
+        const cap = parseFloat(el.style.maxHeight)
+        return box(parseFloat(el.style.top) || 0, parseFloat(el.style.left) || 0, size.width, Number.isFinite(cap) ? Math.min(cap, size.height) : size.height)
+      }
+      if (el.hasAttribute?.('data-sub-open')) {
+        const m = el.closest('.svc-menu') as HTMLElement
+        return box((parseFloat(m.style.top) || 0) + 40, parseFloat(m.style.left) || 0, menuSize.width, 26)
+      }
+      return boxes.get(this)?.() ?? box(0, 0, 0, 0)
+    }
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get(this: HTMLElement) { return this.classList?.contains('svc-menu') ? (this.hasAttribute('data-item-menu') ? menuSize.height : layerSize.height) : 0 } })
+  }
+  const openLayer = async () => {
+    await openByTrigger()
+    await act(async () => { $('pick')!.click() })
+    await settle()
+  }
+
+  it('it is placed beside the menu on its right, its top on its item\'s, and shown once placed', async () => {
+    await show(layered())
+    layOut()
+    await openLayer()
+    const m = menu()!
+    const l = layer()!
+    expect(parseFloat(l.style.left)).toBe(parseFloat(m.style.left) + 200 + 2)
+    expect(parseFloat(l.style.top)).toBe(parseFloat(m.style.top) + 40)
+    expect(l.style.visibility).toBe('')
+  })
+
+  it('with no room on the right: on the left of the menu; at the bottom of the window: lifted into it, never past its edges', async () => {
+    await show(layered())
+    boxes.set($('trigger')!, () => box(560, 760, 24, 24))
+    layOut()
+    await openLayer()
+    const m = menu()!
+    const l = layer()!
+    expect(parseFloat(m.style.left) + 200).toBeLessThanOrEqual(992)
+    expect(parseFloat(l.style.left)).toBe(parseFloat(m.style.left) - 2 - 180)
+    expect(parseFloat(l.style.top) + 200).toBeLessThanOrEqual(792)
+    expect(parseFloat(l.style.top)).toBeGreaterThanOrEqual(8)
+  })
+
+  it('in a window shorter than the layer: a cap and its own scroll', async () => {
+    sizeWindow(1000, 240)
+    await show(layered())
+    boxes.set($('trigger')!, () => box(10, 100, 24, 24))
+    layOut({ width: 180, height: 400 })
+    await openLayer()
+    const l = layer()!
+    expect(parseFloat(l.style.top)).toBe(8)
+    expect(parseFloat(l.style.maxHeight)).toBe(240 - 8 - 8)
+  })
+})
+
 // --- its tab, the native panes, its layer ---------------------------------------
 
 describe('its tab, the native panes and its layer', () => {

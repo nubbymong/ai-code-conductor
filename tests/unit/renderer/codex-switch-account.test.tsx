@@ -365,8 +365,11 @@ describe('the sidebar\'s right-click Switch Account lists them too', () => {
         canSwitchAccount: true, switchItems: items, onSwitchAccount: onSwitch,
       }))
     })
-    const byTest = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-    expect(byTest('session-ctx-switch-list')?.getAttribute('data-open')).toBe('true')
+    const byTest = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+    // Its accounts are a layer to the side (the owner's note of 14 Dec 2026).
+    expect(byTest('session-ctx-switch-list')).toBeNull()
+    act(() => { byTest('session-ctx-switch')!.click() })
+    expect(byTest('session-ctx-switch-list')).not.toBeNull()
     expect(byTest(`session-ctx-switch-row-${work.id}`)?.getAttribute('aria-checked')).toBe('true')
     expect(byTest(`session-ctx-switch-row-${parked.id}`)).toBeNull()
     expect(byTest(`session-ctx-switch-row-${old.id}`)).toBeNull()
@@ -374,6 +377,17 @@ describe('the sidebar\'s right-click Switch Account lists them too', () => {
     expect(onSwitch).not.toHaveBeenCalled()
     act(() => { byTest(`session-ctx-switch-row-${personal.id}`)!.click() })
     expect(onSwitch).toHaveBeenCalledWith(personal.id)
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+    // A fresh menu (the sidebar takes the closed one away), its layer opened again.
+    await act(async () => { root.render(React.createElement('div')) })
+    await act(async () => {
+      root.render(React.createElement(SessionContextMenu, {
+        x: 0, y: 0, session: codexSession(), hasGroup: false,
+        onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, onDismiss,
+        canSwitchAccount: true, switchItems: items, onSwitchAccount: onSwitch,
+      }))
+    })
+    act(() => { byTest('session-ctx-switch')!.click() })
     act(() => { byTest('session-ctx-switch-other')!.click() })
     expect(useSwitchDialogStore.getState().sessionId).toBe('sess-x')
     useSwitchDialogStore.getState().close()

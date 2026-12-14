@@ -579,7 +579,7 @@ describe('menus, popovers and backdrops register over the native panes', () => {
     const keys = new Set(found.map(keyOf))
     expect(found.length).toBeGreaterThan(30)
     for (const k of [
-      'src/renderer/components/sidebar/SessionContextMenu.tsx#SessionContextMenu',
+      'src/renderer/components/ui/ItemMenu.tsx#ItemMenu',
       'src/renderer/components/RestartControl.tsx#RestartWarning',
       'src/renderer/components/GuidedTour.tsx#GuidedTour',
       'src/renderer/components/command-bar/menus.tsx#Menu',

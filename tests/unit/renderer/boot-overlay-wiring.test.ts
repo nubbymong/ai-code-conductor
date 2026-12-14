@@ -80,43 +80,45 @@ describe('every gate renders on its own name alone (#609)', () => {
 })
 
 describe('SessionContextMenu is placed inside the viewport', () => {
+  // 2.1.3-beta.38 lane MENU38: the session menu is the one menu part's
+  // (ui/ItemMenu.tsx), which places every menu and its layer to the side; the
+  // part's own tests hold the behaviour (item-menu.test.tsx,
+  // menu-placement.test.ts). These hold the source: the menu draws no layer
+  // of its own, and the part keeps the four fixes the old menu had.
   const MENU = readSrc('src/renderer/components/sidebar/SessionContextMenu.tsx')
+  const PART = readSrc('src/renderer/components/ui/ItemMenu.tsx')
 
-  it('uses the shared placement helper rather than the raw pointer coordinates', () => {
-    expect(MENU).toContain("import { placeMenu, type MenuPlacement } from '../../utils/menuPlacement'")
-    expect(MENU).toContain('placeMenu({')
+  it('the session menu mounts the part and places nothing itself', () => {
+    expect(MENU).toContain("import { ItemMenu, menuBlock, menuLabel, menuRule, type MenuEntry, type MenuItem } from '../ui/ItemMenu'")
+    expect(MENU).toContain('<ItemMenu')
+    expect(MENU).not.toMatch(/placeMenu|ResizeObserver|position: 'fixed'/)
+  })
+
+  it('uses the shared placement helper rather than the raw pointer coordinates, for the menu and its layer', () => {
+    expect(PART).toContain("import { placeMenu, placeMenuSide, placeMenuUnder, type MenuPlacement } from '../../utils/menuPlacement'")
+    expect(PART).toContain('placeMenuSide({')
   })
 
   it('measures the FULL content height, not the capped box', () => {
     // Measuring offsetHeight once a maxHeight is applied shrinks the menu a
     // little more on every pass.
-    expect(MENU).toContain('height: el.scrollHeight')
+    expect(PART.match(/height: el\.scrollHeight/g)).toHaveLength(2)
   })
 
-  it('re-measures when the account list expands', () => {
-    // Switch Account adds one row per account; without this dep the menu keeps
-    // the placement it had while collapsed and the new rows fall off-screen --
-    // the reported bug.
-    expect(MENU).toMatch(/\}, \[x, y, accountOpen\]\)/)
+  it('re-measures on ANY size change, and tolerates an environment without ResizeObserver', () => {
+    // watchdogChecks arrives as a prop, pushed asynchronously from main, so a
+    // menu measured before the watcher reports then grows a label and three
+    // switches; with a stale placement those rows would fall off-screen.
+    expect(PART).toContain("if (!el || typeof ResizeObserver === 'undefined') return")
+    expect(PART).toContain('new ResizeObserver(() => place())')
   })
 
-  it('re-measures on ANY size change, not just the one dep', () => {
-    // ADR-009 on this delta: accountOpen is the only LOCAL state that changes
-    // the height. watchdogChecks arrives as a prop, pushed asynchronously from
-    // main, so a menu measured before the watcher reports then grows a header,
-    // three toggles and a hint -- and with a stale placement those rows fall
-    // off-screen along with the scrollbar that would have reached them.
-    expect(MENU).toContain('new ResizeObserver(measure)')
-    expect(MENU).toContain('ro.observe(menuRef.current)')
-    expect(MENU, 'the observer must be torn down with the menu').toContain('ro?.disconnect()')
+  it('places its layer again when it opens, and when the menu moves or changes', () => {
+    expect(PART).toContain('useLayoutEffect(() => { if (subOf) placeSub(); else setSubPos(null) }, [subOf, pos, items, placeSub])')
   })
 
-  it('tolerates an environment without ResizeObserver', () => {
-    expect(MENU).toContain("typeof ResizeObserver !== 'undefined'")
-  })
-
-  it('applies the cap and lets a capped menu scroll', () => {
-    expect(MENU).toContain('maxHeight: placement?.maxHeight')
-    expect(MENU).toContain("overflowY: 'auto'")
+  it('applies the cap to the menu and its layer', () => {
+    expect(PART).toContain('maxHeight: pos?.maxHeight')
+    expect(PART).toContain('maxHeight: subPos?.maxHeight')
   })
 })

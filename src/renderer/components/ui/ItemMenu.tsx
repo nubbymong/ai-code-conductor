@@ -34,12 +34,17 @@
 //    terminal, whose right-click pastes. A press on its own trigger is outside
 //    it: the menu closes and does not open again;
 //  - its tab: it closes when its tab leaves the screen, and holds the native
-//    panes aside while it is mounted.
+//    panes aside while it is mounted;
+//  - one layer to the side (an item's `sub`: Switch account's accounts): a
+//    press on its item, or Right, opens it beside the menu, inside the
+//    window, with the focus on its first item; Left or Escape close it, back
+//    on its item. It is drawn inside the menu, so a press or a scroll in it
+//    is the menu's own; the arrows of each list keep to that list.
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { PagePortal } from './PagePortal'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import { useMenuFollowsAnchor } from '../../hooks/useMenuFollowsAnchor'
-import { placeMenu, placeMenuUnder, type MenuPlacement } from '../../utils/menuPlacement'
+import { placeMenu, placeMenuSide, placeMenuUnder, type MenuPlacement } from '../../utils/menuPlacement'
 import { isContextMenuGesture } from '../../lib/pointer'
 import { MenuTick } from './MenuTick'
 
@@ -74,6 +79,11 @@ export interface MenuItem {
   /** A switch, on or off now (Compact view): ticked as `tick` is, and a
    *  press flips it. */
   check?: boolean
+  /** The tick's colour, where it is not the accent (an account's own). */
+  tickColour?: string
+  /** Its own layer, to the side (Switch account's accounts): a press or
+   *  Right opens it; Left or Escape close it. */
+  sub?: readonly MenuEntry[]
   /** Its hover. */
   hover?: string
   testId?: string
@@ -218,7 +228,39 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     close,
   })
 
-  const stops = () => Array.from(ref.current?.querySelectorAll<HTMLElement>(STOPS) ?? [])
+  // The stops of one list: the menu's own, or the layer's.
+  const stopsIn = (m: HTMLElement | null) => Array.from(m?.querySelectorAll<HTMLElement>(STOPS) ?? []).filter((el) => el.closest('[role="menu"]') === m)
+  const stops = () => stopsIn(ref.current)
+  // The layer to the side, open on the item `subOf`, and where it is drawn.
+  const [subOf, setSubOf] = useState<string | null>(null)
+  const layer = useRef<HTMLDivElement>(null)
+  const [subPos, setSubPos] = useState<MenuPlacement | null>(null)
+  const subFocus = useRef(false)
+  const placeSub = useCallback(() => {
+    const el = layer.current
+    const menuEl = ref.current
+    const it = menuEl?.querySelector<HTMLElement>('[data-sub-open]')
+    if (!el || !menuEl || !it) return
+    const box = el.getBoundingClientRect()
+    const p = placeMenuSide({
+      item: it.getBoundingClientRect(), menu: menuEl.getBoundingClientRect(), width: box.width,
+      height: el.scrollHeight + Math.max(0, box.height - el.clientHeight), viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, margin: MARGIN,
+    })
+    setSubPos((q) => (q && q.left === p.left && q.top === p.top && q.maxHeight === p.maxHeight ? q : p))
+  }, [])
+  useLayoutEffect(() => { if (subOf) placeSub(); else setSubPos(null) }, [subOf, pos, items, placeSub])
+  // Opened: its first item takes the focus once it is placed and seen.
+  useLayoutEffect(() => {
+    if (!subPos || !subFocus.current) return
+    subFocus.current = false
+    stopsIn(layer.current)[0]?.focus({ preventScroll: true })
+  }, [subPos])
+  const openSub = (id: string) => { subFocus.current = true; if (subOf === id) stopsIn(layer.current)[0]?.focus({ preventScroll: true }); else setSubOf(id) }
+  const closeSub = () => {
+    ref.current?.querySelector<HTMLElement>('[data-sub-open]')?.focus({ preventScroll: true })
+    setSubOf(null)
+  }
+
   // The first item takes the focus once the placed, visible menu is drawn (a hidden one cannot take it).
   const placed = pos !== null
   useLayoutEffect(() => {
@@ -280,8 +322,13 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
   }, [onScreen, close])
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const list = stops()
-    const i = list.indexOf(document.activeElement as HTMLElement)
+    const at = document.activeElement as HTMLElement | null
+    const inLayer = !!at && !!layer.current?.contains(at)
+    const list = inLayer ? stopsIn(layer.current) : stops()
+    const i = list.indexOf(at as HTMLElement)
+    const subId = at?.getAttribute('data-sub')
+    if (e.key === 'ArrowRight' && !inLayer && subId) { e.preventDefault(); e.stopPropagation(); openSub(subId); return }
+    if (inLayer && (e.key === 'ArrowLeft' || e.key === 'Escape')) { e.preventDefault(); e.stopPropagation(); closeSub(); return }
     const go = (to: number) => {
       e.preventDefault()
       e.stopPropagation()
@@ -298,6 +345,7 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
   const press = (it: MenuItem, el: HTMLElement) => {
     // Refused, or the menu is already closing (a second press before its caller took it away): nothing runs.
     if (it.why || closed.current) return
+    if (it.sub) { if (subOf === it.id) setSubOf(null); else openSub(it.id); return }
     const go = () => (it.runFrom ? it.runFrom(el) : it.run?.())
     if (it.keepOpen) { go(); return }
     close()
@@ -305,18 +353,84 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
   }
 
   // The last item of the run of refused items `i` is in: their reason is said once, under it.
-  const runEnd = (i: number): number => {
+  const runEnd = (list: readonly MenuEntry[], i: number): number => {
     let j = i
-    for (let k = i + 1; k < items.length; k++) {
-      const n = items[k]
-      if (!isMenuItem(n) || !n.why || n.why !== (items[i] as MenuItem).why) break
+    for (let k = i + 1; k < list.length; k++) {
+      const n = list[k]
+      if (!isMenuItem(n) || !n.why || n.why !== (list[i] as MenuItem).why) break
       j = k
     }
     return j
   }
-  const whyId = (i: number) => `${uid}-why-${i}`
-  // The tick's gutter: only while an item of the menu can be ticked.
-  const ticks = items.some((e) => isMenuItem(e) && (e.tick !== undefined || e.check !== undefined))
+  // The tick's gutter: only while an item of the list can be ticked.
+  const ticksIn = (list: readonly MenuEntry[]) => list.some((e) => isMenuItem(e) && (e.tick !== undefined || e.check !== undefined))
+  const ticks = ticksIn(items)
+
+  const draw = (list: readonly MenuEntry[], where: string): React.ReactNode => {
+    const gutter = ticksIn(list)
+    return list.map((e, i) => {
+      if (e.kind === 'rule') return <div key={e.id} role="separator" className="svc-mr" />
+      if (e.kind === 'label') {
+        return (
+          <div key={e.id} className="svc-ml" data-testid={e.testId}>
+            <span>{e.label}</span>
+            {e.data !== undefined && <span className="svc-ml-d">{e.data}</span>}
+          </div>
+        )
+      }
+      if (e.kind === 'block') return <div key={e.id} className="svc-mb">{e.render()}</div>
+      const off = !!e.why
+      const last = off ? runEnd(list, i) : i
+      const ticked = e.check ?? e.tick
+      const whyId = `${uid}-${where}-why-${last}`
+      const open = !!e.sub && subOf === e.id
+      return (
+        <React.Fragment key={e.id}>
+          <button
+            type="button"
+            role={e.check !== undefined ? 'menuitemcheckbox' : e.tick !== undefined ? 'menuitemradio' : 'menuitem'}
+            aria-checked={ticked}
+            aria-haspopup={e.sub ? 'menu' : undefined}
+            aria-expanded={e.sub ? open : undefined}
+            aria-controls={open ? `${uid}-sub` : undefined}
+            tabIndex={-1}
+            className="svc-mi"
+            aria-disabled={off ? 'true' : undefined}
+            aria-describedby={off ? whyId : undefined}
+            data-red={e.red ? '' : undefined}
+            data-content={e.content ? '' : undefined}
+            data-sub={e.sub ? e.id : undefined}
+            data-sub-open={open ? '' : undefined}
+            title={e.hover}
+            data-testid={e.testId}
+            {...dataAttrs(e.attrs)}
+            onClick={(ev) => press(e, ev.currentTarget)}
+          >
+            {gutter && <MenuTick on={!!ticked} colour={e.tickColour} className="svc-mi-tick" />}
+            {e.content ?? <span className="svc-mi-l">{e.label}</span>}
+            {e.end != null && <span className="svc-mi-end">{e.end}</span>}
+            {e.keys && <span className="svc-mi-keys">{e.keys}</span>}
+            {e.sub && <svg className="svc-mi-more" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M3.5 1.5L7 5 3.5 8.5" /></svg>}
+          </button>
+          {off && last === i && <div id={whyId} className="svc-mi-why" data-testid={e.testId ? `${e.testId}-why` : undefined}>{e.why}</div>}
+          {open && e.sub && (
+            <div
+              ref={layer}
+              id={`${uid}-sub`}
+              role="menu"
+              aria-label={e.label}
+              className="svc-menu"
+              data-ticks={ticksIn(e.sub) ? '' : undefined}
+              data-testid={e.testId ? `${e.testId}-list` : undefined}
+              style={{ left: subPos?.left ?? 0, top: subPos?.top ?? 0, maxHeight: subPos?.maxHeight, visibility: subPos ? undefined : 'hidden' }}
+            >
+              {draw(e.sub, 'sub')}
+            </div>
+          )}
+        </React.Fragment>
+      )
+    })
+  }
 
   const stopHere = (e: React.SyntheticEvent) => e.stopPropagation()
   return (
@@ -333,51 +447,13 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
         {...dataAttrs(attrs)}
         style={{ left: pos?.left ?? 0, top: pos?.top ?? 0, maxHeight: pos?.maxHeight, visibility: pos ? undefined : 'hidden' }}
         onKeyDown={onKeyDown}
+        onScroll={() => { if (subOf) placeSub() }}
         onPointerDown={stopHere}
         onMouseDown={stopHere}
         onClick={stopHere}
         onContextMenu={(e) => { e.preventDefault(); e.stopPropagation() }}
       >
-        {items.map((e, i) => {
-          if (e.kind === 'rule') return <div key={e.id} role="separator" className="svc-mr" />
-          if (e.kind === 'label') {
-            return (
-              <div key={e.id} className="svc-ml" data-testid={e.testId}>
-                <span>{e.label}</span>
-                {e.data !== undefined && <span className="svc-ml-d">{e.data}</span>}
-              </div>
-            )
-          }
-          if (e.kind === 'block') return <div key={e.id} className="svc-mb">{e.render()}</div>
-          const off = !!e.why
-          const last = off ? runEnd(i) : i
-          const ticked = e.check ?? e.tick
-          return (
-            <React.Fragment key={e.id}>
-              <button
-                type="button"
-                role={e.check !== undefined ? 'menuitemcheckbox' : e.tick !== undefined ? 'menuitemradio' : 'menuitem'}
-                aria-checked={ticked}
-                tabIndex={-1}
-                className="svc-mi"
-                aria-disabled={off ? 'true' : undefined}
-                aria-describedby={off ? whyId(last) : undefined}
-                data-red={e.red ? '' : undefined}
-                data-content={e.content ? '' : undefined}
-                title={e.hover}
-                data-testid={e.testId}
-                {...dataAttrs(e.attrs)}
-                onClick={(ev) => press(e, ev.currentTarget)}
-              >
-                {ticks && <MenuTick on={!!ticked} className="svc-mi-tick" />}
-                {e.content ?? <span className="svc-mi-l">{e.label}</span>}
-                {e.end != null && <span className="svc-mi-end">{e.end}</span>}
-                {e.keys && <span className="svc-mi-keys">{e.keys}</span>}
-              </button>
-              {off && last === i && <div id={whyId(i)} className="svc-mi-why" data-testid={e.testId ? `${e.testId}-why` : undefined}>{e.why}</div>}
-            </React.Fragment>
-          )
-        })}
+        {draw(items, 'menu')}
       </div>
     </PagePortal>
   )

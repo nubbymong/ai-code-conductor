@@ -80,7 +80,7 @@ export const Row = () => <button type="button">Dismiss</button>
 // --- the pins -------------------------------------------------------------------
 
 /** The menus moved onto the part so far (PR 1, then PR 2), by their number in the lane's inventory. */
-const MOVED = [2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+const MOVED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
 
 /** Rule 4: every mount of the part, by file: how many it draws, and the menus they are. */
 const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> = {
@@ -88,6 +88,7 @@ const MOUNTS: Record<string, { mounts: number; menus: number[]; what: string }> 
   'src/renderer/components/sidebar/QuickStartPanel.tsx': { mounts: 1, menus: [4], what: "the Quick Start heading's" },
   'src/renderer/components/sidebar/AskConductorDock.tsx': { mounts: 1, menus: [7], what: "a dock row's (Ask Conductor's, the tip's)" },
   'src/renderer/components/sidebar/RemoteResumableSection.tsx': { mounts: 1, menus: [8], what: "a resumable remote's card's" },
+  'src/renderer/components/sidebar/SessionContextMenu.tsx': { mounts: 1, menus: [1], what: "a session row's, Switch account's accounts in its layer to the side" },
   'src/renderer/components/TabBar.tsx': { mounts: 1, menus: [11], what: 'More tabs' },
   'src/renderer/components/TabToast.tsx': { mounts: 1, menus: [12], what: "a tab notice's More menu" },
   'src/renderer/components/SessionHeader.tsx': { mounts: 1, menus: [14], what: "the tab header's conversation caret" },
@@ -124,7 +125,7 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/CanvasPauseShield.tsx': { count: 1, what: 'the canvas pause shield swallows a right-click on the paused canvas' },
   'src/renderer/components/CommandBar.tsx': { count: 7, what: "the command bar's own right-click menus (owed)" },
   'src/renderer/components/CommandDialog.tsx': { count: 1, what: 'the command dialog keeps a right-click from reaching what is under it' },
-  'src/renderer/components/Sidebar.tsx': { count: 9, what: "the sidebar's own right-click menus (owed)" },
+  'src/renderer/components/Sidebar.tsx': { count: 9, what: "the sidebar's menus open at the pointer: its own (6), a config row's (2), a saved group's (3), a Running group's (5), a session row's (1)" },
   'src/renderer/components/TabBar.tsx': { count: 1, what: "a tab's own right-click menu (owed)" },
   'src/renderer/components/TerminalContextMenu.tsx': { count: 1, what: "the terminal's right-click menu keeps a right-click on itself" },
   'src/renderer/components/ToolbarPopup.tsx': { count: 1, what: 'a toolbar popup keeps a right-click on itself' },
@@ -139,12 +140,12 @@ const CONTEXT: Record<string, { count: number; what: string }> = {
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx': { count: 1, what: "the sidebar rail's config notice (owed with the sidebar)" },
   'src/renderer/components/sidebar/ConfigRow.tsx': { count: 1, what: "a config row hands its right-click to its entry row (2)" },
   'src/renderer/components/sidebar/EntryRow.tsx': { count: 1, what: "a config row opens its menu at the pointer (2)" },
-  'src/renderer/components/sidebar/GroupHead.tsx': { count: 2, what: "a sidebar group head's right-click menu (owed)" },
-  'src/renderer/components/sidebar/GroupHeader.tsx': { count: 1, what: "a sidebar group header's right-click menu (owed)" },
+  'src/renderer/components/sidebar/GroupHead.tsx': { count: 2, what: "a group heading hands its right-click (and its name's) to its menu (3, 5)" },
+  'src/renderer/components/sidebar/GroupHeader.tsx': { count: 1, what: "a saved group heading hands its right-click to its menu (3)" },
   'src/renderer/components/sidebar/QuickStartPanel.tsx': { count: 2, what: "the Quick Start heading (4) and its rows (2) open their menu at the pointer" },
   'src/renderer/components/sidebar/RemoteResumableSection.tsx': { count: 1, what: "a resumable remote's card opens its menu at the pointer (8)" },
-  'src/renderer/components/sidebar/SessionGroupHeader.tsx': { count: 1, what: "a sidebar session group header's right-click menu (owed)" },
-  'src/renderer/components/sidebar/SessionRow.tsx': { count: 1, what: "a sidebar session row's right-click menu (owed)" },
+  'src/renderer/components/sidebar/SessionGroupHeader.tsx': { count: 1, what: "a Running group heading hands its right-click to its menu (5)" },
+  'src/renderer/components/sidebar/SessionRow.tsx': { count: 1, what: "a session row hands its right-click to its menu (1)" },
   'src/renderer/components/tokenomics/SessionDetailDrawer.tsx': { count: 1, what: 'the tokenomics drawer keeps a right-click from reaching what is under it' },
 }
 
@@ -154,8 +155,6 @@ const OWED: Record<string, { roles: number; popups: number; what: string }> = {
   'src/renderer/components/TabBar.tsx': { roles: 3, popups: 0, what: "a tab's right-click menu" },
   'src/renderer/components/CommandBar.tsx': { roles: 0, popups: 2, what: "the command bar's menu triggers" },
   'src/renderer/components/command-bar/menus.tsx': { roles: 3, popups: 1, what: "the command bar's menu and its submenus" },
-  'src/renderer/components/sidebar/CompactView.tsx': { roles: 1, popups: 0, what: "Compact view as the last item of a sidebar row's menu" },
-  'src/renderer/components/sidebar/SessionContextMenu.tsx': { roles: 13, popups: 0, what: "a sidebar session's right-click menu" },
 }
 
 /** Files that hold a menu's words without drawing it. */
@@ -346,8 +345,7 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
   it('the scan reads the app (a broken scan cannot pass empty)', () => {
     expect(app.size).toBeGreaterThan(30)
     expect(app.get(PART)?.roles.length, 'the part sets its menu roles').toBeGreaterThan(0)
-    expect(app.get(PART)?.popups.length, 'DotsButton says it opens a menu').toBe(1)
-    expect(app.get('src/renderer/components/sidebar/SessionContextMenu.tsx')?.roles.length).toBeGreaterThan(0)
+    expect(app.get(PART)?.popups.length, 'DotsButton, and an item with a layer to the side, say they open a menu').toBe(2)
   })
 
   it('rule 1: no component builds a menu by hand (a menu role is set only in ItemMenu.tsx, or in a file still owed)', () => {
@@ -389,6 +387,6 @@ describe('one menu: every right-click and "..." menu is the one part\'s', () => 
       if (roles !== owed.roles || popups !== owed.popups) stale.push(`${file}: draws ${roles} role(s) and ${popups} trigger(s), listed at ${owed.roles} and ${owed.popups}`)
     }
     expect(stale, 'a menu moved onto the part (or one grew): bring its OWED entry down to what is left, or remove it').toEqual([])
-    expect(Object.keys(OWED).length).toBeLessThanOrEqual(5)
+    expect(Object.keys(OWED).length).toBeLessThanOrEqual(3)
   })
 })

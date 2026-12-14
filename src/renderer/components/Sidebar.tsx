@@ -193,7 +193,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const [ungroupedConfigsCollapsed, setUngroupedConfigsCollapsed] = useState(false)
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null)
   const [sessionRenameValue, setSessionRenameValue] = useState('')
-  const [sessionContextMenu, setSessionContextMenu] = useState<{ sessionId: string; x: number; y: number } | null>(null)
+  const [sessionContextMenu, setSessionContextMenu] = useState<{ sessionId: string; x: number; y: number; from?: Element } | null>(null)
 
   // #216: per-account auth status (Claude Code CLI + claude.ai web) via the SHARED
   // store, so the session-header pills and this menu read one source and a sign-in
@@ -1453,7 +1453,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         // profile's `claude auth status` (both refreshes skip an undefined id).
         // A Codex row prefetches its own account's chatgpt.com status instead
         // (a local read in main), for the menu's web-session item.
-        onContextMenu={(e) => { e.preventDefault(); const prefetchId = claudeWebActionProfileId(session, primaryProfileId, accountProfiles); refreshWebOnly(prefetchId); void refreshWebSessions(prefetchId); const codexWebId = codexWebActionAccountId(session, accountsSnapshot); if (codexWebId) void useCodexWebStore.getState().refresh(codexWebId); setSessionContextMenu({ sessionId: session.id, x: e.clientX, y: e.clientY }) }}
+        onContextMenu={(e) => { e.preventDefault(); const prefetchId = claudeWebActionProfileId(session, primaryProfileId, accountProfiles); refreshWebOnly(prefetchId); void refreshWebSessions(prefetchId); const codexWebId = codexWebActionAccountId(session, accountsSnapshot); if (codexWebId) void useCodexWebStore.getState().refresh(codexWebId); setSessionContextMenu({ sessionId: session.id, x: e.clientX, y: e.clientY, from: e.currentTarget }) }}
         isSelected={selectedSessionIds.has(session.id)}
         isFocused={ringedSessionId === session.id}
         ordinal={sessionOrdinals.get(session.id)}
@@ -2204,6 +2204,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           <SessionContextMenu
             x={sessionContextMenu.x}
             y={sessionContextMenu.y}
+            from={sessionContextMenu.from}
             session={s}
             hasGroup={!!cfg?.groupId}
             onRename={() => handleStartSessionRename(s.id, s.customName?.trim() || s.label)}

@@ -2832,6 +2832,8 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .svc-menu .svc-mi-end { flex: none; margin-left: auto; font-weight: 400; color: var(--text-muted); }
 .svc-menu .svc-mi-keys { flex: none; margin-left: auto; padding-left: 12px; font-size: 11px; font-weight: 400; color: var(--text-muted); }
 .svc-menu .svc-mi-end + .svc-mi-keys { margin-left: 0; }
+.svc-menu .svc-mi-more { flex: none; margin-left: auto; color: var(--text-muted); }
+.svc-menu .svc-mi[aria-expanded="true"] { background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); }
 .svc-menu .svc-mb-name { display: flex; gap: 4px; padding: 3px 4px; }
 .svc-menu .svc-mb-name input { flex: 1 1 auto; min-width: 0; padding: 3px 7px; border-radius: 5px; border: 1px solid var(--border-strong); background: var(--surface-base); color: var(--text-primary); font: inherit; outline: none; }
 .svc-menu .svc-mb-name input::placeholder { color: var(--text-muted); }
