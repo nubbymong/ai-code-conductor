@@ -26,7 +26,7 @@ import CommandDialog from '../CommandDialog'
 /**
  * Settings → Custom Commands (ADR-018 D11), kept deliberately SMALL -- owner:
  * "useful, not Nth-degree optionality". Four cards and nothing else:
- *   1. Command bar  -- one row / two rows then fold; show the command bar
+ *   1. Command bar  -- show the command bar (it is one row; the rest folds)
  *   2. Core tools   -- where hidden tools come back (Logs notes the privacy toggle)
  *   3. Snap         -- the pictures an earlier build kept, while there are
  *                      some: their count and size, and Clear (2.1.3-beta.32,

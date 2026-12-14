@@ -1358,7 +1358,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
 
   // ---- the bar --------------------------------------------------------------------
   if (barCollapsed) {
-    // Hidden by "Hide the command bar"; Settings → Custom Commands shows it again.
+    // Hidden by "Hide command bar"; Settings → Custom Commands shows it again.
     return <div className="shrink-0" data-testid="command-bar-hidden" />
   }
 

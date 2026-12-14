@@ -91,7 +91,13 @@ npm run test:e2e     # Playwright
   row (the watchdog checks), and `runFrom` hands an item its own element when
   what it opens points at it (Start another). The sidebar's menus are pure
   functions in `sidebar/sidebarMenus.tsx`, a session row's in
-  `sidebar/SessionContextMenu.tsx`, a tab's in `TabBar.tsx`.
+  `sidebar/SessionContextMenu.tsx`, a tab's in `TabBar.tsx`, the command
+  bar's in `command-bar/menus.tsx` (a button's, a tool's, Partner's, a
+  section's, the bar's own, a band's, Add's) and Snap's in
+  `ScreenshotButton.tsx`. Where a button or a section shows is said in
+  `lib/shows-in-words.ts`'s words (All configs, This config only), never
+  re-derived; a layer that picks one of several places ticks the current one
+  and leaves it with nothing to run.
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
   must be a no-op when packaged. New long-lived ports must be split dev/prod (see
   `resolveHooksPort` / `resolveConductorMcpPort` / `resolveCdpPort`). See ADR-001.
