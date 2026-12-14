@@ -415,30 +415,25 @@ describe('what waits on a process\'s end (plan S2.5.2)', () => {
     dir.dropRun(a.session.id, 'ended')
   })
 
-  it('the session\'s and the tab\'s scopes open with a spawn, before its run (S2.6 H1), let go of once each; one that holds something keeps its record', () => {
+  it('the session\'s scope opens with a spawn, before its run (S2.6 H1), for its tab, and closes once at the session\'s end; it never keeps a record (S2.9: what a tab holds never does)', () => {
     const id = fresh()
-    let made = 0
-    const out: string[] = []
-    dir.openScopes(id, () => { made++; return { add: () => true, take: () => true, held: () => [], release: () => { out.push(`scope ${made}`) } } })
-    expect(dir.session(id), 'a spawn\'s scopes make its record').toBeDefined()
+    const made: string[] = []
+    dir.openScopes(id, (_keys, tabId) => { made.push(tabId); return { take: () => {}, held: () => [] } })
+    expect(dir.session(id), 'a spawn\'s scope makes its record').toBeDefined()
     dir.adoptRun(id, fields(proc(67)))
     dir.openScopes(id, () => { throw new Error('an open scope is kept') })
-    expect(made).toBe(2)
+    expect(made, 'one scope, for its own tab').toEqual([id])
     expect(dir.session(id)?.sessionScope).not.toBeNull()
     dir.releaseSessionScope(id)
     dir.releaseSessionScope(id)
     expect(dir.session(id)?.sessionScope).toBeNull()
     dir.releaseTabScope(id)
     dir.releaseTabScope(id)
-    expect(out).toHaveLength(2)
     const other = fresh()
     dir.adoptRun(other, fields(proc(68)))
-    dir.openScopes(other, () => ({ add: () => true, take: () => true, held: () => ['kill'], release: () => {} }))
+    dir.openScopes(other, () => ({ take: () => {}, held: () => ['pastes'] as never }))
     dir.dropRun(other, 'ended')
-    expect(dir.session(other), 'a scope that holds something keeps its record').toBeDefined()
-    dir.releaseSessionScope(other)
-    dir.releaseTabScope(other)
-    expect(dir.session(other)).toBeUndefined()
+    expect(dir.session(other), 'a scope that tells of a holding keeps no record: the session ended with nothing else of it').toBeUndefined()
   })
 })
 

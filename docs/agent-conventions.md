@@ -45,6 +45,19 @@ npm run test:e2e     # Playwright
   file.
 - **Terminal perf:** xterm scrollback ≤ 10000; only chunk PTY writes > 256B; never
   queue all writes.
+- **Per-tab state says what it holds, where it takes it.** A main-process module
+  that keeps something for a tab (a map keyed by the session id) calls
+  `hold(tabId, row, release)` from `src/main/sessions/release-table.ts` at the
+  line that first stores it, under a row of the release table marked `held`,
+  with one release function per row that takes the tab's id. The table lets go
+  of it at that row's own place: a cleanup row at every cleanup walk, a
+  session-end row at the session's end, a tab-close row at the tab's close. A
+  hold never refuses, never lets go at once, and never keeps the tab's record.
+  Do not add a call by id to `pty-manager.ts` for such state; a new kind of
+  holding gets a new held row in the table. A row stays fixed (a call by id)
+  only when its release is more than a let-go or must run at every walk, and
+  then its `fixed` says why. The teardown ledger checks every held row (stored
+  means held; after the row's walk, not held).
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
   must be a no-op when packaged. New long-lived ports must be split dev/prod (see
   `resolveHooksPort` / `resolveConductorMcpPort` / `resolveCdpPort`). See ADR-001.

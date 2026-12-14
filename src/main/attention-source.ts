@@ -10,9 +10,12 @@ import { emitInternal } from './internal-events'
 import { codexIdleMarks, codexPendingApprovals, codexOpenCalls, clearCodexIdleAttention, _clearAllCodexIdleAttentionForTest } from './codex-idle-attention'
 import type { CodexPendingApproval, CodexOpenCall } from './codex-idle-attention'
 import type { HookEvent } from '../shared/hook-types'
+import { hold } from './sessions/release-table'
 
-// P3.10 round 1 (Q1): pty-manager drops a session's pending idle mark with
-// its resources (an exit, a Restart, a Switch).
+// P3.10 round 1 (Q1): a session's pending idle mark goes with the run's
+// resources (an exit, a Restart, a Switch): the release table's held row
+// idleMarks lets go of it, held below where routeAttentionEvent sets it. The
+// re-export stays for the tests.
 export { clearCodexIdleAttention }
 
 // Notification types that mean "Claude is blocked waiting on the USER" -- each
@@ -162,11 +165,13 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
     const open = codexOpenCalls.get(sid)
     if (followsItsOwnPre(open, approval, e.ts)) codexPendingApprovals.set(sid, { ...approval, awaitingOwnPre: false, ...(open?.callId ? { callId: open.callId } : {}) })
     else codexPendingApprovals.set(sid, { ...approval, awaitingOwnPre: true })
+    hold(sid, 'idleMarks', clearCodexIdleAttention) // S2.9: let go of at the tab's every cleanup walk (release-table.ts)
     push(sid, true)
     return
   }
   if (e.event === 'PreToolUse') {
     codexOpenCalls.set(sid, { ...approvalOf(e), ...(callId ? { callId } : {}), at: e.ts })
+    hold(sid, 'idleMarks', clearCodexIdleAttention)
     const approval = codexPendingApprovals.get(sid)
     if (approval && !ofAnotherTurn(approval, e)) {
       if (approval.awaitingOwnPre && mayBeTheApprovedCall(approval, e)) {
@@ -214,6 +219,7 @@ export function routeAttentionEvent(e: HookEvent, opts: AttentionSourceOptions =
     }, CODEX_IDLE_ATTENTION_MS)
     ;(h as { unref?: () => void }).unref?.()
     codexIdleMarks.set(sid, { handle: h, clear: clearTimer })
+    hold(sid, 'idleMarks', clearCodexIdleAttention)
     return
   }
   push(sid, v)

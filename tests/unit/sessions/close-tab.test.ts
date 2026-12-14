@@ -10,6 +10,10 @@
 // The real pty-manager, close-tab and pty:kill handler on the mock stack of
 // process-gone.test.ts (the teardown ledger's); the release table's walks are recorded.
 // node-pty records, nothing is started. This file names no provider by its word.
+//
+// S2.9: the tab's browser view is held under the tab-close row browserView
+// (webview-manager.ts holds it when it opens one for a tab the session directory
+// knows as open), so a close lets go of it even when the window did not ask.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -70,6 +74,13 @@ vi.mock('../../../src/main/process-alive', () => ({ processGone: (pid: unknown) 
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 vi.mock('electron', () => ({
   BrowserWindow: Object.assign(class {}, { getAllWindows: () => [], fromWebContents: () => null }),
+  // A browser view and its partition, as far as webview-manager.ts uses them here.
+  WebContentsView: class {
+    webContents = { on() {}, setWindowOpenHandler() {}, loadURL: () => Promise.resolve(), close() {}, navigationHistory: { canGoBack: () => false, canGoForward: () => false }, isDestroyed: () => false }
+    setBounds(): void {}
+    setVisible(): void {}
+  },
+  session: { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, setDevicePermissionHandler() {}, on() {} }) },
   nativeTheme: { shouldUseDarkColors: false, on() {} },
   app: { getPath: () => os.tmpdir(), getAppPath: () => process.cwd(), getVersion: () => '0.0.0-test', on: () => {}, quit: () => {}, isPackaged: false },
   ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { handlers.set(ch, fn) }, on: (ch: string, fn: (...a: unknown[]) => unknown) => { handlers.set(ch, fn) }, removeHandler() {} },
@@ -225,6 +236,7 @@ const { spawnPty, killPty, killAllPty, gracefulExitAllPty, gracefulExitPty, isSe
 const { closeTab } = await import('../../../src/main/sessions/close-tab')
 const { restartPending } = await import('../../../src/main/sessions/session-directory')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
+const { openWebview, closeWebview, webviewOpenForTest } = await import('../../../src/main/webview-manager')
 const { composeProviders } = await import('../../../src/main/providers/compose')
 const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
@@ -380,5 +392,53 @@ describe('no sweep reaches it', () => {
       const file = path.join(ROOT, 'src', 'main', rel)
       if (fs.existsSync(file)) expect(fs.readFileSync(file, 'utf8'), rel).not.toMatch(/close-tab|\bcloseTab\b/)
     }
+  })
+})
+
+describe('the tab\'s browser view (S2.9: the tab-close row browserView)', () => {
+  const paneWindow = { contentView: { addChildView() {}, removeChildView() {} }, webContents: { send() {} }, isDestroyed: () => false } as never
+  const open = (id: string): Promise<boolean> => openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 })
+
+  it('a tab closed while the window did not ask leaves no view', async () => {
+    for (const kind of ['terminal', 'Claude Code', 'second provider'] as KindName[]) {
+      const id = sid('view')
+      await start(kind, id)
+      expect(await open(id), kind).toBe(true)
+      expect(webviewOpenForTest(id), `${kind}: the view is open`).toBe(true)
+      killHandler({}, id) // the renderer's close of the tab, with no close of its pane
+      expect(webviewOpenForTest(id), `${kind}: the tab's close let go of its view`).toBe(false)
+    }
+  })
+
+  it('only the close lets go of it: a Restart, a natural exit and a sweep leave the view to the tab\'s close', async () => {
+    const id = sid('view-kept')
+    await start('Claude Code', id)
+    await open(id)
+    killHandler({}, id, 'restart')
+    expect(webviewOpenForTest(id), 'a Restart leaves it').toBe(true)
+    await start('Claude Code', id)
+    h.runs.at(-1)!.exit(0)
+    expect(webviewOpenForTest(id), 'a natural exit leaves it').toBe(true)
+    await start('Claude Code', id)
+    killAllPty()
+    expect(webviewOpenForTest(id), 'a sweep never closes a tab').toBe(true)
+    closeTab(id)
+    expect(webviewOpenForTest(id), 'the close').toBe(false)
+  })
+
+  it('a view whose id the directory does not know as an open tab is not held: a close of that id leaves it to its own pane', async () => {
+    const never = sid('never-a-tab')
+    expect(await open(never)).toBe(true)
+    closeTab(never)
+    expect(webviewOpenForTest(never), 'an id that never was a tab').toBe(true)
+    closeWebview(never)
+    // A tab closed, then a view opened under its id (the close let go of the tab): not held either.
+    const id = sid('after-close')
+    await start('Claude Code', id)
+    closeTab(id)
+    expect(await open(id)).toBe(true)
+    closeTab(id)
+    expect(webviewOpenForTest(id), 'a view opened after the tab\'s close').toBe(true)
+    closeWebview(id)
   })
 })

@@ -23,7 +23,7 @@ import { isProviderId, type RealmOwnership, type ProviderId } from '../shared/pr
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
 import type { SSHOptions } from './ssh-options'
 import { remoteHelperPty } from './remote-helper'
-import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, cancelPastes, sendExitKeys } from './session-input'
+import { setSessionInputPorts, askQuestion as typeAskQuestion, closeRunScreens, resizeRunScreens, sendExitKeys } from './session-input'
 import { resolveRunningClaudeInfo } from '../shared/ssh-tmux-persistence'
 import { buildTmuxStageCommand, type TmuxStageTarget } from './ssh-tmux-stage'
 import { buildTmuxPushCommand, buildArchProbeCommandBracketed, parseArchProbeSentinel, PUSH_ACCUMULATOR_VAR } from './ssh-tmux-push'
@@ -66,8 +66,6 @@ import { windowsPathFolderIsFullyQualified } from './providers/windows-path-name
 import { isShFamilyShell, localSessionShell } from './login-shell'
 import { claudeDirectStart, claudeShellLine, claudeStartWay } from './claude-direct-launch'
 import { dispatchSSHStatuslineUpdate, cleanupStatusFile } from './statusline-watcher'
-import { forgetSession } from './background-context'
-import { forgetSessionEffort } from './effort-tracker'
 import { forgetCaptureSlot } from './canvas/canvas-evidence'
 import { getGateway } from './hooks'
 import { injectHooks } from './hooks/session-hooks-writer'
@@ -93,7 +91,6 @@ import { readConfig, getConfigDir } from './config-manager'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { getWatchdogManager } from './watchdog/watchdog-manager'
 import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type RunOutputRoute } from './session-output'
-import { clearCodexIdleAttention } from './codex-idle-attention'
 import { SSH_ATTENTION_OSC_PREFIX, SSH_ATTENTION_MAX_PAYLOAD, parseSshAttentionPayload, deliverRemoteAttention } from './ssh-attention'
 import type { HookEvent } from '../shared/hook-types'
 import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openScopes, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, releaseSessionScope, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
@@ -6631,7 +6628,8 @@ export function resizePty(sessionId: string, cols: number, rows: number): void {
 /** The cleanup rows (T3) of the release table (sessions/release-table.ts, where each row's why is written): what a run held,
  *  by session id. Walked at every kill, again at the session's end, and by a local spawn that fails after its process
  *  started; each call is a no-op when there is nothing to release. Not here on purpose: the SSH targets and the tmux flag
- *  (the kill tail's), which a natural exit (a transient drop) keeps for a later End (adversarial review 2026-08-18). */
+ *  (the kill tail's), which a natural exit (a transient drop) keeps for a later End (adversarial review 2026-08-18); nor
+ *  the held rows (S2.9), whose features say what a tab holds where they take it (release-table.ts hold). */
 const CLEANUP_ROWS: CleanupCalls = {
   profileHold: (id) => { takeProfileHold(id)?.() },
   launchProvider: (id) => unbindLaunchProvider(id),
@@ -6640,12 +6638,9 @@ const CLEANUP_ROWS: CleanupCalls = {
   sentinelBuffers: (id) => clearAllSshLineBuffers(id),
   nonce: (id) => { sshNonceBySession.delete(id) },
   entryNonce: (id) => { sshEntryNonceBySession.delete(id) },
-  pastes: (id) => cancelPastes(id),
   statusFile: (id) => cleanupStatusFile(id),
-  backgroundContext: (id) => forgetSession(id),
   resumeTarget: (id) => dropLastResumeTarget(id),
   telemetry: (id) => unbindLaunchTelemetry(id),
-  idleMarks: (id) => clearCodexIdleAttention(id),
   sshFlow: (id) => { const flow = sshFlows.get(id); if (!flow) return; try { flow.destroy() } catch { /* noop */ } sshFlows.delete(id) },
   registrations: (id) => unbindLaunchRegistrations(id),
   // SECURITY (adversarial review, FINDING 1): unconditionally, at every kill too, so no Watchdog outlives its run.
@@ -6691,7 +6686,6 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   credentialSync: ({ run }) => { if (!keyHeldByNewer(run, 'accountWatch')) { try { syncPrimaryCredentialsWithGlobal() } catch { /* best-effort */ } } },
   vision: ({ id }) => { try { teardownVisionSession(id) } catch { /* best-effort */ } },
   canvasLink: ({ id }) => forgetSessionForCanvas(id),
-  effort: ({ id }) => forgetSessionEffort(id),
   captureTime: ({ id }) => forgetCaptureSlot(id),
   sessionScope: ({ id }) => releaseSessionScope(id),
   exitNotice: ({ id, run, exitCode }) => {

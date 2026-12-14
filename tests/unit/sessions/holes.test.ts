@@ -468,9 +468,11 @@ describe('H3: a launch that throws after its process was adopted ends that proce
     // The second provider's tab: its own log binder (off here), not the transcript binder's run.
     second: ['onExit', 'noteLaunchProvider', 'guardSessionPty', 'updateSessionMeta', 'startWatchdog', 'bindLoggingRun', 'debug onData', 'markPtySessionAlive'],
   }
-  const RUN_END = RELEASE_ROWS.filter((r) => ['kill-head', 'kill', 'cleanup', 'kill-tail'].includes(r.block)).map((r) => `row ${r.row}`)
-  const SESSION_END = RELEASE_ROWS.filter((r) => ['session-end', 'session-end-tail'].includes(r.block)).map((r) => `row ${r.row}`)
-  const rowsOf = (block: string): string[] => RELEASE_ROWS.filter((r) => r.block === block).map((r) => `row ${r.row}`)
+  // A held row (S2.9) is handed no call (its walk lets go of what a tab holds under it): not in these journals.
+  const CALLED = RELEASE_ROWS.filter((r) => !('held' in r && r.held))
+  const RUN_END = CALLED.filter((r) => ['kill-head', 'kill', 'cleanup', 'kill-tail'].includes(r.block)).map((r) => `row ${r.row}`)
+  const SESSION_END = CALLED.filter((r) => ['session-end', 'session-end-tail'].includes(r.block)).map((r) => `row ${r.row}`)
+  const rowsOf = (block: string): string[] => CALLED.filter((r) => r.block === block).map((r) => `row ${r.row}`)
   /** The session's end as walked: its rows, the cleanup rows again at T3's place, its tail rows. */
   const T5 = [...rowsOf('session-end'), ...rowsOf('cleanup'), ...rowsOf('session-end-tail')]
 

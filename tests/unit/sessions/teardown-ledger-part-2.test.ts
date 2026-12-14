@@ -36,6 +36,13 @@
  *    session end (its own describe: a live inbox changes marker delivery),
  *    and the Restart's kept resume target (keptByRestart).
  *
+ * S2.9: a neighbour a feature registers (release-table.ts hold) carries its
+ * held row beside its class, and every read checks three things of it:
+ * stored means held; after the row's walk, neither stored nor held; and a tab
+ * that never used it holds no row of it. The other things of S2.9's eleven
+ * carry their fixed row, whose why the table says (its `fixed`); both lists
+ * are printed with the counts.
+ *
  * Expectations are written by lifetime class, never recorded. A hole is an
  * exception row carrying its id (H10; S2.6 flipped H7, H9, H2 and H1); an exception with no id
  * fails. A fact the reader cannot answer fails. A row asserted through a
@@ -125,6 +132,13 @@ vi.mock('../../../src/main/process-alive', () => ({ processGone: (pid: unknown) 
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 vi.mock('electron', () => ({
   BrowserWindow: Object.assign(class {}, { getAllWindows: () => [], fromWebContents: () => null }),
+  // S2.9: a browser view and its partition, as far as webview-manager.ts uses them here.
+  WebContentsView: class {
+    webContents = { on() {}, setWindowOpenHandler() {}, loadURL: () => Promise.resolve(), close() {}, navigationHistory: { canGoBack: () => false, canGoForward: () => false }, isDestroyed: () => false }
+    setBounds(): void {}
+    setVisible(): void {}
+  },
+  session: { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, setDevicePermissionHandler() {}, on() {} }) },
   nativeTheme: { shouldUseDarkColors: false, on() {} },
   app: { getPath: () => os.tmpdir(), getAppPath: () => process.cwd(), getVersion: () => '0.0.0-test', on: () => {}, quit: () => {}, isPackaged: false },
   ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { handlers.set(ch, fn) }, on: (ch: string, fn: (...a: unknown[]) => unknown) => { handlers.set(ch, fn) }, removeHandler() {} },
@@ -252,7 +266,7 @@ const { registerProviderPackage, tryGetProviderPackage, _resetProviderRegistryFo
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
 const { processGone } = await import('../../../src/main/process-alive')
 const { IPC } = await import('../../../src/shared/ipc-channels')
-const { launchProviderOf, takeKey } = await import('../../../src/main/sessions/session-directory')
+const { launchProviderOf, takeKey, openScopes, releaseSessionScope, releaseTabScope } = await import('../../../src/main/sessions/session-directory')
 const { WatchdogManager, setWatchdogManagerForTest } = await import('../../../src/main/watchdog/watchdog-manager')
 const { PtyIntegrityMonitor, setPtyIntegrityMonitor } = await import('../../../src/main/services/pty-integrity-monitor')
 const { identityStoresForTest } = await import('../../../src/main/claude-account-identity')
@@ -290,6 +304,10 @@ const guidance = await import(/* @vite-ignore */ `../../../src/main/canvas/${SEC
 const secondScreen = await import(/* @vite-ignore */ `../../../src/main/providers/${SECOND}/session-screen`) as Record<string, (...a: unknown[]) => unknown>
 const idle = await import(/* @vite-ignore */ `../../../src/main/${SECOND}-idle-attention`) as Record<string, Map<string, unknown>>
 const logBinders = await import(/* @vite-ignore */ `../../../src/main/logging/${SECOND}-log-binder`) as Record<string, (...a: unknown[]) => unknown>
+const { heldRows, RELEASE_ROWS, createScope } = await import('../../../src/main/sessions/release-table')
+const { routeAttentionEvent } = await import('../../../src/main/attention-source')
+const { openWebview, webviewOpenForTest } = await import('../../../src/main/webview-manager')
+const { closeTab } = await import('../../../src/main/sessions/close-tab')
 
 /** The transcript binder, stood in (logging/transcript-binder.ts): its registerRun is gated on the log supervisor, off here,
  *  so the run it would hold is opened by the test (seedNeighbours); its endRun is recorded; it names an exact transcript
@@ -339,8 +357,10 @@ const CORE: Record<Fact, Klass> = {
 }
 const CORE_FACTS = Object.keys(SESSION_STORE_NAMES) as Fact[]
 
-/** A neighbour's fact: the store (file:line at the lane base), its class, and how it is read. `call`: through a stand-in. */
-interface Neighbour { store: string; klass: Klass; how: 'state' | 'call'; read(id: string): boolean | null }
+/** A neighbour's fact: the store (file:line at the lane base), its class, and how it is read. `call`: through a stand-in.
+ *  `held`: S2.9, the release table's held row its feature registers it under (release-table.ts hold); `fixed`: the
+ *  fixed row that lets go of one of S2.9's eleven things, whose why the table says. */
+interface Neighbour { store: string; klass: Klass; how: 'state' | 'call'; read(id: string): boolean | null; held?: string; fixed?: string }
 const gw = (): { storesForTest(id: string): Record<string, boolean> } => h.gateway as never
 let watchdog: InstanceType<typeof WatchdogManager>
 let carries: ReturnType<typeof makeLocalJournalCarries>
@@ -349,14 +369,14 @@ const onDisk = (name: string): boolean => fs.existsSync(path.join(h.root, 'home'
 const NEIGHBOURS: Record<string, Neighbour> = {
   // Liveness
   'directory launchProvider': { store: 'sessions/session-directory.ts record.launchProvider (was launch-bindings.ts:630 launchProviders)', klass: 'run', how: 'state', read: (id) => launchProviderOf(id) !== null },
-  'watchdog entries': { store: 'watchdog/watchdog-manager.ts:442', klass: 'run', how: 'state', read: (id) => watchdog.isActive(id) },
-  'integrity sessions': { store: 'services/pty-integrity-monitor.ts:74 (the record)', klass: 'endLoud', how: 'state', read: (id) => integrity.storesForTest(id).sessions },
-  'integrity count': { store: 'services/pty-integrity-monitor.ts:74 (its byte count)', klass: 'run', how: 'state', read: (id) => integrity.storesForTest(id).counted },
-  'integrity ended': { store: 'services/pty-integrity-monitor.ts:83', klass: 'bounded', how: 'state', read: (id) => integrity.storesForTest(id).ended },
+  'watchdog entries': { store: 'watchdog/watchdog-manager.ts:442', klass: 'run', how: 'state', read: (id) => watchdog.isActive(id), fixed: 'watchdog' },
+  'integrity sessions': { store: 'services/pty-integrity-monitor.ts:74 (the record)', klass: 'endLoud', how: 'state', read: (id) => integrity.storesForTest(id).sessions, fixed: 'servicesRecord' },
+  'integrity count': { store: 'services/pty-integrity-monitor.ts:74 (its byte count)', klass: 'run', how: 'state', read: (id) => integrity.storesForTest(id).counted, fixed: 'integrityCount' },
+  'integrity ended': { store: 'services/pty-integrity-monitor.ts:83', klass: 'bounded', how: 'state', read: (id) => integrity.storesForTest(id).ended, fixed: 'integrityEnd' },
   // Tokens
   'gateway secrets': { store: 'hooks/hooks-gateway.ts:180', klass: 'token', how: 'state', read: (id) => gw().storesForTest(id).secrets },
   'gateway buffers': { store: 'hooks/hooks-gateway.ts:181', klass: 'token', how: 'state', read: (id) => gw().storesForTest(id).buffers },
-  'mcp sessionRecords': { store: 'conductor-mcp-server.ts:175', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).sessionRecords },
+  'mcp sessionRecords': { store: 'conductor-mcp-server.ts:175', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).sessionRecords, fixed: 'registrations' },
   'mcp review opt-in': { store: 'conductor-mcp-server.ts:764', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).claudeReviewOptedIn },
   'mcp second review opt-in': { store: 'conductor-mcp-server.ts:759', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).reviewOptedIn },
   'mcp sessionCwds': { store: 'conductor-mcp-server.ts:765', klass: 'run', how: 'state', read: (id) => mcpSessionStoresForTest(id).sessionCwds },
@@ -371,21 +391,21 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'identity captured': { store: 'claude-account-identity.ts:25 captured', klass: 'end', how: 'state', read: (id) => identityStoresForTest(id).captured },
   'profile refs': { store: 'profile-consumers.ts:71 refsByProfile (the tab\'s account, one tab at a time here)', klass: 'parkable', how: 'state', read: () => profileConsumerCount(PROFILE) > 0 },
   // Conversation
-  'name pendingNames': { store: 'logging/session-name-sidecar.ts:86', klass: 'end', how: 'state', read: (id) => getRememberedName(id) !== null },
+  'name pendingNames': { store: 'logging/session-name-sidecar.ts:86', klass: 'end', how: 'state', read: (id) => getRememberedName(id) !== null, fixed: 'sessionName' },
   'resume readableRuns': { store: 'restart-resume-target.ts:61', klass: 'close', how: 'state', read: (id) => resumeStoresForTest(id).readableRuns },
-  'background depthBySession': { store: 'background-context.ts:68', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).depthBySession },
-  'background mainTranscriptBySession': { store: 'background-context.ts:72', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).mainTranscriptBySession },
-  'background toolDepthBySession': { store: 'background-context.ts:71', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).toolDepthBySession },
-  'background namesAgentsBySession': { store: 'background-context.ts:75', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).namesAgentsBySession },
-  'effort lastBySession': { store: 'effort-tracker.ts:37', klass: 'end', how: 'state', read: (id) => effortHeldForTest(id) },
+  'background depthBySession': { store: 'background-context.ts:68', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).depthBySession, held: 'backgroundContext' },
+  'background mainTranscriptBySession': { store: 'background-context.ts:72', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).mainTranscriptBySession, held: 'backgroundContext' },
+  'background toolDepthBySession': { store: 'background-context.ts:71', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).toolDepthBySession, held: 'backgroundContext' },
+  'background namesAgentsBySession': { store: 'background-context.ts:75', klass: 'run', how: 'state', read: (id) => backgroundStoresForTest(id).namesAgentsBySession, held: 'backgroundContext' },
+  'effort lastBySession': { store: 'effort-tracker.ts:37', klass: 'end', how: 'state', read: (id) => effortHeldForTest(id), held: 'effort' },
   // Input and screens
-  'input pasteQueues': { store: 'session-input/index.ts:794', klass: 'run', how: 'state', read: (id) => inputStoresForTest(id).pasteQueues },
+  'input pasteQueues': { store: 'session-input/index.ts:794', klass: 'run', how: 'state', read: (id) => inputStoresForTest(id).pasteQueues, held: 'pastes' },
   'markers queue': { store: 'canvas/canvas-marker-queue.ts:158', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).queue },
   'markers awaiting': { store: 'canvas/canvas-marker-delivery.ts:254', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).awaiting },
   'markers again': { store: 'canvas/canvas-marker-delivery.ts:152', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).again },
   'markers heard': { store: 'canvas/canvas-marker-delivery.ts:189 (2.1.3-beta.37: the sessions whose main agent\'s hook events were heard)', klass: 'run', how: 'state', read: (id) => markerStoresForTest(id).heard },
   'markers typing chain': { store: 'canvas/claude-marker-typing.ts:422', klass: 'run', how: 'state', read: (id) => markerChainHeldForTest(id) },
-  'second run screen': { store: 'providers/<second>/session-screen.ts:114', klass: 'run', how: 'state', read: (id) => secondScreen[named('has{W}Screen')](id) as boolean },
+  'second run screen': { store: 'providers/<second>/session-screen.ts:114', klass: 'run', how: 'state', read: (id) => secondScreen[named('has{W}Screen')](id) as boolean, fixed: 'registrations' },
   // Canvas, vision, review
   'canvas spawnInfo': { store: 'canvas/canvas-session-link.ts:92', klass: 'endOrFailedStart', how: 'state', read: (id) => canvasCwdForSession(id) !== undefined },
   'canvas uatRootsBySession': { store: 'canvas/canvas-store.ts:95', klass: 'run', how: 'state', read: (id) => rootStoresForTest(id).uatRootsBySession },
@@ -399,22 +419,34 @@ const NEIGHBOURS: Record<string, Neighbour> = {
   'pty:kill restoredTabsNotStarted': { store: 'ipc/pty-handlers.ts:335', klass: 't1', how: 'state', read: (id) => ptyHandlerTabStoresForTest(id).restoredTabsNotStarted },
   'remote restoredTabs': { store: 'remote-helper/index.ts:245', klass: 'close', how: 'state', read: (id) => remoteTabStoresForTest(id).restoredTabs },
   'remote todayTabs': { store: 'remote-helper/index.ts:242', klass: 'close', how: 'state', read: (id) => remoteTabStoresForTest(id).todayTabs },
+  // S2.9: the tab's browser pane's view, held under the tab-close row (OUT before: only the renderer closed it).
+  'browser views': { store: 'webview-manager.ts:16 views', klass: 'close', how: 'state', read: (id) => webviewOpenForTest(id), held: 'browserView' },
   'carry accounts': { store: 'sessions/carried-journals.ts:299 (this computer\'s carries, local-journal-carries.ts)', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).accounts },
   'carry ranOn': { store: 'sessions/carried-journals.ts:303', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).ranOn },
   'carry lastId': { store: 'sessions/carried-journals.ts:304', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).lastId },
   'carry armed': { store: 'sessions/carried-journals.ts:305', klass: 'tabLaunch', how: 'state', read: (id) => carries.storesForTest(id).armed },
   // A kill's cleanup and the session's end (pty-manager.ts cleanupSessionResources, T3)
-  'status file': { store: 'the status file on disk (statusline-watcher.ts:666 cleanupStatusFile, from pty-manager.ts:7105)', klass: 'run', how: 'state', read: (id) => fs.existsSync(statusFile(id)) },
+  'status file': { store: 'the status file on disk (statusline-watcher.ts:666 cleanupStatusFile, from pty-manager.ts:7105)', klass: 'run', how: 'state', read: (id) => fs.existsSync(statusFile(id)), fixed: 'statusFile' },
   'ssh line buffers': { store: 'ssh-line-buffer.ts:39 (clearAllSshLineBuffers, pty-manager.ts:7090)', klass: 'run', how: 'state', read: (id) => _getSetupLineBufferLenForTest(id, 'arch') !== undefined },
-  'second idle marks': { store: '<second>-idle-attention.ts:13 (its clear, pty-manager.ts:7117)', klass: 'run', how: 'state', read: (id) => idle[named('{w}IdleMarks')].has(id) },
-  'second pending approvals': { store: '<second>-idle-attention.ts:27', klass: 'run', how: 'state', read: (id) => idle[named('{w}PendingApprovals')].has(id) },
-  'second open calls': { store: '<second>-idle-attention.ts:38', klass: 'run', how: 'state', read: (id) => idle[named('{w}OpenCalls')].has(id) },
+  'second idle marks': { store: '<second>-idle-attention.ts:13 (its clear, the release table\'s idleMarks row)', klass: 'run', how: 'state', read: (id) => idle[named('{w}IdleMarks')].has(id), held: 'idleMarks' },
+  'second pending approvals': { store: '<second>-idle-attention.ts:27', klass: 'run', how: 'state', read: (id) => idle[named('{w}PendingApprovals')].has(id), held: 'idleMarks' },
+  'second open calls': { store: '<second>-idle-attention.ts:38', klass: 'run', how: 'state', read: (id) => idle[named('{w}OpenCalls')].has(id), held: 'idleMarks' },
   'telemetry watcher': { store: 'the launch\'s telemetry watcher (ingestSessionTelemetry, stood in): its stop (sessions/launch-bindings.ts unbindLaunchRegistrations)', klass: 'run', how: 'call', read: (id) => h.telemetryOpen.has(id) },
   'log binder run': { store: 'logging/<second>-log-binder.ts:103 (stood in): its endRun (launch-bindings.ts:778 at a kill, pty-manager.ts:6810 at the end)', klass: 'run', how: 'call', read: (id) => h.logBinderOpen.has(id) },
   // The session's end (T5)
   'transcript binder run': { store: 'logging/transcript-binder.ts:185-197 (stood in): its endRun (pty-manager.ts:6808)', klass: 'end', how: 'call', read: (id) => h.binderOpen.has(id) },
 }
 const N_FACTS = Object.keys(NEIGHBOURS)
+/** S2.9: each held row and the neighbours registered under it, in the order the neighbours list them. */
+const HELD_FACTS = new Map<string, string[]>()
+for (const f of N_FACTS) { const row = NEIGHBOURS[f].held; if (row) HELD_FACTS.set(row, [...(HELD_FACTS.get(row) ?? []), f]) }
+/** S2.9: the held rows each tab was seen storing something under, and the three checks made. */
+const usedRows = new Map<string, Set<string>>()
+/** S2.9: each fixed row of the eleven things and the neighbours it lets go of. */
+const FIXED_FACTS = new Map<string, string[]>()
+for (const f of N_FACTS) { const row = NEIGHBOURS[f].fixed; if (row) FIXED_FACTS.set(row, [...(FIXED_FACTS.get(row) ?? []), f]) }
+const tableRow = (row: string): Record<string, unknown> | undefined => RELEASE_ROWS.find((r) => r.row === row) as Record<string, unknown> | undefined
+const heldChecked = { storedHeld: 0, walkedNotHeld: 0, unusedNotHeld: 0 }
 /** Neighbour stores read here that no kind of this file holds at an ending, each with why (the acquisition guard). */
 const N_NOT_HELD: Record<string, string> = {}
 
@@ -528,6 +560,22 @@ function snap(id: string, keys: Keys): Snap {
     s[f] = v
     if (v) seenHeld.add(f)
   }
+  // S2.9: stored means held, and a tab that never used a held thing holds no row of it.
+  const holds: string[] = heldRows(id)
+  const used = usedRows.get(id) ?? new Set<string>()
+  usedRows.set(id, used)
+  for (const [row, facts] of HELD_FACTS) {
+    const held = holds.includes(row)
+    s[`held ${row}`] = held
+    if (facts.some((f) => s[f])) {
+      expect(held, `${facts.join(', ')}: stored, so the tab holds row ${row} (stored means held)`).toBe(true)
+      used.add(row)
+      heldChecked.storedHeld++
+    } else if (!used.has(row)) {
+      expect(held, `${facts.join(', ')}: never used by this tab, so it holds no row ${row}`).toBe(false)
+      heldChecked.unusedNotHeld++
+    }
+  }
   expect(isSessionWritable(id), 'isSessionWritable').toBe(s.ptySessions)
   expect(isSessionLiveOrStarting(id), 'isSessionLiveOrStarting').toBe(s.ptySessions === true || s.refreshWaitSpawns === true)
   expect(getActivePtySessionIds().includes(id), 'getActivePtySessionIds').toBe(s.ptySessions)
@@ -556,6 +604,12 @@ function expectLedger(kind: string, ending: string, point: string, before: Snap,
       expect(now[f], `${label} must survive this ending`).toBe(true)
     }
   }
+  // S2.9: after a held row's walk, nothing is held under it.
+  for (const [row, facts] of HELD_FACTS) {
+    if (!releases(NEIGHBOURS[facts[0]].klass, at, before) || facts.some((f) => holeAt(kind, ending, point, f))) continue
+    expect(now[`held ${row}`], `${kind} ${ending} ${point}: row ${row} was walked, so nothing is held under it`).toBe(false)
+    heldChecked.walkedNotHeld++
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -565,6 +619,8 @@ function expectLedger(kind: string, ending: string, point: string, before: Snap,
 const mainFrame = {}
 const win = { webContents: { mainFrame, send: (ch: string, d: unknown) => { h.sent.push([ch, d]) } }, isDestroyed: () => false } as never
 const fromWindow = { sender: (win as { webContents: unknown }).webContents, senderFrame: mainFrame }
+/** The window a browser pane's view is attached to (webview-manager.ts attachPaneView). */
+const paneWindow = { contentView: { addChildView() {}, removeChildView() {} }, webContents: { send() {} }, isDestroyed: () => false } as never
 let killHandler: (...a: unknown[]) => unknown
 const ipcKill = (id: string, reason?: 'restart'): void => { killHandler({}, id, reason) }
 let project = ''
@@ -778,6 +834,8 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   take('pty:kill restoredTabsNotStarted', () => { handlers.get(IPC.PTY_TABS_RESTORED)!(fromWindow, [{ id, tmuxConfigId: 'ledgerconfig1' }]) })
   take('remote restoredTabs', () => {})
   take('remote todayTabs', () => {})
+  // The tab's browser pane opens its view (the webview:open handler's own call).
+  take('browser views', () => { void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) })
   // A Switch account on a conversation arms its carry; the transcript the tab then reports is its last id and its account's.
   take('carry accounts', () => { noteLocalClaudeLaunch(id, { account: PROFILE, resumes: null }) })
   take('carry armed', () => { noteLocalClaudeLaunch(id, { account: 'ledgerprofile02', resumes: CLAUDE_RESUMED }) })
@@ -786,10 +844,14 @@ function seedNeighbours(id: string, kind: Kind, ending: string): string[] {
   // The status line's file for the session (the CLI's status line writes it), and an SSH sentinel's line not ended yet.
   take('status file', () => { fs.mkdirSync(path.dirname(statusFile(id)), { recursive: true }); fs.writeFileSync(statusFile(id), '{}') })
   take('ssh line buffers', () => { bufferSshLine(id, 'arch', 'x86_') })
-  // The attention source's marks for a turn (attention-source.ts, from the hook stream): an idle mark, an approval, an open call.
-  take('second idle marks', () => { idle[named('{w}IdleMarks')].set(id, { handle: setTimeout(() => {}, 3_600_000), clear: (t: ReturnType<typeof setTimeout>) => clearTimeout(t) }) })
-  take('second pending approvals', () => { idle[named('{w}PendingApprovals')].set(id, { awaitingOwnPre: false }) })
-  take('second open calls', () => { idle[named('{w}OpenCalls')].set(id, { at: Date.now() }) })
+  // The attention source's marks for a turn, through its own door (attention-source.ts routeAttentionEvent, from the hook
+  // stream; S2.9: its door says what the tab holds). A turn's end arms the idle mark and ends the approval and its call,
+  // and an approval or a call stops a pending mark, so a tab holds one or the other: the idle mark at every other ending,
+  // the approval with its open call at the rest. Its timer is an hour long, as the mark this seed set by hand had.
+  const attention = { [named('is{W}Session')]: () => true, push: () => {}, setTimer: (cb: () => void) => setTimeout(cb, 3_600_000) }
+  const turn = (event: string): void => { routeAttentionEvent({ event, sessionId: id, ts: Date.now(), payload: {} } as never, attention as never) }
+  if (ENDINGS.indexOf(ending as Ending) % 2 === 0) take('second idle marks', () => { turn('Stop') })
+  else { take('second pending approvals', () => { turn('PermissionRequest') }); take('second open calls', () => { turn('PreToolUse') }) }
   // The transcript binder's run of the session (its registerRun, gated on the log supervisor, which is off here). For the
   // Switch to another kind (P4.1x) it is stood in as a logged run's registration is made, with its claim (S2.6 H1:
   // pty-manager.ts takes the binder's run as a key), so the old run's stale exit lets it go; the endings that respawn the
@@ -1448,7 +1510,6 @@ const OUT: Record<string, string> = {
   'review-request.ts:349, <second>-review-mcp-tool.ts:390': 'one review: its own completion, or abortSessionReviews (plan 1.3)',
   'remote-helper/review-sessions.ts:28': HELPERS,
   'ipc/github-handlers.ts:265, :304; github/session/sync-orchestrator.ts:93': 'the renderer\'s GitHub unregister, also for tabs that never ran; no PTY ending touches them (plan 1.3)',
-  'webview-manager.ts:16 views': 'OUT: the tab\'s browser pane, opened and closed by the renderer (ipc/webview-handlers.ts webview:open, webview:close) and at quit (closeAllWebviews); no PTY ending reaches it. conductor-mcp-server.ts:48 imports pushAgentUrlToWebview, which sends the renderer a page and never touches views (webview-manager.ts:323); the account web handlers import closeWebview for their own sign-in panes. The test below reads both',
   'remote-helper/index.ts transport part (session-directory.ts transportPartOf: open, started, held; before S2.8 openTabs, startedThroughHelper, heldAs)': HELPERS,
   'remote-helper/session.ts:1212 endings': HELPERS,
   'remote-helper/index.ts:235 signInTabs, :282 freshAsked, :397 programRestarts, :1235 statusModels, :1239 promptsSeen': HELPERS,
@@ -1479,11 +1540,15 @@ describe('the neighbours this file does not read', () => {
     expect(handlers, 'sshClaudeLaunches prunes itself when counted').toMatch(/for \(const id of sshClaudeLaunches\) if \(!isSessionWritable\(id\)\) sshClaudeLaunches\.delete\(id\)/)
     expect(handlers, 'sshShellSessions is reset at the next pty:spawn of the id').toMatch(/if \(options\?\.shellOnly && options\.ssh\) sshShellSessions\.add\(sessionId\)\s+else sshShellSessions\.delete\(sessionId\)/)
   })
-  it('webview-manager.ts views are out: no PTY ending reaches them (pty-manager.ts and the pty:kill handler never import it)', () => {
+  it('webview-manager.ts views (a neighbour since S2.9): only the tab\'s close reaches them, through the hold webview-manager.ts makes, and no teardown file imports it', () => {
     const src = (rel: string): string => fs.readFileSync(path.join(process.cwd(), 'src', 'main', rel), 'utf8')
     for (const rel of ['pty-manager.ts', 'ipc/pty-handlers.ts', 'sessions/launch-bindings.ts', 'sessions/session-directory.ts']) {
       expect(src(rel), `${rel} reaches the browser views`).not.toMatch(/webview-manager/)
     }
+    // The table and the close name the module in their comments only: no import.
+    for (const rel of ['sessions/release-table.ts', 'sessions/close-tab.ts']) expect(src(rel), `${rel} imports the browser views`).not.toMatch(/(from|import\()\s*['"][^'"]*webview-manager/)
+    // The one hold: for a tab the session directory knows as open, under the tab-close row, with closeWebview.
+    expect(src('webview-manager.ts').match(/hold\(sessionId, 'browserView', closeWebview\)/g)?.length, 'the view\'s hold lines').toBeGreaterThan(0)
     // The tool host's one import of the module, and that function's body: it never touches views.
     expect(src('conductor-mcp-server.ts').match(/import \{([^}]*)\} from '\.\/webview-manager'/)?.[1].trim(), 'the tool host imports only the push').toBe('pushAgentUrlToWebview')
     const manager = src('webview-manager.ts')
@@ -1491,6 +1556,58 @@ describe('the neighbours this file does not read', () => {
     expect(push.length, 'the push was found').toBeGreaterThan(100)
     expect(push, 'the push never touches views').not.toMatch(/\bviews\b/)
     viaCall('webview-manager.ts views: no ending imports them (source read)')
+  })
+})
+
+describe('S2.9: each door alone says what the tab holds (a dropped hold line fails here, whatever the other doors do)', () => {
+  let n = 0
+  const fresh = (): string => `ledgerdoor${String(++n).padStart(14, '0')}`
+  const attention = { [named('is{W}Session')]: () => true, push: () => {}, setTimer: (cb: () => void) => setTimeout(cb, 3_600_000) }
+  const turn = (id: string, event: string): void => { routeAttentionEvent({ event, sessionId: id, ts: Date.now(), payload: {} } as never, attention as never) }
+  const DOORS: Array<[row: string, fact: string, door: string, take: (id: string) => void]> = [
+    ['pastes', 'input pasteQueues', 'pasteEnvelope', (id) => { pasteEnvelope(id, 'x'.repeat(40)) }],
+    ['backgroundContext', 'background mainTranscriptBySession', 'noteSessionStart', (id) => { noteSessionStart(id, path.join(project, 'main.jsonl')) }],
+    ['backgroundContext', 'background depthBySession', 'noteSubagentStart', (id) => { noteSubagentStart(id) }],
+    ['backgroundContext', 'background toolDepthBySession', 'noteBackgroundToolStart', (id) => { noteBackgroundToolStart(id) }],
+    ['backgroundContext', 'background namesAgentsBySession', 'an event that names its agent', (id) => { isBackgroundContext(id, undefined, { agentId: 'ledger-agent' }) }],
+    ['idleMarks', 'second pending approvals', 'an approval request', (id) => { turn(id, 'PermissionRequest') }],
+    ['idleMarks', 'second open calls', 'a tool call', (id) => { turn(id, 'PreToolUse') }],
+    ['idleMarks', 'second idle marks', 'a turn\'s end', (id) => { turn(id, 'Stop') }],
+    ['effort', 'effort lastBySession', 'a turn\'s effort', (id) => { emitEffort({ event: 'UserPromptSubmit', sessionId: id, payload: { effort: { level: 'high' } } } as never) }],
+    ['browserView', 'browser views', 'openWebview for an open tab', (id) => { openScopes(id, createScope); void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 }) }],
+  ]
+  afterEach(() => { vi.clearAllTimers() })
+  it.each(DOORS)('%s through %s\'s door (%s)', (row, fact, _door, take) => {
+    const id = fresh()
+    expect(NEIGHBOURS[fact].held, `${fact} is held under ${row}`).toBe(row)
+    take(id)
+    expect(NEIGHBOURS[fact].read(id), `${fact} stored`).toBe(true)
+    expect(heldRows(id), `${fact} stored, so ${row} held`).toContain(row)
+    if (row === 'browserView') { releaseSessionScope(id); closeTab(id) }
+  })
+  it('a view opened before its tab was is held once the tab is open and its pane opens it again', () => {
+    const id = fresh()
+    void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 })
+    expect(heldRows(id), 'no tab yet: not held').not.toContain('browserView')
+    openScopes(id, createScope)
+    void openWebview(paneWindow, id, 'https://example.com/', { x: 0, y: 0, width: 100, height: 100 })
+    expect(heldRows(id)).toContain('browserView')
+    releaseSessionScope(id)
+    closeTab(id)
+    expect(webviewOpenForTest(id), 'the close let go of it').toBe(false)
+    releaseTabScope(id)
+  })
+})
+
+describe('S2.9\'s eleven things: held or fixed, as the table marks them', () => {
+  it('each held row is marked held in the table; each fixed row is not, and says why', () => {
+    expect([...HELD_FACTS.keys()].sort()).toEqual(['backgroundContext', 'browserView', 'effort', 'idleMarks', 'pastes'])
+    expect([...FIXED_FACTS.keys()].sort()).toEqual(['integrityCount', 'integrityEnd', 'registrations', 'servicesRecord', 'sessionName', 'statusFile', 'watchdog'])
+    for (const row of HELD_FACTS.keys()) expect(tableRow(row)?.held, `${row} is held in the table`).toBe(true)
+    for (const row of FIXED_FACTS.keys()) {
+      expect(tableRow(row)?.held, `${row} is fixed in the table`).toBeUndefined()
+      expect(String(tableRow(row)?.fixed ?? '').length, `${row} says why it is fixed`).toBeGreaterThan(20)
+    }
   })
 })
 
@@ -1529,5 +1646,9 @@ describe('the acquisition guard, part 2', () => {
       + `(${N_FACTS.filter((f) => NEIGHBOURS[f].how === 'state').length} read as state, ${N_FACTS.filter((f) => NEIGHBOURS[f].how === 'call').length} through a stand-in); `
       + `${stateFacts.length} proved by state, ${byCall.size} by call; exceptions by id: ${[...new Set(HOLES.map((x) => x.id))].map((hid) => `${hid} ${[...holesSeen].filter((x) => x.id === hid).length}`).join(', ')}; `
       + `never held ${Object.keys(NOT_HELD).length + Object.keys(N_NOT_HELD).length}; neighbour stores out of this file ${Object.keys(OUT).length} (${Object.values(OUT).filter((w) => w === HELPERS).length} of them in the helpers file)\n`)
+    process.stderr.write(`[teardown-ledger part 2] held rows ${HELD_FACTS.size} (${[...HELD_FACTS].map(([row, facts]) => `${row}: ${facts.join(', ')}`).join('; ')}); `
+      + `checks: stored means held ${heldChecked.storedHeld}, walked so not held ${heldChecked.walkedNotHeld}, never used so not held ${heldChecked.unusedNotHeld}\n`)
+    process.stderr.write(`[teardown-ledger part 2] fixed rows ${FIXED_FACTS.size}:\n  ${[...FIXED_FACTS].map(([row, facts]) => `${row} (${facts.join(', ')}): ${String(tableRow(row)?.fixed)}`).join('\n  ')}\n`)
+    for (const [row] of HELD_FACTS) expect(heldChecked.storedHeld > 0 && heldChecked.walkedNotHeld > 0, `row ${row}: its checks ran`).toBe(true)
   })
 })

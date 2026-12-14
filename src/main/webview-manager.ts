@@ -6,6 +6,8 @@ import { logInfo, logError } from './debug-logger'
 import { IPC } from '../shared/ipc-channels'
 import { isAllowedBrowserUrl, isAllowedBrowserScheme, type WebviewNavState } from '../shared/browser-url'
 import { attachPaneView, detachPaneView } from './pane-slot'
+import { hold } from './sessions/release-table'
+import { isOpenTab } from './sessions/session-directory'
 
 interface ManagedView {
   view: WebContentsView
@@ -158,6 +160,8 @@ export async function openWebview(
         existing.view.webContents.loadURL(url)
         existing.url = url
       }
+      // S2.9: a view opened before its tab was (a restored tab's pane) is held once the tab is open.
+      if (isOpenTab(sessionId)) hold(sessionId, 'browserView', closeWebview)
       return true
     } catch (err) {
       logError(`[webview] reuse failed for ${sessionId}: ${(err as Error)?.message ?? err}`)
@@ -269,6 +273,10 @@ export async function openWebview(
       logError(`[webview] loadURL failed for ${sessionId} (${url}): ${(err as Error)?.message ?? err} — view stays open with Chromium error page`)
     })
     views.set(sessionId, { view, url, attachedTo: parent })
+    // S2.9: the tab's close lets go of the view at the release table's browserView row, even when the window did not
+    // ask; only for a tab the directory knows as open (an id it has no record of, or a tab already closed, is not
+    // held: nothing would walk it, and its pane closes the view as it unmounts).
+    if (isOpenTab(sessionId)) hold(sessionId, 'browserView', closeWebview)
     logInfo(`[webview] opened ${sessionId} -> ${url}`)
     return true
   } catch (err) {
@@ -344,6 +352,12 @@ export function pushAgentUrlToWebview(win: BrowserWindow | null, sessionId: stri
     logError(`[webview] agent push failed for ${sessionId}: ${(err as Error)?.message ?? err}`)
     return false
   }
+}
+
+/** S2.9: whether a browser view is open under `id`, for the by-moment table and the teardown ledger only
+ *  (tests/unit/sessions/holds-by-moment.test.ts). Reads; never writes. */
+export function webviewOpenForTest(id: string): boolean {
+  return views.has(id)
 }
 
 export function closeWebview(sessionId: string): boolean {
