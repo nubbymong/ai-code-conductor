@@ -14,6 +14,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import registryJson from '../../../resources/model-registry.json'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -149,4 +152,109 @@ describe("the Effort tick is the tab's own", () => {
     expect(high, 'the High row').toBeTruthy()
     expect(high!.getAttribute('aria-checked')).not.toBe('true')
   })
+})
+
+// --- step 3: the member, the two menus, and a fake third harness (test C) ---------
+//
+// A descriptor made here (two models, one older; two levels; lines of its
+// own; a spy as its door), registered through the registry's own door under
+// the default id: both controls, both menus, the tick and the send work with
+// no edit to the shared component. The names are this test's own.
+
+const { modelMenu, effortMenu, MORE_VERSIONS } = await import('../../../src/renderer/components/strip/ModelEffortControls')
+const { DEFAULT_PROVIDER_ID, PROVIDER_IDS } = await import('../../../src/shared/providers/ids')
+const { DEFAULT_CHOICE, NOT_OFFERED } = await import('../../../src/shared/providers/model-control')
+type Reading = import('../../../src/shared/providers/model-control').ModelReading
+type Sent = import('../../../src/shared/providers/model-control').ModelSent
+
+interface FakeState { model: string | null; level: string | null; byDefault?: boolean; picker?: boolean; levels?: Array<{ id: string; label: string }>; answer?: Sent | Promise<Sent> }
+const door = vi.fn()
+let fake: FakeState = { model: 'kite-2', level: 'calm' }
+function fakeDescriptor(): any {
+  return {
+    id: DEFAULT_PROVIDER_ID, displayName: 'Kite', shortName: 'Kite', maturity: 'beta', accentToken: '--kite',
+    copy: { enableQuestion: '', enabledSubtitle: '', cliMissing: '', cliMissingHint: '', notSignedIn: '', signedInHint: '' },
+    setupSteps: [{ id: 'detect', kind: 'detect', title: 'Find it' }], authMethods: [], actions: () => [],
+    modelControl: {
+      models: () => [{ id: 'kite-2', label: 'Kite 2', older: false }, { id: 'kite-1', label: 'Kite 1', older: true }],
+      levels: () => fake.levels ?? [{ id: 'calm', label: 'Calm' }, { id: 'gale', label: 'Gale' }],
+      current: (): Reading => ({ model: fake.model, name: fake.model === 'kite-1' ? 'Kite 1' : fake.model ? 'Kite 2' : null, level: fake.level, byDefault: !!fake.byDefault, picker: !!fake.picker }),
+      applyModel: (_r: unknown, _s: unknown, id: string) => (fake.byDefault ? { kind: 'nextStart', save: { kiteModel: id } } : id === 'kite-1' ? { kind: 'refused', why: NOT_OFFERED } : { kind: 'line', line: `:fly ${id}` }),
+      applyLevel: (_r: unknown, _s: unknown, id: string) => (fake.picker ? { kind: 'picker' } : { kind: 'line', line: `:wind ${id}`, keep: { kiteWind: id } }),
+      send: (s: { id: string }, what: unknown) => { door(s.id, what); return fake.answer ?? { typed: true } },
+    },
+  }
+}
+describe('a fake third harness feeds the two menus through the member alone (test C)', () => {
+  const labels = (es: any[]): string[] => es.map((e) => (e.sub ? `${e.label} [${e.sub.map((x: any) => x.label + (x.tick ? ' on' : '')).join(', ')}]` : e.label + (e.tick ? ' on' : '')))
+  it('its rows and levels, its reading ticked, its own line for a pick', () => {
+    const mc = fakeDescriptor().modelControl
+    const rec = { id: 'k1' }
+    const now = mc.current(null, rec)
+    const picks: string[] = []
+    const model = modelMenu(mc.models(null, rec), now, (id) => { picks.push(mc.applyModel(null, rec, id).line) })
+    expect(labels(model)).toEqual(['Kite 2 on', `${MORE_VERSIONS} [Kite 1]`])
+    expect(labels(effortMenu(mc.levels(null, rec), now, () => {}))).toEqual(['Calm on', 'Gale'])
+    ;(model[0] as any).run()
+    expect(picks).toEqual([':fly kite-2'])
+  })
+})
+
+describe('the two menus are pure functions of the rows, the levels and the reading', () => {
+  const now = (over: Partial<Reading> = {}): Reading => ({ model: null, name: null, level: null, byDefault: false, picker: false, ...over })
+  const rowsOf = (entries: any[]): string[] => entries.map((e) => [e.label, e.tick ? 'on' : null, e.sub ? `[${e.sub.map((x: any) => x.label + (x.tick ? ' on' : '')).join(', ')}]${e.open ? ' open' : ''}` : null, e.end ? `(${e.end})` : null].filter(Boolean).join(' '))
+  const rows = [
+    { id: 'a2', label: 'A 2', older: false, end: '2.1' }, { id: 'a1', label: 'A 1', older: true },
+    { id: 'b3', label: 'B 3', older: false }, { id: 'b2', label: 'B 2', older: true },
+  ]
+
+  it('the rows not older first in the harness\'s order, then one fold of the older ones in its order; no fold when none is older', () => {
+    expect(rowsOf(modelMenu(rows, now({ model: 'b3' }), () => {}))).toEqual(['A 2 (2.1)', 'B 3 on', 'More versions [A 1, B 2]'])
+    expect(rowsOf(modelMenu(rows.filter((r) => !r.older), now(), () => {}))).toEqual(['A 2 (2.1)', 'B 3'])
+  })
+
+  it('the fold is open at first only while the tick is inside it', () => {
+    expect(rowsOf(modelMenu(rows, now({ model: 'b2' }), () => {}))).toEqual(['A 2 (2.1)', 'B 3', 'More versions [A 1, B 2 on] open'])
+  })
+
+  it('one tick at most: the first row in menu order that is the model read', () => {
+    const twice = [...rows, { id: 'b3', label: 'B 3 again', older: true }]
+    const ticks = (es: any[]): number => es.reduce((n, e) => n + (e.tick ? 1 : 0) + (e.sub ? ticks(e.sub) : 0), 0)
+    expect(ticks(modelMenu(twice, now({ model: 'b3' }), () => {}))).toBe(1)
+    expect(ticks(effortMenu([{ id: 'x', label: 'X' }, { id: 'x', label: 'X again' }], now({ level: 'x' }), () => {}))).toBe(1)
+    expect(ticks(modelMenu(rows, now({ model: 'zz' }), () => {}))).toBe(0)
+  })
+
+  it('Effort lists the levels given, lightest first as given, the reading ticked; Default first for the next start', () => {
+    const levels = [{ id: 'l', label: 'Low' }, { id: 'h', label: 'High' }]
+    expect(rowsOf(effortMenu(levels, now({ level: 'h' }), () => {}))).toEqual(['Low', 'High on'])
+    expect(rowsOf(effortMenu(levels, now({ level: DEFAULT_CHOICE, byDefault: true }), () => {}))).toEqual(['Default on', 'Low', 'High'])
+  })
+
+  it('every label is a row\'s or one of the menus\' own words: no sentence, no group heading, no digit', () => {
+    const all = [...modelMenu(rows, now({ byDefault: true }), () => {}), ...effortMenu([{ id: 'l', label: 'Low' }], now({ byDefault: true }), () => {})]
+    expect(all.every((e: any) => e.kind === undefined && e.digit === undefined && !e.why)).toBe(true)
+  })
+
+  it('a press hands the row\'s id to the pick', () => {
+    const pick = vi.fn()
+    const es: any[] = modelMenu(rows, now({ byDefault: true }), pick)
+    es[0].run(); es[1].run(); es[3].sub[1].run()
+    expect(pick.mock.calls).toEqual([[DEFAULT_CHOICE], ['a2'], ['b2']])
+  })
+})
+
+describe('the shared control and the member\'s types name no harness and no model (test C, the scan)', () => {
+  const ROOT = resolve(__dirname, '..', '..', '..')
+  const FILES = ['src/renderer/components/strip/ModelEffortControls.tsx', 'src/shared/providers/model-control.ts']
+  const registry = registryJson as unknown as { models: Array<{ id: string; aliases?: string[] }>; dropdown: Array<{ value: string }> }
+  const modelIds = [...new Set([...registry.models.flatMap((m) => [m.id, ...(m.aliases ?? [])]), ...registry.dropdown.map((d) => d.value)])]
+
+  for (const file of FILES) {
+    it(`${file} holds no harness id and no model id`, () => {
+      const text = readFileSync(resolve(ROOT, file), 'utf8').toLowerCase()
+      for (const id of PROVIDER_IDS) expect(text.includes(id), `${file} names ${id}`).toBe(false)
+      for (const id of modelIds) expect(new RegExp(`['"\`/ ]${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\` ]`).test(text), `${file} names ${id}`).toBe(false)
+    })
+  }
 })

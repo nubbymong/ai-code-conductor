@@ -7,6 +7,14 @@
 import type { ProviderId, CapabilityKey, CapabilityPlatform, ProviderCapabilities, ProviderInstallation, ScopedCapabilityKey } from '../../../shared/providers'
 import { resolveCapability } from '../../../shared/providers'
 import type { HostSignInWords } from '../../../shared/host-accounts'
+import type { ModelControl } from '../../../shared/providers/model-control'
+import type { ModelRegistry } from '../../../shared/model-registry'
+import type { Session } from '../../stores/sessionStore'
+
+/** A harness's model and effort control in the window: read from the registry
+ *  main hands it and the session's record, a pick saved as a change of that
+ *  record (shared/providers/model-control.ts). */
+export type RendererModelControl = ModelControl<ModelRegistry, Session, Partial<Session>>
 
 /** One row of a tab's live screen, as the app's one screen reader reports it
  *  (the shape of shared/claude-screen.ts ScreenRow, written here so the core
@@ -114,6 +122,11 @@ export interface RendererProviderDescriptor {
    *  harness's screen says it runs, which a restart ends (the warning's
    *  chip). Absent: none is read. */
   readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => number
+  /** 2.1.3-beta.38 (lane PICKM38, ADR-053): the harness's models and levels,
+   *  and how a pick of either is applied: the status strip's Model and Effort
+   *  controls (components/strip/ModelEffortControls.tsx) read this alone.
+   *  Absent: the strip shows neither control. */
+  readonly modelControl?: RendererModelControl
   /** A plain function (safe to pass as a prop); never depends on `this`. */
   readonly actions: (ctx: ProviderActionContext) => readonly ProviderActionRequest[]
 }
