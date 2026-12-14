@@ -698,23 +698,34 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     setMovedValue(secretMove.value)
     markFixed('secret-like-arg')
   }
+  /** The first {secret:NAME} of the text that no listed secret has yet. */
+  const freeTokenName = (): string | undefined => {
+    const taken = new Set(named.map((s) => s.name))
+    return [...textTokens].find((n): n is string => typeof n === 'string' && SECRET_NAME_PATTERN.test(n) && !taken.has(n))
+  }
   /** Add: a named secret, its id from the app's generator (checked against
    *  the id rule before use), named after the first token of the text no
-   *  secret has yet. */
-  const addNamed = () => {
-    if (!secretAllowed || liveNamed.length >= NAMED_SECRETS_MAX) return
+   *  secret has yet (no name when every one has). Whether it was listed. */
+  const addNamed = (name: string = freeTokenName() ?? ''): boolean => {
+    if (!secretAllowed || liveNamed.length >= NAMED_SECRETS_MAX) return false
     const id = generateId()
-    if (!commandSecretEnvName(id) || id === initial?.id) return
-    const taken = new Set(named.map((s) => s.name))
-    const free = [...textTokens].find((n): n is string => typeof n === 'string' && SECRET_NAME_PATTERN.test(n) && !taken.has(n)) ?? ''
-    setNamed([...named, { id, name: free, value: '', stored: false }])
+    if (!commandSecretEnvName(id) || id === initial?.id) return false
+    setNamed([...named, { id, name, value: '', stored: false }])
+    return true
   }
   const changeNamed = (id: string, change: { name?: string; value?: string }) =>
     setNamed((list) => list.map((s) => (s.id === id ? { ...s, ...change } : s)))
   const removeNamed = (id: string) => setNamed((list) => list.filter((s) => s.id !== id))
-  /** The switch: on turns the unnamed secret on, as it always has; off drops
-   *  every secret of the button. */
-  const switchSecrets = (on: boolean) => { setHasSecret(on); if (!on) setNamed([]) }
+  /** The switch. On: a text that holds a {secret:NAME} and no {secret}
+   *  starts on that named secret, named after its token, with no unnamed
+   *  row to remove first; any other text turns the unnamed secret on, as it
+   *  always has. Off drops every secret of the button. */
+  const switchSecrets = (on: boolean) => {
+    if (!on) { setHasSecret(false); setNamed([]); return }
+    const free = textTokens.has(null) ? undefined : freeTokenName()
+    if (free !== undefined && addNamed(free)) return
+    setHasSecret(true)
+  }
 
   const dismissReview = () => {
     if (initial) store.clearReview?.(initial.id)
@@ -1139,7 +1150,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                           )
                         })}
                         {placementProblem && <span className="cb-err" role="alert" data-testid="command-secret-placement-problem">{placementProblem}</span>}
-                        <button type="button" className="cb-pick" disabled={!secretAllowed || liveNamed.length >= NAMED_SECRETS_MAX} onClick={addNamed} data-testid="command-secret-add" data-ux-id="cb-more-secret-add">
+                        <button type="button" className="cb-pick" disabled={!secretAllowed || liveNamed.length >= NAMED_SECRETS_MAX} onClick={() => { addNamed() }} data-testid="command-secret-add" data-ux-id="cb-more-secret-add">
                           <svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M6 2.5v7M2.5 6h7" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
                           <span>Add</span>
                         </button>

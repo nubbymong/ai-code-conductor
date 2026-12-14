@@ -136,17 +136,21 @@ describe('the Secret row is a list: each secret its name, its value and a remove
     expect(byTest('command-preview-line')!.textContent).toContain('"${CCC_CMD_SECRET_cc33}"')
   })
 
-  it('a new command: Add gives a row named after the first token of the text no secret has yet; its value is handed apart from the record', () => {
+  it('a new command whose text holds {secret:NAME} and no {secret}: the switch starts on that secret, named after its token; its value is handed apart from the record', () => {
     const { onConfirm } = render({})
-    fill('Fetch', 'fetch --api {secret:API}')
+    fill('Fetch', 'fetch --api {secret:API} --db {secret:DB}')
     click('command-more')
     click('command-secret-toggle')
-    // The switch turns the unnamed secret on, as it always has; Add, then the
-    // unnamed one removed, leaves the named one alone.
-    expect(byTest('command-secret-value')).not.toBeNull()
-    click('command-secret-add')
-    click('command-secret-remove')
+    // No unnamed row to remove first: the text holds no {secret}.
     expect(byTest('command-secret-value')).toBeNull()
+    expect(byTest('command-secret-token-missing')).toBeNull()
+    expect(rows()).toHaveLength(1)
+    expect(byTest<HTMLInputElement>('command-secret-toggle')!.checked).toBe(true)
+    // Add lists the next token's secret, by its name.
+    click('command-secret-add')
+    expect(rows().map((r) => inRow<HTMLInputElement>(r, 'command-secret-name')!.value)).toEqual(['API', 'DB'])
+    act(() => { inRow<HTMLButtonElement>(rows()[1], 'command-secret-named-remove')!.click() })
+    fill('Fetch', 'fetch --api {secret:API}')
     expect(rows()).toHaveLength(1)
     const row = rows()[0]
     expect(inRow<HTMLInputElement>(row, 'command-secret-name')!.value).toBe('API')
@@ -163,6 +167,25 @@ describe('the Secret row is a list: each secret its name, its value and a remove
     expect(named).toEqual({ ad01: 'made-up-value-1' })
     // A value never appears in the record.
     expect(JSON.stringify(record)).not.toContain('made-up-value-1')
+  })
+
+  it('a text that holds {secret}, or no token, starts on the unnamed secret as it always has; Add names its row after the first token no secret has', () => {
+    render({})
+    fill('Fetch', 'fetch {secret} --api {secret:API}')
+    click('command-more')
+    click('command-secret-toggle')
+    expect(byTest('command-secret-value')).not.toBeNull()
+    expect(rows()).toHaveLength(0)
+    click('command-secret-add')
+    expect(rows().map((r) => inRow<HTMLInputElement>(r, 'command-secret-name')!.value)).toEqual(['API'])
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    render({})
+    fill('Plain', 'fetch')
+    click('command-more')
+    click('command-secret-toggle')
+    expect(byTest('command-secret-value')).not.toBeNull()
+    expect(rows()).toHaveLength(0)
   })
 
   it('a refused name says Letters, digits, _ and holds Save; a name used twice says Name taken', () => {

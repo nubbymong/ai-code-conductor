@@ -24,10 +24,11 @@
  *   tick list of the two saved configs under the row, each label whole,
  *   nothing ticked on a tab with no config (Pick a config, Save off), then
  *   one ticked (Save on); then command-dialog-secrets.png, the Secret row's
- *   list: the text given a {secret:API} token, Secret on, Add (the new
- *   secret named API after the token), the unnamed one removed, a value
- *   typed (Next shell start), each part of the row inside the dialog and
- *   the line it types holding the secret's reference, never the value.
+ *   list: the text given a {secret:API} token and no {secret}, Secret on
+ *   (it starts on the secret named API after the token, with no unnamed
+ *   row), a value typed (Next shell start), each part of the row inside
+ *   the dialog and the line it types holding the secret's reference, never
+ *   the value.
  * - partner-header-this-computer.png: the header of that tab's partner: one
  *   place, This computer, its folder, and Back; the Partner tool green.
  * - command-row-compact-1600.png and command-row-compact-1280.png (2.1.3-beta.37,
@@ -400,14 +401,11 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
         expect(withList.width).toBe(440)
         await rest()
         await dialog().screenshot({ path: path.join(OUT, 'command-dialog-configs.png') })
-        // The list of secrets (2.1.3-beta.38): a named token in the text,
-        // Secret on, Add names the new secret after it; the unnamed one is
-        // removed and a value typed.
+        // The list of secrets (2.1.3-beta.38): a named token in the text and
+        // no {secret}; Secret on starts on the secret named after it, with
+        // no unnamed row, and a value is typed.
         await page().locator('[data-testid="command-text"]').fill('npm run lint -- --token {secret:API}')
         await page().locator('[data-testid="command-secret-toggle"]').check()
-        await expect(page().locator('[data-testid="command-secret-value"]')).toBeVisible()
-        await page().locator('[data-testid="command-secret-add"]').click()
-        await page().locator('[data-testid="command-secret-remove"]').click()
         await expect(page().locator('[data-testid="command-secret-value"]')).toHaveCount(0)
         const secretRow = page().locator('[data-testid="command-secret-row"]')
         await expect(secretRow).toHaveCount(1)
