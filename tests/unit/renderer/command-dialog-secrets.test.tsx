@@ -182,6 +182,25 @@ describe('the Secret row is a list: each secret its name, its value and a remove
     expect(inRow(api, 'command-secret-name-problem')).toBeNull()
   })
 
+  it('an empty name says Name needed and holds Save, as every other refusal says its reason', () => {
+    render({ initial: NAMED })
+    click('command-more')
+    expect(submitEnabled()).toBe(true)
+    // Every token of the text has its secret, so Add's row has no name yet.
+    click('command-secret-add')
+    const added = rows()[2]
+    expect(inRow<HTMLInputElement>(added, 'command-secret-name')!.value).toBe('')
+    expect(inRow(added, 'command-secret-name-problem')!.textContent).toBe('Name needed')
+    expect(inRow<HTMLInputElement>(added, 'command-secret-name')!.getAttribute('aria-invalid')).toBe('true')
+    expect(submitEnabled()).toBe(false)
+    setValue(inRow<HTMLInputElement>(added, 'command-secret-name')!, 'KEY')
+    expect(inRow(added, 'command-secret-name-problem')).toBeNull()
+    setValue(inRow<HTMLInputElement>(added, 'command-secret-name')!, '')
+    expect(inRow(added, 'command-secret-name-problem')!.textContent).toBe('Name needed')
+    act(() => { inRow<HTMLButtonElement>(added, 'command-secret-named-remove')!.click() })
+    expect(submitEnabled()).toBe(true)
+  })
+
   it('No token beside a secret whose token is not in the text; renamed, the token follows the name', () => {
     const { onConfirm } = render({ initial: NAMED })
     click('command-more')

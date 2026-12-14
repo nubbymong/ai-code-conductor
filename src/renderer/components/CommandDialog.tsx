@@ -248,9 +248,10 @@ export const SECRET_WORDS = Object.freeze({
   nextShell: 'Next shell start',
   shellWin: 'PowerShell',
   shellElsewhere: 'bash, zsh',
-  // A named secret's states (2.1.3-beta.38): a name the name rule refuses,
-  // a name another secret of the button has, a name whose token is not in
-  // the text.
+  // A named secret's states (2.1.3-beta.38): no name yet, a name the name
+  // rule refuses, a name another secret of the button has, a name whose
+  // token is not in the text.
+  nameNeeded: 'Name needed',
   nameRefused: 'Letters, digits, _',
   nameTaken: 'Name taken',
   noToken: 'No token',
@@ -535,7 +536,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   const nameUses = new Map<string, number>()
   for (const s of liveNamed) nameUses.set(s.name, (nameUses.get(s.name) ?? 0) + 1)
   const nameProblemOf = (name: string): string | null =>
-    name === '' ? null : !SECRET_NAME_PATTERN.test(name) ? SECRET_WORDS.nameRefused : (nameUses.get(name) ?? 0) > 1 ? SECRET_WORDS.nameTaken : null
+    name === '' ? SECRET_WORDS.nameNeeded : !SECRET_NAME_PATTERN.test(name) ? SECRET_WORDS.nameRefused : (nameUses.get(name) ?? 0) > 1 ? SECRET_WORDS.nameTaken : null
   /** Each named secret a press resolves: a good name, used once. */
   const namedRefs = new Map<string, string>()
   for (const s of liveNamed) if (SECRET_NAME_PATTERN.test(s.name) && nameUses.get(s.name) === 1) namedRefs.set(s.name, commandSecretRef(s.id, isWin) ?? '')
