@@ -54,7 +54,7 @@ beforeEach(() => {
   h.logs = []
 })
 
-describe("the app's binder saves the session state on a conversation move (aicc_planning#466)", () => {
+describe("the app's binder saves the session state on a conversation move", () => {
   it('a committed exact bind tells main which session moved, and the name file is still written', () => {
     const moved = vi.fn()
     initLogging({ emit: () => {}, dbPath: ':memory:', onConversationMoved: moved })

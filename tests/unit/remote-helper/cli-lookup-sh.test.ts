@@ -61,7 +61,7 @@ const SHADOWS = {
 } as const
 type Shadow = keyof typeof SHADOWS
 
-describe.skipIf(!POSIX)('the probe\'s CLI lookup on real shells (planning #531)', () => {
+describe.skipIf(!POSIX)('the probe\'s CLI lookup on real shells', () => {
   let root = ''
   let bin = ''
   let il = ''

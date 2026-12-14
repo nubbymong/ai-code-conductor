@@ -114,7 +114,7 @@ function run(sh: string, wrapper: string, args: string[], command: string, input
 const cli = (sh: string, command: string, o: { folder?: string; bin?: string; input?: string } = {}) =>
   run(sh, POST_CONNECT_CLI_WRAPPER, [o.folder ?? folder, o.bin ?? '', 'Claude Code', '/bin/sh', '-c', CLI, 'cli', 'one arg'], command, o.input)
 
-describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26, planning #485 and #486)', () => {
+describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26)', () => {
   it('has a shell to run them in', () => {
     expect(SHELLS).toContain('/bin/sh')
   })
@@ -258,7 +258,7 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
         expect(r.code).toBe(0)
       })
 
-      it.skipIf(!/bash$/.test(sh))('both: under an rc file\'s `set -a` none of sudo\'s variables or its function reaches the CLI, or the shell after the command (planning #488)', () => {
+      it.skipIf(!/bash$/.test(sh))('both: under an rc file\'s `set -a` none of sudo\'s variables or its function reaches the CLI, or the shell after the command', () => {
         const rc = path.join(home, 'rc-set-a-sudo')
         fs.writeFileSync(rc, 'set -a\n')
         const more = { PATH: `${fake}:/usr/bin:/bin`, BASH_ENV: rc, ...SUDO_VARS }
@@ -272,7 +272,7 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
       })
 
       // bash run as /bin/sh (macOS) reads no BASH_ENV in its POSIX mode: bash by its own name only.
-      it.skipIf(!/bash$/.test(sh))('both: under an rc file\'s `set -a` no function of the wrapper\'s reaches the CLI, or the shell after the command (planning #485, found with #486)', () => {
+      it.skipIf(!/bash$/.test(sh))('both: under an rc file\'s `set -a` no function of the wrapper\'s reaches the CLI, or the shell after the command (found with #486)', () => {
         const rc = path.join(home, 'rc-set-a')
         fs.writeFileSync(rc, 'set -a\n')
         const started = run(sh, POST_CONNECT_CLI_WRAPPER, [folder, '', 'Claude Code', '/usr/bin/env'], 'true', '', { BASH_ENV: rc })

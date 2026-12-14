@@ -88,7 +88,7 @@ describe('Machines preload bridge', () => {
     expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'connect', 'endSession', 'endTab', 'memory', 'onAccountNotice', 'onAccountsChanged', 'onHelperUpdate', 'onSignInAsk', 'pickKeyFile', 'prepare', 'remove', 'rename', 'restartProgram', 'sessions', 'signInAnswer', 'state'])
   })
 
-  it('2.1.3-beta.32 (lane L15; planning #566): a tab helper update listens on its own channel, and only a notice that reads is handed on', () => {
+  it('2.1.3-beta.32 (lane L15): a tab helper update listens on its own channel, and only a notice that reads is handed on', () => {
     const cb = vi.fn()
     api.machines.remote.onHelperUpdate(cb)
     const call = el.ipcRenderer.on.mock.calls.find((c: unknown[]) => c[0] === IPC.REMOTE_HELPER_UPDATE)
@@ -100,7 +100,7 @@ describe('Machines preload bridge', () => {
     expect(cb.mock.calls).toEqual([[{ sessionId: 't', state: 'updated' }]])
   })
 
-  it('2.1.3-beta.26 (planning #487): the sign-in question listens on its own channel, and the answer goes to its own with what it is given', async () => {
+  it('2.1.3-beta.26: the sign-in question listens on its own channel, and the answer goes to its own with what it is given', async () => {
     const ipc = IPC as unknown as Record<string, string>
     expect(ipc.REMOTE_SIGN_IN_ASK).toBe('machines:remote:signInAsk')
     expect(ipc.REMOTE_SIGN_IN_ANSWER).toBe('machines:remote:signInAnswer')
@@ -153,7 +153,7 @@ describe('Machines preload bridge', () => {
     expect(el.ipcRenderer.invoke).toHaveBeenLastCalledWith(IPC.MACHINES_REMOTE_END_TAB, 'kept-1', 'd'.repeat(32))
   })
 
-  it('planning #498: a restart of a CLI on its machine goes to its own channel, with the tab id alone', async () => {
+  it('a restart of a CLI on its machine goes to its own channel, with the tab id alone', async () => {
     el.ipcRenderer.invoke.mockResolvedValue({ ok: true, message: 'Restarting Claude Code on its machine.' })
     expect(await api.machines.remote.restartProgram('kept-1')).toEqual({ ok: true, message: 'Restarting Claude Code on its machine.' })
     expect(el.ipcRenderer.invoke).toHaveBeenLastCalledWith(IPC.MACHINES_REMOTE_RESTART_PROGRAM, 'kept-1')

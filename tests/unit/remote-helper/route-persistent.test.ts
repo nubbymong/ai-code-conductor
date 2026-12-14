@@ -85,7 +85,7 @@ describe('route: an SSH Persistent tab, switch on', () => {
   })
 })
 
-describe('route: an SSH Persistent tab its machine cannot keep (planning #489; P3 on a clean-up host, its fallback)', () => {
+describe('route: an SSH Persistent tab its machine cannot keep (P3 on a clean-up host, its fallback)', () => {
   const ON: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'yes', exclude: 'root', linger: 'no' } }
   const UNREAD: RemoteMachineRecord = { ...MACHINE, logind: { kill: '', exclude: '', linger: '' } }
 

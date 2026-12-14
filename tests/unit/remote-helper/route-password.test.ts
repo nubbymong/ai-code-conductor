@@ -49,7 +49,7 @@ describe('route: a tab whose config keeps a password, where the app can run its 
     expect(tab({ ...CAN, ssh: { ...PLAIN, postCommand: 'cd /srv && source env.sh' } })).toEqual(AWAY)
   })
 
-  it('every other check is the tab\'s own: a container, a machine not added; a sudo password for the command goes through with it (planning #488); a config\'s remote OS is no check (2.1.3-beta.30)', () => {
+  it('every other check is the tab\'s own: a container, a machine not added; a sudo password for the command goes through with it; a config\'s remote OS is no check (2.1.3-beta.30)', () => {
     expect(tab({ ...CAN, ssh: { ...PLAIN, runtime: { type: 'container', container: 'dev' } } })).toEqual({ via: 'today', reason: 'container', why: ROUTE_WHY.container })
     expect(tab({ ...CAN, ssh: { ...PLAIN, postCommand: 'sudo -v', sudoPassword: 'pw' } })).toEqual(AWAY)
     expect(tab({ ...CAN, ssh: { ...PLAIN, remoteOs: 'windows' } })).toEqual(tab({ ...CAN, ssh: PLAIN }))

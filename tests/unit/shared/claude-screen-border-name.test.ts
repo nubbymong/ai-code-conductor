@@ -65,7 +65,7 @@ const nameOf = (n: number): string => {
 const WIDE = 200
 const FULL = WIDE - 11
 
-describe('the owner\'s screen (planning #568)', () => {
+describe('the owner\'s screen', () => {
   const rows = S.OWNER_LONG_NAME_TYPED
   // The prompt row (the history above holds a message the user sent).
   const at = rows.findIndex((r) => r.text.startsWith(`${POINTER}${NB}`))
@@ -288,7 +288,7 @@ describe('names that fit the row or only just do not, as Claude Code 2.1.332 dre
   }
 })
 
-describe('the owner\'s footer under a long name (planning #568, the beta.31 screenshot of 2026-12-08)', () => {
+describe('the owner\'s footer under a long name (the beta.31 screenshot of 2026-12-08)', () => {
   /** A name of `n` characters that starts as the owner's did. */
   const ownerName = (n: number): string => `Read the "HANDOVER 09:29 UTC Tue 8 Dec" and resume from it ${'x'.repeat(200)}`.slice(0, n)
   const cases: Array<[string, () => Promise<string>, number]> = [

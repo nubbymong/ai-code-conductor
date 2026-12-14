@@ -26,7 +26,7 @@ const body = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.i
 const EM_DASH = String.fromCharCode(0x2014)
 const KNOWN = 'Remote sessions through the session helper (preview): on a Linux machine whose logind ends your processes when you log out (KillUserProcesses),'
 
-describe('SSH Persistent where logind ends your processes at logout: what the surfaces say (planning #489)', () => {
+describe('SSH Persistent where logind ends your processes at logout: what the surfaces say', () => {
   it('the Feature Guide: through the helper too, not kept there, its next start carrying on; only an older Check keeps the usual path', () => {
     const m = body('machines')
     expect(m).toContain('An SSH Persistent tab (the default for a config that never chose a Connection) goes through the helper too. On a machine whose last Check read that logind does not end your processes when you log out, it is kept there until you end it:')

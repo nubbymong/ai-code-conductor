@@ -364,7 +364,7 @@ const titled = ([one, two]: ScreenLine[]): ScreenLine[] => [one, plain(`${two.te
 /** The F6 row one with `drop` characters less in its folder. */
 const f6RowOneLess = (drop: number): ScreenLine => plain(F6_ROW_ONE.text.replace('7vLRBl', '7vLRBl'.slice(0, 6 - drop)))
 
-describe('Codex 0.172.0: the footer wrapped inside its folder (aicc_planning#582)', () => {
+describe('Codex 0.172.0: the footer wrapped inside its folder', () => {
   it('the F6 screen CI printed reads ready and empty, with any model and with the session\'s', () => {
     expect(F6_ROW_ONE.end).toBe(118)
     expect(readCodexScreen(F6_SCREEN)).toEqual({ screen: 'ready', text: '' })

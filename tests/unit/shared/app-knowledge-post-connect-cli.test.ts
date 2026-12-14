@@ -21,7 +21,7 @@ import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 const body = (id: string): string => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
 const issue = (start: string): string | undefined => body('known-issues').split('\n\n').find((p) => p.startsWith(start))
 
-describe('a post-connect command that fails for a harmless reason (planning #486, review MINOR)', () => {
+describe('a post-connect command that fails for a harmless reason (review MINOR)', () => {
   it('a known issue says the assistant does not start, that Restart fails the same way, what the usual path does, and the workaround', () => {
     const text = issue('Remote sessions through the session helper (preview): in a Claude Code or Codex session through the helper, an After connecting, run command whose last step fails')
     expect(text, 'the known issue').toBeTruthy()
@@ -39,7 +39,7 @@ describe('a post-connect command that fails for a harmless reason (planning #486
   })
 })
 
-describe('the Machines page names what a Codex session does where a post-connect command keeps the usual path (planning #486, review NIT)', () => {
+describe('the Machines page names what a Codex session does where a post-connect command keeps the usual path (review NIT)', () => {
   // planning #488's review: a saved sudo password no longer stops a Codex
   // session. 2.1.3-beta.38 (the remote cutover): nor any tab: a sudo not
   // called by name goes through the helper all the same for every tab.

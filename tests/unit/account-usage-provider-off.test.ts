@@ -154,7 +154,7 @@ describe('Claude Code off: the usage page makes no Claude call (D5)', () => {
     expect(configDirAsked).toEqual(['profile-a-1'])
   })
 
-  it('the background checker (nubbymong/aicc_planning#509) has no account to check while Claude Code is off', () => {
+  it('the background checker has no account to check while Claude Code is off', () => {
     _resetUsageCheckerForTest()
     // Each account has a sign-in it could read with; with Claude Code off none is queued, and no credential folder is even asked for.
     writeCreds(Date.now() + 3_600_000)

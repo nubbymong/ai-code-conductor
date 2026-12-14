@@ -66,7 +66,7 @@ describe('route: a CLI tab with a post-connect command goes through the session 
     expect(Object.keys(HELPER_ONLY_STEP)).not.toContain('postCommand')
   })
 
-  it('a sudo password saved for the command: through the helper for both, which answers the command\'s sudo with it (planning #488); with no command it changes nothing', () => {
+  it('a sudo password saved for the command: through the helper for both, which answers the command\'s sudo with it; with no command it changes nothing', () => {
     const ssh = { ...PLAIN, postCommand: 'sudo -v && cd /srv', sudoPassword: 'pw' }
     expect(claudeTab({ ssh })).toEqual(AWAY)
     expect(codexTab({ ssh })).toEqual(AWAY)

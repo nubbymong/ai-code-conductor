@@ -34,7 +34,7 @@ const NOT_YET = 'Not through the helper yet: a Claude Code or Codex session in a
 // 2.1.3-beta.38 (the remote cutover, ADR-046): the Settings switch text, and
 // this file's four cases of it, went with the switch.
 
-describe('How remote tabs work (planning #488 review)', () => {
+describe('How remote tabs work (the sudo review)', () => {
   // 2.1.3-beta.38 (the remote cutover): a sudo not called by name keeps no
   // tab on the usual path any more; it asks in the terminal.
   it('point 2: a Terminal only tab in a container, sudo by name once, and a sudo not by name asks in the terminal', () => {
@@ -68,7 +68,7 @@ describe('the route says the same in its own words', () => {
   })
 })
 
-describe('the Feature Guide, the known issue, the tip and the user guide (planning #488 review)', () => {
+describe('the Feature Guide, the known issue, the tip and the user guide (the sudo review)', () => {
   // 2.1.3-beta.38 (the remote cutover, ADR-046): a sudo not by name goes through the helper all the same.
   it('the machines section: sudo by name, a sudo after the answer in the terminal, the helper all the same for a sudo not by name', () => {
     expect(machines).toContain("A sudo a post-connect command calls by that name, for any of these tabs, is answered with the config's saved sudo password through the helper")

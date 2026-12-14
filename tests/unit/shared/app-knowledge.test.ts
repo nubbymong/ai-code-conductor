@@ -2603,7 +2603,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(dialog).toContain('>Save sessions</DialogButton>')
   })
 
-  it('aicc_planning#514/#515: the Feature Guide and the README say what the dialog says, and that an update with Save sessions asks nothing', () => {
+  it('the Feature Guide and the README say what the dialog says, and that an update with Save sessions asks nothing', () => {
     const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
     const sessions = body('sessions')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (planning #566, lane L15)
@@ -2748,7 +2748,7 @@ describe('the 2.1.3-beta.9 sweep', () => {
     expect(t).toContain("The next start of the app ends the console hosts that run left, once, soon after it opens; it ends nothing of another user's or of a run that is still going.")
   })
 
-  it('troubleshooting says a terminal whose program ended by itself has its console host ended while the app runs (aicc_planning#363)', () => {
+  it('troubleshooting says a terminal whose program ended by itself has its console host ended while the app runs', () => {
     const t = body('troubleshooting')
     expect(t).toContain("While the app runs, when the program of a terminal on this computer ends by itself and its tab stays open (exit typed in a Terminal only tab, or Claude Code quit from inside), the app ends that terminal's console host too, once the program has ended and no sooner than about 6 seconds after the terminal started; a terminal whose program still runs keeps its console host.")
     expect(t).toContain("This does not yet cover an SSH tab's terminal or the first-run setup terminal: their console host stays until you quit the app.")
@@ -2900,7 +2900,7 @@ describe('the 2.1.3-beta.11 sweep', () => {
   const entry = changelog.find((e) => e.version === '2.1.3-beta.11')!
   const notes = () => [entry.highlights ?? '', ...entry.warnings!, ...entry.changes.map((c) => c.description)]
 
-  it('the Codex section and the tip say Sign in again asks which account, with nothing chosen, in the dialog\'s own words (aicc_planning#289)', () => {
+  it('the Codex section and the tip say Sign in again asks which account, with nothing chosen, in the dialog\'s own words', () => {
     const c = body('codex')
     expect(c).toContain("Sign in again, in the Sign-in part of a Codex account's details, first asks which account you are signing in to: The same account as before, or A different account (add it as a new account). Neither is chosen for you, and no sign-in starts until you pick one. A different account is added as a new account, and this one stays as it is.")
     expect(c).not.toContain('after you confirm it is the same account as before')
@@ -2910,14 +2910,14 @@ describe('the 2.1.3-beta.11 sweep', () => {
     for (const words of ['Which account are you signing in to?', "'The same account as before'", "'A different account (add it as a new account)'"]) expect(dialog, words).toContain(words)
   })
 
-  it('the Codex section names the model a new config starts on, with and without the installed list, as the code picks it (aicc_planning#347, aicc_planning#362)', () => {
+  it('the Codex section names the model a new config starts on, with and without the installed list, as the code picks it', () => {
     expect(body('codex')).toContain('A new Codex config starts on the first model of that list. If the app cannot read the list (Codex not found, or the read failed), it offers the models it shipped with, and a new config then starts on the first of them that every supported Codex offers (GPT-6-Astra).')
     const reg = registryJson as unknown as ModelRegistry
     expect(codexModelOptions(reg).slice(1, 6).map((o) => o.label)).toEqual(['GPT-6.3-Astra', 'GPT-6.2-Sol', 'GPT-6.2-Astra', 'GPT-6.1 Terra', 'GPT-6.1-Sol'])
     expect(codexNewConfigModel(reg)).toBe('gpt-6-astra')
   })
 
-  it('the Code review section names Codex\'s own sign-in and the Accounts link (aicc_planning#367)', () => {
+  it('the Code review section names Codex\'s own sign-in and the Accounts link', () => {
     // nubbymong/aicc_planning#499 (F3): the link opens the Accounts page (App.tsx's app:openAccounts).
     expect(body('code-review')).toContain("If Codex is signed in on this computer outside the app but you have added no Codex account, the Codex review switch stays off: Codex's own sign-in on this computer cannot run reviews, so the row says to add a Codex account, and its Accounts link opens the Accounts page, where Add account adds one.")
   })
@@ -2926,7 +2926,7 @@ describe('the 2.1.3-beta.11 sweep', () => {
   // connection to the helper (aicc_planning#344). From 2.1.3-beta.12 a tool
   // stream waits for the app (aicc_planning#354, aicc_planning#355), so the
   // entry is gone, and the Machines section no longer points to it.
-  it('known issues: the entry for a held session\'s tools after a dropped connection to the helper is gone once a tool stream waits for the app (aicc_planning#344)', () => {
+  it('known issues: the entry for a held session\'s tools after a dropped connection to the helper is gone once a tool stream waits for the app', () => {
     const k = body('known-issues')
     expect(k).not.toContain("that session's tool server has ended")
     expect(k).not.toContain('type /mcp and reconnect the conductor server')
@@ -2990,7 +2990,7 @@ describe('the 2.1.3-beta.12 known issues', () => {
   const warningCount = 'While Codex shows a warning count on the line under its prompt'
   const movedKey = 'With Codex 0.157.1 or 0.170.0, when your Codex config moves the shortcuts key to a key other than F6, the app types nothing into a Codex session'
 
-  it('a held terminal shown again from the middle of its output quotes the notice the app writes, then the last of the output the tab keeps, with its workaround (aicc_planning#352)', () => {
+  it('a held terminal shown again from the middle of its output quotes the notice the app writes, then the last of the output the tab keeps, with its workaround', () => {
     const p = para(held)!
     const notice = src('main', 'session-helper', 'helper-pty.ts').match(/const EARLIER_OUTPUT_NOT_SHOWN = '([^']+)'/)![1]
     // The tab's scrollback is what helper-pty.ts shows of the replay after the notice.
@@ -3010,11 +3010,11 @@ describe('the 2.1.3-beta.12 known issues', () => {
     expect(body('machines')).toContain('what a held terminal shows when its earlier output is no longer held')
   })
 
-  it('Known issues says the notice also shows under either setting when the app falls behind (aicc_planning#352)', () => {
+  it('Known issues says the notice also shows under either setting when the app falls behind', () => {
     expect(para(held)).toContain('The same line shows in any terminal or session the helper holds, under either setting, when the app falls so far behind its output that the helper no longer holds what it missed.')
   })
 
-  it('the three Codex screens the reader still refuses each say what is not typed and give a workaround (aicc_planning#357)', () => {
+  it('the three Codex screens the reader still refuses each say what is not typed and give a workaround', () => {
     expect(para(twoRows)).toContain('Workaround: widen the pane, or use a shorter working folder.')
     expect(para(twoRows)).toContain('The app reads it when it takes two rows: the title runs on from the first row onto the second, or the folder does, cut after a slash or at a hyphen, after the drive letter of a folder outside your user folder on Windows (such as F:), or between the two backslashes that start a network folder, or the whole folder moves onto the second row (on Windows, a folder under your user folder with no hyphen or space), with the title after it once there is one.')
     expect(para(twoRows)).toContain('It does not read the line when it takes three rows or more (a folder longer than one row, or a title that does not fit after the folder on the second row), when it wraps at a space inside the folder or just before the title, when the folder holds characters other than letters (accented ones too), digits and ordinary punctuation (such as Chinese or Japanese characters, or a long dash) and is cut beside one, or when it holds two spaces in a row')
@@ -3029,7 +3029,7 @@ describe('the 2.1.3-beta.12 known issues', () => {
     expect(para(movedKey)).toContain('Workaround: move the shortcuts key back to ? or to F6, or type the note into the Codex session yourself.')
   })
 
-  it('a command bar prompt button that sends its prompt is named where the reader types nothing, as the release line names it (aicc_planning#357)', () => {
+  it('a command bar prompt button that sends its prompt is named where the reader types nothing, as the release line names it', () => {
     for (const start of [twoRows, movedKey]) {
       // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
       expect(para(start), start).toContain('A command bar prompt button that sends its prompt types nothing either, and a toast out of the tab\'s status line says the prompt was not sent.')
@@ -3057,11 +3057,11 @@ describe('the 2.1.3-beta.12 sweep', () => {
   // Guide and the notes cannot keep saying 30 seconds after HOLD changes.
   const holdSeconds = () => root('helper', 'src', 'relay.rs').match(/pub const HOLD: Duration = Duration::from_secs\((\d+)\);/)![1]
 
-  it('the Machines section says a held terminal shown again past the last 2 MiB shows one line, then the last of its output the tab keeps, and is asked to redraw (aicc_planning#352)', () => {
+  it('the Machines section says a held terminal shown again past the last 2 MiB shows one line, then the last of its output the tab keeps, and is asked to redraw', () => {
     expect(body('machines')).toContain('nothing is typed into it again. When it printed more than the last 2 MiB the helper keeps, the tab first shows one line saying its earlier output is no longer held, then the last of its output that the tab can keep, and its program, if it is still running, is asked to draw its screen again.')
   })
 
-  it('the Machines section says a held session keeps its tools through a dropped connection, with the relay\'s own answer (aicc_planning#354, aicc_planning#355)', () => {
+  it('the Machines section says a held session keeps its tools through a dropped connection, with the relay\'s own answer', () => {
     const m = body('machines')
     expect(m).toContain(`can also reach the Conductor's tools through the session helper. If the app's connection to the session helper drops and comes back, those tools keep working: a tool call made while the connection is down waits up to ${holdSeconds()} seconds for the app, and if the app is not back by then, it gets the answer "${updating()}".`)
     expect(m).toContain('A call the app was already answering when the connection dropped gets that answer at once and is not sent again, because a tool may not be safe to run twice. On Windows such a session outlives a crash, or the app being ended in Task Manager')
@@ -3107,7 +3107,7 @@ describe('the 2.1.3-beta.15 sweep', () => {
   const entry = changelog.find((e) => e.version === '2.1.3-beta.15')!
   const notes = () => [entry.highlights ?? '', ...entry.warnings!, ...entry.changes.map((c) => c.description)]
 
-  it('the quit paragraph names each assistant\'s exit keys, and no longer says every session gets /exit (aicc_planning#393)', () => {
+  it('the quit paragraph names each assistant\'s exit keys, and no longer says every session gets /exit', () => {
     const quit = body('sessions').split('\n\n').find((x) => x.startsWith('Quitting the app.'))!
     expect(quit).toContain('by typing that assistant\'s exit keys into it (Escape, Ctrl-C and /exit for Claude Code; Escape, Ctrl-C and a second Ctrl-C a moment later for Codex)')
     expect(quit).not.toContain('by typing Escape, Ctrl-C and /exit into it')
@@ -3530,7 +3530,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
 // aicc_planning #468: the uninstaller's Your data page, what every real
 // uninstall removes, and what stays on each system. The page wording itself
 // is held word for word by installer-branding-guard.test.ts.
-describe('the Feature Guide says what an uninstall removes and what stays on each system (aicc_planning #468)', () => {
+describe('the Feature Guide says what an uninstall removes and what stays on each system', () => {
   const installer = () => APP_KNOWLEDGE_SECTIONS.map((s) => s.body).find((b) => b.includes('On Windows the installer opens with a Welcome page'))!
   const stays = () => APP_KNOWLEDGE_SECTIONS.flatMap((s) => s.body.split(/\n\n/)).find((p) => p.startsWith('What stays after removing the app.'))
   const read = (...f: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...f), 'utf8')
@@ -3662,17 +3662,17 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
  * The Feature Guide (and Ask Conductor) says both, for plain terminals and
  * for Claude Code and Codex sessions.
  */
-describe('a held terminal and a frozen app (aicc_planning#473)', () => {
+describe('a held terminal and a frozen app', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
-  it('the Machines section says a held terminal outlives a frozen app, one taken over included, names the versions it does not cover, and says a lost one starts again in its folder, a partner by itself, and one lost again within the minute is not restarted, the note saying so (aicc_planning#479)', () => {
+  it('the Machines section says a held terminal outlives a frozen app, one taken over included, names the versions it does not cover, and says a lost one starts again in its folder, a partner by itself, and one lost again within the minute is not restarted, the note saying so', () => {
     // 2.1.3-beta.32 (lane L10): a lost terminal that starts again says nothing; a second loss is the Disconnected toast (lane L15, planning #565)
     expect(body('machines')).toContain("A held terminal waits two minutes for the app to come back, and then ends. While the app is still running but stops answering for a while (it froze), a held terminal does not end, one the app took over after a crash or an update included: once the app answers again, its tab shows it again with what it printed meanwhile. A terminal that a version before 2.1.3-beta.24 started is not kept this way. If a tab's held terminal was lost all the same, the tab starts it again on its own in its folder, at most once a minute, and says nothing when that works. Lost again within that minute, it is not restarted: its tab's toast says Disconnected, with Reconnect, which starts it again (point at Disconnected for why). A partner terminal starts again by itself: the session beside it is left as it is.")
   })
-  it('the Machines section says a held session outlives a frozen app, one taken over included, names the versions it does not cover (the recheck), and a lost one starts again, resuming a Claude Code conversation and claiming no resume for Codex, one lost again within the minute is not restarted, the note saying so (aicc_planning#479), and its partner terminal left running with its output', () => {
+  it('the Machines section says a held session outlives a frozen app, one taken over included, names the versions it does not cover (the recheck), and a lost one starts again, resuming a Claude Code conversation and claiming no resume for Codex, one lost again within the minute is not restarted, the note saying so, and its partner terminal left running with its output', () => {
     // 2.1.3-beta.32 (lane L10): a lost terminal that starts again says nothing; a second loss is the Disconnected toast (lane L15, planning #565)
     expect(body('machines')).toContain("On Windows such a session outlives a crash, or the app being ended in Task Manager: it waits 30 minutes for the app, and at the next start its tab comes back on the same running session, on the same account, with nothing asked (Known issues and workarounds lists what still ends one). While the app is still running but stops answering for a while (it froze), such a session keeps running, one taken over after an update included, and its tab shows it again once the app answers. A session that a version before 2.1.3-beta.24 started is not kept this way: if it is lost, its tab only starts again. If a tab's session was lost all the same, the tab starts again on its own, at most once a minute, and says nothing when that works: a Claude Code session resumes the conversation it was on, or offers the resume list when the app does not know it, and a Codex session starts as its Restart starts it. Lost again within that minute, it is not restarted: its tab's toast says Disconnected, with Reconnect (point at Disconnected for why). A partner terminal that still runs is left running, its output still on screen.")
   })
-  it('the sessions-through-the-helper tip says a lost session starts again once a minute at most, and one lost again within that minute is not restarted, the note pointing to Restart (aicc_planning#479)', () => {
+  it('the sessions-through-the-helper tip says a lost session starts again once a minute at most, and one lost again within that minute is not restarted, the note pointing to Restart', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.agent-sessions-helper')!.variants.primary
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (planning #553, lane L19)
     expect(tip.body).toContain("If a tab's session was lost all the same, the tab starts it again by itself, at most once a minute, with nothing said, and a Claude Code tab resumes its conversation. Lost again within that minute, it is not restarted: its status line says **Disconnected**, with **Reconnect**.")
@@ -3685,7 +3685,7 @@ describe('a held terminal and a frozen app (aicc_planning#473)', () => {
  * opens the terminal menu. The Feature Guide (and Ask Conductor) says so, as
  * the Settings help line does.
  */
-describe('right-click paste only on the input line (aicc_planning#497)', () => {
+describe('right-click paste only on the input line', () => {
   const shortcuts = () => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'shortcuts')!.body
   it('the shortcuts section says where a right-click pastes and that anywhere else opens the menu', () => {
     expect(shortcuts()).toContain('With nothing selected, a right-click on the input line pastes the clipboard\'s text straight in: the row the cursor is on, or any row of the box an assistant draws around its prompt, borders included.')
@@ -3909,7 +3909,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
 // names the page; "Settings, Accounts" stays only for what is still there
 // (the Providers card, Code reviews, the two web-page choices, archived and
 // unfinished accounts, Resuming sessions).
-describe('the Accounts page sweep (aicc_planning#499)', () => {
+describe('the Accounts page sweep', () => {
   const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
   const stepText = (id: string) => JSON.stringify(trainingSteps.find((s) => s.id === id)!)
 

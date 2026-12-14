@@ -133,7 +133,7 @@ describe('D57: every reason code has its line', () => {
     expect(w.action).toBe(want.action)
   })
 
-  it('the two states of planning #566 are there: Updating helper, and Helper update failed with Retry', () => {
+  it('the two states of the helper update are there: Updating helper, and Helper update failed with Retry', () => {
     expect(MACHINE_REASON_WORDS['helper-updating']).toEqual({ place: 'helper-update', line: 'Updating helper' })
     expect(MACHINE_REASON_WORDS['helper-update-failed']).toEqual({ place: 'helper-update', line: 'Helper update failed', action: 'Retry' })
   })
