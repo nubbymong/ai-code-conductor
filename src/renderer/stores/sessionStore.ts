@@ -555,6 +555,100 @@ export const useSessionStore = create<SessionState>((set, get) => ({
 }))
 
 /**
+ * What a new run of a tab starts without: the last run's own live state,
+ * cleared. ONE list, read by both new starts, so they cannot drift apart:
+ * a Restart (hooks/useRestartSession.ts newRunFields, remountSession) and an
+ * Ask Conductor revive (lib/askConductor.ts revive), which is a new start
+ * too, on the same assistant or the other one (a Claude tab's usage limits
+ * must not stay painted on the Codex run that revives it). Before the
+ * beta.38 merge of Codex parity part 2 each kept its own copy, and the
+ * revive's had fallen behind. A field a new run must not inherit goes here.
+ */
+export const NEW_RUN_CLEARED = {
+  contextPercent: undefined,
+  costUsd: undefined,
+  needsAttention: false,
+  modelName: undefined,
+  // CXF38 (2.1.3-beta.38): the last run's reported level and its footer
+  // reading were that run's; the Model pill and the card read them.
+  reasoningEffort: undefined,
+  codexFooter: undefined,
+  // P3.8 round 4 (L1): the preset the last Codex run launched with was
+  // that run's; the new run's spawn reports its own.
+  launchedCodexPreset: undefined,
+  // 2.1.3-beta.38 (lane PICKM38): and the version it started; the new
+  // run's start stamps its own.
+  launchedCliVersion: undefined,
+  // Graceful-fail: the previous run's live indicators must not linger on the
+  // restarted card. Clearing effortLive re-hides the effort pill (and fastMode
+  // the bolt) until the new run's first statusline tick confirms them.
+  effortLive: undefined,
+  fastMode: undefined,
+  // The whole point of a remount is that a new PTY is about to exist.
+  // Leaving the previous run's exit flag set would make every liveness
+  // check (findAskSession's, the dock's dot) read the fresh session as
+  // dead.
+  ptyExited: undefined,
+  // A tab whose last launch started nothing (neverStarted) stays Not
+  // started through the remount, and so is not counted as running (the
+  // sidebar, the Multi Spawn rule) until its new view starts it:
+  // TerminalView clears it at its pre-spawn check, once the launch passes
+  // the Multi Spawn rule and before the PTY starts (and it is set again if
+  // main then starts nothing). A Restart pressed while the partner view
+  // is shown remounts a main view that is hidden, and a hidden view starts
+  // only when it is shown, so clearing it here would count a tab as running
+  // that nothing had started. (A restart's record carries it from the
+  // live one.)
+  // #85: the wheel->tmux-scrollback translation is armed off this flag,
+  // and a restart re-runs SSH connect, auth and remote setup before
+  // anything decides whether tmux is in play this time. Left set, the
+  // wheel would be writing tmux keys into a login shell or a password
+  // prompt. Main re-pushes it when the new launch is actually wrapped.
+  sshTmuxPersistent: undefined,
+  // A restart re-runs the spawn effect. Ask Conductor's opening question
+  // is one-shot: without this, restarting an Ask session would re-submit
+  // whatever the user first typed. TerminalView also consumes it at spawn;
+  // this is the second fence, because forceRemount merges the CAPTURED
+  // session on top of nothing when the store read races.
+  askPrompt: undefined,
+  linesAdded: undefined,
+  linesRemoved: undefined,
+  inputTokens: undefined,
+  // planning #525: the auto-compact level is the run's own, worked out
+  // again from the new run's status line (an account switch comes through
+  // here, and the new run may compact at another level).
+  autoCompactLevel: undefined,
+  autoCompactBounds: undefined,
+  outputTokens: undefined,
+  totalDurationMs: undefined,
+  rateLimitCurrent: undefined,
+  rateLimitCurrentResets: undefined,
+  rateLimitWeekly: undefined,
+  rateLimitWeeklyResets: undefined,
+  rateLimitExtra: undefined,
+  // Per-model usage buckets (statusline limits[], incl. the weekly Fable
+  // bucket) are live indicators too -- omitting them left the previous
+  // account's hit limit painted on the card after a mid-session switch
+  // (which routes through this same remount) until a later tick overwrote
+  // it. Clear them like the rateLimit* siblings.
+  usageBuckets: undefined,
+  usageUnavailable: undefined,
+  // CXF38 part 2 (2.1.3-beta.38): the last run's report and its credits.
+  allowanceReported: undefined,
+  allowanceCredits: undefined,
+  // 2.1.3-beta.19 section 3: a helper tab's not-shown reasons are its
+  // run's; the next start reads its account again.
+  remoteAccountNotShown: undefined,
+  remoteUsageNotShown: undefined,
+  // 2.1.3-beta.35 (CXSB): the sandbox screen was the previous run's.
+  sandboxState: undefined,
+  // #266 MAJOR-4: the watchdog badge (waiting/gave-up) belongs to the
+  // PREVIOUS run's watcher, which the restart tears down; main pushes a
+  // fresh 'monitoring' state when the new run arms one.
+  watchdog: undefined,
+} satisfies Partial<Session>
+
+/**
  * The session fields the app shell's RENDER path actually reads (App.tsx's
  * `sessions.map` over the terminal wrappers + the `activeSession` passed to the
  * header / breadcrumb / command bar / GitHub panel). Deliberately EXCLUDES the

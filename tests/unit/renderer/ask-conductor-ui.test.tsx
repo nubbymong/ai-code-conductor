@@ -28,7 +28,7 @@ vi.mock('../../../src/renderer/ptyTracker', () => ({ killSessionPty: vi.fn(), cl
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn() }))
 
 const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
-const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { useSessionStore, NEW_RUN_CLEARED } = await import('../../../src/renderer/stores/sessionStore')
 const { useRestartSession } = await import('../../../src/renderer/hooks/useRestartSession')
 const { default: AskConductorDock } = await import('../../../src/renderer/components/sidebar/AskConductorDock')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
@@ -353,6 +353,8 @@ describe('a revive clears what a restart clears (P4.3)', () => {
     })
     const cleared = Object.keys(restarted).filter((k) => (restarted as any)[k] === undefined && k !== 'askPrompt')
     expect(cleared.length, 'the restart clears fields').toBeGreaterThan(10)
+    // The restart reads the one list (sessionStore NEW_RUN_CLEARED).
+    for (const [k, v] of Object.entries(NEW_RUN_CLEARED)) if (v === undefined && k !== 'askPrompt') expect(cleared, k).toContain(k)
     // Each one stale on the tab that is revived, not only those STALE names.
     const stale = Object.fromEntries(cleared.map((k) => [k, (STALE as any)[k] ?? `stale ${k}`])) as Partial<Session>
 

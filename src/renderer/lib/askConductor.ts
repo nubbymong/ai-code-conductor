@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { generateId } from '../utils/id'
-import { useSessionStore, type Session } from '../stores/sessionStore'
+import { NEW_RUN_CLEARED, useSessionStore, type Session } from '../stores/sessionStore'
 import { useAccountGateStore } from '../stores/accountGateStore'
 import { clearSpawned } from '../ptyTracker'
 import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
@@ -138,45 +138,6 @@ const WORKSPACE_FAILED = ASK_HELP_FOLDER_FAILED
  *  keep the help folder read-only: that folder is rebuilt before every Ask
  *  launch instead (help-workspace.ts). */
 export const ASK_CODEX_PRESET: CodexOptions['permissionsPreset'] = 'read-only'
-
-/**
- * What a restart clears from the previous run (useRestartSession's
- * forceRemount). A revive is a new start too, on the same assistant or the
- * other one, so none of the previous run's live state stays painted on it
- * (a Claude tab's usage limits on the Codex run that revives it, say). A test
- * reads the restart's list off the restart and holds this one to it.
- */
-const PREVIOUS_RUN_CLEARED = {
-  contextPercent: undefined,
-  costUsd: undefined,
-  needsAttention: false,
-  modelName: undefined,
-  launchedCodexPreset: undefined,
-  launchedCliVersion: undefined,
-  effortLive: undefined,
-  fastMode: undefined,
-  ptyExited: undefined,
-  sshTmuxPersistent: undefined,
-  linesAdded: undefined,
-  linesRemoved: undefined,
-  inputTokens: undefined,
-  autoCompactLevel: undefined,
-  autoCompactBounds: undefined,
-  outputTokens: undefined,
-  totalDurationMs: undefined,
-  rateLimitCurrent: undefined,
-  rateLimitCurrentResets: undefined,
-  rateLimitWeekly: undefined,
-  rateLimitWeeklyResets: undefined,
-  rateLimitExtra: undefined,
-  usageBuckets: undefined,
-  usageUnavailable: undefined,
-  // CXF38 part 2 (2.1.3-beta.38): the last run's account report and its
-  // credits (a Codex run's), as the restart clears them.
-  allowanceReported: undefined,
-  allowanceCredits: undefined,
-  watchdog: undefined,
-} satisfies Partial<Session>
 
 /** The provider fields of an Ask session on `provider`. A Codex session needs
  *  its `codexOptions` (main refuses a Codex spawn without them). */
@@ -431,7 +392,8 @@ function handOverToLive(existing: Session, askPrompt: string | undefined): strin
  * decided as on a first launch; on the same assistant the account was decided
  * when the session was first opened, and the revive must not re-pop the
  * picker over it, which is what restart does too. Either way the previous
- * run's live state is cleared as a restart clears it (PREVIOUS_RUN_CLEARED).
+ * run's live state is cleared by the one list a restart clears too
+ * (sessionStore NEW_RUN_CLEARED; the revive sets its own askPrompt after it).
  * `dir` is the help folder just rebuilt for this start.
  */
 function revive(existing: Session, askPrompt: string | undefined, dir: string, provider: AskConductorProvider): string {
@@ -455,7 +417,7 @@ function revive(existing: Session, askPrompt: string | undefined, dir: string, p
   store.addSession({
     ...existing,
     ...providerFields,
-    ...PREVIOUS_RUN_CLEARED,
+    ...NEW_RUN_CLEARED,
     id: existing.id,
     askPrompt,
     workingDirectory: dir,
