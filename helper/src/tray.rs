@@ -127,10 +127,13 @@ use std::time::{Duration, Instant};
 pub const COMMAND: &str = "tray";
 /// The tray's own mode, which the starter starts; not a public command.
 pub const HIDDEN: &str = "__tray";
-/// The product, as every text here names it.
-pub const PRODUCT: &str = "AI Code Conductor";
+/// The product, as every text here and the notice's name it: the build's
+/// (build.rs reads the app's package.json `build.productName`, and falls back
+/// to `version_info::FALLBACK_PRODUCT`), so a rename needs no change here and
+/// the keeper's version resource names the same product.
+pub const PRODUCT: &str = env!("AICC_PRODUCT_NAME");
 /// The menu's default item.
-pub const OPEN_ITEM: &str = "Open AI Code Conductor";
+pub const OPEN_ITEM: &str = concat!("Open ", env!("AICC_PRODUCT_NAME"));
 /// The menu's item that ends every held agent session.
 pub const END_ALL_ITEM: &str = "End all sessions";
 /// How long every held session stays let go of before the tray calls the

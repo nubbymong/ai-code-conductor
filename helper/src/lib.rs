@@ -50,6 +50,7 @@ pub mod tray;
 #[cfg(unix)]
 mod umask;
 pub mod usage;
+pub mod version_info;
 pub mod wait;
 #[cfg(target_os = "linux")]
 pub mod wayland;
