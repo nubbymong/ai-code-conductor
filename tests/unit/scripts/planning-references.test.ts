@@ -4,18 +4,20 @@
 // This guard holds the line, in three rules:
 //
 //   1. None from here on. In a code file a line that holds a reference is a
-//      comment line (1.1), so a test title, a table row, a log line or a string
-//      a user could see fails. No line at all of a workflow, a shipped file, an
-//      instruction file or a text a user reads holds one (1.2).
+//      comment line, or holds it after a // that no quoted string encloses
+//      (1.1), so a test title, a table row, a log line or a string a user could
+//      see fails. No line at all of a workflow, a shipped file, an instruction
+//      file or a text a user reads holds one (1.2).
 //   2. The closed list. The few files that must address the repository to work
 //      hold exactly their number of matching lines, each with its reason; so do
 //      the frozen files, whose bytes another tracked file pins. A new matching
 //      line in any of them fails.
 //   3. One ceiling. Every other tracked file together holds no more matching
 //      lines than OTHER_LINES_CEILING: the comments that predate this guard,
-//      which a later sweep rewrites. Lower it, never raise it, whenever a
-//      change removes some (as PTY_MANAGER_LINE_CAP in scripts/ci/pr-numbers.mjs
-//      only goes down).
+//      which a later sweep rewrites. Lower it, never raise it, in the change
+//      that removes some (as PTY_MANAGER_LINE_CAP in scripts/ci/pr-numbers.mjs
+//      only goes down): the rule's title and its failure give the live count,
+//      and a ceiling left above it is room a new reference would pass in.
 //
 // A reference is the repository's name (the second half of PLANNING_REPO,
 // written with an underscore or a hyphen, in any case), with or without a
@@ -87,15 +89,32 @@ const RULES: Rules = { closed: CLOSED, frozen: FROZEN, noneAtAll: NONE_AT_ALL, c
 const CODE_FILE = /\.(ts|tsx|mts|cts|js|mjs|cjs)$/
 /** A comment's start: a line that opens with //, /* or *. */
 const COMMENT_LINE = /^(\/\/|\/\*|\*)/
-/** A // that starts a comment: at the line's start or after a space, never the // of a URL. */
-const LINE_COMMENT = /(^|\s)\/\//
+
+/**
+ * Where a // comment starts on a code line, or -1: the first // outside a
+ * quoted string (' " or `, a backslash escaping the next character) that sits at
+ * the line's start or after a space. So neither the // of a URL nor a // inside
+ * a string starts one, and a string that holds " // " before a reference is
+ * still code.
+ */
+function commentStart(text: string): number {
+  let quote = ''
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quote) {
+      if (c === '\\') i++
+      else if (c === quote) quote = ''
+    } else if (c === '\'' || c === '"' || c === '`') quote = c
+    else if (c === '/' && text[i + 1] === '/' && (i === 0 || /\s/.test(text[i - 1]))) return i
+  }
+  return -1
+}
 
 /** Rule 1.1: whether every reference on a code line sits in a comment. */
 function inComment(text: string): boolean {
   if (COMMENT_LINE.test(text.trim())) return true
-  const m = LINE_COMMENT.exec(text)
-  if (!m) return false
-  const from = m.index + m[1].length
+  const from = commentStart(text)
+  if (from < 0) return false
   const all = new RegExp(SOURCE, 'gi')
   for (let r = all.exec(text); r; r = all.exec(text)) if (r.index < from) return false
   return true
@@ -122,11 +141,15 @@ function judge(hits: readonly Hit[], rules: Rules) {
   return { notComment, noneAllowed, listed, expected, others, overCeiling: others > rules.ceiling }
 }
 
-/** Every line of a tracked file that holds a reference. git grep exits 1 when none does. */
-function trackedHits(): Hit[] {
+/**
+ * Every line of a tracked file that the pattern matches. git grep exits 1 when
+ * none does. The pattern goes after -e, so one that starts with a dash is still
+ * read as a pattern, never as an option.
+ */
+function trackedHits(source: string = SOURCE): Hit[] {
   let out: string
   try {
-    out = execFileSync('git', ['-C', ROOT, 'grep', '-n', '-I', '-i', '-z', '--no-color', '-E', SOURCE, '--', '.'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+    out = execFileSync('git', ['-C', ROOT, 'grep', '-n', '-I', '-i', '-z', '--no-color', '-E', '-e', source, '--', '.'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
   } catch (e) {
     if ((e as { status?: number }).status === 1) return []
     throw e
@@ -158,8 +181,8 @@ describe('the private planning repository and its tickets are named in no tracke
     expect(found.listed).toEqual(found.expected)
   })
 
-  it('rule 3: every other tracked file together holds no more than the ceiling', () => {
-    expect(found.others, `the ceiling is ${OTHER_LINES_CEILING}: a new reference is said in plain words instead, and the ceiling is never raised`).toBeLessThanOrEqual(OTHER_LINES_CEILING)
+  it(`rule 3: every other tracked file together holds no more than the ceiling (${found.others} of its ${OTHER_LINES_CEILING})`, () => {
+    expect(found.others, `${found.others} lines against the ceiling's ${OTHER_LINES_CEILING}: a new reference is said in plain words instead, and the ceiling is never raised`).toBeLessThanOrEqual(OTHER_LINES_CEILING)
   })
 
   it('this file names no reference at all', () => {
@@ -203,6 +226,14 @@ describe('the rules, on made-up lines held in memory', () => {
     // A // inside a URL starts no comment; a reference before a real // is still code.
     expect(judge([hit('src/a.ts', `const u = 'https://example.test/${ref}'`)], rules).notComment).toHaveLength(1)
     expect(judge([hit('src/a.ts', `log('${ref}') // a note`)], rules).notComment).toHaveLength(1)
+    // A // inside a quoted string starts no comment either, whatever its quote.
+    for (const text of [`const m = "x // ${ref}"`, `const m = 'x // ${ref}'`, `const m = ${'`'}x // ${ref}${'`'}`, `it('reads the row // (${ref})', () => {`]) {
+      expect(judge([hit('tests/unit/a.test.ts', text)], rules).notComment, text).toHaveLength(1)
+    }
+    // A quote inside a string, or an escaped one, does not end it early: the // after the string is a comment.
+    for (const text of [`const s = "a 'b'" // the row (${ref})`, `const s = 'it\\'s' // the row (${ref})`, `const s = ${'`'}a "b"${'`'} // the row (${ref})`]) {
+      expect(judge([hit('src/a.ts', text)], rules).notComment, text).toEqual([])
+    }
     // A line of a file that is not code (a Markdown note) counts for rule 3 alone.
     expect(judge([hit('docs/a.md', `the row (${ref})`)], rules)).toMatchObject({ notComment: [], others: 1 })
   })
@@ -221,6 +252,18 @@ describe('the rules, on made-up lines held in memory', () => {
     expect(more.others).toBe(0)
     const fewer = judge([hit('closed/one.mjs', ref)], rules)
     expect(fewer.listed).not.toEqual(fewer.expected)
+  })
+
+  it('rule 2 comes before rule 1.2: a closed-list file inside a folder rule 1.2 reads counts for its own exact number', () => {
+    const watch = '.github/workflows/watch.yml'
+    const r = judge([hit(watch, `  # ${ref}`)], { ...rules, closed: { [watch]: { lines: 1, why: 'made up' } } })
+    expect(r.listed[watch]).toBe(1)
+    expect(r.noneAllowed).toEqual([])
+    expect(r.others).toBe(0)
+  })
+
+  it('git grep reads a pattern that starts with a dash as a pattern, not as an option', () => {
+    expect(() => trackedHits(`--${['no', 'such', 'option'].join('-')}`)).not.toThrow()
   })
 
   it('rule 3: the ceiling holds, and one line more than it fails', () => {
