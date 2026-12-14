@@ -58,6 +58,8 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useSentinelStore } = await import('../../../src/renderer/stores/sentinelStore')
 const { useCanvasTotalsStore } = await import('../../../src/renderer/stores/canvasTotalsStore')
+const { useExcalidrawStore } = await import('../../../src/renderer/stores/excalidrawStore')
+const { useWebviewStore } = await import('../../../src/renderer/stores/webviewStore')
 const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchAckStore')
 const { useTipsStore } = await import('../../../src/renderer/stores/tipsStore')
 const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
@@ -443,7 +445,11 @@ function barStores(): () => void {
   const bar = useCommandBarStore.getState().state
   const profiles = useAccountProfilesStore.getState().profiles
   const settings = useSettingsStore.getState().settings
+  const canvasPanes = useExcalidrawStore.getState().bySessionId
+  const browserPanes = useWebviewStore.getState().bySessionId
   return () => {
+    useExcalidrawStore.setState({ bySessionId: canvasPanes } as never)
+    useWebviewStore.setState({ bySessionId: browserPanes } as never)
     useCommandStore.setState({ commands: commands.commands, sections: commands.sections } as never)
     useCommandBarStore.setState({ state: bar } as never)
     useAccountProfilesStore.setState({ profiles } as never)
@@ -1140,6 +1146,10 @@ const PINS: Pin[] = [
     states: [
       { state: 'Logs', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Logs]', ...TOOL_TAIL.slice(1)] },
       { state: 'Logs, Hide this tool open', open: async () => { await commandBar(); await rightClick(byTest('core-tool-logs')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Logs]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session', 'Everywhere']) },
+      // R2: a press that opens the confirm card asks first, so its two places end in the ellipsis: the Partner tool, and Canvas or Browser while their pane is open.
+      { state: 'Partner, Hide this tool open', open: async () => { await commandBar(); await rightClick(byTest('core-tool-partner')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Partner]', 'Partner terminal', ...TOOL_TAIL], 'Hide this tool', ['In this session…', 'Everywhere…']) },
+      { state: 'Canvas pane open, Hide this tool open', open: async () => { useExcalidrawStore.getState().setOpen('s-1', true); await commandBar(); await rightClick(byTest('core-tool-canvas')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Canvas]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session…', 'Everywhere…']) },
+      { state: 'Browser pane open, Hide this tool open', open: async () => { useWebviewStore.getState().setOpen('s-1', true); await commandBar(); await rightClick(byTest('core-tool-browser')); await press(byTest('menu-hide-tool')); return byTest('core-tool-menu') }, read: menuLines, lines: withSub(['[Browser]', ...TOOL_TAIL.slice(1)], 'Hide this tool', ['In this session…', 'Everywhere…']) },
       { state: 'Partner, on a tab here', open: async () => { await commandBar(); await rightClick(byTest('core-tool-partner')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Partner]', 'Partner terminal', ...TOOL_TAIL] },
       { state: 'Partner, in view', open: async () => { await commandBar({ props: { isPartnerActive: true } }); await rightClick(byTest('core-tool-partner')); return byTest('core-tool-menu') }, read: menuLines, lines: ['[Partner]', 'Back to Claude', ...TOOL_TAIL] },
       {

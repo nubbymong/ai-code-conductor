@@ -199,6 +199,10 @@ export interface CoreToolMenuView {
   /** Where artifacts open (the app's one choice). */
   artifactsTarget: 'window' | 'pane'
 }
+  /** Hiding it asks a question first (the confirm card): the Partner tool,
+   *  and Canvas or Browser while their pane is open. Then Hide this tool's two
+   *  places end in the ellipsis (R2). */
+  hideAsks: boolean
 export interface CoreToolMenuActions {
   onPartnerPlace: (place: 'session' | 'here') => void
   onTogglePartner: () => void
@@ -252,14 +256,16 @@ function coreToolItems(v: CoreToolMenuView, a: CoreToolMenuActions): MenuEntry[]
 export function coreToolMenu(v: CoreToolMenuView, a: CoreToolMenuActions): MenuEntry[] {
   const own = coreToolItems(v, a)
   return [
+  // R2: a press that opens the confirm card asks first.
+  const hide = (label: string) => (v.hideAsks ? asks(label) : label)
     menuLabel('head', v.title),
     ...own,
     ...(own.length ? [menuRule('r-own')] : []),
     {
       id: 'hide', label: 'Hide this tool', testId: 'menu-hide-tool',
       sub: [
-        { id: 'hide-session', label: 'In this session', run: () => a.onHide('session'), testId: 'menu-hide-session' },
-        { id: 'hide-everywhere', label: 'Everywhere', run: () => a.onHide('everywhere'), testId: 'menu-hide-everywhere' },
+        { id: 'hide-session', label: hide('In this session'), run: () => a.onHide('session'), testId: 'menu-hide-session' },
+        { id: 'hide-everywhere', label: hide('Everywhere'), run: () => a.onHide('everywhere'), testId: 'menu-hide-everywhere' },
       ],
     },
   ]

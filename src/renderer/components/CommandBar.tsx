@@ -1163,11 +1163,14 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     hideCoreTool?.(tool, where, webviewKey)
     setConfirm(null)
   }
+  // Hiding the Partner tool, or Canvas or Browser while their pane is open,
+  // asks first (the confirm card); the menu's two places say so (R2).
+  const hideAsks = (tool: CoreToolId) =>
+    tool === 'partner' ||
+    (tool === 'canvas' && !!useExcalidrawStore.getState().bySessionId[sessionId]?.isOpen) ||
+    (tool === 'browser' && !!useWebviewStore.getState().bySessionId[webviewKey]?.isOpen)
   const requestHide = (tool: CoreToolId, where: 'session' | 'everywhere') => {
-    const paneOpen =
-      (tool === 'canvas' && !!useExcalidrawStore.getState().bySessionId[sessionId]?.isOpen) ||
-      (tool === 'browser' && !!useWebviewStore.getState().bySessionId[webviewKey]?.isOpen)
-    if (tool === 'partner' || paneOpen) { setConfirm({ kind: 'hide', tool }); setMenu(null); return }
+    if (hideAsks(tool)) { setConfirm({ kind: 'hide', tool }); setMenu(null); return }
     doHide(tool, where)
     setMenu(null)
   }
@@ -1590,6 +1593,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
               canvasQueue,
               artifactsTarget,
             },
+              hideAsks: hideAsks(menu.tool),
             {
               onPartnerPlace: (place) => onShowPartner?.(place),
               onTogglePartner: () => onTogglePartner?.(),
