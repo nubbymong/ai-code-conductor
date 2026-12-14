@@ -482,7 +482,7 @@ describe('createCodexUsageOperations', () => {
   // one with neither windows nor credits still has nothing to draw.
   it('a reading of only the credits figure reaches the page with no buckets; one with nothing to draw is none', async () => {
     const f = fakeFs()
-    f.file(`${day('2026', '09', '27')}\\rollout-2026-09-27T09-00-00-a.jsonl`, rollout(tokenCount('2026-09-27T09:00:01Z', { limit_id: 'codex', primary: null, secondary: null, plan_type: 'plus', credits: { has_credits: true, unlimited: false, balance: '1250.0000000000' } })))
+    f.file(`${day('2026', '09', '27')}\\rollout-2026-09-27T09-00-00-a.jsonl`, rollout(tokenCount('2026-09-27T09:00:01Z', { limit_id: CODEX_DEFAULT_LIMIT_ID, primary: null, secondary: null, plan_type: 'plus', credits: { has_credits: true, unlimited: false, balance: '1250.0000000000' } })))
     const { live } = livePair()
     const ops = createCodexUsageOperations({ sessionsDir: async () => SESSIONS, fs: f.port, live, now: () => NOW })
     const seen = await ops.lastSeen(realm)

@@ -87,7 +87,7 @@ const { default: SessionRow } = await import('../../../src/renderer/components/s
 // Codex's two producers, for the shapes its status line really has: its local
 // rollout tail and the status a session helper posts from another machine.
 const { mapTokenCountToStatusline, withAllowance } = await import('../../../src/main/providers/codex/telemetry')
-const { normaliseCodexRateLimits } = await import('../../../src/main/providers/codex/rate-limits')
+const { normaliseCodexRateLimits, CODEX_DEFAULT_LIMIT_ID } = await import('../../../src/main/providers/codex/rate-limits')
 const { codexRemoteStatusLine } = await import('../../../src/main/providers/codex/remote-status')
 // Claude Code's status line as the session helper maps it, for the shape
 // Claude Code 2.1.336 really sends (planning #524).
@@ -614,7 +614,7 @@ describe('a Codex session\'s credits and report mark, through the subscription (
 
   it('main\'s update for a credits-only report: the record and the strip show the credits alone', () => {
     mountHook()
-    const reading = normaliseCodexRateLimits({ limit_id: 'codex', credits: { has_credits: true, unlimited: false, balance: '1250.0000000000' } }, 'rollout', Date.now())
+    const reading = normaliseCodexRateLimits({ limit_id: CODEX_DEFAULT_LIMIT_ID, credits: { has_credits: true, unlimited: false, balance: '1250.0000000000' } }, 'rollout', Date.now())
     tick(withAllowance(mapTokenCountToStatusline(codexUsage, meta, 's1', 258_400), reading, true))
     expect(session().allowanceReported).toBe(true)
     expect(session().allowanceCredits).toEqual(FIGURE)
