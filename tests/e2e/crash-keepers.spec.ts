@@ -320,16 +320,63 @@ async function sweepLeftovers(dataDir: string, tag: string): Promise<Array<{ pid
 // killed app had open ran on with its CLI (runs 49162577795, 49171538747).
 /** A resume list's picker in this run's data folder. */
 const resumePicker = (dataDir: string) => path.join(dataDir, 'resources', 'scripts', 'resume-picker.js')
+/** The processes now that are not zombies (a zombie is not running). */
+const liveProcesses = (): Proc[] => processes().filter((p) => !p.stat.startsWith('Z'))
 /**
  * This run's resume lists (the picker, by its path in the data folder) and
  * every process under each (the CLI stand-in, by its parent: its command line
- * names no data folder, so the sweep never lists it). A zombie is not one.
+ * names no data folder, so the sweep never lists it), among `all`.
  */
-function resumeLists(dataDir: string): Proc[] {
-  const all = processes().filter((p) => !p.stat.startsWith('Z'))
+function resumeLists(dataDir: string, all: Proc[] = liveProcesses()): Proc[] {
   const out = all.filter((p) => p.args.includes(resumePicker(dataDir)))
   for (let i = 0; i < out.length; i++) for (const c of all) if (c.ppid === out[i].pid && !out.some((o) => o.pid === c.pid)) out.push(c)
   return out
+}
+/** How long the wait for each tab's resume list may last. It ends as soon as every tab has one with its CLI stand-in under it; the test's own limit is 240 s. */
+const RESUME_LIST_WAIT_MS = 45_000
+type SeenAt = { picker?: number; cli?: number }
+/**
+ * Waits until each of `tabs` has its resume list running (its picker, which
+ * names the tab's own settings file) with the CLI stand-in under it, for at
+ * most RESUME_LIST_WAIT_MS. Answers every resume list then running, when each
+ * tab's picker and stand-in were first seen (ms after the wait began; 0 is
+ * there at the first look), and the tabs still missing a list or its stand-in.
+ */
+async function waitForResumeLists(dataDir: string, tabs: string[]): Promise<{ lists: Proc[]; seen: Record<string, SeenAt>; missing: string[] }> {
+  const began = Date.now()
+  const seen: Record<string, SeenAt> = Object.fromEntries(tabs.map((tab) => [tab, {}]))
+  for (;;) {
+    const all = liveProcesses()
+    const lists = resumeLists(dataDir, all)
+    const missing = tabs.filter((tab) => {
+      const picker = lists.find((p) => p.args.includes(resumePicker(dataDir)) && p.args.includes(`settings-${tab}.json`))
+      const cli = picker ? lists.find((c) => c.ppid === picker.pid) : undefined
+      if (picker && seen[tab].picker === undefined) seen[tab].picker = Date.now() - began
+      if (cli && seen[tab].cli === undefined) seen[tab].cli = Date.now() - began
+      return !picker || !cli
+    })
+    if (missing.length === 0 || Date.now() - began > RESUME_LIST_WAIT_MS) return { lists, seen, missing }
+    await sleep(250)
+  }
+}
+/**
+ * What shows why a tab has no resume list: the app's own process tree (each
+ * process by its pid, parent, state and cut command line), its log lines that
+ * name a launch or a tab, and the window (kept in OUT as a picture and text).
+ */
+async function recordNoResumeList(ctx: IsolatedApp, tag: string, missing: string[]): Promise<void> {
+  const all = processes()
+  const root = pidOf(ctx.app)
+  const tree: Proc[] = all.filter((p) => p.pid === root)
+  for (let i = 0; i < tree.length; i++) for (const c of all) if (c.ppid === tree[i].pid && !tree.some((o) => o.pid === c.pid)) tree.push(c)
+  const cut = (s: string, n: number) => s.split(ctx.dataDir).join('<data>').slice(0, n)
+  const lines = appLog(ctx.dataDir).split('\n').filter((l) => /Launching Claude|crash-keepers-[ab]|spawn|resume/i.test(l)).slice(-60).map((l) => cut(l, 300))
+  record(`no-resume-list-${tag}`, {
+    missing,
+    appTree: tree.slice(0, 80).map((p) => ({ pid: p.pid, ppid: p.ppid, stat: p.stat, args: cut(p.args, 200) })),
+    logLines: lines,
+    window: await screenOf(ctx.page, `no-resume-list-${tag}`),
+  })
 }
 /** How long the reading waits for the vision browser the app starts at boot. */
 const VISION_WAIT_MS = 30_000
@@ -521,14 +568,14 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
             expect.soft(masters.ptmx, 'the vision browser holds no terminal master').toBe(0)
           }
         }
-        // The resume list each tab opened, and the CLI stand-in under each.
-        const picker = resumePicker(ctx.dataDir)
-        const bothListed = () => {
-          const l = resumeLists(ctx.dataDir)
-          const pickers = l.filter((p) => p.args.includes(picker))
-          return pickers.length >= 2 && pickers.every((p) => l.some((c) => c.ppid === p.pid)) ? l : null
-        }
-        const listed = await until('two resume lists, each with its CLI under it', 15_000, bothListed).catch(() => resumeLists(ctx.dataDir))
+        // The resume list each tab opened, and the CLI stand-in under each:
+        // the wait ends when each tab has its own; a tab without one is a
+        // soft failure, recorded with what shows why.
+        const waited = await waitForResumeLists(ctx.dataDir, [TAB_A, TAB_B])
+        const listed = waited.lists
+        record(`resume-list-timeline-${tag}`, { msAfterBothShown: waited.seen, missing: waited.missing })
+        if (waited.missing.length > 0) await recordNoResumeList(ctx, tag, waited.missing)
+        expect.soft(waited.missing, `each tab opened its resume list, with its CLI stand-in under it, within ${RESUME_LIST_WAIT_MS / 1000} s`).toEqual([])
         kill(pidOf(ctx.app))
         // After SIGKILL, and before the next start, each is gone within 10 s.
         const ends = Date.now() + 10_000
@@ -540,7 +587,6 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
           await sleep(250)
         }
         record(`resume-lists-${tag}`, { listed: shownProcesses(ctx.dataDir, listed), leftAfterKill: shownProcesses(ctx.dataDir, left) })
-        expect.soft(listed.filter((p) => p.args.includes(picker)).length, 'a resume list was running before the kill').toBeGreaterThan(0)
         expect.soft(shownProcesses(ctx.dataDir, left), 'every resume list, and the CLI under it, ended within 10 s of the kill').toEqual([])
         current.next = await launchAt(ctx.dataDir, 'next', env)
         const prompt = resumePrompt(current.next.page)
