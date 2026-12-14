@@ -13,7 +13,7 @@ set while the beta.38 aggregate still stood at the base. Before the CI
 dispatch the aggregate had moved to `e977832dd` (the button dialog's named
 secrets); it was merged in at `5c7bed82d` with no conflict, and counted
 again: its 26 new commits add no reference, so the count on the merged tip,
-and the ceiling, stay 5135.
+and the ceiling, stayed 5135; the review round below took both to 5133.
 
 ### The guard
 
@@ -27,13 +27,14 @@ parts, so the file passes its own rules. Three rules:
 1. None from here on. In a code file (`.ts .tsx .mts .cts .js .mjs .cjs`) a
    line that holds a reference is a comment line: it starts with `//`, `/*`
    or `*`, or the reference comes after a `//` that starts a comment (a `//`
-   inside a URL does not). No line of `.github/workflows/`, the tips, the
+   inside a URL or a quoted string does not). No line of
+   `.github/workflows/`, the tips, the
    training steps, the Feature Guide text, the changelog, `CHANGELOG.md`,
    `README.md`, the user guide, `CONTRIBUTING.md`, `docs/versioning.md`,
    `.claude/skills/`, `build/`, `resources/` or `package.json` holds one.
 2. The closed list, each file at its exact count, with its reason in the
    test (below).
-3. One ceiling, `OTHER_LINES_CEILING = 5135`, for every other tracked file
+3. One ceiling, `OTHER_LINES_CEILING = 5133`, for every other tracked file
    together. It only goes down; PR 2 takes it to zero and deletes the rule.
 
 It runs git, so it is on the host-safe list of
@@ -46,19 +47,19 @@ itself), and a per-file ceiling (one number is enough until PR 2).
 ### The count
 
 At the base: 5,718 lines in 1,744 of 5,386 tracked files (the brief's count
-at its read commit was 5,751 / 1,753 / 5,288). On the tip: 5,183 lines in
+at its read commit was 5,751 / 1,753 / 5,288). On the tip: 5,181 lines in
 1,717 files. By area, lines/files before and after:
 
-- tests/unit 2,173/774 to 1,800/761; tests/e2e 92/12 to 76/12; tests/live
+- tests/unit 2,173/774 to 1,799/761; tests/e2e 92/12 to 76/12; tests/live
   86/20 to 70/19; tests/wp1 365/9 to 363/8
-- src/renderer 593/195 to 545/191; src/main 1,218/209 to 1,216/209
+- src/renderer 593/195 to 544/191; src/main 1,218/209 to 1,216/209
 - .github/workflows 67/3 to 5/1; build 7/1 to 0; resources 3/1 to 0;
   .claude/skills 2/2 to 0; CONTRIBUTING.md 1 to 0; docs/versioning.md 1 to 0;
   AGENTS.md 2 to 1; scripts/ci 15/6 to 14/6
 - unchanged (PR 2): CONTEXT.d 595/361, architecture 86/11, src/shared
   153/47, src/preload 23/1, helper 121/61, docs/remote 51/2, the rest
 
-535 reference lines were rewritten in place: 494 by deleting the reference
+537 reference lines were rewritten in place: 496 by deleting the reference
 alone (nothing added), 41 with plain words in its place, taken from the
 code beside it. 18 lines with no reference changed with them (a bracket
 that a reference closed one line down, one reflowed installer sentence, the
@@ -131,10 +132,11 @@ against every 64- and 40-hex string in tracked files:
 
 ### The claim, and what it does not cover
 
-No test title, no string in TypeScript or JavaScript code, no workflow, no
-instruction file and no file that ships as written (`build/`, `resources/`,
-`package.json`) names the private planning repository or a ticket of it.
-5,135 lines in 1,706 other files still do: comments in code, the dated
+Outside the closed list above, no test title, no string in TypeScript or
+JavaScript code, no workflow, no instruction file and no file that ships as
+written (`build/`, `resources/`, `package.json`) names the private planning
+repository or a ticket of it.
+5,133 lines in 1,706 other files still do: comments in code, the dated
 records and docs, the text fields of four test data files and two recorded
 screens, and a few docstrings and two strings in Python probe scripts that
 never ship. The ceiling holds them. 26 lines in 5 files address the
@@ -144,6 +146,54 @@ Covered: the repository's name (underscore or hyphen, any case) and the
 planning-number forms. Not covered: a bare hash number (a public pull request
 or issue number has the same shape); git history and old commit messages;
 text on GitHub itself (PR and issue text, release notes).
+
+### The review round
+
+An independent review of PR 1 found one string the guard let through, and
+smaller points; all are fixed on top, in new commits.
+
+- One string in test code still named the repository and a ticket: the
+  marker in `tests/unit/renderer/app-lifecycle-wiring.test.ts` that finds
+  the startup try block's comment in `src/renderer/App.tsx` by its text.
+  Rule 1.1 had taken the `//` inside that string for a comment's start. The
+  comment and the marker were rewritten together, and the guard now takes
+  the first `//` outside a quoted string (' " or a backtick, with backslash
+  escapes). The review read every matching code line with a parser's
+  comment ranges and found this the only line where the guard and the
+  parser disagreed; the stricter guard passes the whole tree.
+- Where a reference left a bracket, a qualifier beside it still pointed into
+  the ticket: item 5 of it, part 1 of it, its recheck, its follow-up, its
+  review round, a finding of its review, a number found with it. 25 lines in
+  21 files drop it in place (two are comments in src); no title became a
+  duplicate in its file.
+- The step-name check's made-up fixtures, and one WP1 decision fixture,
+  reused ticket numbers; they now use 12. A comment beside them gave the
+  step's quoting a reason the step name no longer holds; it now says only
+  what the line reads.
+- The `AGENTS.md` paragraph is reflowed in its ten lines, none over 80
+  columns.
+- The guard passes its pattern to git after `-e`, holds by a case that a
+  closed-list file inside a folder rule 1.2 reads counts for its own exact
+  number, and gives the live count in rule 3's title and failure.
+- Not taken: holding rule 3 to equality. It would close the room a removed
+  comment leaves, but every lane that deletes a commented line would turn
+  red, and two lanes lowering the same constant would collide; the brief
+  models the ceiling on `PTY_MANAGER_LINE_CAP`, which also fails only when
+  over. The live count makes that room visible instead.
+- Left as the review advised: the screen corpus's `ticket` field name (a
+  design change, for PR 2 or later). Bare numbers that stand first in a
+  bracket with their own words (`#24 regression gate` in `ci.yml`, `#315` in
+  a sidebar test, `#519` in an end-to-end title) were bare before and stay
+  out of scope.
+
+After the round: 5,181 lines in 1,717 files; the ceiling 5133, in 1,706
+files. Proof, each mutant alone and then restored: the quote check removed
+turns the new in-memory rule 1.1 case red; the old marker put back turns
+the live rule 1.1 red on that line; rules 2 and 1.2 swapped in `judge`
+turn the new ordering case red; `-e` removed turns the dash case red (git
+prints its usage); the ceiling one below the count turns rule 3 red with
+"5133 lines against the ceiling's 5132". The three src files changed, read
+by esbuild with comments dropped, are equal before and after.
 
 ### Owner questions, defaults taken
 
@@ -163,8 +213,10 @@ workflow; no job, condition, permission, secret or command changed (parsed
 equal, above). `src/main/index.ts`: one comment line. The transcript database
 schema: one SQL comment inside its string. The installer script: comments.
 The upstream watch script: one comment. Instruction files: a convention
-sentence. No dependency moved. None of the rewrites turned a reference to
-security work into a description of it.
+sentence. The review round: comments in three renderer components and test
+titles, strings and fixtures; none on an ADR-009 path. No dependency moved.
+None of the rewrites turned a reference to security work into a description
+of it.
 
 ### Open points
 
