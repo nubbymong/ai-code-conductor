@@ -7,12 +7,16 @@ page and its channel, is merged; see 2026-12-14-b38-agent-tools-page.md).
 ### What the MCP server row now has
 
 - Its keeper (`services/mcp-relaunch.ts` createMcpKeeper) keeps a short log
-  in the supervised rows' shape and cap (`MCP_LOG_CAP`, 200): a start that
-  worked, with its port; a start that failed, with the row's reason (for
+  in the supervised rows' shape and cap (`SERVICE_LOG_CAP`, 200): a start
+  that worked, with its port; a start that failed, with the row's reason (for
   example Port 19333 is in use); Relaunch asked; relaunched, with its port;
   stopped. It counts the relaunches that worked and keeps the time of the
   last start. A stop is seen at the next read of the row (`look`): a server
-  that stops on its own after it listened says it once, and its Up goes.
+  that stops on its own after it listened says it once, and its Up goes. The
+  panel draws a line as its code and then its message, so the lines read
+  "started on port N", "relaunched on port N", "stopped on port N" (the port
+  of the last start that worked), "relaunch asked" and "start-failed" with
+  the row's reason: no word twice.
 - The registry passes the log through (`service-registry.ts`, the mcp row
   read) instead of an empty one, and the row carries `startedAt` (while it
   listens) and `restartCount`.
@@ -54,6 +58,58 @@ page and its channel, is merged; see 2026-12-14-b38-agent-tools-page.md).
   calls the server's stop directly, outside the keeper.
 - The MCP row keeps the main loop's stalls (Jank) after Port, Up and
   Restarts, as every row with counters does; it runs in the app's process.
+  The review asked whether the brief's three should be exactly three: kept.
+  Jank is the app's real measured count (service-registry.ts sets
+  mainLoopStallsLastMin on every row of the snapshot; servicesModel.ts
+  serviceFigures pushes it for every row that keeps counters), never a
+  zero standing for a figure nobody counts, and the server runs in that
+  process. Dropping it for this one row is a special case against the file's
+  rule; if the owner wants exactly three, skip Jank for the MCP row there and
+  update the two panel assertions that list it.
+
+### Review round (one round, new commits on top)
+
+- Known issue (app-knowledge.ts, "Vision works in one copy"): the workaround
+  is again to quit the other copy and press Start browser, now "in the MCP
+  server row's menu in Services". PR 1 had said "restart this one" because
+  the control had no place; the two pins that forbade the words Start
+  browser there now require this wording and forbid only the old page.
+- Log lines: each word once (above). A stop seen at a read carries the
+  read's time, not the time the server stopped: nothing tells the keeper
+  when it stopped, and telling it needs an on-stop callback through the
+  server's start in conductor-mcp-server.ts, which this lane may not edit
+  beyond PR 1's lines. A limit, pinned in mcp-relaunch.test.ts (stopped at
+  10 s, line at the read's 12 s); a follow-up for whoever next owns that
+  file. The manager has the same read-time fallback for a change no notice
+  came with.
+- A Start browser or Stop browser that failed gives the whole reason as the
+  note's hover title (the tab toast's rule): what main answered for a Start,
+  else the store's own words ("Failed to launch browser"), else the
+  rejection's; the error's words for a Stop. A note with a reason stays while
+  it is pointed at and fades 2.2 s after the pointer leaves. A press that
+  worked, and a refused Relaunch, have no title. Before this the reason sat
+  in the store's error field, which nothing had read since PR 1.
+  vision-handlers.ts still does not log a launch failure (PR 1's file, not
+  edited).
+- servicesMenus.ts changed, though the brief did not list it: it holds
+  serviceRowMenu, the one pure builder of every row's menu (the panel calls
+  it), so two items on one row's menu are added there; menu-pins.test.tsx's
+  table of every row's menu changed with it.
+- One log cap: `SERVICE_LOG_CAP` in shared/service-health.ts, taken by the
+  hooks and logging supervisors, the registry's merged tail, the keeper and
+  the manager (the keeper's MCP_LOG_CAP export is gone). service-supervisor.ts
+  and log-supervisor.ts are outside the lane's file list; each change is the
+  import and the one constant, so the five cannot drift. service-health.test.ts
+  scans the five for it.
+- Left, by name. vision-manager.ts line 750 still logs "Use Start in the
+  Vision panel to retry" when the browser keeps dying: a panel that no longer
+  exists; the file is closed to this lane, so whichever lane next touches it
+  should say Start browser in the MCP server row's menu in Services. The
+  routing pins (the MCP lines under their item, the helper's under This
+  computer) pass without the change; and the new built-app step has not run
+  in CI (the Snap e2e job is skipped by the dispatch the lane uses), so the
+  aggregate's Snap e2e run must execute services-sentinel-v4.spec.ts before
+  beta.38 is cut.
 
 ### What was dropped, for fewer parts
 
@@ -90,6 +146,10 @@ page and its channel, is merged; see 2026-12-14-b38-agent-tools-page.md).
   one log line under the MCP server row reads started on port N). It runs
   only in a dispatch of the Snap e2e job.
 - Surfaces: `a770cfd51` red (app-knowledge.test.ts 2), `c3a36fdaa` green.
+- Review round: known issue `66ef8b2f6` red (1), `0271a6fd9` green; log
+  wording `a5e24ca35` red (4), `1610db561` green; the reason of a failed
+  press `8e82f8a35` red (3), `acc19d85d` green; one cap `32ff57107` red
+  (8), `2e5e88250` green.
 
 ### Cited lines that moved
 
