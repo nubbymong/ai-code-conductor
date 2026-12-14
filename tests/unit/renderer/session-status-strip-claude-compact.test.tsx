@@ -62,10 +62,11 @@ const showing = (id: string, rows: S.Row[]) => {
   }
 }
 const compact = () => act(() => { button('Compact the conversation')!.click() })
-/** A row of the open model popup, by its label. */
+/** A row of the open Model menu, by its label. The menu is the one menu
+ *  part (2.1.3-beta.38), drawn on the page itself: read from the document. */
 const popupRow = (match: (label: string) => boolean): HTMLButtonElement | undefined =>
-  Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => {
-    const label = b.querySelector('span')?.textContent ?? ''
+  Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="model-menu"] button')).find((b) => {
+    const label = b.querySelector('.svc-mi-l')?.textContent ?? ''
     return match(label)
   })
 const pickModel = () => {

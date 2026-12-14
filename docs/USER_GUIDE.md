@@ -494,8 +494,8 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
 - In the sidebar, **drag** a session card or a saved config to a new place in
   its own group or list, or give it the focus and press **Alt+Up** or
   **Alt+Down**. A row moves only inside the list it is in: to put a config in
-  another group, right-click it and choose **Move to Group** or **Move to
-  Section**. A session is drawn in its config's group, and a new session joins
+  another group, right-click it and choose **Move to group** or **Move to
+  section**. A session is drawn in its config's group, and a new session joins
   the bottom of its group.
 - Drag a group by its header, a group of one too, to move it, with everything
   in it, above or below another group of its own list (the groups of one
@@ -596,7 +596,7 @@ Clear the name (blank + Enter) to revert to the config's label.
 
 CCC isolates accounts per session so you can run different Claude logins side by
 side. Switch a session's account from its sidebar right-click menu → *Switch
-Account*, or from the account pill at the far left of its status line. A Codex
+account* (its accounts open beside the menu), or from the account pill at the far left of its status line. A Codex
 session moves between your Codex accounts the same way and keeps its
 conversation (see [Codex accounts](#codex-accounts)). (On macOS only one Claude
 account can be used, because Claude Code keeps its sign-in in the login
@@ -842,7 +842,7 @@ Claude and Codex.
   *Replace this sign-in with a Codex account*, with **Add a Codex account**
   and **Not now**. It signs nothing out. When a session on that sign-in
   next starts, its confirmation marks the account retiring, and its
-  **More** menu has **Use another account**, which opens **Switch Account**
+  **More** menu has **Use another account**, which opens **Switch account**
   for that tab. A saved config starts on the account it last ran on, so once
   a session of it has moved off the sign-in, its next start stays off it
   too. To keep a restored tab's conversation, choose **Start**, then use
@@ -889,8 +889,8 @@ confirm it (see *Sign-in recovery* below).
   Codex's own model and effort picker. Each types only while Codex waits at an
   empty prompt, and says why when it cannot. On a session that is not
   running, the model pill is a list, applied when the session restarts.
-- **Switch Account.** With two or more Codex accounts, the account pill at the
-  far left of a Codex session's status line, or **Switch Account** in its
+- **Switch account.** With two or more Codex accounts, the account pill at the
+  far left of a Codex session's status line, or **Switch account** in its
   right-click menu, moves the running session to another Codex account: it
   restarts there and carries on in the same conversation, which CCC copies
   into that account's folder. When the conversation cannot come along whole,
@@ -1314,13 +1314,16 @@ These two are fixed: Settings does not change them.
 | Jump to session 1–9 | `Ctrl+1`…`Ctrl+9` |
 | Move the focused session card or saved config, or the group whose header has the focus, up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |
 
-In a right-click or **...** menu (Services, Sentinel, Accounts, Machines, the
-Agent Canvas's History and review queue, a tab's notice, **More tabs**, the
-conversation caret, the launch notice and the tip card), the arrow keys walk
+In a right-click or **...** menu (the sidebar's, a tab's own, Services,
+Sentinel, Accounts, Machines, the Agent Canvas's History and review queue, a
+tab's notice, **More tabs**, the conversation caret, the launch notice and the
+tip card), the arrow keys walk
 every item, including one that cannot be used now (it says why on a line
 under it); **Home** and **End** jump; **Enter** or **Space** presses;
 **Escape** or **Tab** closes the menu and gives the keys back to what opened
 it. On a row with a right-click menu, the menu key or **Shift+F10** opens it.
+An item with **›** at its end opens its own menu beside it (Switch account's
+accounts): **Right** opens it, **Left** or **Escape** goes back.
 An item that asks something before it acts ends in **…**; **End**,
 **Delete** and **Remove** are red.
 

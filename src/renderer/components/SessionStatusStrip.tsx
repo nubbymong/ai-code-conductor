@@ -19,7 +19,8 @@ import { useSwitchDialogStore } from './switch-account/SwitchAccountDialog'
 import { sessionProviderAccount } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
-import ToolbarPopup from './ToolbarPopup'
+import { ItemMenu } from './ui/ItemMenu'
+import { modelMenu } from './modelMenu'
 import { TabToast } from './TabToast'
 import {
   modelGroupsFromRegistry,
@@ -388,6 +389,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const aiMeterEnabled = useSettingsStore((s) => s.settings.githubAiUsageEnabled)
 
   const [openPicker, setOpenPicker] = useState<'model' | null>(null)
+  // The Model pill: its menu (15) opens from it, on the one menu part.
+  const [modelPill, setModelPill] = useState<HTMLButtonElement | null>(null)
   const [lastEffort, setLastEffort] = useState<string | null>(null)
   // An unset provider is Claude Code's, here and in the 5-hour window's title.
   const providerId = session?.provider ?? 'claude'
@@ -940,9 +943,12 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           {/* Account switch moved to the far-left of the strip (first child,
               above) so the account sits in one consistent place for every
               session type. The Model / Compact / Restart controls remain here. */}
-          {isClaude && (<div className="relative">
+          {isClaude && (<div>
             <button
+              ref={setModelPill}
               onClick={() => setOpenPicker(openPicker === 'model' ? null : 'model')}
+              aria-haspopup="menu"
+              aria-expanded={openPicker === 'model'}
               className={CONTROL_PILL}
               style={{
                 background: 'var(--surface-raised)',
@@ -963,22 +969,23 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
                 </span>
               )}
             </button>
-            {openPicker === 'model' && (
-              <ToolbarPopup
-                alignRight
-                sections={[
+            {openPicker === 'model' && modelPill && (
+              <ItemMenu
+                label="Model"
+                at={modelPill}
+                testId="model-menu"
+                items={modelMenu([
                   ...modelGroups.map((g) => ({
                     title: g.title,
                     items: g.items.map((m) => ({ ...m, active: isModelActive(m.value, activeModelReading, registry) })),
                   })),
                   {
                     // Levels the running model does not support come back
-                    // `disabled` — greyed and unselectable rather than hidden.
+                    // `disabled`: shown and refused rather than hidden.
                     title: 'Effort',
                     items: effortsForModel(registry, effortModelId).map((e) => ({ ...e, active: e.value === lastEffort })),
                   },
-                ]}
-                onSelect={onModel}
+                ], onModel)}
                 onClose={() => setOpenPicker(null)}
               />
             )}

@@ -30,7 +30,8 @@ export function useRowColour(): (row: Pick<SwitchRow, 'colourKey'>) => string {
 
 /** The colour of the tick on an account of colour `colour`: its own, mixed
  *  toward white. RowTick draws it, and the Start session dialog's Account
- *  menu gives it to the one menu part's tick. */
+ *  menu and a session row's Switch account layer give it to the one menu
+ *  part's tick. */
 export const rowTickColour = (colour: string): string => `color-mix(in srgb, ${colour} 78%, white)`
 
 /** The tick on the account the tab runs on (hidden on every other row, so

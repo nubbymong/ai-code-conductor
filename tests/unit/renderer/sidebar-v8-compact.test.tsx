@@ -2,9 +2,10 @@
 // 2.1.3-beta.33 lane SB: the sidebar's compact view, as the approved "Sidebar
 // and title bar" mockup v8 draws it (canvas 5b62f2d2c19a90a247b94b0e). One
 // persisted setting, `sidebarCompact`, turned on and off from two places:
-// the sidebar's right-click menu ("Compact view", ticked: the last item of a
-// row's, a card's and a group's menu, and the only item of the empty space's
-// and the icon rail's), and Settings ("Compact sidebar", a switch). The panel
+// the sidebar's right-click menu ("Compact view", ticked: the only item of
+// the empty space's, the icon rail's and the top strip's; 2.1.3-beta.38 lane
+// MENU38 took it off a row's menu, which is about its row), and Settings
+// ("Compact sidebar", a switch). The panel
 // fades, changes scale, and fades back; at once under reduced motion.
 import React, { useRef } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -29,9 +30,6 @@ vi.mock('../../../src/renderer/components/SessionDialog', () => ({ default: () =
 ;(globalThis as any).window.electronAPI = { update: { check: () => Promise.resolve(false), onAvailable: () => () => {}, getVersion: () => Promise.resolve('') }, pty: { kill: () => {} } }
 
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
-const { default: ConfigContextMenu } = await import('../../../src/renderer/components/sidebar/ConfigContextMenu')
-const { default: GroupContextMenu } = await import('../../../src/renderer/components/sidebar/GroupContextMenu')
-const { default: DockRowMenu } = await import('../../../src/renderer/components/sidebar/DockRowMenu')
 const { Toggle } = await import('../../../src/renderer/components/SettingsPage')
 const { DENSITY_SWAP_MS } = await import('../../../src/renderer/components/sidebar/CompactView')
 const { useHarnessFit } = await import('../../../src/renderer/components/sidebar/Badges')
@@ -130,7 +128,7 @@ describe('the compact view (mockup v8)', () => {
     expect(useSettingsStore.getState().settings.sidebarCompact).toBe(true)
   })
 
-  it('a row keeps its own menu: right-click on a saved row opens the config menu, ending in Compact view, ticked while on', () => {
+  it('a row keeps its own menu: right-click on a saved row opens the config menu, which is about its row (no Compact view)', () => {
     setCompact(true)
     render()
     act(() => { (container.querySelector('[data-testid="panel-tab-saved"]') as HTMLButtonElement).click() })
@@ -139,32 +137,15 @@ describe('the compact view (mockup v8)', () => {
     rightClick(container.querySelector('[data-config-id="b"]')!)
     expect(document.querySelector('[data-testid="sidebar-menu"]')).toBeNull()
     expect(document.querySelector('[data-testid="ctx-edit"]')).not.toBeNull()
-    expect(item().getAttribute('aria-checked')).toBe('true')
-    act(() => item().click())
-    expect(useSettingsStore.getState().settings.sidebarCompact).toBe(false)
-    expect(lastSavedSettings()).toMatchObject({ sidebarCompact: false })
+    expect(item()).toBeNull()
+    expect(useSettingsStore.getState().settings.sidebarCompact).toBe(true)
   })
 })
 
-describe('Compact view is the last item of every sidebar menu', () => {
-  let container: HTMLDivElement; let root: Root
-  beforeEach(() => { container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); setCompact(undefined) })
-  afterEach(() => { act(() => root.unmount()); container.remove() })
-  const last = () => { const items = [...container.querySelectorAll('button')]; return items[items.length - 1] }
-  const noop = () => {}
-
-  it('a config row\'s, a group\'s and a foot card\'s', () => {
-    act(() => root.render(React.createElement(ConfigContextMenu as any, { x: 0, y: 0, groups: [], sections: [], onMoveToGroup: noop, onCreateGroup: noop, onMoveToSection: noop, onCreateSection: noop, onEdit: noop, onDelete: noop, onPin: noop, onDuplicate: noop, onClose: noop })))
-    expect(last().textContent).toBe('Compact view')
-    act(() => root.render(React.createElement(GroupContextMenu as any, { x: 0, y: 0, sections: [], onMoveToSection: noop, onCreateSection: noop, onClose: noop })))
-    expect(last().textContent).toBe('Compact view')
-    act(() => root.render(React.createElement(DockRowMenu as any, { x: 0, y: 0, label: 'Tips', onHide: noop, onClose: noop })))
-    expect(last().textContent).toBe('Compact view')
-  })
-
-  it('the session card\'s menu ends with it (source: SessionContextMenu.tsx)', () => {
-    const src = fs.readFileSync(path.join(ROOT, 'src/renderer/components/sidebar/SessionContextMenu.tsx'), 'utf8').replace(/\r\n/g, '\n')
-    expect(src).toMatch(/Close session\n {6}<\/button>\n {6}<CompactViewItem onDone=\{onDismiss\} separated \/>\n {4}<\/div>\n {2}\)\n\}/)
+describe('Compact view is on the sidebar\'s own menu only (2.1.3-beta.38 lane MENU38)', () => {
+  it('the session card\'s menu has no Compact view: it is about its row', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/renderer/components/sidebar/SessionContextMenu.tsx'), 'utf8')
+    expect(src).not.toMatch(/Compact ?View|compactView/)
   })
 })
 

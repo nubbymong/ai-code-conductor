@@ -248,7 +248,8 @@ describe('SessionStatusStrip -- controls (Claude)', () => {
   it('selecting a model writes /model <value> to THIS session pty', () => atReadyPrompt(async () => {
     await render(claudeSession.id)
     act(() => { buttonByTitle('Model')!.click() })
-    const opt = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(
+    // The Model menu is the one menu part (2.1.3-beta.38), drawn on the page itself.
+    const opt = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid="model-menu"] button')).find(
       (b) => (b.textContent ?? '').includes('Opus') && !(b.textContent ?? '').includes('1M'),
     )
     expect(opt).toBeTruthy()

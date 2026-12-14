@@ -4,7 +4,8 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { launchBlockedReason, useLaunchGateSettings } from '../../hooks/useLaunchConfig'
 import { quickStartConfigs, resolveQuickStartCollapsed } from './sessionsPanelState'
 import { GroupActMark, GroupTwisty } from './GroupHead'
-import HeadMenu from './HeadMenu'
+import { ItemMenu, type MenuAt } from '../ui/ItemMenu'
+import { quickStartMenu } from './sidebarMenus'
 import ConfigRow from './ConfigRow'
 import { QUICK_START_ROW_IDS } from './EntryRow'
 
@@ -13,6 +14,9 @@ interface QuickStartPanelProps {
   running: ReadonlyMap<string, number>
   onLaunch: (config: TerminalConfig) => void
   onContextMenu: (e: React.MouseEvent, configId: string) => void
+  /** A row's "...", and the row whose menu is open. */
+  onMore?: (button: HTMLElement, configId: string) => void
+  menuFor?: string | null
   /** Allow Multi Spawn (phase 4) — ×N launch, blocked start, select mode. */
   onLaunchMany?: (config: TerminalConfig, n: number) => void
   onSpawnCountChange?: (config: TerminalConfig, n: number) => void
@@ -49,6 +53,8 @@ export default function QuickStartPanel({
   running,
   onLaunch,
   onContextMenu,
+  onMore,
+  menuFor,
   onLaunchMany,
   onSpawnCountChange,
   onBlockedSelect,
@@ -69,7 +75,7 @@ export default function QuickStartPanel({
   // start (the one rule, isConfigLaunchBlocked, worded per provider).
   const launchGate = useLaunchGateSettings()
   // The header's right-click menu: Start all, and Compact view (mockup v8).
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<MenuAt | null>(null)
 
   const items = quickStartConfigs(configs)
   const picking = !!selectMode && (selectedIds?.size ?? 0) > 0
@@ -88,7 +94,7 @@ export default function QuickStartPanel({
           ticked is the Select button's, in the control row above. */}
       <div
         className="grp-head q2-head"
-        onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }) }}
+        onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, from: e.currentTarget }) }}
       >
         <button
           type="button"
@@ -133,19 +139,14 @@ export default function QuickStartPanel({
         )}
       </div>
       {menu && (
-        <HeadMenu
-          x={menu.x}
-          y={menu.y}
+        <ItemMenu
           label="Quick Start"
-          items={[{
-            label: 'Start all',
-            testId: 'quick-start-menu-start-all',
-            // The same set the header's own Start all starts; with rows
-            // ticked it is the Select button that starts them.
-            disabled: !onStartAll || picking || startable.length === 0,
-            onPress: () => onStartAll?.(startable),
-          }]}
+          // The same set the header's own Start all starts; with rows
+          // ticked it is the Select button that starts them.
+          items={quickStartMenu({ startable: startable.length, picking, onStartAll: onStartAll ? () => onStartAll(startable) : undefined })}
+          at={menu}
           onClose={() => setMenu(null)}
+          testId="head-menu"
         />
       )}
       <div className="q2-list" data-ticking={selectMode ? '' : undefined} data-picking={picking ? '' : undefined}>
@@ -156,6 +157,8 @@ export default function QuickStartPanel({
           runningCount={running.get(config.id) ?? 0}
           onLaunch={() => onLaunch(config)}
           onContextMenu={(e) => onContextMenu(e, config.id)}
+          onMore={(el) => onMore?.(el, config.id)}
+          menuOpen={menuFor === config.id}
           onOpenSession={onOpenSession ? () => onOpenSession(config) : undefined}
           selectMode={selectMode}
           selected={!!selectedIds?.has(config.id)}

@@ -65,7 +65,6 @@ vi.mock('../../../src/renderer/components/ScreenshotButton', () => ({ default: (
 vi.mock('../../../src/renderer/components/AgentCanvasButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/WebviewButton', () => ({ default: () => null }))
 vi.mock('../../../src/renderer/components/CommandDialog', () => ({ default: () => null }))
-vi.mock('../../../src/renderer/components/ToolbarPopup', () => ({ default: () => null }))
 
 // Keep the setup file's electronAPI (registry, config, …) and override only the
 // two surfaces the bar writes to.

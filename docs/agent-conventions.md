@@ -82,6 +82,16 @@ npm run test:e2e     # Playwright
   `onContextMenu` and every mount of the part, and keeps an OWED list of the
   menus not moved yet, which may only shrink. The pins of what each menu says
   are in `tests/unit/renderer/menu-pins.test.tsx`.
+  An item can carry one layer to the side (`sub`: Switch account's accounts):
+  a press or Right opens it beside the menu, inside the window
+  (`placeMenuSide`), Left or Escape closes it; the part has that one level
+  and no more, so a menu that wants a second level is a design question, not
+  a third part. A switch is `check` (a menuitemcheckbox), a choice `tick` (a
+  menuitemradio); `keepOpen` is for an item a user presses several times in a
+  row (the watchdog checks), and `runFrom` hands an item its own element when
+  what it opens points at it (Start another). The sidebar's menus are pure
+  functions in `sidebar/sidebarMenus.tsx`, a session row's in
+  `sidebar/SessionContextMenu.tsx`, a tab's in `TabBar.tsx`.
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
   must be a no-op when packaged. New long-lived ports must be split dev/prod (see
   `resolveHooksPort` / `resolveConductorMcpPort` / `resolveCdpPort`). See ADR-001.

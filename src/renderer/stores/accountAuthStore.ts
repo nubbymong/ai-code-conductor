@@ -7,7 +7,7 @@
 // active, after a sign-in/out, and on a manual pill refresh — and cached with the
 // time it was read. Callers dedupe concurrent refreshes per profile.
 import { create } from 'zustand'
-import { CLAUDE_OFF } from '../lib/claudeOff'
+import { CLAUDE_OFF, CLAUDE_OFF_WORDS } from '../lib/claudeOff'
 
 export type WebAuthStatus = 'none' | 'active' | 'expired'
 
@@ -35,7 +35,7 @@ export function claudeCodeNotChecked(
   status: Pick<AccountAuthStatus, 'cliNotChecked'> | undefined,
   claudeOff: boolean,
 ): { word: string; label: string; reason: string } | null {
-  if (claudeOff) return { word: 'off', label: 'Claude Code is off', reason: CLAUDE_OFF }
+  if (claudeOff) return { word: 'off', label: CLAUDE_OFF_WORDS, reason: CLAUDE_OFF }
   if (status?.cliNotChecked) return { word: 'not checked', label: 'Claude Code not checked', reason: status.cliNotChecked }
   return null
 }

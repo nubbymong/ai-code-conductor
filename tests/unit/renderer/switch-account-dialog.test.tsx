@@ -110,14 +110,26 @@ async function click(el: Element | null): Promise<void> {
   await act(async () => { (el as HTMLElement).click() })
   await settle()
 }
-/** The names of a group's rows, in order (`menu`: the session menu's). */
+/** The names of a group's rows, in order (`menu`: the session menu's, in
+ *  its layer: the rows under the group's heading, up to the next line). */
 function groupNames(group: 'free' | 'used', menu = false): string[] {
-  const box = byTest(menu ? `session-ctx-switch-group-${group}` : `switch-account-group-${group}`)
+  if (menu) {
+    const names: string[] = []
+    let el = byTest(`session-ctx-switch-group-${group}-head`)?.closest('.svc-mb')?.nextElementSibling ?? null
+    for (; el && el.getAttribute('role') !== 'separator'; el = el.nextElementSibling) {
+      const n = el.querySelector('[data-testid="switch-row-name"]')
+      if (n) names.push(n.textContent ?? '')
+    }
+    return names
+  }
+  const box = byTest(`switch-account-group-${group}`)
   if (!box) return []
   return [...box.querySelectorAll('[data-testid="switch-row-name"]')].map((n) => n.textContent ?? '')
 }
 
-async function openMenu(session: Session, onSwitch = vi.fn(), onDismiss = vi.fn()) {
+/** The session menu, with Switch account's layer open (`layer`, the default:
+ *  Switch account pressed, as the owner's note of 14 Dec 2026 has it). */
+async function openMenu(session: Session, onSwitch = vi.fn(), onDismiss = vi.fn(), layer = true) {
   useSessionStore.setState({ sessions: [session, ...useSessionStore.getState().sessions.filter((s) => s.id !== session.id)] })
   const host = session.sshConfig ? { machineName: 'Rocky', accounts: useHostAccountsStore.getState().byProvider.claude?.[DID] } : undefined
   const items = switchAccountItems(session, { profiles: useAccountProfilesStore.getState().profiles, aliases: {}, snapshot: useProviderAccountsStore.getState().snapshot }, host)
@@ -126,6 +138,7 @@ async function openMenu(session: Session, onSwitch = vi.fn(), onDismiss = vi.fn(
       canSwitchAccount switchItems={items} onSwitchAccount={onSwitch} />)
   })
   await settle()
+  if (layer) await click(byTest('session-ctx-switch'))
   return { onSwitch, onDismiss }
 }
 async function openDialog(session: Session, more: Session[] = []) {
@@ -202,25 +215,35 @@ afterEach(() => {
 describe('the session menu (D47)', () => {
   it('a local tab: the accounts signed in here, Not in use then In use, the least used first; the tick on its own; then Other accounts', async () => {
     const { onSwitch, onDismiss } = await openMenu(local(), vi.fn(), vi.fn())
-    expect(byTest('session-ctx-switch-list')?.getAttribute('data-open')).toBe('true')
+    // Its own layer, to the side: never the list unfolded in the menu.
+    expect(byTest('session-ctx-switch')?.getAttribute('aria-expanded')).toBe('true')
+    expect(byTest('session-ctx-switch-list')?.getAttribute('role')).toBe('menu')
+    expect(byTest('session-ctx-switch-list')?.parentElement).toBe(byTest('session-ctx-menu'))
     // Client C's sign-in ended and Teaching is parked: neither is signed in here.
     expect(groupNames('free', true)).toEqual(['Research', 'Family', 'Personal', 'Hobby', 'Studio', 'Lab', 'Client A'])
     expect(groupNames('used', true)).toEqual(['Work'])
     const ticked = all('[role="menuitemradio"][aria-checked="true"]')
     expect(ticked.map((b) => b.getAttribute('data-testid'))).toEqual([`session-ctx-switch-row-${W}`])
-    expect(byTest(`session-ctx-switch-row-${W}`)?.querySelector('[data-tick="on"]')).not.toBeNull()
+    // Its tick is in the account's colour, not the accent.
+    const tick = byTest(`session-ctx-switch-row-${W}`)?.querySelector<SVGElement>('[data-testid="menu-tick"]')
+    expect(tick?.style.opacity).toBe('1')
+    expect(tick?.style.color).toMatch(/^color-mix\(in srgb, .+ 78%, white( 22%)?\)$/)
     // Each row: its share pill and its hours.
     expect(byTest(`session-ctx-switch-row-${pid('res3arch')}-week`)?.textContent).toBe('3%')
     expect(byTest(`session-ctx-switch-row-${pid('res3arch')}-week`)?.getAttribute('data-band')).toBe('green')
     expect(byTest(`session-ctx-switch-row-${pid('res3arch')}-reset`)?.textContent).toBe('132h')
-    // The tick's own row does nothing; another switches, and the menu goes.
+    // The tick's own row does nothing, and the menu stays; another switches, and the menu goes.
     await click(byTest(`session-ctx-switch-row-${W}`))
     expect(onSwitch).not.toHaveBeenCalled()
+    expect(onDismiss).not.toHaveBeenCalled()
     await click(byTest(`session-ctx-switch-row-${pid('res3arch')}`))
     expect(onSwitch).toHaveBeenCalledWith(pid('res3arch'))
     expect(onDismiss).toHaveBeenCalledTimes(1)
-    await click(byTest('session-ctx-switch-other'))
+    // A fresh menu (the sidebar takes the closed one away): Other accounts opens the dialog.
+    await act(async () => { root.render(<div />) })
+    await openMenu(local())
     expect(byTest('session-ctx-switch-other')?.textContent).toBe(`Other accounts${String.fromCharCode(0x2026)}`)
+    await click(byTest('session-ctx-switch-other'))
     expect(useSwitchDialogStore.getState().sessionId).toBe('sess-1')
     expect(document.body.textContent).not.toMatch(/local|remote|adopt|sign in/i)
   })
@@ -231,13 +254,16 @@ describe('the session menu (D47)', () => {
     expect(groupNames('used', true)).toEqual(['Studio', 'Work'])
   })
 
-  it('the item folds the list and opens it again', async () => {
-    await openMenu(local())
-    await click(byTest('session-ctx-switch'))
-    expect(byTest('session-ctx-switch-list')?.getAttribute('data-open')).toBe('false')
+  it('the menu opens with its layer shut: a press on the item opens it, a second press shuts it', async () => {
+    await openMenu(local(), vi.fn(), vi.fn(), false)
+    expect(byTest('session-ctx-switch-list')).toBeNull()
     expect(byTest('session-ctx-switch')?.getAttribute('aria-expanded')).toBe('false')
+    expect(byTest('session-ctx-switch')?.getAttribute('aria-haspopup')).toBe('menu')
     await click(byTest('session-ctx-switch'))
-    expect(byTest('session-ctx-switch-list')?.getAttribute('data-open')).toBe('true')
+    expect(byTest('session-ctx-switch-list')).not.toBeNull()
+    expect(byTest('session-ctx-switch')?.getAttribute('aria-expanded')).toBe('true')
+    await click(byTest('session-ctx-switch'))
+    expect(byTest('session-ctx-switch-list')).toBeNull()
   })
 
   it('a tab on another machine: the accounts signed in THERE, its own ticked; no local or remote words', async () => {
@@ -423,68 +449,74 @@ describe('the menu has the keyboard (the approved mockup v3)', () => {
   const key = async (k: string) => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })) }) }
   const rowId = (slug: string) => `session-ctx-switch-row-${pid(slug)}`
 
-  it('the menu is a menu: every item has a menu role, and the menu has the focus as it opens', async () => {
-    await openMenu(local())
-    const menu = document.body.querySelector<HTMLElement>('[role="menu"]')
+  it('the menu is a menu: every item has a menu role, in the menu and in its layer; its first item has the focus as it opens', async () => {
+    await openMenu(local(), vi.fn(), vi.fn(), false)
+    const menu = byTest('session-ctx-menu')
     expect(menu).not.toBeNull()
+    expect(document.activeElement?.textContent).toBe(`Rename${String.fromCharCode(0x2026)}`)
+    await click(byTest('session-ctx-switch'))
     const items = [...menu!.querySelectorAll('button')]
     expect(items.length).toBeGreaterThan(5)
     expect(items.filter((b) => !/^menuitem/.test(b.getAttribute('role') ?? '')).map((b) => b.textContent)).toEqual([])
-    expect(document.activeElement).toBe(menu)
   })
 
-  it('Down from the menu itself starts at the first account it can switch to; Down and Up step through the items; Home and End go to the ends', async () => {
-    await openMenu(local())
+  it('Down and Up step through the menu, its layer shut, and wrap; Home and End go to the ends', async () => {
+    await openMenu(local(), vi.fn(), vi.fn(), false)
     await key('ArrowDown')
+    expect(document.activeElement).toBe(byTest('session-ctx-switch'))
+    // Sentence case, as its neighbours (VM review of 2.1.3-beta.33, finding 11).
+    await key('ArrowDown')
+    expect(document.activeElement?.textContent).toBe('Close session')
+    await key('ArrowDown')
+    expect(document.activeElement?.textContent).toBe(`Rename${String.fromCharCode(0x2026)}`)
+    await key('End')
+    expect(document.activeElement?.textContent).toBe('Close session')
+    await key('Home')
+    expect(document.activeElement?.textContent).toBe(`Rename${String.fromCharCode(0x2026)}`)
+  })
+
+  it('Right on Switch account opens its layer at the first account it can switch to; the arrows keep to the layer; Left or Escape shut it, back on the item', async () => {
+    const { onDismiss } = await openMenu(local(), vi.fn(), vi.fn(), false)
+    await key('ArrowDown')
+    await key('ArrowRight')
+    expect(byTest('session-ctx-switch-list')).not.toBeNull()
     expect(document.activeElement).toBe(byTest(rowId('res3arch')))
     await key('ArrowDown')
     expect(document.activeElement).toBe(byTest(rowId('fam1ly')))
     await key('ArrowUp')
     await key('ArrowUp')
-    expect(document.activeElement).toBe(byTest('session-ctx-switch'))
-    // The last item is Compact view (2.1.3-beta.33 lane SB, mockup v8).
-    await key('End')
-    expect(document.activeElement?.textContent).toBe('Compact view')
-    await key('ArrowDown')
-    expect(document.activeElement?.textContent).toBe('Rename')
-    await key('Home')
-    expect(document.activeElement?.textContent).toBe('Rename')
-  })
-
-  it('Left on Switch account (or on a row) folds the list and goes back to the item; Right opens it again and goes to the first account', async () => {
-    await openMenu(local())
-    await key('ArrowDown')
+    // Up from the first account wraps to the layer's last item, never out of it.
+    expect(document.activeElement).toBe(byTest('session-ctx-switch-other'))
     await key('ArrowLeft')
-    expect(byTest('session-ctx-switch-list')?.getAttribute('data-open')).toBe('false')
+    expect(byTest('session-ctx-switch-list')).toBeNull()
     expect(document.activeElement).toBe(byTest('session-ctx-switch'))
-    // Folded: the arrows skip its rows.
+    await key('ArrowRight')
+    expect(document.activeElement).toBe(byTest(rowId('res3arch')))
+    await key('Escape')
+    expect(byTest('session-ctx-switch-list')).toBeNull()
+    expect(document.activeElement).toBe(byTest('session-ctx-switch'))
+    expect(onDismiss).not.toHaveBeenCalled()
+    // Right on an item with no layer does nothing.
     await key('ArrowDown')
-    // Sentence case, as its neighbours (VM review of 2.1.3-beta.33, finding 11).
+    await key('ArrowRight')
     expect(document.activeElement?.textContent).toBe('Close session')
-    await key('ArrowUp')
-    expect(document.activeElement).toBe(byTest('session-ctx-switch'))
-    await key('ArrowRight')
-    expect(byTest('session-ctx-switch-list')?.getAttribute('data-open')).toBe('true')
-    expect(document.activeElement).toBe(byTest(rowId('res3arch')))
-    // Open already: Right on the item goes to the first account.
-    await click(byTest('session-ctx-switch'))
-    expect(byTest('session-ctx-switch-list')?.getAttribute('data-open')).toBe('false')
-    await key('ArrowRight')
-    await key('ArrowLeft')
-    await key('ArrowRight')
-    expect(document.activeElement).toBe(byTest(rowId('res3arch')))
+    expect(byTest('session-ctx-switch-list')).toBeNull()
   })
 
-  it('Tab closes the menu; Escape does too; the focus goes back to where it was', async () => {
+  it('Tab closes the menu, from its layer too; Escape does too; the focus goes back to where it was', async () => {
     const before = document.createElement('button')
     document.body.appendChild(before)
     before.focus()
-    const { onDismiss } = await openMenu(local())
+    const first = await openMenu(local())
     expect(document.activeElement).not.toBe(before)
+    expect(byTest('session-ctx-switch-list')?.contains(document.activeElement)).toBe(true)
     await key('Tab')
-    expect(onDismiss).toHaveBeenCalledTimes(1)
+    expect(first.onDismiss).toHaveBeenCalledTimes(1)
+    await act(async () => { root.render(<div />) })
+    expect(document.activeElement).toBe(before)
+    const second = await openMenu(local(), vi.fn(), vi.fn(), false)
     await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-    expect(onDismiss).toHaveBeenCalledTimes(2)
+    expect(second.onDismiss).toHaveBeenCalledTimes(1)
     await act(async () => { root.render(<div />) })
     expect(document.activeElement).toBe(before)
     before.remove()

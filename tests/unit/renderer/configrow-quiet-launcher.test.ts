@@ -120,13 +120,14 @@ describe('ConfigRow quiet launcher', () => {
   // No hover strip (mockup v8): the row's other actions are behind More and
   // on right-click; the running count is part of the one pill.
   it('no hover strip: More opens the row\'s menu, and the running count sits in the one pill', () => {
-    const onContextMenu = vi.fn()
-    act(() => root.render(React.createElement(ConfigRow, { ...(rowProps as any), onContextMenu, config: baseConfig, runningCount: 1 })))
+    const onMore = vi.fn()
+    act(() => root.render(React.createElement(ConfigRow, { ...(rowProps as any), onMore, config: baseConfig, runningCount: 1 })))
     expect(container.querySelector('[data-testid="config-row-hover-actions"]')).toBeNull()
     const more = container.querySelector('[data-testid="config-row-more"]') as HTMLButtonElement
     expect(more.getAttribute('aria-haspopup')).toBe('menu')
     act(() => more.click())
-    expect(onContextMenu).toHaveBeenCalledTimes(1)
+    expect(onMore).toHaveBeenCalledTimes(1)
+    expect(onMore).toHaveBeenCalledWith(more)
     const pill = container.querySelector('[data-testid="config-row-running-count"]') as HTMLElement
     expect(pill.closest('.cap')).not.toBeNull()
     expect(pill.textContent).toBe('1')

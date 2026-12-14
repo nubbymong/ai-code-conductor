@@ -1409,6 +1409,8 @@ button.grp-tw:hover { color: var(--text-primary); }
 .q2-more svg { display: block; width: 12px; height: 12px; }
 .q2-row:not([data-ticking]):is(:hover, :focus-visible, :has(:focus-visible)) .q2-more { opacity: 1; pointer-events: auto; transition-delay: 90ms, 0s, 0s; }
 .q2-more:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 20%, var(--card-surface-hover)); }
+/* Its menu open: it stays seen, so the menu does not hang under nothing once the pointer leaves the row. */
+.q2-more[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
 .q2-row .cd-drop { left: 6px; right: 6px; }
 /* What a row gives up as the panel narrows, in this order: the name takes
    the ellipsis; a reason keeps its last words (Codex off reads off); SSH
@@ -2840,6 +2842,15 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .svc-menu .svc-mi { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 26px; padding: 0 9px; border-radius: 6px; font-weight: 500; color: var(--text-primary); white-space: nowrap; transition: background-color 220ms cubic-bezier(0.2, 0, 0, 1); }
 .svc-menu .svc-mi-l { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .svc-menu .svc-mi-end { flex: none; margin-left: auto; font-weight: 400; color: var(--text-muted); }
+.svc-menu .svc-mi-keys { flex: none; margin-left: auto; padding-left: 12px; font-size: 11px; font-weight: 400; color: var(--text-muted); }
+.svc-menu .svc-mi-end + .svc-mi-keys { margin-left: 0; }
+.svc-menu .svc-mi-more { flex: none; margin-left: auto; color: var(--text-muted); }
+.svc-menu .svc-mi[aria-expanded="true"] { background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+.svc-menu .svc-mb-name { display: flex; gap: 4px; padding: 3px 4px; }
+.svc-menu .svc-mb-name input { flex: 1 1 auto; min-width: 0; padding: 3px 7px; border-radius: 5px; border: 1px solid var(--border-strong); background: var(--surface-base); color: var(--text-primary); font: inherit; outline: none; }
+.svc-menu .svc-mb-name input::placeholder { color: var(--text-muted); }
+.svc-menu .svc-mb-name input:focus { border-color: var(--brand); }
+.svc-menu .svc-mb-name button { flex: none; padding: 3px 9px; border-radius: 5px; font-weight: 500; background: var(--brand); color: var(--text-on-brand); }
 .svc-menu .svc-mi-tick { flex: none; margin-right: -2px; }
 /* A why under a ticked menu's item lines up with the labels, past the gutter. */
 .svc-menu[data-ticks] .svc-mi-why { padding-left: 29px; }
@@ -2848,6 +2859,9 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .svc-menu .svc-mi-2 { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 .svc-menu .svc-mi-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 16px; font-weight: 400; color: var(--text-muted); }
 .svc-menu .svc-mi:hover, .svc-menu .svc-mi:focus-visible { background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); outline: none; }
+/* An item with nothing to run (the account a tab runs on, as the approved v3 drew it): no hand, no hover; its focus is still seen. */
+.svc-menu .svc-mi[data-inert] { cursor: default; }
+.svc-menu .svc-mi[data-inert]:hover:not(:focus-visible) { background-color: transparent; }
 .svc-menu .svc-mi[data-red] { color: var(--status-danger); }
 .svc-menu .svc-mi[aria-disabled="true"], .svc-menu .svc-mi[aria-disabled="true"]:hover { color: var(--text-muted); background: none; cursor: not-allowed; }
 .svc-menu .svc-mi[aria-disabled="true"]:focus-visible { background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }

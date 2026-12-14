@@ -131,3 +131,37 @@ export function placeMenuUnder({ anchor, width, height, viewportWidth, viewportH
   top = Math.max(margin, Math.min(top, viewportHeight - margin))
   return { left, top, maxHeight: Math.max(0, Math.min(room, viewportHeight - margin - top)) }
 }
+
+export interface MenuSideInput {
+  /** The box of the item the layer opens from, and of the menu it is in. */
+  item: { top: number }
+  menu: { left: number; right: number }
+  /** The layer's natural size (height: its scrollHeight, as placeMenu). */
+  width: number
+  height: number
+  viewportWidth: number
+  viewportHeight: number
+  /** Gap kept between the layer and the window edge. */
+  margin?: number
+  /** Gap kept between the layer and the menu. */
+  gap?: number
+}
+
+/**
+ * A menu's layer to the side (2.1.3-beta.38, ui/ItemMenu.tsx: Switch
+ * account's accounts): beside the menu, on its right where it fits, else on
+ * its left, else against the window's edge; its top on its item's, lifted
+ * so it ends inside the window; capped, so it scrolls, where the window is
+ * shorter than it. Never nearer than `margin` to an edge.
+ */
+export function placeMenuSide({ item, menu, width, height, viewportWidth, viewportHeight, margin = 8, gap = 2 }: MenuSideInput): MenuPlacement {
+  let left = menu.right + gap
+  if (left + width > viewportWidth - margin) {
+    const flipped = menu.left - gap - width
+    left = flipped >= margin ? flipped : viewportWidth - margin - width
+  }
+  left = Math.max(margin, left)
+  let top = Math.min(item.top, viewportHeight - margin - height)
+  top = Math.max(margin, top)
+  return { left, top, maxHeight: Math.max(0, viewportHeight - margin - top) }
+}
