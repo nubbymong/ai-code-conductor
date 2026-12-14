@@ -61,6 +61,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'The update hand-over notice and the Machines page use the tab\'s own state words: Needs helper, where they said Machine not added, and Not kept, or Not checked with Check, for an SSH Persistent machine.' },
       { type: 'improvement', description: 'Twenty of the app\'s right-click and ... menus are now one menu, with one look, one set of keys and one set of words: Services, Sentinel, Accounts, Machines, the Agent Canvas\'s History and review queue, a tab\'s notice, More tabs, the conversation caret in a tab\'s header, the launch notice and the tip card. An item that cannot be used now says why on a line under it, an item that asks something before it acts ends in an ellipsis, and End, Delete and Remove are red. The arrow keys walk every item, Escape and Tab close the menu and give the keys back to what opened it, and a press outside a menu closes it without reaching what is under it, so a right-click outside a menu never pastes into a terminal.' },
       { type: 'fix', description: 'On Linux, a session no longer keeps running unseen after the app crashes or is killed: its terminal now closes with the app, unless the session helper holds it.' },
+      { type: 'improvement', description: 'New button opens on the kind you picked last, Prompt the first time. Shows in reads All configs or This config only, Where it runs shows only when there is a choice, and the line a button types is shown again.' },
     ],
   },
   {

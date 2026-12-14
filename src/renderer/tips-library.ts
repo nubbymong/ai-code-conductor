@@ -210,10 +210,10 @@ export const TIPS_LIBRARY: Tip[] = [
     excludes: ['commands.broadcast'],
     variants: {
       primary: {
-        shortText: 'Shift+click a Global prompt to send it to many sessions',
+        shortText: 'Shift+click an All configs prompt for many sessions',
         title: 'Send One Prompt to Many Sessions',
-        body: '**Shift+click** a Global prompt button and the app asks where to send that one press: **All** sends it to every open Claude Code and Codex session, SSH and background tabs included; **Choose sessions** lists them with every one ticked, so you untick the ones to skip and press **Send**. Enter picks All, and **Cancel** or Escape sends nothing.\n\nWant a button that asks this on a plain click? Edit it and turn on **Send to all**, under **More**; it then carries a small **all** pill.\n\nOnly a prompt with no arguments can do this. Terminal-only tabs and Ask Conductor are never listed, and each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
-        focusHint: 'Command bar -- your Global prompt buttons',
+        body: '**Shift+click** a prompt button that shows in **All configs** and the app asks where to send that one press: **All** sends it to every open Claude Code and Codex session, SSH and background tabs included; **Choose sessions** lists them with every one ticked, so you untick the ones to skip and press **Send**. Enter picks All, and **Cancel** or Escape sends nothing.\n\nWant a button that asks this on a plain click? Edit it and turn on **Send to all**, under **More**; it then carries a small **all** pill.\n\nOnly a prompt with no arguments can do this. Terminal-only tabs and Ask Conductor are never listed, and each session takes the prompt by its own rule, so the tab you pressed in tells you how many it reached.',
+        focusHint: 'Command bar -- your prompt buttons for All configs',
       },
     },
   },
@@ -266,6 +266,23 @@ export const TIPS_LIBRARY: Tip[] = [
         shortText: 'Run a command here or on the machine',
         title: 'Where a Command Runs',
         body: 'You use partner terminals -- **a Command button runs in a partner**, and its dialog says which in **Where it runs**:\n• On a session on another machine: **the machine**, by its own name, or **This computer** -- a partner of its own here, opened and brought into view when you press the button\n• On a session on this computer: **This computer**, its one partner\n• A **Prompt** runs in the **Agent**\n\nA button that runs here from a remote tab ends in a small computer mark, and hovering a button there shows where it runs. A secret reaches a shell on this computer only.',
+      },
+    },
+  },
+
+  {
+    // 2.1.3-beta.38: a Command button's secret, under More in its dialog.
+    id: 'tip.command-secret',
+    category: 'commands',
+    complexity: 'intermediate',
+    priority: 54,
+    requires: ['commands.create-command'],
+    variants: {
+      primary: {
+        shortText: 'A Command button can hold a secret',
+        title: 'A Secret in a Command Button',
+        body: 'A **Command** button can carry a secret, such as a token, that is never on the screen: in its dialog open **More**, turn on **Secret**, type the value, and write `{secret}` where it goes in the command or an argument. The value is stored encrypted by your system\'s keychain, not in the button; the button types a reference to it that the shell reads (PowerShell on Windows, bash or zsh elsewhere), and the line under the field shows that reference, never the value.\n\nA secret reaches a shell when the shell starts, so a new or changed value says **Next shell start**: **Restart** the partner to use it there. A secret works in a shell on this computer: on a session on another machine, set the button to **This computer**.',
+        focusHint: 'The button dialog -- More, then Secret',
       },
     },
   },
@@ -1556,7 +1573,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The command bar is one row now -- right-click it',
         title: 'The One-Row Command Bar',
-        body: 'The command bar is **one row by default**: core tools on the left as icons, then your Global commands, then this config\'s Session ones -- and anything that does not fit folds into a **"N more" pill** at the end of its band instead of wrapping. (Settings can give it a second row before folding.)\n\nThe bar is worth a right-click. **Right-click empty bar** for Add command… and Add section…; **right-click a command** to edit or move it (its dialog says where it runs); **right-click a core tool** to hide it from the row.\n\nHidden core tools come back under **Settings > Custom Commands**, which also has the switch for the whole row. And **Ctrl+click** any command that takes arguments still opens the one-run arguments editor.',
+        body: 'The command bar is **one row by default**: core tools on the left as icons, then your commands for All configs, then the ones for This config only -- and anything that does not fit folds into a **"N more" pill** at the end of its band instead of wrapping. (Settings can give it a second row before folding.)\n\nThe bar is worth a right-click. **Right-click empty bar** for Add command… and Add section…; **right-click a command** to edit or move it (its dialog says where it runs); **right-click a core tool** to hide it from the row.\n\nHidden core tools come back under **Settings > Custom Commands**, which also has the switch for the whole row. And **Ctrl+click** any command that takes arguments still opens the one-run arguments editor.',
         focusHint: 'The command bar above the terminal -- try a right-click',
       },
     },
@@ -2012,8 +2029,8 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Announce: one message to all your sessions',
         title: 'Announce to Your Sessions',
-        body: 'The **megaphone** at the start of the Global buttons is **Announce**. Write a message in its box (**Shift+Enter** starts a new line; a message holds up to 8,000 characters), press **Enter** or **Send**, then choose where it goes in **Send announcement to**: **All**, or the sessions you pick.\n\nEach session takes it as it takes a prompt button\'s text, so a busy one can decline it, and the tab you sent from says how many sessions it reached. What you write stays in the box, in every tab, until it is sent. With **Prompt buttons** set to **Type it only** (Settings > Custom Commands), Announce types the message into each session for you to send.',
-        focusHint: 'The command bar -- the megaphone at the start of the Global buttons',
+        body: 'The **megaphone** at the start of the buttons for All configs is **Announce**. Write a message in its box (**Shift+Enter** starts a new line; a message holds up to 8,000 characters), press **Enter** or **Send**, then choose where it goes in **Send announcement to**: **All**, or the sessions you pick.\n\nEach session takes it as it takes a prompt button\'s text, so a busy one can decline it, and the tab you sent from says how many sessions it reached. What you write stays in the box, in every tab, until it is sent. With **Prompt buttons** set to **Type it only** (Settings > Custom Commands), Announce types the message into each session for you to send.',
+        focusHint: 'The command bar -- the megaphone at the start of the buttons for All configs',
       },
     },
   },
