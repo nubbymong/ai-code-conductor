@@ -546,7 +546,16 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     ? (pageNormalised?.ok ? pageNormalised.url : '')
     : previewLine(prompt, defaultArgs, secretOn ? shownSecretRef(initial?.id, isWin) : undefined)
   const lineShown = typedLine && typedLine !== (kind === 'page' ? pageUrl : prompt).trim() ? typedLine : null
-  const lineAt = kind === 'page' ? BROWSER_PANE : kind === 'shell' && where === null ? PLACE_WORDS.unknown : tabPlaceWord(draft, caps, kind)
+  // The word follows the row ticked: This terminal for a terminal-only tab's
+  // own terminal, on a far tab too (tabPlaceWord says the machine there, as a
+  // chip's hover does, which is also the machine's partner row's word).
+  const lineAt = kind === 'page'
+    ? BROWSER_PANE
+    : kind === 'shell' && where === null
+      ? PLACE_WORDS.unknown
+      : kind === 'shell' && where === 'terminal'
+        ? PLACE_WORDS.thisTerminal
+        : tabPlaceWord(draft, caps, kind)
 
   // The More line names what More holds beyond the defaults while it is
   // closed, so nothing set is hidden behind it.

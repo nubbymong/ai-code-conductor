@@ -391,6 +391,20 @@ describe('the line a button types is shown again, under its field (2.1.3-beta.38
     expect(lineAt()).toBe('This terminal')
   })
 
+  it('a terminal-only tab on another machine: This terminal ends in This terminal, the machine\'s partner row in the machine\'s name, so the line tells the two rows apart', () => {
+    const farTerm = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', shellOnly: true, sshConfig: { host: 'build.example.test' } } as never, 'build-box')
+    render({ capabilities: farTerm, configId: 'cfg' })
+    text('ls'); addArg('-la')
+    expect(byTest('command-where-terminal')).not.toBeNull()
+    expect(lineAt()).toBe('This terminal')
+    act(() => { byTest('command-where-session')!.click() })
+    expect(lineAt()).toBe('build-box')
+    act(() => { byTest('command-where-here')!.click() })
+    expect(lineAt()).toBe('This computer')
+    act(() => { byTest('command-where-terminal')!.click() })
+    expect(lineAt()).toBe('This terminal')
+  })
+
   it('one line, cut with an ellipsis; the place word is never cut', () => {
     const css = readFileSync(resolve(__dirname, '../../..', 'src/renderer/styles.css'), 'utf8')
     const rule = (sel: string) => css.match(new RegExp(`^\\${sel} \\{([^}]*)\\}`, 'm'))?.[1] ?? ''
