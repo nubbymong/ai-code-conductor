@@ -144,26 +144,37 @@ let kept: KeptAccountModel[] | null = null
 let keptFrom: string | null = null
 
 /** The kept models now (read from the CONFIG folder in use the first time,
- *  and again when that folder changes). Never throws: an unreadable file is
- *  none. */
+ *  and again when that folder changes). What is dropped (past its seven
+ *  days, or not a kept model) leaves the file too, not only memory: at the
+ *  read, and whenever a later use finds a model past its days (PRIVACY.md
+ *  says each is dropped seven days after its read). A file that is not one
+ *  is left as it is. Never throws: an unreadable file is none. */
 export function keptAccountModels(now: number = Date.now()): KeptAccountModel[] {
   const file = accountModelListFile()
   if (!file) return []
   if (kept === null || keptFrom !== file) {
     keptFrom = file
     kept = []
+    let onDisk: unknown[] | null = null
     try {
       if (fs.existsSync(file) && fs.statSync(file).size <= KEPT_FILE_MAX_BYTES) {
         const doc: unknown = JSON.parse(fs.readFileSync(file, 'utf-8'))
         const models = doc && typeof doc === 'object' && !Array.isArray(doc) && Object.hasOwn(doc, 'models') ? (doc as { models: unknown }).models : null
-        if (Array.isArray(models)) kept = keptWithin(models, now)
+        if (Array.isArray(models)) { onDisk = models; kept = keptWithin(models, now) }
       }
     } catch {
       kept = []
+      onDisk = null
       logInfo('[registry] the Codex model lists kept from the accounts could not be read; none is used')
     }
+    if (onDisk && JSON.stringify(onDisk) !== JSON.stringify(kept)) saveKept(kept)
   }
-  return keptWithin(kept, now)
+  const live = keptWithin(kept, now)
+  if (live.length !== kept.length) {
+    kept = live
+    if (fs.existsSync(file)) saveKept(live)
+  }
+  return live
 }
 
 /** Write the kept models (only into the CONFIG folder config-manager made;

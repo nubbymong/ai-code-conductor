@@ -100,8 +100,9 @@ during installation (and can change later in Settings):
 - the Codex models a Codex account's own list offered (each model's name and
   levels, the Codex version that listed them and when), so the Codex model
   picker can offer a model before the installed Codex carries it. Nothing about
-  the account is kept with it, and each model is dropped seven days after it
-  was read
+  the account is kept with it. Seven days after it was read a model is no
+  longer used, and it is taken out of the file the next time the app reads
+  the list (at the latest at the app's next start)
 - application logs
 - screenshots and drawings you create in the app
 

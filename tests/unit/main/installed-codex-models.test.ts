@@ -312,6 +312,36 @@ describe('the accounts\' own lists over the bundled one (ADR-052)', () => {
     expect(withAccountModelLists(bundled, [{ id: 'gpt-5.5', label: 'GPT-5.5', cliVersion: '0.180.0', readAt: now }], now)?.accountReadAt).toBeNull()
   })
 
+  // CXF38 merge (recheck, NIT): PRIVACY.md says each kept model is dropped
+  // seven days after its read. It leaves the FILE too, not only memory: at
+  // the next start (whose first look reads the file) and, while the app
+  // runs, the next time the kept models are used. A file that is not one is
+  // left as it is.
+  it('a kept model past its seven days leaves the file too, at the next start and while the app runs', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-cxf38-expire-'))
+    try {
+      const config = path.join(dir, 'CONFIG')
+      fs.mkdirSync(config)
+      _initRegistryForTest(dir, () => config)
+      const file = path.join(config, 'codex-account-models.json')
+      const onDisk = () => (JSON.parse(fs.readFileSync(file, 'utf-8')) as { models: Array<Record<string, unknown>> }).models
+      const now = Date.parse('2026-12-14T08:00:00Z')
+      const fresh = { id: 'gpt-7-fresh', label: 'Fresh', cliVersion: '0.180.0', readAt: now - DAY }
+      fs.writeFileSync(file, JSON.stringify({ format: 1, models: [fresh, { id: 'gpt-7-old', label: 'Old', cliVersion: '0.180.0', readAt: now - 8 * DAY }] }))
+      expect(keptAccountModels(now).map((m) => m.id)).toEqual(['gpt-7-fresh'])
+      expect(onDisk()).toEqual([fresh])
+      // While the app runs, the fresh one passes its seven days too.
+      expect(keptAccountModels(now + 7 * DAY)).toEqual([])
+      expect(onDisk()).toEqual([])
+      fs.writeFileSync(file, 'not json')
+      _resetAccountModelListsForTest()
+      expect(keptAccountModels(now)).toEqual([])
+      expect(fs.readFileSync(file, 'utf-8')).toBe('not json')
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('kept in the CONFIG folder (models, the version, the read time; nothing else), and read back at the next start; a file that is not one is not used', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-cxf38-kept-'))
     try {
