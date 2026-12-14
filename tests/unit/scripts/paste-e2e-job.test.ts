@@ -139,6 +139,8 @@ describe('ci.yml: the Paste e2e job only reads, runs Playwright once per test, a
     expect(step('Install dependencies').run).toBe('npm ci --ignore-scripts')
     expect(step('Install Electron binary').run).toBe('node node_modules/electron/install.js')
     expect(String(step('Rebuild native modules').run)).toContain("onlyModules: ['node-pty', 'better-sqlite3']")
+    // node-pty's close-on-exec line goes in before the rebuild (the guard is node-pty-close-on-exec.test.ts).
+    expect(String(step('Rebuild native modules').run).split('\n')[0]).toBe('node scripts/node-pty-close-on-exec.mjs')
     expect(step('Build the app').run).toBe('npm run build')
     const codex = step('Install Codex 0.157.1 into its own prefix')
     expect(String(codex.run).trim()).toBe('npm install --global --prefix "$PREFIX" --ignore-scripts --cache "$NPM_CACHE" --no-audit --no-fund "@openai/codex@$CODEX_VERSION"')
@@ -286,15 +288,48 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
   it('sweeps what the starts left running off Windows, the vision browser on this run\'s port included, and records it', () => {
     const spec = read(CRASH_SPEC)
     const cleanUp = spec.slice(spec.indexOf('async function cleanUp('), spec.indexOf('async function firstRun('))
-    expect(cleanUp).toContain('if (!IS_WIN && dataDir) await sweepLeftovers(dataDir, tag ?? process.platform)')
-    expect(cleanUp.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(cleanUp.indexOf('await sweepLeftovers('))
+    expect(cleanUp).toContain('if (!IS_WIN && dataDir) return sweepLeftovers(dataDir, tag ?? process.platform)')
+    expect(cleanUp.indexOf('await closeIsolatedApp(ctx)')).toBeGreaterThan(-1)
+    expect(cleanUp.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(cleanUp.indexOf('return sweepLeftovers('))
     expect(spec).toContain('const VISION_PORT = resolveCdpPort(false)')
     expect(spec).toContain('args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)')
     expect(spec).toContain('!runningBefore.has(processKey(p))')
-    expect(spec).toContain("record(`teardown-${tag}`, { leftovers: shown(left), refused, after: shown(leftovers(dataDir)) })")
+    expect(spec).toContain("record(`teardown-${tag}`, { leftovers: shownProcesses(dataDir, left), refused, after: shownProcesses(dataDir, leftovers(dataDir)) })")
     const test = spec.slice(spec.indexOf("test.describe('A crash offers each tab resumed (macOS, Linux)'"))
     expect(test.indexOf('noteRunningBefore()')).toBeLessThan(test.indexOf('await launchIsolatedApp('))
-    expect(test).toContain("await cleanUp(`${process.platform}-route-${routeOn ? 'on' : 'off'}`)")
+    expect(test).toContain("const tag = `${process.platform}-route-${routeOn ? 'on' : 'off'}`")
+    expect(test).toContain('const swept = await cleanUp(tag)')
+  })
+
+  // 2.1.3-beta.38, #791: the check of each tab's resume list. On a Mac only
+  // the primary account's tab starts: the app refuses any other Claude
+  // account there (runs 49206284391, 49207503671 and 49214423493: tab B never
+  // opened a list on macOS, and its log line says why). The spec expects a
+  // list from each tab that can start, and reads the refusal for the one that
+  // cannot, so one list on a Mac is the app's rule seen, not a list that did
+  // not come and not a wait that ended by its timeout.
+  it('expects a resume list from each tab the app lets start, and on a Mac reads the other tab\'s refusal in the log', () => {
+    const spec = read(CRASH_SPEC)
+    expect(spec).toContain("const TABS_THAT_START = process.platform === 'darwin' ? [TAB_A] : [TAB_A, TAB_B]")
+    expect(spec).toContain('await waitForResumeLists(ctx.dataDir, TABS_THAT_START)')
+    // The wait ends when each of those tabs has its list; there is no fallback that accepts fewer.
+    expect(spec).not.toMatch(/until\('two resume lists/)
+    expect(spec).not.toContain('.catch(() => resumeLists(')
+    // And the CLI it waits for is the stand-in itself, not any process under
+    // the picker: the picker runs git (and, on a Mac, the developer tools'
+    // license check) first, and run 49215905405 on macOS ended the wait on
+    // those, listed no stand-in, and so held none to the kill check.
+    expect(spec).toContain("const STAND_IN_SLEEP = 'sleep 3600'")
+    expect(spec).toContain('`exec ${STAND_IN_SLEEP}`')
+    expect(spec).toContain('c.ppid === picker.pid && c.args === STAND_IN_SLEEP')
+    // The refusal the spec looks for is the app's own text (src/main/account-profiles.ts).
+    const phrase = /const MAC_REFUSAL = '([^']+)'/.exec(spec)?.[1]
+    expect(phrase, 'the spec names the refusal it looks for').toBeTruthy()
+    expect(read('src/main/account-profiles.ts')).toMatch(new RegExp(`MAC_NON_PRIMARY_REFUSAL = '[^']*${String(phrase).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+    expect(spec).toContain("process.platform === 'darwin'")
+    // Account A is the primary one (the tab that starts on a Mac), account B is not.
+    expect(spec).toMatch(/id: ACCOUNT_A, name: 'Account A'[^\n]*isPrimary: true/)
+    expect(spec).not.toMatch(/id: ACCOUNT_B, name: 'Account B'[^\n]*isPrimary/)
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads it with the readings', () => {

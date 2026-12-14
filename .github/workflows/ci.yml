@@ -335,6 +335,7 @@ jobs:
         if: steps.scope.outputs.suite != 'false' && runner.os != 'Windows'
         shell: bash
         run: |
+          node scripts/node-pty-close-on-exec.mjs
           node -e "
           const { rebuild } = require('@electron/rebuild');
           rebuild({
@@ -1574,6 +1575,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
+          node scripts/node-pty-close-on-exec.mjs
           node -e "
           const { rebuild } = require('@electron/rebuild');
           rebuild({
@@ -1760,6 +1762,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
+          node scripts/node-pty-close-on-exec.mjs
           node -e "
           const { rebuild } = require('@electron/rebuild');
           rebuild({
@@ -2573,6 +2576,7 @@ jobs:
       - name: Rebuild native modules
         shell: bash
         run: |
+          node scripts/node-pty-close-on-exec.mjs
           node -e "
           const { rebuild } = require('@electron/rebuild');
           rebuild({
@@ -4115,6 +4119,7 @@ jobs:
           set -euo pipefail
           pip install setuptools
           node node_modules/electron/install.js
+          node scripts/node-pty-close-on-exec.mjs
           node -e "require('@electron/rebuild').rebuild({ buildPath: process.cwd(), electronVersion: require('./node_modules/electron/package.json').version, onlyModules: ['node-pty', 'better-sqlite3'] }).then(() => console.log('rebuild done')).catch((e) => { console.error(e); process.exit(1) })"
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get install -y -q xvfb gnome-keyring dbus-x11
@@ -5004,6 +5009,7 @@ jobs:
           set -euo pipefail
           pip install setuptools
           node node_modules/electron/install.js
+          node scripts/node-pty-close-on-exec.mjs
           node -e "require('@electron/rebuild').rebuild({ buildPath: process.cwd(), electronVersion: require('./node_modules/electron/package.json').version, onlyModules: ['node-pty', 'better-sqlite3'] }).then(() => console.log('rebuild done')).catch((e) => { console.error(e); process.exit(1) })"
           npm run build
           A=out/main/helper/target

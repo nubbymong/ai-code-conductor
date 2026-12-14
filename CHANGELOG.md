@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Conductor's tools come from one list for a session on another machine: a tool not on it is neither listed nor run there, and the log says why. Every tool such a session had before is on the list.
 - The update hand-over notice and the Machines page use the tab's own state words: Needs helper, where they said Machine not added, and Not kept, or Not checked with Check, for an SSH Persistent machine.
 
+### Fixed
+- On Linux, a session no longer keeps running unseen after the app crashes or is killed: its terminal now closes with the app, unless the session helper holds it.
+
 ## [2.1.3-beta.37] - 2026-12-13
 
 ### Warnings

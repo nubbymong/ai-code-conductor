@@ -24,7 +24,15 @@
  * On macOS and Linux (the dispatched Paste e2e job), the guard, with agent
  * sessions through the helper off and on: two tabs resumed and shown, the
  * app killed with SIGKILL, the next start's Resume prompt offers each tab,
- * and each comes back on its own account after Resume.
+ * and each comes back on its own account after Resume. And a terminal closes
+ * with the app (2.1.3-beta.38, #791), three soft checks, each recorded before
+ * any fails the test: on Linux, the vision browser the app starts at boot
+ * holds no terminal master (its /proc/<pid>/fd read before the kill; not
+ * made, and said so, when no browser is listed in time); each resume list
+ * the tabs that can start opened (both, but on a Mac only the primary
+ * account's: the app refuses the other, and its log line is read), and the
+ * CLI stand-in under it, is gone within 10 s of the kill, before the next
+ * start; and the teardown's sweep finds no resume list.
  *
  * Each reading is one `[crash-keepers]` line and is kept in
  * crash-keepers-readings.json under CRASH_E2E_OUT (default
@@ -147,6 +155,8 @@ function fakeCliBin(dataDir: string): string {
   return bin
 }
 
+/** What the stand-in for Claude Code ends as: it execs this, so it is the process under a resume list's picker whose command line is this. */
+const STAND_IN_SLEEP = 'sleep 3600'
 /** macOS and Linux: a stand-in for Claude Code that answers its version and waits. */
 function standInBin(dataDir: string): string {
   const bin = path.join(dataDir, 'bin')
@@ -155,7 +165,7 @@ function standInBin(dataDir: string): string {
     '#!/bin/sh',
     `case "$1" in --version|-v) echo "${VERSION_LINE}"; exit 0;; esac`,
     'echo "Crash keepers stand-in: ready"',
-    'exec sleep 3600',
+    `exec ${STAND_IN_SLEEP}`,
     '',
   ].join('\n'), { mode: 0o755 })
   return bin
@@ -272,12 +282,15 @@ const VISION_PORT = resolveCdpPort(false)
 const visionBrowserOfThisPort = (args: string): boolean =>
   new RegExp(`--remote-debugging-port=${VISION_PORT}(?![0-9])`).test(args) && new RegExp(`(?:chrome|edge)-debug-${VISION_PORT}(?![0-9])`).test(args)
 
-/** Every process now, by its pid and command line. */
-function processes(): Array<{ pid: number; args: string }> {
-  const r = spawnSync('/bin/ps', ['-A', '-o', 'pid=,args='], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 30_000 })
-  return String(r.stdout ?? '').split('\n').map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m)
-    .map((m) => ({ pid: Number(m[1]), args: m[2] }))
+type Proc = { pid: number; ppid: number; stat: string; args: string }
+/** Every process now, by its pid, its parent, its state and its command line. */
+function processes(): Proc[] {
+  const r = spawnSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,stat=,args='], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8', timeout: 30_000 })
+  return String(r.stdout ?? '').split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(l)).filter((m): m is RegExpExecArray => !!m)
+    .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), stat: m[3], args: m[4] }))
 }
+/** Processes as a reading shows them: the data folder written <data>, each command line cut at 160. */
+const shownProcesses = (dataDir: string, ps: Array<{ pid: number; args: string }>) => ps.map((p) => ({ pid: p.pid, args: p.args.split(dataDir).join('<data>').slice(0, 160) }))
 const processKey = (p: { pid: number; args: string }) => `${p.pid} ${p.args}`
 /** Those of the kinds the sweep takes that ran before this test's first start: never swept (a developer's own). */
 let runningBefore = new Set<string>()
@@ -291,8 +304,8 @@ function leftovers(dataDir: string): Array<{ pid: number; args: string }> {
   return processes().filter((p) => p.pid !== process.pid && !runningBefore.has(processKey(p)) && ours(p.args))
 }
 
-/** Each leftover stopped while it is still listed as one; what was found, refused and left after is recorded. */
-async function sweepLeftovers(dataDir: string, tag: string): Promise<void> {
+/** Each leftover stopped while it is still listed as one; what was found, refused and left after is recorded. Answers what was found. */
+async function sweepLeftovers(dataDir: string, tag: string): Promise<Array<{ pid: number; args: string }>> {
   const left = leftovers(dataDir)
   const refused: string[] = []
   for (const p of left) {
@@ -300,11 +313,109 @@ async function sweepLeftovers(dataDir: string, tag: string): Promise<void> {
     try { process.kill(p.pid, 'SIGKILL') } catch (e) { const code = (e as NodeJS.ErrnoException).code; if (code !== 'ESRCH') refused.push(`${p.pid} ${code}`) }
   }
   await sleep(500)
-  const shown = (ps: Array<{ pid: number; args: string }>) => ps.map((p) => ({ pid: p.pid, args: p.args.split(dataDir).join('<data>').slice(0, 160) }))
-  record(`teardown-${tag}`, { leftovers: shown(left), refused, after: shown(leftovers(dataDir)) })
+  record(`teardown-${tag}`, { leftovers: shownProcesses(dataDir, left), refused, after: shownProcesses(dataDir, leftovers(dataDir)) })
+  return left
 }
 
-async function cleanUp(tag?: string): Promise<void> {
+// Linux (2.1.3-beta.38, #791): a terminal must close with the app. Its
+// master, in the app, was passed to every child the app started while the
+// terminal was open (node-pty marks it close-on-exec only in its own child),
+// so the vision browser the app starts at boot held it, and a resume list the
+// killed app had open ran on with its CLI (runs 49162577795, 49171538747).
+/** A resume list's picker in this run's data folder. */
+const resumePicker = (dataDir: string) => path.join(dataDir, 'resources', 'scripts', 'resume-picker.js')
+/** The processes now that are not zombies (a zombie is not running). */
+const liveProcesses = (): Proc[] => processes().filter((p) => !p.stat.startsWith('Z'))
+/**
+ * This run's resume lists (the picker, by its path in the data folder) and
+ * every process under each (the CLI stand-in, by its parent: its command line
+ * names no data folder, so the sweep never lists it), among `all`.
+ */
+function resumeLists(dataDir: string, all: Proc[] = liveProcesses()): Proc[] {
+  const out = all.filter((p) => p.args.includes(resumePicker(dataDir)))
+  for (let i = 0; i < out.length; i++) for (const c of all) if (c.ppid === out[i].pid && !out.some((o) => o.pid === c.pid)) out.push(c)
+  return out
+}
+/**
+ * The tabs whose start the app allows. On a Mac only the primary account's
+ * tab starts: the app refuses any other Claude account there
+ * (MAC_NON_PRIMARY_REFUSAL in src/main/account-profiles.ts), so tab B, on the
+ * second account, never opens a terminal or a resume list on macOS (runs
+ * 49206284391, 49207503671 and 49214423493; its log line says so). Account A is
+ * the primary one seeded.
+ */
+const TABS_THAT_START = process.platform === 'darwin' ? [TAB_A] : [TAB_A, TAB_B]
+/** The app's refusal of a Claude account other than the primary one on a Mac, as its log line carries it (the pin in paste-e2e-job.test.ts holds it to the app's text). */
+const MAC_REFUSAL = 'On a Mac, only your normal Claude sign-in can be used'
+/** How long the wait for each tab's resume list may last. It ends as soon as every tab has one with its CLI stand-in under it; the test's own limit is 240 s. */
+const RESUME_LIST_WAIT_MS = 45_000
+type SeenAt = { picker?: number; cli?: number }
+/**
+ * Waits until each of `tabs` has its resume list running (its picker, which
+ * names the tab's own settings file) with the CLI stand-in under it (the
+ * process whose command line is STAND_IN_SLEEP: the picker starts git, and on
+ * a Mac the developer tools' license check, before it starts the CLI, and
+ * those are not it), for at most RESUME_LIST_WAIT_MS. Answers every resume list then running, when each
+ * tab's picker and stand-in were first seen (ms after the wait began; 0 is
+ * there at the first look), and the tabs still missing a list or its stand-in.
+ */
+async function waitForResumeLists(dataDir: string, tabs: string[]): Promise<{ lists: Proc[]; seen: Record<string, SeenAt>; missing: string[] }> {
+  const began = Date.now()
+  const seen: Record<string, SeenAt> = Object.fromEntries(tabs.map((tab) => [tab, {}]))
+  for (;;) {
+    const all = liveProcesses()
+    const lists = resumeLists(dataDir, all)
+    const missing = tabs.filter((tab) => {
+      const picker = lists.find((p) => p.args.includes(resumePicker(dataDir)) && p.args.includes(`settings-${tab}.json`))
+      const cli = picker ? lists.find((c) => c.ppid === picker.pid && c.args === STAND_IN_SLEEP) : undefined
+      if (picker && seen[tab].picker === undefined) seen[tab].picker = Date.now() - began
+      if (cli && seen[tab].cli === undefined) seen[tab].cli = Date.now() - began
+      return !picker || !cli
+    })
+    if (missing.length === 0 || Date.now() - began > RESUME_LIST_WAIT_MS) return { lists, seen, missing }
+    await sleep(250)
+  }
+}
+/**
+ * What shows why a tab has no resume list: the app's own process tree (each
+ * process by its pid, parent, state and cut command line), its log lines that
+ * name a launch or a tab, and the window (kept in OUT as a picture and text).
+ */
+async function recordNoResumeList(ctx: IsolatedApp, tag: string, missing: string[]): Promise<void> {
+  const all = processes()
+  const root = pidOf(ctx.app)
+  const tree: Proc[] = all.filter((p) => p.pid === root)
+  for (let i = 0; i < tree.length; i++) for (const c of all) if (c.ppid === tree[i].pid && !tree.some((o) => o.pid === c.pid)) tree.push(c)
+  const cut = (s: string, n: number) => s.split(ctx.dataDir).join('<data>').slice(0, n)
+  const lines = appLog(ctx.dataDir).split('\n').filter((l) => /Launching Claude|crash-keepers-[ab]|spawn|resume/i.test(l)).slice(-60).map((l) => cut(l, 300))
+  record(`no-resume-list-${tag}`, {
+    missing,
+    appTree: tree.slice(0, 80).map((p) => ({ pid: p.pid, ppid: p.ppid, stat: p.stat, args: cut(p.args, 200) })),
+    logLines: lines,
+    window: await screenOf(ctx.page, `no-resume-list-${tag}`),
+  })
+}
+/** How long the reading waits for the vision browser the app starts at boot. */
+const VISION_WAIT_MS = 30_000
+/** Linux: the terminal masters the vision browser on this run's port holds: each link under /proc/<its pid>/fd that is a ptmx. */
+async function visionBrowserMasters(): Promise<{ browser: number | null; fds?: number; ptmx?: number; error?: string }> {
+  let browser: Proc
+  try {
+    browser = await until('the vision browser on this run\'s port', VISION_WAIT_MS, () => processes().find((p) => visionBrowserOfThisPort(p.args) && !runningBefore.has(processKey(p))))
+  } catch {
+    return { browser: null }
+  }
+  const dir = `/proc/${browser.pid}/fd`
+  try {
+    const links = fs.readdirSync(dir).map((n) => { try { return fs.readlinkSync(path.join(dir, n)) } catch { return '' } })
+    return { browser: browser.pid, fds: links.length, ptmx: links.filter((l) => /(?:^|\/)ptmx$/.test(l)).length }
+  } catch (e) {
+    return { browser: browser.pid, error: String((e as Error).message ?? e) }
+  }
+}
+
+/** Ends what the test started; answers what the sweep found off Windows (none on Windows). */
+async function cleanUp(tag?: string): Promise<Array<{ pid: number; args: string }>> {
   const { ctx, next, holders } = current
   current = { holders: [] }
   // On Windows its tree goes at once (taskkill /T /F); off Windows, as a start is closed.
@@ -313,7 +424,8 @@ async function cleanUp(tag?: string): Promise<void> {
   const dataDir = ctx?.dataDir
   for (const pid of [...holders, ...(dataDir ? storeRecords(dataDir).map((s) => Number(s.pid)).filter((p) => p > 0) : [])]) kill(pid)
   await closeIsolatedApp(ctx)
-  if (!IS_WIN && dataDir) await sweepLeftovers(dataDir, tag ?? process.platform)
+  if (!IS_WIN && dataDir) return sweepLeftovers(dataDir, tag ?? process.platform)
+  return []
 }
 
 /** Run 1: the two tabs resumed and shown, each held with its record; answers the keepers and the CLI log. */
@@ -441,6 +553,7 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
   for (const routeOn of [false, true]) {
     test(`agent sessions through the helper ${routeOn ? 'on' : 'off'}: two tabs resumed and shown, the app killed with SIGKILL, the next start's prompt offers each tab, and each comes back on its own account`, async () => {
       test.setTimeout(240_000)
+      const tag = `${process.platform}-route-${routeOn ? 'on' : 'off'}`
       try {
         let env: Record<string, string> = {}
         noteRunningBefore()
@@ -461,7 +574,43 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
           const set = savedSet()
           return TAB_A in set.accounts && TAB_B in set.accounts ? set : null
         })
+        // A terminal closes with the app (#791). Each check is soft: recorded
+        // and counted, so one red run shows all three (the third at teardown).
+        // Linux: the vision browser the app starts at boot holds no terminal master.
+        if (process.platform === 'linux') {
+          const masters = await visionBrowserMasters()
+          record(`vision-masters-${tag}`, masters.browser === null ? { ...masters, note: `no vision browser on port ${VISION_PORT} was listed within ${VISION_WAIT_MS / 1000} s, so this check is not made` } : masters)
+          if (masters.browser !== null) {
+            expect.soft(masters.error, 'the vision browser\'s descriptors were read').toBeUndefined()
+            expect.soft(masters.ptmx, 'the vision browser holds no terminal master').toBe(0)
+          }
+        }
+        // The resume list each tab that can start opened, and the CLI
+        // stand-in under each: the wait ends when each has its own; a tab
+        // without one is a soft failure, recorded with what shows why.
+        const waited = await waitForResumeLists(ctx.dataDir, TABS_THAT_START)
+        const listed = waited.lists
+        record(`resume-list-timeline-${tag}`, { tabsThatStart: TABS_THAT_START, msAfterBothShown: waited.seen, missing: waited.missing })
+        if (waited.missing.length > 0) await recordNoResumeList(ctx, tag, waited.missing)
+        expect.soft(waited.missing, `each tab that can start opened its resume list, with its CLI stand-in under it, within ${RESUME_LIST_WAIT_MS / 1000} s`).toEqual([])
+        // On a Mac the other tab is refused, and the app's log says so: one list there is the app's rule seen.
+        if (process.platform === 'darwin') {
+          const refused = appLog(ctx.dataDir).split('\n').some((l) => l.includes(`session ${TAB_B}`) && l.includes(MAC_REFUSAL))
+          record(`tab-b-refused-${tag}`, { refused })
+          expect.soft(refused, `the app's log says tab ${TAB_B}'s start was refused: ${MAC_REFUSAL}`).toBe(true)
+        }
         kill(pidOf(ctx.app))
+        // After SIGKILL, and before the next start, each is gone within 10 s.
+        const ends = Date.now() + 10_000
+        let left = listed
+        for (;;) {
+          const live = new Set(processes().filter((p) => !p.stat.startsWith('Z')).map((p) => p.pid))
+          left = listed.filter((p) => live.has(p.pid))
+          if (left.length === 0 || Date.now() > ends) break
+          await sleep(250)
+        }
+        record(`resume-lists-${tag}`, { listed: shownProcesses(ctx.dataDir, listed), leftAfterKill: shownProcesses(ctx.dataDir, left) })
+        expect.soft(shownProcesses(ctx.dataDir, left), 'every resume list, and the CLI under it, ended within 10 s of the kill').toEqual([])
         current.next = await launchAt(ctx.dataDir, 'next', env)
         const prompt = resumePrompt(current.next.page)
         await expect(prompt).toBeVisible({ timeout: 30_000 })
@@ -473,12 +622,15 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
           const set = savedSet()
           return set.savedAt > before.savedAt && TAB_A in set.accounts && TAB_B in set.accounts ? set : null
         })
-        record(`resumed-${process.platform}-route-${routeOn ? 'on' : 'off'}`, { offered: [LABEL[TAB_A], LABEL[TAB_B]], accounts: after.accounts })
+        record(`resumed-${tag}`, { offered: [LABEL[TAB_A], LABEL[TAB_B]], accounts: after.accounts })
         expect(after.accounts).toEqual({ [TAB_A]: ACCOUNT_A, [TAB_B]: ACCOUNT_B })
       } catch (e) {
         throw withHelperState(e)
       } finally {
-        await cleanUp(`${process.platform}-route-${routeOn ? 'on' : 'off'}`)
+        const dataDir = current.ctx?.dataDir
+        const swept = await cleanUp(tag)
+        // The sweep still stops what it finds; a resume list among it fails the test.
+        if (dataDir) expect.soft(shownProcesses(dataDir, swept.filter((p) => p.args.includes(resumePicker(dataDir)))), 'the sweep found no resume list left running').toEqual([])
       }
     })
   }

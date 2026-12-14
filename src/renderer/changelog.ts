@@ -59,6 +59,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'A config that saves a sudo password while its post-connect command calls no sudo by that name, and one on a Windows machine with a post-connect command, now go through the session helper, and that sudo asks in the terminal (Sudo asks in terminal). An SSH Persistent tab on a Linux machine whose logind gave the Check no answer goes through the helper not kept (Not kept). A machine last checked by an older version starts no SSH Persistent tab until you press Check.' },
       { type: 'improvement', description: 'The Conductor\'s tools come from one list for a session on another machine: a tool not on it is neither listed nor run there, and the log says why. Every tool such a session had before is on the list.' },
       { type: 'improvement', description: 'The update hand-over notice and the Machines page use the tab\'s own state words: Needs helper, where they said Machine not added, and Not kept, or Not checked with Check, for an SSH Persistent machine.' },
+      { type: 'fix', description: 'On Linux, a session no longer keeps running unseen after the app crashes or is killed: its terminal now closes with the app, unless the session helper holds it.' },
     ],
   },
   {

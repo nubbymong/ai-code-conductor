@@ -2667,6 +2667,8 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
         expect(paste, l).toContain(l)
       }
       expect(lines.some((l) => l.startsWith('node -e ') && l.includes("require('@electron/rebuild').rebuild(") && l.includes("onlyModules: ['node-pty', 'better-sqlite3']")), leg).toBe(true)
+      // node-pty's close-on-exec line goes in on the line above the rebuild (the guard is node-pty-close-on-exec.test.ts).
+      expect(lines[lines.findIndex((l) => l.includes("require('@electron/rebuild').rebuild(")) - 1], leg).toBe('node scripts/node-pty-close-on-exec.mjs')
       // Where the app reads them: <app path>/<DEV_MANIFEST>, <app path>/<row's dev path>, and its own helper (session-helper/install.ts: helper/target/release).
       const e = entry(j, leg)
       const target = (p: string) => p.replace(/"/g, '').replace(/\$HELPER_DIR\b/g, e.helper_dir).replace(/\$A\b/g, 'out/main/helper/target')
