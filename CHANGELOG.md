@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - On Linux, a session no longer keeps running unseen after the app crashes or is killed: its terminal now closes with the app, unless the session helper holds it.
+- Security: the dependency updates of the 2.1.3 releases since 2.1.2 also fix these publicly known vulnerabilities, by package, each by its CVE id or, where it has none, its GHSA id: @hono/node-server (CVE-2026-118663); cross-spawn (CVE-2026-137197, CVE-2026-137199); dompurify (GHSA-cg2g-xh64-v4q7); qs (CVE-2026-110816); zod (CVE-2023-54404).
 - Compact, Model and Plan mode now work in a Codex session on a model the app had not heard of, such as GPT-6.3-Astra, which the model list now has. Model, Effort and the session card show the model and its reasoning level as Codex names them, and the usage chip says GitHub Copilot.
 
 ## [2.1.3-beta.37] - 2026-12-13
