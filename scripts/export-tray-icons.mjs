@@ -9,8 +9,9 @@
 // lower right:
 //   grey   the key in grey, and a dash        (the tray has no first reading yet)
 //   green  a circle with a tick               (the app runs and answers)
-//   amber  a triangle                         (sessions held, the app closed or
-//                                              not answering)
+//   amber  a triangle                         (sessions held and the app closed,
+//                                              or the app not answering, with
+//                                              or without a session held)
 //   red    a rounded square with a "!"        (the first held session ends
 //                                              within 5 minutes)
 // (the states from 2.1.3-beta.38, on the keepers' 30-minute clock; the icons

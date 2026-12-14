@@ -12,7 +12,12 @@
 //! app is greyed when the app named no program to open, and otherwise starts
 //! the app from a folder whose name has a space, an accent and an
 //! apostrophe. The stall form reads its own title and has Close only, and a
-//! stall that begins as the PC wakes gives none. The title bar shows the key
+//! stall that begins as the PC wakes gives none. From 2.1.3-beta.38 (RECP3
+//! PR 3) the stall form says "Your 1 session is safe. Give it a minute before
+//! ending it.", and the app's own stall gives it with no session held: its
+//! page not answering by its running mark (its own pid only, never while the
+//! mark says "update"), and its window hung (a window of this test's process
+//! whose thread stops taking messages); each goes once the app answers. The title bar shows the key
 //! alone whatever the tray's light, and does not move the window. A PNG
 //! of the real window, each form, goes beside the Windows helper build
 //! (`target/helper-windows`, the Helper job's upload) when the desktop lets
@@ -762,7 +767,7 @@ fn the_stall_form_says_not_responding_with_close_only_and_goes_when_the_app_answ
     held.attached(false);
     let window = shown_notice(tray.0, Duration::from_secs(30));
     assert_eq!(text_of(item(window, TITLE_ID)), "AI Code Conductor is not responding");
-    assert_eq!(text_of(item(window, TEXT_ID)), "1 session is still running. End only AI Code Conductor.");
+    assert_eq!(text_of(item(window, TEXT_ID)), "Your 1 session is safe. Give it a minute before ending it.");
     assert!(!visible(item(window, OPEN_ID)), "the stall form has Close only");
     assert!(visible(item(window, CLOSE_ID)));
     assert_eq!(text_of(item(window, CLOSE_ID)), "Close");
@@ -830,4 +835,145 @@ fn the_title_bar_shows_the_key_whatever_the_light_and_does_not_move_the_window()
     long.end();
     short.end();
     assert!(until(Duration::from_secs(15), || !aicc_helper::pids::alive(tray.0)), "the tray did not end");
+}
+
+/// The running mark the app writes while it runs, with its page's state
+/// (manager.ts writeMarker, noteWindowStall).
+fn write_mark(root: &Root, pid: u32, extra: &str) {
+    std::fs::write(root.dir.join("app-running.json"), format!(r#"{{"v":1,"pid":{pid},"at":{}{extra}}}"#, store::now_ms())).expect("write the mark");
+}
+
+/// 2.1.3-beta.38 (RECP3 PR 3): the app says its page does not answer in its
+/// running mark; the tray, at its window look, shows the stall form with no
+/// session held, in the words for none, and it goes once the mark says the
+/// page answers. A mark with another app's pid, or one that says "update",
+/// gives none.
+#[test]
+fn the_apps_page_not_answering_by_its_mark_gives_the_stall_form_with_no_session_held() {
+    let _one = serial();
+    physical_pixels();
+    let root = Root::new("page");
+    let app = App::start();
+    write_mark(&root, app.pid(), "");
+    let store_arg = root.store_arg();
+    let tray = start_tray(&["tray", "--store", &store_arg, "--app-pid", &app.pid().to_string()]);
+    // Another app's mark, and an update's, say nothing about this one.
+    write_mark(&root, app.pid() + 1, r#","window":"unresponsive""#);
+    std::thread::sleep(aicc_helper::tray::WINDOW_LOOK * 2 + Duration::from_secs(2));
+    assert!(notices(tray.0).iter().all(|w| !visible(*w)), "a notice for another app's mark");
+    write_mark(&root, app.pid(), r#","reason":"update","window":"unresponsive""#);
+    std::thread::sleep(aicc_helper::tray::WINDOW_LOOK * 2 + Duration::from_secs(2));
+    assert!(notices(tray.0).iter().all(|w| !visible(*w)), "a notice while the mark says update");
+    // Its own mark says its page does not answer.
+    write_mark(&root, app.pid(), r#","window":"unresponsive""#);
+    let window = shown_notice(tray.0, aicc_helper::tray::WINDOW_LOOK * 3);
+    assert_eq!(text_of(item(window, TITLE_ID)), "AI Code Conductor is not responding");
+    assert_eq!(text_of(item(window, TEXT_ID)), "Give it a minute before ending it.");
+    assert!(!visible(item(window, OPEN_ID)), "the stall form has Close only");
+    assert!(visible(item(window, CLOSE_ID)));
+    keep_picture(window, "notice-stall-none-held.png");
+    // The page answers: the notice goes by itself.
+    write_mark(&root, app.pid(), "");
+    assert!(until(aicc_helper::tray::WINDOW_LOOK * 3, || !visible(window)), "the notice stayed once the page answered");
+    assert!(aicc_helper::pids::alive(tray.0), "the tray runs on while its app runs");
+    drop(app);
+    assert!(until(Duration::from_secs(15), || !aicc_helper::pids::alive(tray.0)), "the tray did not end once its app went with nothing held");
+}
+
+/// A visible top-level window of this process, made on a thread of its own
+/// that takes no message until told to answer, and then takes them until
+/// told to stop, when it destroys the window.
+struct StandInWindow {
+    answer: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl StandInWindow {
+    fn hung() -> StandInWindow {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE, WS_POPUP, WS_VISIBLE};
+        let (answer, stop) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let (made_tx, made_rx) = std::sync::mpsc::channel::<bool>();
+        let (a, st) = (answer.clone(), stop.clone());
+        let thread = std::thread::spawn(move || {
+            let class: Vec<u16> = "STATIC".encode_utf16().chain(std::iter::once(0)).collect();
+            let title: Vec<u16> = "aicc hung app stand-in".encode_utf16().chain(std::iter::once(0)).collect();
+            // SAFETY: `class` and `title` are NUL-ended and live through the
+            // call; a system class needs no instance; the window is destroyed
+            // on this thread, below.
+            let window = unsafe { CreateWindowExW(0, class.as_ptr(), title.as_ptr(), WS_POPUP | WS_VISIBLE, 0, 0, 120, 40, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null()) };
+            let _ = made_tx.send(!window.is_null());
+            // Hung: no message is taken.
+            while !a.load(Ordering::SeqCst) && !st.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            // SAFETY: MSG is plain data; all zero bytes is its empty value.
+            let mut msg: MSG = unsafe { std::mem::zeroed() };
+            while !st.load(Ordering::SeqCst) {
+                // SAFETY: `msg` is a local the call writes; this thread's windows.
+                while unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) } != 0 {
+                    // SAFETY: `msg` is the message just taken.
+                    unsafe {
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            if !window.is_null() {
+                // SAFETY: the window this thread made, destroyed once, here.
+                unsafe { DestroyWindow(window) };
+            }
+        });
+        assert!(made_rx.recv_timeout(Duration::from_secs(10)).unwrap_or(false), "the stand-in window was not made");
+        StandInWindow { answer, stop, thread: Some(thread) }
+    }
+
+    fn answer(&self) {
+        self.answer.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl Drop for StandInWindow {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// 2.1.3-beta.38 (RECP3 PR 3): the app's window stops answering (its thread
+/// takes no message): at its window look the tray asks it with WM_NULL and
+/// SMTO_ABORTIFHUNG, and once it has gone unanswered for HUNG_AFTER it shows
+/// the stall form, with no session held, in the words for none; once the
+/// window answers again, it goes. The app here is this test's own process,
+/// which owns the stand-in window.
+#[test]
+fn the_apps_hung_window_gives_the_stall_form_and_it_goes_once_the_window_answers() {
+    let _one = serial();
+    physical_pixels();
+    let root = Root::new("hung");
+    let window = StandInWindow::hung();
+    let me = std::process::id();
+    write_mark(&root, me, "");
+    let store_arg = root.store_arg();
+    let tray = start_tray(&["tray", "--store", &store_arg, "--app-pid", &me.to_string()]);
+    let tray_pid = tray.0;
+    // Two asks HUNG_AFTER apart, each waiting at most ANSWER_WAIT, after the
+    // first window look.
+    let notice_wait = aicc_helper::tray::WINDOW_LOOK + aicc_helper::tray::HUNG_AFTER + aicc_helper::tray::WINDOW_LOOK + aicc_helper::tray::ANSWER_WAIT * 2 + Duration::from_secs(10);
+    let shown = shown_notice(tray_pid, notice_wait);
+    assert_eq!(text_of(item(shown, TITLE_ID)), "AI Code Conductor is not responding");
+    assert_eq!(text_of(item(shown, TEXT_ID)), "Give it a minute before ending it.");
+    assert!(!visible(item(shown, OPEN_ID)), "the stall form has Close only");
+    window.answer();
+    assert!(until(aicc_helper::tray::WINDOW_LOOK * 3, || !visible(shown)), "the notice stayed once the window answered");
+    drop(window);
+    let end = run(&["tray", "--store", &store_arg, "--end"]);
+    assert_eq!(String::from_utf8_lossy(&end.stdout).trim(), "AICC-TRAY end asked", "{}", text_of_output(&end));
+    assert!(until(Duration::from_secs(10), || !aicc_helper::pids::alive(tray_pid)), "the tray did not end when asked");
+    drop(tray);
 }

@@ -88,26 +88,25 @@ describe('the setting', () => {
     expect(block).not.toContain('Claude Code, Codex and SSH sessions are not affected.')
   })
 
-  it('the agent sessions\' setting (2.1.3-beta.7) is off by default too, beside it, and its note says what a crash and Windows do', () => {
-    expect(DEFAULT_SETTINGS.agentSessionsThroughHelper).toBe(false)
+  it('the agent sessions\' setting (2.1.3-beta.7) sits beside it, on by default from 2.1.3-beta.38, and its note says the default and what a crash and an update keep', () => {
+    // 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38): on by
+    // default; absent reads on (as main reads it), so the box is checked
+    // unless an off is saved.
+    expect(DEFAULT_SETTINGS.agentSessionsThroughHelper).toBe(true)
     const page = readFileSync(resolve(__dirname, '../../../src/renderer/components/SettingsPage.tsx'), 'utf8')
     const plain = page.indexOf('data-testid="setting-plain-terminals-helper"')
     const agents = page.indexOf('data-testid="setting-agent-sessions-helper"')
     expect(plain).toBeGreaterThan(0)
     expect(agents).toBeGreaterThan(plain)
     const block = page.slice(agents, page.indexOf('</label>', agents))
-    expect(block).toContain('checked={settings.agentSessionsThroughHelper === true}')
+    expect(block).toContain('checked={settings.agentSessionsThroughHelper !== false}')
     expect(block).toContain('onChange={(e) => save({ agentSessionsThroughHelper: e.target.checked })}')
     expect(block).toContain('Claude Code and Codex sessions through the session helper')
-    // Q1: ended after a crash, the tab resumes; Q2: the whole tree ends on Windows.
-    expect(block).toContain('when you open the app again, the session is ended and its tab resumes the conversation as before.')
-    expect(block).toContain('On Windows, ending a session also ends every program it started, even one it opened in a window of its own.')
-    // 2.1.3-beta.9, plan section B1: the same switch carries Insights' report terminal.
-    expect(block).toContain("Insights' Claude Code report runs this way too.")
-    // 2.1.3-beta.17, plan section B1 (the release smoke): an update keeps it running, and its tab takes it over;
-    // aicc_planning#515: with no Resume to press, and (fix round 4) with no
-    // time limit while the release notes are up.
-    expect(block).toContain('On Windows it keeps running through an app update when you choose Save sessions, if the new version opens within two minutes. The new version reopens your tabs by itself once you close the pages it opens with (such as the release notes), and each tab shows the same session again, however long those pages stay open.')
-    expect(block).not.toContain('five minutes')
+    // The row says what is true now, in a few words: the default, the
+    // 30 minutes a crash or an update keeps a session on Windows (RECP3
+    // PR 1), and that quitting ends them.
+    expect(block).toContain('On by default. On Windows: kept 30 minutes after a crash or an update. Quitting ends them.')
+    // What the row said before PR 3 and is no longer true.
+    for (const gone of ['Preview, off by default', 'does not survive a crash yet', 'within two minutes', 'five minutes']) expect(block).not.toContain(gone)
   })
 })

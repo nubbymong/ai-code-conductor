@@ -10,12 +10,17 @@
 //! sessions the app comes back for: an agent hold on a clock of RED_WITHIN
 //! or less (a run of the app's own, on the helper's two minutes) is not one.
 //! A stall that begins soon after the PC wakes is the sleep's.
+//! From 2.1.3-beta.38 (RECP3 PR 3) the app's own stall (its window hung, or
+//! its page not answering by the running mark) shows as not responding, with
+//! no held session as with some, and never while the mark says "update";
+//! with `--agents` the tray's first start for a store tells once, and leaves
+//! its mark in the store.
 //! Everything here is pure, so it runs on every OS the Helper job runs on;
 //! the tray process itself is Windows only (`tests/tray_process.rs`).
 
 use aicc_helper::serve::{APP_LOOK_EVERY, TICK};
 use aicc_helper::store::{self, Lifetime, Record, DEFAULT_AWAY_SECS};
-use aicc_helper::tray::{self, App, Decision, Light, Look, Reading, Request, Shown, Silence, Start, Went};
+use aicc_helper::tray::{self, App, Decision, Hang, Light, Look, Reading, Request, Shown, Silence, Start, Went};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -385,9 +390,14 @@ fn the_command_line_takes_a_store_the_app_pid_and_the_app_to_open_or_end() {
     let args = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<String>>();
     assert_eq!(
         tray::parse(&args(&["--store", s.as_str(), "--app-pid", "1234", "--open", o.as_str()])),
-        Ok(Request::Start(Start { store: store.clone(), app_pid: 1234, open: Some(open.clone()) }))
+        Ok(Request::Start(Start { store: store.clone(), app_pid: 1234, open: Some(open.clone()), agents: false }))
     );
-    assert_eq!(tray::parse(&args(&["--app-pid", "7", "--store", s.as_str()])), Ok(Request::Start(Start { store: store.clone(), app_pid: 7, open: None })));
+    assert_eq!(tray::parse(&args(&["--app-pid", "7", "--store", s.as_str()])), Ok(Request::Start(Start { store: store.clone(), app_pid: 7, open: None, agents: false })));
+    // 2.1.3-beta.38: `--agents`, a flag, with a start only.
+    assert_eq!(
+        tray::parse(&args(&["--store", s.as_str(), "--app-pid", "7", "--agents", "--open", o.as_str()])),
+        Ok(Request::Start(Start { store: store.clone(), app_pid: 7, open: Some(open.clone()), agents: true }))
+    );
     assert_eq!(tray::parse(&args(&["--store", s.as_str(), "--end"])), Ok(Request::End { store: store.clone() }));
     let bat = std::env::temp_dir().join("start.bat").to_string_lossy().into_owned();
     for bad in [
@@ -402,6 +412,9 @@ fn the_command_line_takes_a_store_the_app_pid_and_the_app_to_open_or_end() {
         args(&["--store", s.as_str(), "--end", "--app-pid", "1"]),
         args(&["--store", s.as_str(), "--app-pid", "1", "--app-pid", "2"]),
         args(&["--store", s.as_str(), "--app-pid", "1", "--other"]),
+        args(&["--store", s.as_str(), "--app-pid", "1", "--agents", "--agents"]),
+        args(&["--store", s.as_str(), "--end", "--agents"]),
+        args(&["--store", s.as_str(), "--agents"]),
     ] {
         assert!(tray::parse(&bad).is_err(), "{bad:?}");
     }
@@ -522,4 +535,136 @@ fn a_tray_left_in_the_apps_job_says_so_on_its_started_line() {
     assert_eq!(tray::started_words(4321, false), "started 4321");
     assert_eq!(tray::started_words(4321, true), "started 4321 inside-job");
     assert_eq!(tray::INSIDE_JOB, "inside-job");
+}
+
+/// 2.1.3-beta.38 (RECP3 PR 3): the app's window, asked every WINDOW_LOOK
+/// while its process runs, is hung once an unbroken run of misses spans
+/// HUNG_AFTER (the first miss and a later one at least HUNG_AFTER on, two
+/// asks in a row; the asks are all it sees, so two short stalls that
+/// each outlast one ask's wait count, with no ask answered between them); an
+/// answer, or no window to ask, ends it; a new app process and a sleep start
+/// it again.
+#[test]
+fn the_apps_window_is_hung_once_it_goes_unanswered_for_hung_after() {
+    assert_eq!(tray::WINDOW_LOOK, secs(5));
+    assert_eq!(tray::HUNG_AFTER, secs(5));
+    assert!(tray::ANSWER_WAIT <= secs(1), "one ask blocks the tray's loop at most this long");
+    let t0 = Instant::now();
+    let mut hang = Hang::new();
+    assert!(!hang.look(Some(true), t0));
+    assert!(!hang.look(Some(false), t0 + secs(5)), "one miss is not a hang");
+    assert!(hang.look(Some(false), t0 + secs(10)), "two in a row, HUNG_AFTER apart");
+    assert!(hang.look(Some(false), t0 + secs(15)));
+    assert!(!hang.look(Some(true), t0 + secs(20)), "it answered: over");
+    assert!(!hang.look(Some(false), t0 + secs(25)), "a new miss counts from itself");
+    assert!(!hang.look(None, t0 + secs(30)), "no window to ask: not hung, and the count is over");
+    assert!(!hang.look(Some(false), t0 + secs(35)));
+    // A new app process: what the old window did says nothing.
+    hang.reset();
+    assert!(!hang.look(Some(false), t0 + secs(40)));
+    // A sleep: a miss under way counts from the wake.
+    hang.restart(t0 + secs(300));
+    assert!(!hang.look(Some(false), t0 + secs(301)));
+    assert!(hang.look(Some(false), t0 + secs(305)));
+    // A restart with no miss under way starts nothing.
+    let mut idle = Hang::new();
+    idle.restart(t0);
+    assert!(!idle.look(Some(false), t0 + secs(1)));
+}
+
+/// The app says its page does not answer in its running mark
+/// (`"window":"unresponsive"`, manager.ts noteWindowStall); only the mark of
+/// the app process the tray watches counts, and neither signal counts while
+/// the mark says "update".
+#[test]
+fn the_apps_own_stall_is_its_hung_window_or_its_page_by_its_own_mark_never_during_an_update() {
+    let page: &[u8] = br#"{"v":1,"pid":4321,"at":1765600000000,"window":"unresponsive"}"#;
+    let answering: &[u8] = br#"{"v":1,"pid":4321,"at":1765600000000}"#;
+    let kept_page: &[u8] = br#"{"v":1,"pid":4321,"at":1,"reason":"kept","window":"unresponsive"}"#;
+    let update_page: &[u8] = br#"{"v":1,"pid":4321,"at":1,"reason":"update","window":"unresponsive"}"#;
+    let update: &[u8] = br#"{"v":1,"pid":4321,"at":1,"reason":"update"}"#;
+    assert!(tray::page_stalled_of(Some(page), 4321));
+    assert!(tray::page_stalled_of(Some(kept_page), 4321), "a run whose kept session waits still says its page");
+    assert!(!tray::page_stalled_of(Some(page), 4322), "an earlier run's mark says nothing about this app");
+    assert!(!tray::page_stalled_of(Some(answering), 4321));
+    assert!(!tray::page_stalled_of(None, 4321));
+    let unread: [&[u8]; 4] = [b"not json", br#"{"pid":4321,"window":"Unresponsive"}"#, br#"{"pid":"4321","window":"unresponsive"}"#, br#"{"pid":4321,"window":["unresponsive"]}"#];
+    for bad in unread {
+        assert!(!tray::page_stalled_of(Some(bad), 4321), "{}", String::from_utf8_lossy(bad));
+    }
+    assert!(tray::app_stalled(true, Some(answering), 4321), "the window hung");
+    assert!(tray::app_stalled(true, None, 4321), "the window hung, no mark");
+    assert!(tray::app_stalled(false, Some(page), 4321), "the page");
+    assert!(!tray::app_stalled(false, Some(answering), 4321));
+    assert!(!tray::app_stalled(true, Some(update), 4321), "the update rule: closing for an update");
+    assert!(!tray::app_stalled(false, Some(update_page), 4321));
+}
+
+/// Either signal shows the app as not responding, with the same icon, tip and
+/// notice as a silent app, held sessions or none; every other decision stands.
+#[test]
+fn a_stalled_app_shows_as_not_responding_with_no_new_state() {
+    for sessions in [0, 1, 5] {
+        let running = Decision::Show(Shown::Running { sessions });
+        assert_eq!(tray::with_stall(running, true), Decision::Show(Shown::NotResponding { sessions }));
+        assert_eq!(tray::with_stall(running, false), running);
+        let shown = Shown::NotResponding { sessions };
+        assert_eq!(shown.light(), Light::Amber);
+    }
+    assert_eq!(Shown::NotResponding { sessions: 0 }.tooltip(), format!("{} is not responding", tray::PRODUCT));
+    for other in [Decision::End, Decision::Show(Shown::Starting), Decision::Show(Shown::Closed { sessions: 2, left: Some(secs(600)) }), Decision::Show(Shown::NotResponding { sessions: 2 })] {
+        assert_eq!(tray::with_stall(other, true), other);
+    }
+}
+
+/// The first notice's words, and its mark: once per Windows user and store,
+/// only with `--agents`; a store folder with a space, an accent or an
+/// apostrophe in its path takes the mark like any other.
+#[test]
+fn the_first_notice_is_told_once_per_store_with_agents_only() {
+    assert_eq!(tray::FIRST_TITLE, "Sessions are kept here");
+    assert_eq!(tray::first_text(), format!("If {} crashes or updates, your sessions keep running for 30 minutes. Quitting ends them.", tray::PRODUCT));
+    assert_eq!(tray::TOLD, ".told");
+    for text in [tray::FIRST_TITLE.to_string(), tray::first_text()] {
+        assert!(!text.contains('\u{2014}'), "{text}: an em dash");
+        assert!(text.encode_utf16().count() < 256, "{text}: fits the notification");
+    }
+    assert!(tray::FIRST_TITLE.encode_utf16().count() < 64);
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("aicc-tray-told-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    for user in ["Jo Smith", "Zo\u{eb} M\u{fc}ller", "O'Brien"] {
+        let store = base.join(user).join("helper").join("store");
+        std::fs::create_dir_all(&store).expect("make the store");
+        let start = Start { store: store.clone(), app_pid: 7, open: None, agents: true };
+        assert!(!tray::told(&store), "{user}");
+        assert!(tray::first_notice_due(&start), "{user}: never told");
+        assert!(!tray::first_notice_due(&Start { agents: false, ..start.clone() }), "{user}: no --agents, no notice");
+        tray::mark_told(&store).expect("leave the mark");
+        assert!(store.join(tray::TOLD).is_file(), "{user}: the mark is a plain file in the store");
+        assert!(tray::told(&store));
+        assert!(!tray::first_notice_due(&start), "{user}: told once");
+        // Leaving it again changes nothing.
+        tray::mark_told(&store).expect("leave the mark again");
+        assert!(!tray::first_notice_due(&start));
+        // Another store of the same user is its own.
+        let other = base.join(user).join("dev").join("store");
+        std::fs::create_dir_all(&other).expect("make the other store");
+        assert!(tray::first_notice_due(&Start { store: other, ..start.clone() }), "{user}: another store");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// The mark is read once for both the window look and how the app went.
+#[test]
+fn the_running_mark_is_read_whole_or_not_at_all() {
+    let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("aicc-tray-read-mark-{}", std::process::id()));
+    let store = root.join("store");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&store).expect("make the store");
+    assert_eq!(tray::read_mark(&store), Ok(None));
+    std::fs::write(root.join(tray::MARK), br#"{"v":1,"pid":9,"at":1,"window":"unresponsive"}"#).expect("write the mark");
+    let mark = tray::read_mark(&store).expect("read").expect("there");
+    assert!(tray::page_stalled_of(Some(&mark), 9));
+    assert_eq!(tray::went_of(Some(&mark)), Went::Crashed);
+    let _ = std::fs::remove_dir_all(&root);
 }

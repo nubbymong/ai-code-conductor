@@ -1268,6 +1268,8 @@ describe('installer: the uninstaller removes the session helper folder, and noth
     ])
     expect(all.filter((l) => /^Delete\b/i.test(l.code)).map((l) => `${l.macro}: ${l.code}`)).toEqual([
       'CccRemoveHelperOwnFolder: Delete "$R8\\.lock"',
+      // 2.1.3-beta.38: the tray's told mark, by its own name (helper/src/tray.rs TOLD).
+      'CccRemoveHelperOwnFolder: Delete "$R8\\.told"',
       'CccRemoveHelperOwnFolder: Delete "$R8\\*.json"',
       'CccRemoveHelperOwnFolder: Delete "$R8\\*.json.*.tmp"',
       'CccRemoveHelperOwnFolder: Delete "$R8\\aicc-helper.exe"',
@@ -1286,9 +1288,10 @@ describe('installer: the uninstaller removes the session helper folder, and noth
     const own = bodyCode(lines, 'CccRemoveHelperOwnFolder')
     // The wildcards only in the store, by the store's own name.
     const store = own.indexOf('${If} "$R3" S== "store"')
-    expect(own.slice(store, store + 5)).toEqual([
+    expect(own.slice(store, store + 6)).toEqual([
       '${If} "$R3" S== "store"',
       'Delete "$R8\\.lock"',
+      'Delete "$R8\\.told"',
       'Delete "$R8\\*.json"',
       'Delete "$R8\\*.json.*.tmp"',
       '${ElseIf} $R9 S== ".new-"',

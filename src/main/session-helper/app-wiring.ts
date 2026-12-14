@@ -24,10 +24,16 @@ import { bundledHelperPath, helperRootDir } from './install'
 import { noteSavedSessions } from '../session-accounts'
 import { SessionHelperManager, agentRecordsIn, crashMarkIn, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, removeOldCopiesWithHelperOff, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperRouting, type HelperToolDeps, type SessionHelperServiceState } from './manager'
 
-/** The settings (Settings, General, Terminal): each off unless saved as true. */
+/** The settings (Settings, General, Terminal). The plain terminals' is off
+ *  unless saved as true; the agent sessions' is on (2.1.3-beta.38) unless an
+ *  off is saved past the one-time move (agentSessionsThroughHelperIn). */
 export const PLAIN_TERMINALS_SETTING = 'plainTerminalsThroughHelper'
 /** 2.1.3-beta.7: local agent sessions (each provider's CLI in a tab) too. */
 export const AGENT_SESSIONS_SETTING = 'agentSessionsThroughHelper'
+/** 2.1.3-beta.38: the one-time move of a saved off to the new default's on
+ *  has run (the renderer's settingsStore.ts migrateAgentHelperDefaultOn sets
+ *  it, with the same name). */
+export const AGENT_DEFAULT_ON_GUARD = 'agentHelperDefaultOnMigrated'
 
 const savedTrue = (settings: unknown, name: string): boolean =>
   !!settings && typeof settings === 'object' && (settings as Record<string, unknown>)[name] === true
@@ -36,25 +42,39 @@ export function plainTerminalsThroughHelperIn(settings: unknown): boolean {
   return savedTrue(settings, PLAIN_TERMINALS_SETTING)
 }
 
+/**
+ * 2.1.3-beta.38 (crash recovery phase 7, moved into beta.38): on by default.
+ * Off only for a saved false the one-time move has passed (its guard saved
+ * true): a false without it is the old baked default or a preview's opt-out,
+ * which the renderer moves to on at its next hydrate, so main reads it on
+ * from the first start after the update, before that save lands. Absent,
+ * anything but a boolean false, or no settings at all: on.
+ */
 export function agentSessionsThroughHelperIn(settings: unknown): boolean {
-  return savedTrue(settings, AGENT_SESSIONS_SETTING)
+  if (!settings || typeof settings !== 'object') return true
+  const s = settings as Record<string, unknown>
+  return !(s[AGENT_SESSIONS_SETTING] === false && s[AGENT_DEFAULT_ON_GUARD] === true)
 }
 
-/** Both settings as saved; an unreadable settings file reads as both off. */
+/** Both settings as saved; an unreadable settings file reads as their
+ *  defaults (the plain terminals' off, the agent sessions' on), as the
+ *  window, which hydrates the defaults, reads it. */
 function routing(): HelperRouting {
   try {
     const settings = readConfig<Record<string, unknown>>('settings')
     return { plain: plainTerminalsThroughHelperIn(settings), agents: agentSessionsThroughHelperIn(settings) }
   } catch {
-    return { plain: false, agents: false }
+    return { plain: false, agents: agentSessionsThroughHelperIn(null) }
   }
 }
 
 /**
- * True only when the settings file reads, or is not there, with both settings
- * off: the start-up clean-up of old copies asks this, not routing(), which
- * reads a file that is there and cannot be read (or does not parse) as both
- * off. Such a file removes nothing. The file is never moved aside here.
+ * True only when the settings file reads with both settings off: the
+ * start-up clean-up of old copies asks this, not routing(). A file that is
+ * there and cannot be read (or does not parse) removes nothing. From
+ * 2.1.3-beta.38 a file that is not there reads the agent sessions' default
+ * (on), so a new install starts the helper and no clean-up begins. The file
+ * is never moved aside here.
  */
 function settingsReadAsBothOff(): boolean {
   try {
@@ -234,6 +254,18 @@ export function applySessionHelperSettings(): void {
     // keep running until their tabs close.
     getSessionHelper()?.stopRouting()
   }
+}
+
+/**
+ * 2.1.3-beta.38 (RECP3 PR 3, freeze detection): a span the window's renderer
+ * did not answer began (its start, Date.now()) or ended (null), as the beta.34
+ * freeze tracking's watch says it (window-watch.ts setWindowSpanListener,
+ * which index.ts hands this beside the watchdog's noteWindowSpan): the running
+ * mark says so, for the tray (manager.ts noteWindowStall). Nothing when the
+ * helper was never switched on this run.
+ */
+export function noteSessionHelperWindow(sinceMs: number | null): void {
+  getSessionHelper()?.noteWindowStall(sinceMs !== null)
 }
 
 /** The tabs the app saved (ids, names and, planning #518, the account each

@@ -1897,7 +1897,9 @@ FunctionEnd
 ;   .new-<12 hex>\          a copy that stopped half way (makeCopy), with
 ;                           aicc-helper.exe
 ;   store\                  the held sessions' records (helper/src/store.rs):
-;                           .lock, <session>.json, <session>.json.<pid>.tmp
+;                           .lock, <session>.json, <session>.json.<pid>.tmp,
+;                           and the tray's told mark .told (helper/src/tray.rs
+;                           TOLD, 2.1.3-beta.38)
 ;   bindings.json           which tab holds which terminal (manager.ts)
 ;   app-running.json        the app's crash mark (manager.ts)
 ; The Data folder page proposes that SAME parent folder for the user's data
@@ -3004,6 +3006,7 @@ FunctionEnd
   StrCpy $R9 "$R3" 5
   ${If} "$R3" S== "store"
     Delete "$R8\.lock"
+    Delete "$R8\.told"
     Delete "$R8\*.json"
     Delete "$R8\*.json.*.tmp"
   ${ElseIf} $R9 S== ".new-"

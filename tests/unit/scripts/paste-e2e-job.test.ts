@@ -224,12 +224,14 @@ describe('ci.yml: the Paste e2e job only reads, runs Playwright once per test, a
   it('has a job timeout set per part, which no step raises', () => {
     const minutes = (part: string) => Number(evalValue(job['timeout-minutes'], dispatch({ paste_e2e: part })))
     // 2.1.3-beta.38: 60 and 50, then the crash resume check's two tests
-    // (agent sessions through the helper off and on, 240 s each).
+    // (agent sessions through the helper off and on, 240 s each); RECP3 PR 3
+    // adds its third (nothing saved, 240 s) and the helper's release build
+    // (about 5 minutes on these runners): 12 more.
     const spec = read('tests/e2e/crash-keepers.spec.ts')
     expect(spec).toContain('test.setTimeout(240_000)')
-    expect(spec).toContain('for (const routeOn of [false, true])')
-    expect(minutes('probe')).toBe(68)
-    expect(minutes('readings')).toBe(58)
+    expect(spec).toContain("for (const route of ['off', 'on', 'default'] as const)")
+    expect(minutes('probe')).toBe(80)
+    expect(minutes('readings')).toBe(70)
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -297,7 +299,7 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(spec).toContain("record(`teardown-${tag}`, { leftovers: shownProcesses(dataDir, left), refused, after: shownProcesses(dataDir, leftovers(dataDir)) })")
     const test = spec.slice(spec.indexOf("test.describe('A crash offers each tab resumed (macOS, Linux)'"))
     expect(test.indexOf('noteRunningBefore()')).toBeLessThan(test.indexOf('await launchIsolatedApp('))
-    expect(test).toContain("const tag = `${process.platform}-route-${routeOn ? 'on' : 'off'}`")
+    expect(test).toContain("const tag = `${process.platform}-route-${route}`")
     expect(test).toContain('const swept = await cleanUp(tag)')
   })
 
@@ -358,6 +360,36 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     expect(spec).toContain('record(`resume-list-timeline-${tag}`, { tabsThatStart: TABS_THAT_START, msAfterWaitBegan: waited.seen, missing: waited.missing })')
     expect(spec).not.toContain('msAfterBothShown')
     expect(spec).toContain('ms after the wait began')
+  })
+
+  // 2.1.3-beta.38 (RECP3 PR 3): agent sessions go through the session helper
+  // by default, so the check's route-on and nothing-saved tests need the
+  // helper the job builds, where the unpackaged app reads it.
+  it('builds the session helper after the paste runs and puts it beside out/main before the check, whatever the paste runs answered', () => {
+    const toolchain = step('Install the pinned Rust toolchain')
+    const build = step('Build the session helper (release)')
+    const put = step('Put the session helper beside the built app for the crash resume check')
+    // Each names the job's two runners: check-pe-imports.test.ts reads a
+    // cargo build limited to them as one that makes no Windows program.
+    for (const s of [toolchain, build, put]) {
+      expect(String(s.if), String(s.name)).toBe("${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}")
+      for (const os of ['macOS', 'Linux'] as const) for (const part of ['probe', 'readings']) expect(on(s, os, part), `${s.name} ${os} ${part}`).toBe(true)
+    }
+    expect(String(toolchain.run)).toContain('rustup show active-toolchain || rustup toolchain install')
+    expect((toolchain as { 'working-directory'?: string })['working-directory']).toBe('helper')
+    expect((build as { 'working-directory'?: string })['working-directory']).toBe('helper')
+    expect(String(build.run).trim()).toBe('cargo build --locked --release --bin aicc-helper')
+    expect(String(put.run).trim().split('\n').map((l) => l.trim())).toEqual([
+      'mkdir -p out/main/helper/target/release',
+      'cp helper/target/release/aicc-helper out/main/helper/target/release/aicc-helper',
+    ])
+    expect(job.env).toMatchObject({ CARGO_TERM_COLOR: 'never', CARGO_INCREMENTAL: '0' })
+    const at = [toolchain, build, put].map((s) => job.steps.indexOf(s))
+    expect([...at].sort((a, b) => a - b)).toEqual(at)
+    expect(names().indexOf('Fail a Linux run Playwright retried or reported flaky, wl-paste alone')).toBeLessThan(at[0])
+    expect(at[2]).toBeLessThan(names().indexOf(RUN))
+    // Where the app reads it: install.ts bundledHelperPath, unpackaged.
+    expect(read('src/main/session-helper/install.ts')).toContain(": path.join(opts.appPath, 'helper', 'target', 'release', exe)")
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads it with the readings', () => {

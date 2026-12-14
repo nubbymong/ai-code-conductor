@@ -1743,6 +1743,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     file(join(own.store, 'sess-0001.json'), '{}')
     file(join(own.store, 'sess-0002.json.4242.tmp'), '{}')
     file(join(own.store, '.lock'), '')
+    // 2.1.3-beta.38: the tray's told mark (helper/src/tray.rs TOLD).
+    file(join(own.store, '.told'), '')
     file(own.bindings, '{"v":1,"bindings":{}}')
     file(own.crashMark, '{}')
     const keep = {
@@ -2031,7 +2033,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
 
     for (const p of unknown) expect(existsSync(p), p).toBe(true)
     // What the app made goes, around them.
-    for (const p of [join(t.own.version, PROBE_HELPER_EXE), join(t.own.version, 'conpty', 'OpenConsole.exe'), join(t.own.version, '.new-89abcdef0123'), join(t.own.store, 'sess-0001.json'), join(t.own.store, 'sess-0002.json.4242.tmp'), join(t.own.store, '.lock')]) {
+    for (const p of [join(t.own.version, PROBE_HELPER_EXE), join(t.own.version, 'conpty', 'OpenConsole.exe'), join(t.own.version, '.new-89abcdef0123'), join(t.own.store, 'sess-0001.json'), join(t.own.store, 'sess-0002.json.4242.tmp'), join(t.own.store, '.lock'), join(t.own.store, '.told')]) {
       expect(existsSync(p), p).toBe(false)
     }
     expect(existsSync(t.own.tagged)).toBe(false)

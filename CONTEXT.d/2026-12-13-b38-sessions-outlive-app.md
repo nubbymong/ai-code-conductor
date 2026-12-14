@@ -1,9 +1,10 @@
 ## 2026-12-13 -- Sessions outlive the app (beta.38, crash recovery phase 3)
 
 Crash recovery phase 3, in three PRs. PR 1 (merged) is the app keeping and
-taking back. PR 2 (the helper says so: the tray, its notice and the keeper's
-version resource) is the section below it. PR 3 (the local helper becomes the
-default) follows. ADR-048 records the decision (046 and 047 are taken on the
+taking back. PR 2 (merged; the helper says so: the tray, its notice and the
+keeper's version resource) is the section below it. PR 3 (the local helper
+becomes the default, the tray's first notice and freeze detection) is the
+last section. ADR-048 records the decision (046 and 047 are taken on the
 other beta.38 branches).
 
 ### PR 1: the app keeps and takes back
@@ -524,11 +525,327 @@ not two (name both agent kinds in the real line).
   unchanged), no new DLL import, no PTY argv change, nothing in the SSH
   blast radius.
 
-### PR 3: the local helper becomes the default (follows)
+### PR 3: the local helper becomes the default
 
-Not started.
+Branch feat/b38-local-helper-default, on 7bc3049e7 (PR 1 and PR 2 merged).
 
-### ADR-009 note
+**The local default.** Claude Code and Codex sessions on this computer start
+through the session helper by default, for new installs and upgraders.
+- settingsStore.ts:573 `agentSessionsThroughHelper: true` in the defaults.
+  migrateAgentHelperDefaultOn (:628) is modelled on migrateGpuDefaultOn: a
+  saved value with no guard `agentHelperDefaultOnMigrated` (:393) becomes on
+  once, and the guard is saved in the same write (chained in hydrate at
+  :751). An off chosen after that stays off.
+- Main reads the same thing (app-wiring.ts:53 agentSessionsThroughHelperIn).
+  Absent reads on, and so does a file with no such key or a saved false
+  with no guard. Only a false with the guard reads off (guard name at :36).
+  An unreadable settings file reads agents on (:67). Plain terminals keep
+  their own default (off). Sessions already running keep their route.
+- The Settings row (SettingsPage.tsx:616, :622): the box reads absent as on,
+  and its line is "On by default. On Windows: kept 30 minutes after a crash
+  or an update. Quitting ends them." It replaces the preview paragraph, which
+  still gave two minutes and "does not survive a crash yet". README:83 says
+  the same.
+- e2e: every seed that relied on off by default sets it off by name
+  (seedCleanConfig and the four from-scratch seeds). crash-keepers.spec.ts
+  runs with nothing saved: on Windows the first test (Snap e2e) now seeds
+  nothing and checks each session is in a keeper; on macOS and Linux the
+  Paste e2e loop runs off, on and nothing saved, and with nothing saved it
+  checks each tab's session that starts is in a holder of the helper's
+  store. Kept records are Windows-only (manager.ts recordable). On a Mac
+  only the primary account starts a Claude session (account-profiles.ts
+  MAC_NON_PRIMARY_REFUSAL), so there tab A is held and tab B is refused by
+  that rule, as in every route. The Paste e2e job builds
+  the helper (three steps after the paste runs, limited to its two runners;
+  timeouts 80 and 70).
+
+**The tray's first notice** (helper/src/tray.rs). A tray started with
+`--agents` (manager.ts:1530, while agent sessions go through the helper)
+shows one notification from its icon once Windows has added it: at the
+first add, or a later one after Explorer starts (:1893, and the loop's
+re-add):
+"Sessions are kept here" (:227), "If {PRODUCT} crashes or updates, your
+sessions keep running for 30 minutes. Quitting ends them." (:386). It is
+NIF_INFO with NIIF_USER (the key, small, no large icon), NIIF_NOSOUND and
+NIIF_RESPECT_QUIET_TIME (:1010, tell_first :1425). Once Windows takes it,
+the tray leaves the mark `.told` in the store (:225, :396), so it shows once
+per Windows user and store. Nothing is written in the resources folder. The
+lifecycle the notice promises is tested app-side
+(session-helper-tray.test.ts): a normal quit ends the held session and then
+asks the tray to end; an update keeps the session and asks nothing, with the
+mark saying "update"; a crash leaves the mark and the session, and the
+session's hold carries `--away 1800`. The tray's own side (it stays while a
+counted session is held, ends when none is) was proved in PR 2.
+
+**Freeze detection.**
+- The tray (helper/src/tray.rs). Every WINDOW_LOOK (5 s, :217), only while
+  the app process runs (probe_at, :1904), it asks the app's top-level window
+  with SendMessageTimeoutW, WM_NULL and SMTO_ABORTIFHUNG, waiting at most
+  ANSWER_WAIT (1 s, :222; window_answers :1501). The window it asks is the
+  first visible one with no owner (app_window :1473), then the same window
+  for as long as it is the app's (window_of :1484): Windows hides a hung
+  window behind its ghost. It is hung (Hang :340) once an unbroken run of
+  misses spans HUNG_AFTER (5 s, :220): a miss is one ask not answered within
+  ANSWER_WAIT, so the first miss and the next one 5 s on, with no ask
+  answered between them, make it hung. The tray sees only its own asks, so
+  two stalls that each outlast one ask's wait, 5 s apart, count; the doc
+  said "unanswered for HUNG_AFTER" and now says what this does (review fix
+  round: kept as built, doc made exact, no behaviour change; the other fix
+  offered, counting a second miss only when the call returns at once under
+  SMTO_ABORTIFHUNG, would add a Windows call and move the notice's timing,
+  which cannot be tried on this PC).
+- The renderer. Main tells the tray through the running mark
+  (`"window":"unresponsive"`, manager.ts:3729, noteWindowStall :3746). It is
+  fed by the beta.34 watch's one span listener (index.ts:1404,
+  app-wiring.ts:267). Why the mark and not the helper connection: the tray
+  already reads it, it needs no IPC and no process, and it works with no
+  session held, when the app has no connection to the helper. Only that
+  app pid's mark counts (page_stalled_of :324). Main writes it only on a
+  mark this run wrote (markOwn :1077), never during a quit, and only on
+  Windows.
+- Either signal turns on the stall form (with_stall :378, used at :1987);
+  both clearing ends it. Neither counts while the mark says "update"
+  (app_stalled :333). The WOKE_QUIET rule stands, and a sleep restarts a
+  miss under way.
+
+**Stall words** (helper/src/notice.rs). Under "{PRODUCT} is not
+responding": "Your {N} sessions are safe. Give it a minute before ending
+it." (STALL_ASK :157), or with none held "Give it a minute before ending
+it." (:185). Close only. The stall form now shows with none held (:276),
+since the app's own stall needs no session. Updated to match:
+app-knowledge.ts (the agent default; the TRAY and NOTICE paragraphs),
+tips-library.ts (the Machines tip and the tray tip), USER_GUIDE.md's tray
+section and README's tray sentence. The guided tour does not quote the old
+words, so it is unchanged.
+
+**The told mark's clean-up.** A store holding only `.told` and the lock is
+bare (manager.ts:4294) and goes at a start with both settings off (:4333).
+The uninstaller deletes it by name (installer.nsh:3009).
+
+**Defaults taken** (owner away):
+- The stall form is the same window, title "{PRODUCT} is not responding",
+  Close only.
+- An update's restart stays silent unless the app is still gone 2 minutes
+  later (notice.rs UPDATE_QUIET, unchanged).
+- The first notice waits for a tray start with `--agents`. A tray handed a
+  later app (same store, HAND) carries no flag, so a user who turns the
+  route on mid-run is told at the next tray start.
+- An unreadable settings file (it is there and does not parse, or the read
+  fails, or the wiring's read throws) reads the agent route on for that
+  start (app-wiring.ts:53 and the catch in routing(), :67), as the window,
+  which hydrates the defaults, reads it. Before this lane that read off. It
+  lasts one start: the next readable file decides, and a user's off (saved
+  with its guard) comes back. Pinned by two cases in
+  agent-helper-default-main.test.ts.
+- The Settings row's "kept 30 minutes after a crash or an update" and the
+  first notice's "If ... crashes or updates, your sessions keep running for
+  30 minutes" are true for Save sessions on the update dialog, and for an
+  update that shows no dialog. "Close sessions" on that dialog ends them
+  (app-wiring.ts:304, releaseForUpdate(null)), as does a quit, which both
+  sentences already say ("Quitting ends them."). The words are defaults for
+  the owner to read in the beta; they were not lengthened to carry the
+  Close sessions case.
+
+**Cost.** Wake-ups of the tray per minute:
+- While the app runs and answers: before, 0 timed wakes (event-driven);
+  after, 12 (one per WINDOW_LOOK). Each one is an EnumWindows only until the
+  window is found, then an IsWindow, one SendMessageTimeoutW (WM_NULL;
+  under a millisecond when answered) and one read of the mark (4 KiB at
+  most). No store read unless the stall state changes.
+- While the app is closed: 12 per minute (CLOSED_LOOK), unchanged.
+- While the app hangs: the same 12; each ask waits at most 1 s, and none
+  once Windows counts the window as hung.
+
+**Mockup** (not tracked: `.ccc-canvas/` is gitignored):
+`.ccc-canvas/stall-notice/index.html` in the worktree. It is the approved
+helper tray v1 notice with the real strings: "AI Code Conductor is not
+responding", "Your 5 sessions are safe. Give it a minute before ending it.",
+Close only.
+
+**Out of this lane:** the request relayed during this lane, that model and
+effort selection and harness configs get one consistent look (Codex asks
+its reasoning level as a second question after the model, and the effort
+does not show on its tab), is not in this PR. It is open for the owner.
+
+**Changelog lines for the cut** (no entry on this branch; fold all three
+into the aggregate's beta.38 entry; name both agent kinds in the real line):
+- PR 1: "On Windows, after a crash, or when the app is ended in Task
+  Manager, each assistant tab the session helper holds on this computer
+  comes back running at the next start, on its own account, with nothing
+  asked: the same session, not a resumed one. A held session now waits 30
+  minutes for the app, not 2. A tab whose session ended in the meantime is
+  offered in Resume, and the restore notice says it stopped once it is
+  back."
+- PR 2: "On Windows, with the session helper on, the tray icon now counts
+  down the 30 minutes a held session waits for the app after a crash and
+  turns red in the last 5; a small notice says once when the app closes or
+  stops answering, with Open app, and Task Manager names each keeper AI
+  Code Conductor session keeper. An agent session now waits 30 minutes
+  through an app update, not two."
+- PR 3: "Assistant sessions on this computer now start through the session
+  helper by default, for new installs and on update (Settings, General
+  turns it off, and an off stays off). The first time, one quiet Windows
+  notification from the tray says your sessions are kept there. The tray
+  turns amber when the app's window or page stops answering, and the
+  notice says your sessions are safe. A pasted picture can still fail to show
+  as [Image #1] in a Claude Code tab the session helper holds; Known issues
+  has the workaround, and it now applies to everyone, not only those who
+  opted in."
+
+**Owner steps:**
+- [ ] Read the stall mockup (`.ccc-canvas/stall-notice/index.html`): the
+  approved notice with the new words, Close only.
+- [ ] Merge PR 3 into the beta.38 aggregate once its latest dispatched CI run
+  is green (Helper, Snap e2e, Paste e2e readings, Windows tests, installer);
+  the run of the review fix round below is named in the return, not here.
+- [ ] On the released beta: update from beta.37 with the agent route off
+  (the old default) and see it on after the update; turn it off and see it
+  stay off after the next update.
+- [ ] On the released beta: see the first notice once (Windows 11, focus
+  assist off), and not again at the next start.
+- [ ] Fold the three changelog lines above into the beta.38 entry at the
+  cut, and run the user-facing surface sweep.
+- [ ] Read the image paste known issue (app-knowledge.ts, "Image paste: in a
+  Claude Code tab the session helper holds ... on by default"): with the
+  default on, a pasted picture that fails to show as [Image #1] in a held
+  Claude Code tab now reaches every user on Windows, macOS and Linux, not
+  only those who opted in. Decide at the cut whether that issue should hold
+  the default (this lane did not change it; the entry already says "on by
+  default").
+- [ ] The pre-stable adversarial round covers the paths below.
+
+### PR 3 CI round 1
+
+Run 49228354000. Rust compiled on every runner. Four jobs were red:
+- Paste e2e (macOS, Ubuntu): the nothing-saved test waited for kept
+  records, which are Windows-only. It now waits for each tab's holder in
+  the store. On macOS tab B's session reached no holder in 60 s, and no
+  helper line named it. The failure dump now carries every app log line
+  naming either tab, so a repeat says which way B started.
+- Helper (windows-11-arm): the told-mark process test asked for the mark
+  whenever a taskbar is there. Windows did not take the notice there (quiet
+  time holds it back in a fresh user session's first hour). The test now
+  asks for no mark without a taskbar, an empty plain file when there is
+  one, and none without `--agents`. The tray also tries the notice again
+  when its icon is added later (Explorer starting), not only at its first
+  show.
+- Snap e2e: window-motion.spec.ts failed at launch ("escape unanswered":
+  keys did not reach the page). Not this lane: that app runs with the
+  helper off (seedCleanConfig names it off), no tray was up, and the same
+  step passed on three other branches' runs today. The crash keepers step,
+  with the nothing-saved Windows test, passed.
+
+### PR 3 CI round 2
+
+Run 49231427467: 39 jobs green, one red. Snap e2e passed, window motion
+included, which supports the round 1 reading of that stall as unrelated.
+All six Helper jobs passed, the told-mark process test and the notice
+retry included. Paste e2e on Ubuntu passed with both tabs held.
+
+Paste e2e on macOS was red, and the round 1 dump now named the cause. Tab
+B's start was refused by the Mac's own rule: "On a Mac, only your normal
+Claude sign-in can be used, so this account cannot start it". Tab B runs
+on the second account, so it starts no session on a Mac in any route, and
+no route can hold it. On a Mac the check now asks for tab A's holder,
+checks tab B has none, and checks the refusal by that rule.
+
+### PR 3 CI round 3
+
+Run 49234060875: the same 39 jobs green, Paste e2e on macOS red. Its check
+for tab B's refusal ran as soon as tab A was held, and tab B starts a
+moment later, so the line was not in the log yet. The check now waits up
+to 30 s for that refusal, then checks tab B has no holder.
+
+### PR 3 CI round 4
+
+Run 49236809127 (head 147add39d, attempt 1): 39 jobs green, one red. Snap
+e2e (windows-2025), step "Run the hang record check", test "a quit with a
+drive that does not answer" (hang-record.spec.ts:332): the quit ended by
+itself in 164 ms (its reading: quit-one-stuck, endedByItself true) but
+`[freeze] a drive does not answer at the quit` was not in app.log
+(quit-guard-line []), so `expect(said).toHaveLength(1)` failed at :378. Not
+this lane: that app runs with the helper off (seedCleanConfig names it off),
+with no tray and no session; it never touches the window-span listener this
+lane moved; the same step passed in rounds 1, 2 and 3 on this branch (read
+from the runs' step results), and the crash keepers step and every other
+Snap e2e step passed in the same job. The reading is that a 164 ms quit left the
+guard's line unwritten (the quit ended before app.log took it); it is the
+freeze-tracking lane's test to harden, not fixed here. It was not re-run.
+
+### PR 3 review fix round
+
+An independent review of the build found no BLOCKER or MAJOR. Each finding,
+and what this round did:
+- The last run was not green and the fragment did not say so: this section
+  and round 4 above. A new dispatch on this round's tip stands in for the
+  red run (named in the return).
+- The default's known issue reaches everyone: an owner step, and the PR 3
+  changelog line says so. No code change.
+- Three stale tray.rs line references in this fragment: fixed (:1893, :1904,
+  :1987). Every comment edit this round keeps each file's line count, so no
+  other reference moved.
+- Four stale comments: the tray usage line in helper/src/main.rs (now has
+  [--agents]); amber's meaning in scripts/export-tray-icons.mjs and in the
+  tray.rs module doc (it also means the app's window or page does not
+  answer); the first-notice paragraph in tray.rs that ran into the sleep
+  paragraph; manager.ts's header (the agent route is on since beta.38, and a
+  crash keeps a Windows session).
+- Two tests proved less than their names: the app-side crash case now says
+  what it reads (the run's own mark, and a hold with `--away 1800`; it goes
+  red under AGENT_AWAY_SECS = 120) and no longer asserts "not ended" and "no
+  --end", which could not go red because a crash runs nothing in the test's
+  process (the keep itself is session-helper-crash-keep.test.ts's and
+  helper/tests/tray.rs's). The tray process test is renamed to what it
+  checks (an empty told mark only where Windows took the notice, none
+  without --agents), and a second process test checks that a store with the
+  mark already there keeps it byte for byte and untouched through a start
+  with --agents (no truncation, no re-creation). That a told store is not
+  told again is first_notice_due's rule (tests/tray.rs), since a
+  notification cannot be read back in a process test. The Rust ones run in
+  CI only (no Rust toolchain on this PC).
+- The two sentences about "kept 30 minutes after a crash or an update" and
+  the unreadable settings file: Defaults taken above, the second pinned by
+  two new main cases (red when an unreadable or throwing read reads off).
+- Hang's wording: made exact (above), no behaviour change.
+- ADR-048 records only PR 1: an "Amendment: PR 3" section now holds the
+  three decisions (the default and its one guard, the mark's window field as
+  the renderer-to-tray signal, the .told mark).
+
+### ADR-009 note (PR 3)
+
+Betas skip the adversarial pass (owner rule); one round is due before
+stable. Security-sensitive paths PR 3 touches:
+- Default-on keepers: agent sessions on this computer now start inside a
+  detached holder by default, so after a crash they keep running for 30
+  minutes (PR 1's AGENT_AWAY_SECS) for every user, not only those who opted
+  in. The guard and the main read are in settingsStore.ts and app-wiring.ts.
+  An unreadable settings file reads the route on for that start, a default
+  the window shares (see Defaults taken); the next readable file decides.
+- Tray command line: one more flag, `--agents`, a constant the app adds when
+  the route is on. No value is taken from input. parse refuses it twice and
+  with `--end`.
+- New Win32 calls in the tray: EnumWindows (with a callback, its lparam a
+  stack struct that outlives the call), GetWindow(GW_OWNER),
+  IsWindowVisible, IsWindow, GetWindowThreadProcessId, SendMessageTimeoutW
+  (WM_NULL, SMTO_ABORTIFHUNG, 1 s) to a window of the app's own pid, and
+  Shell_NotifyIconW NIM_MODIFY with NIF_INFO. Each unsafe block has its own
+  SAFETY note (tests/unsafe_notes.rs). No new DLL import, no new dependency.
+- A new file the tray writes: `.told`, empty, in the store (the user's own
+  helper folder), created without truncation. Its presence is all that is
+  read. Main's leftovers clean-up and the uninstaller delete it by name.
+- The running mark gains one field, `window`, read by the tray only as the
+  string "unresponsive" and only with that app's pid. A forged mark can at
+  most show the stall notice or turn the icon amber.
+- index.ts: the window-span listener is now set whether or not the watchdog
+  started. It calls the helper's noteWindowStall beside the watchdog. No
+  new IPC channel, no preload change.
+- ci.yml: three steps in the dispatched Paste e2e job (install the pinned
+  Rust toolchain, `cargo build --locked --release --bin aicc-helper`, copy
+  it beside out/main), limited to its macOS and Linux runners, and its
+  timeout raised to 80 and 70. Read-only, no secret, no new action.
+- Nothing in the SSH blast radius. No PTY argv change in PR 3.
+
+### ADR-009 note (PR 1)
 
 Betas skip the adversarial pass (owner rule); one round is due before stable.
 Security-sensitive paths this PR touches:

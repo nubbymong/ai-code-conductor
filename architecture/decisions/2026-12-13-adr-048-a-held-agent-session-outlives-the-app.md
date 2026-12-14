@@ -2,7 +2,8 @@
 
 - Status: Accepted (part of the approved beta.38 scope plan: crash recovery
   phase 3, "Sessions outlive the app"). Built by PR 1 of that lane: the app
-  keeps and takes back.
+  keeps and takes back. Amended by PR 3 of the same lane (the local default,
+  the stall signal and the first notice's mark): see "Amendment: PR 3" below.
 - Date: 2026-12-13
 - Related: ADR-009 (adversarial review; tabled to the round before stable),
   ADR-044 (a hang writes its own record). Numbered 048 because ADR-046 (the
@@ -71,3 +72,47 @@ crash that takes longer to come back from ends them.
   that reason over the existing channel. This holds for a crash only: right
   after an update's mark the update notice keeps its beta.34 meaning and
   says nothing of such a session.
+
+## Amendment: PR 3, on by default (2026-12-14)
+
+PR 3 of the lane (the crash plan's phase 7, moved into beta.38 by the owner's
+13 Dec decision) makes three decisions that PR 1's text does not hold.
+
+1. **The agent route is on by default, read the same way by main and the
+   window, with one guard.** `agentSessionsThroughHelper` defaults to true.
+   A saved false cannot be told from the old baked default (or a preview's
+   opt-out), so one guarded move (`agentHelperDefaultOnMigrated`, saved in the
+   same write as the move, as GPU rendering's was) turns it on once; a false
+   saved with the guard is the user's own and stays off at every later start.
+   Main reads the same rule (`agentSessionsThroughHelperIn`): off only for a
+   false with the guard; absent, no settings, an unreadable file, a value that
+   is not a boolean, and a false without the guard all read on. The guard's
+   name is one string in both processes, and one test runs main's read against
+   the window's hydrate for every saved shape. The plain terminals keep their
+   own default (off). Sessions already running keep their route.
+2. **The tray learns that the app's page does not answer through the running
+   mark, not the helper connection.** The mark gains one field,
+   `"window":"unresponsive"`, which main writes from the one window-span
+   listener the freeze tracking already has (never during a quit, only on
+   Windows, only on a mark this run wrote). The tray already reads that mark,
+   so this needs no IPC channel and no process, and it works when no session
+   is held (and the app has no connection to the helper). Only the mark of
+   the app process the tray watches counts. The window's own hang is read by
+   the tray itself (`SendMessageTimeoutW`, `WM_NULL`, `SMTO_ABORTIFHUNG`).
+3. **The tray leaves an empty `.told` file in the store once Windows has taken
+   its first notice.** One notice per Windows user and store, never in the
+   resources folder. A start's clean-up of a store holding only that file and
+   the lock, and the uninstaller, remove it by name.
+
+Consequences of the amendment:
+- Every user, not only those who opted in, now runs agent sessions in a
+  detached keeper, so the local helper's known issues (the image paste one
+  among them) reach everyone. The known-issues entry says so.
+- An unreadable settings file reads the route on for that start, as the
+  window's defaults do; the next readable file decides.
+- "Kept 30 minutes after a crash or an update" holds for Save sessions and for
+  an update with no dialog. "Close sessions" on the update dialog ends them,
+  as does quitting.
+- The default-on path is exercised end to end by the crash keepers check only;
+  every other e2e seed sets the route off by name, so beta.39's deletion lane
+  should make the default path the one they run.
