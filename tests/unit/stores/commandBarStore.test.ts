@@ -126,3 +126,58 @@ describe('useCommandBarStore: Compact', () => {
     expect(useCommandBarStore.getState().state.compact).toBeUndefined()
   })
 })
+
+// 2.1.3-beta.38 (CMD38, PR 1): the kind a NEW button opens on is the one
+// picked last, kept with the bar's other preferences in command-bar-ui.json.
+// Like Compact, the field is there only once a kind was picked, so a file that
+// never had it loads, and is written back, as it always was; a value this
+// build does not know is dropped (the dialog then opens on Prompt).
+describe('useCommandBarStore: the last button kind', () => {
+  const lastWrite = () => vi.mocked(saveConfigNow).mock.calls.at(-1)?.[1] as Record<string, unknown> | undefined
+
+  beforeEach(() => {
+    useCommandBarStore.setState({ state: coerceCommandBarUi({}), isLoaded: false })
+    vi.mocked(saveConfigNow).mockClear()
+    vi.mocked(saveConfigDebounced).mockClear()
+  })
+
+  it('is absent unless the file holds one of the three kinds: a file without it (or with any other value) loads with nothing added', () => {
+    expect('lastButtonKind' in coerceCommandBarUi({ overflow: 'wrap2' })).toBe(false)
+    for (const bad of ['command', 'Prompt', '', 1, true, null, {}, ['prompt']]) {
+      expect('lastButtonKind' in coerceCommandBarUi({ lastButtonKind: bad } as never), String(bad)).toBe(false)
+    }
+    for (const kind of ['prompt', 'shell', 'page'] as const) expect(coerceCommandBarUi({ lastButtonKind: kind }).lastButtonKind).toBe(kind)
+  })
+
+  it('setLastButtonKind writes the whole state at once, the bar\'s other fields kept', () => {
+    useCommandBarStore.getState().hydrate({ overflow: 'wrap2', compact: true, collapsedSectionIds: ['a'], upgradeReviewVersion: 1 })
+    useCommandBarStore.getState().setLastButtonKind('shell')
+    const state = useCommandBarStore.getState().state
+    expect(state.lastButtonKind).toBe('shell')
+    expect(saveConfigNow).toHaveBeenCalledTimes(1)
+    expect(lastWrite()).toEqual({ ...state })
+    expect(lastWrite()).toMatchObject({ lastButtonKind: 'shell', compact: true, overflow: 'wrap2', collapsedSectionIds: ['a'], upgradeReviewVersion: 1 })
+  })
+
+  it('the same kind again writes nothing; another kind replaces it', () => {
+    useCommandBarStore.getState().setLastButtonKind('page')
+    useCommandBarStore.getState().setLastButtonKind('page')
+    expect(saveConfigNow).toHaveBeenCalledTimes(1)
+    useCommandBarStore.getState().setLastButtonKind('prompt')
+    expect(saveConfigNow).toHaveBeenCalledTimes(2)
+    expect(lastWrite()).toMatchObject({ lastButtonKind: 'prompt' })
+  })
+
+  it('is kept across a reload of the state, and by the bar\'s other writes', () => {
+    useCommandBarStore.getState().setLastButtonKind('shell')
+    const onDisk = JSON.parse(JSON.stringify(lastWrite()))
+    useCommandBarStore.setState({ state: coerceCommandBarUi({}), isLoaded: false })
+    expect(useCommandBarStore.getState().state.lastButtonKind).toBeUndefined()
+    useCommandBarStore.getState().hydrate(onDisk)
+    expect(useCommandBarStore.getState().state.lastButtonKind).toBe('shell')
+    useCommandBarStore.getState().setCompact(true)
+    expect(lastWrite()).toMatchObject({ lastButtonKind: 'shell', compact: true })
+    useCommandBarStore.getState().toggleSection('s-1')
+    expect(vi.mocked(saveConfigDebounced).mock.calls.at(-1)?.[1]).toMatchObject({ lastButtonKind: 'shell', collapsedSectionIds: ['s-1'] })
+  })
+})
