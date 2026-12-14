@@ -26,13 +26,13 @@ sesison contarct work".
   `attentionForEvent` (:29), from its own notifications.
 - **statusLine, Codex, all three places: `runningModelAndReasoning`.**
   Named by the owner.
-  `src/main/providers/codex/telemetry.ts:231-248`: session_meta carries no
-  model (the comment at :235), and the model and effort come only from a
-  turn_context event (:243-247). So before the first turn the status line has
+  `src/main/providers/codex/telemetry.ts:237-254`: session_meta carries no
+  model (the comment at :241), and the model and effort come only from a
+  turn_context event (:249-253). So before the first turn the status line has
   neither, and after it shows what the last turn said. On a machine the
   helper reads them the same way (`helper/src/codex_status.rs:347-354`, again
   turn_context only), and `session.remoteLaunch.statusLine`
-  (`src/main/providers/codex/remote-launch.ts:473`, `remote-status.ts:114-120`)
+  (`src/main/providers/codex/remote-launch.ts:473`, `remote-status.ts:116-122`)
   shows what that payload carries, so the gap holds at helperThere too. The
   cell is the gap although the member exists, as it is at the two places on
   this computer, where Codex also has `contextRollout` and

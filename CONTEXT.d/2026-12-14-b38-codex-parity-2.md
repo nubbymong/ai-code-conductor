@@ -133,3 +133,50 @@ the WP1 gate both count.) No IPC channel and no preload line are added: the two 
 existing `statusline:update` payload. The header refresh calls two existing
 checks (`providerAccounts.refreshStatus`, `codexWeb.status`). No PTY argv
 change: the warning's pick uses the existing `pickConversation` path.
+
+### At the beta.38 merge
+
+Merged into the beta.38 aggregate after one menu PR 3, the button dialog
+PR 3 and the Agent tools PR 2. One menu PR 3 had put every menu of the
+inventory, 1 to 42, on the part; with this lane's retirement of 14 the
+merged truth is 1 to 42 with 14 retired: MOVED and the menu pins hold the
+41 live menus (1 to 13, 15 to 42), RETIRED holds 14, and OWED stays gone.
+The beta.38 menus line (changelog.ts, CHANGELOG.md) no longer names the
+conversation caret; the user guide's menu keys paragraph and the README's
+Codex line keep the aggregate's words (Switch account) without it.
+
+Fixed at the merge, each red first:
+- The recheck's finding 1. The step that a later report of no credits ends
+  an earlier figure is one helper, `mergeRolloutRateLimits` (rate-limits.ts),
+  which the live tail (telemetry.ts applyRolloutLine) and the last-seen tail
+  (usage.ts allowanceInTail) both use, so the Accounts page no longer keeps
+  a figure the strip has cleared.
+- The recheck's finding 2. The warning's head chip and openWarning's `pick`
+  option are gone (no caller could reach them); the pressed choice is the
+  one place a pick is said.
+- The bottom bar (the gap above, no longer owed). The account pill takes
+  the strip's rule through a FooterProviderRules flag, `accountReport`: a
+  Codex group shows its credits after its meters, and once an account has
+  reported with no window and none of the group still owes a first report,
+  its credits, or "Limits: not reported" once, never a waiting meter or dot.
+- The revive's list. What a new run starts without is one list,
+  `NEW_RUN_CLEARED` (sessionStore.ts), read by the restart's newRunFields
+  and the Ask revive. The revive now also clears codexFooter,
+  reasoningEffort, remoteAccountNotShown, remoteUsageNotShown and
+  sandboxState, and the parity test seeds every field the restart clears.
+
+Still open: a remote tab's credits, helper parity work for beta.39 (the
+known issue and its workaround ship until then); Claude's Restart has no
+pick choice (the parity gap above).
+
+Cited lines, read at the merged tree. The aggregate moved none of this
+fragment's files. The strip's waiting rule is `reportsUsage` and
+`awaitingStatusline` at 443-452 (the report mark `accountReported` at 442)
+and its meters at 689-766, 4 lines below where the build cited them (the
+review round's report mark); usage.ts's `toUsageReading` check is at 976
+(the merge's fold of the tail); the header's Codex group (543),
+UsageCell's credits-only read (456) and body (465) and
+app-server-client.ts's verdict (221) are where cited. In the other
+fragments this merge moved telemetry.ts by 6 lines and remote-status.ts by
+2 (the harness contract), the known issues the Agent tools page names by 2
+(app-knowledge.ts) and the beta.36 security line by 1 (changelog.ts).

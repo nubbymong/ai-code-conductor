@@ -104,7 +104,8 @@ dropped the held-tab paste known issue): App.tsx still renders the page at
 1108; the tips are at 427-431 and 723-725 of tips-library.ts; the known
 issues at 495 and 497 of app-knowledge.ts. At the named secrets merge
 (its tip went in above them) the tips are at 443-447 and 739-741; the
-known issues are where cited.
+known issues are where cited. At the Codex parity PR 2 merge (its known
+issue went in above them) the known issues are at 497 and 499.
 
 ### Review round 1 (an independent review of the build), what changed
 

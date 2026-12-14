@@ -265,7 +265,7 @@ six runtime advisories that no line named, by CVE id or GHSA id: the five above 
 alert (@hono/node-server CVE-2026-118663; cross-spawn CVE-2026-137199; dompurify
 GHSA-cg2g-xh64-v4q7; qs CVE-2026-110816; zod CVE-2023-54404) and cross-spawn CVE-2026-137197
 (alert 276, opened after the beta.36 line was written). AGENTS.md's release sweep asks the notes to name every publicly known runtime
-vulnerability the release fixes; the beta.36 line (changelog.ts:147) named the 31 runtime alerts
+vulnerability the release fixes; the beta.36 line (changelog.ts:148) named the 31 runtime alerts
 open on 12 Dec. No package moved in this lane: the line closes that sweep's gap, it is not a new
 fix. undici's advisories are not in the line: the packaged app does not carry undici (undici,
 settled, below). For the next release, the beta.36 method gains one step: also read npm audit
