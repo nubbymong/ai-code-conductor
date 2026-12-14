@@ -464,17 +464,17 @@ describe('the warning, by keyboard and pointer (the approved mockup)', () => {
     expect(document.activeElement).toBe(control())
   })
 
-  it('opened with a pick, its head says pick a conversation (a tab with no such choice); a plain press does not', () => {
-    // A Claude tab has no Pick a conversation choice, so the head alone says
-    // that its Restart opens the list.
+  // The lane's recheck (2.1.3-beta.38): no caller opens the warning with a
+  // pick, so the head's own "pick a conversation" could not be reached; it is
+  // gone, and the pressed choice is the one place a pick is said.
+  it('the head says only the title: a tab with no Pick a conversation choice says no pick, whatever the warning holds', () => {
     renderWith(makeSession({ provider: 'claude', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)
-    act(() => { useRestartFlowStore.getState().openWarning('rs1', { pick: true }) })
-    expect(document.body.querySelector('[data-testid="restart-warning-pick"]')).toBeNull()
-    expect(chip('pick')).toBe('pick a conversation')
-    press('restart-warning-cancel')
     act(() => { control().click() })
     expect(warning()).not.toBeNull()
+    act(() => { useRestartFlowStore.setState((st) => ({ warning: { ...st.warning, rs1: { pick: true } } })) })
+    expect(document.body.querySelector('[data-testid="restart-warning-pick"]')).toBeNull()
     expect(chip('pick')).toBeNull()
+    expect(document.body.querySelector('.restart-dlg-head')!.textContent).toBe('Restart session')
   })
 
   // CXF38 part 2 (2.1.3-beta.38): the header's caret is gone (the owner:
