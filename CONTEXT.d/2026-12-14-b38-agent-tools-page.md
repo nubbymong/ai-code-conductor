@@ -90,19 +90,61 @@ App.tsx renders the page at 1108 (cited 1085). The tips sat at 411-415 and
 707-709 (cited 394-398 and 690-692). The known issues the page name
 reached were at 497 and 499 (cited 487). McpSessionRecord was where cited.
 
+### Review round 1 (an independent review of the build), what changed
+
+- The guide's rail pages list said "Conductor MCP shows the built-in tool
+  server and its browser connection". It now names Agent tools and its
+  rows, and a pin fails any section that uses Conductor MCP for anything but
+  the server. The beta.38 known issue no longer names the old page.
+- One writer for the four tool keys, `settingsStore.ts`
+  writeConductorToolSwitch, merging over the store's settings as they are
+  now: the page's switches, the review switches and the Settings checkboxes
+  all use it (the Settings checkboxes and the page's Vision and Agent Canvas
+  switches had merged over the settings they were drawn with).
+- This computer's chip draws the mark the Machines page draws: the page
+  reads this computer's system once each time it is shown (machines.status,
+  an existing channel), and one rule, `shared/machine-kinds.ts`
+  thisComputerKind, replaces the platform table that was in four places
+  (MachineMark.tsx's new export, and private copies in MachinesPage.tsx,
+  MemoryPage.tsx and servicesModel.ts; Memory keeps its platform-only read).
+- A review switch that cannot be on carries its reason as its own title as
+  well, so a screen reader hears it as the switch's description; no text is
+  added to the page.
+- `shared/agent-tools.ts` holds the row keys, the row type and the channel's
+  answer type once; exports nobody imported went.
+- `scripts/readme-shots` (the second capture pipeline for step-vision.jpg)
+  waits for the Agent tools page's Vision row instead of the old page's
+  Connected pill and Start browser; the capture script lost a stale comment.
+
+Files outside the brief's list, each for a finding: `shared/machine-kinds.ts`,
+`MachinesPage.tsx`, `MemoryPage.tsx`, `services/servicesModel.ts` (the one
+rule above); `shared/agent-tools.ts` (the one type); `scripts/readme-shots/`
+(the capture pipeline); `onboarding/WhatsNewV2Step.tsx`, from the build: its
+2.0.0 "Built-in Tools, your call" line is shown as present state to a user
+upgrading from 1.x, so it no longer lists host screenshots among the tools
+with a switch of their own.
+
+For the merge: the two record writers in `conductor-mcp-server.ts`
+(issueMcpSessionToken, recordHeldToolSession) carry `...held` so a note
+survives a re-issue in the same launch. S2.9's release-table register is
+expected to touch the same lines: keep both sides, and keep the spread.
+
 ### WP1 legacy gate
 
 Red by the deletions alone: STALE and EVIDENCE PATH MISSING rows for the old
 page, its cards and their tests, MANIFEST DRIFT, and WP1.33 naming two
 deleted baseline tests with no mapping (`conductor-mcp-canvas-card.test.tsx`,
 `vision-sub-tool.test.ts`). No new predicate on any file. The ledger and the
-manifest are the release owner's; neither was edited here.
+manifest are the release owner's; neither was edited here. The review round
+added no matched path and no predicate: the tree's manifest is the build's.
 
 ADR-009 note: betas skip the adversarial pass (owner rule); recorded for the
 pre-stable round. The paths this touches: (1) a new IPC invoke channel,
 `agentTools:inUse`, app window only, no argument, row keys and session ids
 out; (2) the Conductor MCP server's one record field and one wrapper line,
-and the SSE route's launch; (3) a saved hostTransfer false is no longer
+and the SSE route's launch (the page also reads the existing machines.status
+channel once each time it is shown, for this computer's mark: no new
+surface); (3) a saved hostTransfer false is no longer
 read, so fetch_host_screenshot is offered again, under the master, to a
 user who had switched it off (also in What's New); (4) Start and Stop
 browser, PR 2. None of: PTY argv, credential or keychain code, the updater,
