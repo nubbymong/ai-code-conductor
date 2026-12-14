@@ -7,6 +7,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -296,5 +298,12 @@ describe("1 a session row's menu: each press runs its one handler", () => {
     await press('Switch account')
     await press('Other accounts\u2026')
     onlyOne(s, 'onOtherAccounts', [])
+  })
+})
+
+describe("2 a config row's \"...\"", () => {
+  it('stays seen while its menu is open: the menu hangs under it once the pointer leaves the row', () => {
+    const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    expect(/\.q2-more\[aria-expanded="true"\]\s*\{[^}]*opacity:\s*1;[^}]*pointer-events:\s*auto/.test(css), 'styles.css: .q2-more[aria-expanded="true"] { opacity: 1; pointer-events: auto }').toBe(true)
   })
 })

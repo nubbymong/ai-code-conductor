@@ -1405,6 +1405,8 @@ button.grp-tw:hover { color: var(--text-primary); }
 .q2-more svg { display: block; width: 12px; height: 12px; }
 .q2-row:not([data-ticking]):is(:hover, :focus-visible, :has(:focus-visible)) .q2-more { opacity: 1; pointer-events: auto; transition-delay: 90ms, 0s, 0s; }
 .q2-more:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 20%, var(--card-surface-hover)); }
+/* Its menu open: it stays seen, so the menu does not hang under nothing once the pointer leaves the row. */
+.q2-more[aria-expanded="true"] { opacity: 1; pointer-events: auto; }
 .q2-row .cd-drop { left: 6px; right: 6px; }
 /* What a row gives up as the panel narrows, in this order: the name takes
    the ellipsis; a reason keeps its last words (Codex off reads off); SSH
