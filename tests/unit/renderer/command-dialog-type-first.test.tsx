@@ -253,12 +253,16 @@ describe('a terminal-only session has no agent to prompt', () => {
   })
 
   it('on an agent session there is no This terminal row: the main pane reads prompts', () => {
-    // A Session button on a tab on this computer: This computer, the
-    // session's machine folded (it is this computer too).
+    // A This config only button on a tab on this computer: its one place is
+    // This computer, so Where it runs is not drawn; All configs adds the
+    // session's machine, and still no This terminal.
     render({ capabilities: claudeCaps, configId: 'cfg' })
+    expect(byTest('command-field-runs')).toBeNull()
+    act(() => { byTest('command-more')!.click() })
+    act(() => { byTest('command-scope-global')!.click() })
     expect(byTest('command-where-terminal')).toBeNull()
-    expect(byTest('command-where-here')!.getAttribute('aria-checked')).toBe('true')
-    expect(byTest('command-where-session')!.hasAttribute('data-folded')).toBe(true)
+    expect(byTest('command-where-here')).not.toBeNull()
+    expect(byTest('command-where-session')!.hasAttribute('data-folded')).toBe(false)
   })
 
   it('a Global button on a tab on this computer offers the session\'s machine, and opens on it (place absent)', () => {

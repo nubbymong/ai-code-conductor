@@ -141,6 +141,19 @@ export function checkedWhere(kind: CommandKind, where: WhereKey | null, caps: Se
   return where === 'agent' ? 'session' : where
 }
 
+/** Whether Where it runs is drawn (2.1.3-beta.38): only when there is a
+ *  choice, that is when more than one row shows (a folded row does not
+ *  count), or when a Command has no row chosen (a place this build does not
+ *  know: Save waits for a pick, so the rows must be there). So never for a
+ *  Prompt (its one row is Agent) or a Page (none), nor for a This config
+ *  only Command on an agent tab on this computer (its one row is This
+ *  computer). What is stored does not change. */
+export function whereIsDrawn(kind: CommandKind, rows: readonly WhereRow[], checked: WhereKey | null): boolean {
+  if (kind === 'page') return false
+  if (kind === 'shell' && checked === null) return true
+  return rows.filter((r) => !r.folded).length > 1
+}
+
 /** What a choice stores (Command buttons v1): a prompt, kind prompt and
  *  target claude; a terminal-only tab's own terminal, kind shell and target
  *  claude; a partner, kind shell, target partner, and its place: absent for
@@ -658,7 +671,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
               </label>
             )}
 
-            {typing && (
+            {whereIsDrawn(kind, rows, checked) && (
               <div className="cb-field" data-testid="command-field-runs" data-ux-id="cb-where">
                 <span className="cb-lab">Where it runs</span>
                 <NdChoices<WhereKey> label="Where it runs" choices={choices} value={(checked ?? '') as WhereKey} onPick={pickWhere} testId="command-runs-in" />

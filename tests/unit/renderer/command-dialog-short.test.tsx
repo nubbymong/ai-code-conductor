@@ -7,9 +7,12 @@
  *   kind      one switch, Prompt / Command / Page; a new button opens on the
  *             kind picked last (2.1.3-beta.38), Prompt the first time
  *   fields    Label, then the kind's own field (Prompt, Command or Page)
- *   where     Prompt: Agent. Page: none. Command on a far tab: the machine by
- *             its name, then This computer. Command on a tab on this computer:
- *             This computer, the session's machine folded unless Global
+ *   where     drawn only when there is a choice (2.1.3-beta.38): more than
+ *             one row shows, or a Command has none chosen. Prompt: its one
+ *             row is Agent, so none. Page: none. Command on a far tab: the
+ *             machine by its name, then This computer. Command on a tab on
+ *             this computer: This computer (none drawn), the session's
+ *             machine folded unless All configs
  *   More      closed at open: Icon, Colour, Section, Shows in, Arguments,
  *             Secret (command; this computer only), Send to all (prompt;
  *             Global only), Page watch
@@ -43,6 +46,7 @@ const pickedLast = (kind?: 'prompt' | 'shell' | 'page') => useCommandBarStore.se
 const near = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg' } as never)
 const far = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', sshConfig: { host: '192.0.2.9' } } as never, 'pi5')
 const farTerm = sessionCapabilities({ provider: 'claude', sessionType: 'ssh', configId: 'cfg', shellOnly: true, sshConfig: { host: '192.0.2.9' } } as never, 'pi5')
+const nearTerm = sessionCapabilities({ provider: 'claude', sessionType: 'local', configId: 'cfg', shellOnly: true } as never)
 
 let container: HTMLDivElement
 let root: Root
@@ -85,8 +89,10 @@ describe('the head, the kind switch and the fields', () => {
     expect(Array.from(byTest('command-field-kind')!.querySelectorAll('[role="radio"]')).map((r) => r.textContent)).toEqual(['Prompt', 'Command', 'Page'])
     expect(byTest('command-kind-prompt')!.getAttribute('aria-checked')).toBe('true')
     const names = () => Array.from(container.querySelectorAll('.cb-form > .cb-field > .cb-lab')).map((l) => l.textContent)
-    expect(names()).toEqual(['Label', 'Prompt', 'Where it runs'])
+    expect(names()).toEqual(['Label', 'Prompt'])
     click('command-kind-shell')
+    expect(names()).toEqual(['Label', 'Command'])
+    click('command-scope-global')
     expect(names()).toEqual(['Label', 'Command', 'Where it runs'])
   })
 
@@ -122,12 +128,59 @@ describe('the head, the kind switch and the fields', () => {
   })
 })
 
+describe('Where it runs is drawn only when there is a choice (2.1.3-beta.38)', () => {
+  const drawn = () => byTest('command-field-runs') !== null
+  it('never for a Prompt or a Page, on any tab', () => {
+    for (const caps of [near, far, nearTerm, farTerm]) {
+      for (const scope of ['config', 'global'] as const) {
+        render({ capabilities: caps, presetScope: scope })
+        click('command-kind-page')
+        expect(drawn(), `page ${scope}`).toBe(false)
+        if (caps.agent) {
+          click('command-kind-prompt')
+          expect(drawn(), `prompt ${scope}`).toBe(false)
+        }
+        act(() => { root.unmount() }); root = createRoot(container)
+      }
+    }
+  })
+
+  it('not for a This config only Command on an agent tab on this computer (its one row is This computer); drawn for All configs', () => {
+    const { onConfirm } = render({ capabilities: near })
+    expect(drawn()).toBe(false)
+    fill('Up', 'uptime'); submit()
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ kind: 'shell', target: 'partner', scope: 'config' })
+    expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
+    click('command-scope-global')
+    expect(drawn()).toBe(true)
+    expect(rows()).toEqual(['session', 'here'])
+  })
+
+  it('drawn wherever there is a choice: a far tab, a terminal-only tab', () => {
+    for (const caps of [far, nearTerm, farTerm]) {
+      render({ capabilities: caps })
+      expect(drawn(), caps.machineName ?? 'near terminal').toBe(true)
+      act(() => { root.unmount() }); root = createRoot(container)
+    }
+  })
+
+  it('drawn for a Command with no row chosen (a place this build does not know), even where it would fold to one', () => {
+    const { onConfirm } = render({ capabilities: near, initial: { id: 'u', label: 'U', prompt: 'x', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', place: 'mars' } })
+    expect(drawn()).toBe(true)
+    expect(checked()).toBeNull()
+    expect(byTest<HTMLButtonElement>('command-submit')!.disabled).toBe(true)
+    click('command-where-here')
+    expect(byTest<HTMLButtonElement>('command-submit')!.disabled).toBe(false)
+    submit()
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ kind: 'shell', target: 'partner' })
+  })
+})
+
 describe('Where it runs, per case, and what it stores', () => {
-  it('a prompt: Agent; stored prompt to the agent, no place', () => {
+  it('a prompt: Agent, not drawn; stored prompt to the agent, no place', () => {
     const { onConfirm } = render({ capabilities: far })
     click('command-kind-prompt')
-    expect(rows()).toEqual(['agent'])
-    expect(rowName('agent')).toBe('Agent')
+    expect(byTest('command-field-runs')).toBeNull()
     fill('Fix', 'fix it'); submit()
     expect(onConfirm.mock.calls[0][0]).toMatchObject({ kind: 'prompt', target: 'claude' })
     expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
@@ -146,13 +199,14 @@ describe('Where it runs, per case, and what it stores', () => {
     expect(onConfirm.mock.calls[1][0]).toMatchObject({ kind: 'shell', target: 'partner', place: 'here' })
   })
 
-  it('a command on a tab on this computer: This computer; the session\'s machine folded unless Global', () => {
-    render({ capabilities: near })
-    expect(rows()).toEqual(['here'])
-    expect(checked()).toBe('here')
+  it('a command on a tab on this computer: This computer; the session\'s machine folded unless All configs', () => {
+    render({ capabilities: nearTerm })
+    expect(rows()).toEqual(['terminal', 'here'])
     expect(byTest('command-where-session')!.hasAttribute('data-folded')).toBe(true)
+    click('command-where-here')
+    expect(checked()).toBe('here')
     click('command-scope-global')
-    expect(rows()).toEqual(['session', 'here'])
+    expect(rows()).toEqual(['terminal', 'session', 'here'])
     expect(rowName('session')).toBe("Session's machine")
   })
 
@@ -165,16 +219,14 @@ describe('Where it runs, per case, and what it stores', () => {
     expect(onConfirm.mock.calls[0][0].place).toBeUndefined()
   })
 
-  it('a Session button edited on a tab on this computer keeps its place, whichever it holds', () => {
+  it('a This config only button edited on a tab on this computer keeps its place, whichever it holds (one row: not drawn)', () => {
     const { onConfirm } = render({ capabilities: near, initial: { id: 'h', label: 'H', prompt: 'x', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', place: 'here' } })
-    expect(checked()).toBe('here')
-    click('command-where-here')
+    expect(byTest('command-field-runs')).toBeNull()
     submit()
     expect(onConfirm.mock.calls[0][0].place).toBe('here')
     act(() => { root.unmount() }); root = createRoot(container)
     const second = render({ capabilities: near, initial: { id: 's', label: 'S', prompt: 'x', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell' } })
-    expect(checked()).toBe('here')
-    click('command-where-here')
+    expect(byTest('command-field-runs')).toBeNull()
     submit()
     expect(second.onConfirm.mock.calls[0][0].place).toBeUndefined()
   })
@@ -260,7 +312,8 @@ describe('review fix round: keyboard, a This terminal button, the approved ids, 
   })
 
   it('a picked row is the one tab stop; a folded row never is', () => {
-    render({ capabilities: near })
+    render({ capabilities: nearTerm })
+    click('command-where-here')
     expect(tabStops()).toEqual(['here'])
   })
 
@@ -371,7 +424,7 @@ describe('no sentence in the dialog (the no-fluff rule)', () => {
     render({ capabilities: near })
     const p = document.createElement('p')
     p.textContent = 'This button runs on the machine'
-    byTest('command-field-runs')!.appendChild(p)
+    q('.cb-form')!.appendChild(p)
     expect(longTextNodes()).toEqual(['This button runs on the machine'])
   })
 })

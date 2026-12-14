@@ -135,22 +135,23 @@ const rowWords = (id: string) => {
 }
 
 describe('a. the agent is "the agent", never a harness (#539)', () => {
-  it('Prompt, then Agent as its one place, the same on any agent session, and names no harness', () => {
-    render({ capabilities: codex, configId: 'cfg' })
+  it('Prompt, then Agent as its one place (so Where it runs is not drawn), the same on any agent session, and names no harness', () => {
+    const { onConfirm } = render({ capabilities: codex, configId: 'cfg' })
     expect(byTest('command-kind-prompt')!.textContent).toBe('Prompt')
     expect(container.textContent).not.toMatch(/claude|codex/i)
     pick('prompt')
-    expect(rowNames()).toEqual(['Agent'])
-    expect(checkedRow()).toBe('agent')
+    expect(byTest('command-field-runs')).toBeNull()
     expect(container.textContent).not.toMatch(/claude|codex/i)
+    fill('Fix', 'fix it'); submit()
+    expect(onConfirm.mock.calls[0][0]).toMatchObject({ kind: 'prompt', target: 'claude' })
   })
 })
 
 describe('b. a session on another machine names it, and offers this computer', () => {
-  it('a prompt runs on the agent; its place is not a choice', () => {
+  it('a prompt runs on the agent; its place is not a choice, so Where it runs is not drawn', () => {
     render({ capabilities: sshClaude, configId: 'cfg' })
     pick('prompt')
-    expect(rowNames()).toEqual(['Agent'])
+    expect(byTest('command-field-runs')).toBeNull()
   })
 
   // The partner shell of an SSH session runs on the host. Command
