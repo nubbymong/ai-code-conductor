@@ -306,8 +306,10 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
     const toolchain = step('Install the pinned Rust toolchain')
     const build = step('Build the session helper (release)')
     const put = step('Put the session helper beside the built app for the crash resume check')
+    // Each names the job's two runners: check-pe-imports.test.ts reads a
+    // cargo build limited to them as one that makes no Windows program.
     for (const s of [toolchain, build, put]) {
-      expect(String(s.if), String(s.name)).toBe('${{ !cancelled() }}')
+      expect(String(s.if), String(s.name)).toBe("${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}")
       for (const os of ['macOS', 'Linux'] as const) for (const part of ['probe', 'readings']) expect(on(s, os, part), `${s.name} ${os} ${part}`).toBe(true)
     }
     expect(String(toolchain.run)).toContain('rustup show active-toolchain || rustup toolchain install')

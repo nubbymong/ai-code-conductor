@@ -2726,9 +2726,12 @@ jobs:
       # resume check's route-on and nothing-saved tests need the helper where
       # the unpackaged app reads it (beside out/main: app.getAppPath(),
       # install.ts bundledHelperPath), as the Snap e2e job puts it there.
-      # Built after the paste runs, so none of them waits for it.
+      # Built after the paste runs, so none of them waits for it. Each step
+      # names the job's two runners, so the PE import check's guard
+      # (tests/unit/scripts/check-pe-imports.test.ts) reads this build as one
+      # that makes no Windows program.
       - name: Install the pinned Rust toolchain
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}
         shell: bash
         working-directory: helper
         run: |
@@ -2737,13 +2740,13 @@ jobs:
           cargo --version
 
       - name: Build the session helper (release)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}
         shell: bash
         working-directory: helper
         run: cargo build --locked --release --bin aicc-helper
 
       - name: Put the session helper beside the built app for the crash resume check
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (runner.os == 'macOS' || runner.os == 'Linux') }}
         shell: bash
         run: |
           mkdir -p out/main/helper/target/release
