@@ -71,16 +71,18 @@ lane takes the words from `shows-in-words.ts`. Two confirm cards are not
 menus and are owed by name, assigned at the beta.38 merge: the bar's delete
 card and its section-band card (the recheck found the first routing, "each
 is the second step of a right-click item", true of the delete card only).
-Lines are the merged tree's:
+Lines are the merged tree's (moved again at the one menu PR 3 merge, whose
+words the two cards now say: "It shows in All configs" and "... to This
+config only?"):
 
 - To MENU38's command bar PR, the bar's two cards. The delete card ("This
-  button is Global", `CommandBar.tsx:1803`) opens only from the menu's Delete
-  (`CommandBar.tsx:1558`), so it changes in the same commit as that item;
-  pinned by `commandbar-menus.test.tsx:295`. The section-band card ("Move ...
-  to Session?", `CommandBar.tsx:1831`) opens from the menu's Move > To the
-  Session band (`CommandBar.tsx:1625`) AND, with no menu word involved, when a
-  section label is dragged into the other band (`CommandBar.tsx:1100`); pinned
-  by `commandbar-menus.test.tsx:524` and `commandbar-drag.test.tsx:488` and
+  button is Global", `CommandBar.tsx:1818`) opens only from the menu's Delete
+  (`CommandBar.tsx:1559`), so it changes in the same commit as that item;
+  pinned by `commandbar-menus.test.tsx:309`. The section-band card ("Move ...
+  to Session?", `CommandBar.tsx:1843`) opens from the menu's Move > To the
+  Session band (`CommandBar.tsx:1629`) AND, with no menu word involved, when a
+  section label is dragged into the other band (`CommandBar.tsx:1099`); pinned
+  by `commandbar-menus.test.tsx:571` and `commandbar-drag.test.tsx:488` and
   `:507`. It changes with the Move item, for both ways in.
 - the right-click menus' scope words;
 - the Feature Guide's shortcuts section, its Announce sentence ("the Global
@@ -150,7 +152,7 @@ The recheck gave 1 MINOR and 1 NIT, both settled on the aggregate:
   29 green); the bar's two cards are MENU38's.
 - NIT, `tip.command-target` (`tips-library.ts:284`): the line under the field
   is drawn only when what the button types differs from the field
-  (`CommandDialog.tsx:608`, `lineShown`), so a plain Prompt or a plain This
+  (`CommandDialog.tsx:604`, `lineShown`), so a plain Prompt or a plain This
   config only Command has none. The clause now reads "the row is not drawn;
   when arguments or a secret change what it types, the line under the field
   shows it, ending in where the button runs", pinned by
@@ -274,16 +276,19 @@ All configs button does not send its secret to a machine.
 This PR changes no right-click menu string and no expectation of
 `commandbar-menus.test.tsx`. For a Selected configs button:
 
-- `chipTitle` (`command-bar/layout.ts:221`) says Session, as for a This
-  config only button.
+- `chipTitle` (`command-bar/layout.ts:230`) says Session, as for a This
+  config only button. Done at the one menu PR 3 merge: it says
+  `showsInWord`'s word, Selected configs for a list button.
 - The bar's delete card: the config branch says "It disappears from its N
   configs." for a list button since the review round (below), so nothing
   is owed for it but the All configs branch ("This button is Global",
-  `CommandBar.tsx:1803`), which waits for MENU38 with the rest of the
+  `CommandBar.tsx:1818`), which waits for MENU38 with the rest of the
   menu words. MENU38's command bar PR merges its words into the same body
-  line: keep the list branch, `confirmListed`, beside them.
+  line: keep the list branch, `confirmListed`, beside them. Done at that
+  merge: the branch says "It shows in All configs" (`CommandBar.tsx:1822`),
+  the list branch beside it.
 
-The section-band card (`CommandBar.tsx:1829`) holds for a list button: a
+The section-band card (`CommandBar.tsx:1843`) holds for a list button: a
 config section moved to All configs says its buttons show in every config,
 and moveCommand clears the list.
 
