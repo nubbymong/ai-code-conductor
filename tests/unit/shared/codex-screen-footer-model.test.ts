@@ -35,7 +35,7 @@ import {
   codexFooterReading, CODEX_FOOTER_NAME_MAX, type CodexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 import {
-  typeIntoCodexComposer, typeWhenCodexComposerReady, codexPlanModeShown, codexFooterShown,
+  typeIntoCodexComposer, typeWhenCodexComposerReady, codexFooterShown,
   StartupDoneRuns, CODEX_SUBMIT_DELAY_MS, CODEX_READY_POLL_MS, defaultCodexComposerDeps, type CodexComposerDeps,
 } from '../../../src/renderer/lib/codexComposer'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
@@ -46,6 +46,8 @@ const DOT = '\u00b7'
 const GLYPH = '\u203a'
 const FOLDER = '~\\p2w\\projects\\codex-lab'
 const FOOTER = `  GPT-5.5 medium ${DOT} ${FOLDER}`
+/** The strip's Plan mode reading: its one footer read's, null with no footer. */
+const codexPlanModeShown = (sessionId: string, deps: CodexComposerDeps): boolean | null => codexFooterShown(sessionId, deps)?.planMode ?? null
 
 /** vm:C6's record of its ready screen (c-ready), by row number from 1. */
 const RECORDED: Record<number, string> = {
