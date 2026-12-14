@@ -1108,6 +1108,14 @@ const PINS: Pin[] = [
         lines: EXPLAIN_LINES,
       },
       {
+        // R2 by the handler: a plain press of a broadcast button always opens the
+        // broadcast chooser (All, or the sessions picked), so Run asks first.
+        state: 'a broadcast prompt: Run asks first',
+        open: async () => { await commandBar({ commands: [{ ...BAR_PROMPT, broadcast: true }] }); return commandMenu('g1') },
+        read: menuLines,
+        lines: ['[Fix · Prompt · Agent · All configs · Send to all]', 'Run…', ...FIX_LINES.slice(2, 4), ...FIX_LINES.slice(5)],
+      },
+      {
         state: 'a page',
         open: async () => { await commandBar({ commands: [BAR_PAGE] }); return commandMenu('p1') },
         read: menuLines,
@@ -1126,18 +1134,18 @@ const PINS: Pin[] = [
         lines: [FIX_LINES[0], 'Run · off', 'Run with arguments… · Ctrl+click · off', 'Send to all sessions… · off', '(No agent)', ...FIX_LINES.slice(5)],
       },
       { state: 'Icon and colour open', open: async () => { await commandBar(); return commandMenu('g1', 'menu-icon-colour') }, read: menuLines, lines: withSub(FIX_LINES, 'Icon and colour', ['{F+29 more…}']) },
-      { state: 'Show in open, a Global button', open: async () => { await commandBar(); return commandMenu('g1', 'menu-show-in') }, read: menuLines, lines: withSub(FIX_LINES, 'Show in All configs', ['All configs · on', 'This config only']) },
+      { state: 'Show in open, a Global button', open: async () => { await commandBar(); return commandMenu('g1', 'menu-show-in') }, read: menuLines, lines: withSub(FIX_LINES, 'Show in All configs', ['All configs… · on', 'This config only…']) },
       {
         state: 'Show in open, a Session button',
         open: async () => { await commandBar(); return commandMenu('c1', 'menu-show-in') },
         read: menuLines,
-        lines: ['[Build · Command · This computer · This config only]', 'Run', 'Run with arguments… · Ctrl+click · off', '(No arguments set)', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Pin to bar', '---', 'Show in This config only', '> All configs', '> This config only · on', 'Move to section', 'Move', '---', 'Delete… · red'],
+        lines: ['[Build · Command · This computer · This config only]', 'Run', 'Run with arguments… · Ctrl+click · off', '(No arguments set)', '---', 'Edit…', 'Duplicate', 'Icon and colour', 'Pin to bar', '---', 'Show in This config only', '> All configs…', '> This config only… · on', 'Move to section', 'Move', '---', 'Delete… · red'],
       },
       {
         state: 'Show in open, a tab with no saved config',
         open: async () => { await commandBar({ noConfig: true }); return commandMenu('g1', 'menu-show-in') },
         read: menuLines,
-        lines: withSub(FIX_LINES, 'Show in All configs', ['All configs · on', 'This config only · off', '(No saved config)']),
+        lines: withSub(FIX_LINES, 'Show in All configs', ['All configs… · on', 'This config only… · off', '(No saved config)']),
       },
       { state: 'Move to section open, the button in no section', open: async () => { await commandBar(); return commandMenu('g1', 'menu-move-section') }, read: menuLines, lines: withSub(FIX_LINES, 'Move to section', ['No section · on', 'Tools']) },
       { state: 'Move to section open, the button in Tools', open: async () => { await commandBar(); return commandMenu('g2', 'menu-move-section') }, read: menuLines, lines: withSub(EXPLAIN_LINES, 'Move to section', ['No section', 'Tools · on']) },

@@ -12,6 +12,7 @@ import { menuBlock, menuLabel, menuRule, type MenuEntry, type MenuItem as PartIt
 import { SHOWS_IN_WORDS, showsInWord } from '../../lib/shows-in-words'
 import { PLACE_WORDS } from '../../lib/command-place'
 import { MENU_WORDS, asks } from '../ui/menuWords'
+import { isBroadcastButton } from '../../lib/commandBroadcast'
 
 /* ------------------------------------------------------------------------ */
 /* Icon + colour quick picker (shared with the dialog)                        */
@@ -132,13 +133,17 @@ export function commandMenu(v: CommandMenuView, a: CommandMenuActions): MenuEntr
   const cannot = v.cannotRun
   const sendToAll = v.canSend ? sendToAllOffer(cmd, v.caps) : null
   const showsIn = showsInWord(cmd)
+  // R2 by the handler: a plain press of a broadcast button opens the
+  // broadcast chooser (All, or the sessions picked) wherever the bar can send
+  // from an agent session (CommandBar's runCommand, canBroadcast), so Run asks.
+  const runAsks = isBroadcastButton(cmd) && v.canSend && !!v.caps.agent && !v.caps.isAsk
   // The header is the chip's hover (D4): its name, then each fact. Sliced off
   // by length, so a name with its own long dash does not leak into the facts.
   const facts = chipTitle(cmd, v.caps, v.sectionName).slice(cmd.label.length + 3)
   return [
     menuLabel('head', cmd.label, facts),
     ...(cmd.needsReview?.length ? [{ id: 'review', label: 'Review this button…', end: `(${cmd.needsReview.length})`, run: a.onEdit, testId: 'menu-review' }] : []),
-    { id: 'run', label: isPage ? 'Open' : 'Run', run: a.onRun, why: cannot?.why, hover: cannot?.reason, testId: 'menu-run' },
+    { id: 'run', label: isPage ? 'Open' : runAsks ? asks('Run') : 'Run', run: a.onRun, why: cannot?.why, hover: cannot?.reason, testId: 'menu-run' },
     ...(isPage ? [] : [{
       id: 'run-args', label: 'Run with arguments…', keys: 'Ctrl+click', run: a.onRunWithArgs,
       why: cannot?.why ?? (hasArgs ? null : 'No arguments set'), hover: cannot?.reason, testId: 'menu-run-args',
@@ -154,11 +159,13 @@ export function commandMenu(v: CommandMenuView, a: CommandMenuActions): MenuEntr
     { id: 'pin', label: cmd.pinned ? 'Unpin from bar' : 'Pin to bar', run: a.onTogglePin, testId: 'menu-pin' },
     menuRule('r2'),
     {
+      // R2: a press on either place opens the scope question, so both end in
+      // the ellipsis, the ticked one too, as the section menu's Move does.
       id: 'show-in', label: 'Show in', end: showsIn, testId: 'menu-show-in',
       sub: [
-        { id: 'global', label: SHOWS_IN_WORDS.global, tick: isGlobal, run: isGlobal ? undefined : () => a.onShowIn('global'), testId: 'menu-show-global' },
+        { id: 'global', label: asks(SHOWS_IN_WORDS.global), tick: isGlobal, run: isGlobal ? undefined : () => a.onShowIn('global'), testId: 'menu-show-global' },
         // Where it shows now, ticked: a list's Selected configs, else This config only.
-        { id: 'config', label: isGlobal ? SHOWS_IN_WORDS.config : showsIn, tick: !isGlobal, run: isGlobal && v.hasConfig ? () => a.onShowIn('config') : undefined, why: isGlobal && !v.hasConfig ? 'No saved config' : null, testId: 'menu-show-session' },
+        { id: 'config', label: asks(isGlobal ? SHOWS_IN_WORDS.config : showsIn), tick: !isGlobal, run: isGlobal && v.hasConfig ? () => a.onShowIn('config') : undefined, why: isGlobal && !v.hasConfig ? 'No saved config' : null, testId: 'menu-show-session' },
       ],
     },
     {
