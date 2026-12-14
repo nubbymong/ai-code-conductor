@@ -509,6 +509,10 @@ fn screen_of(window: HWND) -> Option<(u32, u32, Vec<u8>)> {
 
 /// A PNG of the window beside the Windows helper build, when the desktop allows.
 fn keep_picture(window: HWND, name: &str) {
+    // The tray paints the window at its next turn of its message loop: a
+    // picture taken the moment the window is up can catch the title bar
+    // over a client area not painted yet (what lay beneath shows through).
+    std::thread::sleep(Duration::from_millis(1000));
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join("helper-windows");
     match screen_of(window) {
         Some((w, h, rgba)) if std::fs::create_dir_all(&folder).is_ok() => {
