@@ -4,7 +4,7 @@
 //! hung or closed sees what became of the sessions the helper still holds.
 //!
 //! ```text
-//! aicc-helper tray --store <folder> --app-pid <n> [--open <app .exe>]
+//! aicc-helper tray --store <folder> --app-pid <n> [--open <app .exe>] [--agents]
 //! aicc-helper tray --store <folder> --end
 //! ```
 //!
@@ -65,7 +65,34 @@
 //!
 //! The notice (`notice.rs`) is this process's too: one window when the app
 //! closes with agent sessions held and when it stops answering, with the same
-//! words; its rules are there. A look that comes `SLEPT` or more after it was
+//! words; its rules are there.
+//!
+//! From 2.1.3-beta.38 (RECP3 PR 3) the tray also tells when the app itself
+//! stops answering, with no session held as with some:
+//! - every `WINDOW_LOOK` while the app process runs, and at no other time, it
+//!   asks the app's top-level window (its first visible one with no owner,
+//!   then that same window while it is the app's: Windows hides a hung one
+//!   behind its ghost) for `WM_NULL` with `SendMessageTimeoutW` and
+//!   `SMTO_ABORTIFHUNG`, waiting
+//!   at most `ANSWER_WAIT`; a window that has not answered for `HUNG_AFTER`
+//!   (`Hang`) is a hung app (a main process that does not answer);
+//! - at the same look it reads the running mark, where the app says its
+//!   window's page does not answer (`"window":"unresponsive"`, manager.ts
+//!   `noteWindowStall`, from Electron's unresponsive and responsive events:
+//!   window-watch.ts, the beta.34 freeze tracking's own watch);
+//! - either one shows the app as not responding (`with_stall`: the same amber
+//!   icon, tip and notice as a silent app; no new state or colour), and both
+//!   clearing ends it. Neither counts while the mark says "update"
+//!   (`app_stalled`), and a stall that begins within `WOKE_QUIET` of a wake
+//!   gives no notice, as before.
+//!
+//! With `--agents` (the app routes agent sessions through the helper, on by
+//! default from 2.1.3-beta.38) the tray's first start for a store shows one
+//! quiet Windows notification from its icon (`FIRST_TITLE`, `first_text`;
+//! `NIF_INFO` with `NIIF_NOSOUND` and `NIIF_RESPECT_QUIET_TIME`, no large
+//! icon), once per Windows user and store: once Windows has taken it, the tray
+//! leaves the mark `TOLD` in the store, and a store that has it is not told
+//! again. Nothing is written in the app's resources folder. A look that comes `SLEPT` or more after it was
 //! due came after the PC slept: the silence count starts again
 //! (`Silence::restart`), so a sleep is never read as an app that stopped
 //! answering. While the app runs and answers no look is due, so a sleep then
@@ -185,7 +212,21 @@ pub const EXIT_ANOTHER: u8 = 3;
 /// macOS and Linux: there is no tray.
 pub const EXIT_NOT_HERE: u8 = 4;
 
-const USAGE: &str = "usage: aicc-helper tray --store <folder> (--app-pid <n> [--open <app .exe>] | --end)";
+/// How often the tray asks the app's window to answer, and reads the running
+/// mark for its page, while the app process runs (`Hang`, `app_stalled`).
+pub const WINDOW_LOOK: Duration = Duration::from_secs(5);
+/// How long the app's window goes unanswered before the tray calls the app
+/// hung: Windows' own measure for a window that does not answer.
+pub const HUNG_AFTER: Duration = Duration::from_secs(5);
+/// How long one ask of the app's window waits for its answer.
+pub const ANSWER_WAIT: Duration = Duration::from_secs(1);
+/// The mark, in the store, that the tray has told this Windows user it keeps
+/// sessions (`FIRST_TITLE`); manager.ts STORE_TOLD.
+pub const TOLD: &str = ".told";
+/// The first notice's title.
+pub const FIRST_TITLE: &str = "Sessions are kept here";
+
+const USAGE: &str = "usage: aicc-helper tray --store <folder> (--app-pid <n> [--open <app .exe>] [--agents] | --end)";
 
 /// The four icons, one a state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,25 +289,118 @@ pub fn went_of(mark: Option<&[u8]>) -> Went {
     }
 }
 
-/// How the app went, by the mark in the folder that holds `store`, read now
-/// (at most `MARK_MAX_BYTES`; a longer one is not the app's). Only a mark
-/// that is not there reads as a quit: one that cannot be opened or read is
-/// a crash's.
-pub fn went(store: &Path) -> Went {
-    let path = match store.parent() {
-        Some(root) => root.join(MARK),
-        None => return Went::Crashed,
-    };
+/// The mark in the folder that holds `store`, read now (at most
+/// `MARK_MAX_BYTES`; a longer one is not the app's): Ok(None) when it is not
+/// there, Err when it is there and cannot be read.
+pub fn read_mark(store: &Path) -> Result<Option<Vec<u8>>, ()> {
+    let path = store.parent().ok_or(())?.join(MARK);
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return went_of(None),
-        Err(_) => return Went::Crashed,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(()),
     };
     let mut bytes = Vec::new();
     if file.take(MARK_MAX_BYTES + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > MARK_MAX_BYTES {
-        return Went::Crashed;
+        return Err(());
     }
-    went_of(Some(&bytes))
+    Ok(Some(bytes))
+}
+
+/// How the app went, by the mark in the folder that holds `store`, read now
+/// (`read_mark`). Only a mark that is not there reads as a quit: one that
+/// cannot be opened or read is a crash's.
+pub fn went(store: &Path) -> Went {
+    match read_mark(store) {
+        Ok(mark) => went_of(mark.as_deref()),
+        Err(()) => Went::Crashed,
+    }
+}
+
+/// Whether the running mark says the page of the window of the app process
+/// `app_pid` does not answer (`"window":"unresponsive"`; manager.ts
+/// `noteWindowStall`). Only the mark that process wrote (its `pid`) counts: a
+/// mark an earlier run left (a crash while its page did not answer) says
+/// nothing about this one. A mark that does not read says nothing.
+pub fn page_stalled_of(mark: Option<&[u8]>, app_pid: u32) -> bool {
+    mark.and_then(|bytes| crate::json::parse(bytes).ok())
+        .map_or(false, |v| v.get("pid").and_then(Value::as_u64) == Some(u64::from(app_pid)) && v.get("window").and_then(Value::as_str) == Some("unresponsive"))
+}
+
+/// Whether the app process `app_pid`, running, does not answer: its window is
+/// hung (`Hang`) or its mark says its page does not answer. Neither counts
+/// while the mark says "update": the app is closing for an update, which the
+/// notice's update rule covers (`notice::UPDATE_QUIET`).
+pub fn app_stalled(window_hung: bool, mark: Option<&[u8]>, app_pid: u32) -> bool {
+    went_of(mark) != Went::Update && (window_hung || page_stalled_of(mark, app_pid))
+}
+
+/// The app's window, asked at each `WINDOW_LOOK`: hung once it has gone
+/// unanswered for `HUNG_AFTER` (two asks in a row that it did not answer).
+#[derive(Debug, Default)]
+pub struct Hang {
+    since: Option<Instant>,
+}
+
+impl Hang {
+    pub fn new() -> Hang {
+        Hang::default()
+    }
+
+    /// One ask at `now`: Some(true) it answered, Some(false) it did not, None
+    /// the app has no window to ask (starting, or closing). Whether it is hung.
+    pub fn look(&mut self, answered: Option<bool>, now: Instant) -> bool {
+        match answered {
+            Some(false) => now.saturating_duration_since(*self.since.get_or_insert(now)) >= HUNG_AFTER,
+            _ => {
+                self.since = None;
+                false
+            }
+        }
+    }
+
+    /// A new app process: what the old one's window did says nothing about it.
+    pub fn reset(&mut self) {
+        self.since = None;
+    }
+
+    /// The PC slept (`slept`): a miss under way counts from `now`, so a sleep
+    /// is never read as a hung window.
+    pub fn restart(&mut self, now: Instant) {
+        if self.since.is_some() {
+            self.since = Some(now);
+        }
+    }
+}
+
+/// The decision with the app's own stall (`app_stalled`) in it: an app that
+/// runs and does not answer is not responding, as a silent one is, with the
+/// same icon, tip and notice. Every other decision stands.
+pub fn with_stall(decision: Decision, stalled: bool) -> Decision {
+    match decision {
+        Decision::Show(Shown::Running { sessions }) if stalled => Decision::Show(Shown::NotResponding { sessions }),
+        other => other,
+    }
+}
+
+/// The first notice's text.
+pub fn first_text() -> String {
+    format!("If {PRODUCT} crashes or updates, your sessions keep running for 30 minutes. Quitting ends them.")
+}
+
+/// Whether this Windows user has been told about `store` (`TOLD` there).
+pub fn told(store: &Path) -> bool {
+    store.join(TOLD).exists()
+}
+
+/// Leave the mark that this Windows user has been told about `store`.
+pub fn mark_told(store: &Path) -> std::io::Result<()> {
+    std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(store.join(TOLD)).map(|_| ())
+}
+
+/// Whether a tray started with `start` gives the first notice: the app routes
+/// agent sessions through the helper and this store has not been told.
+pub fn first_notice_due(start: &Start) -> bool {
+    start.agents && !told(&start.store)
 }
 
 /// The app process the tray was handed, as it last saw it.
@@ -608,6 +742,9 @@ pub struct Start {
     pub app_pid: u32,
     /// The app to start from the menu: an absolute path to an .exe.
     pub open: Option<PathBuf>,
+    /// 2.1.3-beta.38: the app routes agent sessions through the helper
+    /// (`--agents`), so a first start for the store gives the first notice.
+    pub agents: bool,
 }
 
 /// What the command line asks for.
@@ -619,18 +756,19 @@ pub enum Request {
 
 /// The starter's options (and the hidden mode's, which takes a `Start`):
 /// each once, nothing unknown, the store an absolute folder, the app
-/// process id 1 or more, `--open` an absolute path ending in `.exe`, and
-/// `--end` with `--store` alone.
+/// process id 1 or more, `--open` an absolute path ending in `.exe`,
+/// `--agents` with a start only, and `--end` with `--store` alone.
 pub fn parse(args: &[String]) -> Result<Request, String> {
-    let (mut store, mut pid, mut open, mut end) = (None::<String>, None::<String>, None::<String>, false);
+    let (mut store, mut pid, mut open, mut end, mut agents) = (None::<String>, None::<String>, None::<String>, false, false);
     let mut i = 0;
     while i < args.len() {
         let name = args[i].as_str();
-        if name == "--end" {
-            if end {
-                return Err("--end is given twice".to_string());
+        if name == "--end" || name == "--agents" {
+            let flag = if name == "--end" { &mut end } else { &mut agents };
+            if *flag {
+                return Err(format!("{name} is given twice"));
             }
-            end = true;
+            *flag = true;
             i += 1;
             continue;
         }
@@ -653,7 +791,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
         None => return Err("tray needs --store".to_string()),
     };
     if end {
-        if pid.is_some() || open.is_some() {
+        if pid.is_some() || open.is_some() || agents {
             return Err("--end takes --store alone".to_string());
         }
         return Ok(Request::End { store });
@@ -674,7 +812,7 @@ pub fn parse(args: &[String]) -> Result<Request, String> {
             Some(path)
         }
     };
-    Ok(Request::Start(Start { store, app_pid, open }))
+    Ok(Request::Start(Start { store, app_pid, open, agents }))
 }
 
 /// A path's key: FNV-1a (64 bits) of its text in lower case, with no
@@ -791,8 +929,9 @@ pub fn hidden(raw: &[OsString]) -> ExitCode {
 #[cfg(windows)]
 mod sys {
     use super::{
-        confirm_texts, counted, decide, end_held, ico_frames, mutex_name, next_look, pick, slept, started_words, went, window_title, woke, App, Decision, Light, Look, Reading, Request, Shown,
-        Silence, Start, Went, CLOSED_LOOK, END_ALL_ITEM, EXIT_ANOTHER, EXIT_FAILED, HIDDEN, LINE, OPEN_ITEM, PRODUCT, START_WAIT,
+        app_stalled, confirm_texts, counted, decide, end_held, first_notice_due, first_text, ico_frames, mark_told, mutex_name, next_look, pick, read_mark, slept, started_words, went, window_title,
+        with_stall, woke, App, Decision, Hang, Light, Look, Reading, Request, Shown, Silence, Start, Went, ANSWER_WAIT, CLOSED_LOOK, END_ALL_ITEM, EXIT_ANOTHER, EXIT_FAILED, FIRST_TITLE, HIDDEN,
+        LINE, OPEN_ITEM, PRODUCT, START_WAIT, WINDOW_LOOK,
     };
     use crate::cmdline::build_command_line;
     use crate::detach::{self, DetachedChild};
@@ -820,11 +959,11 @@ mod sys {
     };
     use windows_sys::Win32::UI::HiDpi::{GetDpiForSystem, GetSystemMetricsForDpi, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AllowSetForegroundWindow, AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, FindWindowW,
-        GetCursorPos, GetSystemMetrics, GetWindowThreadProcessId, MessageBoxW, MsgWaitForMultipleObjects, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
+        AllowSetForegroundWindow, AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, EnumWindows,
+        FindWindowW, GetCursorPos, GetSystemMetrics, GetWindow, GetWindowThreadProcessId, IsWindow, IsWindowVisible, MessageBoxW, MsgWaitForMultipleObjects, PeekMessageW, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
         SendMessageTimeoutW, SetForegroundWindow, SetMenuDefaultItem, TrackPopupMenuEx, TranslateMessage, IDOK, LR_DEFAULTCOLOR, MB_DEFBUTTON2, MB_ICONWARNING, MB_OKCANCEL, MB_SETFOREGROUND,
         MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PM_REMOVE, QS_ALLINPUT, SMTO_ABORTIFHUNG, SMTO_BLOCK, SM_CXSMICON, TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTALIGN, TPM_RIGHTBUTTON,
-        WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
+        GW_OWNER, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_LBUTTONUP, WM_NULL, WM_QUIT, WM_RBUTTONUP, WNDCLASSEXW, WS_EX_TOOLWINDOW, WS_POPUP,
     };
 
     /// The hidden window's class; its title is `window_title` of the store.
@@ -867,6 +1006,15 @@ mod sys {
     const NIF_ICON: u32 = 0x02;
     const NIF_TIP: u32 = 0x04;
     const NIF_SHOWTIP: u32 = 0x80;
+    /// A notification from the icon (2.1.3-beta.38: the first notice).
+    const NIF_INFO: u32 = 0x10;
+    /// Its icon is `balloon_icon` (the key), small: no `NIIF_LARGE_ICON`.
+    const NIIF_USER: u32 = 0x04;
+    /// No sound.
+    const NIIF_NOSOUND: u32 = 0x10;
+    /// Held back while the user is in quiet time (a new user's first hour,
+    /// presentation mode, focus assist).
+    const NIIF_RESPECT_QUIET_TIME: u32 = 0x80;
     const NOTIFYICON_VERSION_4: u32 = 4;
     /// `NIN_SELECT` (WM_USER): a click on the icon, or Space on it.
     const NIN_SELECT: u32 = 0x0400;
@@ -1261,9 +1409,108 @@ mod sys {
 
     /// `text` as the tip's NUL-ended UTF-16, cut to what it holds.
     fn put_tip(tip: &mut [u16; 128], text: &str) {
-        let units: Vec<u16> = text.encode_utf16().take(tip.len() - 1).collect();
-        tip[..units.len()].copy_from_slice(&units);
-        tip[units.len()] = 0;
+        put_units(tip, text);
+    }
+
+    /// `text` as NUL-ended UTF-16 in `buf`, cut to what it holds.
+    fn put_units(buf: &mut [u16], text: &str) {
+        let units: Vec<u16> = text.encode_utf16().take(buf.len() - 1).collect();
+        buf[..units.len()].copy_from_slice(&units);
+        buf[units.len()] = 0;
+    }
+
+    /// 2.1.3-beta.38: the first notice, from the icon that is there: one quiet
+    /// Windows notification (no sound, held back in quiet time, the key as its
+    /// small icon). True when Windows took it.
+    fn tell_first(shell: &Shell, window: HWND, key: *mut c_void) -> bool {
+        let mut data = icon_data(window);
+        data.flags = NIF_INFO;
+        put_units(&mut data.info_title, FIRST_TITLE);
+        put_units(&mut data.info, &first_text());
+        data.info_flags = NIIF_USER | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
+        data.balloon_icon = key;
+        shell.call(NIM_MODIFY, &data)
+    }
+
+    /// What `found_window` is handed: the app's process, and its first
+    /// visible top-level window with no owner, once found.
+    struct WindowSearch {
+        pid: u32,
+        found: HWND,
+    }
+
+    /// EnumWindows' callback: stop at the first visible top-level window with
+    /// no owner that the app's process runs.
+    ///
+    /// # Safety
+    ///
+    /// Only EnumWindows calls it, from `app_window`, with that call's
+    /// `WindowSearch` as `lparam`.
+    unsafe extern "system" fn found_window(window: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: `lparam` is the address of the WindowSearch `app_window`
+        // hands EnumWindows, which lives through that call, the only one that
+        // calls this, on this thread.
+        let search = unsafe { &mut *(lparam as *mut WindowSearch) };
+        let mut pid: u32 = 0;
+        // SAFETY: `pid` is a local the call writes; `window` is the one
+        // Windows handed this callback.
+        unsafe { GetWindowThreadProcessId(window, &mut pid) };
+        if pid != search.pid {
+            return 1;
+        }
+        // SAFETY: a plain call on the window Windows handed this callback.
+        let visible = unsafe { IsWindowVisible(window) } != 0;
+        // SAFETY: a plain call on the window Windows handed this callback.
+        let owned = !unsafe { GetWindow(window, GW_OWNER) }.is_null();
+        if visible && !owned {
+            search.found = window;
+            return 0;
+        }
+        1
+    }
+
+    /// The app's top-level window: its first visible one with no owner.
+    fn app_window(pid: u32) -> Option<HWND> {
+        let mut search = WindowSearch { pid, found: std::ptr::null_mut() };
+        // SAFETY: `found_window` reads `search` only during this call, which
+        // `search` outlives.
+        unsafe { EnumWindows(Some(found_window), &mut search as *mut WindowSearch as LPARAM) };
+        (!search.found.is_null()).then_some(search.found)
+    }
+
+    /// Whether `window` is still a window of the process `pid`, shown or not:
+    /// Windows hides a hung window while it shows its ghost in its place, and
+    /// the hidden one is still the app's to ask.
+    fn window_of(window: HWND, pid: u32) -> bool {
+        // SAFETY: a plain call; it answers for any value, a window or not.
+        if unsafe { IsWindow(window) } == 0 {
+            return false;
+        }
+        let mut owner: u32 = 0;
+        // SAFETY: `owner` is a local the call writes.
+        unsafe { GetWindowThreadProcessId(window, &mut owner) };
+        owner == pid
+    }
+
+    /// Ask the app's window to answer (`WM_NULL`), waiting at most
+    /// `ANSWER_WAIT`; a window Windows already counts as hung is not waited
+    /// for (`SMTO_ABORTIFHUNG`). The window is the one asked last while it is
+    /// still the app's (`window_of`: a ghosted one is hidden), else its first
+    /// visible one with no owner (`app_window`), kept in `last`. None: the app
+    /// has no such window.
+    fn window_answers(pid: u32, last: &mut HWND) -> Option<bool> {
+        if last.is_null() || !window_of(*last, pid) {
+            *last = app_window(pid).unwrap_or(std::ptr::null_mut());
+        }
+        if last.is_null() {
+            return None;
+        }
+        let window = *last;
+        let mut answer: usize = 0;
+        // SAFETY: `answer` is a local the call writes; a window that does not
+        // answer is given up on after the wait.
+        let sent = unsafe { SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, ANSWER_WAIT.as_millis() as u32, &mut answer) };
+        Some(sent != 0)
     }
 
     /// Put `look` (an icon and its tip) in the notification area: changed
@@ -1471,6 +1718,10 @@ mod sys {
     /// it has gone, when, and how (the mark it left beside the store, read
     /// once as it went, before a next start writes its own).
     struct AppWatch {
+        pid: u32,
+        /// The app's window the tray last asked (`window_answers`); null
+        /// until one is found.
+        window: HWND,
         process: usize,
         gone: Option<(Instant, Went)>,
     }
@@ -1480,7 +1731,7 @@ mod sys {
             // SAFETY: a plain call; null when no process has the id or it
             // cannot be opened. The handle is closed once, by `went` or Drop.
             let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) } as usize;
-            let mut watch = AppWatch { process, gone: None };
+            let mut watch = AppWatch { pid, window: std::ptr::null_mut(), process, gone: None };
             if process == 0 || !matches!(winproc::exit_code(process), Ok(None)) {
                 watch.went(store);
             }
@@ -1635,6 +1886,18 @@ mod sys {
         let mut now = Shown::Starting;
         let mut shown = now.look();
         let mut added = show(shell, window, icons, &shown, false);
+        // 2.1.3-beta.38: the first notice, once per Windows user and store,
+        // from the icon once it is there; the mark is left once Windows took
+        // it, so a tray that could not show it tries at its next start.
+        if added && first_notice_due(start) && tell_first(shell, window, if key.is_null() { icons[Light::Green.index()] } else { key }) {
+            let _ = mark_told(&start.store);
+        }
+        // 2.1.3-beta.38: the app's own stall (its window hung, or its page not
+        // answering by the running mark), looked at every WINDOW_LOOK while
+        // its process runs, and at no other time.
+        let mut hang = Hang::new();
+        let mut stalled = false;
+        let mut probe_at: Option<Instant> = Some(Instant::now() + WINDOW_LOOK);
         let mut records: Vec<Record> = Vec::new();
         // The store is read only when a fact can have changed: at the start,
         // when the app process ends or another is handed over, when the store
@@ -1667,7 +1930,31 @@ mod sys {
             if let Some(pid) = HANDED.with(|h| h.take()) {
                 app = AppWatch::open(pid, &start.store);
                 silence.reset();
+                hang.reset();
+                stalled = false;
+                probe_at = Some(Instant::now() + WINDOW_LOOK);
                 due = true;
+            }
+            if app.state() != App::Running {
+                // Gone: no window to ask; what it did says nothing more.
+                probe_at = None;
+                if stalled {
+                    stalled = false;
+                    due = true;
+                }
+            } else if let Some(at) = probe_at.filter(|at| Instant::now() >= *at) {
+                let asked = Instant::now();
+                if slept(Some(at), asked) {
+                    hang.restart(asked);
+                }
+                let hung = hang.look(window_answers(app.pid, &mut app.window), asked);
+                let mark = read_mark(&start.store).ok().flatten();
+                let now_stalled = app_stalled(hung, mark.as_deref(), app.pid);
+                if now_stalled != stalled {
+                    stalled = now_stalled;
+                    due = true;
+                }
+                probe_at = Some(Instant::now() + WINDOW_LOOK);
             }
             if ADD_AGAIN.with(|a| a.take()) {
                 added = false;
@@ -1693,7 +1980,7 @@ mod sys {
                 let attached: Vec<(&str, bool)> = records.iter().map(|r| (r.session.as_str(), r.attached)).collect();
                 let silent_for = silence.look(&attached, at);
                 let state = app.state();
-                now = match decide(Some(state), Reading::of(&records), silent_for) {
+                now = match with_stall(decide(Some(state), Reading::of(&records), silent_for), stalled) {
                     Decision::End => break,
                     Decision::Show(now) => now,
                 };
@@ -1738,7 +2025,11 @@ mod sys {
                 look_at = None;
                 continue;
             }
-            let wait = look_at.map(|at| at.saturating_duration_since(Instant::now()));
+            let wake_at = match (look_at, probe_at) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            let wait = wake_at.map(|at| at.saturating_duration_since(Instant::now()));
             let mut handles: Vec<HANDLE> = Vec::with_capacity(2);
             let app_at = app.handle().map(|h| {
                 handles.push(h);
@@ -1756,7 +2047,10 @@ mod sys {
                 due = true;
                 continue;
             }
-            if woke == TIMED_OUT {
+            // The wait ran out: a look is due when its time was the wait's; a
+            // window look's time alone asks the window (above) and reads
+            // nothing else.
+            if woke == TIMED_OUT && look_at.map_or(false, |l| probe_at.map_or(true, |p| l <= p)) {
                 due = true;
             }
             let signalled = woke.checked_sub(WAIT_OBJECT_0).map(|i| i as usize).filter(|i| *i < handles.len());
@@ -1887,6 +2181,9 @@ mod sys {
         if let Some(open) = &start.open {
             args.push("--open".to_string());
             args.push(open.to_string_lossy().into_owned());
+        }
+        if start.agents {
+            args.push("--agents".to_string());
         }
         // No other thread of this process starts a child meanwhile, as
         // `spawn_detached` needs: the starter has no other thread.

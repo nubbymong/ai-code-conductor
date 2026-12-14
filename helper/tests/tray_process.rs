@@ -14,6 +14,12 @@
 //! and its icon needs the shell's notification area, which a CI runner may
 //! not have: nothing here reads the icon, only the process, its window and
 //! its answers. macOS and Linux have no tray: exit 4.
+//!
+//! 2.1.3-beta.38 (RECP3 PR 3): a start with `--agents` gives the first
+//! notice from the icon and leaves the store's told mark once Windows has
+//! taken it; on a runner with no notification area (no Shell_TrayWnd) the
+//! icon is never added, so nothing is told and no mark is left, and the tray
+//! runs on all the same.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::path::PathBuf;
@@ -297,4 +303,45 @@ fn there_is_no_tray_on_this_system() {
     assert!(o.stdout.is_empty(), "{}", text(&o));
     let end = run(&["tray", "--store", store.path(), "--end"]);
     assert_eq!(end.status.code(), Some(4), "{}", text(&end));
+}
+
+/// Whether this session has a taskbar (the notification area's window).
+#[cfg(windows)]
+fn has_taskbar() -> bool {
+    let class: Vec<u16> = "Shell_TrayWnd".encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: `class` is NUL-ended and lives through the call.
+    !unsafe { windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW(class.as_ptr(), std::ptr::null()) }.is_null()
+}
+
+#[cfg(windows)]
+#[test]
+fn a_start_with_agents_tells_once_and_leaves_the_mark_in_the_store_where_a_taskbar_is() {
+    let store = Store::new("told");
+    let app = App::start();
+    let pid = app.pid();
+    let mut args = tray_args(&store, &pid).to_vec();
+    args.push("--agents");
+    let tray = started(&run(&args));
+    let told = store.0.join(aicc_helper::tray::TOLD);
+    let taskbar = has_taskbar();
+    let until = Instant::now() + Duration::from_secs(10);
+    while taskbar && !told.exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // The mark is left only once Windows took the notice, which needs the
+    // notification area.
+    assert_eq!(told.is_file(), taskbar, "told mark {} with a taskbar {taskbar}", told.display());
+    assert!(aicc_helper::pids::alive(tray.0), "the tray runs on");
+    let end = run(&["tray", "--store", store.path(), "--end"]);
+    assert_eq!(said(&end), "AICC-TRAY end asked", "{}", text(&end));
+    assert!(gone_within(tray.0, Duration::from_secs(10)));
+    // A start with no `--agents` leaves no mark where none was.
+    let plain = Store::new("not-told");
+    let tray = started(&run(&tray_args(&plain, &pid)));
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(!plain.0.join(aicc_helper::tray::TOLD).exists(), "no --agents, no notice");
+    let end = run(&["tray", "--store", plain.path(), "--end"]);
+    assert_eq!(said(&end), "AICC-TRAY end asked", "{}", text(&end));
+    assert!(gone_within(tray.0, Duration::from_secs(10)));
+    drop(app);
 }

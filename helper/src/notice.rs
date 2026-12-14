@@ -6,8 +6,10 @@
 //! When it comes up (`Rules`), from the facts the tray reads and nothing else:
 //! - one notice a closure (the app process gone with agent sessions held) and
 //!   one a stall (the app runs, and every held session it had attached has
-//!   been let go of for `tray::SETTLE`): none again in the same closure or
-//!   stall, until the app is back or answers and then goes again;
+//!   been let go of for `tray::SETTLE`; from 2.1.3-beta.38 also its window
+//!   hung or its page not answering, `tray::app_stalled`, with or without a
+//!   session held): none again in the same closure or stall, until the app is
+//!   back or answers and then goes again;
 //! - none after a clean quit (no running mark: `tray::Went::Quit`);
 //! - none while the app restarts for an update (the mark says "update")
 //!   unless it is still gone `UPDATE_QUIET` (two minutes) later;
@@ -15,15 +17,17 @@
 //!   comes long after it was due (`tray::slept`), and a stall first seen at
 //!   such a late look, or within `tray::WOKE_QUIET` of Windows saying the PC
 //!   woke (`tray::woke`), is not the app's, so it gives no notice;
-//! - none with no agent session held;
-//! - it goes by itself when the app is back or answers, or nothing is held,
-//!   and Close hides it until the next closure or stall.
+//! - no closure notice with no agent session held;
+//! - it goes by itself when the app is back or answers, or (closed) nothing
+//!   is held, and Close hides it until the next closure or stall.
 //!
 //! What it says (`Says`): the closed form "AI Code Conductor closed" and "5
 //! sessions are still running. They wait 27 minutes for the app, then end.",
 //! with Open app (which does what the tray menu's Open does) and Close; the
-//! stall form "AI Code Conductor is not responding" and "5 sessions are still
-//! running. End only AI Code Conductor.", with Close only. The minutes are
+//! stall form (2.1.3-beta.38, RECP3 PR 3) "AI Code Conductor is not
+//! responding" and "Your 5 sessions are safe. Give it a minute before ending
+//! it." ("Give it a minute before ending it." with none held), with Close
+//! only. The minutes are
 //! the tray's own countdown (`tray::left_after`, whole minutes rounded down),
 //! and the text changes in place as the tray reads again, only when the
 //! words do (`Words`). Its title bar shows the key alone (`KEY_ICON`), as
@@ -149,6 +153,9 @@ pub fn place(work: Rect, outer: (i32, i32), dpi: u32) -> (i32, i32) {
     ((work.right - margin - outer.0).max(work.left), (work.bottom - margin - outer.1).max(work.top))
 }
 
+/// The stall form's ask, after what it says of the sessions held (none: alone).
+pub const STALL_ASK: &str = "Give it a minute before ending it.";
+
 /// What the notice says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Says {
@@ -175,7 +182,9 @@ impl Says {
         match *self {
             Says::Closed { left: Some(left), .. } => format!("{running} still running. {they} {wait} {} for the app, then {end}.", minutes_text(left)),
             Says::Closed { left: None, .. } => format!("{running} still running. {they} {wait} for the app."),
-            Says::NotResponding { .. } => format!("{running} still running. End only {PRODUCT}."),
+            Says::NotResponding { sessions: 0 } => STALL_ASK.to_string(),
+            Says::NotResponding { sessions: 1 } => format!("Your 1 session is safe. {STALL_ASK}"),
+            Says::NotResponding { sessions } => format!("Your {sessions} sessions are safe. {STALL_ASK}"),
         }
     }
 
@@ -262,7 +271,9 @@ impl Rules {
                 let quiet = went == Went::Quit || (went == Went::Update && gone_for < UPDATE_QUIET);
                 (sessions > 0 && !quiet).then_some(Says::Closed { sessions, left })
             }
-            (Some(Episode::Stall), _, Shown::NotResponding { sessions } | Shown::Running { sessions }) if sessions > 0 => Some(Says::NotResponding { sessions }),
+            // 2.1.3-beta.38: a stall shows with none held too (the app's own
+            // stall, `tray::app_stalled`, needs no held session).
+            (Some(Episode::Stall), _, Shown::NotResponding { sessions } | Shown::Running { sessions }) => Some(Says::NotResponding { sessions }),
             _ => None,
         }
     }

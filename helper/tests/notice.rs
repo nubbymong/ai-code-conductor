@@ -264,14 +264,25 @@ fn none_after_a_clean_quit() {
 }
 
 #[test]
-fn none_with_no_session_held() {
+fn no_closure_notice_with_no_session_held() {
     let mut rules = Rules::new();
-    let shown = shows(&mut rules, &[answering(0), quiet(0), stalled(0), gone(Went::Crashed, secs(0), 0, None), gone(Went::Crashed, secs(5), 0, Some(mins(10)))]);
+    let shown = shows(&mut rules, &[answering(0), quiet(0), gone(Went::Crashed, secs(0), 0, None), gone(Went::Crashed, secs(5), 0, Some(mins(10)))]);
     assert_eq!(notices(&shown), 0, "{shown:?}");
-    // Nothing held any more during a stall: it goes by itself.
+}
+
+/// 2.1.3-beta.38 (RECP3 PR 3): the app's own stall (its window hung, or its
+/// page not answering: `tray::app_stalled`) needs no held session, so the
+/// stall form shows with none held, in its own words; one held session ending
+/// during a stall leaves the notice up, saying so.
+#[test]
+fn a_stall_shows_with_no_session_held_too() {
+    let mut rules = Rules::new();
+    assert_eq!(rules.look(stalled(0)), Some(Says::NotResponding { sessions: 0 }));
     let mut emptied = Rules::new();
-    assert!(emptied.look(stalled(1)).is_some());
-    assert_eq!(emptied.look(stalled(0)), None);
+    assert_eq!(emptied.look(stalled(1)), Some(Says::NotResponding { sessions: 1 }));
+    assert_eq!(emptied.look(stalled(0)), Some(Says::NotResponding { sessions: 0 }), "the same stall, nothing held now: still up");
+    // It goes once the app answers, as before.
+    assert_eq!(emptied.look(answering(0)), None);
 }
 
 #[test]
@@ -325,16 +336,25 @@ fn the_words_are_the_approved_ones() {
     assert_eq!(Says::Closed { sessions: 2, left: Some(secs(30)) }.sentence(), "2 sessions are still running. They wait under a minute for the app, then end.");
     assert_eq!(Says::Closed { sessions: 2, left: None }.sentence(), "2 sessions are still running. They wait for the app.");
     assert_eq!(Says::Closed { sessions: 1, left: None }.sentence(), "1 session is still running. It waits for the app.");
-    // The stall form: the same window, its own title and sentence, Close only.
+    // The stall form (2.1.3-beta.38, RECP3 PR 3): the same window, its own
+    // title and sentence, Close only; with none held, the ask alone.
     let stall = Says::NotResponding { sessions: 5 };
     assert_eq!(stall.title(), "AI Code Conductor is not responding");
-    assert_eq!(stall.sentence(), "5 sessions are still running. End only AI Code Conductor.");
+    assert_eq!(stall.sentence(), "Your 5 sessions are safe. Give it a minute before ending it.");
     assert!(!stall.opens(), "Close only");
-    assert_eq!(Says::NotResponding { sessions: 1 }.sentence(), "1 session is still running. End only AI Code Conductor.");
+    assert_eq!(Says::NotResponding { sessions: 1 }.sentence(), "Your 1 session is safe. Give it a minute before ending it.");
+    assert_eq!(Says::NotResponding { sessions: 0 }.sentence(), "Give it a minute before ending it.");
+    assert_eq!(Says::NotResponding { sessions: 0 }.title(), "AI Code Conductor is not responding");
+    assert!(!Says::NotResponding { sessions: 0 }.opens(), "Close only");
+    // The words the stall form said before are gone.
+    for n in [0, 1, 5] {
+        let text = Says::NotResponding { sessions: n }.sentence();
+        assert!(!text.contains("End only") && !text.contains("still running"), "{text}");
+    }
     assert_eq!(notice::OPEN_BUTTON, "Open app");
     assert_eq!(notice::CLOSE_BUTTON, "Close");
     assert_eq!(notice::CLASS, "aicc-helper notice");
-    for says in [closed, stall, Says::Closed { sessions: 1, left: None }] {
+    for says in [closed, stall, Says::NotResponding { sessions: 0 }, Says::Closed { sessions: 1, left: None }] {
         for text in [says.title(), says.sentence()] {
             assert!(!text.contains('\u{2014}'), "{text}: an em dash");
             assert!(!text.to_lowercase().contains("opening"), "{text}");
