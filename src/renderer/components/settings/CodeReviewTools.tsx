@@ -169,7 +169,8 @@ const ROWS: { key: ReviewToolKey; title: string; desc: string }[] = [
  * then Claude review, each led by its harness mark. The same saved key and
  * the same rule (reviewToolView) and the same writer (writeConductorToolSwitch)
  * as the Settings switch: a switch that cannot be on is disabled, and its
- * reason is its hover title only.
+ * reason is its hover title only (the switch's description for a screen
+ * reader, no text on the page).
  */
 export function ReviewSwitches() {
   const settings = useSettingsStore((s) => s.settings)
@@ -183,14 +184,18 @@ export function ReviewSwitches() {
       {ROWS.map((row) => {
         const view = reviewToolView(snapshot, row.key, { masterOn, platform, loaded, settings })
         const on = tools[row.key] !== false
+        // The reason is the switch's own title as well: its description for a
+        // screen reader, beside its name.
+        const reason = view.disabled && view.message ? view.message : undefined
         return (
-          <span key={row.key} className="inline-flex items-center gap-1.5" title={view.disabled && view.message ? view.message : row.title} data-testid={`review-switch-${row.key}`}>
+          <span key={row.key} className="inline-flex items-center gap-1.5" title={reason ?? row.title} data-testid={`review-switch-${row.key}`}>
             <HarnessPill harness={REVIEWER_OF[row.key]} decorative mark />
             <ToggleSwitch
               state={on && !view.disabled ? 'on' : 'off'}
               disabled={view.disabled}
               onToggle={() => { if (!view.disabled) void writeConductorToolSwitch(row.key, !on) }}
               label={row.title}
+              title={reason}
             />
           </span>
         )
