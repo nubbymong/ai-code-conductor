@@ -286,15 +286,17 @@ describe('ci.yml: the Paste e2e job also runs the crash resume check', () => {
   it('sweeps what the starts left running off Windows, the vision browser on this run\'s port included, and records it', () => {
     const spec = read(CRASH_SPEC)
     const cleanUp = spec.slice(spec.indexOf('async function cleanUp('), spec.indexOf('async function firstRun('))
-    expect(cleanUp).toContain('if (!IS_WIN && dataDir) await sweepLeftovers(dataDir, tag ?? process.platform)')
-    expect(cleanUp.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(cleanUp.indexOf('await sweepLeftovers('))
+    expect(cleanUp).toContain('if (!IS_WIN && dataDir) return sweepLeftovers(dataDir, tag ?? process.platform)')
+    expect(cleanUp.indexOf('await closeIsolatedApp(ctx)')).toBeGreaterThan(-1)
+    expect(cleanUp.indexOf('await closeIsolatedApp(ctx)')).toBeLessThan(cleanUp.indexOf('return sweepLeftovers('))
     expect(spec).toContain('const VISION_PORT = resolveCdpPort(false)')
     expect(spec).toContain('args.includes(dataDir) || args.includes(ELECTRON_DIST) || visionBrowserOfThisPort(args)')
     expect(spec).toContain('!runningBefore.has(processKey(p))')
-    expect(spec).toContain("record(`teardown-${tag}`, { leftovers: shown(left), refused, after: shown(leftovers(dataDir)) })")
+    expect(spec).toContain("record(`teardown-${tag}`, { leftovers: shownProcesses(dataDir, left), refused, after: shownProcesses(dataDir, leftovers(dataDir)) })")
     const test = spec.slice(spec.indexOf("test.describe('A crash offers each tab resumed (macOS, Linux)'"))
     expect(test.indexOf('noteRunningBefore()')).toBeLessThan(test.indexOf('await launchIsolatedApp('))
-    expect(test).toContain("await cleanUp(`${process.platform}-route-${routeOn ? 'on' : 'off'}`)")
+    expect(test).toContain("const tag = `${process.platform}-route-${routeOn ? 'on' : 'off'}`")
+    expect(test).toContain('const swept = await cleanUp(tag)')
   })
 
   it('fails the job when its report shows a retried, flaky or failed test, and uploads it with the readings', () => {
