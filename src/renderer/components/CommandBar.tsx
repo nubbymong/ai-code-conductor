@@ -53,6 +53,7 @@ import { broadcastTargets, broadcastPrompt, broadcastNote, broadcastBlocker, one
 import { PARTNER_NOT_TYPED, TOAST_MS, TOAST_WORDS, partnerNotTyped, sentTo, sentWithout } from '../lib/tab-toast-words'
 import { partnerFor, placeApplies, tabIsFar, PLACE_WORDS } from '../lib/command-place'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
+import { showsInConfig } from '../../shared/command-shows-in'
 import { homeFolder } from '../utils/homeFolder'
 import { hasSpawned } from '../ptyTracker'
 import { isStartAwaited } from '../stores/tabLinkStore'
@@ -358,8 +359,10 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
     useSettingsStore.getState().updateSettings({ artifactsOpenTarget: t })
   }, [])
 
+  // The buttons this tab shows, by the one show rule (shared/command-shows-in):
+  // All configs, This config only, or Selected configs that list this config.
   const visibleCommands = useMemo(
-    () => commands.filter((c) => c.scope === 'global' || (c.scope === 'config' && c.configId === configId)),
+    () => commands.filter((c) => showsInConfig(c, configId)),
     [commands, configId],
   )
   const plans = useMemo(() => planBar(commands, sections, caps, configId), [commands, sections, caps, configId])

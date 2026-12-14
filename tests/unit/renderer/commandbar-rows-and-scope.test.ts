@@ -217,3 +217,22 @@ describe('scope and target are visible on the chip', () => {
     expect(chipNamed('Prompt one')?.textContent).not.toContain('global')
   })
 })
+
+describe('Selected configs (2.1.3-beta.38): the bar reads the one show rule', () => {
+  // A button for two configs, cfgA and cfg (this tab's), stored as the
+  // dialog writes it: configId its first, configIds the list.
+  const LISTED = { id: 'l1', label: 'Listed one', prompt: 'npm run e2e', scope: 'config' as const, configId: 'cfgA', configIds: ['cfgA', 'cfg'], target: 'partner' as const, kind: 'shell' as const, webView: { enabled: true, url: 'http://localhost:4173' } }
+
+  it('the bar\'s own list (the page watches it probes) holds a Selected configs button on each config it lists, and on no other', async () => {
+    const { probeWebviewUrls } = await import('../../../src/renderer/stores/webviewStore')
+    COMMANDS = [...ALL, LISTED]
+    vi.mocked(probeWebviewUrls).mockClear()
+    render({ partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    expect(vi.mocked(probeWebviewUrls).mock.calls.flatMap((c) => c[1] as string[])).toContain('http://localhost:4173')
+    act(() => { root.unmount() }); container.remove()
+    container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
+    vi.mocked(probeWebviewUrls).mockClear()
+    render({ configId: 'other', partnerEnabled: true, partnerSessionId: 's-1-partner' })
+    expect(vi.mocked(probeWebviewUrls).mock.calls.flatMap((c) => c[1] as string[])).not.toContain('http://localhost:4173')
+  })
+})
