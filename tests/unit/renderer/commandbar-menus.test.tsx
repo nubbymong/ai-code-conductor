@@ -362,6 +362,11 @@ describe('button menu submenus', () => {
     expect(byTestId('menu-section-none')?.getAttribute('aria-checked')).toBe('false')
     expect(byTestId('menu-section-sg')?.getAttribute('aria-checked')).toBe('true')
     expect(byTestId('menu-section-sg')?.textContent).toBe('Tools')
+    // A press on the current section files nothing again, and the menu stays.
+    expect(byTestId('menu-section-sg')?.hasAttribute('data-inert')).toBe(true)
+    click(byTestId('menu-section-sg'))
+    expect(store.setCommandSection).toHaveBeenCalledTimes(1)
+    expect(menus()).toHaveLength(1)
     click(byTestId('menu-section-none'))
     expect(store.setCommandSection).toHaveBeenCalledWith('g2', undefined)
   })

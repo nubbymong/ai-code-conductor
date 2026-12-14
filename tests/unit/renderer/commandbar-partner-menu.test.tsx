@@ -185,6 +185,13 @@ describe('the Partner tool on a far tab, no partner in view', () => {
     expect(items()[1].textContent).toContain('open')
   })
 
+  it('the menu and its two rows keep the approved mockup\'s names', () => {
+    render()
+    act(() => { tool().click() })
+    expect(menu()?.getAttribute('data-ux-id')).toBe('cb-partner-menu')
+    expect(items().map((i) => i.getAttribute('data-ux-id'))).toEqual(['cb-partner-remote', 'cb-partner-local'])
+  })
+
   it('picking a place shows it, and the menu closes', () => {
     render()
     act(() => { tool().click() })
