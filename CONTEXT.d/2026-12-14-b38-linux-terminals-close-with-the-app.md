@@ -203,6 +203,16 @@ All three fixed, in new commits on top; none was wrong.
    `tests/unit/scripts/paste-e2e-job.test.ts` holds the spec to this: red at
    0e15b472d, green at 21ab6d8cf. The check on macOS still covers one tab's
    list and its CLI; that is all the app starts there.
+   The round's own full dispatch (run 49215905405, head 1b4c2756f, green, all
+   jobs, attempt 1) then showed a gap in the new wait: it took any process
+   under a tab's picker for the CLI, and on macOS (route off) the picker's
+   first children are git and the developer tools' license check, so the wait
+   ended on them, `listed` held picker, git and the license check and no
+   `sleep 3600` stand-in, and the kill check held none there (route on
+   listed it; Linux listed its stand-ins, by timing). Fixed: the stand-in is
+   named once (`STAND_IN_SLEEP`, what the stand-in execs), written from that
+   and looked for under the picker by it; the pin gained those three lines,
+   red at the commit before the spec change, green at it.
 3. NIT, a window the ADR did not name. The flag is set after forkpty returns,
    so a fork and exec on another thread of the main process in between would
    hand the master to its child. Not reachable today (ADR-051, Consequences):
