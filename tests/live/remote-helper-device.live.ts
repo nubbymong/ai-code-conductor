@@ -833,7 +833,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })
 
-  it('a partner terminal: its login shell opens in the session\'s folder there, with nothing typed into it; closing it ends it (planning #485)', async () => {
+  it('a partner terminal: its login shell opens in the session\'s folder there, with nothing typed into it; closing it ends it', async () => {
     const id = 'e2e-plain-2-partner'
     const d = remoteFakeDir
     expect(d).toMatch(/aicc-e2e\./)
@@ -863,7 +863,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
   // folder that is not there with `io` and takes a later launch, so a partner
   // (index.ts gives it cwdFallback, its home folder there) opens at home, as
   // the usual path's failed cd left it, and the tab is told in one line.
-  it('a partner whose folder is not on the machine: launched again in the home folder, and the tab says so in one line (planning #485)', async () => {
+  it('a partner whose folder is not on the machine: launched again in the home folder, and the tab says so in one line', async () => {
     const id = 'e2e-plain-5-partner'
     const gone = `${machine.home}/aicc-e2e-no-such-folder-${Date.now()}`
     expect(sshRun(`test -e "${gone}" && echo there || echo gone`).out.trim()).toBe('gone')
@@ -890,7 +890,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   })
 
-  it('a Terminal only tab whose post-connect command attaches to a tmux session started elsewhere (D20): attached, typed into, detached back to a shell with the command\'s variable gone; the command never on a command line; closing it leaves the tmux session running (planning #485)', async () => {
+  it('a Terminal only tab whose post-connect command attaches to a tmux session started elsewhere (D20): attached, typed into, detached back to a shell with the command\'s variable gone; the command never on a command line; closing it leaves the tmux session running', async () => {
     // The tmux session the app did not start, on a server of the test's own.
     // tmux is found as an interactive login shell there finds it, where the
     // post-connect command runs: a plain exec's PATH on a Mac does not name
@@ -964,7 +964,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     ['e2e-plain-4', 'a single program', 'echo "T5:$((2+3))"; sleep 120'],
     ['e2e-plain-4-loop', 'a loop', 'echo "T5:$((2+3))"; while :; do sleep 120; done'],
   ]
-  for (const [id, shape, command] of stopped) it(`a Terminal only tab whose post-connect command (${shape}) is stopped by Ctrl-C: an interactive shell in the home folder, the command's variables gone, the tab not ended (planning #485)`, async () => {
+  for (const [id, shape, command] of stopped) it(`a Terminal only tab whose post-connect command (${shape}) is stopped by Ctrl-C: an interactive shell in the home folder, the command's variables gone, the tab not ended`, async () => {
     const plain = plainTerminalOf(id, { postCommand: command })
     const spec = remotePlainLaunchSpec(machine, plain, {}, '~', 100, 30)
     note(`${id}-argv`, spec.argv)
@@ -1087,7 +1087,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
   // Recheck C2 (planning #485): `exit` in the post-connect command ends the
   // tab with its status, as it ends the usual path's connection; the stop
   // guard (bash's EXIT trap) does not turn it into a shell.
-  it('a Terminal only tab whose post-connect command exits: the tab ends with its status, no shell started after it (planning #485)', async () => {
+  it('a Terminal only tab whose post-connect command exits: the tab ends with its status, no shell started after it', async () => {
     const id = 'e2e-plain-6'
     const spec = remotePlainLaunchSpec(machine, plainTerminalOf(id, { postCommand: 'echo "T7:$((3+4))"; exit 3' }), {}, '~', 100, 30)
     inUse = 1
@@ -1116,7 +1116,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
   // command exported, the command's variable gone and the command on no
   // process's command line. The launch is the app's own (remoteLaunchOf with
   // the config's command).
-  it('a Claude Code tab whose config has a post-connect command (D8): the command first, in the home folder; the CLI after it in the session\'s folder, with what it exported (planning #486)', async () => {
+  it('a Claude Code tab whose config has a post-connect command (D8): the command first, in the home folder; the CLI after it in the session\'s folder, with what it exported', async () => {
     const d = remoteFakeDir
     expect(d).toMatch(/aicc-e2e\./)
     const id = 'e2e-d8-1'
@@ -1171,7 +1171,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
   // sees `$#` as 0, and the CLI still starts with its program and arguments
   // exactly as the launch gave them (before the fix it saw the wrapper's,
   // and its shifting left the CLI unstarted, with no line).
-  it('a Claude Code tab whose post-connect command sources a setup script (D8): the script sees no arguments, and the CLI starts with its own whole (planning #486)', async () => {
+  it('a Claude Code tab whose post-connect command sources a setup script (D8): the script sees no arguments, and the CLI starts with its own whole', async () => {
     const d = remoteFakeDir
     expect(d).toMatch(/aicc-e2e\./)
     const id = 'e2e-d8-4'
@@ -1221,7 +1221,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     ['e2e-d8-2', 'fails', 'echo "D8F:$((1+1))"; false', false],
     ['e2e-d8-3', 'is stopped by Ctrl-C', 'echo "D8F:$((1+1))"; while :; do sleep 120; done', true],
   ]
-  for (const [id, what, command, ctrlC] of notStarted) it(`a Claude Code tab whose post-connect command ${what} (D8): no CLI; one line says why, and the user's shell is in its place, the tab not ended (planning #486)`, async () => {
+  for (const [id, what, command, ctrlC] of notStarted) it(`a Claude Code tab whose post-connect command ${what} (D8): no CLI; one line says why, and the user's shell is in its place, the tab not ended`, async () => {
     const d = remoteFakeDir
     expect(d).toMatch(/aicc-e2e\./)
     const m: RemoteMachineRecord = { ...machine, claudePath: `${d}/aicc-fake-cli`, check: { at: Date.now(), ok: true } }
@@ -1964,7 +1964,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     await untilHost('no process of it', `pgrep -f -- "--session [r]${sid.slice(1)}" | wc -l`, '0')
   })
 
-  it('a list and an attach to an until-ended holder from a bridge of another build: an app update that changed the helper, after its Check; the first build\'s folder stays while its holder\'s files name it, and the next Check removes it, named (2.1.3-beta.19 section 1.2; aicc_planning#442)', async () => {
+  it('a list and an attach to an until-ended holder from a bridge of another build: an app update that changed the helper, after its Check; the first build\'s folder stays while its holder\'s files name it, and the next Check removes it, named (2.1.3-beta.19 section 1.2)', async () => {
     const other = await readBundledHostHelper(await otherBuild(), LEG.row)
     if (!other.ok) throw new Error(`the other build and its manifest do not read: ${other.why}`)
     expect(other.helper.sha256).not.toBe(helper.sha256)

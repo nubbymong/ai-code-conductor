@@ -1301,7 +1301,7 @@ async function holdersGone(did: string, ms: number): Promise<string[]> {
 const run: { did?: string; keyTab?: string; helperSid?: string; folderReal?: string; dialogFolderReal?: string; e15Tab?: string; e15Line?: string; hereSecret?: boolean } = {}
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9 and planning #543\'s E13 and E14; E9 and E14 on the windows-x64 entry only)', () => {
+test.describe('the remote preview from a macOS, Linux or Windows app machine, through the real app (#519 E1 to E9, and the drive path rows E13 and E14; E9 and E14 on the windows-x64 entry only)', () => {
   test.skip(!HOSTS, 'the Remote helper e2e jobs\' linux-x64, macos-arm64 and windows-x64 entries only: it needs their localhost sshd')
   test.describe.configure({ mode: 'serial' })
 
@@ -1843,7 +1843,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
   })
 
   if (IS_WIN) {
-    test('E13: a config made in the New Session dialog for the machine added as Windows takes a drive path under a folder with a space and an apostrophe, and its tab starts there through the session helper (planning #543)', async () => {
+    test('E13: a config made in the New Session dialog for the machine added as Windows takes a drive path under a folder with a space and an apostrophe, and its tab starts there through the session helper', async () => {
       test.setTimeout(180_000)
       const page = pageOf()
       const { dialog, said, user, save } = await newSshConfigDialog(page, DIALOG_FOLDER)
@@ -1873,7 +1873,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       await closeTab(page, DIALOG_LABEL, false)
     })
   } else {
-    test('E13: the control on a Linux or macOS app machine: a config made in the New Session dialog for the machine added there refuses a drive path in the spawn door\'s sentence, and Save is held (planning #543)', async () => {
+    test('E13: the control on a Linux or macOS app machine: a config made in the New Session dialog for the machine added there refuses a drive path in the spawn door\'s sentence, and Save is held', async () => {
       test.setTimeout(60_000)
       const page = pageOf()
       const folder = 'C:\\Users\\O\'Brien\\My Work'
@@ -2030,7 +2030,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       await closeTab(page, USUAL.label, false)
     })
 
-    test('E14: the steps the dialog\'s own sentence names, on the machine E7 removed: the dialog-made config is saved with ~, the machine is added, then the config\'s folder is changed to the drive path and its tab starts there through the session helper (planning #543)', async () => {
+    test('E14: the steps the dialog\'s own sentence names, on the machine E7 removed: the dialog-made config is saved with ~, the machine is added, then the config\'s folder is changed to the drive path and its tab starts there through the session helper', async () => {
       test.setTimeout(480_000)
       const page = pageOf()
       if (!dialogConfig()?.id) throw new Error('E14: the config E13 made in the New Session dialog is not saved')
@@ -2586,7 +2586,7 @@ function seedRc1(dir: string, folder: string): void {
 
 // Declared where the remote preview's describe above runs (its test.skip says where), so this file keeps that one skip.
 if (HOSTS) {
-  test.describe('the RC1 reproduction row (2.1.3-beta.31, planning #536, lane L7r): a Claude Code tab on this runner held by the session helper, restarted eight times inside two minutes, then a canvas decision and a picture paste', () => {
+  test.describe('the RC1 reproduction row (2.1.3-beta.31, lane L7r): a Claude Code tab on this runner held by the session helper, restarted eight times inside two minutes, then a canvas decision and a picture paste', () => {
     test.describe.configure({ mode: 'serial' })
 
     test.beforeAll(async () => {
@@ -3173,7 +3173,7 @@ async function directPhase(held: boolean): Promise<void> {
 
 // Declared where the remote preview's describe above runs (its test.skip says where), and on Windows only, so this file keeps that one skip.
 if (HOSTS && IS_WIN) {
-  test.describe('the direct start rows (2.1.3-beta.32, planning #556, lane L3): a local Claude Code tab on this runner whose Claude Code is a native claude.exe, not held and held by the session helper, five restarts each way', () => {
+  test.describe('the direct start rows (2.1.3-beta.32, lane L3): a local Claude Code tab on this runner whose Claude Code is a native claude.exe, not held and held by the session helper, five restarts each way', () => {
     test.describe.configure({ mode: 'serial' })
 
     test.beforeAll(async () => {

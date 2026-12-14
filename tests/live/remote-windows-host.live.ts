@@ -1470,7 +1470,7 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
             ran('E2', name)
           }, 300_000)
         } else {
-        it(`the spawn door's row under ${SHELLS[shell].name} (planning #543): a config made in the New Session dialog, which names no Remote OS, takes a drive path to a folder with a space and an apostrophe on the machine Add recorded as Windows, still refuses &, and the dialog reads the machine's card the same way`, () => {
+        it(`the spawn door's row under ${SHELLS[shell].name}: a config made in the New Session dialog, which names no Remote OS, takes a drive path to a folder with a space and an apostrophe on the machine Add recorded as Windows, still refuses &, and the dialog reads the machine's card the same way`, () => {
           doorRowOn(round())
         })
         it(`E5 the post-connect wrapper of ${SHELLS[shell].name}, run in it: the command first, Ctrl-C leaves the shell, exit 3 ends the tab`, async () => {
@@ -1512,7 +1512,7 @@ describe('a Windows machine as a host (plan 2.1.3-beta.30, section 5)', () => {
     // 2.1.3-beta.31 (lane L10's fix round, planning #543): Add from a config made in the New
     // Session dialog, asked again for Windows, then the door row on that record, then Remove.
     if (!X64_NODE_ROUND) {
-      describe('4b. Add from a config made in the New Session dialog, which names no Remote OS (planning #543)', () => {
+      describe('4b. Add from a config made in the New Session dialog, which names no Remote OS', () => {
         const askedAgainRow = async (name: string, shell: ShellId): Promise<void> => {
           setDefaultShell(SHELLS[shell].path)
           // Lane L18: the first question's sh probe, read on its own first. Under cmd.exe its

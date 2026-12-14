@@ -613,7 +613,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.figures).toEqual({ ...ALL_SHOWN, removed: null })
     expectSameRow(now, await measure(BEFORE_526, 'smoke', STRIP_WIDTH, controls), 'the release smoke row')
     const round1 = await measure(ROUND_1_525, 'smoke', STRIP_WIDTH, controls)
-    test.info().annotations.push({ type: 'planning #525: row cut', description: `release smoke row: ${now.rowScroll - now.rowClient} px, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1.rowScroll - round1.rowClient} px)` })
+    test.info().annotations.push({ type: 'level: row cut', description: `release smoke row: ${now.rowScroll - now.rowClient} px, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1.rowScroll - round1.rowClient} px)` })
   })
 
   test('with room to spare nothing gives way: the context track at 64 px, the note whole', async () => {
@@ -690,7 +690,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.zoneScrollOnFocus, 'the telemetry did not scroll to the focused chip').toBe(0)
   })
 
-  test('planning #525: a Fable 5.2 tab with an auto-compact level, "258k / 400k (1.0m)": the track gives way first, to its floor, then the window in brackets drops, and nothing in the row is cut', async () => {
+  test('a Fable 5.2 tab with an auto-compact level, "258k / 400k (1.0m)": the track gives way first, to its floor, then the window in brackets drops, and nothing in the row is cut', async () => {
     test.setTimeout(60_000)
     const controls = await smokeControls()
     expect(controls).toBeGreaterThan(0)
@@ -729,7 +729,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.weeklyRight, 'the Weekly meter ends before the note').toBeLessThanOrEqual(now.noteLeft + 0.5)
     expect(now.zoneScroll, 'nothing in the telemetry is cut').toBeLessThanOrEqual(now.zoneClient + 1)
     expect(now.noteWidth, 'the note keeps a width to see and hover').toBeGreaterThan(0)
-    test.info().annotations.push({ type: 'planning #525: row cut', description: `level row: ${now.rowScroll - now.rowClient} px, the window dropped, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1Cut} px)` })
+    test.info().annotations.push({ type: 'level: row cut', description: `level row: ${now.rowScroll - now.rowClient} px, the window dropped, the track ${now.trackWidth.toFixed(1)} px (round 1's classes: ${round1Cut} px)` })
 
     // The order: the window drops only once the track is at its floor. The
     // narrowest strip that still shows it (found to a quarter pixel) has the
@@ -751,7 +751,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expectNothingCut(first, 'the first width without the window')
   })
 
-  test('planning #526: a working session with an auto-compact level: the window drops, then the duration, the lines changed and the cost give way, each whole, and nothing in the row is cut', async () => {
+  test('a working session with an auto-compact level: the window drops, then the duration, the lines changed and the cost give way, each whole, and nothing in the row is cut', async () => {
     test.setTimeout(60_000)
     const controls = await smokeControls()
     expect(controls).toBeGreaterThan(0)
@@ -794,10 +794,10 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     // The order, by a width sweep: the window, then the duration, the lines
     // changed and the cost.
     const order = await expectGiveWayOrder('working-level', controls)
-    test.info().annotations.push({ type: 'planning #526: row cut', description: `working row with a level: ${now.rowScroll - now.rowClient} px, the cost shown, the lines changed and the duration dropped, the track ${now.trackWidth.toFixed(1)} px (5dc34ccfe's classes: ${baseCut} px; round 1's: ${round1Cut} px). The last strip widths with the duration, the lines changed and the cost: ${order.duration.toFixed(2)}, ${order.lines.toFixed(2)} and ${order.cost.toFixed(2)} px` })
+    test.info().annotations.push({ type: 'give way: row cut', description: `working row with a level: ${now.rowScroll - now.rowClient} px, the cost shown, the lines changed and the duration dropped, the track ${now.trackWidth.toFixed(1)} px (5dc34ccfe's classes: ${baseCut} px; round 1's: ${round1Cut} px). The last strip widths with the duration, the lines changed and the cost: ${order.duration.toFixed(2)}, ${order.lines.toFixed(2)} and ${order.cost.toFixed(2)} px` })
   })
 
-  test('planning #526: a working session with no level: the duration, the lines changed and the cost give way, each whole, and nothing in the row is cut', async () => {
+  test('a working session with no level: the duration, the lines changed and the cost give way, each whole, and nothing in the row is cut', async () => {
     test.setTimeout(60_000)
     const controls = await smokeControls()
     expect(controls).toBeGreaterThan(0)
@@ -834,7 +834,7 @@ test.describe('the status strip of a helper tab at 1280x768', () => {
     expect(now.weeklyPctRight, 'the Weekly "%" is not clipped by the telemetry').toBeLessThanOrEqual(now.zoneRight + 0.5)
 
     const order = await expectGiveWayOrder('working', controls)
-    test.info().annotations.push({ type: 'planning #526: row cut', description: `working row, no level: ${now.rowScroll - now.rowClient} px, the cost shown, the lines changed and the duration dropped, the track ${now.trackWidth.toFixed(1)} px (5dc34ccfe's classes: ${baseCut} px; beta.28's: ${beta28Cut} px). The last strip widths with the duration, the lines changed and the cost: ${order.duration.toFixed(2)}, ${order.lines.toFixed(2)} and ${order.cost.toFixed(2)} px` })
+    test.info().annotations.push({ type: 'give way: row cut', description: `working row, no level: ${now.rowScroll - now.rowClient} px, the cost shown, the lines changed and the duration dropped, the track ${now.trackWidth.toFixed(1)} px (5dc34ccfe's classes: ${baseCut} px; beta.28's: ${beta28Cut} px). The last strip widths with the duration, the lines changed and the cost: ${order.duration.toFixed(2)}, ${order.lines.toFixed(2)} and ${order.cost.toFixed(2)} px` })
   })
 })
 
