@@ -482,7 +482,7 @@ describe('the warning, by keyboard and pointer (the approved mockup)', () => {
   // "I would keep it": Pick a conversation is one choice inside a Codex
   // tab's warning. On, it is pressed and its Restart opens Codex's list;
   // pressed again, it is off. A tab its machine keeps has nothing to pick.
-  // (The head's words show only on a tab with no such choice: one state, one place.)
+  // (The pressed choice is the one place a pick is said: one state, one place.)
   const pickChoice = () => document.body.querySelector('[data-testid="restart-warning-pick"]') as HTMLButtonElement | null
   it('a Codex tab\'s warning offers Pick a conversation: on, it is pressed (once, not also in the head) and its Restart opens the list', async () => {
     renderWith(makeSession({ provider: 'codex', sessionType: 'local', sshConfig: undefined, remoteVia: undefined, remoteDid: undefined }), false)

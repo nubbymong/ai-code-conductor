@@ -272,8 +272,8 @@ export function RestartControl({ session, viaHelper, pillClass }: {
  *  control, portalled onto the body so no clip cuts it. */
 export function RestartWarning({ trigger, pick = false, onPick, chips, focus, canTell, told, danger, onTell, onCancel, onDismiss, onRestart }: {
   trigger: HTMLElement
-  /** Its Restart opens the conversation list: its head says so, unless the
-   *  warning offers the choice (`onPick`), whose pressed state says it. */
+  /** Its Restart opens the conversation list: the choice (`onPick`) is
+   *  pressed, the one place that says so. */
   pick?: boolean
   /** Given, the warning offers Pick a conversation, pressed while `pick`
    *  is on; a press turns it on or off. */
@@ -332,7 +332,6 @@ export function RestartWarning({ trigger, pick = false, onPick, chips, focus, ca
     <div ref={ref} role="dialog" aria-modal="false" aria-labelledby="restart-warning-title" className="restart-dlg" style={style} data-testid="restart-warning">
       <div className="restart-dlg-head">
         <div id="restart-warning-title" className="restart-dlg-title">{RESTART_WORDS.title}</div>
-        {pick && !onPick && <span className="restart-chip" data-kind="pick" data-testid="restart-chip-pick">{RESTART_WORDS.pick}</span>}
       </div>
       <div className="restart-dlg-chips" data-testid="restart-warning-chips">
         {chips.map((c, i) => (

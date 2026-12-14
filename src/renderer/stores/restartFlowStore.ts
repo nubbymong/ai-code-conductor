@@ -31,7 +31,9 @@ interface RestartFlowState {
   /** Where (lib/restartControl.ts installKey) a harness's install step said
    *  it never installs, for this run of the app. */
   noInstall: Record<string, true>
-  openWarning: (sessionId: string, how?: { pick?: boolean; asIs?: boolean }) => void
+  /** Opened with its Pick a conversation choice off; `asIs`, from the failed
+   *  update's "Restart without update". */
+  openWarning: (sessionId: string, how?: { asIs?: boolean }) => void
   /** The open warning's Pick a conversation choice, on or off; nothing
    *  with no warning open. */
   setPick: (sessionId: string, on: boolean) => void
@@ -75,7 +77,7 @@ export const useRestartFlowStore = create<RestartFlowState>((set, get) => ({
   ending: {},
   reading: NO_UPDATE_READING,
   noInstall: {},
-  openWarning: (sessionId, how) => set((s) => ({ warning: { ...s.warning, [sessionId]: { pick: how?.pick === true, ...(how?.asIs ? { asIs: true as const } : {}) } } })),
+  openWarning: (sessionId, how) => set((s) => ({ warning: { ...s.warning, [sessionId]: { pick: false, ...(how?.asIs ? { asIs: true as const } : {}) } } })),
   setPick: (sessionId, on) => set((s) => {
     const w = s.warning[sessionId]
     return w && w.pick !== on ? { warning: { ...s.warning, [sessionId]: { ...w, pick: on } } } : s
