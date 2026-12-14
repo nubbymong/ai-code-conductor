@@ -2839,6 +2839,9 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .svc-menu .svc-mi { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 26px; padding: 0 9px; border-radius: 6px; font-weight: 500; color: var(--text-primary); white-space: nowrap; transition: background-color 220ms cubic-bezier(0.2, 0, 0, 1); }
 .svc-menu .svc-mi-l { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .svc-menu .svc-mi-end { flex: none; margin-left: auto; font-weight: 400; color: var(--text-muted); }
+.svc-menu .svc-mi-tick { flex: none; margin-right: -2px; }
+/* A why under a ticked menu's item lines up with the labels, past the gutter. */
+.svc-menu[data-ticks] .svc-mi-why { padding-left: 29px; }
 /* A row drawn as its own data (a config: its name, its address under it). */
 .svc-menu .svc-mi[data-content] { padding-top: 4px; padding-bottom: 4px; }
 .svc-menu .svc-mi-2 { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }

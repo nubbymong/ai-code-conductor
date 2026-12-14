@@ -138,7 +138,6 @@ const PINNED: Record<string, number> = {
   'src/renderer/components/Sidebar.tsx#Sidebar': 1, // the + New menu, drawn only while showNewMenu
   'src/renderer/components/TabBar.tsx#TabBar': 2, // the tab's menu, drawn only while `menu` is set, and the list of the tabs out of sight, only while `overAt` is set (planning #567); its hook holds while either is
   'src/renderer/components/ScreenshotButton.tsx#ScreenshotButton': 1, // the Snap dropdown, only while showDropdown
-  'src/renderer/components/CanvasHistoryControl.tsx#CanvasHistoryControl': 1, // the history menu, only while `open`
   'src/renderer/components/ConductorServicesPanel.tsx#ConductorServicesPanel': 1, // the services popover, only while `open`
   'src/renderer/components/sentinel/SentinelPanel.tsx#SentinelPanel': 1, // the Sentinel overlay beside it (2.1.3-beta.36), only while `open`
   'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': 1, // the account overflow, only while `open`

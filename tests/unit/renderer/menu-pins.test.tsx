@@ -109,6 +109,25 @@ const firstText = (el: Element) => squash(el.childNodes[0]?.textContent)
 /** Every menuitem under `menu`, each by `label`. */
 const items = (menu: Element, label: (el: Element) => string = (el) => squash(el.textContent)) =>
   Array.from(menu.querySelectorAll('[role="menuitem"]')).map((el) => itemLine(el, label(el)))
+/** A menu the one part draws, child by child: a group's name in [ ], with
+ *  its data after a dot; a rule as ---; an item by its words (a row drawn as
+ *  its own data by its first words), then what is at its end; a block as
+ *  `block` reads it. */
+const partLines = (menu: Element, block: (el: Element) => string = (el) => `{${squash(el.textContent)}}`) =>
+  Array.from(menu.children).map((el) => {
+    if (el.getAttribute('role') === 'separator') return '---'
+    if (el.classList.contains('svc-ml')) {
+      const d = el.querySelector('.svc-ml-d')
+      return `[${squash(el.firstElementChild?.textContent)}${d ? ` · ${squash(d.textContent)}` : ''}]`
+    }
+    if (el.classList.contains('svc-mb')) return block(el.firstElementChild ?? el)
+    if (el.classList.contains('svc-mi-why')) return `(${squash(el.textContent)})`
+    const words = el.hasAttribute('data-content')
+      ? squash((el.querySelector('.svc-mi-l') ?? el.querySelector(':scope > span > span'))?.textContent)
+      : squash(el.querySelector('.svc-mi-l')?.textContent)
+    const end = squash(el.querySelector('.svc-mi-end')?.textContent)
+    return itemLine(el, end ? `${words} ${end}` : words)
+  })
 /** The items and rules under `menu`, in order. */
 const itemsAndRules = (menu: Element, label: (el: Element) => string = firstText) =>
   Array.from(menu.querySelectorAll('[role="menuitem"], [role="separator"]')).map((el) => (el.getAttribute('role') === 'separator' ? '---' : itemLine(el, label(el))))
@@ -119,7 +138,7 @@ const itemsAndRules = (menu: Element, label: (el: Element) => string = firstText
  *  draws. Answers what breaks them, one line each. */
 function brokenRules(menu: Element): string[] {
   const out: string[] = []
-  for (const el of Array.from(menu.querySelectorAll('[role="menuitem"]'))) {
+  for (const el of Array.from(menu.querySelectorAll('[role^="menuitem"]'))) {
     const label = squash(el.querySelector('.svc-mi-l')?.textContent ?? el.textContent)
     // A row drawn as its own data (a tab, a config, a canvas) carries names, not words.
     const words = !el.hasAttribute('data-content')
@@ -495,13 +514,8 @@ const PINS: Pin[] = [
         await press(byTest('canvas-history-button'))
         return byTest('canvas-history-popover')
       },
-      read: (m) => Array.from(m.children).map((el) => {
-        if (el.getAttribute('role') === 'menuitem') return itemLine(el, squash(el.querySelector('span')?.textContent))
-        if ((el as HTMLElement).dataset.testid === 'canvas-history-row') return `{${squash(el.querySelector('[data-testid="canvas-history-artifact-label"]')?.textContent)} | ${Array.from(el.querySelectorAll('[data-testid^="canvas-history-"]:not([data-testid="canvas-history-artifact-label"])')).map((b) => squash(b.textContent)).join(' | ')}}`
-        if (el.tagName === 'BUTTON') return itemLine(el, squash(el.textContent))
-        return `[${squash(el.textContent)}]`
-      }),
-      lines: ['[Versions — Plan]', 'v3', 'v1', '1 withdrawn — kept in the audit trail, click to show', '[Other artifacts on this canvas]', '{Mockup | archive | delete…}'],
+      read: (m) => partLines(m, (el) => `{${squash(el.querySelector('[data-testid="canvas-history-artifact-label"]')?.textContent)} | ${Array.from(el.querySelectorAll('[data-testid^="canvas-history-"]:not([data-testid="canvas-history-artifact-label"])')).map((b) => squash(b.textContent)).join(' | ')}}`),
+      lines: ['[Versions · Plan]', 'v3 · on', 'v1', 'Show withdrawn 1', '[Other artifacts]', '{Mockup | Archive | Delete…}'],
     }],
   },
   {
@@ -515,20 +529,13 @@ const PINS: Pin[] = [
           resumableRows: [{ canvasId: 'c2', title: 'Old plan', kind: 'plan', noteCount: 2, lastRenderedAt: NOW }],
           unknown: 0,
         } } } as never)
-        await draw(<CanvasQueuePopover sessionId="s1" onClose={() => {}} />)
+        const trigger = document.createElement('button')
+        document.body.appendChild(trigger)
+        await draw(<CanvasQueuePopover sessionId="s1" at={trigger} onClose={() => {}} />)
         return byTest('canvas-queue-popover')
       },
-      read: (m: Element) => {
-        const out: string[] = []
-        for (const el of Array.from(m.querySelectorAll('[role="menuitem"], [data-testid="canvas-queue-resume-row"], div.uppercase, div.px-3.py-2'))) {
-          if (el.getAttribute('role') === 'menuitem') out.push(itemLine(el, squash(el.querySelector('span.block')?.textContent)))
-          else if ((el as HTMLElement).dataset.testid === 'canvas-queue-resume-row') out.push(`{${squash(el.querySelector('span.truncate')?.textContent)} | ${Array.from(el.querySelectorAll('button')).map((b) => squash(b.textContent)).join(' | ')}}`)
-          else if (el.classList.contains('uppercase')) out.push(`[${squash(el.textContent)}]`)
-          else out.push(itemLine(el, squash(el.textContent)))
-        }
-        return out
-      },
-      lines: state === 'nothing waiting' ? ['[Waiting on you]', 'Nothing is waiting on you.'] : ['[Waiting on you]', 'Plan', '[Can be resumed]', '{Old plan | Resume | Dismiss}'],
+      read: (m: Element) => partLines(m, (el) => `{${squash(el.querySelector('span.truncate')?.textContent)} | ${Array.from(el.querySelectorAll('button')).map((b) => squash(b.textContent)).join(' | ')}}`),
+      lines: state === 'nothing waiting' ? ['[Waiting on you]', '[Nothing waiting]'] : ['[Waiting on you]', 'Plan', '[Can be resumed]', '{Old plan | Resume | Dismiss}'],
     })),
   },
   {

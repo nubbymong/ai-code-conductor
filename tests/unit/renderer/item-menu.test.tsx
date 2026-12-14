@@ -145,6 +145,27 @@ const three = (): MenuEntry[] => [
 // --- what it draws ------------------------------------------------------------
 
 describe('what it draws', () => {
+  it('the chosen one of a set is ticked: a radio item, checked, in a gutter the menu has while an item can be ticked; the keys walk it', async () => {
+    await show([{ id: 'v2', label: 'v2', tick: true, run: run('v2') }, { id: 'v1', label: 'v1', tick: false, run: run('v1') }, { id: 'more', label: 'Show more', run: run('more') }])
+    await openByTrigger()
+    const radios = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitemradio"]'))
+    expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false'])
+    expect(menu()!.hasAttribute('data-ticks')).toBe(true)
+    expect(Array.from(document.querySelectorAll<SVGElement>('[data-testid="menu-tick"]')).map((t) => t.style.opacity)).toEqual(['1', '0', '0'])
+    expect(document.activeElement).toBe(radios[0])
+    await fire(document.activeElement!, key('ArrowDown'))
+    expect(document.activeElement).toBe(radios[1])
+    await fire(document.activeElement!, key('ArrowDown'))
+    expect(document.activeElement).toBe(item('Show more'))
+  })
+
+  it('a menu with nothing to tick has no gutter', async () => {
+    await show(three())
+    await openByTrigger()
+    expect(menu()!.hasAttribute('data-ticks')).toBe(false)
+    expect(document.querySelector('[data-testid="menu-tick"]')).toBeNull()
+  })
+
   it('a menu named by its label; each item a button with its label in its own element; refused by aria-disabled, never the disabled attribute', async () => {
     await show(three())
     await openByTrigger()
@@ -190,7 +211,7 @@ describe('what it draws', () => {
       menuLabel('head', 'Versions', 'Plan'),
       { id: 'a', label: 'Alpha', run: run('a'), red: true, attrs: { config: 'lab' }, testId: 'alpha', end: '3' },
       menuRule('r'),
-      menuBlock('blk', ['Mockup'], () => <span data-testid="blk">Mockup</span>),
+      menuBlock('blk', () => <span data-testid="blk">Mockup</span>),
     ])
     await openByTrigger()
     expect(document.querySelectorAll('[role="separator"]').length).toBe(1)
@@ -231,7 +252,7 @@ describe('its keys', () => {
   it('a block\'s own controls are stops of the same walk', async () => {
     await show([
       { id: 'a', label: 'Alpha', run: run('a') },
-      menuBlock('blk', ['Mockup', 'Archive'], () => <span><button type="button" data-testid="blk-pick">Mockup</button><button type="button" data-testid="blk-arch">Archive</button></span>),
+      menuBlock('blk', () => <span><button type="button" data-testid="blk-pick">Mockup</button><button type="button" data-testid="blk-arch">Archive</button></span>),
     ])
     await openByTrigger()
     await fire(menu()!, key('ArrowDown'))
@@ -311,6 +332,17 @@ describe('a press on an item', () => {
     await act(async () => { item('Copy line').click() })
     expect(copy).toHaveBeenCalledOnce()
     expect(menu()).not.toBeNull()
+  })
+
+  it('a keep-open press that takes its own item away gives the focus to the first item', async () => {
+    const after: MenuEntry[] = [{ id: 'a', label: 'Alpha', run: run('a') }]
+    await show([...after, { id: 'more', label: 'Show more', keepOpen: true, run: () => root.render(<Surface entries={after} />) }])
+    await openByTrigger()
+    item('Show more').focus()
+    await act(async () => { item('Show more').click() })
+    await settle()
+    expect(menu()).not.toBeNull()
+    expect(document.activeElement).toBe(item('Alpha'))
   })
 
   it('an item that moves the focus keeps it where it put it', async () => {

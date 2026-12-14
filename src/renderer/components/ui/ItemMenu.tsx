@@ -41,6 +41,7 @@ import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/pan
 import { useMenuFollowsAnchor } from '../../hooks/useMenuFollowsAnchor'
 import { placeMenu, placeMenuUnder, type MenuPlacement } from '../../utils/menuPlacement'
 import { isContextMenuGesture } from '../../lib/pointer'
+import { MenuTick } from './MenuTick'
 
 /** An item: a press runs it, unless it is refused (`why`). */
 export interface MenuItem {
@@ -60,6 +61,11 @@ export interface MenuItem {
   content?: React.ReactNode
   /** A press runs it and the menu stays open (the notice's Copy line). */
   keepOpen?: boolean
+  /** The one of a set that is chosen now (the canvas history's current
+   *  version): ticked at the row's start, in a gutter the menu has only
+   *  while an item of it can be ticked. Set (true or false) on each item of
+   *  the set. */
+  tick?: boolean
   /** Its hover. */
   hover?: string
   testId?: string
@@ -69,15 +75,15 @@ export interface MenuItem {
 /** A line between two runs of items. */
 export interface MenuRule { kind: 'rule'; id: string }
 /** One small muted line: a group's name or the menu's own, with its data. */
-export interface MenuLabel { kind: 'label'; id: string; label: string; data?: string }
-/** What is not a row: its controls are stops of the menu's keys. `words`
- *  are the words it shows, for the pins' rules. */
-export interface MenuBlock { kind: 'block'; id: string; words: readonly string[]; render: () => React.ReactNode }
+export interface MenuLabel { kind: 'label'; id: string; label: string; data?: string; testId?: string }
+/** What is not a row (a canvas row with its own buttons, a line that is not
+ *  an item): drawn as it is; its controls are stops of the menu's keys. */
+export interface MenuBlock { kind: 'block'; id: string; render: () => React.ReactNode }
 export type MenuEntry = MenuItem | MenuRule | MenuLabel | MenuBlock
 
 export const menuRule = (id: string): MenuRule => ({ kind: 'rule', id })
-export const menuLabel = (id: string, label: string, data?: string): MenuLabel => (data === undefined ? { kind: 'label', id, label } : { kind: 'label', id, label, data })
-export const menuBlock = (id: string, words: readonly string[], render: () => React.ReactNode): MenuBlock => ({ kind: 'block', id, words, render })
+export const menuLabel = (id: string, label: string, data?: string, testId?: string): MenuLabel => ({ kind: 'label', id, label, ...(data !== undefined ? { data } : {}), ...(testId !== undefined ? { testId } : {}) })
+export const menuBlock = (id: string, render: () => React.ReactNode): MenuBlock => ({ kind: 'block', id, render })
 export const isMenuItem = (e: MenuEntry): e is MenuItem => e.kind === undefined || e.kind === 'item'
 
 /** Where a menu opens: from an element (its trigger), or from a point (a
@@ -86,7 +92,7 @@ export type MenuAt = Element | { x: number; y: number; from: Element }
 
 const MARGIN = 8
 /** The stops of the keys: the items, and a block's own controls. */
-const STOPS = '[role="menuitem"], .svc-mb :is(button, input, select, textarea, a[href]):not([disabled])'
+const STOPS = '[role^="menuitem"], .svc-mb :is(button, input, select, textarea, a[href]):not([disabled])'
 
 // The rest of a press that closed a menu from outside it: swallowed, so it
 // reaches nothing under it (its click, its context menu). It ends with the
@@ -209,6 +215,14 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
     if (first) first.focus({ preventScroll: true })
     else ref.current?.focus({ preventScroll: true })
   }, [placed])
+  // A press that keeps it open can take its own item away (Show withdrawn):
+  // the focus, left on nothing, comes back to its first item.
+  useLayoutEffect(() => {
+    if (!placed || (document.activeElement && document.activeElement !== document.body)) return
+    const first = stops()[0]
+    if (first) first.focus({ preventScroll: true })
+    else ref.current?.focus({ preventScroll: true })
+  })
 
   // Its tab left the screen: it closes.
   useEffect(() => { if (!onScreen) close() }, [onScreen, close])
@@ -287,6 +301,8 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
     return j
   }
   const whyId = (i: number) => `${uid}-why-${i}`
+  // The tick's gutter: only while an item of the menu can be ticked.
+  const ticks = items.some((e) => isMenuItem(e) && e.tick !== undefined)
 
   const stopHere = (e: React.SyntheticEvent) => e.stopPropagation()
   return (
@@ -298,6 +314,7 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
         tabIndex={-1}
         className="svc-menu"
         data-item-menu=""
+        data-ticks={ticks ? '' : undefined}
         data-testid={testId}
         style={{ left: pos?.left ?? 0, top: pos?.top ?? 0, maxHeight: pos?.maxHeight, visibility: pos ? undefined : 'hidden' }}
         onKeyDown={onKeyDown}
@@ -310,7 +327,7 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
           if (e.kind === 'rule') return <div key={e.id} role="separator" className="svc-mr" />
           if (e.kind === 'label') {
             return (
-              <div key={e.id} className="svc-ml">
+              <div key={e.id} className="svc-ml" data-testid={e.testId}>
                 <span>{e.label}</span>
                 {e.data !== undefined && <span className="svc-ml-d">{e.data}</span>}
               </div>
@@ -324,7 +341,8 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
             <React.Fragment key={e.id}>
               <button
                 type="button"
-                role="menuitem"
+                role={e.tick !== undefined ? 'menuitemradio' : 'menuitem'}
+                aria-checked={e.tick !== undefined ? e.tick : undefined}
                 tabIndex={-1}
                 className="svc-mi"
                 aria-disabled={off ? 'true' : undefined}
@@ -336,6 +354,7 @@ export function ItemMenu({ label, items, at, onClose, testId }: {
                 {...attrs}
                 onClick={() => press(e)}
               >
+                {ticks && <MenuTick on={!!e.tick} className="svc-mi-tick" />}
                 {e.content ?? <span className="svc-mi-l">{e.label}</span>}
                 {e.end != null && <span className="svc-mi-end">{e.end}</span>}
               </button>

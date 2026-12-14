@@ -34,14 +34,19 @@ export default function AgentCanvasButton({ sessionId }: Props) {
   // "Canvas" again once the landing closes the pane.
   const returning = useExcalidrawStore((s) => !!s.submitReturnBySession[sessionId])
   const queue = useCanvasQueue(sessionId)
-  const [queueOpen, setQueueOpen] = React.useState(false)
+  // The review queue, open from the count (or from the button when the queue
+  // is asked for with no count shown): the one menu part.
+  const [queueAt, setQueueAt] = React.useState<HTMLElement | null>(null)
+  const queueOpen = queueAt !== null
+  const boxRef = React.useRef<HTMLDivElement>(null)
+  const countRef = React.useRef<HTMLSpanElement>(null)
 
   // The command bar's right-click menu offers "Show what's waiting"; the
   // popover state lives here, so the menu reaches it by event (the
   // app:openSettings pattern — no ref surgery across the bar).
   React.useEffect(() => {
     const onShowQueue = (e: Event) => {
-      if ((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId === sessionId) setQueueOpen(true)
+      if ((e as CustomEvent<{ sessionId?: string }>).detail?.sessionId === sessionId) setQueueAt(countRef.current ?? boxRef.current)
     }
     window.addEventListener('ccc:canvasShowQueue', onShowQueue)
     return () => window.removeEventListener('ccc:canvasShowQueue', onShowQueue)
@@ -92,7 +97,7 @@ export default function AgentCanvasButton({ sessionId }: Props) {
   }
 
   return (
-    <div className="relative shrink-0 inline-flex">
+    <div className="relative shrink-0 inline-flex" ref={boxRef}>
       <button
         onClick={() => {
           // Recorded on OPEN only: closing the pane is not discovering it, and a
@@ -175,12 +180,14 @@ export default function AgentCanvasButton({ sessionId }: Props) {
           <span
             role="button"
             tabIndex={0}
-            onClick={(e) => { e.stopPropagation(); setQueueOpen((v) => !v) }}
+            ref={countRef}
+            onClick={(e) => { e.stopPropagation(); const el = e.currentTarget; setQueueAt((v) => (v ? null : el)) }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault()
                 e.stopPropagation()
-                setQueueOpen((v) => !v)
+                const el = e.currentTarget
+                setQueueAt((v) => (v ? null : el))
               }
             }}
             className="ccc-grow-in inline-flex items-center justify-center min-w-[15px] h-[15px] px-1 rounded-full text-[9.5px] font-bold tabular-nums focus-ring"
@@ -195,7 +202,7 @@ export default function AgentCanvasButton({ sessionId }: Props) {
           </span>
         )}
       </button>
-      {queueOpen && <CanvasQueuePopover sessionId={sessionId} onClose={() => setQueueOpen(false)} />}
+      {queueAt && <CanvasQueuePopover sessionId={sessionId} at={queueAt} onClose={() => setQueueAt(null)} />}
     </div>
   )
 }

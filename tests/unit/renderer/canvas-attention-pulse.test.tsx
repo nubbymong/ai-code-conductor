@@ -177,7 +177,8 @@ describe('the Canvas button (pick B)', () => {
     await act(async () => {
       ;(container.querySelector('[data-testid="canvas-queue-count"]') as HTMLElement).click()
     })
-    expect(container.querySelector('[data-testid="canvas-queue-popover"]')).toBeTruthy()
+    // The queue is drawn on the page (the one menu part), under the count.
+    expect(document.querySelector('[data-testid="canvas-queue-popover"]')).toBeTruthy()
     expect(useExcalidrawStore.getState().bySessionId[SID]?.isOpen ?? false).toBe(false)
   })
 })
