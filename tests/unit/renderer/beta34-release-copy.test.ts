@@ -136,7 +136,10 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
   it('the status line says there is one Restart, and where the conversation picker went', () => {
     const t = section('statusline')
     expect(t).toContain('There is no separate update pill or Restart menu: Restart is the one control.')
-    expect(t).toContain('a caret with Pick a conversation: after the same warning')
+    // CXF38 part 2 (2.1.3-beta.38): the header's caret is gone; Pick a
+    // conversation is a choice inside the Restart warning.
+    expect(t).toContain('warning also offers Pick a conversation: with it on, Restart opens')
+    expect(t).not.toContain('a caret with Pick a conversation')
     expect(t).not.toContain('Restart and pick a conversation')
   })
 
@@ -278,11 +281,12 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     expect(flat((s.bullets ?? []).join('\n'))).toContain('sessions on this computer')
   })
 
-  it('the cards say the one Restart, and the caret\'s Pick a conversation', () => {
+  it('the cards say the one Restart, and its warning\'s Pick a conversation (the caret went in 2.1.3-beta.38)', () => {
     const c = flat(JSON.stringify(trainingSteps))
     expect(c).toContain('**Restart**, at the right of the status line, carries on with the same conversation, after a short warning')
-    expect(c).toContain('the caret in the session header has **Pick a conversation**')
-    expect(c).toContain('**Pick a conversation**, from the caret in the session header')
+    expect(c).toContain('**Pick a conversation** in that warning resumes a recent one instead')
+    expect(c).toContain('**Pick a conversation**, in the Restart warning')
+    expect(c).not.toContain('caret in the session header')
   })
 
   it('the Session Configuration card says the one Restart, the notice after an update and the session name', () => {
