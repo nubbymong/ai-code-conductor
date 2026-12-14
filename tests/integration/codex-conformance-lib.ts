@@ -312,21 +312,23 @@ export function expectedVersion(kind: string | undefined, given: string | undefi
 
 // ---------------------------------------------------------------------------
 // 2.1.3-beta.38 (the -c lane): the -c keys the app keeps on the CLI's own
-// config override. From 0.177.0 the CLI takes a key there only when its frozen
+// config override. From 0.175.0 the CLI takes a key there only when its frozen
 // list of legacy fields has it, and refuses any other key, even without
-// --strict-config; before it, an unknown key is ignored. The run puts a key
+// --strict-config; before it, an unknown key is ignored. (CXF38, 2.1.3-beta.38:
+// rust-v0.175.0 has the list and rust-v0.174.0 none; this lane's first read put
+// the line at 0.177.0.) The run puts a key
 // that no version's list has beside the app's own keys, so a green run of the
 // app's keys means the list was checked, not skipped (verify the verifier).
 // ---------------------------------------------------------------------------
 
 /** The first version whose -c takes only a frozen list of keys. */
-export const LEGACY_LIST_FROM_VERSION = '0.177.0'
+export const LEGACY_LIST_FROM_VERSION = '0.175.0'
 
 /** A key on no version's legacy list, used as the control. */
 export const OFF_LIST_KEY = 'ccc_not_a_legacy_field'
 
 /** What `features list` with `-c <OFF_LIST_KEY>=1` must do on `version`:
- *  from 0.177.0 exit non-zero with the CLI's own words about an unknown
+ *  from 0.175.0 exit non-zero with the CLI's own words about an unknown
  *  configuration field, before it exit 0. Null when it did; else the problem. */
 export function offListKeyProblem(version: string, run: { exitCode: number | null; stderr: string }): string | null {
   const said = stderrSaid(run.stderr)

@@ -310,15 +310,15 @@ describe('the help differences reviewed per OS (P4.10)', () => {
 // 2.1.3-beta.38 (the -c lane): the control key the conformance run puts beside
 // the app's own, and the stderr line it reports. Both proven here on made-up
 // runs before the CI job relies on them (verify the verifier).
-describe('the -c control key: on no legacy list, refused from 0.177.0 and taken before it', () => {
+describe('the -c control key: on no legacy list, refused from 0.175.0 and taken before it', () => {
   const REFUSAL = 'Error: unknown configuration field `ccc_not_a_legacy_field` for -c/--config. Use a dedicated flag or set the key in config.toml.'
-  it('the key is on no list the app knows of, and the list begins at 0.177.0', () => {
+  it('the key is on no list the app knows of, and the list begins at 0.175.0', () => {
     expect(OFF_LIST_KEY).toBe('ccc_not_a_legacy_field')
-    expect(LEGACY_LIST_FROM_VERSION).toBe('0.177.0')
+    expect(LEGACY_LIST_FROM_VERSION).toBe('0.175.0')
   })
 
-  it('from 0.177.0: exit non-zero with the CLI\'s words is as expected; taken, or failed without the words, is a problem', () => {
-    for (const version of ['0.177.0', '0.177.1', '0.177.4', '0.178.0']) {
+  it('from 0.175.0: exit non-zero with the CLI\'s words is as expected; taken, or failed without the words, is a problem', () => {
+    for (const version of ['0.175.0', '0.176.1', '0.177.0', '0.177.1', '0.177.4', '0.178.0']) {
       expect(offListKeyProblem(version, { exitCode: 1, stderr: REFUSAL }), version).toBeNull()
       expect(offListKeyProblem(version, { exitCode: 1, stderr: `WARNING: proceeding, even though we could not create PATH aliases: x\n${REFUSAL}` }), version).toBeNull()
       expect(offListKeyProblem(version, { exitCode: 0, stderr: '' }), version).toMatch(/was taken \(exit 0\)/)
@@ -327,16 +327,36 @@ describe('the -c control key: on no legacy list, refused from 0.177.0 and taken 
     }
   })
 
-  it('before 0.177.0 (no list): exit 0 is as expected; a refusal is a problem', () => {
-    for (const version of ['0.153.4', '0.155.1', '0.176.9']) {
+  it('before 0.175.0 (no list): exit 0 is as expected; a refusal is a problem', () => {
+    for (const version of ['0.153.4', '0.155.1', '0.174.0', '0.174.9']) {
       expect(offListKeyProblem(version, { exitCode: 0, stderr: '' }), version).toBeNull()
-      expect(offListKeyProblem(version, { exitCode: 1, stderr: REFUSAL }), version).toMatch(/was refused \(exit 1\) before 0\.177\.0/)
+      expect(offListKeyProblem(version, { exitCode: 1, stderr: REFUSAL }), version).toMatch(/was refused \(exit 1\) before 0\.175\.0/)
     }
   })
 
   it('prove-red: the other class\'s expectation is a problem on each version the run covers', () => {
     expect(offListKeyProblem('0.153.4', { exitCode: 1, stderr: REFUSAL })).not.toBeNull()
     expect(offListKeyProblem('0.177.4', { exitCode: 0, stderr: '' })).not.toBeNull()
+  })
+})
+
+// CXF38 (2.1.3-beta.38), the -c audit: the CLI's frozen list of legacy fields
+// and its refusal of any other -c key begin at rust-v0.175.0, not 0.177.0
+// (utils/cli/src/legacy_fields.rs is absent at rust-v0.174.0 and present at
+// rust-v0.175.0; config_override.rs at rust-v0.175.0 is byte for byte the
+// 0.177.x file, unknown-field error and all). The control's verdict on the
+// versions between: refused on 0.175.0 and 0.176.1, taken on 0.174.0.
+describe('the -c control key on the versions around the list\'s first release', () => {
+  const REFUSAL = 'Error: unknown configuration field `ccc_not_a_legacy_field` for -c/--config. Use a dedicated flag or set the key in config.toml.'
+  it('0.175.0 and 0.176.1 refuse it: a refusal in the CLI\'s words is as expected, a take is a problem', () => {
+    for (const version of ['0.175.0', '0.176.1']) {
+      expect(offListKeyProblem(version, { exitCode: 1, stderr: REFUSAL }), version).toBeNull()
+      expect(offListKeyProblem(version, { exitCode: 0, stderr: '' }), version).toMatch(/was taken \(exit 0\)/)
+    }
+  })
+  it('0.174.0 takes it: exit 0 is as expected, a refusal is a problem', () => {
+    expect(offListKeyProblem('0.174.0', { exitCode: 0, stderr: '' })).toBeNull()
+    expect(offListKeyProblem('0.174.0', { exitCode: 1, stderr: REFUSAL })).toMatch(/was refused \(exit 1\)/)
   })
 })
 

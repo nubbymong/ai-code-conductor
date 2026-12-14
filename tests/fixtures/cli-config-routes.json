@@ -82,6 +82,213 @@
     }
   },
   "keptSession": "A session an app update kept running keeps the line it was started with; its next Restart builds the same line, since no key moved. held-tool-launch.ts finds and replaces the tool server's three entries by position, unchanged.",
+  "legacyFrom": {
+    "what": "The first release whose -c takes only the keys of its frozen list of legacy fields and refuses any other key, and the release before it, each at its release tag. At the first, the -c option file is byte for byte the one of 0.177.1 and 0.177.4, and the list holds the lines the four versions above read; the only line 0.176.1 adds to it is one features word, tui_dots, which no key here is. The release before it has no list.",
+    "fetchedAt": "2026-12-14",
+    "first": {
+      "version": "0.175.0",
+      "tag": "rust-v0.175.0",
+      "tagObjectSha": "740b6bc27193e42ba1a741443760ab77a1bae243",
+      "commitSha": "e238de1bcd1053af0d24da373a37391f5dd4df63",
+      "sources": [
+        {
+          "role": "override-flag",
+          "path": "utils/cli/src/config_override.rs",
+          "sha256": "3cad49488f42ba7678af588865119e976c44a081b82b243f55cf29bdab09b658",
+          "what": "The -c/--config option and, from 0.177.0, the check of each explicit key against the fixed legacy list.",
+          "excerpt": [
+            {
+              "line": 21,
+              "text": "    /// Deprecated. Override a legacy configuration key."
+            },
+            {
+              "line": 23,
+              "text": "    /// Prefer a dedicated flag or set the key in `config.toml`."
+            },
+            {
+              "line": 27,
+              "text": "        short = 'c',"
+            },
+            {
+              "line": 28,
+              "text": "        long = \"config\","
+            },
+            {
+              "line": 33,
+              "text": "    pub raw_overrides: Vec<String>,"
+            },
+            {
+              "line": 39,
+              "text": "    pub fn legacy_keys(&self) -> Result<BTreeSet<String>, String> {"
+            },
+            {
+              "line": 46,
+              "text": "                field = legacy_field(&field, segment)?;"
+            },
+            {
+              "line": 119,
+              "text": "            \"unknown configuration field `{parent}{separator}{segment}` for -c/--config. Use a dedicated flag or set the key in config.toml.\""
+            }
+          ]
+        },
+        {
+          "role": "legacy-fields",
+          "path": "utils/cli/src/legacy_fields.rs",
+          "sha256": "261861594c591cb81354764859de42c3fc29395f9e6581e44496bafb1b29f5cb",
+          "what": "The frozen list -c accepts from 0.177.0: every field path the app's keys take is on it.",
+          "excerpt": [
+            {
+              "line": 1,
+              "text": "//! Frozen field names from the config schema, including serde aliases, flattened maps,"
+            },
+            {
+              "line": 4,
+              "text": "//! `*` matches one map key. `**` denotes an opaque user payload."
+            },
+            {
+              "line": 9,
+              "named": true
+            },
+            {
+              "line": 12,
+              "text": "            compact_prompt computer_use daybreak default_permissions desktop developer_instructions"
+            },
+            {
+              "line": 17,
+              "text": "            experimental_thread_store_endpoint experimental_use_unified_exec_tool features feedback file_opener"
+            },
+            {
+              "line": 19,
+              "text": "            hooks include_apps_instructions include_collaboration_mode_instructions include_environment_context"
+            },
+            {
+              "line": 23,
+              "text": "            mcp_optional_startup_grace_ms mcp_servers memories model model_auto_compact_token_limit"
+            },
+            {
+              "line": 25,
+              "text": "            model_post_turn_compact_threshold_percent model_provider model_providers model_reasoning_effort"
+            },
+            {
+              "line": 27,
+              "text": "            permissions personality plan_mode_reasoning_effort plugins profile profiles"
+            },
+            {
+              "line": 28,
+              "text": "            project_doc_fallback_filenames project_doc_max_bytes project_root_markers projects realtime"
+            },
+            {
+              "line": 32,
+              "text": "            tools tui web_search windows\","
+            },
+            {
+              "line": 34,
+              "text": "        \"agents\" => \"* default_subagent_model default_subagent_reasoning_effort enabled interrupt_message"
+            },
+            {
+              "line": 35,
+              "text": "            job_max_runtime_seconds max_concurrent_threads_per_session max_depth max_threads\","
+            },
+            {
+              "line": 50,
+              "text": "        | \"marketplaces\" | \"mcp_servers\" | \"mcp_servers.*.env\" | \"mcp_servers.*.env_http_headers\""
+            },
+            {
+              "line": 60,
+              "text": "        | \"permissions\" | \"permissions.*.filesystem.*\" | \"permissions.*.network.domains\""
+            },
+            {
+              "line": 73,
+              "text": "        | \"tui.presets\" => \"*\","
+            },
+            {
+              "line": 111,
+              "text": "            cwd_relative_turn_diffs daemon_auto_start daemon_updates daybreak_program_propagation"
+            },
+            {
+              "line": 213,
+              "text": "        \"hooks\" => \"Interrupt PermissionRequest PostCompact PostModelRequest PostToolUse PreCompact PreModelRequest"
+            },
+            {
+              "line": 214,
+              "text": "            PreToolUse SessionEnd SessionStart Stop SubagentStart SubagentStop UserPromptSubmit state\","
+            },
+            {
+              "line": 218,
+              "text": "        | \"hooks.SubagentStop\" | \"hooks.UserPromptSubmit\" => \"hooks matcher\","
+            },
+            {
+              "line": 223,
+              "text": "        | \"hooks.SubagentStop.hooks\" | \"hooks.UserPromptSubmit.hooks\" => \"additionalContextLimit async command commandWindows command_windows input onFailure server statusMessage timeout"
+            },
+            {
+              "line": 224,
+              "text": "            tool type\","
+            },
+            {
+              "line": 229,
+              "text": "        \"mcp_servers.*\" => \"args auth bearer_token bearer_token_env_var command cwd default_tools_approval_mode disabled_tools"
+            },
+            {
+              "line": 230,
+              "text": "            enabled enabled_tools env env_http_headers env_vars environment_id http_headers http_headers_helper"
+            },
+            {
+              "line": 233,
+              "text": "            tool_input_schema_max_bytes tool_timeout_sec tools url\","
+            },
+            {
+              "line": 237,
+              "text": "        \"mcp_servers.*.tools.*\" | \"plugins.*.mcp_servers.*.tools.*\" => \"approval_mode output_token_limit\","
+            },
+            {
+              "line": 269,
+              "text": "        \"permissions.*\" => \"credentials description extends filesystem network workspace_roots\","
+            },
+            {
+              "line": 270,
+              "text": "        \"permissions.*.filesystem\" => \"* glob_scan_max_depth\","
+            },
+            {
+              "line": 299,
+              "text": "        \"profiles.*.windows\" | \"windows\" => \"allow_mxc sandbox\","
+            }
+          ]
+        }
+      ]
+    },
+    "lastWithout": {
+      "version": "0.174.0",
+      "tag": "rust-v0.174.0",
+      "tagObjectSha": "1aa9d8b4d3737552402b954ea6cd8a83e8307605",
+      "commitSha": "2d42293d1d32079068f1e4ed8aa70fdbf146ec01",
+      "absent": [
+        "utils/cli/src/legacy_fields.rs"
+      ],
+      "sources": [
+        {
+          "role": "override-flag",
+          "path": "utils/cli/src/config_override.rs",
+          "sha256": "72933da6860c47d32da42e7e8dfcbdf463cd365366684bea11c39af5e88c428a",
+          "what": "The -c/--config option, with no check of its keys: any key is taken.",
+          "excerpt": [
+            {
+              "line": 30,
+              "text": "        short = 'c',"
+            },
+            {
+              "line": 31,
+              "text": "        long = \"config\","
+            },
+            {
+              "line": 36,
+              "text": "    pub raw_overrides: Vec<String>,"
+            }
+          ]
+        }
+      ]
+    }
+  },
   "versions": [
     {
       "version": "0.153.4",

@@ -38,7 +38,7 @@ export const CONDUCTOR_TOOL_TIMEOUT_SEC = '1000.0'
  *  `--strict-config`, where they refuse it (codex-rs/config/src/loader/
  *  mod.rs): see codexDaemonAutoStartOffArgs. Not
  *  `--no-daemon` or `--disable daemon_auto_start`: 0.153.4 to 0.155.1 exit
- *  on both. From 0.177.0 `-c` is deprecated but still takes every key the
+ *  on both. From 0.175.0 `-c` is deprecated but still takes every key the
  *  app sets (Codex's frozen list of legacy fields has each; the read in
  *  tests/fixtures/cli-config-routes.json), and no key has a flag or
  *  a per-launch layer the app can use at every supported version, so each

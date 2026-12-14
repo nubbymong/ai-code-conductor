@@ -409,7 +409,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
   }, CASE_MS)
 
   // 2.1.3-beta.38 (the -c lane): every key the app keeps on -c loads on this
-  // CLI. From 0.177.0 Codex takes a -c key only when its frozen list of
+  // CLI. From 0.175.0 Codex takes a -c key only when its frozen list of
   // legacy fields has it (an unknown key fails even without
   // --strict-config); the read in tests/fixtures/cli-config-routes.json
   // found each of the app's keys there, and this is the run that proves it,
@@ -425,7 +425,7 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
   // the app's runner takes only plain words, and a hook command is not one.
   // The control (verify the verifier, in this run, not a separate one): a key
   // on no version's legacy list, `-c ccc_not_a_legacy_field=1`, must be
-  // refused from 0.177.0 with the CLI's words for an unknown configuration
+  // refused from 0.175.0 with the CLI's words for an unknown configuration
   // field and taken before it, so a green run of the app's keys means the
   // list was checked. Prove-red: a value of the wrong type, which every
   // version refuses, and the control expecting the other class's behaviour.

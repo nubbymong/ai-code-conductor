@@ -15,8 +15,9 @@
  * each in the run's temp folder and remove it.
  *
  * 2.1.3-beta.38 (the Codex -c lane): the file also holds the read of every
- * `-c` key the app sets against Codex's own source (Codex 0.177.0 deprecated
- * -c and takes only a frozen legacy list there), and the scan of every launch
+ * `-c` key the app sets against Codex's own source (Codex 0.175.0 deprecated
+ * -c and takes only a frozen legacy list there; CXF38 corrected it from
+ * 0.177.0), and the scan of every launch
  * kind's line against the closed list that read leaves (both at the end).
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
@@ -423,8 +424,10 @@ describe('CXSB: every route carries the chosen sandbox right after the leading f
 // on a Codex launch with -c, read against Codex's own source at four release
 // tags (tests/fixtures/cli-config-routes.json: tag, commit, path, file
 // sha256 and the verbatim lines, as the keyring pin in
-// tests/wp1/codex-pinned-source-contract.test.ts records them). Codex 0.177.0
-// deprecated -c and takes only a frozen legacy list of keys there. For each
+// tests/wp1/codex-pinned-source-contract.test.ts records them). Codex 0.175.0
+// deprecated -c and takes only a frozen legacy list of keys there (CXF38:
+// read at rust-v0.175.0 and rust-v0.174.0, the record's legacyFrom; the lane
+// before had it at 0.177.0). For each
 // key and version the record says whether -c still takes it, whether a
 // dedicated flag sets it and whether a per-launch config layer could carry
 // it, then the rule's answer (a flag every supported version has, else a
@@ -448,6 +451,11 @@ interface RouteRecord {
   layer: { flag: string; file: string; inVersions: string[]; usable: boolean; findings: Array<{ id: string; what: string; evidence: string[] }> }
   embedded: { byVersion: Record<string, string>; keptBy: string }
   versions: RouteVersion[]; keys: RouteKey[]
+  legacyFrom: {
+    what: string; fetchedAt: string
+    first: { version: string; tag: string; tagObjectSha: string; commitSha: string; sources: RouteSource[] }
+    lastWithout: { version: string; tag: string; tagObjectSha: string; commitSha: string; absent: string[]; sources: RouteSource[] }
+  }
 }
 /** Where the record's sources are: the upstream repository and its Rust
  *  workspace, which each source path is relative to. The record names Codex
@@ -475,6 +483,7 @@ const NAMED_LINES: Record<string, string> = {
   "0.177.4 layer-order 35": "8. `System` config (`/etc/codex/config.toml` or the Windows system config path)",
   "0.177.4 user-config-ignored 171": "/// - profile   `${CODEX_HOME}/<name>.config.toml`, when selected",
   "0.177.4 legacy-fields 9": "            \"agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer",
+  "0.175.0 legacy-fields 9": "            \"agents allow_login_shell allow_symlinked_codex_home analytics approval_policy approvals_reviewer",
 }
 const ROUTES = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../fixtures/cli-config-routes.json'), 'utf8')) as RouteRecord
 const namedUsed = new Set<string>()
@@ -489,6 +498,9 @@ for (const v of ROUTES.versions) {
   for (const src of v.sources) src.excerpt = src.excerpt.map((e) => putBack(`${v.version} ${src.role}`, e))
   if (v.help.excerpt) v.help.excerpt = v.help.excerpt.map((e) => putBack(`${v.version} help`, e))
 }
+for (const at of [ROUTES.legacyFrom.first, ROUTES.legacyFrom.lastWithout]) {
+  for (const src of at.sources) src.excerpt = src.excerpt.map((e) => putBack(`${at.version} ${src.role}`, e))
+}
 /** Not the read's subject (named here, where the gate tracks the name). */
 const NOT_SUBJECT = [
   { what: 'a -c the user types into a config\'s extra arguments', why: 'the user\'s own words; shared/extra-args.ts codexExtraArgsProblem refuses -c, --config, --enable, --disable and -p/--profile there before the launch, so none reaches a line' },
@@ -497,6 +509,8 @@ const NOT_SUBJECT = [
 ]
 const READ_ROLES = ['override-flag', 'profile-flag', 'profile-name', 'layer-order', 'user-file-writes', 'hook-trust-key', 'user-config-ignored']
 const LEGACY_ROLES = ['legacy-fields', 'embedded-exclusion', 'embedded-warning', 'hook-trust-write', 'settings-write-target', 'no-daemon-flag']
+/** CXF38: the first release with the legacy list (the record's legacyFrom). */
+const LEGACY_FROM = '0.175.0'
 const routeText = (v: RouteVersion, role: string): string => {
   const s = v.sources.find((x) => x.role === role)
   expect(s, `${v.version}: no ${role} excerpt`).toBeDefined()
@@ -538,7 +552,7 @@ describe('the read: the route of each -c key the app sets, at four Codex version
       expect(v.commitSha, v.version).toMatch(/^[0-9a-f]{40}$/)
       expect(v.tagObjectSha, v.version).toMatch(/^[0-9a-f]{40}$/)
       expect(v.fetchedAt, v.version).toBe(ROUTES.readAt)
-      const legacy = codexVersionAtLeast(v.version, '0.177.0')
+      const legacy = codexVersionAtLeast(v.version, LEGACY_FROM)
       expect(v.sources.map((s) => s.role).sort(), v.version).toEqual([...READ_ROLES, ...(legacy ? LEGACY_ROLES : [])].sort())
       if (!legacy) expect(v.absent, v.version).toEqual(['tui/src/daemon_startup.rs', 'utils/cli/src/legacy_fields.rs'])
       for (const s of v.sources) {
@@ -582,9 +596,44 @@ describe('the read: the route of each -c key the app sets, at four Codex version
     }
   })
 
-  it('-c takes every key on every version: any key before 0.177.0, the legacy list from it', () => {
+  // CXF38 (2.1.3-beta.38), the -c audit: the list and the refusal begin at
+  // rust-v0.175.0. Its -c option file is the 0.177.1 one byte for byte, and its
+  // list has every key's words; rust-v0.174.0 has no list, and its -c takes any
+  // key. The conformance run's control (tests/integration/codex-conformance-
+  // lib.ts LEGACY_LIST_FROM_VERSION) and Sentinel's words go by the same line.
+  it('the legacy list begins at 0.175.0: the first release reads the 0.177.1 check and every key\'s words, the release before has no list', () => {
+    const { first, lastWithout } = ROUTES.legacyFrom
+    expect(first.version).toBe(LEGACY_FROM)
+    for (const at of [first, lastWithout]) {
+      expect(at.tag).toBe(`rust-v${at.version}`)
+      expect(at.commitSha, at.version).toMatch(/^[0-9a-f]{40}$/)
+      expect(at.tagObjectSha, at.version).toMatch(/^[0-9a-f]{40}$/)
+      for (const s of at.sources) {
+        expect(s.sha256, `${at.version} ${s.role}`).toMatch(/^[0-9a-f]{64}$/)
+        s.excerpt.forEach((e, i) => { if (i > 0) expect(e.line, `${at.version} ${s.role}`).toBeGreaterThan(s.excerpt[i - 1].line) })
+      }
+    }
+    expect(codexVersionAtLeast(first.version, lastWithout.version)).toBe(true)
+    expect(lastWithout.absent).toEqual(['utils/cli/src/legacy_fields.rs'])
+    const recorded = ROUTES.versions.find((v) => v.version === '0.177.1')!
+    const at = (where: { sources: RouteSource[] }, role: string) => where.sources.find((s) => s.role === role)!
+    expect(at(first, 'override-flag').sha256).toBe(at(recorded, 'override-flag').sha256)
+    expect(at(first, 'override-flag').excerpt).toEqual(at(recorded, 'override-flag').excerpt)
+    const before = at(lastWithout, 'override-flag').excerpt.map((e) => e.text).join('\n')
+    expect(before).toMatch(/short = 'c',\n\s+long = "config",/)
+    expect(before).not.toMatch(/legacy/)
+    const fields = at(first, 'legacy-fields').excerpt.map((e) => e.text).join('\n')
+    for (const k of ROUTES.keys) {
+      const segments = k.versions['0.177.1'].field!.replace(/\{([^}]*)\}/, '$1').split(/[.,]/).filter((s) => s !== '*')
+      for (const seg of segments) expect(fields, `${k.key} 0.175.0: ${seg}`).toMatch(new RegExp(`(^|[\\s"])${seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([\\s"]|$)`))
+    }
+    // Every recorded version at or after it reads the list; every one before it none.
+    for (const v of ROUTES.versions) expect(v.sources.some((s) => s.role === 'legacy-fields'), v.version).toBe(codexVersionAtLeast(v.version, LEGACY_FROM))
+  })
+
+  it('-c takes every key on every version: any key before 0.175.0, the legacy list from it', () => {
     for (const v of ROUTES.versions) {
-      const legacy = codexVersionAtLeast(v.version, '0.177.0')
+      const legacy = codexVersionAtLeast(v.version, LEGACY_FROM)
       const override = routeText(v, 'override-flag')
       expect(override, v.version).toMatch(/short = 'c',\n\s+long = "config",/)
       if (legacy) {
@@ -626,7 +675,7 @@ describe('the read: the route of each -c key the app sets, at four Codex version
     expect(f1.evidence, 'F1 reads the layer order for the layers other than the profile').toContain('layer-order')
     expect(f1.what).toMatch(/No other layer is per launch: .*reads no environment variable that names a config file\./)
     for (const v of ROUTES.versions) {
-      const legacy = codexVersionAtLeast(v.version, '0.177.0')
+      const legacy = codexVersionAtLeast(v.version, LEGACY_FROM)
       // F1: a plain name, so the file is in CODEX_HOME, the account's folder.
       expect(routeText(v, 'profile-name'), v.version).toMatch(/is_ascii_alphanumeric\(\) \|\| matches!\(byte, b'_' \| b'-'\)/)
       // F1, the other layers: the managed files (1, 2), the cloud bundle (7)
@@ -656,7 +705,7 @@ describe('the read: the route of each -c key the app sets, at four Codex version
   it('embedded mode: none to keep before 0.156.0; on 0.177.x the app\'s -c keys run Codex embedded and the daemon key keeps the warning off', () => {
     for (const v of ROUTES.versions) {
       expect(ROUTES.embedded.byVersion[v.version], v.version).toBeTruthy()
-      if (!codexVersionAtLeast(v.version, '0.177.0')) continue
+      if (!codexVersionAtLeast(v.version, LEGACY_FROM)) continue
       const ex = routeText(v, 'embedded-exclusion')
       expect(ex, v.version).toMatch(/if cli\.no_daemon \{\n\s+Some\("--no-daemon"\)/)
       expect(ex, v.version).toMatch(/config_profile_v2\.is_some\(\) \{\n\s+Some\("--profile"\)/)
