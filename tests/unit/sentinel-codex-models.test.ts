@@ -246,7 +246,7 @@ describe('closing Codex model findings the check no longer stands behind (O8)', 
 // closes on such a read. Offline, the registry alone is the picker and the
 // shipped list (the union over the supported versions) answers, as before.
 // Synthetic models, so this holds whatever the shipped list holds.
-describe('a live read says nothing a model\'s versions would decide (S18, aicc_planning#362)', () => {
+describe('a live read says nothing a model\'s versions would decide (S18)', () => {
   const live = (version: string, ids: string[]) => ({ version, models: ids.map((id) => ({ id, label: id.toUpperCase() })) })
   const codex = (id: string) => ({ id, patterns: [], family: 'codex', label: id.toUpperCase(), efforts: ['low', 'medium', 'high'] })
   const registry = { ...reg, models: [codex('gpt-x-base'), codex('gpt-x-new'), codex('gpt-x-gone')] } as unknown as ModelRegistry

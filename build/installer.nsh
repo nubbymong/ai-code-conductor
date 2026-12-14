@@ -256,8 +256,8 @@
 ; The scan runs for the string's length, read once with StrLen, and ends
 ; there with no closing quote found: a compare with "" would also end it on a
 ; character lstrcmpi counts as nothing (a zero-width non-joiner, say), so an
-; install path holding one would read as naming no uninstaller
-; (aicc_planning #476).
+; install path holding one would read as naming no
+; uninstaller.
 ; Scratch: $cccQuoteWork $cccQuoteChar $cccQuoteIdx $cccQuoteLen.
 !macro CccGetInQuotes STR OUT
   StrCpy ${OUT} ""
@@ -1259,7 +1259,7 @@
 !macroend
 
 ; Setup's copy of itself, installer.exe in claude-conductor-updater in the
-; local app data folder (aicc_planning #468). electron-builder's
+; local app data folder. electron-builder's
 ; installer.nsh copies the installer there at every install (it is
 ; APP_INSTALLER_STORE_FILE, made by installApplicationFiles, which runs before
 ; customInstall), for electron-updater to read, and this app does not use
@@ -1453,7 +1453,7 @@
 ; reference them sit inside !ifndef BUILD_UNINSTALLER, and the folder pages
 ; (compiled in both passes) only call them from inside the same guard.
 ;
-; NO COLOURS OF OUR OWN (aicc_planning #295). Modern UI colours only the
+; NO COLOURS OF OUR OWN. Modern UI colours only the
 ; header and the Welcome and Finish pages, and NSIS cannot recolour the
 ; dialog's own button strip or a Browse button without a skin plugin, so the
 ; dark theme this file used to set always left stock light parts beside dark
@@ -1763,7 +1763,7 @@ FunctionEnd
 ; the stock Welcome page, at file scope, in the BUILD_UNINSTALLER pass only
 ; (assistedInstaller.nsh), so the Your data page follows the Welcome page and
 ; comes before the Uninstalling page. The wording of both pages is the
-; owner's, approved on 1 Dec 2026 (aicc_planning #468); change it only with a
+; owner's, approved on 1 Dec 2026; change it only with a
 ; new approval. Every sentence has to hold for customUnInstall below:
 ;   - Downloaded updates and the in-app browser's temporary files go on every
 ;     uninstall that is not an update (RemoveUserCaches).
@@ -3285,7 +3285,7 @@ FunctionEnd
 ; (src/main/providers/codex/spawn.ts, CODEX_PICK_DIR_PREFIX). The session's
 ; end removes it, and a start of the app removes one a kill or a crash left
 ; once it is a day old (sweepStaleCodexPickFolders). An uninstall with no
-; later start left them for good (aicc_planning #407), so the uninstaller
+; later start left them for good, so the uninstaller
 ; removes this user's by the start's rule, less its age: by the time it
 ; runs, the uninstaller has closed this install's copies of the app
 ; (customCheckAppRunning) and RemoveUserHelperFolder has ended the terminals
@@ -3553,7 +3553,7 @@ FunctionEnd
 
 ; ============================================================
 ; UNINSTALLER: what every real uninstall removes, and the user's data when
-; they ask for it (aicc_planning #468)
+; they ask for it
 ; ============================================================
 ; A real uninstall is one that is not an update: never with --updated
 ; (customUnInstall's gate). Setup runs the replaced version's uninstaller
@@ -5125,7 +5125,7 @@ FunctionEnd
   ; the helper clean-up has ended the browser a held session started. Last,
   ; the user's data, only when they asked for it, and never on Setup's own
   ; run (CccRemoveUserDataIfAsked): after everything above has read the
-  ; folders from the registry key it removes (aicc_planning #468). The
+  ; folders from the registry key it removes. The
   ; caches' folders still there ($R9) go into the one message the data step
   ; shows on a run someone sees, whatever the data choice.
   ${IfNot} ${isUpdated}

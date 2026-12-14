@@ -310,7 +310,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
                 #{ordinal}
               </span>
             )}
-            {/* aicc_planning #544 part 2 (S31, S34): the tab's channel mark, or
+            {/* Extra CLI arguments (S31, S34): the tab's channel mark, or
                 its note that a start left the saved arguments out, here too. */}
             <ExtraArgsRowMark marks={argMarks} />
           </span>

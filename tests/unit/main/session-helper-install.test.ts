@@ -79,7 +79,7 @@ describe('helperRootDir', () => {
     expect(helperRootDir({ ...win, env: { ...env, CCC_E2E_DATA_DIR: 'E:\\e2e' }, isPackaged: true })).toBe('E:\\e2e\\helper')
   })
 
-  it('a data root that is not a full path is ignored: the folder used with no override, never one under the working folder (aicc_planning#335)', () => {
+  it('a data root that is not a full path is ignored: the folder used with no override, never one under the working folder', () => {
     // Before aicc_planning#335 a relative root was joined as it was, so the helper went under
     // whatever folder the run started in (the config-dot-cwd failure class).
     const env = { LOCALAPPDATA: 'C:\\Users\\someone\\AppData\\Local' }
@@ -97,7 +97,7 @@ describe('helperRootDir', () => {
     expect(helperRootDir({ platform: 'darwin', home: '/Users/someone', env: { CCC_E2E_DATA_DIR: 'rel/e2e' }, isPackaged: true })).toBe('/Users/someone/Library/Application Support/AI Code Conductor/helper')
   })
 
-  it('a LOCALAPPDATA that is not a full path is ignored: the folder under the home folder, never one under the working folder (aicc_planning#335)', () => {
+  it('a LOCALAPPDATA that is not a full path is ignored: the folder under the home folder, never one under the working folder', () => {
     // Before, a relative LOCALAPPDATA was joined as it was. With a relative dev
     // root set from the same LOCALAPPDATA (index.ts), the root was ignored and
     // the fallback put the helper under the working folder all the same.

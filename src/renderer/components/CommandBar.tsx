@@ -1375,7 +1375,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
 
   return (
     <div className="flex flex-col shrink-0" onContextMenu={(e) => openMenu(e, { kind: 'bar' })} data-testid="command-bar">
-      {/* planning #553: the tab's notices are its toast, out of the status
+      {/* The tab's notices are its toast, out of the status
           line's top-left corner (components/TabToast.tsx), never a bar here
           that pushed the status line up. */}
       <div

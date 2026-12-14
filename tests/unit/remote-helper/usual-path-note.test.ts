@@ -108,7 +108,7 @@ describe('a tab that takes the usual SSH path while the switch is on says why on
 
   // 2.1.3-beta.38 (the remote cutover): it took the usual path, saying why,
   // until then; now nothing starts, and the tab says so in its own note.
-  it('planning #531\'s shape: a checked machine whose Check found no Claude Code starts nothing and says so on the tab, as its card does', () => {
+  it('a checked machine whose Check found no Claude Code starts nothing and says so on the tab, as its card does', () => {
     const id = 'upn-no-claude'
     forgetRemoteHelperTab(id)
     const ssh = plugIn(true, { ...MACHINE, claudePath: null })

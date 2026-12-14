@@ -272,7 +272,7 @@ describe('the pinned 2.1.278 result line (--output-format json)', () => {
 // has already taken each from its allow-list; the package checks them again,
 // and a value outside them holds nothing and runs nothing, on either route.
 // The result's own model usage names what answered.
-describe('the Claude reviewer: a chosen model and effort (nubbymong/aicc_planning#446)', () => {
+describe('the Claude reviewer: a chosen model and effort', () => {
   it('nothing chosen is the constant, word for word; a choice is appended after it, each value its own element', () => {
     expect(claudeReviewArgs()).toEqual([...CLAUDE_REVIEW_ARGS])
     expect(claudeReviewArgs({})).toEqual([...CLAUDE_REVIEW_ARGS])

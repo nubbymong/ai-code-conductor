@@ -129,7 +129,7 @@ describe('enrichSessionStateWithResumeTargets', () => {
 // the next launch started it fresh. Main now carries the target the session
 // had in the state it saved before, but only ever the conversation the session
 // is still on.
-describe('enrichSessionStateWithResumeTargets carries the last saved target (aicc_planning#104)', () => {
+describe('enrichSessionStateWithResumeTargets carries the last saved target', () => {
   const T1 = { uuid: '97f30254-1111-4111-8111-111111111111', cwd: 'F:/platform_v9' }
   const T2 = { uuid: '8923cf93-2222-4222-8222-222222222222', cwd: 'F:/platform_v9' }
   const T3 = { uuid: '0b0b0b0b-3333-4333-8333-333333333333', cwd: 'F:/elsewhere' }
@@ -257,7 +257,7 @@ describe('enrichSessionStateWithResumeTargets carries the last saved target (aic
 // exact bind main saw (kept across the run's end) decides, read like a live
 // one, so neither the target last saved (T1) nor, on an exit flush, the
 // record's own earlier one can bring T1 back.
-describe('enrichSessionStateWithResumeTargets reads the last exact bind when the live one is gone (aicc_planning#104)', () => {
+describe('enrichSessionStateWithResumeTargets reads the last exact bind when the live one is gone', () => {
   const T1 = { uuid: '97f30254-1111-4111-8111-111111111111', cwd: 'F:/platform_v9' }
   const T2 = { uuid: '8923cf93-2222-4222-8222-222222222222', cwd: 'F:/platform_v9' }
   const T3 = { uuid: '0b0b0b0b-3333-4333-8333-333333333333', cwd: 'F:/elsewhere' }
@@ -447,7 +447,7 @@ describe('enrichSessionStateWithResumeTargets saves the conversations\' running 
 // own target X, and another tab opens X with /resume. After stamping, one tab
 // keeps a conversation (a live run's bind first) and every other is saved
 // with none, never another one.
-describe('enrichSessionStateWithResumeTargets keeps one conversation on one tab (aicc_planning#235)', () => {
+describe('enrichSessionStateWithResumeTargets keeps one conversation on one tab', () => {
   const X = { uuid: '5a5a5a5a-1111-4111-8111-111111111111', cwd: 'F:/repo' }
   const Y = { uuid: '6b6b6b6b-2222-4222-8222-222222222222', cwd: 'F:/repo' }
   const pathOf = (t: { uuid: string }) => `C:/Users/u/.claude/projects/F--repo/${t.uuid}.jsonl`

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The daily upstream CLI watch (aicc_planning#368). A new Codex or Claude Code
+// The daily upstream CLI watch. A new Codex or Claude Code
 // release used to be found by chance (Codex 0.157.1 broke several features and
 // was found by hand). Once a day this finds the newest published version of each
 // CLI, compares it with the newest version the app was tested with, and, when it

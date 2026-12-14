@@ -360,7 +360,7 @@ describe("the size wait's cap passed: the replay is written at the holder's size
     expect(sizes(r)).toEqual([{ cols: 93, rows: 27 }])
   }))
 
-  it("a whole replay not yet in at the cap that turns out to have no text: the tab is told nothing, and the size the wait put off goes to the holder when the replay comes due (2.1.3-beta.15 A1, aicc_planning#392's hand-built item)", onFakeClock(async () => {
+  it("a whole replay not yet in at the cap that turns out to have no text: the tab is told nothing, and the size the wait put off goes to the holder when the replay comes due (2.1.3-beta.15 A1's hand-built item)", onFakeClock(async () => {
     // The attach goes 1.5 s after the size was read and its replay stalls before its first byte, so at the size
     // wait's cap the replay is still to come; HOLD_MAX_MS from the attach it is due, with nothing in it.
     let open!: () => void

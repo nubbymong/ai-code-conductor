@@ -208,7 +208,7 @@ describe('never a loop: at most one start on its own a minute per terminal', () 
     ])
   })
 
-  it('a second loss within a minute of a Terminal only tab, of a partner terminal and of a Codex tab: each says it was not restarted and points to Restart, and the line in the terminal says the same words as the toast\'s hover (aicc_planning#479)', async () => {
+  it('a second loss within a minute of a Terminal only tab, of a partner terminal and of a Codex tab: each says it was not restarted and points to Restart, and the line in the terminal says the same words as the toast\'s hover', async () => {
     useSessionStore.setState({ sessions: [tab('tab-a'), tab('tab-t', { shellOnly: true }), tab('tab-c', { provider: 'codex' })], activeSessionId: 'tab-t' })
     const clock = { now: 1_000_000 }
     const deps = depsAt(clock)
@@ -446,7 +446,7 @@ describe('this computer\'s partner of a tab on another machine', () => {
   })
 })
 
-describe('a terminal that started again says nothing (lane L15, second review round; the owner\'s rule of planning #565)', () => {
+describe('a terminal that started again says nothing (lane L15, second review round; the owner\'s rule)', () => {
   it('no sentence of a start that worked is kept for the new view: the module gives only the words of a second loss', () => {
     // The app's words for a terminal started again on its own were sentences
     // ("The session helper lost this session, so the app restarted it and

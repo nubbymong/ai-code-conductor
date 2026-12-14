@@ -260,7 +260,7 @@ describe('a Claude model written with a dot is priced as itself', () => {
 })
 
 describe('normalizeModelForPricing', () => {
-  it('a dated Fable 5 id is Fable 5\'s key, and a dated Fable 5.2 id is Fable 5.2\'s (planning #310)', () => {
+  it('a dated Fable 5 id is Fable 5\'s key, and a dated Fable 5.2 id is Fable 5.2\'s', () => {
     const keys = Object.keys(registryFallbackPricing())
     expect(normalizeModelForPricing('claude-fable-5-20260101', keys)).toBe('claude-fable-5')
     expect(normalizeModelForPricing('claude-fable-5-2-20261101', keys)).toBe('claude-fable-5-2')

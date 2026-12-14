@@ -33,8 +33,8 @@ on:
   # and the pinned Linux leg of codex-conformance.
   # The inputs reach a step through env, never a shell line.
   #
-  # The daily upstream CLI watch (.github/workflows/upstream-cli-watch.yml,
-  # aicc_planning#368) dispatches this workflow on beta with the newest published
+  # The daily upstream CLI watch (.github/workflows/upstream-cli-watch.yml)
+  # dispatches this workflow on beta with the newest published
   # Codex and Claude Code, when either is newer than the newest version the app
   # was tested with. It reads the result from the jobs named below
   # (`Codex CLI rc (<os>)`, `Claude Code CLI rc (<os>)`; scripts/ci/
@@ -460,7 +460,7 @@ jobs:
   # names unexpanded and the results already in the PR's list stand.
   #
   # Both run on x64 (windows-2025) and on Windows on Arm (windows-11-arm),
-  # from 2.1.3-beta.30 (plan step L10.7, planning #530): the installer carries
+  # from 2.1.3-beta.30 (plan step L10.7): the installer carries
   # an arm64 app, so the suite and the native tests run on that architecture
   # too, on every pull request labelled ci-run, and `Test (windows-2025)`
   # stands for both. A dispatch with `windows_tests` runs the two jobs (not
@@ -1231,7 +1231,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # 2.1.3-beta.30 (plan step L10.5, choice C13, planning #530): the release/*
+  # 2.1.3-beta.30 (plan step L10.5, choice C13): the release/*
   # test installer installed silently on x64 and on Windows on Arm, and checked
   # as release.yml's install-windows checks a release before it is published
   # (scripts/ci/windows-install-check.mjs: the install record and folder of
@@ -1303,7 +1303,7 @@ jobs:
           node scripts/ci/windows-install-check.mjs install --installer $exe[0].FullName --arch $env:ARCH --scope $env:SCOPE --files app-files/windows-app-files.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  # 2.1.3-beta.30 (plan step L10.6, planning #530): the update paths, one
+  # 2.1.3-beta.30 (plan step L10.6): the update paths, one
   # matrix entry each (scripts/ci/windows-install-check.mjs update):
   #   - x64 to the new build on an x64 PC stays x64;
   #   - x64 to the new build on Windows on Arm becomes arm64;
@@ -1503,7 +1503,7 @@ jobs:
   # with no sign-in, each run in a fresh, empty Codex home: the app's discovery
   # (row 2's detection evidence per OS), the help of every command line the
   # app runs, the model list read and offered by the Codex picker as read
-  # (aicc_planning#362), the feature list, and the
+  # from the installed CLI, the feature list, and the
   # flag-drift suite. P3.1's help captures are made again, uploaded, and
   # asserted against the normalised fixtures as each OS reads them: the
   # captures of each OS were reviewed (CI run 37134624406) and only the
@@ -1807,8 +1807,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Probe P21, the console half (ADR-030; plan 2.1.3-beta.15, section B5,
-  # aicc_planning#391): from a session that has a desktop, does the helper's
+  # Probe P21, the console half (ADR-030; plan 2.1.3-beta.15, section B5):
+  # from a session that has a desktop, does the helper's
   # capture mode write each display's picture, at its size and scale, in time?
   # The Windows test machine could not measure it (nobody is signed in on its
   # console), so the GitHub Windows runner, whose session has a display, takes
@@ -1905,8 +1905,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Snap on Windows, end to end (plan 2.1.3-beta.16, section A1;
-  # aicc_planning#401). The built app runs on the GitHub Windows runner's own
+  # Snap on Windows, end to end (plan 2.1.3-beta.16, section A1).
+  # The built app runs on the GitHub Windows runner's own
   # desktop (the test machine has nobody signed in, so it cannot), with the
   # helper built here and handed to the app through its test-only helper path
   # (the app runs from out/main, where the path beside a packaged app is not):
@@ -1952,7 +1952,7 @@ jobs:
   # hang-notice.png).
   # tests/unit/scripts/snap-e2e-job.test.ts evaluates its condition.
   #
-  # The spec's second part (plan 2.1.3-beta.18, section 7.5; aicc_planning#428)
+  # The spec's second part (plan 2.1.3-beta.18, section 7.5)
   # opens a Codex tab in an app of its own: Codex 0.157.1, the version the
   # test machine's readings used (probe P19, beta.17 C9), installed from npm
   # into a prefix and a cache of its own with scripts off, as the Probe P19 job
@@ -1968,7 +1968,7 @@ jobs:
   # `probe` (PW2, then PW1 for Codex and for Claude Code) or `gate` (C2 on
   # the clipboard route and C4, eight presses each under the load grader;
   # until 2.1.3-beta.22 also C2 on the path route behind the test switch, its
-  # control, which went with the route: ADR-032, aicc_planning#459). The
+  # control, which went with the route: ADR-032). The
   # job's timeout is set from the press count times each test's bound plus
   # the build, and every beforeAll, afterAll and test counts: Playwright gives
   # each its own slot at the project timeout (30 s, playwright.config.ts)
@@ -1983,7 +1983,7 @@ jobs:
   # window motion check (a start hook bound 150 s, two tests bound 180 s and
   # a close hook at 30 s: 9 min) were not in that sum; each adds its slots,
   # 11.5 min together, so 57, 89 and 87 (45, 77.5 and 74.7, each plus 11.5,
-  # rounded up). Raised for those slots (aicc_planning#555), never to answer
+  # rounded up). Raised for those slots, never to answer
   # a red run. The tab toast check (a start hook bound 150 s, five tests, two
   # bound 60 s, and a close hook at 30 s: 6.5 min) and the sidebar refresh
   # shots (a start hook bound 150 s, four tests and a close hook at 30 s:
@@ -2139,7 +2139,7 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/playwright-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
-      # nubbymong/aicc_planning#499: the Accounts page's layout (one left edge,
+      # The Accounts page's layout (one left edge,
       # its line and layer heights and the Usage column's floor at every page
       # width from 1040 to 1600 px, measured in the built app with its real
       # stylesheet), whatever the Snap check answered. Same rules: retries off,
@@ -2159,7 +2159,7 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/accounts-page-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
-      # nubbymong/aicc_planning#555 (plan 2.1.3-beta.32, L1.5; facts F2 and
+      # Plan 2.1.3-beta.32, L1.5 (facts F2 and
       # F3): the window's motion in the same built app, eight working tabs on
       # a CLI stand-in, part 1 focused and part 2 shown without focus, each
       # with its mutant in the same run, whatever the checks above answered.
@@ -2181,7 +2181,7 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/window-motion-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
-      # nubbymong/aicc_planning#553 (plan 2.1.3-beta.32, lane L19): the tab
+      # Plan 2.1.3-beta.32, lane L19: the tab
       # toast takes no room. In the same built app, two tabs on a CLI
       # stand-in: the old in-flow bar is measured moving the strip first (the
       # measurement's own mutant), then a real notice's toast, from a paste
@@ -2206,7 +2206,7 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/tab-toast-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
-      # nubbymong/aicc_planning#567 (plan 2.1.3-beta.32, lane L16): the sidebar
+      # Plan 2.1.3-beta.32, lane L16: the sidebar
       # refresh's four shots, beside the approved mockup v7, in the same built
       # app: the sidebar with a selected, an unselected and a needs-you card;
       # the sidebar at its narrowest, a harness pill given way to its logo;
@@ -2524,7 +2524,7 @@ jobs:
           retention-days: 30
 
   # The clipboard image paste on macOS and Linux app machines (plan
-  # 2.1.3-beta.21 phase 3, 3.2 and 3.3; ADR-032; aicc_planning#447), on the
+  # 2.1.3-beta.21 phase 3, 3.2 and 3.3; ADR-032), on the
   # GitHub macOS and Ubuntu runners: the built app (out/main, not packaged)
   # with real Claude Code 2.1.332 and Codex 0.157.1 against probe P11's model
   # stand-in on a loopback port (tests/e2e/paste-unix.spec.ts). `probe` runs
@@ -2880,7 +2880,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # Real-CLI conformance for Claude Code (aicc_planning#368). It runs only when
+  # Real-CLI conformance for Claude Code. It runs only when
   # asked: a dispatch with `claude_rc_version`, which the daily upstream CLI watch
   # (upstream-cli-watch.yml) does when a newer Claude Code is published. There is
   # no PR or push leg: nothing a PR changes can change what the published CLI
@@ -2989,7 +2989,7 @@ jobs:
           CCC_CLAUDE_CONFORMANCE_CONFIG_DIR: ${{ steps.home.outputs.config }}
         run: npx vitest run tests/integration/claude-cli-conformance.test.ts
 
-  # SSH multi-session smoke (#24 regression gate; aicc_planning#28). Real `ssh`
+  # SSH multi-session smoke (#24 regression gate). Real `ssh`
   # against an EPHEMERAL localhost sshd — no external hosts or credentials, so
   # unlike the retired manual live matrix this CAN run in CI. It proves the
   # per-session MCP reverse-tunnel ports coexist (two sessions to one host) and
@@ -3053,7 +3053,7 @@ jobs:
       - name: SSH multi-session -R test (#24)
         run: npx vitest run --config vitest.live.config.ts tests/live/ssh-multisession.live.ts
 
-  # Plan 2.1.3-beta.30, step L7.1 (section 6; aicc_planning#492, #519, #530):
+  # Plan 2.1.3-beta.30, step L7.1 (section 6):
   # the first-hour facts about a Windows host, read on GitHub's own Windows
   # runners before any Windows host row is built. Dispatch-only, and none of
   # the required checks: it is evidence for the plan, not a gate. On each entry
@@ -3331,8 +3331,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # Remote helper device check (plan 2.1.3-beta.17, section A2, rule 35;
-  # aicc_planning#411). The app's own remote-helper code (src/main/remote-helper/,
+  # Remote helper device check (plan 2.1.3-beta.17, section A2, rule 35).
+  # The app's own remote-helper code (src/main/remote-helper/,
   # no Electron) under Node, against an ephemeral localhost sshd on this runner
   # (as ssh-smoke makes it): no host and no secret. It builds the static Linux
   # helper (with its bridge mode) and aicc-fake-cli here, writes the helper's
@@ -3348,7 +3348,7 @@ jobs:
   # and again after the ssh child is killed (what was posted in the cut
   # arrives once it is back), and two tabs at once each getting only its own;
   # the end, Remove, nothing left under ~/.aicc. From 2.1.3-beta.21 (plan
-  # phase 6, aicc_planning#446) it then runs tests/live/remote-review.live.ts:
+  # phase 6) it then runs tests/live/remote-review.live.ts:
   # probes PV1 and PV2 against the stand-in Codex the rc step puts on the login
   # PATH (helper/probes/pv-codex-stand-in.cjs; its header says why not the real
   # Codex), the gate they decide (the app build's record of a PASS by
@@ -3367,18 +3367,18 @@ jobs:
   # stand-in, and the turn carries the picture, compared by its decoded RGBA
   # (helper/probes/png-rgba.cjs). The rc step's interactive login shell reads
   # the model stand-in's address from an env file that each of the two checks
-  # writes and removes. From 2.1.3-beta.25 (plan phase 5, aicc_planning#481;
+  # writes and removes. From 2.1.3-beta.25 (plan phase 5;
   # ADR-032 R4) the paste check also runs a REAL Codex 0.157.1 tab through
   # the helper, installed here into a prefix of its own (as the paste-e2e job
   # installs it) and named to the check by path, never put on the login PATH
   # except between the swap and restore steps on a `real-ci` entry (the
   # review check's stand-in Codex stays there): its launch asks for the
   # session's data-control socket, Codex reads the picture through it, and
-  # the turn on /v1/responses carries the picture by its decoded RGBA. From
-  # planning #498 it then runs tests/live/remote-restart.live.ts on the key
+  # the turn on /v1/responses carries the picture by its decoded RGBA. Then
+  # it runs tests/live/remote-restart.live.ts on the key
   # sshd: Restart Claude Code on its machine, keeping the conversation, with
   # the same real Claude Code (its step's comment says what it cannot
-  # reach). From planning #489 (ADR-030 P3 on a clean-up host) it last runs
+  # reach). Last, for ADR-030 P3 on a clean-up host, it runs
   # tests/live/remote-logind.live.ts against a third sshd whose logins are
   # logind sessions, on a logind that ends a login's processes at its end
   # (its step's comment says what it cannot reach).
@@ -3404,7 +3404,7 @@ jobs:
   # Playwright writes. tests/unit/scripts/remote-helper-e2e-job.test.ts
   # evaluates its condition.
   #
-  # From 2.1.3-beta.29 (plan section 5.7, aicc_planning#519) it is a matrix,
+  # From 2.1.3-beta.29 (plan section 5.7) it is a matrix,
   # one leg per Linux host system, each leg's entry naming its runner, the
   # helper's Rust target, its dev folder under helper/target and its row of the
   # helper table (src/main/remote-helper/manifest.ts HOST_HELPER_ROWS); its
@@ -3431,7 +3431,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.remote_helper_e2e == true
     name: Remote helper e2e (${{ matrix.leg }})
     runs-on: ${{ matrix.runner }}
-    # planning #498: 40 (was 30), for the restart check's real Claude Code starts.
+    # 40 (was 30), for the restart check's real Claude Code starts.
     timeout-minutes: 40
     permissions:
       contents: read
@@ -3536,7 +3536,7 @@ jobs:
           node scripts/write-helper-manifest.mjs --only-present
           cp helper/target/helper-manifest/manifest.json helper/target/remote-helper-e2e/manifest.json
 
-      # tmux (2.1.3-beta.26, planning #485): the attach step's tmux session,
+      # tmux (2.1.3-beta.26): the attach step's tmux session,
       # which a Terminal only tab's post-connect command attaches to (D20).
       - name: Provision an ephemeral key-auth sshd
         shell: bash
@@ -3669,7 +3669,7 @@ jobs:
           PREFIX: ${{ runner.temp }}/rh-claude
         run: node tests/integration/claude-conformance-ci.mjs bin "$PREFIX" "$CLAUDE_PACKAGE"
 
-      # 2.1.3-beta.25 (plan phase 5, aicc_planning#481): the real Codex the
+      # 2.1.3-beta.25 (plan phase 5): the real Codex the
       # paste check's Codex tab runs on the host, by its path only.
       - name: Install Codex 0.157.1 into its own prefix
         shell: bash
@@ -3725,7 +3725,7 @@ jobs:
           echo "a login shell over the key sshd: $ssh_sees"
           [ "$ssh_sees" = "$HOME/aicc-e2e-bin/codex codex-cli 0.157.1 " ] || { echo "::error::a login shell over the key sshd does not run the installed Codex"; exit 1; }
 
-      # 2.1.3-beta.21 (plan phase 6, aicc_planning#446): probes PV1 and PV2 and
+      # 2.1.3-beta.21 (plan phase 6): probes PV1 and PV2 and
       # a review on the machine, after the device check (never beside it: both
       # use the account's ~/.aicc), also when that check was red. The review is
       # asked by the real Claude Code installed above (plan 6.3's CI line), so
@@ -3791,7 +3791,7 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-paste.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
-      # planning #498: Restart Claude Code on its machine, keeping the
+      # Restart Claude Code on its machine, keeping the
       # conversation. A real Claude Code 2.1.332 tab kept until it is ended
       # (an SSH Persistent tab's kind) on the key sshd, its CLI a wrapper of
       # the run's own that logs a generation and its pid: an update stood in
@@ -3811,7 +3811,7 @@ jobs:
       # machine" case of restart-program.test.ts), the renderer's menu and
       # one-click offer (unit tested, remote-restart-control.test.tsx), and
       # a Windows machine (a Mac host: the macOS job's macos-arm64 entry).
-      - name: "Run the restart check on the machine (planning #498, real Claude Code 2.1.332)"
+      - name: "Run the restart check on the machine (real Claude Code 2.1.332)"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3829,7 +3829,7 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-restart.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
-      # planning #544 part 2 (2.1.3-beta.31, lane L16.6): a Claude Code
+      # 2.1.3-beta.31, lane L16.6: a Claude Code
       # session's extra CLI arguments on its machine
       # (tests/live/remote-extra-args.live.ts, header). Real Claude Code
       # 2.1.332 on the key sshd, against the model stand-in: the owner's
@@ -3848,7 +3848,7 @@ jobs:
       # test timeouts. What it cannot reach: the macOS and Windows host legs
       # (their jobs do not run it yet), the windows-x64 app machine's local
       # PowerShell launch and the linux-x64 usual SSH path (no row here).
-      - name: "Run the extra arguments check on the machine (planning #544, real Claude Code 2.1.332)"
+      - name: "Run the extra arguments check on the machine (real Claude Code 2.1.332)"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3900,7 +3900,7 @@ jobs:
           REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
         run: node scripts/ci/b32-capture.cjs claude "$B32_CAPTURE_DIR"
 
-      # 2.1.3-beta.26 (planning #487): password sign-in through the session
+      # 2.1.3-beta.26: password sign-in through the session
       # helper. A second sshd on 127.0.0.1:2223 takes a password and no key
       # (UsePAM no: sshd reads the shadow file itself), its host key known
       # here (ssh-keyscan). The account's password is a new random one of the
@@ -3924,7 +3924,7 @@ jobs:
       # and a bridge, each given its sign-in per ssh, whatever the tab), and
       # the device and paste checks run those tabs over the key sshd; what
       # differs per tab kind is above the ssh, not in its sign-in.
-      - name: "Provision a password sshd beside it (planning #487)"
+      - name: "Provision a password sshd beside it"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -3971,7 +3971,7 @@ jobs:
           printf 'Host aicc-passphrase\n  HostName 127.0.0.1\n  Port 2222\n  IdentityFile %s\n  IdentitiesOnly yes\n  IdentityAgent none\n' "$D/passphrase-key" >> ~/.ssh/config
           chmod 600 ~/.ssh/config
 
-      - name: "Run the password sign-in check on the machine (planning #487)"
+      - name: "Run the password sign-in check on the machine"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -3992,7 +3992,7 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-password.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
-      # 2.1.3-beta.26 (planning #488; ADR-030 parity row Containers and
+      # 2.1.3-beta.26 (ADR-030 parity row Containers and
       # sudo): sudo in a post-connect command answered through the session
       # helper with the config's saved sudo password (the helper's asker mode
       # as sudo's askpass), and a Terminal only tab's container entered as a
@@ -4015,7 +4015,7 @@ jobs:
       # command calls no sudo by name, which keeps the usual SSH path (its
       # route is unit tested). A wrong saved password and a second sudo are
       # asked in the terminal, where the check types the password.
-      - name: "Provision a sudo that asks for a password, and a container (planning #488)"
+      - name: "Provision a sudo that asks for a password, and a container"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -4037,7 +4037,7 @@ jobs:
           for i in $(seq 1 40); do docker exec aicc-e2e-box test -e /aicc-e2e-mark && break; sleep 0.5; done
           docker exec aicc-e2e-box test -e /aicc-e2e-mark || { echo "::error::the container did not start"; exit 1; }
 
-      - name: "Run the sudo and container check on the machine (planning #488)"
+      - name: "Run the sudo and container check on the machine"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -4056,7 +4056,7 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-sudo.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
-      # planning #489 (ADR-030 probe P3 on a clean-up host: FAIL, and its
+      # ADR-030 probe P3 on a clean-up host (FAIL, and its
       # decided fallback): a machine whose logind ends a login's processes
       # when that login ends. logind gets a drop-in with KillUserProcesses=yes
       # (re-read on a HUP, restarted only if the HUP was not read, and read
@@ -4070,7 +4070,7 @@ jobs:
       # tab whose holder the anchor holds: alive 15 s and more later, gone
       # with the anchor's ssh once the tab is closed, and its session ended,
       # saying why, when the anchor's ssh is ended on this computer. Then
-      # (planning #489's review) a real Claude Code tab there, the one
+      # (its review) a real Claude Code tab there, the one
       # installed above, held by the anchor as an SSH Persistent tab there
       # is: its prompt still reads 15 s after its start and a turn reaches
       # probe P11's model stand-in; its next start resumes the conversation
@@ -4083,7 +4083,7 @@ jobs:
       # restore of such a tab after a quit (the renderer's; unit tested), a
       # link that drops on the network with no end on either computer, and
       # a macOS or Windows machine (no logind).
-      - name: "Provision a logind that ends a login's processes at its end, and an sshd whose logins are logind sessions (planning #489)"
+      - name: "Provision a logind that ends a login's processes at its end, and an sshd whose logins are logind sessions"
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -4122,7 +4122,7 @@ jobs:
           echo "a login's cgroup there: $cg"
           case "$cg" in */session-*.scope) ;; *) echo "::error::a login on the logind sshd is not a logind session"; sudo cat "$D/sshd.log" 2>/dev/null || true; exit 1;; esac
 
-      - name: "Run the logind check on the machine (planning #489)"
+      - name: "Run the logind check on the machine"
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -4166,7 +4166,7 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-folder-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
-      # aicc_planning#570 (beta.33 lane V5's review round): the `journals`
+      # Beta.33 lane V5's review round: the `journals`
       # script, which copies a switched conversation's workflow journals under
       # its new session id, on this runner's real /bin/sh (dash on Ubuntu): its
       # write path (a temporary name under noclobber, a hard link, then the
@@ -4175,7 +4175,7 @@ jobs:
       # a host quarantine one (it starts real processes), run here on CI only,
       # and on a POSIX system it registers the sh block alone, so the verdict
       # counts no skipped row. After the session folder's rows, on every entry.
-      - name: Run the journals script's real-shell rows on this runner's sh (aicc_planning#570)
+      - name: Run the journals script's real-shell rows on this runner's sh
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -4189,7 +4189,7 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-journals-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
-      # Plan 2.1.3-beta.30, steps L7.6 and L7.9 (aicc_planning#491, #519;
+      # Plan 2.1.3-beta.30, steps L7.6 and L7.9 (the
       # fact F21), on the linux-x64 entry only, after every module check: the
       # real app on this runner as the app machine, built here and run under
       # Playwright's Electron on a virtual display, the runner its own other
@@ -4328,7 +4328,7 @@ jobs:
             row 'sudo and container check' vitest-sudo.json
             row 'logind check' vitest-logind.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
-            row 'journals script real-shell rows (sh, aicc_planning#570)' vitest-journals-real-shell.json
+            row 'journals script real-shell rows (sh)' vitest-journals-real-shell.json
             if [ "$LEG" = linux-x64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the linux-x64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -4346,7 +4346,7 @@ jobs:
           retention-days: 14
 
 
-  # 2.1.3-beta.29 (plan section 5.7, step L5.6; aicc_planning#490, #519):
+  # 2.1.3-beta.29 (plan section 5.7, step L5.6):
   # the Mac host legs, beside the Linux ones above, on the same dispatch-only
   # condition, none of the required checks and needed by no job. Two entries,
   # each run natively: macos-arm64 on GitHub's own Apple silicon runner (its
@@ -4392,8 +4392,8 @@ jobs:
   # could hide; fact F11). Each runs whenever the job was not cancelled, also
   # after a red keychain reading, and each has its own verdict step. Then, on
   # the macos-arm64 entry only (the one that installs Claude Code 2.1.332),
-  # the restart check (plan step L5.9; tests/live/remote-restart.live.ts,
-  # planning #498): a real Claude Code tab there, restarted on its machine
+  # the restart check (plan step L5.9; tests/live/remote-restart.live.ts):
+  # a real Claude Code tab there, restarted on its machine
   # keeping its conversation, against P11's model stand-in with a made-up
   # key (no keychain), with its own verdict step. Then, on that entry too
   # (plan 2.1.3-beta.30, steps L7.6 and L7.9): a password-only sshd and a
@@ -4947,13 +4947,13 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-folder.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
-      # The restart check (plan step L5.9; planning #498) on a Mac host, as the
+      # The restart check (plan step L5.9) on a Mac host, as the
       # Linux job runs it, on the macos-arm64 entry only (the one that
       # installs Claude Code 2.1.332): a real Claude Code tab kept until it is
       # ended, restarted on its machine keeping its conversation, against
       # P11's model stand-in with a made-up key (no keychain). After the
       # folder check (never beside it: both use the account's ~/.aicc).
-      - name: "Run the restart check on the machine (planning #498, real Claude Code 2.1.332)"
+      - name: "Run the restart check on the machine (real Claude Code 2.1.332)"
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
         env:
@@ -4989,10 +4989,10 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-folder-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
-      # aicc_planning#570 (beta.33 lane V5's review round), as on the Linux
+      # Beta.33 lane V5's review round, as on the Linux
       # job: the `journals` script on this Mac's real /bin/sh, with the BSD
       # find, cat, ln and wc. After the session folder's rows, on every entry.
-      - name: Run the journals script's real-shell rows on this runner's sh (aicc_planning#570)
+      - name: Run the journals script's real-shell rows on this runner's sh
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -5006,7 +5006,7 @@ jobs:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-journals-real-shell.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
 
-      # Plan 2.1.3-beta.30, steps L7.6 and L7.9 (aicc_planning#491, #519), on
+      # Plan 2.1.3-beta.30, steps L7.6 and L7.9, on
       # the macos-arm64 entry only, after every module check: the real app on
       # this runner as the app machine, built here and run under Playwright's
       # Electron, the runner its own other machine over the job's key sshd
@@ -5238,7 +5238,7 @@ jobs:
       # so it must load neither: a later import of either would fail it with an
       # ABI error that reads as a product bug. The pin test walks the live
       # file's imports and fails first.
-      - name: "Run the password sign-in check on the machine (planning #487)"
+      - name: "Run the password sign-in check on the machine"
         if: ${{ !cancelled() && matrix.leg == 'macos-arm64' }}
         shell: bash
         env:
@@ -5287,7 +5287,7 @@ jobs:
             row 'device check' vitest.json
             row 'folder check' vitest-folder.json
             row 'session folder real-shell rows (sh family, lane L7 part 2f)' vitest-folder-real-shell.json
-            row 'journals script real-shell rows (sh, aicc_planning#570)' vitest-journals-real-shell.json
+            row 'journals script real-shell rows (sh)' vitest-journals-real-shell.json
             if [ "$LEG" = macos-arm64 ]; then row 'restart check' vitest-restart.json; else echo '- restart check: not on this entry (the macos-arm64 entry only, which installs Claude Code 2.1.332)'; fi
             if [ "$LEG" = macos-arm64 ]; then pw 'app machine check (the real app, #519 E1 to E8 and a saved password)' playwright-app.json; else echo '- app machine check (the real app): not on this entry (the macos-arm64 entry only)'; fi
             if [ -f "$OUT/app-storage-backend.txt" ]; then echo "- the saved password's storage in the app: $(head -n 1 "$OUT/app-storage-backend.txt")"; fi
@@ -5308,7 +5308,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # Plan 2.1.3-beta.30, step L7.2 (C9; aicc_planning#492, #519, #530): the
+  # Plan 2.1.3-beta.30, step L7.2 (C9): the
   # Windows host legs, one entry per Windows system, started by the same
   # dispatch input as the Linux and macOS jobs. Its first part sets each
   # runner up as a Windows host is set up for the checks the later steps add:
@@ -6196,7 +6196,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # A static Linux helper (plan 2.1.3-beta.13 C2, aicc_planning#377): probes
+      # A static Linux helper (plan 2.1.3-beta.13 C2): probes
       # P3 and P6 (ADR-030) run the helper on remote Linux hosts, and the build
       # above links this runner's glibc 2.39, newer than some hosts have. On Unix
       # the helper needs only libc and vt100 (helper/Cargo.toml), both Rust
@@ -6262,8 +6262,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The session helper on arm64 Linux (2.1.3-beta.19, section 1.3,
-  # aicc_planning#438): from 2.1.3-beta.19 the Windows installer also carries
+  # The session helper on arm64 Linux (2.1.3-beta.19, section 1.3):
+  # from 2.1.3-beta.19 the Windows installer also carries
   # an arm64 static Linux helper (resources/helper/linux-arm64/aicc-helper), so
   # an arm64 machine, a Raspberry Pi 5 for one, can be added. This job runs on
   # GitHub's arm64 runner (ubuntu-24.04-arm): it builds and tests the helper
@@ -6403,8 +6403,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The session helper for macOS hosts (2.1.3-beta.29, plan section 5.6,
-  # aicc_planning#490): the Windows installer also carries two thin macOS
+  # The session helper for macOS hosts (2.1.3-beta.29, plan section 5.6):
+  # the Windows installer also carries two thin macOS
   # helpers (resources/helper/darwin-arm64/aicc-helper and
   # resources/helper/darwin-x64/aicc-helper), one per Mac processor, so a Mac
   # can be added as a host. This job builds both on GitHub's arm64 macOS

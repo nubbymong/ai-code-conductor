@@ -294,7 +294,7 @@ describe('Core tools card -- where hidden tools come back', () => {
   })
 })
 
-describe('Snap card -- the pictures an earlier build kept, and no auto-delete (2.1.3-beta.32, planning #554)', () => {
+describe('Snap card -- the pictures an earlier build kept, and no auto-delete (2.1.3-beta.32)', () => {
   // Mutation to prove this can fail: put the Button colour swatches back in
   // the Snap card. Nothing draws the Snap button in that colour (the button's
   // only read of it went with the path route, aicc_planning#459, and it was

@@ -187,7 +187,7 @@ describe('CommandBar session controls and chip look', () => {
     expect(modelTrigger).toBeUndefined()
   })
 
-  it('draws no Codex dropdown for a codex session: they moved to the status strip (2.1.3-beta.31, aicc_planning#538 change 8)', () => {
+  it('draws no Codex dropdown for a codex session: they moved to the status strip (2.1.3-beta.31, change 8)', () => {
     mockSessions = [{ ...mkCodex(), ptyExited: true }]
     mockActiveSessionId = 's-1'
     renderBar(root)

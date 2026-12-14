@@ -192,9 +192,9 @@ const LEFT_OUT: LeftOut[] = [
   { program: 'codex170', state: 'warning-draft', systems: SYSTEMS, why: 'not recorded: 2.1.3-beta.17 C7\'s recording hold ran Codex 0.157.1 only' },
   // Codex 0.172.0 (2.1.3-beta.18 section 7.4, aicc_planning#427): its ready and after-reply on GPT-6.1 Terra only.
   ...['ready', 'after-reply'].map((state) => ({ program: 'codex172', state, systems: ['macos', 'linux'], why: 'not recorded: 2.1.3-beta.18 section 7.4\'s recording hold ran on the Windows test machine only (both ConPTYs, 3 runs of each of its three launches)' })),
-  { program: 'codex172', state: 'first-screen', systems: SYSTEMS, why: 'not recorded: section 7.4\'s hold marks only the screens after GPT-6.1 Terra is picked, idle and after a turn (aicc_planning#427)' },
+  { program: 'codex172', state: 'first-screen', systems: SYSTEMS, why: 'not recorded: section 7.4\'s hold marks only the screens after GPT-6.1 Terra is picked, idle and after a turn' },
   { program: 'codex172', state: 'mid-reply', systems: SYSTEMS, why: 'not recorded: on GPT-6.1 Terra, Codex 0.172.0 sent each turn with no tools (all 36 requests of section 7.4\'s 18 runs), and P19\'s stand-in streams its reply only to a request that carries tools, so it answered with its one word at once and no reply streamed to mark' },
-  ...[...HINT_STATES, ...DRAFT_STATES].map((state) => ({ program: 'codex172', state, systems: SYSTEMS, why: 'not recorded: each is a launch of its own, outside section 7.4\'s hold (idle and after a turn on GPT-6.1 Terra, aicc_planning#427); its ready and after-reply show the agents form of the hint row already' })),
+  ...[...HINT_STATES, ...DRAFT_STATES].map((state) => ({ program: 'codex172', state, systems: SYSTEMS, why: 'not recorded: each is a launch of its own, outside section 7.4\'s hold (idle and after a turn on GPT-6.1 Terra); its ready and after-reply show the agents form of the hint row already' })),
   // 2.1.3-beta.19 section 4 (aicc_planning#436): the wrapped after-reply on both ConPTYs only.
   { program: 'codex172', state: 'wrapped-after-reply', systems: ['macos', 'linux'], why: 'not recorded: section 7.4\'s hold ran on the Windows test machine only; on Linux, whose temporary folder is shorter, Codex 0.170.0\'s footer did not wrap after the same prompt' },
 ]
@@ -241,7 +241,7 @@ const strayLeftOut = (rows: readonly LeftOut[]): string[] =>
  *  title too, and the Windows and Linux mid-reply and queue-hint screens read
  *  busy by its spinner (case 5), whatever their rows. */
 interface Misread { ticket: string; reads: string }
-const STREAMING_READS_READY: Misread = { ticket: 'aicc_planning#370', reads: 'ready' }
+const STREAMING_READS_READY: Misread = { ticket: 'a reply streaming on macOS shows no busy sign', reads: 'ready' }
 const KNOWN_MISREADS: Record<string, Misread> = {
   // A reply streaming on macOS: no busy sign on screen or in the title.
   'codex-macos-mid-reply': STREAMING_READS_READY,
@@ -559,7 +559,7 @@ describe('the screen corpus (helper/fixtures/screens)', () => {
     })
   })
 
-  describe('5. the window title Codex\'s output sets (B2, aicc_planning#370)', () => {
+  describe('5. the window title Codex\'s output sets (B2)', () => {
     const CODEX = RECORDINGS.filter(isCodexName)
     it('holds Codex recordings that end with a spinner title and that do not, of every Codex version (a vacuous pass is no pass)', () => {
       expect(CODEX.filter(spinsByName).length).toBeGreaterThan(0)
@@ -577,7 +577,7 @@ describe('the screen corpus (helper/fixtures/screens)', () => {
     }, 30_000)
   })
 
-  describe('6. Codex 0.172.0 on GPT-6.1 Terra: the footer names the model in two words, and Codex\'s reader reads it (2.1.3-beta.18 section 7.4, aicc_planning#427)', () => {
+  describe('6. Codex 0.172.0 on GPT-6.1 Terra: the footer names the model in two words, and Codex\'s reader reads it (2.1.3-beta.18 section 7.4)', () => {
     const TERRA = RECORDINGS.filter((n) => NAME_BY.get(n)?.program === 'codex172')
     /** The footer as Codex 0.172.0 drew it: the display name, the level, then the folder. */
     const TERRA_FOOTER = new RegExp(`^ {2}GPT-6\\.1 Terra low ${String.fromCharCode(0xb7)} \\S`)

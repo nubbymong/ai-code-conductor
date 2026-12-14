@@ -311,7 +311,7 @@ afterAll(async () => {
   }
 })
 
-describe('a machine whose logind ends a login\'s processes at its end (planning #489)', () => {
+describe('a machine whose logind ends a login\'s processes at its end', () => {
   it('the control: a login there is a logind session in a scope of its own, and logind ends a login\'s processes at its end', () => {
     const r = sshRun('cat /proc/self/cgroup; echo "KUP:$(busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager KillUserProcesses)"; echo "LINGER:$(loginctl show-user "$(id -un)" -p Linger --value)"')
     note('control', r)

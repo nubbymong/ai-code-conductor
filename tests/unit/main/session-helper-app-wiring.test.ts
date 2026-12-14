@@ -327,7 +327,7 @@ describe('the start-up clean-up of old helper copies (B1)', () => {
   })
 })
 
-describe("the update dialog's count (aicc_planning#514)", () => {
+describe("the update dialog's count", () => {
   it('with no helper this run: nothing is kept, and nothing is made or read', () => {
     initSessionHelper(() => {})
     expect(sessionsKeptThroughUpdate({ agents: ['abcdef0123456789abcdef01'], terminals: ['abcdef0123456789abcdef11'] })).toEqual({ agents: 0, terminals: 0 })

@@ -48,7 +48,7 @@ const CHAIN = (() => {
 
 /** The sweep of left-over pick folders: from its comment to the step after it. */
 const SWEEP = (() => {
-  const from = INDEX.indexOf('// aicc_planning#407: the pick folders')
+  const from = INDEX.indexOf('// The pick folders a killed run')
   expect(from, 'the sweep').toBeGreaterThan(-1)
   const to = INDEX.indexOf('endLeftoverConsoleHostsAtStart()', from)
   expect(to, 'the step after the sweep').toBeGreaterThan(from)

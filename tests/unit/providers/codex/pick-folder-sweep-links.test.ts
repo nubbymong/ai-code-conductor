@@ -55,7 +55,7 @@ afterEach(() => {
   }
 })
 
-describe('the start-up sweep of left-behind pick folders: links (aicc_planning#407)', () => {
+describe('the start-up sweep of left-behind pick folders: links', () => {
   it('leaves a link or junction with a pick folder\'s name, and everything in the folder it points at', () => {
     const tmp = root()
     const old = new Date(Date.now() - 25 * HOUR)

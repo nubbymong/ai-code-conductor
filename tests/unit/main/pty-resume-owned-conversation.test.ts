@@ -142,7 +142,7 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
-describe('a launch never resumes a conversation another live tab is on (aicc_planning#235)', () => {
+describe('a launch never resumes a conversation another live tab is on', () => {
   it('[host] way 2: a restored tab whose conversation another tab opened with /resume starts without it, and the log says why', () => {
     const a = newId()
     h.owners.set(X, 'tab-b')

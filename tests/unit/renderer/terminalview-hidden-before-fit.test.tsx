@@ -272,7 +272,7 @@ afterEach(() => {
   container.remove()
 })
 
-describe('a tab hidden before its first fit starts its terminal at its own size (aicc_planning#398)', () => {
+describe('a tab hidden before its first fit starts its terminal at its own size', () => {
   it('hidden between its set-up and its fit: nothing spawns while it is hidden; shown, it spawns at its own 103x27, never 80x24', async () => {
     mount()
     await setUp()
@@ -374,7 +374,7 @@ describe('a tab hidden before its first fit starts its terminal at its own size 
     expect(spawnedSizes()).toEqual([[103, 27]])
   })
 
-  it('aicc_planning#423: main is told the tab is shown only once it is, once, just before it starts; never while it waits hidden', async () => {
+  it('main is told the tab is shown only once it is, once, just before it starts; never while it waits hidden', async () => {
     mount()
     await setUp()
     hide()
@@ -390,7 +390,7 @@ describe('a tab hidden before its first fit starts its terminal at its own size 
     expect(shownTold, 'not again for a tab that started').toHaveLength(1)
   })
 
-  it('aicc_planning#423: a view that takes over a running PTY (a remount) tells main nothing', async () => {
+  it('a view that takes over a running PTY (a remount) tells main nothing', async () => {
     H.spawned.add('s-1')
     mount()
     await setUp()

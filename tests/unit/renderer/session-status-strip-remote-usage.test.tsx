@@ -402,7 +402,7 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
  * out, so this pins the elements, their order, the classes and the title;
  * the sixth and seventh cases of the e2e spec measure them.
  */
-describe('planning #526: the duration, then the lines changed, then the cost give way, each whole', () => {
+describe('the duration, then the lines changed, then the cost give way, each whole', () => {
   /** A helper tab with a working session's figures and readings, every item of the status line on. */
   const working = (extra: Record<string, unknown> = {}, statusLine: Record<string, unknown> = {}) => {
     helperTab({
@@ -599,7 +599,7 @@ describe('the Copilot meter gives way first inside the telemetry (PR 763 fix rou
  * keeps through the session helper has Reconnect beside it, and the Restart
  * menu of planning #498 is gone.
  */
-describe('the Restart of a tab on another machine (planning #498, 2.1.3-beta.34)', () => {
+describe('the Restart of a tab on another machine (2.1.3-beta.34)', () => {
   it('a helper tab its machine keeps: the one Restart, and Reconnect beside it; no Restart menu', () => {
     helperTab({ remoteVia: 'helper' })
     draw()

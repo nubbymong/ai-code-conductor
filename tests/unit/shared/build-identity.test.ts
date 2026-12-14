@@ -96,7 +96,7 @@ describe('formatBuildIdentity (#384)', () => {
  * install that never shows that page. Main's updater, the verbose logging
  * baseline and the renderer's settings all use this one rule.
  */
-describe('effectiveUpdateChannel (aicc_planning#469)', () => {
+describe('effectiveUpdateChannel', () => {
   const BETA = '2.1.3-beta.22'
   const RC = '2.1.3-rc.1'
   const STABLE = '2.1.3'

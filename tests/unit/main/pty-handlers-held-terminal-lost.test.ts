@@ -52,7 +52,7 @@ beforeEach(() => {
   win = { isDestroyed: () => destroyed, webContents: { send } }
 })
 
-describe('a held terminal that could not be attached again (aicc_planning#473)', () => {
+describe('a held terminal that could not be attached again', () => {
   it('is told to the app\'s window on the one channel, with the terminal\'s id, a tab\'s or its partner\'s', () => {
     expect(H.notice).toBeTypeOf('function')
     H.notice!('s-1')

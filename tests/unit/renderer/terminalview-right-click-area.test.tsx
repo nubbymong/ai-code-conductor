@@ -262,7 +262,7 @@ afterEach(() => {
   H.MockTerminal.last = null
 })
 
-describe('TerminalView right-click: a blind paste only on the input area (aicc_planning#497)', () => {
+describe('TerminalView right-click: a blind paste only on the input area', () => {
   it('a right-click on the prompt row pastes straight in, no menu', async () => {
     const term = await mount()
     await rightClick(term.screen, 200, rowY(4))

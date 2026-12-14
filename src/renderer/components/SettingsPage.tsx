@@ -584,7 +584,7 @@ export default function SettingsPage({ initialTab, onNavigateToSessions, onUpdat
                     <span className="block text-[10px] text-[var(--text-muted)]">Stops a stray Ctrl+B (or /bg) from detaching a session into a background agent and stranding your conversation. On by default. Turn off only if you deliberately use Claude Code background agents. Applies to newly-launched sessions.</span>
                   </span>
                 </label>
-                {/* 2.1.3-beta.32 (planning #556, D28): a local Claude Code tab starts inside Windows PowerShell, as before. Off by default. */}
+                {/* 2.1.3-beta.32 (D28): a local Claude Code tab starts inside Windows PowerShell, as before. Off by default. */}
                 {window.electronPlatform === 'win32' && (
                   <label className="flex items-start gap-2 text-sm text-subtext0 cursor-pointer mt-2" data-testid="setting-start-in-powershell">
                     <input

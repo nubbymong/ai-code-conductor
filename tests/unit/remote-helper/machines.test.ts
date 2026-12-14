@@ -247,7 +247,7 @@ describe('remote machines: the Add list', () => {
   })
 })
 
-describe('remote machines: a config that keeps a password (2.1.3-beta.26, planning #487)', () => {
+describe('remote machines: a config that keeps a password (2.1.3-beta.26)', () => {
   /** A sign-in the app can run, which keeps each target the user pressed Add or Check for. */
   function signInOf(retried: SshTarget[], problem: string | null = null): SshSignIn {
     return { problem: () => problem, lease: async () => null, retry: (t) => { retried.push(t) }, close: async () => {} }
@@ -321,7 +321,7 @@ describe('remote machines: a config that keeps a password (2.1.3-beta.26, planni
   })
 })
 
-describe('remote machines: a key with a passphrase, asked once for what the user started (the recheck of planning #487, F2)', () => {
+describe('remote machines: a key with a passphrase, asked once for what the user started (the password sign-in recheck, F2)', () => {
   const PROGRAM = process.platform === 'win32' ? 'C:\\aicc\\resources\\helper\\aicc-helper.exe' : '/opt/aicc/resources/helper/aicc-helper'
   const KEY_FILE = 'C:\\Users\\dev/.ssh/id_ed25519'
   const PASSPHRASE_PROMPT = `Enter passphrase for key '${KEY_FILE}': `
@@ -486,7 +486,7 @@ describe('remote machines: a key with a passphrase, asked once for what the user
 // The live check of planning #487, at the unit level: its first dispatch
 // went red here (the automatic ssh after a refused Check got an askpass and
 // a dialog for a password, within the asking window that Check opened).
-describe('remote machines: a saved password the machine refuses (the live check of planning #487)', () => {
+describe('remote machines: a saved password the machine refuses (the password sign-in live check)', () => {
   const PROGRAM = process.platform === 'win32' ? 'C:\\aicc\\resources\\helper\\aicc-helper.exe' : '/opt/aicc/resources/helper/aicc-helper'
   const PI: SshTarget = { host: 'pi.lan', port: 22, user: 'pi' }
   const PROMPT = "pi@pi.lan's password: "

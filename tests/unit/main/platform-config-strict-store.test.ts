@@ -164,8 +164,8 @@ afterEach(() => {
 describe('macOS/Linux: a platform-config.json that is there but did not read is refused and kept', () => {
   it.each([
     ['text that is not JSON (a file cut short)', '{\n  "DataDirectory": "/ccc-test/da', 'DataDirectory'],
-    ['a JSON array (planning #258)', '[]', 'DataDirectory'],
-    ['JSON null (planning #258)', 'null', 'DataDirectory'],
+    ['a JSON array', '[]', 'DataDirectory'],
+    ['JSON null', 'null', 'DataDirectory'],
     ['a JSON number', '7', 'DataDirectory'],
     ['a JSON text', '"/ccc-test/data"', 'DataDirectory'],
     ['an object with a value that is not text (a shape a later version might write)', '{"DataDirectory":"/ccc-test/data","schemaVersion":2}', 'schemaVersion'],

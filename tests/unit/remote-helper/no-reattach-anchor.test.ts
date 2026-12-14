@@ -149,7 +149,7 @@ afterEach(() => {
   fs.rmSync(store, { recursive: true, force: true })
 })
 
-describe('an SSH Persistent tab on a machine whose logind ends your processes at logout (planning #489)', () => {
+describe('an SSH Persistent tab on a machine whose logind ends your processes at logout', () => {
   it('goes through the helper not kept: its holder from the anchor (no one-shot hold), the away clock, no machine named as keeping it, and the log says so', async () => {
     const id = 'nr-new'
     forgetRemoteHelperTab(id)
@@ -311,7 +311,7 @@ describe('an SSH Persistent tab on a machine whose logind ends your processes at
   })
 })
 
-describe('every tab on such a machine starts its holder from the anchor (planning #489)', () => {
+describe('every tab on such a machine starts its holder from the anchor', () => {
   // planning #489's review (NIT, S4): a session kept until it is ended
   // outlives every connection, so an anchor (which ends it with its exec) is
   // never asked for one.

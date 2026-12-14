@@ -111,7 +111,7 @@ describe('buildCommandLine — the ONE rule for what gets typed', () => {
  * that cannot work: moving it to another line of the same command changes
  * nothing. The rule stays; the message now says what the rule is.
  */
-describe('the escape message matches the whole-text rule (aicc_planning#82)', () => {
+describe('the escape message matches the whole-text rule', () => {
   const TWO_LINES_BACKSLASH = 'cd C:\\proj\ncurl -H "Bearer {secret}"'
   const TWO_LINES_BACKTICK = 'Write-Host `"hi`"\ncurl -H "Bearer {secret}"'
   const SAME_LINE = '--out C:\\logs\\{secret}.json'

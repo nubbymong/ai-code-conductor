@@ -549,7 +549,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
                   <span className="tab-mk">
                     <ExtraArgsTabMark marks={argMarks} />
                     <TabCanvasQueueMark sessionId={session.id} />
-                    {/* 2.1.3-beta.31 (planning #536, RC2): a canvas decision that
+                    {/* 2.1.3-beta.31 (RC2): a canvas decision that
                         has not reached this session's agent. */}
                     <CanvasDecisionTabMark sessionId={session.id} />
                   </span>
@@ -626,7 +626,7 @@ export default function TabBar({ activeView, openPageTabs, onActivateSession, on
   return (
     <div className="tab-strip" style={headerType}>
       {strip}
-      {/* planning #567 (mockup v7 .over): the tabs out of sight, counted; the
+      {/* Mockup v7 .over: the tabs out of sight, counted; the
           count carries the worst of them, and lists them. Gone while every
           tab is in view. */}
       <button

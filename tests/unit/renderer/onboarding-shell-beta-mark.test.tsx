@@ -83,7 +83,7 @@ function shellChip(): string | null {
   return chip?.textContent ?? null
 }
 
-describe('the walkthrough shows the Beta mark from its first page (aicc_planning#472)', () => {
+describe('the walkthrough shows the Beta mark from its first page', () => {
   it('a beta build with nothing saved shows Beta in the walkthrough top bar, beside the app name', async () => {
     await startWalkthrough('2.1.3-beta.24', {})
     expect(shellChip()).toBe('Beta')

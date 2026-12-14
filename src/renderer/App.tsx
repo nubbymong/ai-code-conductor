@@ -802,7 +802,7 @@ export default function App() {
       // ResumeSessionsPrompt lets the user decline ("Don't open") instead of
       // being forced to resume every boot.
       try {
-        // rc.15 review R7 (aicc_planning#53): the left-running registry is
+        // rc.15 review R7: the left-running registry is
         // hydrated for BOTH startup shapes, before the restore prompt is decided
         // (rc.14 review F9 did it only for the no-cards shape).
         const savedState = await loadSavedStateAtStartup({
@@ -1316,7 +1316,7 @@ export default function App() {
                           the later one hid the earlier one's actions. */}
                       <PaneCornerStack>
                         <SwitchAccountTabHost sessionId={session.id} shown={tabShown} />
-                        {/* 2.1.3-beta.34 (lane UH; planning #532 frames b and c): the
+                        {/* 2.1.3-beta.34 (lane UH, frames b and c): the
                             restore notice after an update, over the shown tab's
                             terminal at its top right. Inside this pane, not the row,
                             so it never covers the GitHub rail, and this pane is not
@@ -1662,7 +1662,7 @@ export default function App() {
         {/* Now a proper gate (bootGates: 'resume', lowest priority) rather than
             a surface that merely stepped around onboarding. It used to be
             gated on `bootGate !== 'onboarding'` alone, so a launch that showed
-            release notes painted this prompt over them. aicc_planning#515:
+            release notes painted this prompt over them. And
             after an app update the user chose Save sessions for, the same
             turn restores with nothing asked (RestoreAfterUpdate), each tab on
             its own account. */}
@@ -1888,7 +1888,7 @@ export default function App() {
             not signed in on its machine asks how it signs in there. Same
             placement and suppression as the account gate beside it. */}
         <HostSignInNotice suppressed={launchDialogsSuppressed(bootGate)} />
-        {/* 2.1.3-beta.26 (planning #487): a key passphrase or a password the session helper's ssh asks for. */}
+        {/* 2.1.3-beta.26: a key passphrase or a password the session helper's ssh asks for. */}
         <RemoteSignInDialog />
         {/* 2.1.3-beta.34: the app's state for Ask Conductor's read-only app_state tool, while it runs on Claude Code. */}
         <AskAppStatePublisher />

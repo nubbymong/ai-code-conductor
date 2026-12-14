@@ -872,7 +872,7 @@ export default function SessionDialog({ onConfirm, onCancel, initial, liveSessio
       {f.problem && (
         <p id={`${f.helpKey}-problem`} data-testid="extra-args-problem" className="text-[11px] mt-1 leading-snug text-[var(--status-warning)]">{f.problem}</p>
       )}
-      {/* aicc_planning #544 part 2 (S32): an accepted option that lets
+      {/* Extra CLI arguments (S32): an accepted option that lets
           something other than the user put text into the session, or lets
           Claude Code act without asking, says so in the Bypass hint's tone. */}
       {!f.problem && f.warnings?.map((w) => (

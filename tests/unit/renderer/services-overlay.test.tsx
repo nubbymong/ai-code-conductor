@@ -735,7 +735,7 @@ describe('review round 1: a helper\'s menu as v3 draws it', () => {
 /** What the overlay draws as data: the machines' names and systems, a service's name, a session's. */
 const DATA = ['This computer', 'lab-pi', 'build-box', 'far-box', 'Windows 11', 'Raspberry Pi OS 13', 'Rocky Linux 10', 'Linux', 'Hooks gateway', 'sess-abc']
 
-describe('no sentence on the overlay (planning #565)', () => {
+describe('no sentence on the overlay', () => {
   it('Simple and Advanced: a state and one to three words of action, never a sentence', async () => {
     mockApi({
       machines: [

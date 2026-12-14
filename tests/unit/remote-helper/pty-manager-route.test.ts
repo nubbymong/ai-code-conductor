@@ -440,7 +440,7 @@ describe('the launch carries the app\'s light or dark scheme, as the usual SSH l
   })
 })
 
-describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-beta.26, planning #487)', () => {
+describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-beta.26)', () => {
   const PASSWORD_TAB: SSHOptions = { ...SSH_TAB, password: 'pw' }
   /** The app's password sign-in, answering `problem` for the route. */
   const signInOf = (problem: (t?: SshTarget) => string | null): SshSignIn => ({ problem, lease: async () => null, retry: () => {}, close: async () => {} })
@@ -487,7 +487,7 @@ describe('pty-manager SSH branch: a tab whose config keeps a password (2.1.3-bet
     forgetRemoteHelperTab('route-asking-reattach')
   })
 
-  it('an account sign-in tab is the user\'s own too: its machine\'s ssh may ask them (the recheck of planning #487, F5)', async () => {
+  it('an account sign-in tab is the user\'s own too: its machine\'s ssh may ask them (the password sign-in recheck, F5)', async () => {
     plugIn(true)
     const asking = vi.fn()
     ssh.signIn = { ...signInOf(() => null), asking }
@@ -743,7 +743,7 @@ describe('a Claude Code tab through the session helper: each chunk reaches the w
   })
 })
 
-describe('2.1.3-beta.26 (planning #486; ADR-030 D8): a Claude Code tab whose config has a post-connect command', () => {
+describe('2.1.3-beta.26 (ADR-030 D8): a Claude Code tab whose config has a post-connect command', () => {
   let store = ''
   afterEach(() => { if (store) rmSync(store, { recursive: true, force: true }); store = '' })
 
@@ -858,7 +858,7 @@ describe('2.1.3-beta.26 (planning #486; ADR-030 D8): a Claude Code tab whose con
   })
 })
 
-describe('2.1.3-beta.26 (planning #485): a plain terminal through the session helper', () => {
+describe('2.1.3-beta.26: a plain terminal through the session helper', () => {
   let store = ''
   afterEach(() => { if (store) rmSync(store, { recursive: true, force: true }); store = '' })
   // Nothing of the app's side of an assistant tab is asked: no status line,
@@ -1187,7 +1187,7 @@ describe('2.1.3-beta.26 (planning #485): a plain terminal through the session he
 // either path, so it never holds its config there (D13: one config, one
 // path): a new Claude Code tab of an SSH Persistent config beside it still
 // goes through the helper on a machine that keeps it.
-describe('2.1.3-beta.26 (planning #485): a plain terminal holds no config under tmux', () => {
+describe('2.1.3-beta.26: a plain terminal holds no config under tmux', () => {
   const KEEPS: RemoteMachineRecord = { ...MACHINE, logind: { kill: 'no', exclude: 'root', linger: 'no' } }
   const PERSISTENT: SSHOptions = { ...SSH_TAB, detachable: undefined }
   let store = ''

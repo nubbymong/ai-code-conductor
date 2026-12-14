@@ -150,7 +150,7 @@ describe('pty:tabsRestored and pty:tabShown: from the app\'s window only, and on
   })
 })
 
-describe('pty:tabsComingBack (aicc_planning#515): from the app\'s window only, ids alone, and only a payload that reads', () => {
+describe('pty:tabsComingBack: from the app\'s window only, ids alone, and only a payload that reads', () => {
   it('the ids of the tabs an after-update restore brings back reach the helper as they are, and as nothing else (not as a restore)', () => {
     comingBack(fromApp, [TAB, OTHER])
     expect(told).toEqual([['comingBack', [TAB, OTHER]]])

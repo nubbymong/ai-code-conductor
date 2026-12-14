@@ -76,7 +76,7 @@ afterEach(() => {
   delete (window as any).electronAPI
 })
 
-describe('Snap, Rectangle: the menu closes before the capture is asked (aicc_planning#406)', () => {
+describe('Snap, Rectangle: the menu closes before the capture is asked', () => {
   it('asks for the capture only once the menu is gone and two frames have passed', async () => {
     const menuAtCapture: boolean[] = []
     captureRectangle.mockImplementation(async () => { menuAtCapture.push(menuShown()); return null })

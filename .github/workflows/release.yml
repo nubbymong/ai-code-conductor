@@ -1120,7 +1120,7 @@ jobs:
           if-no-files-found: error
 
   # ── Install the Windows installer, on x64 and on Windows on Arm ──
-  # 2.1.3-beta.30 (plan step L10.5, choice C13, planning #530): the one
+  # 2.1.3-beta.30 (plan step L10.5, choice C13): the one
   # installer carries an x64 app and an arm64 app. Before anything is
   # published (`release` needs this job), it is installed silently on an x64
   # runner and on a Windows on Arm runner, and
@@ -1972,7 +1972,7 @@ jobs:
                        exit 1 ;;
           esac
 
-      # ── Discord announcement (aicc_planning#575) ──
+      # ── Discord announcement ──
       # The last step, and the only one that talks to Discord: one message on
       # the channel's own webhook (stable -> DISCORD_STABLE_WEBHOOK_URL, beta ->
       # DISCORD_BETA_WEBHOOK_URL; repository Actions secrets, passed in env

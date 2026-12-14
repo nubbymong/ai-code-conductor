@@ -789,7 +789,7 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
                   <div className="text-[13px] font-semibold" style={{ color: 'var(--text-primary)' }}>{name}</div>
                   {account.providerLabel && <div className="font-mono text-[12px]" style={{ color: 'var(--text-secondary)' }}>{account.providerLabel}</div>}
                 </div>
-                {/* Neither answer is chosen for the user (aicc_planning#289): the sign-in
+                {/* Neither answer is chosen for the user: the sign-in
                     button stays disabled until they pick one. */}
                 <div className="space-y-2 pb-1" role="radiogroup" aria-labelledby="sign-in-again-which-title" data-testid="sign-in-again-which">
                   <div id="sign-in-again-which-title" className="text-[12.5px] font-semibold" style={{ color: 'var(--text-primary)' }}>Which account are you signing in to?</div>

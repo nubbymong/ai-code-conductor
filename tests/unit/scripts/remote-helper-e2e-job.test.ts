@@ -1461,7 +1461,7 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     // Then the session folder's real-shell rows (lane L7 part 2f's fix round) and the journals script's (aicc_planning#570), both pinned below, the password sshd, the real app and the password check of plan 2.1.3-beta.30 (steps L7.6 and L7.9, pinned below), the leg's summary of the checks it ran, and the upload (step L5.10).
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 1].name)).toBe("Run the session folder's real-shell rows on this runner's sh family (lane L7 part 2f)")
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 2].name)).toBe('Fail the real-shell rows when no test ran, or one did not pass')
-    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 3].name)).toBe("Run the journals script's real-shell rows on this runner's sh (aicc_planning#570)")
+    expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 3].name)).toBe("Run the journals script's real-shell rows on this runner's sh")
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 4].name)).toBe('Fail the journals real-shell rows when no test ran, or one did not pass')
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 5].name)).toBe('Provision a password sshd beside it on the Mac (macos-arm64 entry)')
     expect(String(mac.steps[macAt('Fail the restart check when no test ran') + 6].uses)).toMatch(/^actions\/setup-python@/)
@@ -2560,7 +2560,7 @@ const MAC_APP_STEPS = [
   'Run the app machine check, the real app on this runner (macos-arm64 entry, E1 to E8 and a saved password)',
   'Fail the app machine check when Playwright retried it, or a test did not pass',
   'Put the account\'s default keychain and search list back, and delete the run\'s (macos-arm64 entry, always)',
-  // The Linux job's own name for it, as YAML reads it (the whole of it: the name is quoted, since a plain ` #487` is a comment).
+  // The Linux job's own name for it, as YAML reads it (the whole of it).
   String(ci.jobs['remote-helper-e2e'].steps.find((s) => String(s.name ?? '').startsWith('Run the password sign-in check on the machine'))?.name),
   'Fail the password check when no test ran, or one did not pass',
 ]
@@ -3325,8 +3325,8 @@ const NAME_ADVICE = 'quote the name, or keep it on one line'
  *   (d) a next non-blank line that is a "#" line at or left of the key's column
  *       (YAML ignores a comment's indentation, so it is no continuation to YAML)
  *       is flagged when the "#" is followed directly by a non-space character (a
- *       wrapped "#487)") or when the name opens more brackets than it closes (a
- *       wrapped "(planning" whose rest is "# 487)"). A "# " comment line under a
+ *       wrapped "#12)") or when the name opens more brackets than it closes (a
+ *       wrapped "(planning" whose rest is "# 12)"). A "# " comment line under a
  *       balanced plain name is indistinguishable from an annotation in YAML and is
  *       accepted by design.
  * A quoted value (even one that continues) and a block scalar (`|`, `>`) are
@@ -3393,7 +3393,7 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
   it('has no step or job name that YAML may read as cut: a plain (unquoted) name holds its whole value on its own line, with no " #" in it, or the Actions UI shows it cut', () => {
     expect(plainNameFaults(read('.github/workflows/ci.yml'))).toEqual([])
     // The password check's name, as YAML reads it, is the whole of it on both jobs.
-    for (const s of [step('Run the password sign-in check on the machine'), macStep('Run the password sign-in check on the machine')]) expect(s.name).toBe('Run the password sign-in check on the machine (planning #487)')
+    for (const s of [step('Run the password sign-in check on the machine'), macStep('Run the password sign-in check on the machine')]) expect(s.name).toBe('Run the password sign-in check on the machine')
   })
 
   // Control fixtures for the name check: a workflow of one job, with one step's name lines (or the job's) in it.
@@ -3401,18 +3401,18 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
   const jobWith = (...jobLines: string[]): string => ['jobs:', '  a:', ...jobLines, '    steps:', '      - run: echo hi'].join('\n')
   const stepName = (workflow: string): unknown => (yaml.load(workflow) as { jobs: { a: { steps: Array<{ name?: unknown }> } } }).jobs.a.steps[0].name
   const fault = (line: number, why: string): string => `${line}: ${why}; ${NAME_ADVICE}`
-  const CUT = 'Run the password sign-in check on the machine (planning'
+  const CUT = 'Run the password sign-in check on the machine (PR'
   /** The fault for a "#" line under a name, at or left of the key's column, that may be the rest of a wrapped name. */
   const hashLine = (line: number, text: string): string => fault(line, `has a "#" line under it that YAML drops, where the rest of the name may have wrapped (${text})`)
 
   const wraps: Array<{ shape: string; lines: string[]; flagged: string }> = [
-    { shape: 'A, cut mid-line on the line it continues on', lines: ['      - name: Run the password sign-in check on the machine', '          (planning #487)'], flagged: fault(4, 'goes on under its own line (Run the password sign-in check on the machine)') },
-    { shape: 'B, the wrap lands on the space before the " #"', lines: ['      - name: Run the password sign-in check on the machine (planning', '          #487)'], flagged: fault(4, `goes on under its own line (${CUT})`) },
-    { shape: 'C, an empty key with the whole name on the line under it', lines: ['      - name:', '          Run the password sign-in check on the machine (planning #487)'], flagged: fault(4, 'has no value on its own line') },
-    { shape: 'D, shape B with the wrapped "#487)" at the key\'s own column, where YAML reads it as a comment', lines: ['      - name: Run the password sign-in check on the machine (planning', '        #487)'], flagged: hashLine(4, '#487)') },
+    { shape: 'A, cut mid-line on the line it continues on', lines: ['      - name: Run the password sign-in check on the machine', '          (PR #12)'], flagged: fault(4, 'goes on under its own line (Run the password sign-in check on the machine)') },
+    { shape: 'B, the wrap lands on the space before the " #"', lines: ['      - name: Run the password sign-in check on the machine (PR', '          #12)'], flagged: fault(4, `goes on under its own line (${CUT})`) },
+    { shape: 'C, an empty key with the whole name on the line under it', lines: ['      - name:', '          Run the password sign-in check on the machine (PR #12)'], flagged: fault(4, 'has no value on its own line') },
+    { shape: 'D, shape B with the wrapped "#12)" at the key\'s own column, where YAML reads it as a comment', lines: ['      - name: Run the password sign-in check on the machine (PR', '        #12)'], flagged: hashLine(4, '#12)') },
   ]
   for (const w of wraps) {
-    it(`flags wrap shape ${w.shape}: YAML reads the name cut at "(planning"`, () => {
+    it(`flags wrap shape ${w.shape}: YAML reads the name cut at "(PR"`, () => {
       const workflow = stepWith(...w.lines)
       expect(stepName(workflow)).toBe(CUT)
       expect(plainNameFaults(workflow)).toEqual([w.flagged])
@@ -3421,9 +3421,9 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
 
   const exempt: Array<{ title: string; lines: string[]; name: string }> = [
     { title: 'a clean one-line name', lines: ['      - name: Run the check (planning)'], name: 'Run the check (planning)' },
-    { title: 'a "#" with no space before it', lines: ['      - name: See issue#487 at https://example.test/a#b'], name: 'See issue#487 at https://example.test/a#b' },
-    { title: 'a double-quoted name that holds " #"', lines: ['      - name: "Run the check (planning #487)"'], name: 'Run the check (planning #487)' },
-    { title: 'a single-quoted name that holds " #"', lines: ["      - name: 'Run the check (planning #487)'"], name: 'Run the check (planning #487)' },
+    { title: 'a "#" with no space before it', lines: ['      - name: See issue#12 at https://example.test/a#b'], name: 'See issue#12 at https://example.test/a#b' },
+    { title: 'a double-quoted name that holds " #"', lines: ['      - name: "Run the check (PR #12)"'], name: 'Run the check (PR #12)' },
+    { title: 'a single-quoted name that holds " #"', lines: ["      - name: 'Run the check (PR #12)'"], name: 'Run the check (PR #12)' },
     { title: 'a quoted name that continues on the next line', lines: ["      - name: 'Quoted and", "          continued # not a comment'"], name: 'Quoted and continued # not a comment' },
     { title: 'a block-scalar name', lines: ['      - name: |', '          a block # scalar'], name: 'a block # scalar\n' },
     { title: 'a folded block-scalar name', lines: ['      - name: >-', '          a folded # scalar'], name: 'a folded # scalar' },
@@ -3444,13 +3444,13 @@ describe('ci.yml: names read as they are written, and the Mac\'s password check 
   const others: Array<{ title: string; workflow: string; flagged: string[] }> = [
     { title: 'a name that wraps whole onto a second line (read whole by YAML, but a wrap is not modelled)', workflow: stepWith('      - name: Wrapped but whole', '          across two lines'), flagged: [fault(4, 'goes on under its own line (Wrapped but whole)')] },
     { title: 'a comment line under a name that is deeper than its key', workflow: stepWith('      - name: Whole name', '          # a comment, deeper than the key'), flagged: [fault(4, 'goes on under its own line (Whole name)')] },
-    { title: 'a name that opens a bracket it does not close, with a spaced comment line at the key column under it', workflow: stepWith('      - name: Run the check (planning', '        # 487)'), flagged: [hashLine(4, '# 487)')] },
-    { title: 'a name that opens a bracket it does not close, with a spaced comment line left of the key column under it', workflow: stepWith('      - name: Run the check [planning', '      # 487]'), flagged: [hashLine(4, '# 487]')] },
-    { title: 'a wrapped "#487)" left of the key column under a cut name', workflow: stepWith('      - name: Run the check (planning', '      #487)'), flagged: [hashLine(4, '#487)')] },
-    { title: 'a wrapped "#487)" at column 0 under a cut name', workflow: stepWith('      - name: Run the check (planning', '#487)'), flagged: [hashLine(4, '#487)')] },
-    { title: 'a wrapped "#487)" at the key column under a cut job name', workflow: jobWith('    name: Job check (planning', '    #487)'), flagged: [hashLine(3, '#487)')] },
-    { title: 'a comment glued to its "#" at the key column under a balanced name (read as a wrapped "#487)")', workflow: stepWith('      - name: Run the check (planning)', '        #487'), flagged: [hashLine(4, '#487')] },
-    { title: 'a wrapped "#487)" under a cut name after a blank line', workflow: stepWith('      - name: Run the check (planning', '', '        #487)'), flagged: [hashLine(4, '#487)')] },
+    { title: 'a name that opens a bracket it does not close, with a spaced comment line at the key column under it', workflow: stepWith('      - name: Run the check (planning', '        # 12)'), flagged: [hashLine(4, '# 12)')] },
+    { title: 'a name that opens a bracket it does not close, with a spaced comment line left of the key column under it', workflow: stepWith('      - name: Run the check [planning', '      # 12]'), flagged: [hashLine(4, '# 12]')] },
+    { title: 'a wrapped "#12)" left of the key column under a cut name', workflow: stepWith('      - name: Run the check (planning', '      #12)'), flagged: [hashLine(4, '#12)')] },
+    { title: 'a wrapped "#12)" at column 0 under a cut name', workflow: stepWith('      - name: Run the check (planning', '#12)'), flagged: [hashLine(4, '#12)')] },
+    { title: 'a wrapped "#12)" at the key column under a cut job name', workflow: jobWith('    name: Job check (planning', '    #12)'), flagged: [hashLine(3, '#12)')] },
+    { title: 'a comment glued to its "#" at the key column under a balanced name (read as a wrapped "#12)")', workflow: stepWith('      - name: Run the check (planning)', '        #12'), flagged: [hashLine(4, '#12')] },
+    { title: 'a wrapped "#12)" under a cut name after a blank line', workflow: stepWith('      - name: Run the check (planning', '', '        #12)'), flagged: [hashLine(4, '#12)')] },
     { title: 'a name with " #" on its own line', workflow: stepWith('      - name: Cut on its own line # a comment'), flagged: [fault(4, 'holds a " #", where YAML ends it (Cut on its own line # a comment)')] },
     { title: 'a name cut by a tab before the "#"', workflow: stepWith('      - name: Cut by a tab\t# a comment'), flagged: [fault(4, 'holds a " #", where YAML ends it (Cut by a tab\t# a comment)')] },
     { title: 'a name that starts with "#" (YAML reads it empty)', workflow: stepWith('      - name: #only a comment'), flagged: [fault(4, 'holds a " #", where YAML ends it (#only a comment)')] },
@@ -3631,7 +3631,7 @@ describe('ci.yml: the session folder\'s real-shell rows on every Linux and Mac e
 // Its file on every Linux and Mac entry, right after the session folder's verdict, then its own
 // verdict and its row in the leg's summary. The file registers each system's rows on that system
 // only, so a run on one counts no skipped row as not passed (scripts/ci/vitest-ran.mjs).
-describe('ci.yml: the journals script\'s real-shell rows on every Linux and Mac entry (aicc_planning#570)', () => {
+describe('ci.yml: the journals script\'s real-shell rows on every Linux and Mac entry', () => {
   const RUN = 'npx vitest run tests/unit/remote-helper/journals-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-journals-real-shell.json"'
   const rows: Array<[string, () => Job, () => Entry[]]> = [
     ['Linux', () => job, () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')]],
@@ -3643,7 +3643,7 @@ describe('ci.yml: the journals script\'s real-shell rows on every Linux and Mac 
       const ids = steps.map(stepId)
       const at = ids.indexOf('Fail the real-shell rows when no test ran, or one did not pass') + 1
       expect(at).toBeGreaterThan(0)
-      expect(ids[at]).toBe("Run the journals script's real-shell rows on this runner's sh (aicc_planning#570)")
+      expect(ids[at]).toBe("Run the journals script's real-shell rows on this runner's sh")
       expect(ids[at + 1]).toBe('Fail the journals real-shell rows when no test ran, or one did not pass')
       const [runStep, verdict] = [steps[at], steps[at + 1]]
       expect(legs().length).toBe(2)
@@ -3657,7 +3657,7 @@ describe('ci.yml: the journals script\'s real-shell rows on every Linux and Mac 
       expect(String(verdict.run).trim()).toBe('node scripts/ci/vitest-ran.mjs "$REPORT"')
       // Its report is its own: the session folder's verdict never reads it, and this one never reads the session folder's.
       expect(String(runStep.run)).not.toContain('vitest-folder-real-shell.json')
-      expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'journals script real-shell rows (sh, aicc_planning#570)' vitest-journals-real-shell.json")
+      expect(String(steps[ids.indexOf('List the checks the leg ran in its summary')].run)).toContain("row 'journals script real-shell rows (sh)' vitest-journals-real-shell.json")
     })
   }
 

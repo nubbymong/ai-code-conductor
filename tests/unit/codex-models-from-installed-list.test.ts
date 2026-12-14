@@ -28,7 +28,7 @@ const NEWER = list('0.180.0', [
   ['gpt-5.5', 'GPT-5.5', ['low', 'medium', 'high', 'xhigh', 'max']],
 ])
 
-describe('the Codex picker offers the installed Codex\'s own list (aicc_planning#362)', () => {
+describe('the Codex picker offers the installed Codex\'s own list', () => {
   it('a listed model the registry lacks is offered, with its own levels', () => {
     const r = withInstalledCodexModels(reg, NEWER)
     expect(codexModelOptions(r).map((o) => o.value)).toEqual([CODEX_DEFAULT, 'gpt-7-nova', 'gpt-6.2-sol', 'gpt-5.5'])

@@ -360,7 +360,7 @@ describe('x-ray OFF — the page behaves like a normal browser tab', () => {
     expect(hoverReportingCalls()).toEqual([false])
   })
 
-  it('asks the frame to stop reporting clicks as well as moves (aicc_planning#107)', async () => {
+  it('asks the frame to stop reporting clicks as well as moves', async () => {
     // Clicks are a switch of their own now (a plan keeps them while its pointer
     // stream is off), so Off has to name both rather than lean on one.
     await renderPane('off')
@@ -799,7 +799,7 @@ describe('the redesigned chrome (item C)', () => {
     await renderPane(mode)
   }
 
-  it('a PLAN keeps the frame reporting CLICKS while its pointer stream is off (aicc_planning#107)', async () => {
+  it('a PLAN keeps the frame reporting CLICKS while its pointer stream is off', async () => {
     await renderPlan('on')
     await act(async () => handlers().onReady())
     expect(reportingRequests()).toEqual([{ enabled: false, clicks: true }])

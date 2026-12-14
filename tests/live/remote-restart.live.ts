@@ -656,7 +656,7 @@ afterAll(async () => {
   }
 })
 
-describe('Restart Claude Code on its machine, keeping the conversation (planning #498)', () => {
+describe('Restart Claude Code on its machine, keeping the conversation', () => {
   it(WINDOWS ? '1. Add and Check: the card\'s versions recorded, and an SSH Persistent tab there is kept until it is ended' : '1. Add and Check: the card names the Codex version found there, and an SSH Persistent tab there is kept until it is ended', async () => {
     // On a Windows leg the config names its remote OS (plan C12): Add offers
     // a config only the helpers of the system it names (run 47619818077).

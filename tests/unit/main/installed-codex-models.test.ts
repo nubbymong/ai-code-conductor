@@ -47,7 +47,7 @@ beforeEach(() => {
   _initRegistryForTest(NEVER_MADE)
 })
 
-describe('the installed Codex\'s model list reaches the registry (aicc_planning#362)', () => {
+describe('the installed Codex\'s model list reaches the registry', () => {
   it('Codex found: one read, and the picker offers its list, a model the registry lacks with its own levels', async () => {
     const before = codexRows()
     expect(before).not.toContain('gpt-7-nova')

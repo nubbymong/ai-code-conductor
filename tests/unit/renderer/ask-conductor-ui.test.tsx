@@ -92,7 +92,7 @@ describe('TabBar -- the Ask Conductor tab glyph', () => {
     expect(container.querySelector('span.tab-dot')).toBeNull()
   })
 
-  it('takes the accent, as a page tab does, not a session colour of its own (planning #567, mockup v7 [data-ask])', () => {
+  it('takes the accent, as a page tab does, not a session colour of its own (mockup v7 [data-ask])', () => {
     useSessionStore.setState({
       sessions: [makeSession({ id: 'ask', label: 'Ask Conductor', kind: 'ask', color: '#f38ba8' }), makeSession({ color: '#f38ba8' })],
       activeSessionId: 'ask',

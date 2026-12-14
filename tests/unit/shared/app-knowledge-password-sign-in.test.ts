@@ -31,7 +31,7 @@ const read = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'u
 const ALL_KNOWLEDGE = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join(' ')
 const section = (id: string) => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
 
-describe('password sign-in on the surfaces a user reads (planning #487)', () => {
+describe('password sign-in on the surfaces a user reads', () => {
   it('How remote tabs work: not on the not-yet list, and how a saved password is used', () => {
     const notYet = REMOTE_ROUTE_POINTS.find((p) => p.startsWith('Not through the helper yet: '))!
     for (const text of [notYet]) {

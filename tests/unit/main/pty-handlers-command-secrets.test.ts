@@ -195,7 +195,7 @@ describe('pty:spawn and command secrets', () => {
   // Whose tab a sign-in tab can be is the provider registry's answer
   // (SessionProvider.localSignInTab, local-sign-in-tab.ts), so the Claude
   // Code provider is registered saying so; nothing else of it is asked.
-  it('gives a sign-in tab on this computer none: the app starts Claude Code in it (aicc_planning#458)', async () => {
+  it('gives a sign-in tab on this computer none: the app starts Claude Code in it', async () => {
     _resetProviderRegistryForTest()
     registerProvider({ id: 'claude', localSignInTab: true } as never)
     try {

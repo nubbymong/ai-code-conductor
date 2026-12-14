@@ -259,7 +259,7 @@ afterAll(() => {
   for (const d of made) fs.rmSync(d, { recursive: true, force: true })
 })
 
-describe.runIf(process.platform === 'win32')('the folder-rights read-back matches any account name and any folder path (aicc_planning#474)', () => {
+describe.runIf(process.platform === 'win32')('the folder-rights read-back matches any account name and any folder path', () => {
   it.each(DRIVERS)('%s: a user named with characters outside plain English, in a folder whose path holds them, ends with the user and SYSTEM alone and settles', async (_how, harden) => {
     h.user = ODD
     const dir = oddFolder([

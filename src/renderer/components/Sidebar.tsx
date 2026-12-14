@@ -1909,7 +1909,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         onStartAll={(list) => { void (async () => { for (const c of list) await launchFromConfig(c) })() }}
         onClearPicks={() => setSelectedConfigIds(new Set())}
       />
-      {/* planning #567 (Services v3 a3): no "Active Sessions" label above
+      {/* Services v3 a3: no "Active Sessions" label above
           the list; it starts directly. Its count is the Running tab's. While
           several sessions are selected, the selection bar takes its place. */}
       {selectedSessionIds.size > 1 && (
