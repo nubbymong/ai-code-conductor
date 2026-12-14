@@ -23,7 +23,11 @@
  *   dialog; then command-dialog-configs.png, Selected configs chosen: the
  *   tick list of the two saved configs under the row, each label whole,
  *   nothing ticked on a tab with no config (Pick a config, Save off), then
- *   one ticked (Save on).
+ *   one ticked (Save on); then command-dialog-secrets.png, the Secret row's
+ *   list: the text given a {secret:API} token, Secret on, Add (the new
+ *   secret named API after the token), the unnamed one removed, a value
+ *   typed (Next shell start), each part of the row inside the dialog and
+ *   the line it types holding the secret's reference, never the value.
  * - partner-header-this-computer.png: the header of that tab's partner: one
  *   place, This computer, its folder, and Back; the Partner tool green.
  * - command-row-compact-1600.png and command-row-compact-1280.png (2.1.3-beta.37,
@@ -308,7 +312,7 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
     })
   })
 
-  test('the dialog: the first New button on Prompt with no Where it runs; Command pressed and kept, the next on Command; More closed then open, Shows in whole; Selected configs and its tick list', async () => {
+  test('the dialog: the first New button on Prompt with no Where it runs; Command pressed and kept, the next on Command; More closed then open, Shows in whole; Selected configs and its tick list; the list of secrets', async () => {
     const barFile = path.join(ctx!.dataDir, 'resources', 'CONFIG', 'command-bar-ui.json')
     const readBar = (): Record<string, unknown> => { try { return JSON.parse(fs.readFileSync(barFile, 'utf8')) } catch { return {} } }
     for (const [w, h] of [[1600, 1000], [1280, 720]] as const) {
@@ -396,6 +400,43 @@ test.describe('Command buttons v1 on a tab on this computer: the row, the dialog
         expect(withList.width).toBe(440)
         await rest()
         await dialog().screenshot({ path: path.join(OUT, 'command-dialog-configs.png') })
+        // The list of secrets (2.1.3-beta.38): a named token in the text,
+        // Secret on, Add names the new secret after it; the unnamed one is
+        // removed and a value typed.
+        await page().locator('[data-testid="command-text"]').fill('npm run lint -- --token {secret:API}')
+        await page().locator('[data-testid="command-secret-toggle"]').check()
+        await expect(page().locator('[data-testid="command-secret-value"]')).toBeVisible()
+        await page().locator('[data-testid="command-secret-add"]').click()
+        await page().locator('[data-testid="command-secret-remove"]').click()
+        await expect(page().locator('[data-testid="command-secret-value"]')).toHaveCount(0)
+        const secretRow = page().locator('[data-testid="command-secret-row"]')
+        await expect(secretRow).toHaveCount(1)
+        await expect(secretRow.locator('[data-testid="command-secret-name"]')).toHaveValue('API')
+        await secretRow.locator('[data-testid="command-secret-named-value"]').fill('made-up-e2e-value')
+        await expect(secretRow.locator('[data-testid="command-secret-named-next"]')).toHaveText('Next shell start')
+        await expect(secretRow.locator('[data-testid="command-secret-named-token-missing"]')).toHaveCount(0)
+        const line = await page().locator('[data-testid="command-preview-line-text"]').innerText()
+        record('dialog-secrets-line', line)
+        expect(line).toContain('CCC_CMD_SECRET_')
+        expect(line).not.toContain('made-up-e2e-value')
+        const inside = await secretRow.evaluate((r) => {
+          const dlg = r.closest('[data-ux-id="cb-dialog"]')!.getBoundingClientRect()
+          return Array.from(r.querySelectorAll('input, button')).map((el) => {
+            const b = el.getBoundingClientRect()
+            return { id: el.getAttribute('data-testid'), left: b.left - dlg.left, right: dlg.right - b.right, width: b.width }
+          })
+        })
+        record('dialog-secrets-row', inside)
+        for (const part of inside) {
+          expect(part.left, part.id ?? '').toBeGreaterThanOrEqual(0)
+          expect(part.right, part.id ?? '').toBeGreaterThanOrEqual(0)
+          expect(part.width, part.id ?? '').toBeGreaterThan(0)
+        }
+        await expect(page().locator('[data-testid="command-secret-add"]')).toBeEnabled()
+        await expect(page().locator('[data-testid="command-submit"]')).toBeEnabled()
+        await secretRow.scrollIntoViewIfNeeded()
+        await rest()
+        await dialog().screenshot({ path: path.join(OUT, 'command-dialog-secrets.png') })
       }
       // Escape closes it, nothing made.
       await page().keyboard.press('Escape')
