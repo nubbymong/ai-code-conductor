@@ -311,9 +311,9 @@ describe('the Feature Guide says what beta.31 changed', () => {
     // Fix round 1 gave the held-tab paste an entry of its own that every
     // system reads, not a sentence in the Windows entry. 2.1.3-beta.38
     // (SMF38) retired that entry: CI pasted a picture with the real Claude
-    // Code into a tab the session helper holds on Windows, macOS and Linux,
-    // and it showed as [Image #N] with the picture in the turn, as in a
-    // direct tab.
+    // Code into a tab the session helper holds on Windows, macOS and Linux
+    // (Linux: X11, in the xclip state), and it showed as [Image #N] with the
+    // picture in the turn, as in a direct tab.
     const issues = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n').map(flat)
     expect(issues.filter((p) => p.startsWith('Image paste: in a Claude Code tab the session helper holds'))).toEqual([])
     expect(issues.filter((p) => p.includes('can still fail to show as [Image #1]'))).toEqual([])
