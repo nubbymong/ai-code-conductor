@@ -486,6 +486,10 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     const limit = body('known-issues').split('\n\n').find((p) => p.startsWith('A Codex model that OpenAI offers an account before your installed Codex carries it'))
     expect(limit).toMatch(/An account that always has a session open is never read/)
     expect(limit).toMatch(/Workaround: close that account's sessions for a moment, then press Check again for Codex in Settings, Accounts/)
+    // The beta.38 Codex parity merge check: a press reads one idle account,
+    // the one read longest ago, so the workaround says to press once more.
+    expect(limit).toContain('press Check again for Codex in Settings, Accounts (once more if you have several idle Codex accounts; each press reads the one read longest ago); or update Codex')
+    expect(limit).not.toContain('which reads the list of a Codex account no session is open on')
     expect(body('privacy')).toMatch(/Codex is also asked in that folder for the account's own list of models, which it fetches from OpenAI with that account's sign-in unless it fetched it in the last few minutes; the app keeps only the models' names and levels, for 7 days, never which account listed them\./)
     expect(c).not.toMatch(/offers in its own picker/)
     expect(c).toMatch(/Both work on a model on no list too/)
