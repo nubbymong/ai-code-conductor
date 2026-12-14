@@ -3,6 +3,8 @@
 Lane STALLDIAG (branch test/b37-start-stall-evidence, base 5fa4d0f86). Test and CI evidence
 only: no file under src/ changes, the app behaves the same, and there is no changelog line.
 
+Followed by beta.38 lane SD38 (CONTEXT.d/2026-12-13-b38-escape-stall.md): more readings, a 480-start stress run, one stall reproduced; cause still UNPROVEN.
+
 ### The two sightings
 
 1. CI run 49049037190 (13 Dec), job Remote helper e2e (windows-x64),
