@@ -160,3 +160,38 @@ describe('Selected configs (2.1.3-beta.38): the store reads the show rule', () =
     expect(bandMembers(useCommandStore.getState().commands, 'config', 'other').map((c) => c.id)).toEqual(['o1', 'l1'])
   })
 })
+
+describe('Selected configs (2.1.3-beta.38): moveCommand', () => {
+  /** A button for `other` and `cfg`, last in cfg's band. */
+  const listed = () => cmd('l1', { scope: 'config', configId: 'other', configIds: ['other', 'cfg'], order: 2 })
+  beforeEach(() => { useCommandStore.getState().hydrate([...useCommandStore.getState().commands, listed()]) })
+
+  it('a move inside a band the button already shows in only reorders: a list button keeps its list and its first config', () => {
+    useCommandStore.getState().moveCommand('l1', 'c1', 'config', 'cfg')
+    expect(byId('l1')).toMatchObject({ scope: 'config', configId: 'other', configIds: ['other', 'cfg'] })
+    expect(orderOf(['l1', 'c1', 'c2'])).toEqual([['l1', 0], ['c1', 1], ['c2', 2]])
+    // One order number: the drag in cfg's band moved it in other's band too,
+    // from after o1 (2) to beside it (0, o1's own; array position breaks the tie).
+    expect(bandMembers(useCommandStore.getState().commands, 'config', 'other').map((c) => [c.id, c.order])).toEqual([['o1', 0], ['l1', 0]])
+  })
+
+  it('a move inside its own band leaves a This config only button as it was', () => {
+    useCommandStore.getState().moveCommand('c2', 'c1', 'config', 'cfg')
+    expect(byId('c2')).toMatchObject({ scope: 'config', configId: 'cfg' })
+    expect('configIds' in byId('c2')).toBe(false)
+  })
+
+  it('to All configs: both configId and the list are cleared', () => {
+    useCommandStore.getState().moveCommand('l1', null, 'global', 'cfg')
+    expect(byId('l1').scope).toBe('global')
+    expect(byId('l1').configId).toBeUndefined()
+    expect(byId('l1').configIds).toBeUndefined()
+  })
+
+  it('from All configs into a config\'s band: This config only there, any list cleared', () => {
+    useCommandStore.getState().updateCommand('g1', { configIds: ['other', 'cfg'] })
+    useCommandStore.getState().moveCommand('g1', null, 'config', 'cfg')
+    expect(byId('g1')).toMatchObject({ scope: 'config', configId: 'cfg' })
+    expect(byId('g1').configIds).toBeUndefined()
+  })
+})

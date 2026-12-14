@@ -147,7 +147,9 @@ interface CommandState {
    * the end of the band. Rewrites ONLY that band's ordinals. When the command
    * comes from the OTHER band this is a scope change -- the caller has already
    * confirmed it -- and the command is re-scoped to the band (a move into the
-   * config band takes `configId` and clears `broadcast`). Persists
+   * config band takes `configId` and clears `broadcast`; either way any
+   * Selected configs list goes). A move inside a band the command already
+   * shows in only reorders: a list button keeps its list. Persists
    * immediately: a drag is a deliberate one-shot act, not collapse spam.
    */
   moveCommand: (movedId: string, beforeId: string | null, band: CommandBand, configId?: string) => void
@@ -214,12 +216,18 @@ export const useCommandStore = create<CommandState>((set, get) => ({
     set((state) => {
       const moved = state.commands.find((c) => c.id === movedId)
       if (!moved) return state
-      // A Session button never goes to every open session (#399), so a move
-      // into the config band ends that too, rather than leave it to come back
-      // unasked on a move back to Global.
-      const rescoped: CustomCommand = band === 'global'
-        ? { ...moved, scope: 'global', configId: undefined }
-        : { ...moved, scope: 'config', configId, broadcast: undefined }
+      // A move inside a band the button already shows in only reorders (a
+      // Selected configs button dragged in one of its configs keeps its list).
+      // From the other band it is re-scoped: to All configs, its config and
+      // any list go; into a config's band, it is This config only there. A
+      // button there never goes to every open session (#399), so that move
+      // ends it too, rather than leave it to come back unasked on a move back.
+      const stays = band === 'global' ? moved.scope === 'global' : moved.scope === 'config' && showsInConfig(moved, configId)
+      const rescoped: CustomCommand = stays
+        ? moved
+        : band === 'global'
+          ? { ...moved, scope: 'global', configId: undefined, configIds: undefined }
+          : { ...moved, scope: 'config', configId, configIds: undefined, broadcast: undefined }
       const others = bandMembers(state.commands, band, configId).filter((c) => c.id !== movedId)
       const at = beforeId ? others.findIndex((c) => c.id === beforeId) : -1
       const ordered = at === -1 ? [...others, rescoped] : [...others.slice(0, at), rescoped, ...others.slice(at)]
