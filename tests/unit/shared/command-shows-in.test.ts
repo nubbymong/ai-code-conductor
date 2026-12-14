@@ -25,14 +25,14 @@ type CustomCommand = import('../../../src/renderer/stores/commandStore').CustomC
 const LIST = { scope: 'config', configId: 'cfgA', configIds: ['cfgA', 'cfgB'] }
 const filler = (n: number) => Array.from({ length: n }, (_, i) => `cfgX${i}`)
 
-/** [what it is, the record's show fields, the tab's config, shows there?, a shape every build has written] */
-type Row = [string, Record<string, unknown>, string | undefined, boolean, boolean?]
+/** [what it is, the record's show fields, the tab's config, shows there?] */
+type Row = [string, Record<string, unknown>, string | undefined, boolean]
 const ROWS: Row[] = [
-  ['All configs, on a config', { scope: 'global' }, 'cfgA', true, true],
-  ['All configs, on a tab with no config', { scope: 'global' }, undefined, true, true],
-  ['This config only, on its config', { scope: 'config', configId: 'cfgA' }, 'cfgA', true, true],
-  ['This config only, on another config', { scope: 'config', configId: 'cfgA' }, 'cfgB', false, true],
-  ['This config only, on a tab with no config', { scope: 'config', configId: 'cfgA' }, undefined, false, true],
+  ['All configs, on a config', { scope: 'global' }, 'cfgA', true],
+  ['All configs, on a tab with no config', { scope: 'global' }, undefined, true],
+  ['This config only, on its config', { scope: 'config', configId: 'cfgA' }, 'cfgA', true],
+  ['This config only, on another config', { scope: 'config', configId: 'cfgA' }, 'cfgB', false],
+  ['This config only, on a tab with no config', { scope: 'config', configId: 'cfgA' }, undefined, false],
   ['Selected configs, on its first config', LIST, 'cfgA', true],
   ['Selected configs, on its second config', LIST, 'cfgB', true],
   ['Selected configs, on a config it does not list', LIST, 'cfgC', false],
@@ -71,9 +71,6 @@ const READERS: Record<string, (cmd: CustomCommand, c: string | undefined) => boo
   // Main, on the commands file as read from disk: the secret enters the shell or not.
   main: (cmd, c) => 'abc123' in collectCommandSecrets([cmd], c, (k) => (k === 'abc123_cmdsecret' ? 'not-a-real-value' : null)),
 }
-/** The readers that call the rule, held to every row; the others, to the two
- *  shapes every build has written. */
-const ON_THE_RULE = new Set<string>(['store', 'bands'])
 
 describe('the show rule, one table', () => {
   for (const [name, fields, c, shows] of ROWS) {
@@ -83,9 +80,8 @@ describe('the show rule, one table', () => {
   }
 
   for (const reader of Object.keys(READERS)) {
-    it(`${reader} agrees with the rule on ${ON_THE_RULE.has(reader) ? 'every row' : 'the two shapes every build has written'}`, () => {
-      const rows = ROWS.filter((r) => ON_THE_RULE.has(reader) || r[4] === true)
-      const wrong = rows.filter(([, fields, c, shows]) => READERS[reader](record(fields), c) !== shows).map((r) => r[0])
+    it(`${reader} agrees with the rule on every row`, () => {
+      const wrong = ROWS.filter(([, fields, c, shows]) => READERS[reader](record(fields), c) !== shows).map((r) => r[0])
       expect(wrong).toEqual([])
     })
   }

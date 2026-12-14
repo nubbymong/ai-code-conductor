@@ -72,3 +72,39 @@ describe('collectCommandSecrets', () => {
     expect(out).toEqual({ aaa111: 'tok-a' })
   })
 })
+
+describe('collectCommandSecrets: Selected configs (2.1.3-beta.38), by the one show rule', () => {
+  // A button for cfg1 and cfg2, as the dialog stores it: configId its first.
+  const listed = (over: Record<string, unknown> = {}) => ({ id: 'aaa111', hasSecretArg: true, scope: 'config', configId: 'cfg1', configIds: ['cfg1', 'cfg2'], ...over })
+
+  it('its secret enters the shells of each config it lists, and of no other', () => {
+    expect(collectCommandSecrets([listed()], 'cfg1', load)).toEqual({ aaa111: 'tok-a' })
+    expect(collectCommandSecrets([listed()], 'cfg2', load)).toEqual({ aaa111: 'tok-a' })
+    expect(collectCommandSecrets([listed()], 'cfg3', load)).toEqual({})
+    expect(collectCommandSecrets([listed()], undefined, load)).toEqual({})
+  })
+
+  it('the list decides, not configId: a configId the list leaves out gets nothing', () => {
+    expect(collectCommandSecrets([listed({ configIds: ['cfg2', 'cfg3'] })], 'cfg1', load)).toEqual({})
+  })
+
+  it('a list entry that is not a string names no config', () => {
+    for (const entry of [42, ['cfg9'], { id: 'cfg9' }, null]) {
+      const id = Array.isArray(entry) ? entry[0] : typeof entry === 'number' ? '42' : 'cfg9'
+      expect(collectCommandSecrets([listed({ configIds: ['cfg1', entry] })], id as string, load), JSON.stringify(entry)).toEqual({})
+    }
+  })
+
+  it('a list that is not an array is no list: configId decides, and the list names nothing', () => {
+    for (const notAList of ['cfg9', { 0: 'cfg9', length: 1 }, 7, true]) {
+      expect(collectCommandSecrets([listed({ configIds: notAList })], 'cfg9', load), JSON.stringify(notAList)).toEqual({})
+      expect(collectCommandSecrets([listed({ configIds: notAList })], 'cfg1', load), JSON.stringify(notAList)).toEqual({ aaa111: 'tok-a' })
+    }
+  })
+
+  it('only the first 256 entries are read', () => {
+    const filler = Array.from({ length: 256 }, (_, i) => `cfgX${i}`)
+    expect(collectCommandSecrets([listed({ configIds: [...filler, 'cfg9'] })], 'cfg9', load)).toEqual({})
+    expect(collectCommandSecrets([listed({ configIds: [...filler.slice(1), 'cfg9'] })], 'cfg9', load)).toEqual({ aaa111: 'tok-a' })
+  })
+})

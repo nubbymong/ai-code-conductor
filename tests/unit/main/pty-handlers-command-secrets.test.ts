@@ -149,6 +149,17 @@ describe('pty:spawn and command secrets', () => {
     expect(spawnPty.mock.calls[0][2].commandSecrets).toEqual({ aaa111: 'tok-a' })
   })
 
+  it('gives a SHELL spawn the secret of a Selected configs button that lists its config, read from the file on disk (2.1.3-beta.38)', async () => {
+    commandsOnDisk = [
+      { id: 'aaa111', hasSecretArg: true, scope: 'config', configId: 'other', configIds: ['other', 'cfg1'] },
+      { id: 'bbb222', hasSecretArg: true, scope: 'config', configId: 'other', configIds: ['other', 'cfg9'] },
+    ]
+    vault['aaa111_cmdsecret'] = 'tok-a'
+    vault['bbb222_cmdsecret'] = 'tok-b'
+    await spawn({}, SID, { cwd: 'C:/w', shellOnly: true, configId: 'cfg1' })
+    expect(spawnPty.mock.calls[0][2].commandSecrets).toEqual({ aaa111: 'tok-a' })
+  })
+
   it('gives a CLAUDE spawn none, even with secrets on disk', async () => {
     commandsOnDisk = [{ id: 'aaa111', hasSecretArg: true, scope: 'global' }]
     vault['aaa111_cmdsecret'] = 'tok-a'
