@@ -739,7 +739,7 @@ describe('SD38: no doc says main reads keys (its before-input-event watch was dr
       expect(text, file).not.toContain('main and the renderer are given the press')
       expect(text, file).not.toContain('main, the page and this process read the clock apart')
     }
-    expect(STALL_MODULE).toMatch(/\n {2}main: \(\) => Promise<unknown>\n/)
+    expect(STALL_MODULE).toMatch(/\n {2}main: \(\) => Promise<unknown>\r?\n/)
   })
 })
 

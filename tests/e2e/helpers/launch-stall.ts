@@ -60,7 +60,7 @@ export const FRAME_WINDOW_MS = 1_000
 export const LONG_TASK_WINDOW_MS = 10_000
 /** After a stalled start's close, how long its press is waited for to settle, and its readings kept again, each (SD38). */
 export const SETTLE_LIMIT_MS = 2_000
-/** A key seen this long before the press's start still counts as its own: main, the page and this process read the clock apart. */
+/** A key the page saw this long before the press's start still counts as its own: the page and this process each read their own Date.now(). */
 export const KEY_SLACK_MS = 20
 
 export interface StallLimits { pressMs: number; readingMs: number }
@@ -121,8 +121,9 @@ export interface StallReadings {
   pressedAt: string
   /** When the press was found not to answer. */
   at: string
-  /** Does main answer (Playwright's evaluate in the main process), and what it says of its windows and the keys it saw (readMainState:
-   *  `{ windows: [{ visible, minimized, focused, bounds, loading, crashed }], contents, keys, disableFeatures }`; windowWords, keyWords). */
+  /** Does main answer (Playwright's evaluate in the main process), and what it says of its windows, its web contents and its switch
+   *  (readMainState: `{ windows: [{ visible, minimized, focused, bounds, loading, crashed }], contents, disableFeatures }`; windowWords).
+   *  Main is no key witness: Playwright's keys never pass its before-input-event (keyWords). */
   main: Reading<unknown>
   /** Does the renderer answer (Playwright's evaluate in the page), and what the page says of itself (readPageState: `{ visibility, hasFocus,
    *  active, dialogs, watch: { keys, longTasks, visibility, ... } }`; pageWords, keyWords, pageWatchWords). */
@@ -139,10 +140,11 @@ export interface StallReadings {
   appLog: Reading<string[] | null>
 }
 
-/** Every call pressOrRead makes, given to it. main and the renderer are given the press's start (epoch ms), to read the keys seen since. */
+/** Every call pressOrRead makes, given to it. Only the renderer is given the press's start (epoch ms), to read the keys its page saw since;
+ *  main reads its windows and its switch (readMainState) and takes nothing. */
 export interface StallCalls {
   press: () => Promise<unknown>
-  main: (pressedAt: number) => Promise<unknown>
+  main: () => Promise<unknown>
   renderer: (pressedAt: number) => Promise<unknown>
   frames: () => Promise<unknown>
   processes: () => Promise<AppProcess[]>
@@ -362,7 +364,7 @@ export async function pressOrRead(calls: StallCalls, press: string, limits: Stal
   const at = new Date().toISOString()
   calls.step?.(STALL_STEP)
   const [main, renderer, frames, late, processes, appLog] = await Promise.all([
-    bounded(() => calls.main(pressedAt), limits.readingMs, calls.scrub),
+    bounded(() => calls.main(), limits.readingMs, calls.scrub),
     bounded(() => calls.renderer(pressedAt), limits.readingMs, calls.scrub),
     bounded(calls.frames, limits.readingMs, calls.scrub),
     bounded(() => settled, limits.readingMs),

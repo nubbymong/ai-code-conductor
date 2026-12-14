@@ -225,10 +225,11 @@ function stallCalls(app: ElectronApplication, page: Page, dataDir: string, reach
   const clean = (s: string): string => scrubEvidence(s, scrub)
   return {
     press: () => page.keyboard.press('Escape'),
-    // Not a bare 1 (2.1.3-beta.38, lane SD38: the readings that decide each hypothesis). Main: its windows' state and bounds, and the keys
-    // Electron's before-input-event gave it since the press (the watch installed at load). The page: its visibility, document.hasFocus(), the
-    // keys its window listeners saw since the press, its long tasks of the last 10 s. Then its frames for a second. A window not focused is
-    // no candidate on its own: every e2e window is shown inactive and off every display (src/main/index.ts, E2E_HEADLESS).
+    // Not a bare 1 (2.1.3-beta.38, lane SD38: the readings that decide each hypothesis). Main (readMainState): each window's state and
+    // bounds, whether its page is loading or crashed, its web contents and its disable-features switch; no keys, as Playwright's never pass
+    // main's before-input-event. The page: its visibility, document.hasFocus(), the keys its window listeners saw since the press, its long
+    // tasks of the last 10 s. Then its frames for a second. A window not focused is no candidate on its own: every e2e window is shown
+    // inactive and off every display (src/main/index.ts, E2E_HEADLESS).
     main: () => app.evaluate(readMainState),
     renderer: (pressedAt) => page.evaluate(readPageState, { pressedAt, windowMs: LONG_TASK_WINDOW_MS, slackMs: KEY_SLACK_MS }),
     frames: () => page.evaluate(countFrames, FRAME_WINDOW_MS),
