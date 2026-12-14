@@ -174,8 +174,17 @@ const MIDDLE_DOT = String.fromCharCode(0xb7)
 const COMPOSER_RE = new RegExp(`^[${GLYPHS}](?: |$)`)
 const GLYPH_PREFIX_RE = new RegExp(`^[${GLYPHS}] ?`)
 /** The efforts the footer names: Codex's levels, and "default" when the
- *  model's own applies (VM: gpt-5.2 and gpt-5.3-codex launched with none). */
-const FOOTER_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'default']
+ *  model's own applies (VM: gpt-5.2 and gpt-5.3-codex launched with none).
+ *  CXF38: and "persistent", a level of Codex 0.177.4's (GPT-6.3-Astra lists
+ *  it; codex-rs/protocol/src/openai_models.rs ReasoningEffort::Persistent at
+ *  rust-v0.177.4, drawn as its as_str by chatwidget/status_controls.rs). */
+const FOOTER_EFFORTS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent', 'default']
+/** CXF38: the processing tier Codex adds after the level when one is chosen
+ *  (chatwidget/status_surfaces.rs model_with_reasoning_display_name,
+ *  "{model} {label}{service_tier_label}", the tier's name in lower case, from
+ *  rust-v0.172.0 on): the bundled list's one tier, Fast, and Flex, which the
+ *  same code names itself. Only these words, and only after a level. */
+const FOOTER_TIERS = ['fast', 'flex']
 /** A model as the footer can show it, when the session's are not known: an
  *  id, or a display name of two words ("GPT-6.1 Terra", Codex 0.172.0). */
 const MODEL_WORD = '[A-Za-z0-9][A-Za-z0-9._:/-]*'
@@ -263,7 +272,7 @@ function footerRe(models?: CodexFooterModels | null): RegExp {
   const model = footerModelPattern(models)
   const cached = FOOTER_RE_CACHE.get(model)
   if (cached) return cached
-  const head = `^ {0,8}(?<model>${model}) (?<level>${FOOTER_EFFORTS.join('|')}) ${MIDDLE_DOT}`
+  const head = `^ {0,8}(?<model>${model}) (?<level>${FOOTER_EFFORTS.join('|')})(?: (?:${FOOTER_TIERS.join('|')}))? ${MIDDLE_DOT}`
   const footer = new RegExp(`${head} \\S`)
   FOOTER_NO_FOLDER.set(footer, new RegExp(`${head}$`))
   FOOTER_RE_CACHE.set(model, footer)

@@ -452,3 +452,26 @@ describe("CXF38: the footer models' rule", () => {
     }
   })
 })
+
+// CXF38, found on the way: Codex's footer as its source draws it
+// (codex-rs/tui/src/chatwidget/status_surfaces.rs at rust-v0.177.4,
+// model_with_reasoning_display_name: "{model} {label}{service_tier_label}",
+// the tier the model's processing tier in lower case, from rust-v0.172.0 on;
+// status_controls.rs status_line_reasoning_effort_label: the level as Codex
+// spells it). 0.177.4 lists "persistent" as a level of GPT-6.3-Astra
+// (protocol/src/openai_models.rs ReasoningEffort::Persistent; the 0.177.4 CI
+// leg's model list), and a Fast tier adds "fast" after the level. Both read
+// as no prompt before, on every model.
+describe("CXF38: the footer's level words and its tier, as Codex draws them", () => {
+  const W = `${DOT} ~/work`
+  it('a "persistent" level, and a fast or flex tier after the level, are a footer', () => {
+    for (const row of [`  GPT-6.3-Astra persistent ${W}`, `  GPT-6.3-Astra xhigh fast ${W}`, `  GPT-5.5 medium flex ${W}`, `  GPT-6.3-Astra persistent fast ${W}`]) {
+      for (const models of [null, local([])]) expect(codexComposerState(withFooter(row), models), row).toBe('ready')
+    }
+  })
+  it('a tier with no level, another word after the level, or a tier in capitals, is not', () => {
+    for (const row of [`  GPT-6.3-Astra fast ${W}`, `  GPT-6.3-Astra xhigh turbo ${W}`, `  GPT-6.3-Astra xhigh Fast ${W}`, `  GPT-6.3-Astra xhigh fast fast ${W}`]) {
+      for (const models of [null, local([])]) expect(codexComposerState(withFooter(row), models), row).toBe('not-ready')
+    }
+  })
+})
