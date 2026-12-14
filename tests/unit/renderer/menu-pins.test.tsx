@@ -1319,7 +1319,7 @@ const PINS: Pin[] = [
     })),
   },
   {
-    n: 22, menu: 'Add', setup: barStores, hand: true,
+    n: 22, menu: 'Add', setup: barStores,
     states: [
       { state: 'nothing to review', open: async () => { await commandBar(); await press(byTest('command-add-caret')); return byTest('add-menu') }, read: menuLines, lines: ['Add command…', 'Add section…', 'Add note…', '---', 'Manage commands…'] },
       {

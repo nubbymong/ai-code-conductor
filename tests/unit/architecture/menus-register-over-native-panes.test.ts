@@ -116,8 +116,6 @@ const HOOKS = new Set(['useOccludesNativePanes', 'useMenuOccludesNativePanes'])
 const ALLOWED: Record<string, string> = {
   'src/renderer/components/command-bar/chips.tsx#ReservedLabel':
     'an invisible measuring span parked off-screen (left: -9999) to read a label width; nothing is ever drawn there',
-  'src/renderer/components/command-bar/menus.tsx#MenuItem':
-    "a menu item's submenu, drawn only inside the open Menu that holds it; that Menu registers for as long as it is open",
   'src/renderer/components/DebugPanel.tsx#DebugPanel':
     'not mounted anywhere in the app: nothing imports it',
   'src/renderer/onboarding/OnboardingHarness.tsx#BackToSetup':
@@ -578,7 +576,7 @@ describe('menus, popovers and backdrops register over the native panes', () => {
       'src/renderer/components/ui/ItemMenu.tsx#ItemMenu',
       'src/renderer/components/RestartControl.tsx#RestartWarning',
       'src/renderer/components/GuidedTour.tsx#GuidedTour',
-      'src/renderer/components/command-bar/menus.tsx#Menu',
+      'src/renderer/components/command-bar/menus.tsx#ConfirmCard',
       'src/renderer/components/command-bar/ArgsPopover.tsx#ArgsPopover',
     ]) expect(keys.has(k), k).toBe(true)
   })

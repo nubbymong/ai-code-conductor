@@ -25,7 +25,7 @@ const { default: MultiSpawnPopover } = await import('../../../src/renderer/compo
 const { default: TerminalContextMenu } = await import('../../../src/renderer/components/TerminalContextMenu')
 const { default: ArgsPopover } = await import('../../../src/renderer/components/command-bar/ArgsPopover')
 const { default: SectionNameInput } = await import('../../../src/renderer/components/command-bar/SectionNameInput')
-const { Menu, MenuItem } = await import('../../../src/renderer/components/command-bar/menus')
+const { barMenu } = await import('../../../src/renderer/components/command-bar/menus')
 const { DotsButton, ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu')
 
 const store = usePaneOcclusionStore
@@ -96,8 +96,9 @@ const MOUNTED_WHILE_OPEN: Array<[string, () => React.ReactElement]> = [
   ['the command bar section name popover', () => (
     <SectionNameInput x={0} y={0} onConfirm={noop} onCancel={noop} />
   )],
-  ['the command bar context menu', () => (
-    <Menu x={0} y={0} onClose={noop} ariaLabel="Command"><MenuItem onClick={noop}>Edit</MenuItem></Menu>
+  // 2.1.3-beta.38: the command bar's menus are the one menu part.
+  ['the command bar\'s own menu, on the one menu part', () => (
+    <ItemMenu label="Command bar menu" at={{ x: 0, y: 0, from: document.body }} onClose={noop} items={barMenu({ hiddenTools: [], compact: false }, { onShowTool: noop, onManage: noop, onHideBar: noop })} />
   )],
 ]
 

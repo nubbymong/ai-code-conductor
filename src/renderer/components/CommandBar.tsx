@@ -36,7 +36,7 @@ import BandOverflow from './command-bar/BandOverflow'
 import ArgsPopover from './command-bar/ArgsPopover'
 import SectionNameInput from './command-bar/SectionNameInput'
 import { ItemMenu, type MenuAt } from './ui/ItemMenu'
-import { commandMenu, coreToolMenu, sectionMenu, barMenu, bandMenu, AddMenu, ConfirmCard, partnerMenu, PlaceMark } from './command-bar/menus'
+import { commandMenu, coreToolMenu, sectionMenu, barMenu, bandMenu, addMenu, ConfirmCard, partnerMenu, PlaceMark } from './command-bar/menus'
 import { partnerPtyIdOf, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { tabMachine, type WhereTab } from '../utils/tabWhere'
@@ -1664,15 +1664,21 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         />
       )}
       {menu?.kind === 'add' && (
-        <AddMenu
-          x={menu.x} y={menu.y} reviewCount={reviewCount} notesEnabled={!hiddenHere.has('notes')}
-          onAddNote={() => { setMenu(null); notesRef.current?.addNote() }}
-          onAddCommand={() => { setMenu(null); setShowDialog({ scope: configId ? 'config' : 'global' }) }}
-          onAddSection={() => { setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }); setMenu(null) }}
-          onReview={() => { setMenu(null); const first = visibleCommands.find((c) => c.needsReview?.length); if (first) setEditingCommand(first) }}
-          onManage={() => { setMenu(null); openSettingsTab('commands') }}
+        <ItemMenu
+          label="Add menu"
+          at={menu.at}
           onClose={() => setMenu(null)}
-          returnFocusTo={menu.el}
+          testId="add-menu"
+          items={addMenu(
+            { reviewCount, notesEnabled: !hiddenHere.has('notes') },
+            {
+              onAddNote: () => notesRef.current?.addNote(),
+              onAddCommand: () => setShowDialog({ scope: configId ? 'config' : 'global' }),
+              onAddSection: () => setSectionInput({ x: menu.x, y: menu.y, band: configId ? 'config' : 'global' }),
+              onReview: () => { const first = visibleCommands.find((c) => c.needsReview?.length); if (first) setEditingCommand(first) },
+              onManage: () => openSettingsTab('commands'),
+            },
+          )}
         />
       )}
 

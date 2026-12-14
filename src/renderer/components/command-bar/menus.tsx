@@ -1,151 +1,17 @@
 import React from 'react'
-import { useMenuOccludesNativePanes, useOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
+import { useOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import type { CustomCommand, CommandSection, CommandBand } from '../../stores/commandStore'
 import type { CoreToolId } from '../../stores/commandBarStore'
 import type { SessionCapabilities } from '../../lib/session-capabilities'
 import { COMMAND_SWATCHES, swatchesFor, DEFAULT_COMMAND_COLOR } from '../../lib/command-swatches'
 import { COMMAND_ICON_KEYS, CommandIcon } from '../command-icons'
 import { chipTitle, sendToAllOffer, type Inapplicable } from './layout'
-import { isContextMenuGesture } from '../../lib/pointer'
 import { ON_BRAND } from '../ui/Dialog'
 import { CardConnMark, type CardConn } from '../sidebar/Badges'
 import { menuBlock, menuLabel, menuRule, type MenuEntry, type MenuItem as PartItem } from '../ui/ItemMenu'
 import { SHOWS_IN_WORDS, showsInWord } from '../../lib/shows-in-words'
 import { PLACE_WORDS } from '../../lib/command-place'
 import { MENU_WORDS, asks } from '../ui/menuWords'
-
-/* ------------------------------------------------------------------------ */
-/* Shared menu chrome                                                        */
-/* ------------------------------------------------------------------------ */
-
-const MENU_STYLE: React.CSSProperties = { background: 'var(--surface-overlay)', border: '1px solid var(--border-strong)' }
-
-/** The items the arrow keys walk, not a disabled one. */
-const MENU_ITEMS = '[role="menuitem"]:not([aria-disabled="true"])'
-
-function usePlacement(x: number, y: number, ref: React.RefObject<HTMLDivElement | null>) {
-  const [pos, setPos] = React.useState<{ left: number; top?: number; bottom?: number }>({ left: x })
-  React.useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const rect = el.getBoundingClientRect()
-    const viewH = window.innerHeight
-    const viewW = window.innerWidth
-    const left = Math.max(8, Math.min(x, viewW - rect.width - 8))
-    if (y + rect.height > viewH - 8) setPos({ left, bottom: viewH - y })
-    else setPos({ left, top: y })
-  }, [x, y, ref])
-  return pos
-}
-
-/**
- * One context menu with keyboard support: Escape closes, Up/Down move, Enter
- * activates, Right opens a submenu, Left closes it. Focus returns to the
- * element that opened it (the caller passes `returnFocusTo`).
- */
-export function Menu({ x, y, onClose, children, ariaLabel, returnFocusTo, testId }: {
-  x: number; y: number; onClose: () => void; children: React.ReactNode; ariaLabel: string
-  returnFocusTo?: HTMLElement | null; testId?: string
-}) {
-  const ref = React.useRef<HTMLDivElement>(null)
-  useMenuOccludesNativePanes()
-  const pos = usePlacement(x, y, ref)
-  React.useEffect(() => {
-    const el = ref.current
-    const first = el?.querySelector<HTMLElement>(MENU_ITEMS)
-    first?.focus()
-    return () => { returnFocusTo?.focus?.() }
-  }, [returnFocusTo])
-  const onKey = (e: React.KeyboardEvent) => {
-    const items = Array.from(ref.current?.querySelectorAll<HTMLElement>(MENU_ITEMS) ?? [])
-    const i = items.indexOf(document.activeElement as HTMLElement)
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus() }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus() }
-  }
-  return (
-    // mousedown (not click): Ctrl+C in the terminal fires click events on
-    // backdrops -- the TerminalContextMenu pattern (house rule). A context-menu
-    // gesture (right button; Ctrl+click on macOS) is an inert dismiss: ignored
-    // here and swallowed on contextmenu (stopPropagation, or the bar's own
-    // right-click menu would open), so it never reaches the terminal
-    // underneath (which would paste). See lib/pointer.ts.
-    <div className="fixed inset-0 z-50" onMouseDown={(e) => { if (!isContextMenuGesture(e)) onClose() }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); onClose() }} data-testid="command-bar-menu-backdrop">
-      <div
-        ref={ref}
-        className="fixed rounded-lg shadow-xl py-1 min-w-[210px] text-xs"
-        style={{ ...pos, ...MENU_STYLE }}
-        onMouseDown={(e) => e.stopPropagation()}
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={onKey}
-        role="menu"
-        aria-label={ariaLabel}
-        data-testid={testId ?? 'command-bar-menu'}
-      >
-        {children}
-      </div>
-    </div>
-  )
-}
-
-export function MenuHeader({ title, sub }: { title: string; sub?: string }) {
-  return (
-    <div className="px-3 pt-1.5 pb-2 mb-1" style={{ borderBottom: '1px solid var(--border-strong)' }}>
-      <div className="font-semibold truncate max-w-[320px]" style={{ color: 'var(--text-primary)' }} data-testid="menu-title">{title}</div>
-      {sub && <div className="text-[11px] mt-0.5 truncate max-w-[320px]" style={{ color: 'var(--text-muted)' }} data-testid="menu-sub">{sub}</div>}
-    </div>
-  )
-}
-
-export function MenuItem({ onClick, children, danger, disabled, hint, icon, testId, submenu, open }: {
-  onClick?: () => void; children: React.ReactNode; danger?: boolean; disabled?: boolean; hint?: string
-  icon?: React.ReactNode; testId?: string; submenu?: React.ReactNode; open?: boolean
-}) {
-  const [hover, setHover] = React.useState(false)
-  const showSub = !!submenu && (hover || open)
-  return (
-    <div className="relative" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <button
-        type="button"
-        role="menuitem"
-        aria-disabled={disabled || undefined}
-        aria-haspopup={submenu ? 'menu' : undefined}
-        aria-expanded={submenu ? showSub : undefined}
-        disabled={disabled}
-        onClick={() => { if (!disabled) { if (submenu) setHover((h) => !h); else onClick?.() } }}
-        onKeyDown={(e) => { if (submenu && e.key === 'ArrowRight') { e.preventDefault(); setHover(true) } if (submenu && e.key === 'ArrowLeft') { e.preventDefault(); setHover(false) } }}
-        className="w-full text-left px-3 py-1.5 flex items-center gap-2 transition-colors disabled:opacity-50 rounded-sm focus:outline-none"
-        style={{ color: danger ? 'var(--status-danger)' : 'var(--text-primary)' }}
-        onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-raised)' }}
-        onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
-        onFocus={(e) => { e.currentTarget.style.background = 'var(--surface-raised)' }}
-        onBlur={(e) => { e.currentTarget.style.background = 'transparent' }}
-        data-testid={testId}
-      >
-        {icon && <span className="w-3 h-3 inline-flex items-center justify-center shrink-0" style={{ color: danger ? 'var(--status-danger)' : 'var(--text-muted)' }}>{icon}</span>}
-        <span className="flex-1 truncate">{children}</span>
-        {hint && <span className="ml-3 text-[10.5px] font-mono shrink-0" style={{ color: danger ? 'var(--status-danger)' : 'var(--text-muted)' }}>{hint}</span>}
-        {submenu && <span className="ml-2 text-[10px]" style={{ color: 'var(--text-muted)' }}>▸</span>}
-      </button>
-      {showSub && (
-        <div className="absolute left-full top-0 ml-0.5 rounded-lg shadow-xl py-1 min-w-[170px] z-10" style={MENU_STYLE} role="menu">
-          {submenu}
-        </div>
-      )}
-    </div>
-  )
-}
-
-export function MenuRule() { return <div className="h-px my-1 mx-2" style={{ background: 'var(--border-strong)' }} /> }
-
-const I = {
-  plus: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>,
-  lines: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16" /></svg>,
-  gear: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></svg>,
-  lock: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>,
-  warn: <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>,
-}
-export const MenuIcons = I
 
 /* ------------------------------------------------------------------------ */
 /* Icon + colour quick picker (shared with the dialog)                        */
@@ -548,26 +414,23 @@ export function bandMenu(v: { band: CommandBand; configName?: string }, a: {
   ]
 }
 
-export function AddMenu(p: {
-  x: number; y: number; reviewCount: number; notesEnabled: boolean
+/**
+ * The Add caret's menu (22), on the one menu part: Add command…, Add
+ * section…, Add note… (while Notes shows), Review {n} commands… (while the
+ * upgrade review tagged some), Manage commands….
+ */
+export function addMenu(v: { reviewCount: number; notesEnabled: boolean }, a: {
   onAddCommand: () => void; onAddSection: () => void; onAddNote?: () => void; onReview: () => void; onManage: () => void
-  onClose: () => void; returnFocusTo?: HTMLElement | null
-}) {
-  return (
-    <Menu x={p.x} y={p.y} onClose={p.onClose} ariaLabel="Add menu" returnFocusTo={p.returnFocusTo} testId="add-menu">
-      <MenuItem onClick={p.onAddCommand} icon={I.plus} testId="add-command">Add command…</MenuItem>
-      <MenuItem onClick={p.onAddSection} icon={I.lines} testId="add-section">Add section…</MenuItem>
-      {p.notesEnabled && p.onAddNote && <MenuItem onClick={p.onAddNote} icon={I.lock} testId="add-note">Add note…</MenuItem>}
-      {p.reviewCount > 0 && (
-        <>
-          <MenuRule />
-          <MenuItem onClick={p.onReview} icon={I.warn} testId="add-review">Review {p.reviewCount} command{p.reviewCount === 1 ? '' : 's'}…</MenuItem>
-        </>
-      )}
-      <MenuRule />
-      <MenuItem onClick={p.onManage} icon={I.gear} testId="add-manage">Manage commands…</MenuItem>
-    </Menu>
-  )
+}): MenuEntry[] {
+  const n = v.reviewCount
+  return [
+    { id: 'add-command', label: asks(MENU_WORDS.addCommand), run: a.onAddCommand, testId: 'add-command' },
+    { id: 'add-section', label: asks(MENU_WORDS.addSection), run: a.onAddSection, testId: 'add-section' },
+    ...(v.notesEnabled && a.onAddNote ? [{ id: 'add-note', label: asks(MENU_WORDS.addNote), run: a.onAddNote, testId: 'add-note' }] : []),
+    ...(n > 0 ? [menuRule('r-review'), { id: 'review', label: asks(`Review ${n} command${n === 1 ? '' : 's'}`), run: a.onReview, testId: 'add-review' }] : []),
+    menuRule('r-manage'),
+    { id: 'manage', label: asks(MENU_WORDS.manageCommands), run: a.onManage, testId: 'add-manage' },
+  ]
 }
 
 /* ------------------------------------------------------------------------ */
