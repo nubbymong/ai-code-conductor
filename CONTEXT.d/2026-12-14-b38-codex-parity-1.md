@@ -223,6 +223,10 @@ for GPT-6.3-Astra alone, read ahead of being the newest tested.
 - 5886c12eb's message credits "The owner, 14 Dec 2026" with a paraphrase
   that is not the owner's words; the owner's words are those quoted at the
   top of this entry. Commits are never amended, so it stays.
+- Commits 764509b07 to cf3bd309e fail the WP1 legacy Codex gate: a
+  service case named the ambient OpenAI key, a predicate (P09) the ledger
+  does not hold for codex-usage-read.test.ts. c29a059e5 fixes it; the
+  same advice holds (squash-merge).
 
 ### ADR-009 note
 
