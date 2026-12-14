@@ -22,7 +22,8 @@
 //  - its keys: the focus on its first item when it opens; Down and Up through
 //    every item and a block's controls, wrapping; Home, End; Enter and Space
 //    press (the items are buttons); Escape and Tab close it. A refused item
-//    is a stop and a press on it does nothing;
+//    is a stop and a press on it does nothing; so is an item with nothing to
+//    run (the account a tab runs on), drawn without a hover;
 //  - its focus: back to where it was when the menu opened (the trigger, or
 //    the row) on every close, and before an item runs, so a dialog the item
 //    opens gives it back there, and an item that moves it (Rename's field)
@@ -363,6 +364,8 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
     // Refused, or the menu is already closing (a second press before its caller took it away): nothing runs.
     if (it.why || closed.current) return
     if (it.sub) { if (subOf === it.id) setSubOf(null); else openSub(it.id); return }
+    // Nothing to run (the account the tab runs on): inert, and the menu stays.
+    if (!it.run && !it.runFrom) return
     const go = () => (it.runFrom ? it.runFrom(el) : it.run?.())
     if (it.keepOpen) { asked.current = it.id; go(); return }
     close()
@@ -401,6 +404,7 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
       const ticked = e.check ?? e.tick
       const whyId = `${uid}-${where}-why-${last}`
       const open = !!e.sub && subOf === e.id
+      const inert = !off && !e.run && !e.runFrom && !e.sub
       return (
         <React.Fragment key={e.id}>
           <button
@@ -416,6 +420,7 @@ export function ItemMenu({ label, items, at, onClose, testId, attrs }: {
             aria-disabled={off ? 'true' : undefined}
             aria-describedby={off ? whyId : undefined}
             data-red={e.red ? '' : undefined}
+            data-inert={inert ? '' : undefined}
             data-content={e.content ? '' : undefined}
             data-sub={e.sub ? e.id : undefined}
             data-sub-open={open ? '' : undefined}

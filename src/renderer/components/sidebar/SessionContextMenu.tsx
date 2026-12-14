@@ -88,7 +88,8 @@ export type SessionMenuView = Omit<SessionContextMenuProps, 'x' | 'y' | 'from' |
 
 /** An account of Switch account's layer: its tick (the one the tab runs on,
  *  in the account's colour), its dot, name, weekly share and hours to reset.
- *  A press on another switches to it; on its own, nothing. */
+ *  A press on another switches to it; the tab's own has nothing to run, so
+ *  the part draws it inert (no hover, a press does nothing, the menu stays). */
 const accountItem = ({ row, colour }: { row: SwitchRow; colour: string }, onSwitch: (id: string) => void): MenuItem => ({
   id: `account-${row.key}`,
   label: row.name,
@@ -102,7 +103,7 @@ const accountItem = ({ row, colour }: { row: SwitchRow; colour: string }, onSwit
       <ResetHours row={row} testId={`session-ctx-switch-row-${row.id}-reset`} />
     </>
   ),
-  ...(row.current ? { keepOpen: true } : { run: () => onSwitch(row.id) }),
+  ...(row.current ? {} : { run: () => onSwitch(row.id) }),
   testId: `session-ctx-switch-row-${row.id}`,
 })
 
@@ -187,6 +188,9 @@ export function sessionMenu(v: SessionMenuView): MenuEntry[] {
     const sub: MenuEntry[] = []
     sw.groups.forEach((g, gi) => {
       if (gi > 0) sub.push(menuRule(`group-${g.id}-rule`))
+      // A block, not the part's label: v3's group head (switch-account/
+      // SwitchRows GroupHead, the Switch account dialog's too) is approved
+      // content carried over as drawn, past the tick gutter in its own type.
       sub.push(menuBlock(`group-${g.id}`, () => <GroupHead id={g.id} inset="pl-[31px] pr-[9px]" testId={`session-ctx-switch-group-${g.id}-head`} />))
       for (const r of g.rows) sub.push(accountItem(r, sw.onSwitch))
     })

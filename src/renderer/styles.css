@@ -2847,6 +2847,9 @@ html[data-window-motion='unfocused'] .browser-page-waiting {
 .svc-menu .svc-mi-2 { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 .svc-menu .svc-mi-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 16px; font-weight: 400; color: var(--text-muted); }
 .svc-menu .svc-mi:hover, .svc-menu .svc-mi:focus-visible { background-color: color-mix(in srgb, var(--text-primary) 9%, transparent); outline: none; }
+/* An item with nothing to run (the account a tab runs on, as the approved v3 drew it): no hand, no hover; its focus is still seen. */
+.svc-menu .svc-mi[data-inert] { cursor: default; }
+.svc-menu .svc-mi[data-inert]:hover:not(:focus-visible) { background-color: transparent; }
 .svc-menu .svc-mi[data-red] { color: var(--status-danger); }
 .svc-menu .svc-mi[aria-disabled="true"], .svc-menu .svc-mi[aria-disabled="true"]:hover { color: var(--text-muted); background: none; cursor: not-allowed; }
 .svc-menu .svc-mi[aria-disabled="true"]:focus-visible { background-color: color-mix(in srgb, var(--text-primary) 5%, transparent); }

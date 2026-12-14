@@ -419,6 +419,21 @@ describe('a press on an item', () => {
     expect(document.activeElement).toBe(item('New group…'))
   })
 
+  it('an item with nothing to run (the chosen account) is inert: drawn so, a press does nothing and the menu stays', async () => {
+    await show([{ id: 'cur', label: 'Current', tick: true, testId: 'cur' }, { id: 'b', label: 'Bravo', tick: false, run: run('b'), testId: 'b' }])
+    await openByTrigger()
+    expect($('cur')!.hasAttribute('data-inert')).toBe(true)
+    expect($('b')!.hasAttribute('data-inert')).toBe(false)
+    await act(async () => { $('cur')!.click() })
+    await settle()
+    expect(log).toEqual([])
+    expect(menu()).not.toBeNull()
+    // No hover and no hand pointer on it (the approved v3 row), its focus still seen.
+    const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    expect(/\.svc-menu \.svc-mi\[data-inert\]\s*\{[^}]*cursor:\s*default/.test(css), 'styles.css: an inert item has the default cursor').toBe(true)
+    expect(/\.svc-menu \.svc-mi\[data-inert\]:hover:not\(:focus-visible\)\s*\{[^}]*background(-color)?:\s*(none|transparent)/.test(css), 'styles.css: an inert item has no hover').toBe(true)
+  })
+
   it('an item that moves the focus keeps it where it put it', async () => {
     const field = document.createElement('input')
     document.body.appendChild(field)
@@ -716,7 +731,7 @@ describe('a layer to the side (an item\'s sub)', () => {
     { id: 'a', label: 'Alpha', run: run('a') },
     { id: 'pick', label: 'Pick one', testId: 'pick', sub: [
       menuLabel('head', 'Group'),
-      { id: 'x', label: 'Xray', tick: true, tickColour: '#123456', keepOpen: true, testId: 'x' },
+      { id: 'x', label: 'Xray', tick: true, tickColour: '#123456', testId: 'x' },
       { id: 'y', label: 'Yankee', tick: false, run: run('y'), testId: 'y' },
       { id: 'z', label: 'Zulu', why: 'Not here', testId: 'z' },
       menuRule('r'),
@@ -752,7 +767,7 @@ describe('a layer to the side (an item\'s sub)', () => {
     expect(layer()).toBeNull()
   })
 
-  it('a press in the layer runs its item once and closes the whole menu, the focus back on the trigger; a refused one runs nothing; one that stays open runs and stays', async () => {
+  it('a press in the layer runs its item once and closes the whole menu, the focus back on the trigger; a refused one runs nothing; one with nothing to run does nothing and stays', async () => {
     const y = run('y')
     const entries = layered()
     ;((entries[1] as any).sub[2]).run = y
