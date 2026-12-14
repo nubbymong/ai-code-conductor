@@ -37,8 +37,12 @@ export const RESTART_WORDS = Object.freeze({
   updateFailed: 'Update failed',
   retry: 'Retry',
   restartWithoutUpdate: 'Restart without update',
-  /** The warning's head, when the header's Pick a conversation opened it. */
+  /** The warning's head while its Pick a conversation choice is on. */
   pick: 'pick a conversation',
+  /** CXF38 part 2 (2.1.3-beta.38): the warning's choice that makes its
+   *  Restart open the conversation list (the tabs that offer it:
+   *  RestartControl's offerPick). */
+  pickChoice: 'Pick a conversation',
   /** The update chip's warning: a release newer than the newest the app was
    *  tested with (installed all the same, as the supported range allows). */
   untested: 'newer than tested',

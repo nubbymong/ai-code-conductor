@@ -10,6 +10,7 @@ import {
   normaliseCodexRateLimits,
   mergeAllowanceReadings,
   readingToBuckets,
+  codexCreditsStatement,
   CODEX_DEFAULT_LIMIT_ID,
 } from '../../../../src/main/providers/codex/rate-limits'
 import { planLabelFor } from '../../../../src/shared/usage-types'
@@ -439,18 +440,30 @@ describe('credits (P3.14, ADR-023)', () => {
     expect(rollout(REAL).limits[0].primary?.usedPercent).toBe(20)
   })
 
-  // Round 1, C4: the credits ride the usage reading and view only. The status
-  // line (strip, footer) built from the same reading never gains a key for them.
-  it('the status line built from a reading with credits has exactly the keys of one without, and no credits text', () => {
+  // Round 1, C4 kept the credits off the status line. CXF38 part 2
+  // (2.1.3-beta.38, the owner's "we are not tracking codex credits"): the
+  // session's update carries the account-wide report's credits and the mark
+  // that a report arrived, and nothing else of them; the strip draws them
+  // after the meters.
+  it('the status line built from a reading carries its credits (the three fields) and the report mark; one without credits carries null', () => {
     for (const r of [rollout(REAL), server(REAL_SERVER)]) {
       const without = { ...r } as Record<string, unknown>
       delete without.credits
       const a = withAllowance({ sessionId: 's' }, r)
       const b = withAllowance({ sessionId: 's' }, without as unknown as typeof r)
-      expect(Object.keys(a).sort()).toEqual(Object.keys(b).sort())
-      expect(a).toEqual(b)
-      expect(JSON.stringify(a)).not.toMatch(/credits|1250/i)
+      expect(a.allowanceCredits).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+      expect(a.allowanceReported).toBe(true)
+      expect(b.allowanceCredits).toBeNull()
+      expect(b.allowanceReported).toBe(true)
+      // The rest of the update is the same with or without them.
+      const { allowanceCredits: _a, ...restA } = a
+      const { allowanceCredits: _b, ...restB } = b
+      expect(restA).toEqual(restB)
+      // A copy: the update never shares the reading's own object.
+      expect(a.allowanceCredits).not.toBe(r.credits)
     }
+    // No reading and no report: nothing of them.
+    expect(withAllowance({ sessionId: 's' }, null)).toEqual({ sessionId: 's' })
   })
 
   it('(b) the app-server answer\'s own rateLimits credits (camelCase) are kept', () => {
@@ -501,9 +514,41 @@ describe('credits (P3.14, ADR-023)', () => {
     expect(JSON.stringify(sub(REAL))).not.toContain('1250')
   })
 
-  it('credits alone never make a reading: a snapshot with no window and no plan is still null', () => {
-    expect(normaliseCodexRateLimits({ limit_id: DEFAULT_ID, credits: REAL }, 'rollout', AT)).toBeNull()
-    expect(normaliseCodexRateLimits({ rateLimits: { limitId: DEFAULT_ID, credits: REAL_SERVER } }, 'app-server', NOW, NOW)).toBeNull()
+  // CXF38 part 2 (2.1.3-beta.38): an account that runs on credits reports
+  // them with no window and no plan; that report was null, so its credits
+  // showed nowhere (the strip, the Accounts page).
+  it('a credits figure alone makes a reading (no limit, no plan); credits of none alone are still nothing', () => {
+    const r = normaliseCodexRateLimits({ limit_id: DEFAULT_ID, credits: REAL }, 'rollout', AT)
+    expect(r).toEqual({ limits: [], planType: null, readingAt: AT, credits: { hasCredits: true, unlimited: false, balance: 1250 } })
+    const s = normaliseCodexRateLimits({ rateLimits: { limitId: DEFAULT_ID, credits: REAL_SERVER } }, 'app-server', NOW, NOW)
+    expect(s).toEqual({ limits: [], planType: null, readingAt: NOW, credits: { hasCredits: true, unlimited: false, balance: 1250 } })
+    // Unlimited with no balance is a figure too.
+    expect(normaliseCodexRateLimits({ credits: { has_credits: false, unlimited: true, balance: null } }, 'rollout', AT)?.credits).toEqual({ hasCredits: false, unlimited: true, balance: null })
+    // None now, unusable, absent, or a sub-limit's: nothing to show, no reading.
+    // A statement of none (no credits, no balance; credits with a balance
+    // that is not a plain decimal) has no figure to show either.
+    for (const credits of [null, 'junk', { has_credits: 'yes', unlimited: false }, undefined, { has_credits: false, unlimited: false, balance: null }, { has_credits: true, unlimited: false, balance: '1e3' }]) {
+      expect(normaliseCodexRateLimits({ limit_id: DEFAULT_ID, ...(credits === undefined ? {} : { credits }) }, 'rollout', AT), JSON.stringify(credits)).toBeNull()
+    }
+    expect(normaliseCodexRateLimits({ limit_id: 'codex_spark', credits: REAL }, 'rollout', AT)).toBeNull()
+    expect(normaliseCodexRateLimits({ rateLimits: { limitId: DEFAULT_ID, credits: null } }, 'app-server', NOW, NOW)).toBeNull()
+    // The per-limit map's credits never stand in for the answer's own.
+    expect(normaliseCodexRateLimits({ rateLimits: { limitId: DEFAULT_ID }, rateLimitsByLimitId: { codex_spark: { limitId: 'codex_spark', credits: REAL_SERVER } } }, 'app-server', NOW, NOW)).toBeNull()
+  })
+
+  // CXF38 part 2: a report that says none with no window and no plan is no
+  // reading, yet it is a statement; the telemetry merge reads it to end an
+  // earlier figure (what a rollout's rate_limits says of the credits, whatever
+  // else it holds).
+  it('codexCreditsStatement: a figure, none, or no statement, the default limit\'s own only; never throws', () => {
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID, credits: REAL })).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+    expect(codexCreditsStatement({ credits: REAL })).toEqual({ hasCredits: true, unlimited: false, balance: 1250 })
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID, credits: null })).toBeNull()
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID, credits: 'junk' })).toBeNull()
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID, credits: { has_credits: false, unlimited: false, balance: null } })).toEqual({ hasCredits: false, unlimited: false, balance: null })
+    expect(codexCreditsStatement({ limit_id: DEFAULT_ID })).toBeUndefined()
+    expect(codexCreditsStatement({ limit_id: 'codex_spark', credits: REAL })).toBeUndefined()
+    for (const junk of [null, undefined, 'x', 5, [], { limit_id: { x: 1 }, credits: REAL }]) expect(codexCreditsStatement(junk), JSON.stringify(junk)).toBeUndefined()
   })
 
   describe('(c) untrusted input', () => {

@@ -274,11 +274,11 @@ export const SHOWCASES_211: ShowcasePage[] = [
     tagline: 'A Codex session now comes back to its conversation, and keeps it through a restart or a change of account.',
     points: [
       { lead: 'It reopens where it was.', rest: 'A Codex session open when the app closed comes back in the same conversation, under the same account.' },
-      { lead: 'Pick a conversation.', rest: "From the caret in the session's header, choose an earlier conversation to carry on." },
+      { lead: 'Pick a conversation.', rest: "In the session's Restart warning, choose an earlier conversation to carry on." },
       { lead: 'Switch Account.', rest: 'With two or more Codex accounts, move a running session to another and keep the conversation.' },
       { lead: 'Trust the hooks once.', rest: "For the attention dot, Codex asks once per account to review this app's hooks: choose Trust all and continue." },
     ],
-    where: { pre: "Where: the ", em: 'caret', post: " in a Codex session's header." },
+    where: { pre: "Where: ", em: 'Restart', post: " in a Codex session's status line." },
     art: 'codexLaunch',
   },
   {

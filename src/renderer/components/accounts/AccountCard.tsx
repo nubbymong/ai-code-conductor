@@ -41,7 +41,7 @@ import type { AccountKey } from './model'
 import type { LineFigure } from './UsageCell'
 import { MUTED } from './usage-parts'
 import { PendingPie, UsagePie } from './UsagePie'
-import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, FIVE_HOUR_MARK, HOURS_UNIT, INACTIVE_WORD, NO_READING_SINCE_RESET, REFRESH, USED_PERCENT, cardLabel, sessionsWord, shareTitle } from './words'
+import { CARD_RESETS, CARD_SIGN_IN, CARD_SIGN_IN_NOW, CREDITS_WORD, FIVE_HOUR_MARK, HOURS_UNIT, INACTIVE_WORD, NO_READING_SINCE_RESET, REFRESH, USED_PERCENT, cardLabel, sessionsWord, shareTitle } from './words'
 
 /** The sign-in dot, its state in its shape as well as its colour, as the
  *  approved Accounts page v2 draws it (styles.css .signin-dot, by its
@@ -117,6 +117,17 @@ export function CardFigure({ figure, week, fiveOut = false, step = '' }: { figur
       <span className="flex items-center gap-2 min-w-0" title={week?.title ?? NO_READING_SINCE_RESET} data-testid="accounts-line-past">
         <UsagePie used={null} band="none" label={week?.title ?? NO_READING_SINCE_RESET} testId="accounts-card-pie" />
         <span className={`${words} ${step}`} style={fade}>{NO_READING_SINCE_RESET}</span>
+      </span>
+    )
+  }
+  if (figure.kind === 'credits') {
+    // CXF38 part 2 (2.1.3-beta.38): a reading of the account's credits and
+    // no window: the count as the big number and "credits", with no pie (a
+    // count is not a share of anything).
+    return (
+      <span className={`whitespace-nowrap tabular-nums leading-[30px] min-w-0 truncate ${step}`} style={{ transition: STEP_MOTION }} title={`${figure.count} ${CREDITS_WORD}`} data-testid="accounts-line-credits">
+        <span className="text-[18px] font-semibold tracking-[-0.02em]" style={{ color: 'var(--text-primary)' }}>{figure.count}</span>
+        <span className="ml-1 text-[11px]" style={{ color: MUTED }}>{CREDITS_WORD}</span>
       </span>
     )
   }

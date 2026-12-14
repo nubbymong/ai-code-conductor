@@ -911,8 +911,8 @@ confirm it (see *Sign-in recovery* below).
   permission pill reads *plan* only while Codex shows its Plan mode.
 - **Restart.** **Restart**, at the right of a Codex session's status line,
   carries on with the same conversation (a new one if the session had none
-  yet), and the caret in its header has **Pick a conversation**, which lists
-  its recent conversations in the terminal (type a number to pick one, or `n` for a new one). The list
+  yet). Its warning offers **Pick a conversation**: with it on, Restart lists
+  the session's recent conversations in the terminal (type a number to pick one, or `n` for a new one). The list
   includes the project's other git worktrees, tagged with the worktree's name,
   and leads with a session's name where you gave it one. A Codex session that
   was open when CCC closed reopens in the same conversation, under the same
@@ -934,7 +934,15 @@ confirm it (see *Sign-in recovery* below).
 - **Status line.** A Codex session's status line shows its account, model and
   effort, tokens, lines changed (counted from Codex's edits), duration (the
   conversation's running time, carried on across restarts) and its 5-hour and
-  weekly windows; the Status Line settings apply to it.
+  weekly windows, then the account's credits where a Claude session shows
+  extra usage (*credits: 1,250*, or *credits: Unlimited*; a count, never
+  money). Once Codex has reported on the account, a window it left out is
+  not waited for: with neither window, it shows the credits alone, or
+  *Limits: not reported*. The Status Line settings apply to it. A Codex
+  session on another machine shows no credits yet.
+- **Refresh.** The Codex CLI part of a Codex session's header has the same
+  refresh as a Claude session's: it checks the account's Codex sign-in and
+  its chatgpt.com sign-in again.
 - **Multi Spawn and Quick Start** work for Codex configs as for Claude ones.
 
 ### Sign-in recovery
@@ -1354,8 +1362,7 @@ Every right-click and **...** menu is one menu, always inside the window:
 the sidebar's, a tab's own, the terminal's, the status bar's **Model** and
 **Effort**, Services,
 Sentinel, Accounts, Machines, the Agent Canvas's History and review queue, a
-tab's notice, **More tabs**, the conversation caret, the launch notice, the
-tip card, the command bar's (a button's, a tool's, **Partner**'s, a
+tab's notice, **More tabs**, the launch notice, the tip card, the command bar's (a button's, a tool's, **Partner**'s, a
 section's, a band's, the bar's own and **Add**'s) and **Snap**'s. In one,
 the arrow keys walk every item, including one that cannot be used now (it
 says why on a line under it); **Home** and **End** jump; **Enter** or

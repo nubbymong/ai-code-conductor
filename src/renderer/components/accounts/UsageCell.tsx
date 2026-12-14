@@ -36,7 +36,7 @@ import { calendarDays, shortDate } from './ledger'
 import { clockText } from '../services/servicesModel'
 import {
   MetersPending, MUTED, type FormRowSpec, NO_READING_LINE, NO_READING_SESSION_LINE, NO_SESSION_YET_LINE, PER_TOKEN_LINE, RateLimitedLine,
-  UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsText, estimateLine, figuresAreEstimate, inSessionLine, readingLine, signInWhy,
+  UNAVAILABLE_LINE, WAITING_FIRST_LINE, codexCreditsText, creditsCount, creditsText, estimateLine, figuresAreEstimate, inSessionLine, readingLine, signInWhy,
 } from './usage-parts'
 import { LineButton, titleWhenCut } from '../rows/RowParts'
 import type { LedgerItem } from './ledger'
@@ -295,11 +295,9 @@ function Meters({ buckets, now, approx, readAt, skip }: { buckets: readonly Usag
   )
 }
 
-/** A credit count as this line words it: the label already says "Credits", so
- *  "1,250 credits" reads "1,250" ("Unlimited" and the like are unchanged). */
-export function creditsCount(text: string): string {
-  return text.replace(/\s+credits$/, '')
-}
+/** The credit count as this line words it (usage-parts.tsx; kept here for
+ *  this file's importers). */
+export { creditsCount }
 
 /** In place of meters while an account must sign in again: the one button
  *  that fixes it. The reason is the Sign-in cell's to say, and how old its
@@ -453,14 +451,18 @@ function registryParts(p: UsageCellProps): UsageParts {
     return { ...NONE, body: <SignInInstead action="Sign in again" onClick={() => onSignInAgain(item.account)} /> }
   }
   const ok = view && view.status === 'ok' && view.buckets.length > 0 ? view : null
-  const balance = ok?.credits ? codexCreditsText(ok.credits) : null
+  // CXF38 part 2 (2.1.3-beta.38): a report of the credits alone (no window)
+  // is a reading: its credits are the figure, and the details row stays.
+  const read = ok ?? (view && view.status === 'ok' && view.credits ? view : null)
+  const balance = read?.credits ? codexCreditsText(read.credits) : null
   const credits = balance === null ? null : { value: creditsCount(balance), muted: false, testId: 'accounts-credits' }
-  const source = ok ? readingLine(ok, now) : null
+  const source = read && (ok || balance !== null) ? readingLine(read, now) : null
   let body: React.ReactNode
   const judged = ok ? judgedWindow(ok.buckets, now) : null
   const readAt = typeof ok?.readingAt === 'number' ? ok.readingAt : null
   if (ok && judged && noReadingSinceReset(judged, now)) body = <><RefreshInstead refresh={p.refresh} judged={judged} readAt={readAt} now={now} /><Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} skip={judged.key} /></>
   else if (ok) body = <Meters buckets={ok.buckets} now={now} approx={false} readAt={readAt} />
+  else if (balance !== null) body = <p className="text-[12px] leading-5 truncate min-w-0 tabular-nums" style={{ color: 'var(--text-secondary)' }} data-testid="accounts-credits-figure">{balance}</p>
   else if (view?.status === 'no-session-yet') { const n = noSessionYet(item); body = <Instead why={n.why} testId="accounts-no-session-yet">{n.text}</Instead> }
   else if (view?.status === 'per-token') body = <Instead why={PER_TOKEN_LINE}>{FIGURE_PER_TOKEN}</Instead>
   else if (view?.status === 'ok') body = <Instead why={NO_LIMITS_WHY}>{FIGURE_NO_LIMITS}</Instead>
@@ -549,6 +551,9 @@ export type LineFigure =
   | { kind: 'inactive' }
   | { kind: 'pending' }
   | { kind: 'none'; text: string; why?: string; unavailable?: boolean }
+  /** CXF38 part 2 (2.1.3-beta.38): a reading of the account's credits and
+   *  no window: the count ("1,250", "Unlimited"), never a share. */
+  | { kind: 'credits'; count: string }
 
 /** The account-wide windows of an account's current reading, or null when it has none to show. */
 export function readingBuckets(item: LedgerItem): readonly UsageBucket[] | null {
@@ -564,6 +569,9 @@ export function lineFigure(item: LedgerItem, now: number, reading: boolean): Lin
   const buckets = readingBuckets(item)
   if (!buckets) {
     if (state === 'pending' || (reading && !(item.row ?? item.view))) return { kind: 'pending' }
+    const view = item.source === 'profile' ? null : item.view
+    const text = view && view.status === 'ok' && view.credits ? codexCreditsText(view.credits) : null
+    if (text !== null) return { kind: 'credits', count: creditsCount(text) }
     return noFigure(item)
   }
   // The window the account is judged by past its reset, with no newer

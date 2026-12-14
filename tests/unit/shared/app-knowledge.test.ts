@@ -4887,3 +4887,45 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     expect(p).not.toContain('browser connection')
   })
 })
+
+// CXF38 part 2 (2.1.3-beta.38): a Codex session's credits on its status line
+// and on the Accounts page, its header's refresh, Pick a conversation as a
+// choice in the Restart warning (the header's caret is gone), and the one
+// gap that ships with a workaround: a session on another machine shows no
+// credits. Every surface that pointed at the caret says the new place.
+describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text (CXF38 part 2)', () => {
+  const flatten = (s: string) => s.replace(/\s+/g, ' ')
+  const body = (id: string) => flatten(APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body)
+  const issue = (start: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body.split('\n\n').find((p) => p.startsWith(start))
+  const file = (f: string) => flatten(fs.readFileSync(path.resolve(__dirname, '../../..', f), 'utf8'))
+
+  it('the status line and the Codex section say the credits, the refresh and the warning\'s choice; none points at a caret', () => {
+    expect(body('statusline')).toContain("then the account's credits where a Claude session shows extra usage (credits: 1,250, or credits: Unlimited; a count of Codex credits, never money)")
+    expect(body('statusline')).toContain('with neither window, the strip shows the credits alone, or Limits: not reported')
+    expect(body('statusline')).toContain("A Codex session's warning also offers Pick a conversation: with it on, Restart opens Codex's own list of recent conversations in the terminal")
+    expect(body('codex')).toContain('Its warning offers Pick a conversation: with it on, Restart lists the session\'s recent conversations in the terminal')
+    expect(body('codex')).toContain("The Codex CLI part of its header has the same refresh as a Claude session's: it checks the account's Codex sign-in and its chatgpt.com sign-in again.")
+    for (const id of ['statusline', 'codex', 'remote-sessions']) expect(body(id), id).not.toMatch(/caret/i)
+  })
+
+  it('a known issue gives the workaround for a remote session\'s credits', () => {
+    expect(issue('A Codex session on another machine does not show the account\'s credits on its status line')).toBe("A Codex session on another machine does not show the account's credits on its status line: the session helper there does not send them yet. Workaround: for an account of this computer, its line on the Accounts page shows its credits.")
+  })
+
+  it('the tip, the cards, the onboarding pages, the user guide and the README say the warning\'s Pick a conversation', () => {
+    const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary
+    expect(tip.body).toContain('Its warning offers **Pick a conversation**: with it on, Restart lists the session\'s recent conversations in the terminal')
+    expect(`${tip.body} ${tip.focusHint}`).not.toMatch(/caret/i)
+    expect(JSON.stringify(trainingSteps)).not.toMatch(/caret in the session header/)
+    for (const f of ['src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/showcase-pages.ts', 'README.md']) expect(file(f), f).not.toMatch(/caret/i)
+    expect(file('docs/USER_GUIDE.md')).toContain("Its warning offers **Pick a conversation**: with it on, Restart lists the session's recent conversations in the terminal")
+    expect(file('docs/USER_GUIDE.md')).not.toMatch(/conversation caret|caret in its header/)
+    expect(file('README.md')).toContain("use **Pick a conversation**, in a Codex session's Restart warning, to go back to an earlier conversation")
+  })
+
+  it('the changelog has one line for all three', () => {
+    const lines = changelog[0].changes.filter((c) => /credits/.test(c.description) && /refresh/.test(c.description) && /Pick a conversation/.test(c.description))
+    expect(lines).toHaveLength(1)
+    expect(lines[0].description).toContain('Pick a conversation is now a choice in the Restart warning')
+  })
+})

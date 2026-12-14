@@ -494,6 +494,26 @@ export interface StatuslineData {
   /** Sent once when nothing will report this session's allowance: 'no-reading'
    *  (Codex: no rollout was claimed within 30 s). D3 of the usage UX. */
   usageUnavailable?: 'no-reading'
+  /** CXF38 part 2 (2.1.3-beta.38): a report of the account's allowance
+   *  arrived (Codex: a token_count of this account, or a status from another
+   *  machine with a count and no window), so a window it left out is not
+   *  coming: the strip ends its waiting meters (the credits alone, or not
+   *  reported once). Set by main's Codex mappings (telemetry.ts
+   *  withAllowance, remote-status.ts). A scalar, so the sentinel path keeps
+   *  it from any payload: a host can set it on its own tab, where it only
+   *  ends the waiting meters, as its own status line's figures could. The
+   *  strip reads it only on a Codex session (SessionStatusStrip.tsx
+   *  accountReported). */
+  allowanceReported?: boolean
+  /** CXF38 part 2: the account-wide report's credits count (ADR-023: a
+   *  count, never money): the three validated fields, or null when the
+   *  report gives none to show. Main's own: set only on a local Codex
+   *  session's updates (telemetry.ts withAllowance), which reach the window
+   *  directly; a nested object, so the sentinel path's shape filter
+   *  (statusline-watcher.ts sanitiseSentinelPayload) drops it from every
+   *  payload a host, a helper's frame or a file sends. The renderer copies
+   *  it only through its validator (usage-parts.tsx allowanceCreditsOf). */
+  allowanceCredits?: import('./usage-types').AllowanceCredits | null
   /** 2.1.3-beta.19 section 3 (aicc_planning#434): a tab through the session
    *  helper on another machine whose account is not named, and why (the
    *  header's account pill says so). Set by main for such a tab alone, from

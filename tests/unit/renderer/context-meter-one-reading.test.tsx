@@ -86,7 +86,8 @@ const { default: SessionStatusStrip } = await import('../../../src/renderer/comp
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 // Codex's two producers, for the shapes its status line really has: its local
 // rollout tail and the status a session helper posts from another machine.
-const { mapTokenCountToStatusline } = await import('../../../src/main/providers/codex/telemetry')
+const { mapTokenCountToStatusline, withAllowance } = await import('../../../src/main/providers/codex/telemetry')
+const { normaliseCodexRateLimits, CODEX_DEFAULT_LIMIT_ID } = await import('../../../src/main/providers/codex/rate-limits')
 const { codexRemoteStatusLine } = await import('../../../src/main/providers/codex/remote-status')
 // Claude Code's status line as the session helper maps it, for the shape
 // Claude Code 2.1.336 really sends (planning #524).
@@ -591,5 +592,63 @@ describe('the session record, the strip and the card (planning #508)', () => {
       figures.push(shown().stripTokens!)
     }
     expect(figures).toEqual(['13k / 258k', '63k / 258k', '59k / 258k', '65k / 258k', '129k / 258k', '270k / 258k'])
+  })
+})
+
+// CXF38 part 2 (2.1.3-beta.38): a Codex session's credits and the mark that
+// its account's report arrived, from main's own update through the one
+// subscription to the record and the strip. The record takes the credits
+// only as the three fields of the right types: a malformed value never
+// reaches the render, and null (the report gives none) clears a figure.
+describe('a Codex session\'s credits and report mark, through the subscription (CXF38 part 2)', () => {
+  const meta = { id: 'r', cwd: '/', model: 'gpt-5.5', cli_version: '0.177.4', timestamp: '' }
+  const FIGURE = { hasCredits: true, unlimited: false, balance: 1250 }
+  const meters = () => container.querySelector('[data-testid="strip-credits"]')?.textContent ?? null
+  beforeEach(() => {
+    settingsState.settings.statusLine = { ...settingsState.settings.statusLine, showRateLimits: true }
+    useSessionStore.getState().updateSession('s1', { provider: 'codex', model: 'gpt-5.5' })
+  })
+  afterEach(() => {
+    settingsState.settings.statusLine = { showTokens: true, showContextBar: true, font: 'sans', fontSize: 11 }
+  })
+
+  it('main\'s update for a credits-only report: the record and the strip show the credits alone', () => {
+    mountHook()
+    const reading = normaliseCodexRateLimits({ limit_id: CODEX_DEFAULT_LIMIT_ID, credits: { has_credits: true, unlimited: false, balance: '1250.0000000000' } }, 'rollout', Date.now())
+    tick(withAllowance(mapTokenCountToStatusline(codexUsage, meta, 's1', 258_400), reading, true))
+    expect(session().allowanceReported).toBe(true)
+    expect(session().allowanceCredits).toEqual(FIGURE)
+    shown()
+    expect(meters()).toBe('credits: 1,250')
+    expect(container.querySelectorAll('[data-testid="rate-limit-pending"]').length).toBe(0)
+  })
+
+  it('a malformed credits value is never taken; null clears a figure; the mark is taken only as true', () => {
+    mountHook()
+    tick({ sessionId: 's1', allowanceReported: true, allowanceCredits: FIGURE })
+    expect(session().allowanceCredits).toEqual(FIGURE)
+    for (const bad of [{ hasCredits: 'yes', unlimited: false, balance: 5 }, { hasCredits: true, unlimited: false, balance: Number.POSITIVE_INFINITY }, { hasCredits: true, unlimited: 1, balance: null }, 'credits', [FIGURE]]) {
+      tick({ sessionId: 's1', allowanceCredits: bad })
+      expect(session().allowanceCredits, JSON.stringify(bad)).toEqual(FIGURE)
+    }
+    // Only the three fields are kept, never anything else the object carries.
+    tick({ sessionId: 's1', allowanceCredits: { ...FIGURE, balance: 7, label: 'x'.repeat(100) } })
+    expect(session().allowanceCredits).toEqual({ ...FIGURE, balance: 7 })
+    tick({ sessionId: 's1', allowanceCredits: null })
+    expect(session().allowanceCredits).toBeUndefined()
+    useSessionStore.getState().updateSession('s1', { allowanceReported: undefined })
+    tick({ sessionId: 's1', allowanceReported: 'yes' as unknown as boolean })
+    expect(session().allowanceReported).toBeUndefined()
+  })
+
+  it('a status from another machine with a count and no limits ends the waiting meters', () => {
+    mountHook()
+    shown()
+    expect(container.querySelectorAll('[data-testid="rate-limit-pending"]').length).toBe(2)
+    tick({ sessionId: 's1', ...codexRemoteStatusLine({ model: 'gpt-5.5', window: 258_400, tokens: { input: 600_000, output: 30_000, total: 630_000 } })! })
+    expect(session().allowanceReported).toBe(true)
+    shown()
+    expect(container.querySelectorAll('[data-testid="rate-limit-pending"]').length).toBe(0)
+    expect(container.querySelector('[data-testid="rate-limit-not-reported"]')?.textContent).toBe('Limits:not reported')
   })
 })

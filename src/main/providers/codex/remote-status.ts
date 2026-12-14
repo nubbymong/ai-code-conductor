@@ -109,7 +109,9 @@ function windowOf(raw: unknown): Record<string, number> | undefined {
  * what the host reported), no usage buckets (the weekly bars are this
  * computer's own reading of the account, never the host's), no path. Every
  * field of another shape is dropped. Null when nothing is left to show.
- * `now` is the clock the limits' reset bounds are read against.
+ * `now` is the clock the limits' reset bounds are read against. A status
+ * with a count and no five-hour or weekly window also carries
+ * `allowanceReported` (CXF38 part 2), never credits.
  */
 export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>, now: number = Date.now()): RemoteStatusLine | null {
   const s: RemoteStatusLine = {}
@@ -156,5 +158,12 @@ export function codexRemoteStatusLine(payload: Readonly<Record<string, unknown>>
       if (iso) s.rateLimitWeeklyResets = iso
     }
   }
+  // CXF38 part 2 (2.1.3-beta.38): a count (the conversation's token totals)
+  // is from the token_count Codex writes its rate limits on; one that came
+  // with no five-hour or weekly window reported none, so none is coming (the
+  // strip says not reported, once, and stops waiting). Main's mark alone: the host's own keys never reach
+  // here (the keep-list), and its credits never do (the helper posts none).
+  const counted = [tokens.input, tokens.cached, tokens.output, tokens.reasoning, tokens.total].some((v) => count(v) !== undefined)
+  if (counted && s.rateLimitCurrent === undefined && s.rateLimitWeekly === undefined) s.allowanceReported = true
   return Object.keys(s).length > 0 ? s : null
 }

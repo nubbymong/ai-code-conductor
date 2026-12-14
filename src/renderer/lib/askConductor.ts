@@ -171,6 +171,10 @@ const PREVIOUS_RUN_CLEARED = {
   rateLimitExtra: undefined,
   usageBuckets: undefined,
   usageUnavailable: undefined,
+  // CXF38 part 2 (2.1.3-beta.38): the last run's account report and its
+  // credits (a Codex run's), as the restart clears them.
+  allowanceReported: undefined,
+  allowanceCredits: undefined,
   watchdog: undefined,
 } satisfies Partial<Session>
 

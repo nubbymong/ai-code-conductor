@@ -1340,8 +1340,8 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Pick up an earlier Codex conversation',
         title: 'Restart a Codex Session',
-        body: 'A Codex session\'s header has a caret with **Pick a conversation**: after the same Restart warning, it lists its recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one. **Restart** in the status line carries on with the same conversation, or starts a new one if the session had none yet.\n\nOn another machine (a preview), **Pick a conversation** opens Codex\'s own list there instead, and a session whose Connection is SSH Persistent has no such choice: its machine keeps the session it is on.\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
-        focusHint: 'Codex session header -- the caret beside its name',
+        body: '**Restart** in a Codex session\'s status line carries on with the same conversation, or starts a new one if the session had none yet. Its warning offers **Pick a conversation**: with it on, Restart lists the session\'s recent conversations in the terminal, the project\'s git worktrees included: type a number to pick one, or **n** for a new one.\n\nOn another machine (a preview), **Pick a conversation** opens Codex\'s own list there instead, and a session whose Connection is SSH Persistent has no such choice: its machine keeps the session it is on.\n\nA session on a sign-in you confirm at each launch asks for that confirmation again on the way back up.',
+        focusHint: 'Codex session status line -- Restart, then Pick a conversation in its warning',
       },
     },
   },

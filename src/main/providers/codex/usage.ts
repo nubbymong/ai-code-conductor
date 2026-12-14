@@ -65,7 +65,7 @@ import fs from 'node:fs'
 import type { AllowanceReading } from '../../../shared/usage-types'
 import { planLabelFor } from '../../../shared/usage-types'
 import type { ProviderUsageOperations, RealmRef, UsageLookup, UsageReading, UsageReadResult, UsageReadOptions, ModelListReadResult, ModelCatalogueResult } from '../core'
-import { normaliseCodexRateLimits, mergeAllowanceReadings, readingToBuckets, zonedTimeMs } from './rate-limits'
+import { creditsShowAFigure, normaliseCodexRateLimits, mergeAllowanceReadings, readingToBuckets, zonedTimeMs } from './rate-limits'
 import { classifyCodexVersion } from './cli-contract'
 import { findCodexRollout } from './rollout-lookup'
 import type { CodexUsageRead, CodexUsageReadOptions, CodexModelsRead } from './auth-operations'
@@ -232,7 +232,8 @@ function allowanceInTail(text: string, whole: boolean, now: number, after: numbe
     readings.push(normaliseCodexRateLimits(payload.rate_limits, 'rollout', Number.isFinite(at) ? at : null, now))
   }
   const merged = mergeAllowanceReadings(readings)
-  return merged && merged.limits.length > 0 ? merged : null
+  // A credits figure alone is an allowance too (CXF38 part 2, 2.1.3-beta.38).
+  return merged && (merged.limits.length > 0 || creditsShowAFigure(merged.credits)) ? merged : null
 }
 
 /** One rollout's allowance: a 256 KiB tail, then once a 2 MiB one.
@@ -964,12 +965,14 @@ export function createCodexCarryMarks(opts: { port?: CodexCarryMarksPort; platfo
 
 /** A reading as the port reports it: buckets, time, plan name and, when the
  *  reading carries them, the credits count (ADR-023; the key is omitted
- *  otherwise); null when it has nothing to draw. Never throws. */
+ *  otherwise); null when it has nothing to draw: no bucket and no credits
+ *  figure (a credits figure alone is the page's figure, CXF38 part 2,
+ *  2.1.3-beta.38). Never throws. */
 function toUsageReading(r: AllowanceReading | null): UsageReading | null {
   try {
     if (!r) return null
     const buckets = readingToBuckets(r)
-    if (buckets.length === 0) return null
+    if (buckets.length === 0 && !creditsShowAFigure(r.credits)) return null
     const out: UsageReading = { buckets, readingAt: r.readingAt, planLabel: planLabelFor(r.planType) }
     if (r.credits) out.credits = r.credits
     return out

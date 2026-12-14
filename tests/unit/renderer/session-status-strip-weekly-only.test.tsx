@@ -30,8 +30,9 @@ const sessionState: any = { sessions: [] }
 const settingsState: any = { settings: {} }
 const profilesState: any = { profiles: [] }
 
+// getState too: a Codex tab's strip reads its footer through the store (codexComposer.ts).
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
-  useSessionStore: (sel: any) => sel(sessionState),
+  useSessionStore: Object.assign((sel: any) => sel(sessionState), { getState: () => sessionState }),
 }))
 vi.mock('../../../src/renderer/stores/settingsStore', () => {
   const useSettingsStore: any = (sel: any) => sel(settingsState)
@@ -147,5 +148,121 @@ describe('the status strip decides each rate-limit window from its own field', (
     draw()
     expect(notReported()).toBeNull()
     expect(bar('Weekly')?.getAttribute('aria-valuenow')).toBe('68')
+  })
+})
+
+// CXF38 part 2 (2.1.3-beta.38): the owner's "we are not tracking codex
+// credits (this i slike extra usage credits in claude but its credits based
+// not cash based)". A Codex tab shows the account's credits where Claude's
+// extra: sits, after the meters, and a report that left a window out ends
+// the waiting meters for good: the credits alone, or not reported once.
+// Never a zero bar (ADR-042).
+describe('a Codex tab: the account\'s credits after the meters, and no waiting once a report has come', () => {
+  const FIGURE = { hasCredits: true, unlimited: false, balance: 1250 }
+  const codexTab = (extra: Record<string, unknown>) => {
+    sessionState.sessions = [{ id: 's1', provider: 'codex', sessionType: 'local', contextPercent: 10, status: 'working', ...extra }]
+  }
+  const credits = () => container.querySelector('[data-testid="strip-credits"]') as HTMLElement | null
+  const meters = () => [...container.querySelectorAll('[role="progressbar"]')].filter((b) => /rate limit/.test(b.getAttribute('aria-label') ?? ''))
+  const BUCKETS = [
+    { key: 'codex/300:', label: '5h', group: 'session', percent: 20, resetsAt: '2026-11-26T19:00:00.000Z', severity: 'normal' },
+    { key: 'codex/10080:', label: 'Weekly', group: 'weekly', percent: 40, resetsAt: '2026-11-30T03:00:00.000Z', severity: 'normal' },
+  ]
+
+  it('with windows: the bars, then "credits: 1,250", muted and tabular, last in the meters', () => {
+    codexTab({ usageBuckets: BUCKETS, rateLimitCurrent: 20, rateLimitWeekly: 40, allowanceReported: true, allowanceCredits: FIGURE })
+    draw()
+    expect(credits()?.textContent).toBe('credits: 1,250')
+    expect(credits()!.className).toContain('tabular-nums')
+    expect(credits()!.style.color).toBe('var(--text-muted)')
+    expect(credits()!.parentElement!.lastElementChild).toBe(credits())
+    expect(meters().map((b) => b.getAttribute('aria-valuenow'))).toEqual(['20', '40'])
+    expect(container.textContent).not.toContain('extra:')
+  })
+
+  it('unlimited reads "credits: Unlimited"', () => {
+    codexTab({ usageBuckets: BUCKETS, allowanceReported: true, allowanceCredits: { hasCredits: false, unlimited: true, balance: null } })
+    draw()
+    expect(credits()?.textContent).toBe('credits: Unlimited')
+  })
+
+  it('the legacy window fields draw the credits after them too', () => {
+    codexTab({ rateLimitCurrent: 23, rateLimitCurrentResets: '2026-11-26T20:00:00.000Z', allowanceReported: true, allowanceCredits: FIGURE })
+    draw()
+    expect(bar('5h')?.getAttribute('aria-valuenow')).toBe('23')
+    expect(credits()?.textContent).toBe('credits: 1,250')
+  })
+
+  it('credits and no window: the credits alone; no waiting meter, no --%, no zero bar', () => {
+    codexTab({ allowanceReported: true, allowanceCredits: FIGURE })
+    draw()
+    expect(credits()?.textContent).toBe('credits: 1,250')
+    expect(pending().length).toBe(0)
+    expect(notReported()).toBeNull()
+    expect(meters()).toEqual([])
+    expect(container.textContent).not.toContain('--%')
+  })
+
+  it('neither: not reported, once; no waiting meter, no --%, no zero bar', () => {
+    codexTab({ allowanceReported: true, allowanceCredits: undefined })
+    draw()
+    expect(container.querySelectorAll('[data-testid="rate-limit-not-reported"]').length).toBe(1)
+    expect(notReported()?.textContent).toBe('Limits:not reported')
+    expect(notReported()?.getAttribute('title')).toBe('Codex CLI reported no 5-hour or weekly window for this account')
+    expect(credits()).toBeNull()
+    expect(pending().length).toBe(0)
+    expect(meters()).toEqual([])
+    expect(container.textContent).not.toContain('--%')
+    expect(container.textContent).not.toMatch(/\b0%/)
+  })
+
+  it('neither, with both windows hidden: nothing', () => {
+    codexTab({ allowanceReported: true })
+    settingsState.settings.hiddenUsageBuckets = ['5h', 'Weekly']
+    draw()
+    expect(notReported()).toBeNull()
+    expect(pending().length).toBe(0)
+  })
+
+  it('before any report: both windows wait, as before', () => {
+    codexTab({})
+    draw()
+    expect(pending().length).toBe(2)
+    expect(credits()).toBeNull()
+  })
+
+  it('a malformed credits value on the record never reaches the render', () => {
+    for (const bad of [{ hasCredits: 'yes', unlimited: false, balance: 5 }, { hasCredits: true, unlimited: false, balance: Number.NaN }, { hasCredits: true, unlimited: false, balance: '1250' }, 'credits', 7, [FIGURE], { hasCredits: true, unlimited: false, balance: -1 }]) {
+      codexTab({ usageBuckets: BUCKETS, allowanceReported: true, allowanceCredits: bad })
+      expect(() => draw()).not.toThrow()
+      expect(credits(), JSON.stringify(bad)).toBeNull()
+      expect(container.textContent).not.toContain('NaN')
+    }
+  })
+
+  it('a Claude tab\'s extra: is unchanged, and no credits are drawn there', () => {
+    localTab({ usageBuckets: BUCKETS.map((b) => ({ ...b, key: b.label === '5h' ? 'session:' : 'weekly:' })), rateLimitExtra: { enabled: true, utilization: 30, usedUsd: 12.5, limitUsd: 50 } })
+    draw()
+    const extra = [...container.querySelectorAll('span')].find((s) => s.textContent?.startsWith('extra:') && s.children.length === 1)
+    expect(extra?.textContent).toBe('extra: $12.50/$50')
+    expect(credits()).toBeNull()
+  })
+
+  // The mark is a scalar, so any host's or file's payload on the sentinel path
+  // can put it on a record for its own tab: a Claude tab never reads it (its
+  // waiting meters end on its own status line), nor draws credits it carries.
+  it('a Claude tab reads neither the report mark nor credits off its record: its meters keep waiting', () => {
+    for (const make of [localTab, helperTab]) {
+      make({ allowanceReported: true, allowanceCredits: FIGURE })
+      draw()
+      expect(pending().length).toBe(2)
+      expect(notReported()).toBeNull()
+      expect(credits()).toBeNull()
+      expect(container.textContent).not.toContain('credits:')
+    }
+    // With a window, the credits it carries are still not drawn.
+    localTab({ usageBuckets: BUCKETS.map((b) => ({ ...b, key: b.label === '5h' ? 'session:' : 'weekly:' })), rateLimitCurrent: 20, rateLimitWeekly: 40, allowanceReported: true, allowanceCredits: FIGURE })
+    draw()
+    expect(credits()).toBeNull()
   })
 })
