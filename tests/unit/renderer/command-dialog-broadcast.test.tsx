@@ -128,17 +128,19 @@ describe('"Send to every open session" in the button dialog (#399)', () => {
     expect(onConfirm.mock.calls[0][0].broadcast).toBeUndefined()
   })
 
-  it('a shell line cannot take it (one press would run a command in every terminal): it has no such row, and saving one clears it', () => {
+  it('a shell line cannot take it (one press would run a command in every terminal): its row is off, Prompt only, and saving one clears it', () => {
     const { onConfirm } = render({ initial: { id: 's1', label: 'Tests', prompt: 'npm test', scope: 'global', kind: 'shell', target: 'partner', broadcast: true } })
-    expect(byTest('command-field-broadcast')).toBeNull()
-    expect(byTest('command-broadcast-toggle')).toBeNull()
+    expect(toggle().disabled).toBe(true)
+    expect(toggle().checked).toBe(false)
+    expect(hint()).toBe('Prompt only')
     save()
     expect(onConfirm.mock.calls[0][0].broadcast).toBeUndefined()
   })
 
   it('a page button cannot take it either, and saving one clears it', () => {
     const { onConfirm } = render({ initial: { id: 'g1', label: 'Docs', prompt: '', scope: 'global', kind: 'page', pageUrl: 'https://docs.example.com/', broadcast: true } })
-    expect(byTest('command-field-broadcast')).toBeNull()
+    expect(toggle().disabled).toBe(true)
+    expect(hint()).toBe('Prompt only')
     save()
     expect(onConfirm.mock.calls[0][0].broadcast).toBeUndefined()
   })

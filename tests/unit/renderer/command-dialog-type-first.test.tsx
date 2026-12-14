@@ -358,12 +358,13 @@ describe('a secret argument (shell kind only)', () => {
     act(() => { type(labelInput(), 'Deploy'); type(byTest<HTMLTextAreaElement>('command-text')!, './deploy.ps1') })
   }
 
-  it('is offered for a shell command and NOT for a prompt', () => {
+  it('is offered for a shell command; a prompt shows it off, Command only', () => {
     render({})
     act(() => { byTest('command-kind-prompt')!.click() })
-    expect(byTest('command-secret-toggle')).toBeNull()
+    expect(byTest<HTMLInputElement>('command-secret-toggle')!.disabled).toBe(true)
+    expect(byTest('command-secret-unavailable')!.textContent).toBe('Command only')
     act(() => { byTest('command-kind-shell')!.click() })
-    expect(byTest('command-secret-toggle')).not.toBeNull()
+    expect(byTest<HTMLInputElement>('command-secret-toggle')!.disabled).toBe(false)
   })
 
   it('switched on with no value, the button cannot be created', () => {

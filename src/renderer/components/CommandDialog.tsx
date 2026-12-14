@@ -185,6 +185,15 @@ const swatchName = (hex: string): string => {
 
 /** The short words of a refusal the dialog itself makes. */
 const WATCH_WHY = { none: 'Address needed', bad: 'Not an address', scheme: 'http(s) only' } as const
+/** The Secret row's states (2.1.3-beta.38): why it is off on a Prompt or a
+ *  Page, when a new value arrives, and the shell that expands the reference
+ *  (PowerShell 5.1 on Windows, the sh family elsewhere: shared/command-secret). */
+export const SECRET_WORDS = Object.freeze({
+  commandOnly: 'Command only',
+  nextShell: 'Next shell start',
+  shellWin: 'PowerShell',
+  shellElsewhere: 'bash, zsh',
+})
 /** Send to all's refusal in words, by the reason broadcastBlocker names (its
  *  sentence is the hover). Keyed on the reason, never on its wording. */
 export const BROADCAST_WHY: Readonly<Record<BroadcastBlocked, string>> = Object.freeze({
@@ -401,7 +410,22 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
     : null
   const typedSecret = secretValue.trim().length > 0
   const secretReady = !secretOn || ((storedSecret || typedSecret) && !secretProblem && !placementProblem)
-  const tokenMissing = secretOn && ![prompt, ...defaultArgs].some((t) => t.includes(COMMAND_SECRET_TOKEN))
+  const holdsToken = [prompt, ...defaultArgs].some((t) => t.includes(COMMAND_SECRET_TOKEN))
+  const tokenMissing = secretOn && !holdsToken
+  // More opens by itself the first time a Command's text or an argument
+  // comes to hold {secret}, so the Secret row it needs is in view. Once: a
+  // More closed after that stays closed, and an edit that already holds it
+  // opens with More closed.
+  const commandHoldsToken = kind === 'shell' && holdsToken
+  const heldToken = React.useRef(commandHoldsToken)
+  const openedForToken = React.useRef(false)
+  React.useEffect(() => {
+    if (commandHoldsToken && !heldToken.current && !openedForToken.current) {
+      openedForToken.current = true
+      setMoreOpen(true)
+    }
+    heldToken.current = commandHoldsToken
+  }, [commandHoldsToken])
   // "Send to every open session", for a simple Global prompt only. Its
   // remembered Ctrl+click arguments are forgotten on a save with it on.
   const broadcastWhyNot = broadcastBlocker({ kind, target, scope, defaultArgs, hasSecretArg: secretOn || undefined })
@@ -544,7 +568,9 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
   }))
 
   const typing = kind !== 'page'
-  const secretWhy = kind === 'shell' && !secretAllowed ? PLACE_WORDS.secretHereOnly : null
+  // Secret is drawn for every kind (2.1.3-beta.38): off on a Prompt and a
+  // Page, which type nothing a shell expands.
+  const secretWhy = kind !== 'shell' ? SECRET_WORDS.commandOnly : !secretAllowed ? PLACE_WORDS.secretHereOnly : null
   const swatches = swatchesFor(initial?.color)
 
   return (
@@ -812,42 +838,40 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
                     </MoreRow>
                   )}
 
-                  {kind === 'shell' && (
-                    <MoreRow
-                      name="Secret"
-                      uxId="cb-more-secret"
-                      testId="command-field-secret"
-                      disabled={!secretAllowed && !secretOn}
-                      after={secretOn ? (
-                        <div className="cb-mrow cb-mrow--in cb-mrow--stack">
-                          <input
-                            type="password"
-                            value={secretValue}
-                            onChange={(e) => setSecretValue(e.target.value)}
-                            className="cb-input cb-input--mono"
-                            placeholder={storedSecret ? 'Stored' : `Value of ${COMMAND_SECRET_TOKEN}`}
-                            autoComplete="off"
-                            aria-label="Secret value"
-                            aria-invalid={!!secretProblem}
-                            data-testid="command-secret-value"
-                          />
-                          {secretProblem && <span className="cb-err" role="alert" data-testid="command-secret-problem">{secretProblem}</span>}
-                          {placementProblem && <span className="cb-err" role="alert" data-testid="command-secret-placement-problem">{placementProblem}</span>}
-                          {!placementProblem && tokenMissing && <span className="cb-why" data-testid="command-secret-token-missing">No {COMMAND_SECRET_TOKEN} token</span>}
-                        </div>
-                      ) : undefined}
-                    >
-                      {secretWhy && <span className="cb-why" data-testid="command-secret-unavailable" data-ux-id="cb-more-secret-why">{secretWhy}</span>}
-                      <Switch label="Secret" checked={secretOn} disabled={!secretAllowed && !secretOn} onChange={setHasSecret} testId="command-secret-toggle" uxId="cb-more-secret-switch" />
-                    </MoreRow>
-                  )}
+                  <MoreRow
+                    name="Secret"
+                    uxId="cb-more-secret"
+                    testId="command-field-secret"
+                    disabled={!secretAllowed && !secretOn}
+                    after={secretOn ? (
+                      <div className="cb-mrow cb-mrow--in cb-mrow--stack">
+                        <input
+                          type="password"
+                          value={secretValue}
+                          onChange={(e) => setSecretValue(e.target.value)}
+                          className="cb-input cb-input--mono"
+                          placeholder={storedSecret ? 'Stored' : `Value of ${COMMAND_SECRET_TOKEN}`}
+                          autoComplete="off"
+                          aria-label="Secret value"
+                          aria-invalid={!!secretProblem}
+                          data-testid="command-secret-value"
+                        />
+                        {secretProblem && <span className="cb-err" role="alert" data-testid="command-secret-problem">{secretProblem}</span>}
+                        {placementProblem && <span className="cb-err" role="alert" data-testid="command-secret-placement-problem">{placementProblem}</span>}
+                        {!placementProblem && tokenMissing && <span className="cb-why" data-testid="command-secret-token-missing">No {COMMAND_SECRET_TOKEN} token</span>}
+                      </div>
+                    ) : undefined}
+                  >
+                    {secretWhy && <span className="cb-why" data-testid="command-secret-unavailable" data-ux-id="cb-more-secret-why">{secretWhy}</span>}
+                    {secretOn && typedSecret && !secretProblem && <span className="cb-why" data-testid="command-secret-next" data-ux-id="cb-more-secret-next">{SECRET_WORDS.nextShell}</span>}
+                    {secretOn && <span className="cb-why" data-testid="command-secret-shell" data-ux-id="cb-more-secret-shell">{isWin ? SECRET_WORDS.shellWin : SECRET_WORDS.shellElsewhere}</span>}
+                    <Switch label="Secret" checked={secretOn} disabled={!secretAllowed && !secretOn} onChange={setHasSecret} testId="command-secret-toggle" uxId="cb-more-secret-switch" />
+                  </MoreRow>
 
-                  {kind === 'prompt' && (
-                    <MoreRow name="Send to all" uxId="cb-more-send-to-all" testId="command-field-broadcast" disabled={broadcastWhyNot !== null}>
-                      {broadcastWhyNot && <span className="cb-why" title={broadcastWhyNot} data-testid="command-broadcast-hint" data-ux-id="cb-more-send-to-all-why">{BROADCAST_WHY[broadcastWhyNot]}</span>}
-                      <Switch label={BROADCAST_OPTION_LABEL} checked={broadcastOn} disabled={broadcastWhyNot !== null} onChange={setBroadcast} testId="command-broadcast-toggle" uxId="cb-more-send-to-all-switch" />
-                    </MoreRow>
-                  )}
+                  <MoreRow name="Send to all" uxId="cb-more-send-to-all" testId="command-field-broadcast" disabled={broadcastWhyNot !== null}>
+                    {broadcastWhyNot && <span className="cb-why" title={broadcastWhyNot} data-testid="command-broadcast-hint" data-ux-id="cb-more-send-to-all-why">{BROADCAST_WHY[broadcastWhyNot]}</span>}
+                    <Switch label={BROADCAST_OPTION_LABEL} checked={broadcastOn} disabled={broadcastWhyNot !== null} onChange={setBroadcast} testId="command-broadcast-toggle" uxId="cb-more-send-to-all-switch" />
+                  </MoreRow>
 
                   {typing && (
                     <MoreRow

@@ -14,9 +14,11 @@
  *             this computer: This computer (none drawn), the session's
  *             machine folded unless All configs
  *   More      closed at open: Icon, Colour, Section, Shows in (All configs /
- *             This config only, 2.1.3-beta.38), Arguments, Secret (command;
- *             this computer only), Send to all (prompt; All configs only),
- *             Page watch
+ *             This config only, 2.1.3-beta.38), Arguments, Secret (on every
+ *             kind, 2.1.3-beta.38: Command only; this computer only), Send
+ *             to all (on every kind: Prompt only; All configs only), Page
+ *             watch. More opens by itself the first time a Command holds
+ *             {secret}
  *   footer    Cancel, Create / Save; Escape closes
  *
  * And the no-fluff rule: no sentence anywhere in it. A text node is a name or
@@ -114,11 +116,12 @@ describe('the head, the kind switch and the fields', () => {
     click('command-more')
     expect(byTest('command-more')!.getAttribute('aria-expanded')).toBe('true')
     expect(byTest('command-more-fold')!.hasAttribute('data-open')).toBe(true)
-    const names = Array.from(container.querySelectorAll('[data-testid="command-more-fold"] .cb-mrow-n')).map((n) => n.textContent)
-    expect(names).toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Arguments', 'Secret', 'Page watch'])
+    const names = () => Array.from(container.querySelectorAll('[data-testid="command-more-fold"] .cb-mrow-n')).map((n) => n.textContent)
+    expect(names()).toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Arguments', 'Secret', 'Send to all', 'Page watch'])
     click('command-kind-prompt')
-    expect(Array.from(container.querySelectorAll('[data-testid="command-more-fold"] .cb-mrow-n')).map((n) => n.textContent))
-      .toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Arguments', 'Send to all', 'Page watch'])
+    expect(names()).toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Arguments', 'Secret', 'Send to all', 'Page watch'])
+    click('command-kind-page')
+    expect(names()).toEqual(['Icon', 'Colour', 'Section', 'Shows in', 'Secret', 'Send to all'])
   })
 
   it('Edit button and Save on an edit', () => {
@@ -281,6 +284,99 @@ describe('Secret and Send to all', () => {
   })
 })
 
+describe('the secret is findable on every kind, and says when and where it arrives (2.1.3-beta.38)', () => {
+  const secret = () => byTest<HTMLInputElement>('command-secret-toggle')!
+  const sendToAll = () => byTest<HTMLInputElement>('command-broadcast-toggle')!
+  afterEach(() => { delete (window as any).electronPlatform })
+
+  it('Secret is drawn for every kind: on a Prompt and a Page off, "Command only"; on a Command as before', () => {
+    render({ capabilities: near })
+    click('command-more')
+    for (const kind of ['prompt', 'page'] as const) {
+      click(`command-kind-${kind}`)
+      expect(secret().checked, kind).toBe(false)
+      expect(secret().disabled, kind).toBe(true)
+      expect(byTest('command-field-secret')!.getAttribute('aria-disabled'), kind).toBe('true')
+      expect(byTest('command-secret-unavailable')!.textContent, kind).toBe('Command only')
+    }
+    click('command-kind-shell')
+    expect(secret().disabled).toBe(false)
+    expect(byTest('command-secret-unavailable')).toBeNull()
+  })
+
+  it('Send to all is drawn for every kind: on a Command and a Page off, "Prompt only"', () => {
+    render({ capabilities: near, presetScope: 'global' })
+    click('command-more')
+    for (const kind of ['shell', 'page'] as const) {
+      click(`command-kind-${kind}`)
+      expect(sendToAll().checked, kind).toBe(false)
+      expect(sendToAll().disabled, kind).toBe(true)
+      expect(byTest('command-broadcast-hint')!.textContent, kind).toBe('Prompt only')
+    }
+    click('command-kind-prompt')
+    expect(sendToAll().disabled).toBe(false)
+    expect(byTest('command-broadcast-hint')).toBeNull()
+  })
+
+  it('More opens by itself the first time a Command\'s text holds {secret}, and only the first time', () => {
+    render({ capabilities: near })
+    const more = () => byTest('command-more')!.getAttribute('aria-expanded')
+    act(() => { type(byTest<HTMLTextAreaElement>('command-text')!, 'deploy --token') })
+    expect(more()).toBe('false')
+    act(() => { type(byTest<HTMLTextAreaElement>('command-text')!, 'deploy --token {secret}') })
+    expect(more()).toBe('true')
+    click('command-more')
+    expect(more()).toBe('false')
+    act(() => { type(byTest<HTMLTextAreaElement>('command-text')!, 'deploy --token {secret} --x') })
+    act(() => { type(byTest<HTMLTextAreaElement>('command-text')!, 'deploy') })
+    act(() => { type(byTest<HTMLTextAreaElement>('command-text')!, 'deploy {secret}') })
+    expect(more()).toBe('false')
+  })
+
+  it('an argument holding {secret} opens it too; a Prompt holding it does not; an edit that holds it opens closed', () => {
+    render({ capabilities: near })
+    click('command-more'); click('command-more')
+    act(() => { byTest('command-arg-add')!.click() })
+    act(() => { type(byTest<HTMLInputElement>('command-arg-input')!, '-t {secret}') })
+    act(() => { byTest('command-arg-confirm')!.click() })
+    expect(byTest('command-more')!.getAttribute('aria-expanded')).toBe('true')
+    act(() => { root.unmount() }); root = createRoot(container)
+    render({ capabilities: near })
+    click('command-kind-prompt')
+    act(() => { type(byTest<HTMLTextAreaElement>('command-text')!, 'use {secret}') })
+    expect(byTest('command-more')!.getAttribute('aria-expanded')).toBe('false')
+    act(() => { root.unmount() }); root = createRoot(container)
+    render({ capabilities: near, initial: { id: 'k', label: 'K', prompt: 'deploy {secret}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', hasSecretArg: true } })
+    expect(byTest('command-more')!.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('a NEW value typed says Next shell start; a secret on names the shell that expands it', () => {
+    for (const [platform, shell] of [['win32', 'PowerShell'], ['darwin', 'bash, zsh'], ['linux', 'bash, zsh']] as const) {
+      ;(window as any).electronPlatform = platform
+      render({ capabilities: near })
+      click('command-more')
+      expect(byTest('command-secret-shell'), platform).toBeNull()
+      act(() => { secret().click() })
+      expect(byTest('command-secret-shell')!.textContent, platform).toBe(shell)
+      expect(byTest('command-secret-next'), platform).toBeNull()
+      act(() => { type(byTest<HTMLInputElement>('command-secret-value')!, 'not-a-real-value') })
+      expect(byTest('command-secret-next')!.textContent, platform).toBe('Next shell start')
+      expect(container.textContent).not.toContain('not-a-real-value')
+      act(() => { secret().click() })
+      expect(byTest('command-secret-shell'), platform).toBeNull()
+      expect(byTest('command-secret-next'), platform).toBeNull()
+      act(() => { root.unmount() }); root = createRoot(container)
+    }
+  })
+
+  it('a stored secret kept (nothing typed) names its shell, and no Next shell start', () => {
+    render({ capabilities: near, initial: { id: 'k', label: 'K', prompt: 'deploy {secret}', scope: 'config', configId: 'cfg', target: 'partner', kind: 'shell', hasSecretArg: true } })
+    click('command-more')
+    expect(byTest('command-secret-shell')!.textContent).toBe('bash, zsh')
+    expect(byTest('command-secret-next')).toBeNull()
+  })
+})
+
 describe('the footer and Escape', () => {
   it('Escape closes; Cancel closes', () => {
     const { onCancel } = render({ capabilities: near })
@@ -437,6 +533,12 @@ describe('no sentence in the dialog (the no-fluff rule)', () => {
       click('command-arg-add')
     }],
     ['a Session prompt, Send to all refused', () => { render({ capabilities: near }); click('command-kind-prompt'); click('command-more') }],
+    ['a prompt, More open: Secret Command only', () => { render({ capabilities: near, presetScope: 'global' }); click('command-kind-prompt'); click('command-more') }],
+    ['a command with a new secret value: Next shell start, its shell', () => {
+      render({ capabilities: near }); fill('Deploy', 'deploy {secret}')
+      act(() => { byTest<HTMLInputElement>('command-secret-toggle')!.click() })
+      act(() => { type(byTest<HTMLInputElement>('command-secret-value')!, 'not-a-real-value') })
+    }],
     ['a page, with the new section field open', () => {
       render({ capabilities: near }); click('command-kind-page'); click('command-more')
       const select = byTest<HTMLSelectElement>('command-section')!

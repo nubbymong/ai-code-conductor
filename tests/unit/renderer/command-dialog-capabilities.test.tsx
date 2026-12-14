@@ -233,11 +233,12 @@ describe('c. a secret is offered only where its value can arrive: a shell on thi
     expect(byTest('command-secret-unavailable')).toBeNull()
   })
 
-  it('never for a prompt -- a reference typed into an agent is just text', () => {
+  it('never for a prompt -- a reference typed into an agent is just text: the row is there, off, Command only', () => {
     render({ capabilities: local, configId: 'cfg' })
     pick('prompt')
-    expect(byTest('command-secret-toggle')).toBeNull()
-    expect(byTest('command-secret-unavailable')).toBeNull()
+    expect(secretToggle().disabled).toBe(true)
+    expect(secretToggle().checked).toBe(false)
+    expect(byTest('command-secret-unavailable')!.textContent).toBe('Command only')
   })
 })
 
@@ -261,12 +262,14 @@ describe('d. a legacy SSH main-shell button that already carries a secret', () =
 })
 
 describe('e. a page button opens the browser pane', () => {
-  it('no Where it runs, and More holds only what files it', () => {
+  it('no Where it runs, and More holds what files it, with Secret and Send to all off', () => {
     render({ capabilities: local, configId: 'cfg' })
     pick('page')
     expect(byTest('command-field-runs')).toBeNull()
-    for (const id of ['command-field-args', 'command-field-secret', 'command-field-broadcast', 'command-field-watch']) expect(byTest(id), id).toBeNull()
+    for (const id of ['command-field-args', 'command-field-watch']) expect(byTest(id), id).toBeNull()
     for (const id of ['command-field-icon', 'command-field-colour', 'command-field-section', 'command-field-scope']) expect(byTest(id), id).not.toBeNull()
+    expect(secretToggle().disabled).toBe(true)
+    expect(byTest<HTMLInputElement>('command-broadcast-toggle')!.disabled).toBe(true)
     act(() => { type(byTest<HTMLInputElement>('command-page-url')!, 'https://docs.example.com') })
     expect(within('command-preview', '[data-testid="command-page-glyph"]')).not.toBeNull()
   })
